@@ -7,7 +7,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | Fixture | Upstream source |
 | --- | --- |
 | `authenticator`, `ticket`, `ap-req`, `ap-rep`, `ap-reply-part` | `test/testdata/test_vectors.go`, the corresponding `MarshaledKRB5*` constants |
-| `asn1-lengths.txt` | `asn1_length_oracle.go` invokes both standalone Go helpers with 64-bit integers and small in-memory headers, including Go's result for a valid application tag 31. |
+| `asn1-lengths.txt`, `asn1-lengths-32.txt` | `asn1_length_oracle.go` invokes both standalone Go helpers using the target's native integer width and small in-memory headers, including a valid application tag 31. |
 | `authenticator-generation.txt` | `authenticator_generation_oracle.go` checks the pinned sequence sampling and caller-supplied subkey lengths with Go 1.22.2. It records DER with zero-filled placeholder subkeys. |
 | `as-request`, `as-reply`, `tgs-request`, `tgs-reply`, `encrypted-reply-part`, `krb-error` | Same file, `MarshaledKRB5{as_req,as_rep,tgs_req,tgs_rep,enc_kdc_rep_part,error}` |
 | `as-reply-testuser1`, `as-reply-testuser1-keytab` | `messages/KDCRep_test.go`, the public `testuser1EType18ASREP` capture and `testuser1EType18Keytab` used by the two AS reply decryption tests. |
@@ -75,12 +75,15 @@ GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
   /path/to/smb/tests/Kerberos.Tests/Reference/credential_file_reuse_oracle.go
 ```
 
-Compare the standalone length helper results from the pinned module with a 64-bit Go toolchain.
+Compare the standalone length helper results from the pinned module. On 32-bit Go, marshaling `16777216` panics and reading the length field `84 80 00 00 00` yields `-2147483648`. The managed helpers at `04b7ea3` use 64-bit arithmetic and return `84 01 00 00 00` and `2147483648`, respectively.
 
 ```sh
 GOWORK=off GOTOOLCHAIN=go1.22.2 GOARCH=amd64 go -C /path/to/gokrb5/v8 run -mod=readonly \
   "$PWD/tests/Kerberos.Tests/Reference/asn1_length_oracle.go" \
   | diff -u tests/Kerberos.Tests/Reference/asn1-lengths.txt -
+GOWORK=off GOTOOLCHAIN=go1.22.2 GOARCH=386 go -C /path/to/gokrb5/v8 run -mod=readonly \
+  "$PWD/tests/Kerberos.Tests/Reference/asn1_length_oracle.go" \
+  | diff -u tests/Kerberos.Tests/Reference/asn1-lengths-32.txt -
 ```
 
 Compare the PAC byte snapshots and NTLM flag indices with the pinned module, then run the independent NuGet consumer through the packaging checks.

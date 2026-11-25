@@ -1,4 +1,4 @@
-// Run from the pinned gokrb5/v8 module with a 64-bit Go toolchain.
+// Run from the pinned gokrb5/v8 module for the integer width being compared.
 package main
 
 import (
@@ -12,13 +12,15 @@ import (
 )
 
 func main() {
-	if strconv.IntSize != 64 {
-		panic("the ASN.1 length oracle requires a 64-bit Go int")
-	}
-	for _, length := range []int64{
+	lengths := []int64{
 		math.MinInt64, -257, -256, -1, 0, 127, 128, 255, 256,
 		math.MaxInt32, 1 << 31, 1 << 32, 1 << 48, 1<<56 - 1, 1 << 56, math.MaxInt64,
-	} {
+	}
+	if strconv.IntSize == 32 {
+		lengths = []int64{math.MinInt32, -257, -256, -1, 0, 127, 128, 255, 256,
+			1<<24 - 1, 1 << 24, 1<<24 + 1, math.MaxInt32}
+	}
+	for _, length := range lengths {
 		result := observe(func() string {
 			return hex.EncodeToString(asn1tools.MarshalLengthBytes(int(length)))
 		})
