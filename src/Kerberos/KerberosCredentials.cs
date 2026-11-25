@@ -22,6 +22,7 @@ public sealed record ActiveDirectoryCredentials
 public sealed class KerberosCredentials
 {
     public const string ActiveDirectoryAttribute = "gokrb5AttributeKeyADCredentials";
+    private readonly Dictionary<string, GoCredentialAttribute> goAttributes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonElement> attributes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> authorization = new(StringComparer.Ordinal);
     private Keytab? keytab;
@@ -50,6 +51,8 @@ public sealed class KerberosCredentials
     public bool HasPassword => !string.IsNullOrEmpty(password);
     public bool HasKeytab => keytab?.Entries.Count > 0;
     public IReadOnlyDictionary<string, JsonElement> Attributes => new ReadOnlyDictionary<string, JsonElement>(attributes);
+    /// <summary>The concrete Go values set explicitly or read from a gob snapshot.</summary>
+    public IReadOnlyDictionary<string, GoCredentialAttribute> GoAttributes => new ReadOnlyDictionary<string, GoCredentialAttribute>(goAttributes);
     public IReadOnlyCollection<string> AuthorizationAttributes => authorization.Keys;
     public IReadOnlyDictionary<string, bool> AuthorizationState => new ReadOnlyDictionary<string, bool>(authorization);
 
@@ -67,17 +70,37 @@ public sealed class KerberosCredentials
         return this;
     }
 
-    public void SetAttribute<T>(string name, T value) => attributes[name] = JsonSerializer.SerializeToElement(value);
+    public void SetAttribute<T>(string name, T value)
+    {
+        attributes[name] = JsonSerializer.SerializeToElement(value);
+        goAttributes.Remove(name);
+    }
+
+    /// <summary>Sets an application value whose Go interface type must be preserved in gob snapshots.</summary>
+    public void SetGoAttribute(string name, GoCredentialAttribute value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (name == ActiveDirectoryAttribute)
+            throw new ArgumentException("Use ApplyActiveDirectory for the AD identity attribute.", nameof(name));
+        (GoCredentialAttribute snapshot, JsonElement projection) = GoCredentialGob.SnapshotAttribute(value);
+        attributes[name] = projection;
+        goAttributes[name] = snapshot;
+    }
 
     public void SetAttributes(IReadOnlyDictionary<string, JsonElement> values)
     {
         KeyValuePair<string, JsonElement>[] snapshot = values.ToArray();
         attributes.Clear();
+        goAttributes.Clear();
         foreach ((string name, JsonElement value) in snapshot)
             attributes[name] = value.Clone();
     }
 
-    public bool RemoveAttribute(string name) => attributes.Remove(name);
+    public bool RemoveAttribute(string name)
+    {
+        goAttributes.Remove(name);
+        return attributes.Remove(name);
+    }
     public void AddAuthorizationAttribute(string name) => authorization[name] = true;
     public bool RemoveAuthorizationAttribute(string name) => authorization.Remove(name);
     public bool IsAuthorized(string name) => authorization.GetValueOrDefault(name);

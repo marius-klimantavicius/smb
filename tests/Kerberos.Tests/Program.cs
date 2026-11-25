@@ -156,6 +156,7 @@ Equal(credential.SessionId, gobCredential.SessionId);
 Equal(1000L, gobCredential.GetActiveDirectory()!.UserID);
 Equal(5, gobCredential.Attributes["list"][2].GetInt32());
 Equal(8, gobCredential.Attributes["nested"].GetProperty("List")[1].GetInt32());
+CredentialGobMetadataTests.Run(Fixture("credential-metadata-gob"));
 
 const string configurationText = """
     [libdefaults]

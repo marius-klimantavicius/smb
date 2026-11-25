@@ -1,142 +1,145 @@
 using System.Buffers.Binary;
+using System.Collections.ObjectModel;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using AttributeType = Smb.Kerberos.GoCredentialAttributeType;
 
 namespace Smb.Kerberos;
 
-// The gob wire types are limited to the types used by gokrb5 identity snapshots.
 internal static class GoCredentialGob
 {
-    private const int SnapshotId = 64;
-    private const int PrincipalId = 65;
-    private const int StringsId = 66;
-    private const int AttributesId = 67;
-    private const int TimeId = 68;
-    private const int GroupsId = 69;
-    private const int ActiveDirectoryId = 70;
-    private const string ActiveDirectoryType = "github.com/jcmturner/gokrb5/v8/credentials.ADCredentials";
-    private const int Boolean = 1;
-    private const int Integer = 2;
-    private const int Unsigned = 3;
-    private const int Floating = 4;
-    private const int Bytes = 5;
-    private const int String = 6;
-    private const int Interface = 8;
+    private const int MaximumBytes = 4 * 1024 * 1024;
+    private const int MaximumTypes = 128;
+    private const int MaximumCount = 65536;
+    private const int MaximumDepth = 32;
+    private const string AttributeMapName = "map[string]interface {}";
+    private const string InterfaceSliceName = "[]interface {}";
+    private const string TimeRegistrationName = "time.Time";
+    private const string ActiveDirectoryName = "github.com/jcmturner/gokrb5/v8/credentials.ADCredentials";
     private const string SessionCredentials = "github.com/jcmturner/gokrb5/v8/sessionCredentials";
 
     private enum GobType { Array, Slice, Structure, Map, GobValue, BinaryValue, TextValue }
-
+    private enum ScalarId { Boolean = 1, Integer, Unsigned, Floating, Bytes, String, Complex, Interface }
     private sealed record Field(string Name, int Type);
     private sealed record TypeDefinition(GobType Kind, string Name, int First, int Second, Field[] Fields);
-    private static readonly Dictionary<int, TypeDefinition> Types = new()
-    {
-        [SnapshotId] = new(GobType.Structure, "marshalCredentials", 0, 0,
-        [
-            new("Username", String), new("DisplayName", String), new("Realm", String), new("CName", PrincipalId),
-            new("Keytab", Boolean), new("Password", Boolean), new("Attributes", AttributesId),
-            new("ValidUntil", TimeId), new("Authenticated", Boolean), new("Human", Boolean), new("AuthTime", TimeId),
-            new("GroupMembership", GroupsId), new("SessionID", String)
-        ]),
-        [PrincipalId] = new(GobType.Structure, "PrincipalName", 0, 0, [new("NameType", Integer), new("NameString", StringsId)]),
-        [StringsId] = new(GobType.Slice, "[]string", String, 0, []),
-        [AttributesId] = new(GobType.Map, "map[string]interface {}", String, Interface, []),
-        [TimeId] = new(GobType.GobValue, "Time", 0, 0, []),
-        [GroupsId] = new(GobType.Map, "map[string]bool", String, Boolean, []),
-        [ActiveDirectoryId] = new(GobType.Structure, "ADCredentials", 0, 0,
-        [
-            new("EffectiveName", String), new("FullName", String), new("UserID", Integer), new("PrimaryGroupID", Integer),
-            new("LogOnTime", TimeId), new("LogOffTime", TimeId), new("PasswordLastSet", TimeId),
-            new("GroupMembershipSIDs", StringsId), new("LogonDomainName", String), new("LogonDomainID", String),
-            new("LogonServer", String)
-        ])
-    };
+    private sealed record InterfaceValue(string Name, int Type, object? Value);
+
+    private static readonly GoCredentialAttributeType[] Scalars =
+        [AttributeType.Boolean, AttributeType.SignedInteger, AttributeType.UnsignedInteger, AttributeType.FloatingPoint, AttributeType.Bytes, AttributeType.String, AttributeType.Complex, AttributeType.Interface];
+    private static readonly GoCredentialAttributeType Strings = AttributeType.Slice("[]string", AttributeType.String);
+    private static readonly GoCredentialAttributeType Interfaces = AttributeType.Slice(InterfaceSliceName, AttributeType.Interface);
+    private static readonly GoCredentialAttributeType Attributes = AttributeType.Map(AttributeMapName, AttributeType.String, AttributeType.Interface);
+    private static readonly GoCredentialAttributeType Groups = AttributeType.Map("map[string]bool", AttributeType.String, AttributeType.Boolean);
+    private static readonly GoCredentialAttributeType Principal = AttributeType.Structure("PrincipalName",
+        new("NameType", AttributeType.SignedInteger), new("NameString", Strings));
+    private static readonly GoCredentialAttributeType Snapshot = AttributeType.Structure("marshalCredentials",
+        new("Username", AttributeType.String), new("DisplayName", AttributeType.String), new("Realm", AttributeType.String), new("CName", Principal),
+        new("Keytab", AttributeType.Boolean), new("Password", AttributeType.Boolean), new("Attributes", Attributes), new("ValidUntil", AttributeType.Time),
+        new("Authenticated", AttributeType.Boolean), new("Human", AttributeType.Boolean), new("AuthTime", AttributeType.Time), new("GroupMembership", Groups),
+        new("SessionID", AttributeType.String));
+    private static readonly GoCredentialAttributeType ActiveDirectory = AttributeType.Structure("ADCredentials",
+        new("EffectiveName", AttributeType.String), new("FullName", AttributeType.String), new("UserID", AttributeType.SignedInteger),
+        new("PrimaryGroupID", AttributeType.SignedInteger), new("LogOnTime", AttributeType.Time), new("LogOffTime", AttributeType.Time),
+        new("PasswordLastSet", AttributeType.Time), new("GroupMembershipSIDs", Strings), new("LogonDomainName", AttributeType.String),
+        new("LogonDomainID", AttributeType.String), new("LogonServer", AttributeType.String));
 
     internal static byte[] Encode(KerberosCredentials credentials)
     {
-        var output = new GobWriter();
-        var sliceTypes = new Dictionary<int, int>();
-        foreach (JsonElement attribute in credentials.Attributes.Values)
-            CollectTypes(attribute, sliceTypes);
-
-        foreach ((int id, TypeDefinition type) in Types)
-            WriteType(output, id, type);
-        foreach ((int itemType, int slice) in sliceTypes)
-            WriteType(output, slice, new(GobType.Slice, "[]" + ScalarName(itemType), itemType, 0, []));
-
-        var value = new GobWriter();
-        value.WriteInteger(SnapshotId);
-        WriteStructure(value, SnapshotId, [
-            credentials.Username, credentials.DisplayName, credentials.Realm,
-            new object?[] { (long)credentials.Principal.Type, credentials.Principal.Components },
-            credentials.HasKeytab, credentials.HasPassword, credentials.Attributes, credentials.ValidUntil,
-            credentials.Authenticated, credentials.Human, credentials.AuthTime,
-            credentials.AuthorizationState, credentials.SessionId.ToString("D")
-        ], sliceTypes);
-        output.WriteBytes(value.AsSpan());
-        return output.ToArray();
-    }
-
-    private static void CollectTypes(JsonElement value, Dictionary<int, int> slices)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
+        IReadOnlyDictionary<string, GoCredentialAttribute> typed = credentials.GoAttributes;
+        var attributes = new List<KeyValuePair<object?, object?>>();
+        foreach ((string name, JsonElement value) in credentials.Attributes)
         {
-            foreach (JsonProperty property in value.EnumerateObject())
-                CollectTypes(property.Value, slices);
+            object? attribute = typed.GetValueOrDefault(name);
+            if (attribute is null && name == KerberosCredentials.ActiveDirectoryAttribute &&
+                value.ValueKind == JsonValueKind.Object && value.Deserialize<ActiveDirectoryCredentials>() is { } ad)
+                attribute = new GoCredentialAttribute(ActiveDirectoryName, ActiveDirectory, new Dictionary<string, object?>
+                {
+                    ["EffectiveName"] = ad.EffectiveName, ["FullName"] = ad.FullName, ["UserID"] = ad.UserID,
+                    ["PrimaryGroupID"] = ad.PrimaryGroupID, ["LogOnTime"] = ad.LogOnTime, ["LogOffTime"] = ad.LogOffTime,
+                    ["PasswordLastSet"] = ad.PasswordLastSet, ["GroupMembershipSIDs"] = ad.GroupMembershipSIDs,
+                    ["LogonDomainName"] = ad.LogonDomainName, ["LogonDomainID"] = ad.LogonDomainID,
+                    ["LogonServer"] = ad.LogonServer
+                });
+            attributes.Add(new(name, attribute ?? InferAttribute(value, 0)));
         }
-        else if (value.ValueKind == JsonValueKind.Array)
+
+        return new GobEncoder().Encode(Snapshot, new Dictionary<string, object?>
         {
-            int id = FindArrayType(value);
-            if (id != 0 && id != String && !slices.ContainsKey(id))
-                slices.Add(id, 71 + slices.Count);
-        }
+            ["Username"] = credentials.Username, ["DisplayName"] = credentials.DisplayName, ["Realm"] = credentials.Realm,
+            ["CName"] = new Dictionary<string, object?>
+                { ["NameType"] = (long)credentials.Principal.Type, ["NameString"] = credentials.Principal.Components },
+            ["Keytab"] = credentials.HasKeytab, ["Password"] = credentials.HasPassword, ["Attributes"] = attributes,
+            ["ValidUntil"] = credentials.ValidUntil, ["Authenticated"] = credentials.Authenticated,
+            ["Human"] = credentials.Human, ["AuthTime"] = credentials.AuthTime,
+            ["GroupMembership"] = credentials.AuthorizationState.Select(pair => new KeyValuePair<object?, object?>(pair.Key, pair.Value)).ToArray(),
+            ["SessionID"] = credentials.SessionId.ToString("D")
+        });
     }
 
     internal static KerberosCredentials Decode(ReadOnlyMemory<byte> input)
     {
-        if (input.Length > 4 * 1024 * 1024)
-            throw new FormatException("Credential gob exceeds the supported size.");
-        var reader = new GobReader(input);
-        int type = reader.ReadTypeId(false);
-        if (reader.ReadValue(type, 0) is not Dictionary<string, object?> data)
-            throw new FormatException("Expected a gokrb5 credential snapshot.");
+        try
+        {
+            var reader = new GobReader(input);
+            int type = reader.ReadTypeId(false);
+            if (reader.ReadValue(type, 0) is not Dictionary<string, object?> data)
+                throw new FormatException("Expected a gokrb5 credential snapshot.");
+            reader.CheckEnd();
 
-        Dictionary<string, object?>? cname = Get<Dictionary<string, object?>?>(data, "CName");
-        var principalType = (PrincipalNameType)(cname is null ? 0 : Get<long>(cname, "NameType"));
-        string[] principalNames = cname is null ? [] : Get<object?[]?>(cname, "NameString")?.OfType<string>().ToArray() ?? [];
-        var credentials = new KerberosCredentials(new PrincipalName(principalType, principalNames), GetText(data, "Realm"))
-        {
-            Username = GetText(data, "Username"), DisplayName = GetText(data, "DisplayName"),
-            Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human"),
-            ValidUntil = Get<DateTimeOffset>(data, "ValidUntil"), AuthTime = Get<DateTimeOffset>(data, "AuthTime"),
-            SessionId = Guid.TryParse(GetText(data, "SessionID"), out Guid id) ? id : Guid.Empty
-        };
+            Dictionary<string, object?>? cname = Get<Dictionary<string, object?>?>(data, "CName");
+            var principalType = (PrincipalNameType)(cname is null ? 0 : Get<long>(cname, "NameType"));
+            string[] principalNames = cname is null ? [] : Get<object?[]?>(cname, "NameString")?.OfType<string>().ToArray() ?? [];
+            var credentials = new KerberosCredentials(new PrincipalName(principalType, principalNames), GetText(data, "Realm"))
+            {
+                Username = GetText(data, "Username"), DisplayName = GetText(data, "DisplayName"),
+                Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human"),
+                ValidUntil = GetTime(data, "ValidUntil"), AuthTime = GetTime(data, "AuthTime"),
+                SessionId = Guid.TryParse(GetText(data, "SessionID"), out Guid id) ? id : Guid.Empty
+            };
 
-        if (Get<Dictionary<string, object?>?>(data, "Attributes") is {} attributes)
-        {
-            foreach ((string key, object? value) in attributes)
+            if (Get<KeyValuePair<object?, object?>[]>(data, "Attributes") is { } attributes)
             {
-                if (key == KerberosCredentials.ActiveDirectoryAttribute && value is Dictionary<string, object?> ad)
-                    credentials.SetAttribute(key, DecodeAd(ad));
-                else
-                    credentials.SetAttribute(key, value);
+                foreach ((object? key, object? value) in attributes)
+                {
+                    if (key is not string name)
+                        throw new FormatException("Credential attribute names must be strings.");
+                    if (value is null)
+                        credentials.SetAttribute<object?>(name, null);
+                    else if (value is not InterfaceValue registered)
+                        throw new FormatException("Expected a Go interface credential attribute.");
+                    else if (name == KerberosCredentials.ActiveDirectoryAttribute && registered.Name == ActiveDirectoryName &&
+                        registered.Value is Dictionary<string, object?> ad)
+                        credentials.SetAttribute(name, DecodeAd(ad));
+                    else if (name == KerberosCredentials.ActiveDirectoryAttribute)
+                        credentials.SetAttribute(name, SnapshotAttribute(reader.ConvertAttribute(registered)).Item2);
+                    else
+                        credentials.SetGoAttribute(name, reader.ConvertAttribute(registered));
+                }
             }
-        }
-        if (Get<Dictionary<string, object?>?>(data, "GroupMembership") is {} groups)
-        {
-            foreach ((string key, object? value) in groups)
+            if (Get<KeyValuePair<object?, object?>[]>(data, "GroupMembership") is { } groups)
             {
-                credentials.AddAuthorizationAttribute(key);
-                credentials.SetAuthorizationEnabled(key, value is true);
+                foreach ((object? key, object? value) in groups)
+                {
+                    if (key is not string name)
+                        throw new FormatException("Credential authorization attribute names must be strings.");
+                    credentials.AddAuthorizationAttribute(name);
+                    credentials.SetAuthorizationEnabled(name, value is true);
+                }
             }
+            return credentials;
         }
-        return credentials;
+        catch (Exception exception) when (exception is OverflowException or ArgumentException)
+        {
+            throw new FormatException("Invalid credential gob value.", exception);
+        }
     }
 
     internal static byte[] EncodeSessionCredentials(ReadOnlySpan<byte> credentials)
     {
         const int map = 64;
         var output = new GobWriter();
-        WriteType(output, map, new(GobType.Map, string.Empty, Interface, Interface, []));
+        WriteType(output, map, new(GobType.Map, string.Empty, (int)ScalarId.Interface, (int)ScalarId.Interface, []));
         var value = new GobWriter();
         value.WriteInteger(map);
         value.WriteUnsigned(0);
@@ -145,13 +148,13 @@ internal static class GoCredentialGob
         key.WriteUnsigned(0);
         key.WriteString(SessionCredentials);
         value.WriteString("string");
-        value.WriteInteger(String);
+        value.WriteInteger((int)ScalarId.String);
         value.WriteBytes(key.AsSpan());
         var data = new GobWriter();
         data.WriteUnsigned(0);
         data.WriteBytes(credentials);
         value.WriteString("[]uint8");
-        value.WriteInteger(Bytes);
+        value.WriteInteger((int)ScalarId.Bytes);
         value.WriteBytes(data.AsSpan());
         output.WriteBytes(value.AsSpan());
         return output.ToArray();
@@ -163,11 +166,10 @@ internal static class GoCredentialGob
     private static ActiveDirectoryCredentials DecodeAd(Dictionary<string, object?> data) => new()
     {
         EffectiveName = GetText(data, "EffectiveName"), FullName = GetText(data, "FullName"),
-        LogOnTime = Get<DateTimeOffset>(data, "LogOnTime"), LogOffTime = Get<DateTimeOffset>(data, "LogOffTime"),
-        PasswordLastSet = Get<DateTimeOffset>(data, "PasswordLastSet"),
-        UserID = Get<long>(data, "UserID"), PrimaryGroupID = Get<long>(data, "PrimaryGroupID"),
-        LogonDomainName = GetText(data, "LogonDomainName"), LogonDomainID = GetText(data, "LogonDomainID"),
-        LogonServer = GetText(data, "LogonServer"),
+        LogOnTime = GetTime(data, "LogOnTime"), LogOffTime = GetTime(data, "LogOffTime"),
+        PasswordLastSet = GetTime(data, "PasswordLastSet"), UserID = Get<long>(data, "UserID"),
+        PrimaryGroupID = Get<long>(data, "PrimaryGroupID"), LogonDomainName = GetText(data, "LogonDomainName"),
+        LogonDomainID = GetText(data, "LogonDomainID"), LogonServer = GetText(data, "LogonServer"),
         GroupMembershipSIDs = Get<object?[]?>(data, "GroupMembershipSIDs")?.OfType<string>().ToArray() ?? []
     };
 
@@ -175,6 +177,339 @@ internal static class GoCredentialGob
         => data.TryGetValue(key, out object? value) && value is T typed ? typed : default!;
 
     private static string GetText(Dictionary<string, object?> data, string key) => Get<string?>(data, key) ?? string.Empty;
+
+    private static DateTimeOffset GetTime(Dictionary<string, object?> data, string key)
+    {
+        if (!data.TryGetValue(key, out object? value))
+            return default;
+        return DecodeTime(Require<byte[]>(value)).Timestamp
+            ?? throw new FormatException("Credential gob timestamp is outside the managed time range.");
+    }
+
+    private static GoCredentialTime DecodeTime(byte[] data)
+    {
+        if (data.Length is not (15 or 16) || data[0] != (data.Length == 15 ? 1 : 2))
+            throw new FormatException("Invalid credential gob time.");
+        long seconds = BinaryPrimitives.ReadInt64BigEndian(data.AsSpan(1));
+        int nanos = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(9));
+        int offset = BinaryPrimitives.ReadInt16BigEndian(data.AsSpan(13)) * 60;
+        if (data.Length == 16)
+            offset += data[15];
+        if (offset == -60) // Go's UTC sentinel
+            offset = 0;
+        if (nanos is < 0 or >= 1_000_000_000)
+            throw new FormatException("Invalid credential gob time value.");
+
+        DateTimeOffset? timestamp = null;
+        if (seconds >= 0 && seconds <= DateTimeOffset.MaxValue.Ticks / TimeSpan.TicksPerSecond)
+        {
+            long ticks = seconds * TimeSpan.TicksPerSecond + nanos / 100;
+            var utc = new DateTimeOffset(ticks, TimeSpan.Zero);
+            timestamp = utc;
+            if (offset is >= -50400 and <= 50400 && offset % 60 == 0)
+            {
+                long localTicks = ticks + offset * TimeSpan.TicksPerSecond;
+                if (localTicks >= 0 && localTicks <= DateTimeOffset.MaxValue.Ticks)
+                    timestamp = utc.ToOffset(TimeSpan.FromSeconds(offset));
+            }
+        }
+        return new GoCredentialTime(seconds, nanos, offset, timestamp, data);
+    }
+
+    internal static (GoCredentialAttribute, JsonElement) SnapshotAttribute(GoCredentialAttribute attribute)
+    {
+        GoCredentialAttribute snapshot = CopyAttribute(attribute, 0);
+        return (snapshot, JsonSerializer.SerializeToElement(Project(snapshot.Type, snapshot.Value)));
+    }
+
+    private static GoCredentialAttribute CopyAttribute(GoCredentialAttribute attribute, int depth)
+    {
+        CheckDepth(depth);
+        if (string.IsNullOrEmpty(attribute.RegistrationName) || Encoding.UTF8.GetByteCount(attribute.RegistrationName) > 1024 ||
+            attribute.Type is null || attribute.Type.Kind == GoCredentialAttributeKind.Interface || attribute.Value is null)
+            throw new FormatException("Invalid Go credential attribute registration.");
+        return attribute with { Value = CopyValue(attribute.Type, attribute.Value, depth + 1)! };
+    }
+
+    private static object? CopyValue(GoCredentialAttributeType type, object? value, int depth)
+    {
+        CheckDepth(depth);
+        if (type.Kind == GoCredentialAttributeKind.Interface)
+            return value is null ? null : CopyAttribute(Require<GoCredentialAttribute>(value), depth);
+
+        switch (type.Kind)
+        {
+            case GoCredentialAttributeKind.Array:
+            case GoCredentialAttributeKind.Slice:
+                var sequence = Require<IReadOnlyList<object?>>(value);
+                CheckCount(sequence.Count);
+                if (type.Kind == GoCredentialAttributeKind.Array && sequence.Count != type.ArrayLength)
+                    throw new FormatException("Invalid Go credential attribute array length.");
+                return Array.AsReadOnly(sequence.Select(item => CopyValue(type.ElementType!, item, depth + 1)).ToArray());
+            case GoCredentialAttributeKind.Map:
+                var entries = Require<IReadOnlyList<KeyValuePair<object?, object?>>>(value);
+                CheckCount(entries.Count);
+                return Array.AsReadOnly(entries.Select(entry => new KeyValuePair<object?, object?>(
+                    CopyValue(type.KeyType!, entry.Key, depth + 1), CopyValue(type.ElementType!, entry.Value, depth + 1))).ToArray());
+            case GoCredentialAttributeKind.Structure:
+                var fields = Require<IReadOnlyDictionary<string, object?>>(value);
+                var copy = new Dictionary<string, object?>(StringComparer.Ordinal);
+                foreach (GoCredentialAttributeField field in type.Fields)
+                {
+                    if (fields.TryGetValue(field.Name, out object? item))
+                        copy.Add(field.Name, CopyValue(field.Type, item, depth + 1));
+                }
+                if (fields.Count != copy.Count)
+                    throw new FormatException("Go credential attribute contains fields absent from its schema.");
+                return new ReadOnlyDictionary<string, object?>(copy);
+            case GoCredentialAttributeKind.Bytes:
+            case GoCredentialAttributeKind.Opaque:
+                return (ReadOnlyMemory<byte>)(value is byte[] bytes ? (byte[])bytes.Clone() : Require<ReadOnlyMemory<byte>>(value).ToArray());
+            case GoCredentialAttributeKind.Boolean:
+                return Require<bool>(value);
+            case GoCredentialAttributeKind.String:
+                return Require<string>(value);
+            case GoCredentialAttributeKind.Time:
+                return value is GoCredentialTime exact ? exact : Require<DateTimeOffset>(value);
+            case GoCredentialAttributeKind.Complex:
+                return Require<Complex>(value);
+            case GoCredentialAttributeKind.SignedInteger when value is sbyte or short or int or long:
+                return Convert.ToInt64(value);
+            case GoCredentialAttributeKind.UnsignedInteger when value is byte or ushort or uint or ulong:
+                return Convert.ToUInt64(value);
+            case GoCredentialAttributeKind.FloatingPoint when value is float or double:
+                return Convert.ToDouble(value);
+            default:
+                throw new FormatException("Credential attribute value does not match its Go wire schema.");
+        }
+    }
+
+    private static T Require<T>(object? value)
+        => value is T typed ? typed : throw new FormatException("Credential attribute value does not match its Go wire schema.");
+
+    private static object? Project(GoCredentialAttributeType type, object? value)
+    {
+        switch (type.Kind)
+        {
+            case GoCredentialAttributeKind.Interface:
+                return value is GoCredentialAttribute registered ? Project(registered.Type, registered.Value) : null;
+            case GoCredentialAttributeKind.Structure:
+                var fields = Require<IReadOnlyDictionary<string, object?>>(value);
+                return type.Fields.Where(field => fields.ContainsKey(field.Name))
+                    .ToDictionary(field => field.Name, field => Project(field.Type, fields[field.Name]), StringComparer.Ordinal);
+            case GoCredentialAttributeKind.Array:
+            case GoCredentialAttributeKind.Slice:
+                return Require<IReadOnlyList<object?>>(value).Select(item => Project(type.ElementType!, item)).ToArray();
+            case GoCredentialAttributeKind.Map:
+                var entries = Require<IReadOnlyList<KeyValuePair<object?, object?>>>(value);
+                if (type.KeyType == AttributeType.String)
+                    return entries.ToDictionary(entry => Require<string>(entry.Key),
+                        entry => Project(type.ElementType!, entry.Value), StringComparer.Ordinal);
+                return entries.Select(entry => new
+                    { Key = Project(type.KeyType!, entry.Key), Value = Project(type.ElementType!, entry.Value) }).ToArray();
+            case GoCredentialAttributeKind.Time when value is GoCredentialTime exact:
+                return (object?)exact.Timestamp ?? new { exact.Seconds, exact.Nanosecond, exact.OffsetSeconds };
+            case GoCredentialAttributeKind.FloatingPoint:
+                return ProjectFloat(Require<double>(value));
+            case GoCredentialAttributeKind.Complex:
+                Complex complex = Require<Complex>(value);
+                return new { Real = ProjectFloat(complex.Real), Imaginary = ProjectFloat(complex.Imaginary) };
+            default:
+                return value;
+        }
+    }
+
+    private static object ProjectFloat(double value)
+        => double.IsFinite(value) ? value : value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static GoCredentialAttribute? InferAttribute(JsonElement value, int depth)
+    {
+        CheckDepth(depth);
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return null;
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            var entries = value.EnumerateObject().Select(property => new KeyValuePair<object?, object?>(
+                property.Name, InferAttribute(property.Value, depth + 1))).ToArray();
+            return new(AttributeMapName, Attributes, entries);
+        }
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            CheckCount(value.GetArrayLength());
+            var elements = value.EnumerateArray().Select(element => InferAttribute(element, depth + 1)).ToArray();
+            GoCredentialAttributeType elementType = elements.Length == 0 ? AttributeType.String : elements[0]?.Type ?? AttributeType.Interface;
+            if (elementType.Kind > GoCredentialAttributeKind.String || elements.Any(element => element?.Type != elementType))
+                return new(InterfaceSliceName, Interfaces, elements);
+
+            string name = "[]" + (elements.Length == 0 ? "string" : elements[0]!.RegistrationName);
+            return new(name, elementType == AttributeType.String ? Strings : AttributeType.Slice(name, elementType), elements.Select(element => element!.Value).ToArray());
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True or JsonValueKind.False => new("bool", AttributeType.Boolean, value.GetBoolean()),
+            JsonValueKind.String => new("string", AttributeType.String, value.GetString()!),
+            JsonValueKind.Number when value.TryGetInt64(out long integer) => new("int", AttributeType.SignedInteger, integer),
+            JsonValueKind.Number when value.TryGetUInt64(out ulong integer) => new("uint", AttributeType.UnsignedInteger, integer),
+            JsonValueKind.Number => new("float64", AttributeType.FloatingPoint, value.GetDouble()),
+            _ => throw new FormatException("Unsupported Go credential attribute type.")
+        };
+    }
+
+    private static void CheckDepth(int depth)
+    {
+        if (depth >= MaximumDepth)
+            throw new FormatException("Credential gob type nesting exceeds the supported limit.");
+    }
+
+    private static void CheckCount(int count)
+    {
+        if ((uint)count > MaximumCount)
+            throw new FormatException("Invalid credential gob collection count.");
+    }
+
+    private sealed class GobEncoder
+    {
+        private readonly GobWriter output = new();
+        private readonly Dictionary<GoCredentialAttributeType, int> typeIds = [];
+        private readonly Dictionary<(string Name, GoCredentialAttributeType Element), int> scalarSlices = [];
+
+        public byte[] Encode(GoCredentialAttributeType type, object value)
+        {
+            int id = GetTypeId(type, 0);
+            var data = new GobWriter();
+            data.WriteInteger(id);
+            if (type.Kind != GoCredentialAttributeKind.Structure)
+                data.WriteUnsigned(0);
+            WriteValue(data, type, value, 0);
+            output.WriteBytes(data.AsSpan());
+            return output.ToArray();
+        }
+
+        private int GetTypeId(GoCredentialAttributeType type, int depth)
+        {
+            CheckDepth(depth);
+            int primitive = Array.IndexOf(Scalars, type);
+            if (primitive >= 0)
+                return primitive + 1;
+            if (typeIds.TryGetValue(type, out int existing))
+                return existing;
+
+            var scalarSliceKey = (type.WireName, type.ElementType!);
+            bool scalarSlice = type.Kind == GoCredentialAttributeKind.Slice && Array.IndexOf(Scalars, type.ElementType) >= 0;
+            if (scalarSlice && scalarSlices.TryGetValue(scalarSliceKey, out int existingSlice))
+                return existingSlice;
+
+            if (typeIds.Count >= MaximumTypes)
+                throw new FormatException("Credential gob contains too many wire types.");
+            int id = 64 + typeIds.Count;
+            typeIds.Add(type, id);
+            if (scalarSlice)
+                scalarSlices.Add(scalarSliceKey, id);
+            TypeDefinition definition = type.Kind switch
+            {
+                GoCredentialAttributeKind.Structure => new(GobType.Structure, type.WireName, 0, 0,
+                    type.Fields.Select(field => new Field(field.Name, GetTypeId(field.Type, depth + 1))).ToArray()),
+                GoCredentialAttributeKind.Slice => new(GobType.Slice, type.WireName, GetTypeId(type.ElementType!, depth + 1), 0, []),
+                GoCredentialAttributeKind.Array => new(GobType.Array, type.WireName,
+                    GetTypeId(type.ElementType!, depth + 1), type.ArrayLength, []),
+                GoCredentialAttributeKind.Map => new(GobType.Map, type.WireName,
+                    GetTypeId(type.KeyType!, depth + 1), GetTypeId(type.ElementType!, depth + 1), []),
+                GoCredentialAttributeKind.Time => new(GobType.GobValue, "Time", 0, 0, []),
+                GoCredentialAttributeKind.Opaque => new((GobType)type.ExternalWireType, type.WireName, 0, 0, []),
+                _ => throw new FormatException("Unsupported Go credential attribute wire type.")
+            };
+            WriteType(output, id, definition);
+            return id;
+        }
+
+        private void WriteValue(GobWriter writer, GoCredentialAttributeType type, object? value, int depth)
+        {
+            CheckDepth(depth);
+            switch (type.Kind)
+            {
+                case GoCredentialAttributeKind.Boolean:
+                    writer.WriteUnsigned(Require<bool>(value) ? 1u : 0u);
+                    break;
+                case GoCredentialAttributeKind.SignedInteger:
+                    writer.WriteInteger(Require<long>(value));
+                    break;
+                case GoCredentialAttributeKind.UnsignedInteger:
+                    writer.WriteUnsigned(Require<ulong>(value));
+                    break;
+                case GoCredentialAttributeKind.FloatingPoint:
+                    writer.WriteFloat(Require<double>(value));
+                    break;
+                case GoCredentialAttributeKind.Complex:
+                    Complex complex = Require<Complex>(value);
+                    writer.WriteFloat(complex.Real);
+                    writer.WriteFloat(complex.Imaginary);
+                    break;
+                case GoCredentialAttributeKind.Bytes:
+                case GoCredentialAttributeKind.Opaque:
+                    writer.WriteBytes(value is byte[] bytes ? bytes : Require<ReadOnlyMemory<byte>>(value).Span);
+                    break;
+                case GoCredentialAttributeKind.String:
+                    writer.WriteString(Require<string>(value));
+                    break;
+                case GoCredentialAttributeKind.Time:
+                    if (value is GoCredentialTime exact)
+                        writer.WriteBytes(exact.Payload.Span);
+                    else
+                        writer.WriteTime(Require<DateTimeOffset>(value));
+                    break;
+                case GoCredentialAttributeKind.Interface:
+                    if (value is null)
+                    {
+                        writer.WriteUnsigned(0);
+                        break;
+                    }
+                    GoCredentialAttribute registered = Require<GoCredentialAttribute>(value);
+                    writer.WriteString(registered.RegistrationName);
+                    writer.WriteInteger(GetTypeId(registered.Type, depth + 1));
+                    var data = new GobWriter();
+                    if (registered.Type.Kind != GoCredentialAttributeKind.Structure)
+                        data.WriteUnsigned(0);
+                    WriteValue(data, registered.Type, registered.Value, depth + 1);
+                    writer.WriteBytes(data.AsSpan());
+                    break;
+                case GoCredentialAttributeKind.Array:
+                case GoCredentialAttributeKind.Slice:
+                    var sequence = Require<IReadOnlyList<object?>>(value);
+                    CheckCount(sequence.Count);
+                    writer.WriteUnsigned((uint)sequence.Count);
+                    foreach (object? item in sequence)
+                        WriteValue(writer, type.ElementType!, item, depth + 1);
+                    break;
+                case GoCredentialAttributeKind.Map:
+                    var entries = Require<IReadOnlyList<KeyValuePair<object?, object?>>>(value);
+                    CheckCount(entries.Count);
+                    writer.WriteUnsigned((uint)entries.Count);
+                    foreach ((object? key, object? item) in entries)
+                    {
+                        WriteValue(writer, type.KeyType!, key, depth + 1);
+                        WriteValue(writer, type.ElementType!, item, depth + 1);
+                    }
+                    break;
+                case GoCredentialAttributeKind.Structure:
+                    var fields = Require<IReadOnlyDictionary<string, object?>>(value);
+                    int last = -1;
+                    for (int index = 0; index < type.Fields.Count; index++)
+                    {
+                        GoCredentialAttributeField field = type.Fields[index];
+                        if (!fields.TryGetValue(field.Name, out object? item) || item is null)
+                            continue;
+                        writer.WriteUnsigned((uint)(index - last));
+                        last = index;
+                        WriteValue(writer, field.Type, item, depth + 1);
+                    }
+                    writer.WriteUnsigned(0);
+                    break;
+                default:
+                    throw new FormatException("Unsupported Go credential attribute wire type.");
+            }
+        }
+    }
 
     private static void WriteType(GobWriter output, int id, TypeDefinition type)
     {
@@ -192,7 +527,7 @@ internal static class GoCredentialGob
         message.WriteUnsigned(0);
         switch (type.Kind)
         {
-            case GobType.Structure:
+            case GobType.Structure when type.Fields.Length > 0:
                 message.WriteUnsigned(1); // Field
                 message.WriteUnsigned((uint)type.Fields.Length);
                 foreach (Field field in type.Fields)
@@ -204,9 +539,15 @@ internal static class GoCredentialGob
                     message.WriteUnsigned(0);
                 }
                 break;
+            case GobType.Array:
             case GobType.Slice:
                 message.WriteUnsigned(1); // Elem
                 message.WriteInteger(type.First);
+                if (type.Kind == GobType.Array && type.Second > 0)
+                {
+                    message.WriteUnsigned(1); // Len
+                    message.WriteInteger(type.Second);
+                }
                 break;
             case GobType.Map:
                 message.WriteUnsigned(1); // Key
@@ -221,160 +562,6 @@ internal static class GoCredentialGob
         output.WriteBytes(message.AsSpan());
     }
 
-    private static void WriteStructure(GobWriter writer, int type, object?[] fields, Dictionary<int, int> sliceTypes)
-    {
-        int last = -1;
-        for (int index = 0; index < fields.Length; index++)
-        {
-            object? value = fields[index];
-            if (value is null or "" or false || value is long signed && signed == 0 ||
-                value is DateTimeOffset time && time == default || value is IReadOnlyList<string> list && list.Count == 0)
-                continue;
-
-            writer.WriteUnsigned((uint)(index - last));
-            last = index;
-            switch (value)
-            {
-                case string text: writer.WriteString(text); break;
-                case bool flag: writer.WriteUnsigned(flag ? 1u : 0u); break;
-                case long number: writer.WriteInteger(number); break;
-                case DateTimeOffset timeValue: writer.WriteTime(timeValue); break;
-                case IReadOnlyList<string> names: writer.WriteStrings(names); break;
-                case object?[] structure: WriteStructure(writer, Types[type].Fields[index].Type, structure, sliceTypes); break;
-                case IReadOnlyDictionary<string, bool> groups:
-                    writer.WriteUnsigned((uint)groups.Count);
-                    foreach ((string name, bool enabled) in groups)
-                    {
-                        writer.WriteString(name);
-                        writer.WriteUnsigned(enabled ? 1u : 0u);
-                    }
-                    break;
-                case IReadOnlyDictionary<string, JsonElement> attributes:
-                    WriteAttributes(writer, attributes, sliceTypes);
-                    break;
-                default: throw new InvalidOperationException("Unsupported credential gob field.");
-            }
-        }
-        writer.WriteUnsigned(0);
-    }
-
-    private static void WriteAttributes(GobWriter writer, IReadOnlyDictionary<string, JsonElement> attributes,
-        Dictionary<int, int> sliceTypes)
-    {
-        writer.WriteUnsigned((uint)attributes.Count);
-        foreach ((string name, JsonElement value) in attributes)
-        {
-            writer.WriteString(name);
-            WriteAttribute(writer, name, value, sliceTypes);
-        }
-    }
-
-    private static void WriteAttribute(GobWriter writer, string name, JsonElement value, Dictionary<int, int> sliceTypes)
-    {
-        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-        {
-            writer.WriteUnsigned(0);
-            return;
-        }
-
-        int type;
-        string typeName;
-        var data = new GobWriter();
-        if (value.ValueKind == JsonValueKind.Object && name == KerberosCredentials.ActiveDirectoryAttribute &&
-            value.Deserialize<ActiveDirectoryCredentials>() is { } ad)
-        {
-            type = ActiveDirectoryId;
-            typeName = ActiveDirectoryType;
-            WriteStructure(data, type, [
-                ad.EffectiveName, ad.FullName, ad.UserID, ad.PrimaryGroupID,
-                ad.LogOnTime, ad.LogOffTime, ad.PasswordLastSet, ad.GroupMembershipSIDs,
-                ad.LogonDomainName, ad.LogonDomainID, ad.LogonServer
-            ], sliceTypes);
-        }
-        else if (value.ValueKind == JsonValueKind.Object)
-        {
-            type = AttributesId;
-            typeName = "map[string]interface {}";
-            data.WriteUnsigned(0);
-            var values = value.EnumerateObject().ToArray();
-            data.WriteUnsigned((uint)values.Length);
-            foreach (JsonProperty property in values)
-            {
-                data.WriteString(property.Name);
-                WriteAttribute(data, property.Name, property.Value, sliceTypes);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array)
-        {
-            int item = FindArrayType(value);
-            if (item == 0)
-                throw new FormatException($"The credential attribute {name} needs a homogeneous array.");
-            type = item == String ? StringsId : sliceTypes[item];
-            typeName = "[]" + ScalarName(item);
-            data.WriteUnsigned(0);
-            data.WriteUnsigned((uint)value.GetArrayLength());
-            foreach (JsonElement element in value.EnumerateArray())
-                WriteScalar(data, item, element);
-        }
-        else
-        {
-            type = GetScalarType(value);
-            typeName = ScalarName(type);
-            data.WriteUnsigned(0);
-            WriteScalar(data, type, value);
-        }
-
-        writer.WriteString(typeName);
-        writer.WriteInteger(type);
-        writer.WriteBytes(data.AsSpan());
-    }
-
-    private static int GetScalarType(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.True or JsonValueKind.False => Boolean,
-        JsonValueKind.String => String,
-        JsonValueKind.Number when value.TryGetInt64(out _) => Integer,
-        JsonValueKind.Number when value.TryGetUInt64(out _) => Unsigned,
-        JsonValueKind.Number => Floating,
-        _ => 0
-    };
-
-    private static int FindArrayType(JsonElement array)
-    {
-        int type = 0;
-        foreach (JsonElement value in array.EnumerateArray())
-        {
-            int item = GetScalarType(value);
-            if (item == 0 || type != 0 && type != item)
-                return 0;
-            type = item;
-        }
-        return type == 0 ? String : type;
-    }
-
-    private static string ScalarName(int type) => type switch
-    {
-        Boolean => "bool",
-        Integer => "int",
-        Unsigned => "uint",
-        Floating => "float64",
-        String => "string",
-        _ => throw new FormatException("Unsupported gokrb5 credential attribute type.")
-    };
-
-    private static void WriteScalar(GobWriter writer, int type, JsonElement value)
-    {
-        switch (type)
-        {
-            case Boolean: writer.WriteUnsigned(value.GetBoolean() ? 1u : 0u); break;
-            case Integer: writer.WriteInteger(value.GetInt64()); break;
-            case Unsigned: writer.WriteUnsigned(value.GetUInt64()); break;
-            case Floating: writer.WriteUnsigned(BinaryPrimitives.ReverseEndianness(BitConverter.DoubleToUInt64Bits(value.GetDouble()))); break;
-            case String: writer.WriteString(value.GetString()!); break;
-            default: throw new FormatException("Unsupported gokrb5 credential attribute value.");
-        }
-    }
-
     private sealed class GobWriter
     {
         private readonly System.Buffers.ArrayBufferWriter<byte> output = new();
@@ -384,6 +571,8 @@ internal static class GoCredentialGob
 
         public void WriteUnsigned(ulong value)
         {
+            if (output.WrittenCount >= MaximumBytes)
+                throw new FormatException("Credential gob exceeds the supported size.");
             Span<byte> bytes = output.GetSpan(9);
             if (value < 128)
             {
@@ -394,6 +583,8 @@ internal static class GoCredentialGob
             Span<byte> encoded = stackalloc byte[8];
             BinaryPrimitives.WriteUInt64BigEndian(encoded, value);
             int count = (64 - System.Numerics.BitOperations.LeadingZeroCount(value) + 7) / 8;
+            if (count >= MaximumBytes - output.WrittenCount)
+                throw new FormatException("Credential gob exceeds the supported size.");
             bytes[0] = (byte)(256 - count);
             encoded[^count..].CopyTo(bytes[1..]);
             output.Advance(count + 1);
@@ -404,18 +595,16 @@ internal static class GoCredentialGob
         public void WriteBytes(ReadOnlySpan<byte> value)
         {
             WriteUnsigned((uint)value.Length);
+            if (value.Length > MaximumBytes - output.WrittenCount)
+                throw new FormatException("Credential gob exceeds the supported size.");
             value.CopyTo(output.GetSpan(value.Length));
             output.Advance(value.Length);
         }
 
         public void WriteString(string value) => WriteBytes(Encoding.UTF8.GetBytes(value));
 
-        public void WriteStrings(IReadOnlyList<string> values)
-        {
-            WriteUnsigned((uint)values.Count);
-            foreach (string value in values)
-                WriteString(value);
-        }
+        public void WriteFloat(double value)
+            => WriteUnsigned(BinaryPrimitives.ReverseEndianness(BitConverter.DoubleToUInt64Bits(value)));
 
         public void WriteTime(DateTimeOffset time)
         {
@@ -428,30 +617,44 @@ internal static class GoCredentialGob
         }
     }
 
-    private sealed class GobReader(ReadOnlyMemory<byte> input)
+    private sealed class GobReader
     {
+        private readonly ReadOnlyMemory<byte> input;
         private int position;
         private int messageEnd;
         private readonly Dictionary<int, TypeDefinition> types = [];
+        private readonly Dictionary<int, GoCredentialAttributeType> schemas = [];
+
+        public GobReader(ReadOnlyMemory<byte> input)
+        {
+            if (input.Length > MaximumBytes)
+                throw new FormatException("Credential gob exceeds the supported size.");
+            this.input = input;
+        }
+
+        public void CheckEnd()
+        {
+            if (position != messageEnd || position != input.Length)
+                throw new FormatException("Unexpected data after the credential gob value.");
+        }
 
         public byte[]? ReadSessionCredentials()
         {
             int id = ReadTypeId(false);
             if (!types.TryGetValue(id, out TypeDefinition? type) ||
-                type is not { Kind: GobType.Map, First: Interface, Second: Interface } || ReadUnsigned() != 0)
+                type is not { Kind: GobType.Map, First: (int)ScalarId.Interface, Second: (int)ScalarId.Interface } || ReadUnsigned() != 0)
                 throw new FormatException("Expected a Gorilla cookie session map.");
 
             byte[]? credentials = null;
             int count = ReadCount();
             for (int index = 0; index < count; index++)
             {
-                object? key = ReadValue(Interface, 0);
-                object? value = ReadValue(Interface, 0);
-                if (key is string name && name == SessionCredentials)
-                    credentials = value as byte[];
+                object? key = ReadValue((int)ScalarId.Interface, 0);
+                object? value = ReadValue((int)ScalarId.Interface, 0);
+                if (key is InterfaceValue { Value: SessionCredentials } && value is InterfaceValue registered)
+                    credentials = registered.Value as byte[];
             }
-            if (position != messageEnd || position != input.Length)
-                throw new FormatException("Unexpected data after Gorilla cookie session map.");
+            CheckEnd();
             return credentials;
         }
 
@@ -469,14 +672,14 @@ internal static class GoCredentialGob
                 int id = checked((int)ReadInteger());
                 if (id > 0)
                     return id;
-                if (id > -64 || types.Count >= 128)
+                if (id is > -64 or int.MinValue || types.Count >= MaximumTypes)
                     throw new FormatException("Invalid credential gob type identifier.");
                 ReadTypeDefinition(-id);
                 if (position < messageEnd)
                 {
                     if (!interfaceValue)
                         throw new FormatException("Unexpected data following a gob type definition.");
-                    ReadUnsigned();
+                    ReadDelimitedEnd();
                 }
             }
         }
@@ -505,65 +708,84 @@ internal static class GoCredentialGob
             int first = 0;
             int second = 0;
             Field[] fields = [];
-            if (kind is GobType.Structure or GobType.Slice or GobType.Map or GobType.Array)
+            int field = -1;
+            while (ReadUnsigned() is ulong delta && delta != 0)
             {
-                if (ReadUnsigned() != 1)
-                    throw new FormatException("Missing credential gob type fields.");
-                if (kind == GobType.Structure)
+                field = checked(field + (int)delta);
+                switch (kind, field)
                 {
-                    int count = ReadCount();
-                    fields = new Field[count];
-                    for (int index = 0; index < fields.Length; index++)
-                    {
-                        if (ReadUnsigned() != 1)
-                            throw new FormatException("Missing credential gob field name.");
-                        string fieldName = ReadString();
-                        if (ReadUnsigned() != 1)
-                            throw new FormatException("Missing credential gob field type.");
-                        fields[index] = new(fieldName, checked((int)ReadInteger()));
-                        if (ReadUnsigned() != 0)
-                            throw new FormatException("Unexpected credential gob field type data.");
-                    }
-                }
-                else
-                {
-                    first = checked((int)ReadInteger());
-                    if (kind == GobType.Map || kind == GobType.Array)
-                    {
-                        if (ReadUnsigned() != 1)
-                            throw new FormatException("Missing credential gob collection type.");
+                    case (GobType.Structure, 0):
+                        fields = new Field[ReadCount()];
+                        var names = new HashSet<string>(StringComparer.Ordinal);
+                        for (int index = 0; index < fields.Length; index++)
+                        {
+                            if (ReadUnsigned() != 1)
+                                throw new FormatException("Missing credential gob field name.");
+                            string fieldName = ReadString();
+                            if (fieldName.Length == 0 || !names.Add(fieldName) || ReadUnsigned() != 1)
+                                throw new FormatException("Invalid credential gob field name or type.");
+                            fields[index] = new(fieldName, ReadWireTypeId());
+                            if (ReadUnsigned() != 0)
+                                throw new FormatException("Unexpected credential gob field type data.");
+                        }
+                        break;
+                    case (GobType.Array or GobType.Slice or GobType.Map, 0):
+                        first = ReadWireTypeId();
+                        break;
+                    case (GobType.Map, 1):
+                        second = ReadWireTypeId();
+                        break;
+                    case (GobType.Array, 1):
                         second = checked((int)ReadInteger());
-                    }
+                        CheckCount(second);
+                        break;
+                    default:
+                        throw new FormatException("Unknown credential gob type field.");
                 }
             }
 
-            if (ReadUnsigned() != 0 || ReadUnsigned() != 0 || types.ContainsKey(id))
+            if ((kind is GobType.Array or GobType.Slice or GobType.Map && first == 0) ||
+                (kind == GobType.Map && second == 0) || ReadUnsigned() != 0 || !types.TryAdd(id, new(kind, name, first, second, fields)))
                 throw new FormatException("Invalid credential gob type end.");
-            types.Add(id, new(kind, name, first, second, fields));
+        }
+
+        private int ReadWireTypeId()
+        {
+            int id = checked((int)ReadInteger());
+            if (id is <= 0 or (> (int)ScalarId.Interface and < 64))
+                throw new FormatException("Invalid credential gob wire type identifier.");
+            return id;
         }
 
         public object? ReadValue(int id, int depth)
         {
-            if (depth >= 32)
-                throw new FormatException("Credential gob type nesting exceeds the supported limit.");
-            switch (id)
+            CheckDepth(depth);
+            switch ((ScalarId)id)
             {
-                case Boolean: return ReadUnsigned() != 0;
-                case Integer: return ReadInteger();
-                case Unsigned: return ReadUnsigned();
-                case Floating: return BitConverter.UInt64BitsToDouble(BinaryPrimitives.ReverseEndianness(ReadUnsigned()));
-                case Bytes: return ReadBytes().ToArray();
-                case String: return ReadString();
-                case Interface:
+                case ScalarId.Boolean: return ReadUnsigned() != 0;
+                case ScalarId.Integer: return ReadInteger();
+                case ScalarId.Unsigned: return ReadUnsigned();
+                case ScalarId.Floating: return ReadFloat();
+                case ScalarId.Bytes: return ReadBytes().ToArray();
+                case ScalarId.String: return ReadString();
+                case ScalarId.Complex: return new Complex(ReadFloat(), ReadFloat());
+                case ScalarId.Interface:
                     string name = ReadString();
                     if (name.Length == 0)
                         return null;
+                    if (Encoding.UTF8.GetByteCount(name) > 1024)
+                        throw new FormatException("Credential gob registration name is too long.");
                     int concrete = ReadTypeId(true);
-                    ReadUnsigned(); // The delimited interface may contain further type definitions.
+                    int end = ReadDelimitedEnd();
+                    int knownTypes = types.Count;
                     if ((!types.TryGetValue(concrete, out TypeDefinition? concreteType) || concreteType.Kind != GobType.Structure) &&
                         ReadUnsigned() != 0)
                         throw new FormatException("Invalid credential gob interface value prefix.");
-                    return ReadValue(concrete, depth + 1);
+                    object? value = ReadValue(concrete, depth + 1);
+                    // A nested registration can split a value across several delimited segments.
+                    if (knownTypes == types.Count && position != end)
+                        throw new FormatException("Invalid gob interface value length.");
+                    return new InterfaceValue(name, concrete, value);
             }
 
             if (!types.TryGetValue(id, out TypeDefinition? type))
@@ -578,14 +800,17 @@ internal static class GoCredentialGob
                     if ((uint)index >= (uint)type.Fields.Length)
                         throw new FormatException("Invalid credential gob structure field index.");
                     Field field = type.Fields[index];
-                    result[field.Name] = ReadValue(field.Type, depth + 1);
+                    result.Add(field.Name, ReadValue(field.Type, depth + 1));
                 }
                 return result;
             }
 
             if (type.Kind is GobType.Array or GobType.Slice)
             {
-                var result = new object?[ReadCount()];
+                int count = ReadCount();
+                if (type.Kind == GobType.Array && count != type.Second)
+                    throw new FormatException("Invalid credential gob array length.");
+                var result = new object?[count];
                 for (int index = 0; index < result.Length; index++)
                     result[index] = ReadValue(type.First, depth + 1);
                 return result;
@@ -593,23 +818,103 @@ internal static class GoCredentialGob
 
             if (type.Kind == GobType.Map)
             {
-                int count = ReadCount();
-                if (type.First != String)
-                    throw new FormatException("Credential gob maps require string keys.");
-                var result = new Dictionary<string, object?>(StringComparer.Ordinal);
-                for (int index = 0; index < count; index++)
-                    result[ReadString()] = ReadValue(type.Second, depth + 1);
+                var result = new KeyValuePair<object?, object?>[ReadCount()];
+                for (int index = 0; index < result.Length; index++)
+                    result[index] = new(ReadValue(type.First, depth + 1), ReadValue(type.Second, depth + 1));
                 return result;
             }
 
-            ReadOnlySpan<byte> data = ReadBytes();
-            return type.Name == "Time" ? ReadTime(data) : data.ToArray();
+            return ReadBytes().ToArray();
         }
+
+        public GoCredentialAttribute ConvertAttribute(InterfaceValue value, int depth = 0)
+        {
+            CheckDepth(depth);
+            if (value.Name == TimeRegistrationName &&
+                types.TryGetValue(value.Type, out TypeDefinition? definition) &&
+                definition is { Kind: GobType.GobValue, Name: "Time" })
+                return new(value.Name, AttributeType.Time, DecodeTime(Require<byte[]>(value.Value)));
+
+            GoCredentialAttributeType schema = ConvertType(value.Type, 0);
+            return new(value.Name, schema, ConvertValue(schema, value.Value, depth + 1)!);
+        }
+
+        private GoCredentialAttributeType ConvertType(int id, int depth)
+        {
+            CheckDepth(depth);
+            if (id is >= (int)ScalarId.Boolean and <= (int)ScalarId.Interface)
+                return Scalars[id - 1];
+            if (schemas.TryGetValue(id, out GoCredentialAttributeType? schema))
+                return schema;
+            if (!types.TryGetValue(id, out TypeDefinition? definition))
+                throw new FormatException("Unknown credential gob wire type.");
+            GoCredentialAttributeKind kind = definition.Kind switch
+            {
+                GobType.Array => GoCredentialAttributeKind.Array,
+                GobType.Slice => GoCredentialAttributeKind.Slice,
+                GobType.Structure => GoCredentialAttributeKind.Structure,
+                GobType.Map => GoCredentialAttributeKind.Map,
+                _ => GoCredentialAttributeKind.Opaque
+            };
+            schema = new(kind, definition.Name) { ExternalWireType = (int)definition.Kind };
+            schemas.Add(id, schema);
+            if (kind is GoCredentialAttributeKind.Array or GoCredentialAttributeKind.Slice)
+                schema.ElementType = ConvertType(definition.First, depth + 1);
+            if (kind == GoCredentialAttributeKind.Array)
+                schema.ArrayLength = definition.Second;
+            if (kind == GoCredentialAttributeKind.Map)
+            {
+                schema.KeyType = ConvertType(definition.First, depth + 1);
+                schema.ElementType = ConvertType(definition.Second, depth + 1);
+            }
+            if (kind == GoCredentialAttributeKind.Structure)
+                schema.Fields = Array.AsReadOnly(definition.Fields
+                    .Select(field => new GoCredentialAttributeField(field.Name, ConvertType(field.Type, depth + 1))).ToArray());
+            return schema;
+        }
+
+        private object? ConvertValue(GoCredentialAttributeType type, object? value, int depth)
+        {
+            CheckDepth(depth);
+            return type.Kind switch
+            {
+                GoCredentialAttributeKind.Interface => value is InterfaceValue registered ? ConvertAttribute(registered, depth) : null,
+                GoCredentialAttributeKind.Array or GoCredentialAttributeKind.Slice => Require<object?[]>(value)
+                    .Select(item => ConvertValue(type.ElementType!, item, depth + 1)).ToArray(),
+                GoCredentialAttributeKind.Map => Require<KeyValuePair<object?, object?>[]>(value).Select(entry =>
+                    new KeyValuePair<object?, object?>(ConvertValue(type.KeyType!, entry.Key, depth + 1),
+                        ConvertValue(type.ElementType!, entry.Value, depth + 1))).ToArray(),
+                GoCredentialAttributeKind.Structure => ConvertStructure(type.Fields, Require<Dictionary<string, object?>>(value), depth),
+                _ => value
+            };
+        }
+
+        private Dictionary<string, object?> ConvertStructure(IReadOnlyList<GoCredentialAttributeField> fields,
+            Dictionary<string, object?> values, int depth)
+        {
+            var result = new Dictionary<string, object?>(values.Count, StringComparer.Ordinal);
+            foreach (GoCredentialAttributeField field in fields)
+                if (values.TryGetValue(field.Name, out object? value))
+                    result.Add(field.Name, ConvertValue(field.Type, value, depth + 1));
+            return result;
+        }
+
+        private int ReadDelimitedEnd()
+        {
+            int length = checked((int)ReadUnsigned());
+            if (length <= 0 || length > messageEnd - position)
+                throw new FormatException("Invalid gob delimited value length.");
+            return position + length;
+        }
+
+        private double ReadFloat()
+            => BitConverter.UInt64BitsToDouble(BinaryPrimitives.ReverseEndianness(ReadUnsigned()));
 
         private int ReadCount()
         {
             int count = checked((int)ReadUnsigned());
-            if (count < 0 || count > 65536 || count > input.Length - position)
+            CheckCount(count);
+            if (count > input.Length - position)
                 throw new FormatException("Invalid credential gob collection count.");
             return count;
         }
@@ -651,18 +956,5 @@ internal static class GoCredentialGob
 
         private string ReadString() => Encoding.UTF8.GetString(ReadBytes());
 
-        private static DateTimeOffset ReadTime(ReadOnlySpan<byte> data)
-        {
-            if (data.Length is not (15 or 16) || data[0] != (data.Length == 15 ? 1 : 2))
-                throw new FormatException("Invalid credential gob time.");
-            long seconds = BinaryPrimitives.ReadInt64BigEndian(data[1..]);
-            int nanos = BinaryPrimitives.ReadInt32BigEndian(data[9..]);
-            short offset = BinaryPrimitives.ReadInt16BigEndian(data[13..]);
-            if (nanos is < 0 or >= 1_000_000_000 || offset is < -840 or > 840)
-                throw new FormatException("Invalid credential gob time value.");
-            long ticks = checked(seconds * TimeSpan.TicksPerSecond + nanos / 100);
-            var utc = new DateTimeOffset(ticks, TimeSpan.Zero);
-            return offset is -1 or 0 ? utc : utc.ToOffset(TimeSpan.FromMinutes(offset));
-        }
     }
 }
