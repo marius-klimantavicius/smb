@@ -1,0 +1,196 @@
+Run started 2026-11-25T15:32:39Z
+Host kernel 6.8.0-138-generic
+/proc/modules: CIFS absent
+/proc/filesystems: CIFS absent
+/proc/self/mountinfo: CIFS absent
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)
+busybox-static	1:1.36.1-6ubuntu3.1
+linux-modules-6.8.0-138-generic	6.8.0-138.138
+linux-modules-extra-6.8.0-138-generic	6.8.0-138.138
+kernel.deb: OK
+cifs-utils.deb: OK
+smbclient.deb: OK
+6.8.0-138-generic SMP preempt mod_unload modversions
+Go d07dc723a2926177b4bc20c806d95cb2c3b1c70a
+go version go1.26.0 linux/amd64
+all modules verified
+C# c08a2d4174eb53d868c0497425a6523cf57516d5
+.NET SDK 10.0.114
+Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:02.23
+Samba image sha256:c69a9e00d0f2a0bb3258fd2d6900a2a1fd5c92f8e14d38099d87c5b6b4e57a0c
+samba	2:4.19.5+dfsg-4ubuntu9.8
+=== Guest kernel mount probes ===
+6.8.0-138-generic
+mount.cifs version: 7.0
+Guest CIFS module version 2.47
+91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938  /payload.bin
+=== Samba //10.0.2.102/share:1445 ===
+mount error(13): Permission denied
+Refer to the mount.cifs(8) manual page (e.g. man mount.cifs) and kernel log messages (dmesg)
+bad-password mount exit=32
+//10.0.2.102/share /mnt/smb cifs rw,relatime,vers=3.02,sec=ntlmsspi,cache=none,upcall_target=app,username=alice,domain=WORKGROUP,uid=0,noforceuid,gid=0,noforcegid,addr=10.0.2.102,file_mode=0755,dir_mode=0755,soft,nounix,nodfs,serverino,mapposix,rsize=4194304,wsize=4194304,bsize=1048576,echo_interval=60,nosharesock,actimeo=1,closetimeo=1 0 0
+create/write passed
+91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938  /readback.bin
+remove and empty listing passed
+RESULT Samba pass
+unmount passed
+=== Go //10.0.2.100/share:1445 ===
+mount error(22): Invalid argument
+Refer to the mount.cifs(8) manual page (e.g. man mount.cifs) and kernel log messages (dmesg)
+bad-password mount exit=32
+mount error(22): Invalid argument
+Refer to the mount.cifs(8) manual page (e.g. man mount.cifs) and kernel log messages (dmesg)
+valid-password mount exit=32
+RESULT Go mount-failed
+=== CSharp //10.0.2.101/share:1445 ===
+mount error(22): Invalid argument
+Refer to the mount.cifs(8) manual page (e.g. man mount.cifs) and kernel log messages (dmesg)
+bad-password mount exit=32
+mount error(22): Invalid argument
+Refer to the mount.cifs(8) manual page (e.g. man mount.cifs) and kernel log messages (dmesg)
+valid-password mount exit=32
+RESULT CSharp mount-failed
+[    0.666402] CIFS: Attempting to mount //10.0.2.102/share
+[    0.676844] CIFS: Status code returned 0xc000006d STATUS_LOGON_FAILURE
+[    0.676850] CIFS: VFS: \\10.0.2.102 Send error in SessSetup = -13
+[    0.676856] CIFS: VFS: cifs_mount failed w/return code = -13
+[    0.679908] CIFS: Attempting to mount //10.0.2.102/share
+[    3.599670] CIFS: Attempting to mount //10.0.2.100/share
+[    3.604230] CIFS: VFS: blob signature incorrect
+[    3.604233] CIFS: VFS: \\10.0.2.100 Send error in SessSetup = -22
+[    3.604237] CIFS: VFS: cifs_mount failed w/return code = -22
+[    3.607043] CIFS: Attempting to mount //10.0.2.100/share
+[    3.611273] CIFS: VFS: blob signature incorrect
+[    3.611276] CIFS: VFS: \\10.0.2.100 Send error in SessSetup = -22
+[    3.611282] CIFS: VFS: cifs_mount failed w/return code = -22
+[    3.615115] CIFS: Attempting to mount //10.0.2.101/share
+[    3.651656] CIFS: VFS: blob signature incorrect
+[    3.651663] CIFS: VFS: \\10.0.2.101 Send error in SessSetup = -22
+[    3.651675] CIFS: VFS: cifs_mount failed w/return code = -22
+[    3.655007] CIFS: Attempting to mount //10.0.2.101/share
+[    3.661068] CIFS: VFS: blob signature incorrect
+[    3.661072] CIFS: VFS: \\10.0.2.101 Send error in SessSetup = -22
+[    3.661082] CIFS: VFS: cifs_mount failed w/return code = -22
+guest CIFS unloaded
+guest checks complete
+guest shutdown
+[    4.615626] reboot: Power down
+=== Kernel guest SMB headers ===
+33146:127.0.0.1:33145 #1 request: NEGOTIATE signed=False offers=0x0302 security=0x0002
+33146:127.0.0.1:33145 #1 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000047
+33146:127.0.0.1:33145 #1 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=raw ntlm-flags=0xe2088235
+33146:127.0.0.1:33145 #1 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=raw ntlm-flags=0xe28a8235
+33146:127.0.0.1:33145 #1 request: SESSION_SETUP signed=False token=NTLMSSP-3 format=raw ntlm-flags=0xe28aa235
+33146:127.0.0.1:33145 #1 response: SESSION_SETUP signed=False status=0xc000006d
+33146:127.0.0.1:33145 #2 request: NEGOTIATE signed=False offers=0x0302 security=0x0002
+33146:127.0.0.1:33145 #2 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000047
+33146:127.0.0.1:33145 #2 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=raw ntlm-flags=0xe2088235
+33146:127.0.0.1:33145 #2 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=raw ntlm-flags=0xe28a8235
+33146:127.0.0.1:33145 #2 request: SESSION_SETUP signed=False token=NTLMSSP-3 format=raw ntlm-flags=0xe28aa235
+33146:127.0.0.1:33145 #2 response: SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+33146:127.0.0.1:33145 #2 request: TREE_CONNECT signed=True
+33146:127.0.0.1:33145 #2 response: TREE_CONNECT signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: IOCTL signed=True
+33146:127.0.0.1:33145 #2 response: IOCTL signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: CREATE signed=True
+33146:127.0.0.1:33145 #2 response: CREATE signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: QUERY_INFO signed=True
+33146:127.0.0.1:33145 #2 response: QUERY_INFO signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: CLOSE signed=True
+33146:127.0.0.1:33145 #2 response: CLOSE signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 response: CREATE signed=True status=0xc0000034
+33146:127.0.0.1:33145 #2 response: QUERY_INFO signed=True status=0xc0000034
+33146:127.0.0.1:33145 #2 response: CLOSE signed=True status=0xc0000034
+33146:127.0.0.1:33145 #2 request: FLUSH signed=True
+33146:127.0.0.1:33145 #2 response: FLUSH signed=False status=0x00000103
+33146:127.0.0.1:33145 #2 response: FLUSH signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: SET_INFO signed=True
+33146:127.0.0.1:33145 #2 response: SET_INFO signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: WRITE signed=True
+33146:127.0.0.1:33145 #2 response: WRITE signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: READ signed=True
+33146:127.0.0.1:33145 #2 response: READ signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 response: READ signed=True status=0xc0000011
+33146:127.0.0.1:33145 #2 request: QUERY_DIRECTORY signed=True
+33146:127.0.0.1:33145 #2 response: QUERY_DIRECTORY signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 response: QUERY_DIRECTORY signed=True status=0x80000006
+33146:127.0.0.1:33145 #2 request: TREE_DISCONNECT signed=True
+33146:127.0.0.1:33145 #2 response: TREE_DISCONNECT signed=True status=0x00000000
+33146:127.0.0.1:33145 #2 request: LOGOFF signed=True
+33146:127.0.0.1:33145 #2 response: LOGOFF signed=True status=0x00000000
+31146:127.0.0.1:31145 #3 request: NEGOTIATE signed=False offers=0x0302 security=0x0002
+31146:127.0.0.1:31145 #3 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+31146:127.0.0.1:31145 #3 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=raw ntlm-flags=0xe2088235
+31146:127.0.0.1:31145 #3 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+31146:127.0.0.1:31145 #4 request: NEGOTIATE signed=False offers=0x0302 security=0x0002
+31146:127.0.0.1:31145 #4 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+31146:127.0.0.1:31145 #4 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=raw ntlm-flags=0xe2088235
+31146:127.0.0.1:31145 #4 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+32146:127.0.0.1:32145 #5 request: NEGOTIATE signed=False offers=0x0302 security=0x0002
+32146:127.0.0.1:32145 #5 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000004
+32146:127.0.0.1:32145 #5 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=raw ntlm-flags=0xe2088235
+32146:127.0.0.1:32145 #5 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+32146:127.0.0.1:32145 #6 request: NEGOTIATE signed=False offers=0x0302 security=0x0002
+32146:127.0.0.1:32145 #6 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000004
+32146:127.0.0.1:32145 #6 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=raw ntlm-flags=0xe2088235
+32146:127.0.0.1:32145 #6 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+=== Signed smbclient tree controls ===
+Version 4.19.5-Ubuntu
+Go
+smbclient tree passed
+CSharp
+tree connect failed: NT_STATUS_ACCESS_DENIED
+smbclient exit=1
+Samba
+smbclient tree passed
+=== smbclient SMB headers ===
+31146:127.0.0.1:31145 #7 request: NEGOTIATE signed=False offers=0x0302 security=0x0003
+31146:127.0.0.1:31145 #7 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+31146:127.0.0.1:31145 #7 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=wrapped ntlm-flags=0x62088215
+31146:127.0.0.1:31145 #7 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+31146:127.0.0.1:31145 #7 request: SESSION_SETUP signed=False token=NTLMSSP-3 format=wrapped ntlm-flags=0x62088215
+31146:127.0.0.1:31145 #7 response: SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+31146:127.0.0.1:31145 #7 request: TREE_CONNECT signed=True
+31146:127.0.0.1:31145 #7 response: TREE_CONNECT signed=True status=0x00000000
+31146:127.0.0.1:31145 #7 request: IOCTL signed=True
+31146:127.0.0.1:31145 #7 response: IOCTL signed=True status=0x00000000
+31146:127.0.0.1:31145 #7 request: TREE_DISCONNECT signed=True
+31146:127.0.0.1:31145 #7 response: TREE_DISCONNECT signed=True status=0x00000000
+32146:127.0.0.1:32145 #8 request: NEGOTIATE signed=False offers=0x0302 security=0x0003
+32146:127.0.0.1:32145 #8 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000004
+32146:127.0.0.1:32145 #8 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=wrapped ntlm-flags=0x62088215
+32146:127.0.0.1:32145 #8 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+32146:127.0.0.1:32145 #8 request: SESSION_SETUP signed=False token=NTLMSSP-3 format=wrapped ntlm-flags=0x62088215
+32146:127.0.0.1:32145 #8 response: SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+32146:127.0.0.1:32145 #8 request: TREE_CONNECT signed=True
+32146:127.0.0.1:32145 #8 response: TREE_CONNECT signed=True status=0x00000000
+32146:127.0.0.1:32145 #8 request: IOCTL signed=True
+32146:127.0.0.1:32145 #8 response: IOCTL signed=True status=0x00000000
+33146:127.0.0.1:33145 #9 request: NEGOTIATE signed=False offers=0x0302 security=0x0003
+33146:127.0.0.1:33145 #9 response: NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x0000004f
+33146:127.0.0.1:33145 #9 request: SESSION_SETUP signed=False token=NTLMSSP-1 format=wrapped ntlm-flags=0x62088215
+33146:127.0.0.1:33145 #9 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x628a8215
+33146:127.0.0.1:33145 #9 request: SESSION_SETUP signed=False token=NTLMSSP-3 format=wrapped ntlm-flags=0x62088215
+33146:127.0.0.1:33145 #9 response: SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+33146:127.0.0.1:33145 #9 request: TREE_CONNECT signed=True
+33146:127.0.0.1:33145 #9 response: TREE_CONNECT signed=True status=0x00000000
+33146:127.0.0.1:33145 #9 request: IOCTL signed=True
+33146:127.0.0.1:33145 #9 response: IOCTL signed=True status=0x00000000
+33146:127.0.0.1:33145 #9 response: IOCTL signed=True status=0xc0000225
+33146:127.0.0.1:33145 #9 request: TREE_DISCONNECT signed=True
+33146:127.0.0.1:33145 #9 response: TREE_DISCONNECT signed=True status=0x00000000
+go-share backend after probes: empty
+cs-share backend after probes: empty
+Samba backend after probes: empty
+Host CIFS state after guest exit
+/proc/modules: CIFS absent
+/proc/filesystems: CIFS absent
+/proc/self/mountinfo: CIFS absent
+Samba control container removed
+Fixture listeners closed
+temporary fixture removed

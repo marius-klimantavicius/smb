@@ -2,6 +2,8 @@
 
 On 2026-11-25, Samba `smbclient` and the independent libsmb2 client presented genuine Samba AD-issued CIFS tickets to both repository servers. Both servers returned signed `STATUS_SUCCESS` in SESSION_SETUP. `smbclient` subsequently reported `NT_STATUS_INTERNAL_ERROR`, and libsmb2 exited with signal 11. Both clients stopped before TREE_CONNECT with either server. The same clients completed signed and encrypted Kerberos file workflows against the Samba AD file service. [Historical Samba CLI run](../../upstream-baseline.md#kdc-and-server-tests)
 
+The Phase 5 Linux kernel CIFS guest completed signed SMB 3.0.2 file operations against Samba and stopped at the NTLM challenge against the pinned Go and current C# hosts. [Kernel CIFS results and reproduction](kernel-cifs.md)
+
 ## Builds and fixture
 
 | Component | Version or source |

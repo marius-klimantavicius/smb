@@ -1,0 +1,51 @@
+# Phase 5 Linux kernel CIFS verification
+
+On 2026-11-25, the Linux kernel CIFS client in a disposable KVM guest completed authenticated, signed SMB 3.0.2 create, write, read, hash, and delete against Samba. The same mount against each repository host stopped at the first NTLM challenge. [Guest serial log and SMB headers](kernel-cifs.txt)
+
+## Versions and settings
+
+| Component | Exact build or settings |
+| --- | --- |
+| Guest | Ubuntu amd64 kernel `6.8.0-138-generic` from package `6.8.0-138.138`, matching Ubuntu CIFS module `2.47`, BusyBox static `1:1.36.1-6ubuntu3.1`, and `mount.cifs` 7.0 from `cifs-utils` `2:7.0-2ubuntu0.6`. QEMU/KVM 8.2.2, package `1:8.2.2+ds-0ubuntu1.18`, one vCPU, 256 MiB RAM, and a RAM-only initramfs. |
+| Kernel client | `mount.cifs //ADDRESS/share /mnt/smb -o credentials=/credentials,port=1445,vers=3.02,sec=ntlmsspi,cache=none,nosharesock,nodfs`. The guest required signing and used the synthetic `WORKGROUP\alice` account with the hosts’ fixture password `secret`. Each target received a separate connection with an incorrect password before the valid-password attempt. |
+| Go | `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, Go 1.26.0, `CGO_ENABLED=0`, public `examples/ntlm-auth` with `-addr 127.0.0.1:31145 -dir <temporary Go share>`. Guest `10.0.2.100:1445` via observer `127.0.0.1:31146`. Negotiated SMB 3.0.2 with signing enabled (`0x0001`). |
+| C# | `c08a2d4174eb53d868c0497425a6523cf57516d5`, Release build from the Git archive, .NET SDK 10.0.114 and runtime 10.0.14. `Smb.Host.dll ntlm-auth --addr 127.0.0.1:32145 --dir <temporary C# share> --require-signing --dialect 0302`. Guest `10.0.2.101:1445` via observer `127.0.0.1:32146`. Negotiated SMB 3.0.2 with signing required (`0x0003`). |
+| Samba control | Standalone `smbd` 4.19.5-Ubuntu, package `2:4.19.5+dfsg-4ubuntu9.8`. Docker image `sha256:c69a9e00d0f2a0bb3258fd2d6900a2a1fd5c92f8e14d38099d87c5b6b4e57a0c`. `security = user`, `ntlm auth = ntlmv2-only`, `map to guest = never`, `server signing = mandatory`, and minimum and maximum protocol `SMB3_02`. Writable `share` restricted to `alice`. Guest `10.0.2.102:1445` via observer `127.0.0.1:33146` and a relay on `127.0.0.1:33145` into the container’s loopback `127.0.0.1:1445`. Advertised signing required (`0x0003`). |
+| Userspace control | Samba `smbclient` 4.19.5-Ubuntu, package `2:4.19.5+dfsg-4ubuntu9.8`, using the same account, SMB 3.0.2 only, `--use-kerberos=off`, and `--client-protection=sign`. |
+
+All three shares began empty. The payload repeated the bytes 0 through 255 8,192 times, for 2,097,152 bytes. The guest copied the payload to `probe.bin`, read it through the mounted share with the client cache disabled, compared it byte for byte, hashed the readback, removed the file, and checked that the share was empty.
+
+## Results
+
+| Target | Wrong fixture password | Valid fixture password |
+| --- | --- | --- |
+| Samba | Raw NTLMSSP challenge and AUTHENTICATE, then `STATUS_LOGON_FAILURE` (`0xc000006d`). The helper exited 32 and reported errno 13. | Raw challenge and AUTHENTICATE, signed session success and TREE_CONNECT, full file workflow, unmount, signed TREE_DISCONNECT and LOGOFF. |
+| Pinned Go | SMB 3.0.2 negotiation succeeded. Guest stopped at the SPNEGO-wrapped challenge with errno 22. | Same stage and errno, helper exit 32. |
+| C# | SMB 3.0.2 negotiation succeeded. Guest stopped at the SPNEGO-wrapped challenge with errno 22. | Same stage and errno, helper exit 32. |
+
+The Samba readback matched the input SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. The observer recorded signed requests and successful signed replies for TREE_CONNECT, CREATE, WRITE, READ and SET_INFO. The guest confirmed removal and an empty listing. Samba issued an unsigned interim `STATUS_PENDING` on FLUSH followed by a signed success.
+
+For the Go and C# attempts, the kernel sent a raw NTLMSSP NEGOTIATE. Each host responded with `STATUS_MORE_PROCESSING_REQUIRED` (`0xc0000016`) and a SPNEGO-wrapped NTLMSSP CHALLENGE. The guest logged `blob signature incorrect` and `Send error in SessSetup = -22`. The diagnostic refers to the NTLMSSP prefix of the challenge blob. Neither attempt reached NTLMSSP AUTHENTICATE, TREE_CONNECT, or file I/O. The Samba positive run answered the same raw NEGOTIATE with a raw CHALLENGE. [Linux v6.8 challenge decoder](https://github.com/torvalds/linux/blob/v6.8/fs/smb/client/sess.c#L859-L879) · [Go challenge response](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/ntlmssp/server.go#L52-L76) · [C# challenge response](../../../src/Smb.Authentication/NtlmServer.cs#L135-L159)
+
+The userspace control sent a wrapped NTLMSSP NEGOTIATE and completed SESSION_SETUP with the same synthetic credentials on all three targets. All three returned signed TREE_CONNECT success. The command exited zero against Go and Samba. Against C#, it printed `tree connect failed: NT_STATUS_ACCESS_DENIED` and exited 1 after signed success responses for TREE_CONNECT and the subsequent IOCTL. [Userspace control headers](kernel-cifs.txt)
+
+## Reproduction
+
+Run on Ubuntu 24.04 amd64 with read/write access to `/dev/kvm`, Docker access, Go and .NET 10 SDK and runtime. The runner reads the matching installed `linux-modules-6.8.0-138-generic` and `linux-modules-extra-6.8.0-138-generic` files. It uses `qemu-system-x86_64`, static BusyBox, `cpio`, `zstd`, `kmod`, `curl`, Python 3, `iproute2`, OpenBSD netcat and `socat`. The packaged userspace control uses the Ubuntu `smbclient` runtime libraries, including `samba-libs` and `libsmbclient0`. The runner verifies the downloaded packages and the pinned Go module ZIP.
+
+Use the recorded Samba image if available, or build a disposable Ubuntu image with the same Samba package.
+
+```bash
+docker build -t kernel-cifs-samba:4.19.5 - <<'DOCKERFILE'
+FROM ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    samba=2:4.19.5+dfsg-4ubuntu9.8 python3
+DOCKERFILE
+
+set -o pipefail
+docs/interop/Linux/run-kernel-cifs.sh \
+    c08a2d4174eb53d868c0497425a6523cf57516d5 kernel-cifs-samba:4.19.5 \
+    2>&1 | tee /tmp/kernel-cifs.txt
+```
+
+QEMU used restricted user networking with three explicit guest forwards to fixture-only loopback ports. Samba ran in a disposable container with `--network none` and an isolated password database. The tested host had CIFS absent from `/proc/modules`, `/proc/filesystems` and `/proc/self/mountinfo` before and after the guest run. The guest unmounted Samba, unloaded CIFS and powered down. The runner verified the three empty backends, stopped the hosts and relays, removed the Samba container and temporary directory, and confirmed the six fixture listeners had closed. [KVM runner](run-kernel-cifs.sh) · [Guest init](kernel-cifs-init.sh) · [QEMU user networking](https://www.qemu.org/docs/master/system/qemu-manpage.html)
