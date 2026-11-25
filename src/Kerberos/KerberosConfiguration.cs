@@ -349,11 +349,42 @@ public sealed partial record KerberosConfiguration
 
     public IReadOnlyList<KerberosEndpoint> DnsResolvers { get; init; } = [];
 
+    /// <summary>Replaces the library defaults on this configuration.</summary>
+    public void SetDefaults(KerberosLibraryDefaults defaults)
+    {
+        ArgumentNullException.ThrowIfNull(defaults);
+        Volatile.Write(ref this.defaults, defaults);
+    }
+
+    /// <summary>Replaces the realms on this configuration. An empty sequence clears the list.</summary>
+    /// <remarks>The read-only snapshot preserves the supplied order and duplicate names.</remarks>
+    public void SetRealms(IEnumerable<KerberosRealmConfiguration> realms)
+    {
+        ArgumentNullException.ThrowIfNull(realms);
+        Volatile.Write(ref this.realms, Array.AsReadOnly(realms.ToArray()));
+    }
+
+    /// <summary>Replaces the host and domain mappings on this configuration. An empty sequence clears the map.</summary>
+    /// <remarks>The read-only snapshot uses the supplied keys verbatim with ordinal comparison.</remarks>
+    public void SetDomainRealms(IEnumerable<KeyValuePair<string, string>> mappings)
+    {
+        ArgumentNullException.ThrowIfNull(mappings);
+        var entries = new Dictionary<string, string>(mappings, StringComparer.Ordinal);
+        Volatile.Write(ref domainRealms, new ReadOnlyDictionary<string, string>(entries));
+    }
+
     /// <summary>Sets the default realm on this configuration. An empty name clears it.</summary>
     public void SetDefaultRealm(string realm)
     {
         ArgumentNullException.ThrowIfNull(realm);
-        Volatile.Write(ref defaults, Defaults with { DefaultRealm = realm });
+        KerberosLibraryDefaults current;
+        KerberosLibraryDefaults updated;
+        do
+        {
+            current = Defaults;
+            updated = current with { DefaultRealm = realm };
+        }
+        while (!ReferenceEquals(Interlocked.CompareExchange(ref defaults, updated, current), current));
     }
 
     /// <summary>Adds or replaces a host or domain mapping on this configuration.</summary>

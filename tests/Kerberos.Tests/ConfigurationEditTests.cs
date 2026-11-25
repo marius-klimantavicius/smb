@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Smb.Kerberos;
 
 internal static class ConfigurationEditTests
@@ -9,6 +11,7 @@ internal static class ConfigurationEditTests
     internal static async Task RunAsync()
     {
         await CheckParsedConfigurationAsync();
+        await CheckReplacementsAsync();
         CheckConcurrentEditsAndReads();
     }
 
@@ -59,19 +62,113 @@ internal static class ConfigurationEditTests
             throw new InvalidOperationException("An edit changed a previously captured configuration value.");
     }
 
+    private static async Task CheckReplacementsAsync()
+    {
+        const string current = "CURRENT.TEST";
+        const string backup = "BACKUP.TEST";
+        string reference = Path.Combine(AppContext.BaseDirectory, "Reference");
+        var config = KerberosConfiguration.Load(Path.Combine(reference, "configuration-sections.conf"));
+        using var client = KerberosClient.WithPassword("fixture-user", string.Empty, "fixture-password", config,
+            new() { AutoRenewTickets = false });
+        var initial = config with { };
+        var original = config.Realms.Single();
+        var duplicate = new KerberosRealmConfiguration(current) { Kdcs = ["duplicate.test:1088"], PasswordServers = ["duplicate.test:1464"] };
+        var second = new KerberosRealmConfiguration(backup) { Kdcs = ["backup.test:2088"], PasswordServers = ["backup.test:2464"] };
+
+        foreach (string line in File.ReadLines(Path.Combine(reference, "configuration-replacements.txt")))
+        {
+            string[] fields = line.Split('\t');
+            string stage = fields[0];
+            switch (stage)
+            {
+                case "initial":
+                    break;
+                case "insert":
+                    var realms = new List<KerberosRealmConfiguration> { original, duplicate, second };
+                    var mappings = new Dictionary<string, string>(config.DomainRealms, StringComparer.OrdinalIgnoreCase);
+                    mappings.Remove("host.example.test");
+                    mappings.Add("HOST.example.test", backup);
+                    config.SetRealms(realms);
+                    config.SetDomainRealms(mappings);
+                    realms.Clear();
+                    mappings.Clear();
+                    if (config.ResolveRealm("HOST.example.test.") != backup)
+                        throw new InvalidOperationException("The replacement map did not retain the case of its key.");
+                    break;
+                case "reorder":
+                    config.SetRealms([duplicate, second, original]);
+                    break;
+                case "remove and switch default":
+                    config.SetRealms([second]);
+                    config.SetDefaults(config.Defaults with { DefaultRealm = backup, Forwardable = true });
+                    if (initial.Defaults.DefaultRealm != current || initial.Defaults.Forwardable ||
+                        initial.Realms.Single() != original || initial.ResolveRealm(Host) != "HOST.TEST")
+                        throw new InvalidOperationException("Replacing the configuration values changed a prior copy.");
+                    await CheckEndpointAsync(config.GetKdcEndpointsAsync(current, tcp: true), string.Empty);
+                    break;
+                case "clear":
+                    var before = config with { };
+                    config.SetRealms([]);
+                    config.SetDomainRealms([]);
+                    if (config.Realms.Count != 0 || config.DomainRealms.Count != 0 || before.Realms.Single() != second ||
+                        before.ResolveRealm(Host) != current || !ReferenceEquals(client.Config, config))
+                        throw new InvalidOperationException("Clearing the collections changed a captured snapshot or configuration reference.");
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unexpected replacement fixture stage {stage}.");
+            }
+
+            if (config.ResolveRealm(Host) != fields[1])
+                throw new InvalidOperationException($"Unexpected domain resolution at {stage}.");
+            foreach (bool tcp in new[] { false, true })
+            {
+                await CheckEndpointAsync(config.GetKdcEndpointsAsync(null, tcp), fields[2]);
+                await CheckEndpointAsync(config.GetPasswordEndpointsAsync(config.Defaults.DefaultRealm, tcp), fields[3]);
+            }
+            string json = config.ToJson();
+            if (!Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))).Equals(fields[4], StringComparison.Ordinal))
+                throw new InvalidOperationException($"Configuration JSON differs from pinned Go output at {stage}.");
+            await CheckClientAsync(client, json, fields[2]);
+        }
+    }
+
+    private static async Task CheckEndpointAsync(ValueTask<IReadOnlyList<KerberosEndpoint>> lookup, string expected)
+    {
+        IReadOnlyList<KerberosEndpoint> endpoints;
+        try { endpoints = await lookup; }
+        catch (KerberosException exception) when (expected.Length == 0 && exception.Code == KerberosErrorCode.Generic) { return; }
+        if (endpoints.Count != 1 || endpoints[0].ToString() != expected)
+            throw new InvalidOperationException($"Expected endpoint '{expected}', received '{string.Join(", ", endpoints)}'.");
+    }
+
     private static async Task CheckClientAsync(KerberosClient client, string configurationJson, string kdc)
     {
         using var output = new StringWriter();
-        await client.DiagnosticsAsync(output);
+        string? diagnosticError = null;
+        try { await client.DiagnosticsAsync(output); }
+        catch (KerberosException exception) when (kdc.Length == 0 && exception.Code == KerberosErrorCode.Generic)
+        {
+            diagnosticError = exception.Message;
+        }
         string report = output.ToString();
+        if (!report.Contains($"Krb5 config:\n{configurationJson}\n", StringComparison.Ordinal))
+            throw new InvalidOperationException("Existing client diagnostics did not use the current configuration.");
+        if (kdc.Length == 0)
+        {
+            string reason = $"no KDCs defined in configuration for realm {client.Config.Defaults.DefaultRealm}";
+            string expected = $"error when resolving KDCs for UDP communication: {reason}\nno KDCs resolved for communication via UDP.\n" +
+                $"error when resolving KDCs for TCP communication: {reason}\nno KDCs resolved for communication via TCP.";
+            if (diagnosticError != expected || report.Contains("UDP KDCs:", StringComparison.Ordinal) || report.Contains("TCP KDCs:", StringComparison.Ordinal))
+                throw new InvalidOperationException("Existing client diagnostics did not report the missing KDCs.");
+            return;
+        }
         string hosts = $$"""
             {
               "1": "{{kdc}}"
             }
             """;
-        if (!report.Contains($"Krb5 config:\n{configurationJson}\n", StringComparison.Ordinal) ||
-            !report.EndsWith($"UDP KDCs: {hosts}\nTCP KDCs: {hosts}\n", StringComparison.Ordinal))
-            throw new InvalidOperationException("Existing client diagnostics did not use the current configuration and default KDC.");
+        if (!report.EndsWith($"UDP KDCs: {hosts}\nTCP KDCs: {hosts}\n", StringComparison.Ordinal))
+            throw new InvalidOperationException("Existing client diagnostics did not use the current default KDC.");
     }
 
     private static void CheckConcurrentEditsAndReads()
@@ -92,7 +189,10 @@ internal static class ConfigurationEditTests
         Parallel.For(0, attempts, index =>
         {
             config.SetDomainRealm($"host{index}.test", EditedRealm);
-            config.ReplaceRealm(0, index % 2 == 0 ? first : second);
+            if (index % 2 == 0)
+                config.SetRealms([first]);
+            else
+                config.ReplaceRealm(0, second);
             var endpoints = config.GetKdcEndpointsAsync(null, tcp: true).GetAwaiter().GetResult();
             string[] observed = endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal).ToArray();
             if (!observed.SequenceEqual(firstEndpoints) && !observed.SequenceEqual(secondEndpoints))

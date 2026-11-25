@@ -8,7 +8,7 @@ An arrow maps a Go symbol to its managed counterpart. Unqualified managed member
 
 | Go type | Managed type and fields | Receiver methods |
 | --- | --- | --- |
-| `Config` | `KerberosConfiguration`. `LibDefaults → Defaults`, `Realms → Realms`, `DomainRealm → DomainRealms`. | `JSON → ToJson`, `ResolveRealm → ResolveRealm`, `GetKDCs → GetKdcEndpointsAsync`, `GetKpasswdServers → GetPasswordEndpointsAsync`. `SetDomainRealm`, `ReplaceRealm`, and `SetDefaultRealm` publish edits on the same config. |
+| `Config` | `KerberosConfiguration`. `LibDefaults → Defaults`, `Realms → Realms`, `DomainRealm → DomainRealms`. | `JSON → ToJson`, `ResolveRealm → ResolveRealm`, `GetKDCs → GetKdcEndpointsAsync`, `GetKpasswdServers → GetPasswordEndpointsAsync`. `SetDefaults`, `SetRealms`, and `SetDomainRealms` replace each value on the same config. `SetDefaultRealm`, `ReplaceRealm`, and `SetDomainRealm` edit individual values. |
 | `LibDefaults` | `KerberosLibraryDefaults`. See the field mapping below. | None |
 | `Realm` | `KerberosRealmConfiguration`. `Realm → Name`, `AdminServer → AdminServers`, `DefaultDomain → DefaultDomain`, `KDC → Kdcs`, `KPasswdServer → PasswordServers`, `MasterKDC → MasterKdcs`. | None |
 | `DomainRealm` | `KerberosConfiguration.DomainRealms`, a read-only dictionary interface. Go exposes a named writable map. | None |
@@ -126,6 +126,10 @@ The Go replay loaded the same fixture, created a password client with an empty c
 
 Go's shallow struct copy shares the map and slice storage. Each .NET edit publishes its own snapshot. A prior `config with { }` retains the earlier property values, and captured map, realm list, and KDC list references still expose the original entries. A shallow .NET copy can share realm records and observe subsequent endpoint-order publications on those shared records. A previously read endpoint list keeps its order. `SetDomainRealm` uses the supplied key verbatim with ordinal comparison.
 
+`SetDomainRealms(config.DomainRealms.Where(entry => entry.Key != "host.example.test"))` removes the explicit host mapping and exposes the `.example.test` fallback. `SetRealms` accepts an ordered sequence and preserves duplicate names. The last matching realm supplies the KDC and the first supplies the password server. `SetDefaults` accepts an edited defaults record, including a new default realm. Empty replacements produce `"Realms": null` and `"DomainRealm": {}`, matching a nil Go realm slice and an initialized empty Go map. Each setter publishes its own value atomically. [Managed checks](../ConfigurationEditTests.cs)
+
+The five-stage Go replay exercises insertion, reordering, removal, a default change, and clearing. The managed checks use the replay's endpoint and JSON digest output and verify the existing client's diagnostic configuration section, reported endpoints, and missing-KDC errors. The same checks ran in an external console application restored from a local feed containing the freshly packed Kerberos package. [Go oracle](configuration_replacements_oracle.go) · [Replay output](configuration-replacements.txt)
+
 ## Encryption names and IDs
 
 Go initializes the three default ID lists to `[18,17,23]`. Parsing retains the configured names in order, resolves supported names and aliases in order, and produces nil when none resolve. Name and ID fields are independent once Go returns the configuration. In .NET, an explicit ID property assignment makes that list independent of subsequent name edits. To preserve a parsed or default ID list while editing the names, assign the original ID property value in the same `with` expression. Explicit null and empty lists encode as `null` and `[]` in configuration JSON. Numeric edits preserve order, duplicates, and unknown signed IDs. [Pinned configuration source](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf.go)
@@ -165,4 +169,6 @@ go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_endpoint_order_or
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_enctypes_oracle.go"
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_errors_oracle.go" \
   | diff -u "$reference/configuration-errors.txt" -
+GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_replacements_oracle.go" \
+  "$reference/configuration-sections.conf" | diff -u "$reference/configuration-replacements.txt" -
 ```
