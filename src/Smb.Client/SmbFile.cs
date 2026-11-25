@@ -23,6 +23,7 @@ public sealed partial class SmbFile : Stream
     private readonly Queue<SmbFileStat> directoryEntries = new();
     private bool noMoreFiles;
     private bool closed;
+    private bool disposed;
     private long position;
 
     internal SmbFile(SmbShare share, WireId id, string name, SmbFileStat stat, bool readable, bool writable)
@@ -300,22 +301,31 @@ public sealed partial class SmbFile : Stream
     }
 
     /// <summary>Reads up to count entries. A nonpositive count reads all remaining entries.</summary>
+    /// <remarks>Buffered entries and a known end of directory remain available after <see cref="CloseAsync"/>
+    /// or cancellation of the opening share's context, until this stream is disposed.</remarks>
     /// <exception cref="EndOfStreamException">A positive count was requested and the directory has no remaining entries.</exception>
     public async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryAsync(int count = 0,
         CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(share.Context, cancellationToken);
-        return await ReadDirectoryCoreAsync(count, scope.Context).ConfigureAwait(false);
+        return await ReadDirectoryCoreAsync(count, scope.Context, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryCoreAsync(int count, OperationCancellation cancellation)
+    internal async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryCoreAsync(int count, OperationCancellation cancellation,
+        CancellationToken? requestToken = null)
     {
-        await AcquireAsync("readdir", cancellation).ConfigureAwait(false);
+        // Only a per-call cancellation can interrupt a public read that can finish from local state.
+        OperationCancellation localCancellation = requestToken is { } token ? token : cancellation;
+        await AcquireAsync("readdir", localCancellation).ConfigureAwait(false);
         try
         {
-            EnsureOpen();
+            ObjectDisposedException.ThrowIf(disposed, this);
             while (!noMoreFiles && (count <= 0 || count > directoryEntries.Count))
             {
+                CheckDirectoryCancellation(cancellation);
+                if (closed)
+                    throw new SmbPathException("readdir", Name, new ObjectDisposedException(nameof(SmbFile)));
+
                 try
                 {
                     foreach (SmbFileStat entry in await QueryDirectoryAsync("*", cancellation).ConfigureAwait(false))
@@ -331,6 +341,7 @@ public sealed partial class SmbFile : Stream
                 }
             }
 
+            CheckDirectoryCancellation(localCancellation);
             if (count > 0 && directoryEntries.Count == 0)
                 throw new EndOfStreamException("No more directory entries.");
             int amount = count <= 0 ? directoryEntries.Count : Math.Min(count, directoryEntries.Count);
@@ -345,17 +356,26 @@ public sealed partial class SmbFile : Stream
         }
     }
 
+    /// <inheritdoc cref="ReadDirectoryAsync"/>
     public async Task<IReadOnlyList<string>> ReadDirectoryNamesAsync(int count = 0,
         CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(share.Context, cancellationToken);
-        return await ReadDirectoryNamesCoreAsync(count, scope.Context).ConfigureAwait(false);
+        return await ReadDirectoryNamesCoreAsync(count, scope.Context, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task<IReadOnlyList<string>> ReadDirectoryNamesCoreAsync(int count, OperationCancellation cancellation)
+    internal async Task<IReadOnlyList<string>> ReadDirectoryNamesCoreAsync(int count, OperationCancellation cancellation,
+        CancellationToken? requestToken = null)
     {
-        IReadOnlyList<SmbFileStat> entries = await ReadDirectoryCoreAsync(count, cancellation).ConfigureAwait(false);
+        IReadOnlyList<SmbFileStat> entries = await ReadDirectoryCoreAsync(count, cancellation, requestToken).ConfigureAwait(false);
         return entries.Select(static entry => entry.Name).ToArray();
+    }
+
+    private void CheckDirectoryCancellation(OperationCancellation cancellation)
+    {
+        if (cancellation.Token.IsCancellationRequested)
+            throw new SmbPathException("readdir", Name,
+                cancellation.CreateException(new OperationCanceledException(cancellation.Token)));
     }
 
     /// <summary>Closes the remote handle.</summary>
@@ -382,7 +402,7 @@ public sealed partial class SmbFile : Stream
         bool didClose;
         try
         {
-            didClose = await CloseHandleAsync(scope.Context).ConfigureAwait(false);
+            didClose = await CloseHandleAsync(scope.Context, disposing: !explicitClose).ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -393,9 +413,9 @@ public sealed partial class SmbFile : Stream
             throw new SmbPathException("close", Name, new ObjectDisposedException(nameof(SmbFile)));
     }
 
-    internal async Task<bool> CloseHandleAsync(OperationCancellation cancellation = default)
+    internal async Task<bool> CloseHandleAsync(OperationCancellation cancellation = default, bool disposing = false)
     {
-        if (Volatile.Read(ref closed))
+        if (!disposing && Volatile.Read(ref closed))
             return false;
 
         try
@@ -409,14 +429,18 @@ public sealed partial class SmbFile : Stream
 
         try
         {
-            if (Volatile.Read(ref closed))
-                return false;
+            bool didClose = !closed;
+            if (didClose)
+            {
+                ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), cancellation)
+                    .ConfigureAwait(false);
+                _ = ClientResponseWire.DecodeClose(response.Accept(CmdClose).Span);
+                Volatile.Write(ref closed, true);
+            }
 
-            ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), cancellation)
-                .ConfigureAwait(false);
-            _ = ClientResponseWire.DecodeClose(response.Accept(CmdClose).Span);
-            Volatile.Write(ref closed, true);
-            return true;
+            if (disposing)
+                disposed = true;
+            return didClose;
         }
         finally
         {

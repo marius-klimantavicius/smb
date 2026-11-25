@@ -29,6 +29,7 @@ internal static partial class ResponseBufferTests
         await TestDeadlinesAsync(token);
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
+        await TestDirectoryBufferAsync(token);
         await TestDirFsGlobAsync(token);
         await TestCreateDirectoryAllCancellationAsync(token);
         await TestRemoveAllAtEndOfDirectoryAsync(token);

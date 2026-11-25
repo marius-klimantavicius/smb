@@ -142,6 +142,28 @@ GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFileClose$' -v -
 
 The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
 
+## Pinned Go directory iteration
+
+The probe exercises `File.Readdir`, `File.Readdirnames`, and `fs.ReadDirFile.ReadDir` through `DirFS.Open` against an authenticated loopback share. All three returned cached entries after explicit close or cancellation of the opening share context. A read requiring another page returned `*os.PathError` with operation `readdir` and path `entries`. After close, the Go client queried with a zero file ID and the host responded with `STATUS_INVALID_HANDLE`. After cancellation, the cause was `*smb2.ContextError` with `context.Canceled`. In both cases the two buffered entries were still available after the failed reads. With EOF already known, positive counts returned `io.EOF` and nonpositive counts returned an empty result, including for an empty directory. [Go probe](Reference/probe-go-directory-buffer.go) · [Pinned iteration](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1267-L1325)
+
+To repeat, start a managed host from the repository root with fixture credentials and four files that fit in one directory response.
+
+```sh
+fixture=$(mktemp -d)
+mkdir "$fixture/entries" "$fixture/empty"
+touch "$fixture/entries/"{a,b,c,d}.txt
+SMB_PASSWORD=loopback-password dotnet run -c Release --project src/Smb.Host -- \
+    localdisk --addr 127.0.0.1:1445 --dir "$fixture" --user dirprobe
+```
+
+With `port_root` set to the absolute path of this repository, run the probe from the go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c` using Go 1.22 or later.
+
+```sh
+GOWORK=off go run "$port_root/tests/Smb.Client.Tests/Reference/probe-go-directory-buffer.go" 127.0.0.1:1445
+```
+
+The managed client reports the closed handle locally with an inner `ObjectDisposedException`. Its scripted loopback tests verify the absence of SMB requests on cached reads and after close, buffer retention after a server error, per-call cancellation, and reads queued during Stream disposal. [Managed directory tests](DirectoryBufferTests.cs)
+
 ## Pinned Go context deadlines
 
 Run this oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. It runs the synthetic SMB peer over loopback TCP. [Go deadline oracle](Reference/context-deadline_test.go)
