@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
+using System.Formats.Asn1;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
 namespace Smb.Kerberos;
 
@@ -74,8 +76,10 @@ public static class KerberosCryptography
     private static readonly byte[] AesIv = new byte[16];
     private static readonly byte[] DesIv = new byte[8];
 
-    public static EncryptionProfile GetProfile(EncryptionType type) => FindProfile(type) ??
-        throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported encryption type {(int)type}.");
+    public static EncryptionProfile GetProfile(EncryptionType type) => FindProfile(type) ?? throw UnsupportedEncryptionType(type);
+
+    private static KerberosException UnsupportedEncryptionType(EncryptionType type) =>
+        new(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported encryption type {(int)type}.");
 
     internal static bool IsSupported(EncryptionType type) => FindProfile(type) is not null;
 
@@ -175,6 +179,73 @@ public static class KerberosCryptography
     {
         ArgumentNullException.ThrowIfNull(profile);
         return new(profile.Type, profile.StringToKey(password, salt, parameters ?? profile.DefaultParameters));
+    }
+
+    /// <summary>Derives a password key using the pinned gokrb5 PA-DATA selection rules.</summary>
+    /// <returns>
+    /// A key labeled with <paramref name="initialType"/> and the profile used to derive it.
+    /// On failure, the key is null and <c>Error</c> describes the failure. The profile is null
+    /// when an enctype lookup fails and otherwise identifies the last selected profile.
+    /// </returns>
+    public static (EncryptionKey? Key, EncryptionProfile? Profile, Exception? Error) GetKeyFromPassword(
+        string password, PrincipalName principal, string realm, EncryptionType initialType,
+        IReadOnlyList<PreauthenticationData>? preauthenticationData = null)
+    {
+        ArgumentNullException.ThrowIfNull(password);
+        ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(realm);
+
+        EncryptionProfile? profile = FindProfile(initialType);
+        if (profile is null)
+            return (null, null, UnsupportedEncryptionType(initialType));
+
+        uint? iterations = profile.DefaultIterations == 0 ? null : (uint)profile.DefaultIterations;
+        ReadOnlyMemory<byte> salt = default;
+        foreach (PreauthenticationData data in preauthenticationData ?? [])
+        {
+            if (data.Type == PA_PW_SALT)
+            {
+                salt = data.Value;
+                continue;
+            }
+            if (data.Type is not (PA_ETYPE_INFO or PA_ETYPE_INFO2))
+                continue;
+
+            IReadOnlyList<EncryptionTypeInfo> entries;
+            try { entries = data.DecodeEncryptionTypes(); }
+            catch (Exception error) when (error is AsnContentException or OverflowException)
+            {
+                return (null, profile, new AsnContentException("Invalid enctype info in PA-DATA.", error));
+            }
+            if (entries.Count == 0)
+                return (null, profile, new AsnContentException("Enctype info in PA-DATA must contain an entry."));
+
+            EncryptionTypeInfo entry = entries[0];
+            // The reference compares each hint with the original enctype.
+            if (entry.Type != initialType)
+            {
+                profile = FindProfile(entry.Type);
+                if (profile is null)
+                    return (null, null, UnsupportedEncryptionType(entry.Type));
+            }
+            iterations = entry.Iterations ?? iterations;
+            salt = entry.SaltBytes.GetValueOrDefault();
+        }
+
+        if (profile.DefaultIterations != 0 && !iterations.HasValue)
+            return (null, profile, new FormatException("AES string-to-key parameters must contain four bytes."));
+
+        if (salt.IsEmpty)
+            salt = Encoding.UTF8.GetBytes(principal.GetSalt(realm));
+        try
+        {
+            EncryptionKey key = StringToKey(profile, password, salt.Span, iterations);
+            return (key with { Type = initialType }, profile, null);
+        }
+        catch (Exception error) when (error is ArgumentException or CryptographicException or KerberosException or OverflowException)
+        {
+            return (null, profile, error);
+        }
     }
 
     internal static EncryptionKey StringToKey(EncryptionType type, string password, ReadOnlySpan<byte> salt, uint? iterations)

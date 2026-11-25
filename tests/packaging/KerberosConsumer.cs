@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Smb.Kerberos;
@@ -60,6 +61,7 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
     throw new InvalidOperationException("Unexpected Kerberos mechanism token identifiers.");
 
 CheckCryptoPrimitives();
+CheckPasswordKeys(args[0]);
 await CheckClientConfigAsync(args[0]);
 return await CheckMetadataAndLogging(args[0]);
 
@@ -171,6 +173,67 @@ static async Task CheckClientConfigAsync(string fixtures)
             !report.EndsWith($"UDP KDCs: {hosts}\nTCP KDCs: {hosts}\n", StringComparison.Ordinal))
             throw new InvalidOperationException("The report did not use one configuration for its settings and endpoints.");
     }
+}
+
+static void CheckPasswordKeys(string fixtures)
+{
+    const string realm = "PA.TËST";
+    var principal = new PrincipalName(PrincipalNameType.Principal, "alice/service");
+    foreach (string line in File.ReadLines(Path.Combine(fixtures, "password-keys.txt")))
+    {
+        string[] fields = line.Split('\t');
+        string password = Encoding.UTF8.GetString(Convert.FromHexString(fields[1]));
+        var initialType = (EncryptionType)int.Parse(fields[2], CultureInfo.InvariantCulture);
+        var data = PreauthenticationData.DecodeSequence(Convert.FromHexString(fields[3]));
+        int profileId = int.Parse(fields[4], CultureInfo.InvariantCulture);
+        (EncryptionKey? key, EncryptionProfile? profile, Exception? error) =
+            KerberosCryptography.GetKeyFromPassword(password, principal, realm, initialType, data);
+
+        if ((int?)profile?.Type != (profileId == 0 ? (int?)null : profileId))
+            throw new InvalidOperationException($"Unexpected derivation profile for {fields[0]}.");
+
+        string referenceError = fields[7];
+        if (referenceError == "-")
+        {
+            int keyType = int.Parse(fields[5], CultureInfo.InvariantCulture);
+            if (error is not null || key is null || (int)key.Type != keyType)
+                throw new InvalidOperationException($"Unexpected key result for {fields[0]}.", error);
+            Bytes(Convert.FromHexString(fields[6]), key.Value);
+            continue;
+        }
+
+        bool matches = referenceError switch
+        {
+            _ when referenceError.StartsWith("error getting encryption type", StringComparison.Ordinal)
+                => error is KerberosException { Code: KerberosErrorCode.EncryptionTypeUnsupported },
+            _ when referenceError.StartsWith("error unmashal", StringComparison.Ordinal)
+                => error is AsnContentException,
+            _ when referenceError.EndsWith("s2kparams length", StringComparison.Ordinal)
+                => error is FormatException,
+            _ when referenceError.EndsWith("s2kparams must be an empty string", StringComparison.Ordinal)
+                => error is ArgumentException { ParamName: "iterations" },
+            _ when referenceError.EndsWith("character could not be encoded", StringComparison.Ordinal)
+                => error is ArgumentException { ParamName: "password" },
+            _ => false
+        };
+        if (key is not null || !matches)
+            throw new InvalidOperationException($"Unexpected failure for {fields[0]}.", error);
+    }
+
+    const EncryptionType aes = EncryptionType.Aes128CtsHmacSha1;
+    foreach (int kind in new[] { PA_ETYPE_INFO, PA_ETYPE_INFO2 })
+    {
+        var (key, profile, error) = KerberosCryptography.GetKeyFromPassword("fixture", principal, realm, aes,
+            [new(kind, [0x30, 0])]);
+        if (key is not null || profile?.Type != aes || error is not AsnContentException)
+            throw new InvalidOperationException($"Unexpected result for an empty enctype-info list of PA type {kind}.", error);
+    }
+
+    byte[] excessiveCount = EncryptionTypeInfo2Entry.EncodeSequence([new(aes, null, [0x80, 0, 0, 0])]);
+    var (largeKey, largeProfile, countError) = KerberosCryptography.GetKeyFromPassword("fixture", principal, realm, aes,
+        [new(PA_ETYPE_INFO2, excessiveCount)]);
+    if (largeKey is not null || largeProfile?.Type != aes || countError is not OverflowException)
+        throw new InvalidOperationException("Unexpected result for a PBKDF2 count outside Int32.", countError);
 }
 
 static void CheckCryptoPrimitives()

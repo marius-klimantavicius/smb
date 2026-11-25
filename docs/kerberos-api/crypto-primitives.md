@@ -2,6 +2,14 @@
 
 This audit compares the `crypto/rfc8009` and `crypto/rfc3961` rows of the symbol map with `KerberosCryptography` and `IEncryptionType` on `main` at `40abd7a`. The Go reference is gokrb5 v8.4.4 at `47cd2e7744531465a983bf457bac38e6ad8f4684`. [Symbol map](symbols.tsv) · [Managed primitives](../../src/Kerberos/KerberosCryptography.cs) · [Profile contract](../../src/Kerberos/IEncryptionType.cs) · [Go RFC 8009](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc8009) · [Go RFC 3961](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc3961)
 
+## Password key derivation from PA-DATA
+
+`KerberosCryptography.GetKeyFromPassword(password, principal, realm, initialType, preauthenticationData)` maps to `crypto.GetKeyFromPassword`. It returns a tuple with the key labeled with `initialType`, the profile that derived the key, and an error field. A null or empty PA-DATA list uses the initial profile's default parameters and the realm followed by the principal components as salt. [Pinned Go function](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/crypto.go#L71) · [Managed implementation](../../src/Kerberos/KerberosCryptography.cs)
+
+The method processes `PA-PW-SALT`, `PA-ETYPE-INFO` and `PA-ETYPE-INFO2` in caller order. Each recognized item replaces the salt with its raw bytes. An empty final salt uses the principal-derived salt. An enctype-info item uses its first entry. A first-entry enctype different from the initial enctype selects a profile. A later entry naming the initial enctype leaves the current profile in place. Exactly four parameter bytes in `PA-ETYPE-INFO2` replace the initial or most recently supplied parameters.
+
+Failures return a null key. An unsupported enctype returns a null profile and a `KerberosException` with `EncryptionTypeUnsupported`. A malformed enctype-info value or failed derivation returns the profile selected before that failure and an exception describing it. The typed codecs require DER, and an empty enctype-info list returns `AsnContentException` where the Go function indexes past the end. The BCL PBKDF2 count must fit `Int32`. [Typed enctype-info codecs](../../src/Kerberos/EncryptionTypeInfo.cs) · [Verification](../../tests/Kerberos.Tests/Reference/crypto-vectors.md#standalone-password-key-derivation)
+
 ## RFC 8009
 
 | Go export | Managed correspondence |

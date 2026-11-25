@@ -28,6 +28,19 @@ Six RFC 3962 appendix B vectors verify raw AES ciphertext and next IV across par
 
 An independent AES-GCM implementation in the test assembly exercises the public `IEncryptionType` contract with an unregistered ID. The test covers key generation, opaque string-to-key parameters, the generic derivation and hash helpers, checksums, authenticated envelope round trips and rejection of invalid tags and mismatched identifiers. [Extension tests](../PinnedCryptoExtensionTests.cs)
 
+## Standalone password key derivation
+
+The Go oracle calls the public `crypto.GetKeyFromPassword` with synthetic passwords, the principal `alice/service`, the realm `PA.TËST` and 38 PA-DATA cases. The fixture records the inputs, selected profile, key label, exact key bytes and upstream errors. The packaged C# consumer checks those results across all six profiles, including binary salt, absent and empty salt, initial and explicit parameters, profile changes, input ordering and failures. It also checks managed errors for empty enctype-info lists and a PBKDF2 count above `Int32.MaxValue`. [Go oracle](password_key_oracle.go) · [Fixture](password-keys.txt) · [Package consumer](../../packaging/KerberosConsumer.cs)
+
+From the pinned upstream `v8` module, regenerate the vectors and compare them with the committed fixture.
+
+```sh
+go run -mod=readonly /path/to/smb/tests/Kerberos.Tests/Reference/password_key_oracle.go \
+  | diff -u /path/to/smb/tests/Kerberos.Tests/Reference/password-keys.txt -
+```
+
+From the SMB repository root, run the standalone NuGet consumer with `python3 tests/packaging/verify.py`.
+
 ## Verification
 
 The Release build and all nine offline managed suites passed on Linux x64 with .NET SDK 10.0.114. The archived upstream module passed 12 tests in `crypto`, two in `crypto/rfc3961` and one in `crypto/rfc4757` with Go 1.22.2.
