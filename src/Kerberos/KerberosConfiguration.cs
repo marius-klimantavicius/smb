@@ -144,6 +144,15 @@ public sealed record KerberosLibraryDefaults
     // Exact durations can have a nonzero sign with zero whole ticks. For TimeSpan assignments, use the tick sign.
     internal int RenewLifetimeSign => Math.Sign(RenewLifetimeNanoseconds ?? RenewLifetime.Ticks);
 
+    internal TimeSpan TicketLifetimeForRequest => FloorLifetimeToTick(TicketLifetime, TicketLifetimeNanoseconds);
+    internal TimeSpan RenewLifetimeForRequest => FloorLifetimeToTick(RenewLifetime, RenewLifetimeNanoseconds);
+
+    // Rounding down preserves the exact deadline's whole second when added to a tick-aligned clock.
+    private static TimeSpan FloorLifetimeToTick(TimeSpan lifetime, long? nanoseconds)
+        => nanoseconds is long exact && exact % TimeSpan.NanosecondsPerTick < 0
+            ? TimeSpan.FromTicks(lifetime.Ticks - 1)
+            : lifetime;
+
     /// <summary>Returns the exact clock skew in signed nanoseconds.</summary>
     /// <exception cref="OverflowException">The clock skew exceeds the signed 64-bit nanosecond range.</exception>
     public long GetClockSkewNanoseconds() => ClockSkewNanoseconds ?? ToNanoseconds(ClockSkew);

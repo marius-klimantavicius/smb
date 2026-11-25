@@ -137,12 +137,12 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
             flags = flags.With(KerberosIana.FlagIndex.Renew);
 
         // The pinned AS request constructor uses 48 hours whenever renewal is configured.
-        return new(realm, now.Add(defaults.TicketLifetime), (uint)RandomNumberGenerator.GetInt32(int.MaxValue), types)
+        return new(realm, now.Add(defaults.TicketLifetimeForRequest), (uint)RandomNumberGenerator.GetInt32(int.MaxValue), types)
         {
             Options = flags,
             Client = client,
             Service = service,
-            RenewUntil = hasRenewLifetime ? now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetime) : null,
+            RenewUntil = hasRenewLifetime ? now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetimeForRequest) : null,
             Addresses = defaults.NoAddresses ? [] : [.. HostAddress.GetLocalAddresses(), .. defaults.ExtraAddresses.Select(HostAddress.FromIpAddress)]
         };
     }

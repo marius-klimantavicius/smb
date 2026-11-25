@@ -107,16 +107,20 @@ The unmodified default, populated and repeated-section JSON fixtures reproduced 
 
 ### Fractional ticket lifetimes in AS requests
 
-At managed revision `aa465a8`, a ticket lifetime of −1 ns or −99 ns produced a one-second difference in the encoded AS request when issued exactly at midnight UTC. Both constructors ran with the clock fixed to 2000-01-01 00:00:00 UTC using Go 1.26.0 `testing/synctest` and a managed `TimeProvider`. The comparison set `LibDefaults.TicketLifetime` or `WithTicketLifetimeNanoseconds`, called `NewASReqForTGT` or `CreateAsRequestForTgt`, encoded the request and decoded its `Till` field.
+Resolved. At managed revision `aa465a8`, lifetimes of −1 ns and −99 ns encoded an AS `Till` of 946684800 when the clock read 2000-01-01 00:00:00 UTC. Pinned gokrb5 encoded 946684799. The request factories now round exact lifetimes down to a 100 ns tick before applying them to the clock, so the DER encoder emits the same whole second as Go. The public configuration `TimeSpan` getters still truncate toward zero, and direct `TimeSpan` assignments retain their full tick range.
 
-| Ticket lifetime (ns) | Pinned gokrb5 decoded Unix seconds | Managed decoded Unix seconds |
-| --- | ---: | ---: |
-| −101, −100 | 946684799 | 946684799 |
-| −99, −1 | 946684799 | 946684800 |
-| 0, 1, 99, 100, 999999999 | 946684800 | 946684800 |
-| 1000000000 | 946684801 | 946684801 |
+Go 1.26.0 `testing/synctest` and a managed `TimeProvider` start at the same UTC midnight. The Go probe calls `NewASReqForTGT` and the request body factory used by `NewTGSReq` before preauthentication is attached. The managed test calls `CreateAsRequestForTgt` and `CreateTgsRequestTemplate`. Each side supplies the same duration as the ticket and renewal lifetimes, encodes each request, and decodes its time fields. These representative results match on both sides. [Go probe](configuration_request_lifetimes_oracle_test.go) [Recorded results](configuration-request-lifetimes.txt) [Managed tests](../RequestLifetimeTests.cs)
 
-The managed factory adds the `TimeSpan` projection, which truncates negative sub-tick lifetimes to zero before the DER writer selects the whole second. The exact configuration getter retains the supplied value.
+| Clock offset (ns) | Lifetime (ns) | AS and TGS `Till` (Unix seconds) | AS `RTime` (Unix seconds) | TGS `RTime` (Unix seconds) |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | −99, −1 | 946684799 | 946857600 | Omitted |
+| 0 | 0 | 946684800 | Omitted | Omitted |
+| 999999900 | 99 | 946684800 | 946857600 | 946684800 |
+| 999999900 | 100, 101 | 946684801 | 946857600 | 946684801 |
+| 854775800 | −9223372036854775808 | −8276687237 | 946857600 | Omitted |
+| 145224200 | 9223372036854775807 | 10170056837 | 946857600 | 10170056837 |
+
+AS requests use 48 hours for any nonzero renewal lifetime. TGS templates include a renewal deadline for positive durations. The managed tests also check the in-memory and encoded deadlines for both signs of a 300-year `TimeSpan` assignment beyond the signed 64-bit nanosecond range.
 
 ## Programmatic edits
 
@@ -194,4 +198,9 @@ GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configurat
   | diff -u "$reference/configuration-errors.txt" -
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_replacements_oracle.go" \
   "$reference/configuration-sections.conf" | diff -u "$reference/configuration-replacements.txt" -
+git -C "$gokrb5" archive 47cd2e7744531465a983bf457bac38e6ad8f4684 v8 | tar -x -C "$probe_dir"
+cp "$reference/configuration_request_lifetimes_oracle_test.go" "$probe_dir/v8/messages/"
+GOWORK=off GODEBUG=asynctimerchan=0 GOTOOLCHAIN=go1.26.0 go -C "$probe_dir/v8" test -mod=readonly \
+  -run '^TestConfigurationRequestLifetimes$' -count=1 -v ./messages \
+  | sed -n 's/^lifetime //p' | diff -u "$reference/configuration-request-lifetimes.txt" -
 ```

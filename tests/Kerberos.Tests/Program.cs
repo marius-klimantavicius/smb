@@ -60,6 +60,7 @@ TgsReplyVerificationTests.Run();
 await KdcPreauthenticationTests.RunAsync();
 PreauthenticationTimestampTests.Run();
 AsRequestFactoryTests.Run();
+RequestLifetimeTests.Run();
 KerberosFlagTests.Run();
 bytes = Fixture("krb-error");
 Bytes(bytes, KerberosErrorMessage.Decode(bytes).Encode());
