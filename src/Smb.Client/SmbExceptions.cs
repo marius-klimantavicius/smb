@@ -3,17 +3,29 @@ namespace Smb.Client;
 public sealed class SmbTransportException(Exception cause)
     : IOException($"connection error: {cause.Message}", cause);
 
-public sealed class SmbInternalException(string message) : IOException($"internal error: {message}");
+public sealed class SmbInternalException(string message) : IOException
+{
+    /// <summary>The unprefixed error text.</summary>
+    public string RawMessage { get; set; } = message;
+    public override string Message => $"internal error: {RawMessage}";
+}
 
 public sealed class SmbInvalidResponseException(string message, Exception? cause = null)
-    : IOException($"invalid response error: {message}", cause);
+    : IOException(null, cause)
+{
+    /// <summary>The unprefixed error text.</summary>
+    public string RawMessage { get; set; } = message;
+    public override string Message => $"invalid response error: {RawMessage}";
+}
 
 /// <summary>A remote SMB status and any error data returned with it.</summary>
 public sealed class SmbResponseException(uint status, IReadOnlyList<ReadOnlyMemory<byte>>? errorData = null)
-    : IOException($"response error: {SmbStatus.GetMessage(status)}")
+    : IOException
 {
-    public uint Status { get; } = status;
+    /// <summary>The raw NTSTATUS code.</summary>
+    public uint Status { get; set; } = status;
     public IReadOnlyList<ReadOnlyMemory<byte>> ErrorData { get; } = errorData ?? [];
+    public override string Message => $"response error: {SmbStatus.GetMessage(Status)}";
 }
 
 public sealed class SmbAlreadyExistsException(uint status) : IOException("file already exists")

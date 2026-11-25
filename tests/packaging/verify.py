@@ -30,12 +30,58 @@ KERBEROS_LICENSES = [
 
 CONSUMERS = {
     "Kerberos": Path(__file__).with_name("KerberosConsumer.cs").read_text(),
-    "Smb.Client": '''
+    "Smb.Client": r'''
+using System;
+using System.IO;
 using Smb.Authentication;
 using Smb.Client;
+
 using var auth = new NtlmInitiator(user: "package-test", password: "fixture");
 var dialer = new Dialer { Initiator = auth };
-return dialer.Negotiator is null || auth.Negotiate().Length == 0 ? 1 : 0;
+if (dialer.Negotiator is null || auth.Negotiate().Length == 0)
+    return 1;
+
+const string initial = "initial";
+const string changed = "  revised %s\n雪\0 ";
+var cause = new IOException("cause");
+var internalError = new SmbInternalException(message: initial);
+var invalidResponse = new SmbInvalidResponseException(message: initial, cause: cause);
+if (internalError.RawMessage != initial || invalidResponse.RawMessage != initial)
+    throw new InvalidOperationException("The constructors must expose the supplied raw text.");
+CheckMessage(internalError, "internal error: " + initial);
+CheckMessage(invalidResponse, "invalid response error: " + initial);
+
+internalError.RawMessage = changed;
+invalidResponse.RawMessage = changed;
+CheckMessage(internalError, "internal error: " + changed);
+CheckMessage(invalidResponse, "invalid response error: " + changed);
+internalError.RawMessage = "";
+invalidResponse.RawMessage = "";
+CheckMessage(internalError, "internal error: ");
+CheckMessage(invalidResponse, "invalid response error: ");
+if (!ReferenceEquals(invalidResponse.InnerException, cause))
+    throw new InvalidOperationException("The invalid response must retain its cause.");
+
+ReadOnlyMemory<byte>[] errorData = [new byte[] { 4, 2 }];
+var response = new SmbResponseException(status: 0xC0000022, errorData: errorData);
+if (response.Status != 0xC0000022)
+    throw new InvalidOperationException("The response must expose the supplied status.");
+response.Status = 0xC000007F;
+CheckMessage(response, "response error: An operation failed because the disk was full.");
+response.Status = 0xDEADBEEF;
+CheckMessage(response, "response error: ");
+response.Status = 0;
+CheckMessage(response, "response error: The operation completed successfully. ");
+if (response.Status != 0 || !ReferenceEquals(response.ErrorData, errorData))
+    throw new InvalidOperationException("The response must expose the new status and retain its data.");
+
+return 0;
+
+static void CheckMessage(Exception error, string expected)
+{
+    if (error.Message != expected)
+        throw new InvalidOperationException($"Expected <{expected}>, received <{error.Message}>.");
+}
 ''',
     "Smb.Server": '''
 using System.Net;
