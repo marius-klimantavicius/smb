@@ -16,6 +16,18 @@ Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run
 
 On the tested Linux host, the default Go resolver and the managed resolver both recognized `HTTP`, its local alias `WWW`, and `Microsoft-DS`. Both accepted leading ASCII whitespace before `0` and rejected a trailing space. Go with `GODEBUG=netdns=go` rejected leading whitespace. The system Go resolver accepted the legacy wildcard spelling `0:0` and wrapped the out-of-range port in `127.0.0.1: 65536`. The managed listener rejects both spellings.
 
+### Cancellation before startup
+
+Copy `listener_cancellation_test.go` and `listener_logging_test.go` into `smb/server` in the pinned Go checkout and run:
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^Test(PortListener(AlreadyCanceled|Logging)|ShutdownClosesListener)$' -v ./smb/server
+```
+
+On Linux with Go 1.26.0, a pre-canceled context still produced a startup record for `127.0.0.1:0` and `localhost:0`, returned `nil`, and released the logged port for immediate rebinding. An occupied loopback port returned `EADDRINUSE`, and `127.0.0.1` without a port returned an address error. Releasing the occupied port allowed the same server to bind and clean up on retry. [Pinned listener](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go#L111-L144)
+
+The managed baseline completed successfully with no startup record for the ephemeral loopback, occupied-port, and malformed-address cases. The Release suite passed on Linux with .NET SDK 10.0.114 after the fix. It checks successful startup logging and cleanup, address and DNS failures, occupied-port retries through both `Address` and `EndPoint`, the concurrent-start guard, and restart after cancellation or `Shutdown`. An established SMB connection still answers an echo after listener-only shutdown and a pre-canceled restart. Run the suite from the repository root with `dotnet run --project tests/Smb.Server.Tests/Smb.Server.Tests.csproj --configuration Release`.
+
 ## SET_INFO timestamps
 
 Copy `set_info_timestamps_test.go` into `smb/server` in the same pinned Go checkout and run:

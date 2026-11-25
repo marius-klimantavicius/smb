@@ -104,9 +104,6 @@ public sealed class SmbServer : IAsyncDisposable
             if (accepting is not null)
                 throw new InvalidOperationException("The server is already listening.");
 
-            if (cancellationToken.IsCancellationRequested)
-                return Task.CompletedTask;
-
             serving = new Serving(cancellationToken);
             if (options.Address is null)
             {
@@ -280,11 +277,20 @@ public sealed class SmbServer : IAsyncDisposable
         }
     }
 
-    private sealed class Serving(CancellationToken cancellationToken)
+    private sealed class Serving
     {
+        private readonly bool cancelAfterBind;
+
+        public Serving(CancellationToken cancellationToken)
+        {
+            // An already-canceled start still resolves and binds. Shutdown and disposal can stop pending resolution.
+            cancelAfterBind = cancellationToken.IsCancellationRequested;
+            Stop = cancelAfterBind ? new() : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        }
+
         public TcpListener? Listener { get; private set; }
         public IPEndPoint? LocalEndPoint { get; private set; }
-        public CancellationTokenSource Stop { get; } = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        public CancellationTokenSource Stop { get; }
         public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public volatile bool ListenerStopped;
 
@@ -304,6 +310,9 @@ public sealed class SmbServer : IAsyncDisposable
                 listener.Stop();
                 throw;
             }
+
+            if (cancelAfterBind)
+                Stop.Cancel();
         }
     }
 }

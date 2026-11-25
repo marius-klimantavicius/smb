@@ -11,6 +11,7 @@ internal static class ListenAddresses
     public static async Task RunAsync()
     {
         await CheckResolutionAsync();
+        await CheckLoopbackAsync(null, IPAddress.Loopback);
         await CheckLoopbackAsync("127.0.0.1:", IPAddress.Loopback);
         if (OperatingSystem.IsWindows())
         {
@@ -25,7 +26,8 @@ internal static class ListenAddresses
         if (Socket.OSSupportsIPv6)
             await CheckLoopbackAsync("[::1]:0", IPAddress.IPv6Loopback);
         await CheckStartupCancellationAsync();
-        await CheckBindFailureAsync();
+        await CheckBindFailureAsync(useAddress: true);
+        await CheckBindFailureAsync(useAddress: false);
     }
 
     private static async Task CheckResolutionAsync()
@@ -79,10 +81,15 @@ internal static class ListenAddresses
         })
             await ThrowsAsync<FormatException>(() => TcpListenAddress.ResolveAsync(address).AsTask());
 
-        await using var invalid = new SmbServer(Options("smb-listener-test.invalid:0"));
-        await ThrowsAsync<SocketException>(() => invalid.ListenAndServeAsync());
-        Check(invalid.LocalEndPoint is null);
-        await ThrowsAsync<SocketException>(() => invalid.ListenAndServeAsync());
+        var canceled = new CancellationToken(canceled: true);
+        await using var invalidAddress = new SmbServer(Options("127.0.0.1"));
+        await ThrowsAsync<FormatException>(() => invalidAddress.ListenAndServeAsync(canceled));
+        Check(invalidAddress.LocalEndPoint is null);
+
+        await using var unknownHost = new SmbServer(Options("smb-listener-test.invalid:0"));
+        await ThrowsAsync<SocketException>(() => unknownHost.ListenAndServeAsync(canceled));
+        Check(unknownHost.LocalEndPoint is null);
+        await ThrowsAsync<SocketException>(() => unknownHost.ListenAndServeAsync());
     }
 
     private static async Task CheckResolutionAsync(string address, IPAddress expected, int port)
@@ -91,19 +98,22 @@ internal static class ListenAddresses
         Check(endpoint.Equals(new IPEndPoint(expected, port)));
     }
 
-    private static async Task CheckLoopbackAsync(string address, IPAddress? expected = null)
+    private static async Task CheckLoopbackAsync(string? address, IPAddress? expected = null)
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var server = new SmbServer(Options(address, _ => started.TrySetResult()));
+        var canceled = new CancellationToken(canceled: true);
         Check(server.LocalEndPoint is null);
-        await server.ListenAndServeAsync(new CancellationToken(canceled: true));
-        Check(server.LocalEndPoint is null && !started.Task.IsCompleted);
+        await server.ListenAndServeAsync(canceled);
+        Check(server.LocalEndPoint is null && started.Task.IsCompletedSuccessfully);
+        started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         for (int run = 0; run < 2; run++)
         {
             using var stop = new CancellationTokenSource();
             var listening = server.ListenAndServeAsync(stop.Token);
             await ThrowsAsync<InvalidOperationException>(() => server.ListenAndServeAsync());
+            await ThrowsAsync<InvalidOperationException>(() => server.ListenAndServeAsync(canceled));
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var endpoint = server.LocalEndPoint ?? throw new InvalidOperationException($"No listener for '{address}'.");
             Check(endpoint.Port > 0 && IPAddress.IsLoopback(endpoint.Address));
@@ -126,18 +136,26 @@ internal static class ListenAddresses
         }
     }
 
-    private static async Task CheckBindFailureAsync()
+    private static async Task CheckBindFailureAsync(bool useAddress)
     {
         using var reserved = new TcpListener(IPAddress.Loopback, 0) { ExclusiveAddressUse = true };
         reserved.Start();
-        int port = ((IPEndPoint)reserved.LocalEndpoint).Port;
-        await using var server = new SmbServer(Options($"127.0.0.1:{port}"));
+        var endpoint = (IPEndPoint)reserved.LocalEndpoint;
+        await using var server = new SmbServer(useAddress
+            ? Options(endpoint.ToString())
+            : Options(null, endPoint: endpoint));
+        var canceled = new CancellationToken(canceled: true);
         await ThrowsAsync<SocketException>(() => server.ListenAndServeAsync());
+        Check(server.LocalEndPoint is null);
+        await ThrowsAsync<SocketException>(() => server.ListenAndServeAsync(canceled));
         Check(server.LocalEndPoint is null);
         reserved.Stop();
 
+        await server.ListenAndServeAsync(canceled);
+        Check(server.LocalEndPoint is null);
+
         var listening = server.ListenAndServeAsync();
-        Check(server.LocalEndPoint?.Port == port);
+        Check(server.LocalEndPoint?.Equals(endpoint) == true);
         await server.DisposeAsync();
         await listening;
         Check(server.LocalEndPoint is null);
@@ -158,10 +176,10 @@ internal static class ListenAddresses
         Check(server.LocalEndPoint is null);
     }
 
-    private static SmbServerOptions Options(string address, Action<string>? log = null) => new()
+    private static SmbServerOptions Options(string? address, Action<string>? log = null, IPEndPoint? endPoint = null) => new()
     {
         Address = address,
-        EndPoint = new(IPAddress.Parse("127.0.0.2"), 0),
+        EndPoint = endPoint ?? new(address is null ? IPAddress.Loopback : IPAddress.Parse("127.0.0.2"), 0),
         Authentication = GuestAuthentication.CreateFactory(),
         Shares = [new DiskShare("share", new PipeBackend())],
         Log = log

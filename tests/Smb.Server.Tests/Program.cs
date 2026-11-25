@@ -353,6 +353,8 @@ static async Task ListenerShutdown()
     {
     }
     Check(server.LocalEndPoint is null && backend.OpenCount == 1);
+    await server.ListenAndServeAsync(new CancellationToken(canceled: true));
+    Check(server.LocalEndPoint is null && backend.OpenCount == 1);
     await client.SendAsync(CmdEcho, [4, 0, 0, 0]);
 
     await server.DisposeAsync();
