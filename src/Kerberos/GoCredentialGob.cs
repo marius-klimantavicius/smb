@@ -73,7 +73,7 @@ internal static class GoCredentialGob
             ["ValidUntil"] = credentials.ValidUntil, ["Authenticated"] = credentials.Authenticated,
             ["Human"] = credentials.Human, ["AuthTime"] = credentials.AuthTime,
             ["GroupMembership"] = credentials.AuthorizationState.Select(pair => new KeyValuePair<object?, object?>(pair.Key, pair.Value)).ToArray(),
-            ["SessionID"] = credentials.GoSessionId
+            ["SessionID"] = credentials.SessionIdText
         });
     }
 
@@ -90,8 +90,8 @@ internal static class GoCredentialGob
             Dictionary<string, object?>? cname = Get<Dictionary<string, object?>?>(data, "CName");
             var principalType = (PrincipalNameType)(cname is null ? 0 : Get<long>(cname, "NameType"));
             string[] principalNames = cname is null ? [] : Get<object?[]?>(cname, "NameString")?.OfType<string>().ToArray() ?? [];
-            Guid sessionId = Guid.TryParse(GetText(data, "SessionID"), out Guid id) ? id : Guid.Empty;
-            var credentials = new KerberosCredentials(new PrincipalName(principalType, principalNames), GetText(data, "Realm"), sessionId)
+            var credentials = new KerberosCredentials(new PrincipalName(principalType, principalNames),
+                GetText(data, "Realm"), GetText(data, "SessionID"))
             {
                 Username = GetText(data, "Username"), DisplayName = GetText(data, "DisplayName"),
                 Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human"),

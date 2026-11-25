@@ -2,7 +2,10 @@
 package main
 
 import (
+	"bytes"
+	"encoding/gob"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -12,6 +15,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "session-ids" {
+		sessionIDs(os.Args[2:])
+		return
+	}
 	if len(os.Args) == 2 {
 		encoded, err := os.ReadFile(os.Args[1])
 		if err != nil {
@@ -50,4 +57,47 @@ func main() {
 		panic(err)
 	}
 	fmt.Printf("%x\n", b)
+}
+
+func sessionIDs(args []string) {
+	ids := []string{"", "00000000-0000-0000-0000-000000000000", "AABBCCDD-0000-4000-8000-112233445566", "00unique-sess-ions-uuid-unavailable0"}
+	if len(args) == 1 {
+		data, err := os.ReadFile(args[0])
+		must(err)
+		rows := strings.Fields(string(data))
+		if len(rows) != len(ids) {
+			panic("expected a snapshot per session ID")
+		}
+		for i, row := range rows {
+			encoded, err := hex.DecodeString(row)
+			must(err)
+			var c credentials.Credentials
+			must(c.Unmarshal(encoded))
+			if c.SessionID() != ids[i] {
+				panic(fmt.Sprintf("expected session ID %q, got %q", ids[i], c.SessionID()))
+			}
+		}
+		return
+	}
+
+	for _, id := range ids {
+		// Go exposes the session ID through gob unmarshaling.
+		var seed bytes.Buffer
+		must(gob.NewEncoder(&seed).Encode(struct{ Username, Realm, SessionID string }{"fixture", "SMB.TEST", id}))
+		var c credentials.Credentials
+		must(c.Unmarshal(seed.Bytes()))
+		metadata, err := c.JSON()
+		must(err)
+		var compact bytes.Buffer
+		must(json.Compact(&compact, []byte(metadata)))
+		snapshot, err := c.Marshal()
+		must(err)
+		fmt.Printf("%s\t%x\n", compact.String(), snapshot)
+	}
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
 }

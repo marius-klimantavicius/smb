@@ -27,7 +27,8 @@ internal static class CredentialCacheIdentityTests
             Check(JsonElement.DeepEquals(expectedJson.RootElement, json.RootElement));
             Check(identity.Principal.Type == go.Principal.Type && identity.Principal.Matches(go.Principal));
             Check(identity.Username == "fixture/agent" && identity.Realm == "SMB.TEST");
-            Check(identity.SessionId == Guid.Empty && identity.DisplayName == string.Empty && !identity.Human);
+            Check(identity.SessionId == Guid.Empty && identity.SessionIdText == string.Empty);
+            Check(identity.DisplayName == string.Empty && !identity.Human);
             Check(!identity.Authenticated && !identity.HasPassword && !identity.HasKeytab);
             Check(identity.AuthTime == default && identity.ValidUntil == default && !identity.IsExpired());
             Check(identity.Attributes.Count == 0 && identity.GoAttributes.Count == 0 && identity.AuthorizationState.Count == 0);
@@ -49,6 +50,7 @@ internal static class CredentialCacheIdentityTests
         })
         {
             Check(identity.DisplayName == go.Username && identity.Human && identity.SessionId != Guid.Empty);
+            Check(identity.SessionIdText == identity.SessionId.ToString("D"));
         }
 
         if (Environment.GetEnvironmentVariable("KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB") is { } path)

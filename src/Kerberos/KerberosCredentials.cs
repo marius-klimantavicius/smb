@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Smb.Kerberos;
 
@@ -32,18 +33,19 @@ public sealed class KerberosCredentials
         : this(new PrincipalName(PrincipalNameType.Principal, username), realm) { }
 
     public KerberosCredentials(PrincipalName principal, string realm)
-        : this(principal, realm, new Guid(RandomNumberGenerator.GetBytes(16), bigEndian: true))
+        : this(principal, realm, new Guid(RandomNumberGenerator.GetBytes(16), bigEndian: true).ToString("D"))
     {
         DisplayName = Username;
         Human = true;
     }
 
-    internal KerberosCredentials(PrincipalName principal, string realm, Guid sessionId)
+    internal KerberosCredentials(PrincipalName principal, string realm, string sessionIdText)
     {
         Username = principal.ToString();
         Realm = realm;
         Principal = principal;
-        SessionId = sessionId;
+        SessionIdText = sessionIdText;
+        SessionId = Guid.TryParse(sessionIdText, out Guid sessionId) ? sessionId : Guid.Empty;
     }
 
     public string Username { get; set; }
@@ -54,7 +56,10 @@ public sealed class KerberosCredentials
     public bool Human { get; set; }
     public DateTimeOffset AuthTime { get; set; }
     public DateTimeOffset ValidUntil { get; set; }
-    public Guid SessionId { get; internal set; }
+    /// <summary>The session ID as a GUID, or <see cref="Guid.Empty"/> if the text cannot be parsed.</summary>
+    public Guid SessionId { get; }
+    /// <summary>The exact session ID text stored in the identity metadata.</summary>
+    public string SessionIdText { get; }
     public bool HasPassword => !string.IsNullOrEmpty(password);
     public bool HasKeytab => keytab?.Entries.Count > 0;
     public IReadOnlyDictionary<string, JsonElement> Attributes => new ReadOnlyDictionary<string, JsonElement>(attributes);
@@ -149,17 +154,18 @@ public sealed class KerberosCredentials
 
     public static KerberosCredentials DecodeGoGob(ReadOnlyMemory<byte> encoded) => GoCredentialGob.Decode(encoded);
 
+    // The snapshot retains its legacy GUID field and adds a text override when needed.
     public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(new CredentialSnapshot(
         Username, DisplayName, Realm, Principal.Type, Principal.Components.ToArray(),
         ValidUntil, Authenticated, Human, AuthTime, SessionId,
-        attributes, authorization));
+        attributes, authorization, SessionIdText == FormatSessionId(SessionId) ? null : SessionIdText));
 
     public static KerberosCredentials Decode(ReadOnlySpan<byte> encoded)
     {
         CredentialSnapshot snapshot = JsonSerializer.Deserialize<CredentialSnapshot>(encoded)
             ?? throw new FormatException("Kerberos credentials payload is empty.");
         var credentials = new KerberosCredentials(new PrincipalName(snapshot.PrincipalType, snapshot.PrincipalComponents),
-            snapshot.Realm, snapshot.SessionId)
+            snapshot.Realm, snapshot.SessionIdText ?? FormatSessionId(snapshot.SessionId))
         {
             Username = snapshot.Username,
             DisplayName = snapshot.DisplayName,
@@ -177,12 +183,12 @@ public sealed class KerberosCredentials
     public string ToJson() => JsonSerializer.Serialize(new
     {
         Username, DisplayName, Realm, Keytab = HasKeytab, Password = HasPassword,
-        ValidUntil = ValidUntil.UtcDateTime, Authenticated, Human, AuthTime = AuthTime.UtcDateTime, SessionID = GoSessionId
+        ValidUntil = ValidUntil.UtcDateTime, Authenticated, Human, AuthTime = AuthTime.UtcDateTime, SessionID = SessionIdText
     }, new JsonSerializerOptions { WriteIndented = true });
 
-    internal string GoSessionId => SessionId == Guid.Empty ? string.Empty : SessionId.ToString("D");
-
     internal (string? Password, Keytab? Keytab) Secret => (HasPassword ? password : null, HasKeytab ? keytab : null);
+
+    private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");
 
     private static DateTimeOffset FileTime(long value)
         => value is >= 0 and <= 2650467743999999999 ? DateTimeOffset.FromFileTime(value).ToUniversalTime() : default;
@@ -190,5 +196,6 @@ public sealed class KerberosCredentials
     private sealed record CredentialSnapshot(string Username, string DisplayName, string Realm,
         PrincipalNameType PrincipalType, string[] PrincipalComponents,
         DateTimeOffset ValidUntil, bool Authenticated, bool Human, DateTimeOffset AuthTime, Guid SessionId,
-        Dictionary<string, JsonElement> Attributes, Dictionary<string, bool> Authorization);
+        Dictionary<string, JsonElement> Attributes, Dictionary<string, bool> Authorization,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SessionIdText);
 }
