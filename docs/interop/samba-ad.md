@@ -19,6 +19,8 @@ The AS reply, TGS reply, managed service acceptor, and MIT credential cache agre
 
 ## Reproduce
 
+The same runner passed on a fresh Samba 4.19.5 domain at `811bb8e`, after integration of top-level realm and domain-map presence, all five nested address and endpoint lists, and bulk flag edits. Both the password and client-keytab paths completed AS and TGS exchanges, offline AS reply verification, and SPNEGO service acceptance with PAC verification.
+
 From the repository root, run this command on Linux with Docker, the .NET 10 SDK, and access to the base image’s Ubuntu package mirrors.
 
 ```sh

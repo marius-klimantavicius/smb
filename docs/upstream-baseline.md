@@ -290,3 +290,15 @@ The open-handle control was run separately on a root-level file with both Go and
 At `516c209`, direct callers of the packaged server VFS could observe two disk metadata differences from `d07dc723`. Both `Stat` on an open file and `Enumerate` on its parent returned a modification time ending in `.123456700` for a file set to `2024-01-15 12:00:00.123456789 UTC`. The optional managed `LastWriteTimestamp` was unset. Both Go paths returned all nine fractional digits. A July file ending in `.765432198` similarly came back as `.765432100` in C#. These instants have the same 100 ns FILETIME representation on the SMB wire.
 
 With the process zone set to America/New_York, the Go disk metadata showed UTC−05:00 for the January file and UTC−04:00 for July. In Asia/Kathmandu it showed UTC+05:45 for both. The managed disk and pipe handles returned UTC in each run. Go also samples a newly opened pipe's last-write time before its last-access time. In 10,000 pipe opens in UTC, all Go samples showed that order. C# showed the opposite order in 2,045 opens and equal values in the other 7,955. Equal values are possible at the local clock's resolution. The field ordering follows the two constructors. [VFS metadata contract](../src/Smb.Server/README.md#vfs-timestamps) · [Managed pipe constructor](../src/Smb.Server/Vfs/PipeBackend.cs)
+
+### Server VFS metadata on Windows
+
+On disposable Windows Server 2022 and 2025 guests, pinned Go `d07dc723` and C# `811bb8e` returned identical NTFS modification instants through open-file stat and directory enumeration. The fixture used `2024-01-15T12:00:00.1234567Z` and `2024-07-15T12:00:00.7654321Z`. The table shows the UTC offsets on those instants after starting a fresh process under each guest time zone.
+
+| Guest time zone | Go January | Go July | C# January and July |
+| --- | ---: | ---: | ---: |
+| Eastern Standard Time | −05:00 | −04:00 | +00:00 |
+| Nepal Standard Time | +05:45 | +05:45 | +00:00 |
+| UTC | +00:00 | +00:00 | +00:00 |
+
+Newly opened named pipes also reported the guest offset in Go and UTC in C#. In Eastern time, access and write were equal for all 10,000 Go pipe opens on each guest. In C#, access preceded write on 2,458 opens on Server 2022 and 1,978 opens on Server 2025. All remaining pairs were equal. The guest clock resolution affects these counts. Both guests restored their time zone and removed the fixture files before shutdown.
