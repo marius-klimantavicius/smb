@@ -25,6 +25,8 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestShareCleanupAsync);
         await RunScenarioAsync(TestCancelDuringFlushAsync);
         await RunScenarioAsync(TestShareEnumerationAsync);
+        await RunScenarioAsync(TestExplicitUnmountAsync);
+        await RunScenarioAsync(TestUnmountCancellationAndDisposalAsync);
         await RunScenarioAsync(TestGrantedTransactWindowAsync);
         await RunScenarioAsync(TestWriteFileErrorsAsync);
         await RunScenarioAsync(TestCanceledSequentialIoAsync);
@@ -869,6 +871,15 @@ internal static partial class ResponseBufferTests
             if (header.Command != command)
                 throw new InvalidOperationException($"Expected command {command}, received {header.Command}.");
             return new Message(header, packet);
+        }
+
+        internal async Task<Message> ReceiveDisconnectAsync(CancellationToken token)
+        {
+            Message request = await ReceiveAsync(CmdTreeDisconnect, token);
+            if (request.Header.SessionId != SessionId || request.Header.TreeId != TreeId ||
+                request.Header.CreditCharge != 1 || request.Body.Span is not [4, 0, 0, 0])
+                throw new InvalidOperationException("Expected TREE_DISCONNECT for the mounted tree and session.");
+            return request;
         }
 
         internal async Task ExpectNoMessageAsync()

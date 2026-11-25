@@ -194,6 +194,23 @@ The seek and sync fixtures check QUERY_INFO for 24 bytes of file standard inform
 
 On Linux, the pinned Go and managed clients each opened a 12-byte file on both repository hosts. Seeking two bytes back from the end returned position 10 and sync succeeded. After close, the end-relative seek returned `STATUS_INVALID_HANDLE` (0xC0000008), sync succeeded, and the position remained 10 in all four pairings.
 
+## Explicit share unmount
+
+The pinned Go and managed clients each mounted a share over NTLMv2 and SMB 3.0, called explicit unmount twice on that share, and called it again through an active context view. The Go host at `d07dc723`, the managed host at `b42c3de`, and Samba 4.22.10 each returned success for the first TREE_DISCONNECT and `STATUS_NETWORK_NAME_DELETED` (`0xC00000C9`) for both repeats. The loopback trace showed three signed TREE_DISCONNECT requests per client. A pre-canceled view returned cancellation without sending a request both before and after the first success. At `b42c3de` the managed client sent only the first request and returned success locally for the two repeats. The updated client reports the peer's status on both repeats. Disposing the original share and a canceled view afterward adds no requests.
+
+The scripted peers also accept a repeated disconnect, reject a request with access denied, and send a malformed success reply. The fixtures check cancellation and deadline expiry before sending, cancellation while waiting, and retry after a late reply. The managed fixture also checks per-call cancellation, cleanup after a failed or canceled explicit call, and concurrent disposal. [Go oracle](Reference/share-unmount_test.go) · [Managed regression](ShareUnmountTests.cs)
+
+From a disposable checkout of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, set `port_root` to the managed repository's absolute path and run the oracle.
+
+```sh
+mkdir -p cmd/share-unmount-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,share-unmount_test.go} \
+    cmd/share-unmount-oracle/
+GOTOOLCHAIN=go1.26.0 go test -v -count=1 -run '^TestShareUnmount$' ./cmd/share-unmount-oracle
+```
+
+Run the managed cases with `dotnet run --project tests/Smb.Client.Tests -c Release`.
+
 ## Standalone file I/O results
 
 The Go and managed loopback scenarios check protocol EOF, successful empty and short reads, EOF and access errors after a completed chunk, and the bytes retained in the destination buffer. They also check invalid offsets, short and zero-count write retries, disk-full errors, the sequential position, and zero file IDs after explicit close. The managed cases also cover disposal, per-call cancellation, and the distinction between SMB EOF and transport EOF. [Go fixture](Reference/file-io-results_test.go) · [Managed fixture](FileIoResultTests.cs)

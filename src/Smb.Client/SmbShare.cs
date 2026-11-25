@@ -52,13 +52,12 @@ public sealed partial class SmbShare : IAsyncDisposable
 
     internal SmbShare WithOperationContext(OperationCancellation cancellation) => new(tree, cancellation);
 
+    /// <summary>Sends a tree disconnect request and validates the reply, including on repeated calls.</summary>
     public Task UnmountAsync(CancellationToken cancellationToken = default) =>
-        DisconnectAsync(context, cancellationToken);
+        DisconnectAsync(disposing: false, context, cancellationToken);
 
-    public async ValueTask DisposeAsync()
-    {
-        await DisconnectAsync(default, default).ConfigureAwait(false);
-    }
+    /// <summary>Disconnects the tree unless a previous unmount or disposal already succeeded.</summary>
+    public ValueTask DisposeAsync() => new(DisconnectAsync(disposing: true, default, default));
 
     public Task<SmbFile> CreateAsync(string name, CancellationToken cancellationToken = default) =>
         OpenFileAsync(name, FileMode.Create, FileAccess.ReadWrite, DefaultFileMode, cancellationToken);
@@ -673,7 +672,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer).ConfigureAwait(false);
     }
 
-    private async Task DisconnectAsync(OperationCancellation context, CancellationToken token)
+    private async Task DisconnectAsync(bool disposing, OperationCancellation context, CancellationToken token)
     {
         using var scope = new CancellationScope(context, token);
         try
@@ -687,7 +686,7 @@ public sealed partial class SmbShare : IAsyncDisposable
 
         try
         {
-            if (tree.Disconnected)
+            if (disposing && tree.Disconnected)
                 return;
             ClientResponse response = await tree.Connection.ExchangeAsync(CmdTreeDisconnect, ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), scope.Context,
                 tree.Id, tree.Flags).ConfigureAwait(false);
