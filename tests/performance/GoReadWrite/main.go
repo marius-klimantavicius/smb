@@ -31,7 +31,9 @@ func run() (err error) {
 	clients := flag.Int("clients", 4, "parallel connections")
 	operation := flag.String("operation", "mixed", "read, write, or mixed")
 	sign := flag.Bool("sign", false, "require SMB signing")
-	probe := flag.Bool("probe", false, "check negotiation and signed I/O with one untimed read/write pair")
+	encrypt := flag.Bool("encrypt", false, "use the encryption-required fixture")
+	dialect := flag.Uint("dialect", 0x0302, "SMB dialect to offer with -encrypt, in Go integer format")
+	probe := flag.Bool("probe", false, "check negotiation and I/O on one untimed read/write pair")
 	flag.Parse()
 
 	endpoint, parseErr := netip.ParseAddrPort(*address)
@@ -44,6 +46,13 @@ func run() (err error) {
 	if *operation != "read" && *operation != "write" && *operation != "mixed" {
 		return fmt.Errorf("operation must be read, write, or mixed")
 	}
+	var specifiedDialect uint16
+	if *encrypt {
+		if *dialect != 0x0302 && *dialect != 0x0311 {
+			return fmt.Errorf("encrypted fixture supports dialect probes for 0x0302 and 0x0311")
+		}
+		specifiedDialect = uint16(*dialect)
+	}
 	if *probe {
 		*clients, *count, *operation = 1, 1, "mixed"
 	}
@@ -53,13 +62,16 @@ func run() (err error) {
 	files := make([]*benchmarkFile, 0, *clients)
 	var capture *wireConn
 	for id := 0; id < *clients; id++ {
-		file, closeFile, openErr := openFile(ctx, *address, *sign, id, *size, *probe)
+		file, closeFile, openErr := openFile(ctx, *address, *sign, specifiedDialect, id, *size, *probe)
 		if openErr != nil {
 			return openErr
 		}
 		defer func() { err = errors.Join(err, closeFile()) }()
 		files = append(files, file)
 		capture = file.capture
+		if *probe && *encrypt {
+			return file.probeEncrypted(specifiedDialect)
+		}
 		if *operation == "read" {
 			for index := 0; index < *count; index++ {
 				offset := file.setPayload(index)
@@ -139,7 +151,7 @@ type benchmarkFile struct {
 	capture *wireConn
 }
 
-func openFile(ctx context.Context, address string, sign bool, id, size int, probe bool) (fixture *benchmarkFile, cleanup func() error, err error) {
+func openFile(ctx context.Context, address string, sign bool, dialect uint16, id, size int, probe bool) (fixture *benchmarkFile, cleanup func() error, err error) {
 	tcp, err := net.DialTimeout("tcp", address, 4*time.Second)
 	if err != nil {
 		return nil, nil, err
@@ -153,11 +165,14 @@ func openFile(ctx context.Context, address string, sign bool, id, size int, prob
 	defer func() {
 		if err != nil {
 			conn.Close()
+			if capture != nil && dialect != 0 {
+				capture.describeHandshake()
+			}
 		}
 	}()
 
 	dial := smb.Dialer{
-		Negotiator: smb.Negotiator{RequireMessageSigning: sign},
+		Negotiator: smb.Negotiator{RequireMessageSigning: sign, SpecifiedDialect: dialect},
 		Initiator:  &smb.NTLMInitiator{Domain: "WORKGROUP", User: "alice", Password: "secret"},
 	}
 	session, err := dial.DialContext(ctx, conn)

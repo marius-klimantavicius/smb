@@ -30,6 +30,34 @@ Throughput and latency columns show medians of five trials. Parentheses give the
 | Write | 1 MiB | Go | 965.2 (915.4–1,001.6) | 3,859.9 | 5,423.6 | 6,088.6 (6,004.8–6,171.1) |
 | Write | 1 MiB | C# | 1,187.8 (1,145.4–1,211.2) | 3,261.0 | 4,028.2 | 4,416.1 (4,213.3–4,787.9) |
 
+## Encryption-required reads and writes
+
+```sh
+tests/performance/run-read-write.sh --encrypted /path/to/go-smb-server /path/to/go-smb2 a9f0f279468503f68658b1c9907058a45c30b6b0
+```
+
+The five paired trials used the pinned Go `encrypted` example at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` with Go 1.26.0 and the C# `Smb.Host encrypted` mode at `a9f0f279468503f68658b1c9907058a45c30b6b0` with .NET SDK 10.0.114 and runtime 10.0.14. The same go-smb2 client at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, built with Go 1.22.2, offered SMB 3.0.2 and authenticated via NTLMv2 as the examples' `WORKGROUP\alice` fixture account. Both servers ran on the same Linux 6.8.0-138-generic x86-64 host, an AMD Ryzen 9 7950X with 32 logical CPUs. The invoking user owned the fresh ext4 share directories and both server processes. Each server bound to an OS-assigned loopback port.
+
+- The runner uses the same workload, warmups, timing and alternating trial order as the signed read/write comparison. Four sessions each make 4,096 sequential 4 KiB calls or 128 sequential 1 MiB calls per case. Every read checks the seeded payload, and the driver reads back and verifies the written bytes after each timed write phase. The timed client uses the normal socket path with wire recording disabled.
+- Before each set of timings, separate 4 KiB and 1 MiB probes read both directions of the Direct-TCP stream at the client socket. The negotiate reply showed SMB `0x0302` and server capabilities `0x00000044`. Successful session setup returned `0x0004`, requiring encryption for the authenticated session. Each isolated WRITE and READ call produced one `fd534d42` request and one `fd534d42` response, each with the session ID, flag `0x0001` and the expected original message length. The endpoints authenticated and decrypted the frames, and the driver matched every byte of the plaintext readback. All 20 probes passed.
+- The runner first makes an untimed SMB 3.1.1 attempt against each server. The [Go fixture](Reference/encrypted_server_311.go) enables that ceiling through `WithDialect`, and the managed host uses `--dialect 0311`. Both returned a successful SMB `0x0311` negotiate, `STATUS_MORE_PROCESSING_REQUIRED` followed by `STATUS_SUCCESS` for session setup, and final session flags `0x0004`. With the pinned client in both pairings, the first encrypted TREE_CONNECT request was sent, the socket closed with EOF before a reply, and the client reached no file operations. The paired timings cover the working SMB 3.0.2 AES-128-CCM path.
+- On the pinned Go server, the connection owns a reusable receive slice and opens transforms in place. The managed server copies each encrypted frame into rented scratch, decrypts in place, then clears and returns the scratch buffer. Both read into their response buffers and allocate a separate outbound transform. The Go seal copies the response into the new transform before encrypting in place. The managed seal passes the response and new ciphertext span separately to CCM. The timings cover the full client-visible path, including TCP, crypto and buffered filesystem I/O.
+
+Each cell gives the median of five trials and the observed minimum and maximum in parentheses. Latency percentiles use the 16,384 operations at 4 KiB or 512 operations at 1 MiB from the four sessions in each trial. [Per-trial timings and wire observations](Results/encrypted-read-write-a9f0f27.txt)
+
+| Operation | Payload | Server | MiB/s | p50 (µs) | p95 (µs) | p99 (µs) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Read | 4 KiB | Go | 233.51 (223.70–238.10) | 61.17 (60.20–63.87) | 101.06 (99.11–105.89) | 148.15 (143.62–158.20) |
+| Read | 4 KiB | C# | 210.15 (207.58–218.35) | 68.01 (65.89–69.19) | 105.10 (101.70–106.67) | 177.40 (164.12–185.80) |
+| Write | 4 KiB | Go | 232.63 (227.31–237.62) | 62.36 (60.94–63.94) | 95.74 (92.58–96.96) | 147.84 (140.75–149.01) |
+| Write | 4 KiB | C# | 236.21 (214.97–244.20) | 61.52 (59.50–66.23) | 91.49 (89.82–102.04) | 160.69 (151.37–185.56) |
+| Read | 1 MiB | Go | 590.76 (572.89–623.95) | 5,962.30 (5,896.62–6,198.26) | 9,371.93 (8,606.30–9,575.83) | 11,098.33 (10,181.90–12,329.81) |
+| Read | 1 MiB | C# | 995.42 (913.23–1,028.11) | 3,730.95 (3,597.95–3,972.95) | 5,079.10 (4,971.58–6,144.00) | 6,735.28 (6,181.61–7,029.22) |
+| Write | 1 MiB | Go | 628.18 (606.88–631.93) | 6,038.99 (5,930.31–6,216.11) | 8,447.45 (8,334.84–8,866.07) | 9,658.16 (9,347.25–10,259.32) |
+| Write | 1 MiB | C# | 915.71 (902.60–929.62) | 4,231.82 (4,194.76–4,305.63) | 5,153.92 (5,043.43–5,290.24) | 5,782.27 (5,437.39–6,553.86) |
+
+Across matched trials, C# throughput at 1 MiB was 1.64× Go for reads and 1.47× for writes by median ratio. C# p99 at that size was 43% lower for reads and 40% lower for writes by median ratio. At 4 KiB, C# read throughput was lower in all five trials, write throughput was higher in three of five trials, and p99 was higher for both operations in all five trials.
+
 ## Historical mixed transfers
 
 The original driver opens four SMB sessions with NTLMv2, creates one file per session, and alternates fixed-size writes and reads at offset zero. It verifies every read against the input bytes. It measures combined request latency and aggregate throughput including the end-of-run teardown. The same executable talks to both servers.
