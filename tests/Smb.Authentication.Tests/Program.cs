@@ -116,6 +116,12 @@ await ThrowsAsync<OperationCanceledException>(
 AcceptResult guest = await GuestAuthentication.CreateFactory()().AcceptAsync(ReadOnlyMemory<byte>.Empty);
 Require(guest == new AcceptResult(Identity: new Identity("guest")), "explicit guest accepts with no session key");
 
+byte[] responseKey = NtlmServer.ComputeResponseKey("pw", "u", "D");
+Require(responseKey.Length == 16, "NTLMv2 response key length");
+Equal(responseKey, NtlmServer.ComputeResponseKey("pw", "u", "D"), "NTLMv2 response key repeatability");
+Require(!responseKey.AsSpan().SequenceEqual(NtlmServer.ComputeResponseKey("other", "u", "D")),
+    "NTLMv2 response key must change with the password");
+
 await ProtectionTests.RunAsync();
 Console.WriteLine("NTLMv2 and SPNEGO checks passed.");
 

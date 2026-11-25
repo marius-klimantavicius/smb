@@ -22,7 +22,7 @@ internal static class KerberosAdapterTests
             var clock = new TestClock(fixture.Now);
             var options = new KerberosServiceOptions { TimeProvider = clock };
             AuthenticatorFactory adapter = KerberosAuthentication.CreateFactory(keytab, options);
-            await CheckAdapterRejectionsAsync(adapter(), new KerberosService(keytab, options), fixture);
+            await CheckAdapterRejectionsAsync(keytab, options, fixture);
             using var scratch = new Scratch();
             await using var server = new SmbServer(new SmbServerOptions
             {
@@ -192,17 +192,25 @@ internal static class KerberosAdapterTests
         finally { CryptographicOperations.ZeroMemory(second.SessionKey.Value); }
     }
 
-    private static async Task CheckAdapterRejectionsAsync(IAuthenticator adapter, KerberosService service, GoFixture fixture)
+    private static async Task CheckAdapterRejectionsAsync(Keytab keytab, KerberosServiceOptions options, GoFixture fixture)
     {
+        IAuthenticator adapter = KerberosAuthentication.CreateFactory(keytab, options)();
         await CheckAdapterRejectionAsync(adapter, [0xde, 0xad, 0xbe, 0xef], "garbage token");
         await CheckAdapterRejectionAsync(adapter, [], "empty token");
         await CheckAdapterRejectionAsync(adapter, fixture.NtlmToken, "NTLM SPNEGO token");
 
         // Match the upstream integrity test's change to a wrapped synthetic AP request.
-        byte[] tampered = fixture.Exchanges[0].Token.ToArray();
+        GoExchange exchange = fixture.Exchanges[0];
+        byte[] tampered = exchange.Token.ToArray();
         tampered[^1] ^= 0xff;
-        CheckServiceRejection(service, tampered, KerberosErrorCode.BadIntegrity);
+        CheckServiceRejection(new KerberosService(keytab, options), tampered, KerberosErrorCode.BadIntegrity);
         await CheckAdapterRejectionAsync(adapter, tampered, "tampered token");
+
+        var otherKeytab = new Keytab();
+        otherKeytab.AddEntry("cifs/other", exchange.Realm, "different-pass", fixture.Now, 1, EncryptionType.Aes256CtsHmacSha1);
+        CheckServiceRejection(new KerberosService(otherKeytab, options), exchange.Token, KerberosErrorCode.NoKey);
+        await CheckAdapterRejectionAsync(KerberosAuthentication.CreateFactory(otherKeytab, options)(), exchange.Token,
+            "token for a service absent from the keytab");
         Console.WriteLine("PASS Kerberos SMB adapter rejection cases");
     }
 

@@ -32,6 +32,8 @@ Vector("async-header", header.Append);
 var parsedHeader = new Header();
 parsedHeader.Parse(Bin("header").AsSpan(3));
 Equal((true, 0xFFFFFFFFu, 42UL, 0x1234UL), (parsedHeader.IsResponse, parsedHeader.TreeId, parsedHeader.MessageId, parsedHeader.SessionId));
+Equal((CmdNegotiate, FlagServerToRedir, (ushort)7), (parsedHeader.Command, parsedHeader.Flags, parsedHeader.Credit),
+    "upstream header command, flags and credit");
 parsedHeader.Parse(Bin("async-header").AsSpan(3));
 Equal((0x123456789ABCDEUL, 0xFFFFFFFFu, StatusPending), (parsedHeader.AsyncId, parsedHeader.TreeId, parsedHeader.Status));
 var badHeader = Bin("header").AsSpan(3).ToArray();
