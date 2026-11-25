@@ -1,13 +1,17 @@
-// Command kerberos_flags_oracle emits protocol messages with extended KerberosFlags.
+// Command kerberos_flags_oracle emits protocol messages or batch edits with KerberosFlags.
 package main
 
 import (
 	"bytes"
 	"encoding/hex"
+	"flag"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jcmturner/gofork/encoding/asn1"
+	flagindex "github.com/jcmturner/gokrb5/v8/iana/flags"
 	"github.com/jcmturner/gokrb5/v8/iana/msgtype"
 	"github.com/jcmturner/gokrb5/v8/messages"
 	"github.com/jcmturner/gokrb5/v8/types"
@@ -19,6 +23,13 @@ type message interface {
 }
 
 func main() {
+	batches := flag.Bool("batches", false, "emit standalone batch edit fixtures")
+	flag.Parse()
+	if *batches {
+		emitBatches()
+		return
+	}
+
 	const realm = "FLAGS.TEST"
 	stamp := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 	service := types.PrincipalName{NameType: 2, NameString: []string{"host", "fixture"}}
@@ -62,6 +73,71 @@ func main() {
 		var decodedReply messages.EncKDCRepPart
 		emit("kdc-reply-part", flags, &reply, &decodedReply, &decodedReply.Flags)
 	}
+}
+
+func emitBatches() {
+	for _, test := range []struct {
+		name, initial string
+		bits          int
+		set, unset    []int
+	}{
+		{"default", "-", 32,
+			[]int{flagindex.RenewableOK, flagindex.Forwardable, flagindex.Validate, flagindex.Forwardable},
+			[]int{flagindex.RenewableOK, flagindex.Validate, flagindex.RenewableOK}},
+		{"partial-byte", "4001000108", 37,
+			[]int{36, flagindex.Proxiable, 32, flagindex.Validate, 32},
+			[]int{flagindex.Forwardable, 32, flagindex.Validate, 32}},
+		{"long-extension", "4001000181021001c380", 73,
+			[]int{72, flagindex.Proxiable, 37, 62, 66, 37},
+			[]int{72, 32, flagindex.Proxiable, 37, 65, 72}},
+		{"empty-default", "-", 32, nil, []int{}},
+		{"empty-extension", "4001000181021001c380", 73, []int{}, nil},
+	} {
+		flags := types.NewKrbFlags()
+		if test.initial != "-" {
+			data, err := hex.DecodeString(test.initial)
+			check(err)
+			flags = asn1.BitString{Bytes: data, BitLength: test.bits}
+		}
+		types.SetFlags(&flags, test.set)
+		afterSet := hex.EncodeToString(flags.Bytes)
+		if flags.BitLength != test.bits {
+			panic("SetFlags changed the bit length")
+		}
+		types.UnsetFlags(&flags, test.unset)
+		if flags.BitLength != test.bits {
+			panic("UnsetFlags changed the bit length")
+		}
+		fmt.Printf("%s %d %s %s %s %s %x\n", test.name, test.bits, test.initial,
+			formatIndices(test.set), formatIndices(test.unset), afterSet, flags.Bytes)
+	}
+
+	flags := asn1.BitString{Bytes: []byte{0x40, 0, 0, 0, 0x08}, BitLength: 37}
+	types.SetFlags(&flags, []int{32, 37, -1})
+	if flags.BitLength != 37 || !bytes.Equal(flags.Bytes, []byte{0x40, 0, 0, 0, 0x8c}) {
+		panic("SetFlags did not accept a padding index and a negative shift")
+	}
+
+	flags.Bytes[4] = 0x88
+	func() {
+		defer func() {
+			if recover() == nil || !bytes.Equal(flags.Bytes, []byte{0x40, 0, 0, 0, 0x08}) {
+				panic("UnsetFlags did not stop at the out-of-slice edit")
+			}
+		}()
+		types.UnsetFlags(&flags, []int{32, -1, 40, 36})
+	}()
+}
+
+func formatIndices(indices []int) string {
+	if len(indices) == 0 {
+		return "-"
+	}
+	values := make([]string, len(indices))
+	for i, index := range indices {
+		values[i] = strconv.Itoa(index)
+	}
+	return strings.Join(values, ",")
 }
 
 func emit(name string, expected asn1.BitString, original, decoded message, flags *asn1.BitString) {

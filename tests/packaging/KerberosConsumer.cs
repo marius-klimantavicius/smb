@@ -73,6 +73,7 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
     throw new InvalidOperationException("Unexpected Kerberos mechanism token identifiers.");
 
 CheckCryptoPrimitives();
+CheckFlagBatches(args[0]);
 CheckKeyGeneration(args[0]);
 CheckPasswordKeys(args[0]);
 CheckProfileSalts(args[0]);
@@ -320,6 +321,44 @@ static void CheckCryptoPrimitives()
     if (!KerberosCryptography.TryParseSha2IterationParameters("00000002", out uint iterations) || iterations != 2 ||
         KerberosCryptography.TryParseSha2IterationParameters("invalid!", out iterations) || iterations != 32768)
         throw new InvalidOperationException("Unexpected RFC 8009 string-to-key parameters.");
+}
+
+static void CheckFlagBatches(string fixtures)
+{
+    foreach (string line in File.ReadLines(Path.Combine(fixtures, "kerberos-flag-batches.txt")))
+    {
+        string[] fields = line.Split(' ');
+        int bitLength = int.Parse(fields[1], CultureInfo.InvariantCulture);
+        byte[] initial = fields[2] == "-" ? new byte[4] : Convert.FromHexString(fields[2]);
+        KerberosFlags flags = fields[2] == "-" ? default : new(initial, bitLength);
+        KerberosFlags copy = flags;
+        KerberosFlags set = flags.SetFlags(ParseIndices(fields[3]));
+        KerberosFlags unset = set.UnsetFlags(ParseIndices(fields[4]));
+
+        Bytes(initial, flags.ToByteArray());
+        Bytes(initial, copy.ToByteArray());
+        Bytes(Convert.FromHexString(fields[5]), set.ToByteArray());
+        Bytes(Convert.FromHexString(fields[6]), unset.ToByteArray());
+        if (set.BitLength != bitLength || unset.BitLength != bitLength ||
+            set.SetFlags() != set || unset.UnsetFlags() != unset)
+            throw new InvalidOperationException($"Batch edits changed the bit length or an empty edit changed {fields[0]}.");
+    }
+
+    var flagsToSet = new KerberosFlags([0x40, 0, 0, 0, 0x08], 37);
+    var flagsToUnset = flagsToSet.With(32);
+    Throws<ArgumentOutOfRangeException>(() => flagsToSet.SetFlags(32, 37, -1),
+        error => error.ParamName == "index" && error.ActualValue is 37);
+    Throws<ArgumentOutOfRangeException>(() => flagsToUnset.UnsetFlags(32, -1, 40, 36),
+        error => error.ParamName == "index" && error.ActualValue is -1);
+    Bytes([0x40, 0, 0, 0, 0x08], flagsToSet.ToByteArray());
+    Bytes([0x40, 0, 0, 0, 0x88], flagsToUnset.ToByteArray());
+
+    ReadOnlySpan<int> extension = stackalloc int[] { 32, 36 };
+    if (flagsToSet.SetFlags(extension) != flagsToUnset || flagsToUnset.UnsetFlags(extension).IsSet(36))
+        throw new InvalidOperationException("Batch edits from a caller-owned span produced incorrect extension flags.");
+
+    static int[] ParseIndices(string field) => field == "-" ? [] :
+        Array.ConvertAll(field.Split(','), index => int.Parse(index, CultureInfo.InvariantCulture));
 }
 
 static void CheckKeyGeneration(string fixtures)

@@ -25,7 +25,7 @@ internal static class KerberosFlagTests
                     KdcRequest request = KdcRequest.Decode(original);
                     VerifyFlags(request.Body.Options, flags, bitLength, name);
                     EqualBytes(original, request.Encode(), name);
-                    KerberosFlags updated = request.Body.Options.With(1, false).With(2);
+                    KerberosFlags updated = request.Body.Options.UnsetFlags(1).SetFlags(2);
                     var changed = request with { Body = request.Body with { Options = updated } };
                     EqualBytes(modified, changed.Encode(), name);
                     Equal(updated, KdcRequestBody.Decode(changed.Body.Encode()).Options, name);
@@ -34,13 +34,13 @@ internal static class KerberosFlagTests
                     ApplicationRequest app = ApplicationRequest.Decode(original);
                     VerifyFlags(app.Options, flags, bitLength, name);
                     EqualBytes(original, app.Encode(), name);
-                    EqualBytes(modified, (app with { Options = app.Options.With(1, false).With(2) }).Encode(), name);
+                    EqualBytes(modified, (app with { Options = app.Options.UnsetFlags(1).SetFlags(2) }).Encode(), name);
                     break;
                 case "kdc-reply-part":
                     KdcReplyPart reply = KdcReplyPart.Decode(original);
                     VerifyFlags(reply.Flags, flags, bitLength, name);
                     EqualBytes(original, reply.Encode(), name);
-                    EqualBytes(modified, (reply with { Flags = reply.Flags.With(1, false).With(2) }).Encode(), name);
+                    EqualBytes(modified, (reply with { Flags = reply.Flags.UnsetFlags(1).SetFlags(2) }).Encode(), name);
                     break;
                 default:
                     throw new InvalidOperationException($"Unknown flag fixture model {model}.");

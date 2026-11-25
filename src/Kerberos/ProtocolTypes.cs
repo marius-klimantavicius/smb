@@ -482,21 +482,41 @@ public readonly record struct KerberosFlags(uint Value)
             : (extension![(index - StandardBitLength) / 8] & (0x80 >> (index % 8))) != 0;
     }
 
-    public KerberosFlags With(int index, bool set = true)
+    public KerberosFlags With(int index, bool set = true) => WithFlags([index], set);
+
+    /// <summary>Returns the flags with all selected ASN.1 bit indices set.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">An index is outside the bit string.</exception>
+    public KerberosFlags SetFlags(params ReadOnlySpan<int> indices) => WithFlags(indices, set: true);
+
+    /// <summary>Returns the flags with all selected ASN.1 bit indices cleared.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">An index is outside the bit string.</exception>
+    public KerberosFlags UnsetFlags(params ReadOnlySpan<int> indices) => WithFlags(indices, set: false);
+
+    private KerberosFlags WithFlags(ReadOnlySpan<int> indices, bool set)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(index);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, BitLength);
-        if (index < StandardBitLength)
+        uint value = Value;
+        int bitLength = BitLength;
+        byte[]? editedExtension = null;
+
+        foreach (int index in indices)
         {
-            uint mask = 0x8000_0000u >> index;
-            return this with { Value = set ? Value | mask : Value & ~mask };
+            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, bitLength);
+            if (index < StandardBitLength)
+            {
+                uint mask = 0x8000_0000u >> index;
+                value = set ? value | mask : value & ~mask;
+            }
+            else
+            {
+                editedExtension ??= extension!.ToArray();
+                int offset = (index - StandardBitLength) / 8;
+                int mask = 0x80 >> (index % 8);
+                editedExtension[offset] = (byte)(set ? editedExtension[offset] | mask : editedExtension[offset] & ~mask);
+            }
         }
 
-        byte[] bytes = extension!.ToArray();
-        int offset = (index - StandardBitLength) / 8;
-        int bit = 0x80 >> (index % 8);
-        bytes[offset] = (byte)(set ? bytes[offset] | bit : bytes[offset] & ~bit);
-        return new(Value, bytes, BitLength);
+        return editedExtension is null ? this with { Value = value } : new(value, editedExtension, bitLength);
     }
 
     public bool Equals(KerberosFlags other)

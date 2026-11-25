@@ -19,6 +19,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `protected-message-bodies.txt` | `protected_messages_oracle.go` emits the private and safe message vectors, including explicit-zero input for both decoders. |
 | `operation-errors.txt` | `operation_error_oracle.go` records pinned Go `krberror` messages before and after repeated `Add` and `Errorf` calls, including the original and wrapped chains. |
 | `kerberos-flags.txt` | `kerberos_flags_oracle.go` checks 32-, 33-, 37-, 40-, 64- and 73-bit flag fields with the pinned Go AS-REQ, TGS-REQ, AP-REQ and encrypted KDC reply codecs. Each row contains the model, bit length, flag bytes, original DER and DER after Go clears bit 1 and sets bit 2. |
+| `kerberos-flag-batches.txt` | `kerberos_flags_oracle.go -batches` records pinned Go edits on the 32-bit default and 37- and 73-bit values. Each row contains a case name, bit length, initial bytes, ordered set and clear indices, and bytes after each operation. A hyphen marks the default input or an empty batch. |
 | `krb-safe`, `krb-priv`, `krb-priv-part`, `krb-cred`, `typed-data` | Same file, `MarshaledKRB5{safe,priv,enc_priv_part,cred,typed_data}` |
 | `service-keytab`, `pac-keytab`, `ccache` | Same file, `HTTP_KEYTAB`, `KEYTAB_SYSHTTP_TEST_GOKRB5`, `CCACHE_TEST` |
 | `keytab-upstream-user.hex` | `KEYTAB_TESTUSER1_TEST_GOKRB5` from the same file. Its bytes also match `test/testdata/testuser1.testtab`. |
@@ -141,6 +142,9 @@ Regenerate the flag fixtures from the pinned Go module.
 go -C /path/to/gokrb5/v8 run \
   /path/to/smb/tests/Kerberos.Tests/Reference/kerberos_flags_oracle.go \
   > tests/Kerberos.Tests/Reference/kerberos-flags.txt
+go -C /path/to/gokrb5/v8 run \
+  /path/to/smb/tests/Kerberos.Tests/Reference/kerberos_flags_oracle.go -batches \
+  > tests/Kerberos.Tests/Reference/kerberos-flag-batches.txt
 ```
 
 Check configured endpoint ordering against the pinned Go module.

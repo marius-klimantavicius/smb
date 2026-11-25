@@ -39,4 +39,4 @@ service	library	4	2	33	17	16	0	0	0	0
 spnego	library	4	4	74	55	19	0	0	0	0
 test	test support	1	0	6	0	0	0	0	0	6
 test/testdata	test support	1	0	124	0	0	0	0	0	124
-types	library	8	8	113	88	25	0	0	0	0
+types	library	8	8	113	90	23	0	0	0	0

@@ -1451,16 +1451,16 @@ test/testdata	TEST_PRINCIPALNAME_NAMESTRING	var	v8/test/testdata/test_vectors.go
 test/testdata	TEST_REALM	const	v8/test/testdata/test_vectors.go:8	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	TEST_TIME	const	v8/test/testdata/test_vectors.go:11	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	TEST_TIME_FORMAT	const	v8/test/testdata/test_vectors.go:10	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
-types	ADAndOr	type	v8/types/AuthorizationData.go:31	exact	ConditionalAuthorizationData	src/Kerberos/ProtocolTypes.cs:594	—
-types	ADAndOr.ConditionCount	field	v8/types/AuthorizationData.go:32	exact	ConditionalAuthorizationData.ConditionCount	src/Kerberos/ProtocolTypes.cs:594	—
-types	ADAndOr.Elements	field	v8/types/AuthorizationData.go:33	exact	ConditionalAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:594	—
+types	ADAndOr	type	v8/types/AuthorizationData.go:31	exact	ConditionalAuthorizationData	src/Kerberos/ProtocolTypes.cs:614	—
+types	ADAndOr.ConditionCount	field	v8/types/AuthorizationData.go:32	exact	ConditionalAuthorizationData.ConditionCount	src/Kerberos/ProtocolTypes.cs:614	—
+types	ADAndOr.Elements	field	v8/types/AuthorizationData.go:33	exact	ConditionalAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:614	—
 types	ADIfRelevant	type	v8/types/AuthorizationData.go:20	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:387	Sequence of AuthorizationData values. The codec returns the collection.
-types	ADKDCIssued	type	v8/types/AuthorizationData.go:23	exact	KdcIssuedAuthorizationData	src/Kerberos/ProtocolTypes.cs:564	—
-types	ADKDCIssued.ADChecksum	field	v8/types/AuthorizationData.go:24	exact	KdcIssuedAuthorizationData.Checksum	src/Kerberos/ProtocolTypes.cs:564	—
-types	ADKDCIssued.Elements	field	v8/types/AuthorizationData.go:27	exact	KdcIssuedAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:564	—
-types	ADKDCIssued.IRealm	field	v8/types/AuthorizationData.go:25	exact	KdcIssuedAuthorizationData.IssuerRealm	src/Kerberos/ProtocolTypes.cs:566	—
-types	ADKDCIssued.Isname	field	v8/types/AuthorizationData.go:26	exact	KdcIssuedAuthorizationData.Issuer	src/Kerberos/ProtocolTypes.cs:567	—
-types	ADKDCIssued.Unmarshal	method	v8/types/AuthorizationData.go:40	exact	KdcIssuedAuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:569	—
+types	ADKDCIssued	type	v8/types/AuthorizationData.go:23	exact	KdcIssuedAuthorizationData	src/Kerberos/ProtocolTypes.cs:584	—
+types	ADKDCIssued.ADChecksum	field	v8/types/AuthorizationData.go:24	exact	KdcIssuedAuthorizationData.Checksum	src/Kerberos/ProtocolTypes.cs:584	—
+types	ADKDCIssued.Elements	field	v8/types/AuthorizationData.go:27	exact	KdcIssuedAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:584	—
+types	ADKDCIssued.IRealm	field	v8/types/AuthorizationData.go:25	exact	KdcIssuedAuthorizationData.IssuerRealm	src/Kerberos/ProtocolTypes.cs:586	—
+types	ADKDCIssued.Isname	field	v8/types/AuthorizationData.go:26	exact	KdcIssuedAuthorizationData.Issuer	src/Kerberos/ProtocolTypes.cs:587	—
+types	ADKDCIssued.Unmarshal	method	v8/types/AuthorizationData.go:40	exact	KdcIssuedAuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:589	—
 types	ADMandatoryForKDC	type	v8/types/AuthorizationData.go:37	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:387	Sequence of AuthorizationData values. The codec returns the collection.
 types	Authenticator	type	v8/types/Authenticator.go:20	exact	KerberosAuthenticator	src/Kerberos/ApplicationMessages.cs:113	—
 types	Authenticator.AVNO	field	v8/types/Authenticator.go:21	exact	KerberosAuthenticator.Version	src/Kerberos/ApplicationMessages.cs:117	—
@@ -1555,12 +1555,12 @@ types	PrincipalName.GetSalt	method	v8/types/PrincipalName.go:27	exact	PrincipalN
 types	PrincipalName.NameString	field	v8/types/PrincipalName.go:15	exact	PrincipalName.Components	src/Kerberos/ProtocolTypes.cs:69	—
 types	PrincipalName.NameType	field	v8/types/PrincipalName.go:14	exact	PrincipalName.Type	src/Kerberos/ProtocolTypes.cs:69	—
 types	PrincipalName.PrincipalNameString	method	v8/types/PrincipalName.go:51	exact	PrincipalName.ToString	src/Kerberos/ProtocolTypes.cs:86	—
-types	SetFlag	func	v8/types/KerberosFlags.go:26	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the returned flags. For batches, apply each selected bit in turn.
-types	SetFlags	func	v8/types/KerberosFlags.go:19	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the returned flags. For batches, apply each selected bit in turn.
-types	TypedData	type	v8/types/TypedData.go:6	exact	KerberosTypedData	src/Kerberos/ProtocolTypes.cs:530	—
-types	TypedData.DataType	field	v8/types/TypedData.go:7	exact	KerberosTypedData.Type	src/Kerberos/ProtocolTypes.cs:530	—
-types	TypedData.DataValue	field	v8/types/TypedData.go:8	exact	KerberosTypedData.Data	src/Kerberos/ProtocolTypes.cs:530	—
-types	TypedDataSequence	type	v8/types/TypedData.go:12	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:532	Sequence of KerberosTypedData values. The codec returns the collection.
-types	TypedDataSequence.Unmarshal	method	v8/types/TypedData.go:15	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:532	Static decoder returns the sequence.
-types	UnsetFlag	func	v8/types/KerberosFlags.go:46	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the returned flags. For batches, apply each selected bit in turn.
-types	UnsetFlags	func	v8/types/KerberosFlags.go:39	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the returned flags. For batches, apply each selected bit in turn.
+types	SetFlag	func	v8/types/KerberosFlags.go:26	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the value returned by With(index, true).
+types	SetFlags	func	v8/types/KerberosFlags.go:19	exact	KerberosFlags.SetFlags	src/Kerberos/ProtocolTypes.cs:489	Accepts a read-only span of indices and returns the edited value.
+types	TypedData	type	v8/types/TypedData.go:6	exact	KerberosTypedData	src/Kerberos/ProtocolTypes.cs:550	—
+types	TypedData.DataType	field	v8/types/TypedData.go:7	exact	KerberosTypedData.Type	src/Kerberos/ProtocolTypes.cs:550	—
+types	TypedData.DataValue	field	v8/types/TypedData.go:8	exact	KerberosTypedData.Data	src/Kerberos/ProtocolTypes.cs:550	—
+types	TypedDataSequence	type	v8/types/TypedData.go:12	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:552	Sequence of KerberosTypedData values. The codec returns the collection.
+types	TypedDataSequence.Unmarshal	method	v8/types/TypedData.go:15	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:552	Static decoder returns the sequence.
+types	UnsetFlag	func	v8/types/KerberosFlags.go:46	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the value returned by With(index, false).
+types	UnsetFlags	func	v8/types/KerberosFlags.go:39	exact	KerberosFlags.UnsetFlags	src/Kerberos/ProtocolTypes.cs:493	Accepts a read-only span of indices and returns the edited value.
