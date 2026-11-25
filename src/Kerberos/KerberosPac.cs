@@ -6,12 +6,48 @@ using System.Text;
 namespace Smb.Kerberos;
 
 public sealed record PacBuffer(uint Type, ReadOnlyMemory<byte> Data);
-public sealed record PacClientInfo(long FileTime, string Name);
-public sealed record PacUpnDnsInfo(string Upn, string DnsDomain, uint Flags);
+public sealed record PacClientInfo(long FileTime, string Name)
+{
+    /// <summary>Gets the encoded client name length in bytes.</summary>
+    public ushort NameLength { get; init; }
+}
+
+public sealed record PacUpnDnsInfo(string Upn, string DnsDomain, uint Flags)
+{
+    /// <summary>Gets the encoded UPN length in bytes.</summary>
+    public ushort UpnLength { get; init; }
+
+    /// <summary>Gets the byte offset of the UPN from the start of this PAC buffer.</summary>
+    public ushort UpnOffset { get; init; }
+
+    /// <summary>Gets the encoded DNS domain name length in bytes.</summary>
+    public ushort DnsDomainNameLength { get; init; }
+
+    /// <summary>Gets the byte offset of the DNS domain name from the start of this PAC buffer.</summary>
+    public ushort DnsDomainNameOffset { get; init; }
+}
+
 public sealed record PacSignatureData(uint SignatureType, ReadOnlyMemory<byte> Signature, ushort RodcIdentifier,
     ReadOnlyMemory<byte> ZeroedBuffer);
 public sealed record PacGroup(uint RelativeId, uint Attributes);
 public sealed record PacExtraSid(string Sid, uint Attributes);
+
+/// <summary>Bit indices in <see cref="PacLogonInfo.UserFlags"/>, ordered from the most significant bit.</summary>
+public static class PacUserFlagIndex
+{
+    public const int Guest = 31;
+    public const int NoEncryptionAvailable = 30;
+    public const int LanManagerKey = 28;
+    public const int ExtraSids = 26;
+    public const int SubAuth = 25;
+    public const int MachineAccount = 24;
+    public const int DcNtlm2 = 23;
+    public const int ResourceGroupIds = 22;
+    public const int ProfilePath = 21;
+    public const int Ntlm2NtChallengeResponse = 20;
+    public const int Lm2LmChallengeResponse = 19;
+    public const int AuthLmChallengeResponseKeyNtChallengeResponse = 18;
+}
 
 public sealed record PacLogonInfo(
     long LogOnTime, long LogOffTime, long KickOffTime, long PasswordLastSet, long PasswordCanChange,
@@ -22,6 +58,12 @@ public sealed record PacLogonInfo(
     uint FailedLogonCount, IReadOnlyList<PacGroup> Groups, IReadOnlyList<PacExtraSid> ExtraSids,
     string ResourceGroupDomainSid, IReadOnlyList<PacGroup> ResourceGroups)
 {
+    /// <summary>Gets the two reserved 32-bit words that follow the logon domain SID pointer.</summary>
+    public (uint First, uint Second) Reserved1 { get; init; }
+
+    /// <summary>Gets the reserved 32-bit word that follows the failed logon count.</summary>
+    public uint Reserved3 { get; init; }
+
     public IReadOnlyList<string> GetGroupSids()
     {
         List<string> result = Groups.Select(group => FormatGroup(LogonDomainSid, group.RelativeId)).ToList();
@@ -188,13 +230,13 @@ public sealed partial class KerberosPac
         uint serverPointer = ndr.StringPointer();
         uint domainPointer = ndr.StringPointer();
         uint domainSidPointer = ndr.UInt();
-        ndr.Skip(8);
+        (uint First, uint Second) reserved1 = (ndr.UInt(), ndr.UInt());
         uint userAccountControl = ndr.UInt();
         uint subAuthenticationStatus = ndr.UInt();
         long lastSuccessful = ndr.FileTime();
         long lastFailed = ndr.FileTime();
         uint failedLogonCount = ndr.UInt();
-        ndr.Skip(4);
+        uint reserved3 = ndr.UInt();
         uint extraSidCount = ndr.UInt();
         uint extraSidPointer = ndr.UInt();
         uint resourceSidPointer = ndr.UInt();
@@ -216,7 +258,10 @@ public sealed partial class KerberosPac
             names[0], names[1], names[2], names[3], names[4], names[5], logonCount, badPasswordCount,
             userId, primaryGroupId, userFlags, server, domain, domainSid,
             userAccountControl, subAuthenticationStatus, lastSuccessful, lastFailed, failedLogonCount,
-            groups, extra, resourceSid, resource);
+            groups, extra, resourceSid, resource)
+        {
+            Reserved1 = reserved1, Reserved3 = reserved3
+        };
     }
 
     public static PacClientInfo DecodeClientInfo(ReadOnlySpan<byte> data)
@@ -224,20 +269,24 @@ public sealed partial class KerberosPac
         if (data.Length < 10)
             throw new FormatException("Truncated PAC client information.");
         long fileTime = BinaryPrimitives.ReadInt64LittleEndian(data);
-        int size = BinaryPrimitives.ReadUInt16LittleEndian(data[8..]);
-        return new(fileTime, DecodeUnicode(data, 10, size));
+        ushort nameLength = BinaryPrimitives.ReadUInt16LittleEndian(data[8..]);
+        return new(fileTime, DecodeUnicode(data, 10, nameLength)) { NameLength = nameLength };
     }
 
     public static PacUpnDnsInfo DecodeUpnDnsInfo(ReadOnlySpan<byte> data)
     {
         if (data.Length < 12)
             throw new FormatException("Truncated PAC UPN and DNS information.");
-        int upnSize = BinaryPrimitives.ReadUInt16LittleEndian(data);
-        int upnOffset = BinaryPrimitives.ReadUInt16LittleEndian(data[2..]);
-        int dnsSize = BinaryPrimitives.ReadUInt16LittleEndian(data[4..]);
-        int dnsOffset = BinaryPrimitives.ReadUInt16LittleEndian(data[6..]);
+        ushort upnLength = BinaryPrimitives.ReadUInt16LittleEndian(data);
+        ushort upnOffset = BinaryPrimitives.ReadUInt16LittleEndian(data[2..]);
+        ushort dnsLength = BinaryPrimitives.ReadUInt16LittleEndian(data[4..]);
+        ushort dnsOffset = BinaryPrimitives.ReadUInt16LittleEndian(data[6..]);
         uint flags = BinaryPrimitives.ReadUInt32LittleEndian(data[8..]);
-        return new(DecodeUnicode(data, upnOffset, upnSize), DecodeUnicode(data, dnsOffset, dnsSize), flags);
+        return new(DecodeUnicode(data, upnOffset, upnLength), DecodeUnicode(data, dnsOffset, dnsLength), flags)
+        {
+            UpnLength = upnLength, UpnOffset = upnOffset,
+            DnsDomainNameLength = dnsLength, DnsDomainNameOffset = dnsOffset
+        };
     }
 
     public static PacSignatureData DecodeSignatureData(ReadOnlySpan<byte> data)

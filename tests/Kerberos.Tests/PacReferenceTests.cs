@@ -20,6 +20,8 @@ internal static class PacReferenceTests
         VerifiedKerberosPac verified = pac.Verify(serviceKey);
         CheckClientMetadata(pac, verified);
         CheckValidationInfo(fixture, verified);
+        CheckReservedMetadata(pac, verified.Logon);
+        CheckUserFlagIndices(verified.Logon.UserFlags);
         CheckSignatures(pac);
         CheckVerificationFailures(encoded, serviceKey);
         CheckClaims(fixture);
@@ -28,19 +30,33 @@ internal static class PacReferenceTests
     private static void CheckClientMetadata(KerberosPac pac, VerifiedKerberosPac verified)
     {
         ReadOnlySpan<byte> client = pac.Buffers.Single(buffer => buffer.Type == 10).Data.Span;
-        Equal((ushort)18, BinaryPrimitives.ReadUInt16LittleEndian(client[8..]));
-        var expectedClient = new PacClientInfo(new DateTimeOffset(2017, 5, 6, 15, 53, 11, TimeSpan.Zero).ToFileTime(), "testuser1");
+        var expectedClient = new PacClientInfo(new DateTimeOffset(2017, 5, 6, 15, 53, 11, TimeSpan.Zero).ToFileTime(), "testuser1")
+        {
+            NameLength = 18
+        };
         Equal(expectedClient, KerberosPac.DecodeClientInfo(client));
         Equal(expectedClient, verified.Client);
+        byte[] oddClient = [.. client, 0xA5];
+        BinaryPrimitives.WriteUInt16LittleEndian(oddClient.AsSpan(8), 19);
+        Equal(expectedClient with { NameLength = 19 }, KerberosPac.DecodeClientInfo(oddClient));
 
         ReadOnlySpan<byte> upn = pac.Buffers.Single(buffer => buffer.Type == 12).Data.Span;
-        Equal((ushort)42, BinaryPrimitives.ReadUInt16LittleEndian(upn));
-        Equal((ushort)16, BinaryPrimitives.ReadUInt16LittleEndian(upn[2..]));
-        Equal((ushort)22, BinaryPrimitives.ReadUInt16LittleEndian(upn[4..]));
-        Equal((ushort)64, BinaryPrimitives.ReadUInt16LittleEndian(upn[6..]));
-        var expectedUpn = new PacUpnDnsInfo("testuser1@test.gokrb5", "TEST.GOKRB5", 0);
+        var expectedUpn = new PacUpnDnsInfo("testuser1@test.gokrb5", "TEST.GOKRB5", 0)
+        {
+            UpnLength = 42, UpnOffset = 16, DnsDomainNameLength = 22, DnsDomainNameOffset = 64
+        };
         Equal(expectedUpn, KerberosPac.DecodeUpnDnsInfo(upn));
         Equal(expectedUpn, verified.UpnDns);
+
+        byte[] oddUpn = [.. upn[..12], 0xA5, .. upn[12..]];
+        BinaryPrimitives.WriteUInt16LittleEndian(oddUpn, 43);
+        BinaryPrimitives.WriteUInt16LittleEndian(oddUpn.AsSpan(2), 17);
+        BinaryPrimitives.WriteUInt16LittleEndian(oddUpn.AsSpan(4), 23);
+        BinaryPrimitives.WriteUInt16LittleEndian(oddUpn.AsSpan(6), 65);
+        oddUpn[17 + 42] = 0xA5;
+        oddUpn[65 + 22] = 0x5A;
+        Equal(expectedUpn with { UpnLength = 43, UpnOffset = 17, DnsDomainNameLength = 23, DnsDomainNameOffset = 65 },
+            KerberosPac.DecodeUpnDnsInfo(oddUpn));
     }
 
     private static void CheckValidationInfo(Func<string, byte[]> fixture, VerifiedKerberosPac verified)
@@ -72,10 +88,35 @@ internal static class PacReferenceTests
             "testuser1", "Test1 User1", "", "", "", "", 46, 0, 1106, 513, 544,
             "UDC", "USER", TrustDomain, 528, 0, 0, 0, 0, Groups(1110, 513, 1109), [new("S-1-18-1", 7)],
             ResourceDomain, [new(1107, ResourceGroup), new(1108, ResourceGroup)]));
+        Equal(true, new KerberosFlags(trust.UserFlags).IsSet(PacUserFlagIndex.ResourceGroupIds));
         string[] trustGroups = [$"{TrustDomain}-1110", $"{TrustDomain}-513", $"{TrustDomain}-1109", "S-1-18-1",
             $"{ResourceDomain}-1107", $"{ResourceDomain}-1108"];
         if (!trust.GetGroupSids().SequenceEqual(trustGroups))
             throw new InvalidOperationException("Unexpected domain-trust PAC group SIDs.");
+    }
+
+    private static void CheckReservedMetadata(KerberosPac pac, PacLogonInfo expected)
+    {
+        byte[] logon = pac.Buffers.Single(buffer => buffer.Type == 1).Data.ToArray();
+        const uint first = 0x89AB_CDEF;
+        const uint second = 0x0123_4567;
+        const uint reserved3 = 0xFEDC_BA97;
+        BinaryPrimitives.WriteUInt32LittleEndian(logon.AsSpan(176), first);
+        BinaryPrimitives.WriteUInt32LittleEndian(logon.AsSpan(180), second);
+        BinaryPrimitives.WriteUInt32LittleEndian(logon.AsSpan(212), reserved3);
+        AssertLogon(KerberosPac.DecodeLogonInfo(logon), expected with { Reserved1 = (first, second), Reserved3 = reserved3 });
+    }
+
+    private static void CheckUserFlagIndices(uint flags)
+    {
+        int[] actual = [PacUserFlagIndex.Guest, PacUserFlagIndex.NoEncryptionAvailable, PacUserFlagIndex.LanManagerKey,
+            PacUserFlagIndex.ExtraSids, PacUserFlagIndex.SubAuth, PacUserFlagIndex.MachineAccount, PacUserFlagIndex.DcNtlm2,
+            PacUserFlagIndex.ResourceGroupIds, PacUserFlagIndex.ProfilePath, PacUserFlagIndex.Ntlm2NtChallengeResponse,
+            PacUserFlagIndex.Lm2LmChallengeResponse, PacUserFlagIndex.AuthLmChallengeResponseKeyNtChallengeResponse];
+        if (!actual.SequenceEqual([31, 30, 28, 26, 25, 24, 23, 22, 21, 20, 19, 18]))
+            throw new InvalidOperationException("Unexpected pinned PAC user flag indices.");
+        Equal(true, new KerberosFlags(flags).IsSet(PacUserFlagIndex.ExtraSids));
+        Equal(false, new KerberosFlags(flags).IsSet(PacUserFlagIndex.ResourceGroupIds));
     }
 
     private static void AssertLogon(PacLogonInfo actual, PacLogonInfo expected)
