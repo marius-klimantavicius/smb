@@ -35,13 +35,49 @@ return dialer.Negotiator is null || auth.Negotiate().Length == 0 ? 1 : 0;
 ''',
     "Smb.Server": '''
 using System.Net;
+using System.Security.Cryptography;
 using Smb.Authentication;
+using Smb.Kerberos;
 using Smb.Server;
 using Smb.Server.Vfs;
+const string user = "package-test";
+const string domain = "PORT";
+const string password = "fixture";
+const string sid = "S-1-5-21-1-2-3-1000";
+var credentials = new MemoryCredentials();
+credentials.Add(domain, user, password);
+int verified = 0;
+var factory = AuthenticationCallbacks.WithVerifiedIdentity(NtlmServer.CreateFactory(credentials, "PORT"),
+    (identity, cancellationToken) => {
+        cancellationToken.ThrowIfCancellationRequested();
+        verified++;
+        return System.Threading.Tasks.ValueTask.FromResult(identity with { Sid = sid, Groups = ["local"] });
+    });
+using var client = new NtlmInitiator(user, password, domain);
+var initiator = new SpnegoInitiator(client);
+var acceptor = factory();
+var challenge = await acceptor.AcceptAsync(initiator.Negotiate());
+if (verified != 0 || challenge.Identity is not null || challenge.OutputToken is null)
+    return 1;
+var result = await acceptor.AcceptAsync(initiator.Authenticate(challenge.OutputToken));
+if (result.SessionKey is not { Length: > 0 } key)
+    return 1;
+CryptographicOperations.ZeroMemory(key);
+if (verified != 1 || result.Identity is not { Username: user, Domain: domain, Sid: sid, Groups: ["local"] })
+    return 1;
+initiator.Complete(result.OutputToken);
+
+var kerberos = KerberosAuthentication.CreateFactory(new Keytab(), new KerberosServiceOptions {
+    MaxClockSkew = System.TimeSpan.FromMinutes(2), KeytabPrincipal = "cifs/port.test",
+    Logger = _ => { }, DecodePac = false
+});
+if (object.ReferenceEquals(kerberos(), kerberos()))
+    return 1;
+
 await using var server = new SmbServer(new SmbServerOptions {
     EndPoint = new(IPAddress.Loopback, 0),
     Shares = [new DiskShare("test", new PipeBackend())],
-    Authentication = GuestAuthentication.CreateFactory()
+    Authentication = factory
 });
 using var stop = new System.Threading.CancellationTokenSource();
 var listening = server.ListenAndServeAsync(stop.Token);
