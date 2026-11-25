@@ -1,0 +1,2 @@
+# Preserve whitespace in the pinned Go raw-string configuration fixtures.
+configuration-upstream*.conf -text whitespace=-blank-at-eol,-blank-at-eof

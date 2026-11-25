@@ -60,6 +60,8 @@ internal static class Asn1MessageFixtureTests
                 part.Equal(SampleTime, apPart.ClientTime, "client time");
                 part.Equal(123456, apPart.ClientMicroseconds, "client microseconds");
                 part.Equal(populated ? (EncryptionType)1 : null, apPart.Subkey?.Type, "subkey type");
+                if (populated)
+                    part.Bytes("12345678"u8, apPart.Subkey!.Value, "fixture subkey bytes");
                 part.Equal(populated ? 17L : null, apPart.SequenceNumber, "sequence number");
                 part.Bytes(part.Output, apPart.Encode(), "DER");
             }
@@ -124,6 +126,7 @@ internal static class Asn1MessageFixtureTests
                 KdcReplyPart replyPart = KdcReplyPart.Decode(part.Input);
                 part.Equal(26, replyPart.ApplicationTag, "application tag");
                 part.Equal((EncryptionType)1, replyPart.Key.Type, "key type");
+                part.Bytes("12345678"u8, replyPart.Key.Value, "fixture key bytes");
                 part.Sequence([new(-5, SampleTime), new(-5, SampleTime)], replyPart.LastRequests, "last requests");
                 part.Equal(42u, replyPart.Nonce, "nonce");
                 part.Equal(new KerberosFlags(populated ? 0xfedcba98u : 0xfe5cba98u), replyPart.Flags, "flags");

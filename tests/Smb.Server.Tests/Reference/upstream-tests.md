@@ -118,8 +118,8 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 
 ## Follow-up priorities
 
-1. **Complete offline Kerberos adapter rejection assertions.** The remaining adapter cases are empty input, an NTLM mechanism mismatch, a tampered token, and a keytab missing the service principal. The standalone managed tests already assert a keytab mismatch. [Managed rejection checks][managed-kerb-reject] [SMB adapter][adapter]
-2. **Close small assertion gaps.** The wire test can assert decoded command, full flags and credit on the existing header vector. The crypto check can use the exact RFC 3610 input. The NTLM check can directly exercise repeatability and password sensitivity with the upstream tuples. [Wire test][managed-header] [RFC case][ccm-rfc] [NTLM case][ntlm-key]
+1. Exercise the SMB adapter with a keytab missing the service principal. The standalone service already checks this case. [Managed rejection checks][managed-kerb-reject] [SMB adapter][adapter]
+2. Check the decoded command, full flags and credit on the existing header vector and verify NTLM repeatability and password sensitivity with the upstream tuples. [Wire test][managed-header] [NTLM case][ntlm-key]
 
 [plan]: ../../../PORTING-PLAN.md#phases-and-exit-gates
 [upstream]: https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a
