@@ -100,11 +100,12 @@ static async Task CheckClientConfigAsync(string fixtures)
         client.Config.ResolveRealm(host) != referral || copy.Realms[0].Kdcs.Count != 0)
         throw new InvalidOperationException("Live configuration edits were lost or affected a record copy.");
 
-    var replacement = new KerberosConfiguration
-    {
-        Defaults = new() { DefaultRealm = "REPLACEMENT.TEST", UdpPreferenceLimit = 1 },
-        Realms = [new(realm) { Kdcs = [replacementEndpoint] }]
-    };
+    var replacement = original with { };
+    replacement.SetDefaults(new() { DefaultRealm = "REPLACEMENT.TEST", UdpPreferenceLimit = 1 });
+    replacement.SetRealms([new(realm) { Kdcs = [replacementEndpoint] }]);
+    replacement.SetDomainRealms([]);
+    if (replacement.DomainRealms.Count != 0 || original.ResolveRealm(host) != referral)
+        throw new InvalidOperationException("Clearing the replacement's domain mappings affected the original configuration.");
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     CancellationToken token = deadline.Token;
     Task firstLogin = client.LoginAsync(token);
