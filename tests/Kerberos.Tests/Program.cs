@@ -157,6 +157,7 @@ Equal(1000L, gobCredential.GetActiveDirectory()!.UserID);
 Equal(5, gobCredential.Attributes["list"][2].GetInt32());
 Equal(8, gobCredential.Attributes["nested"].GetProperty("List")[1].GetInt32());
 CredentialGobMetadataTests.Run(Fixture("credential-metadata-gob"));
+await ConfigurationJsonTests.RunAsync();
 
 const string configurationText = """
     [libdefaults]
@@ -199,6 +200,7 @@ Equal((130, 2), KerberosAsn.ReadLength(largeApplicationValue));
 Equal(2, KerberosAsn.GetLengthHeaderSize(KerberosAsn.AddApplicationTag(new byte[130], 1)));
 Equal(IPAddress.IPv6Loopback, HostAddress.FromIpAddress(IPAddress.IPv6Loopback).ToIpAddress());
 Equal("abc", new HostAddress(0, [4, 3, 97, 98, 99]).GetAddress());
+HostAddressTests.Run();
 
 var gssKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, Convert.FromHexString("14f9bde6b50ec508201a97f74c4e5bd3"));
 byte[] micPayload = Convert.FromHexString("deadbeef");

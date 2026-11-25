@@ -1,0 +1,110 @@
+{
+  "LibDefaults": {
+    "AllowWeakCrypto": true,
+    "Canonicalize": true,
+    "CCacheType": 3,
+    "Clockskew": 101,
+    "DefaultClientKeytabName": "FILE:/tmp/café-🔑-\u003ckey\u003e\u0026.keytab",
+    "DefaultKeytabName": "FILE:/tmp/\"service\"\\u003c.keytab",
+    "DefaultRealm": "EXAMPLE.TEST",
+    "DefaultTGSEnctypes": [
+      "aes256-sha2",
+      "aes128-cts",
+      "des3-cbc-sha1-kd",
+      "aes256-sha2",
+      "des-cbc-crc"
+    ],
+    "DefaultTktEnctypes": [
+      "camellia256-cts-cmac",
+      "unsupported",
+      "AES128-CTS"
+    ],
+    "DefaultTGSEnctypeIDs": [
+      20,
+      17,
+      16,
+      20
+    ],
+    "DefaultTktEnctypeIDs": null,
+    "DNSCanonicalizeHostname": false,
+    "DNSLookupKDC": true,
+    "DNSLookupRealm": true,
+    "ExtraAddresses": [
+      "192.0.2.10",
+      "2001:db8::1",
+      "192.0.2.11",
+      "::c000:20c",
+      "2001:db8:0:1::2"
+    ],
+    "Forwardable": true,
+    "IgnoreAcceptorHostname": true,
+    "K5LoginAuthoritative": true,
+    "K5LoginDirectory": "/tmp/k5",
+    "KDCDefaultOptions": {
+      "Bytes": "QBAAEAEC",
+      "BitLength": 48
+    },
+    "KDCTimeSync": 2,
+    "NoAddresses": false,
+    "PermittedEnctypes": [],
+    "PermittedEnctypeIDs": null,
+    "PreferredPreauthTypes": [
+      19,
+      -1,
+      17
+    ],
+    "Proxiable": true,
+    "RDNS": false,
+    "RealmTryDomains": 0,
+    "RenewLifetime": 93603400000000,
+    "SafeChecksumType": 12,
+    "TicketLifetime": 45015000000000,
+    "UDPPreferenceLimit": 1,
+    "VerifyAPReqNofail": true
+  },
+  "Realms": [
+    {
+      "Realm": "EXAMPLE.TEST",
+      "AdminServer": [
+        "admin.example.test:749",
+        "[2001:db8::10]:749 "
+      ],
+      "DefaultDomain": "example.test",
+      "KDC": [
+        "primary.example.test:88",
+        "second.example.test:88"
+      ],
+      "KPasswdServer": [
+        "admin.example.test:464",
+        "[2001:464"
+      ],
+      "MasterKDC": [
+        "master.example.test:88"
+      ]
+    },
+    {
+      "Realm": "OTHER.TEST",
+      "AdminServer": null,
+      "DefaultDomain": "",
+      "KDC": null,
+      "KPasswdServer": [
+        "password.other.test:464 "
+      ],
+      "MasterKDC": null
+    },
+    {
+      "Realm": "EMPTY.TEST",
+      "AdminServer": null,
+      "DefaultDomain": "",
+      "KDC": null,
+      "KPasswdServer": null,
+      "MasterKDC": null
+    }
+  ],
+  "DomainRealm": {
+    ".example.test": "EXAMPLE.TEST",
+    "..example.test": "EXAMPLE.TEST",
+    ".🔑.example.test": "OTHER.TEST",
+    "z.example.test": "OTHER.TEST"
+  }
+}

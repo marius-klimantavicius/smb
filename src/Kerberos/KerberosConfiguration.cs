@@ -18,12 +18,21 @@ public sealed record KerberosLibraryDefaults
         "aes256-cts-hmac-sha1-96", "aes128-cts-hmac-sha1-96", "des3-cbc-sha1", "arcfour-hmac-md5",
         "camellia256-cts-cmac", "camellia128-cts-cmac", "des-cbc-crc", "des-cbc-md5", "des-cbc-md4"
     });
+    private static readonly (string Id, string Home) CurrentUser = GetCurrentUser();
 
     public bool AllowWeakCrypto { get; init; }
     public bool Canonicalize { get; init; }
     public int CredentialCacheType { get; init; } = 4;
-    public TimeSpan ClockSkew { get; init; } = TimeSpan.FromMinutes(5);
-    public string DefaultClientKeytabName { get; init; } = $"/usr/local/var/krb5/user/{GetUserId()}/client.keytab";
+    public TimeSpan ClockSkew
+    {
+        get;
+        init
+        {
+            field = value;
+            ClockSkewNanoseconds = null;
+        }
+    } = TimeSpan.FromMinutes(5);
+    public string DefaultClientKeytabName { get; init; } = $"/usr/local/var/krb5/user/{CurrentUser.Id}/client.keytab";
     public string DefaultKeytabName { get; init; } = "/etc/krb5.keytab";
     public string DefaultRealm { get; init; } = string.Empty;
     public IReadOnlyList<string> DefaultServiceTicketEncryptionTypes { get; init; } = DefaultTypes;
@@ -36,19 +45,49 @@ public sealed record KerberosLibraryDefaults
     public bool Forwardable { get; init; }
     public bool IgnoreAcceptorHostname { get; init; }
     public bool K5LoginAuthoritative { get; init; }
-    public string K5LoginDirectory { get; init; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    public KerberosFlags KdcDefaultOptions { get; init; } = new(0x10);
+    public string K5LoginDirectory { get; init; } = CurrentUser.Home;
+    public KerberosFlags KdcDefaultOptions
+    {
+        get;
+        init
+        {
+            field = value;
+            KdcDefaultOptionBytes = null;
+        }
+    } = new(0x10);
     public int KdcTimeSync { get; init; } = 1;
     public bool NoAddresses { get; init; } = true;
     public IReadOnlyList<int> PreferredPreauthenticationTypes { get; init; } = [17, 16, 15, 14];
     public bool Proxiable { get; init; }
     public bool ReverseDns { get; init; } = true;
     public int RealmTryDomains { get; init; } = -1;
-    public TimeSpan RenewLifetime { get; init; }
+    public TimeSpan RenewLifetime
+    {
+        get;
+        init
+        {
+            field = value;
+            RenewLifetimeNanoseconds = null;
+        }
+    }
     public int SafeChecksumType { get; init; } = 8;
-    public TimeSpan TicketLifetime { get; init; } = TimeSpan.FromDays(1);
+    public TimeSpan TicketLifetime
+    {
+        get;
+        init
+        {
+            field = value;
+            TicketLifetimeNanoseconds = null;
+        }
+    } = TimeSpan.FromDays(1);
     public int UdpPreferenceLimit { get; init; } = 1465;
     public bool VerifyApplicationRequestNoFail { get; init; }
+
+    // krb5.conf can carry nanoseconds and option bytes beyond the managed properties' precision or width.
+    internal long? ClockSkewNanoseconds { get; init; }
+    internal long? RenewLifetimeNanoseconds { get; init; }
+    internal long? TicketLifetimeNanoseconds { get; init; }
+    internal byte[]? KdcDefaultOptionBytes { get; init; }
 
     public IReadOnlyList<EncryptionType> GetInitialTicketTypes() => ResolveEncryptionTypes(DefaultInitialTicketEncryptionTypes);
     public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => ResolveEncryptionTypes(DefaultServiceTicketEncryptionTypes);
@@ -66,26 +105,37 @@ public sealed record KerberosLibraryDefaults
         return result.AsReadOnly();
     }
 
-    private static string GetUserId()
+    private static (string Id, string Home) GetCurrentUser()
     {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (OperatingSystem.IsWindows())
         {
             using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-            return identity.User?.Value ?? "0";
+            return (identity.User?.Value ?? "0", home);
         }
-        if (OperatingSystem.IsLinux() && File.Exists("/proc/self/status"))
+
+        string id = "0";
+        if (OperatingSystem.IsLinux())
         {
             try
             {
                 string? line = File.ReadLines("/proc/self/status").FirstOrDefault(value => value.StartsWith("Uid:", StringComparison.Ordinal));
                 if (line is not null)
-                    return line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[1];
+                {
+                    id = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[1];
+                    foreach (string account in File.ReadLines("/etc/passwd"))
+                    {
+                        string[] fields = account.Split(':');
+                        if (fields.Length >= 6 && fields[2] == id)
+                            return (id, fields[5]);
+                    }
+                }
             }
-            catch (IOException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
             }
         }
-        return "0";
+        return (id, home);
     }
 }
 
@@ -93,9 +143,20 @@ public sealed record KerberosRealmConfiguration(string Name)
 {
     public IReadOnlyList<string> Kdcs { get; init; } = [];
     public IReadOnlyList<string> AdminServers { get; init; } = [];
-    public IReadOnlyList<string> PasswordServers { get; init; } = [];
+    public IReadOnlyList<string> PasswordServers
+    {
+        get;
+        init
+        {
+            field = value;
+            DefaultPasswordServerJsonValues = null;
+        }
+    } = [];
     public IReadOnlyList<string> MasterKdcs { get; init; } = [];
     public string DefaultDomain { get; init; } = string.Empty;
+
+    // The Go parser's fallback splits the admin server at its first colon, even for IPv6.
+    internal IReadOnlyList<string>? DefaultPasswordServerJsonValues { get; init; }
 }
 
 public enum KerberosConfigurationError { Invalid, UnsupportedDirective }
@@ -106,9 +167,9 @@ public sealed class KerberosConfigurationException(KerberosConfigurationError ki
     public KerberosConfigurationError Kind { get; } = kind;
 }
 
-public sealed record KerberosConfiguration
+public sealed partial record KerberosConfiguration
 {
-    private static readonly Regex DurationParts = new(@"\G(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)",
+    private static readonly Regex DurationParts = new(@"\G([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)",
         RegexOptions.CultureInvariant);
     internal static JsonSerializerOptions JsonOptions { get; } = new() { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
@@ -117,8 +178,6 @@ public sealed record KerberosConfiguration
     public IReadOnlyDictionary<string, string> DomainRealms { get; init; } =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
     public IReadOnlyList<KerberosEndpoint> DnsResolvers { get; init; } = [];
-
-    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
     public static KerberosConfiguration Load(string path) => Load(path, out _);
 
@@ -281,11 +340,9 @@ public sealed record KerberosConfiguration
         throw new KerberosException(KerberosErrorCode.Generic, $"No password servers defined for realm {realm}.");
     }
 
-    private static KerberosEndpoint AdminPasswordEndpoint(string host) => new(KerberosEndpoint.Parse(host, 464).Host, 464);
-
     private static KerberosEndpoint[] Shuffle(IReadOnlyList<string> hosts, int defaultPort)
     {
-        var values = hosts.Select(host => KerberosEndpoint.Parse(host, defaultPort)).ToArray();
+        var values = hosts.Select(host => KerberosEndpoint.Parse(host.TrimEnd(), defaultPort)).ToArray();
         Random.Shared.Shuffle(values);
         return values;
     }
@@ -306,106 +363,181 @@ public sealed record KerberosConfiguration
                 continue;
             if (!servers.TryGetValue(key, out List<string>? values))
                 servers[key] = values = [];
-            string host = value.TrimEnd('*').TrimEnd();
-            if (value.EndsWith('*'))
+            bool isFinal = value.EndsWith('*');
+            string host = isFinal ? value[..^1] : value;
+            if (isFinal)
                 final.Add(key);
             if (key == "kdc" && !host.Contains(':'))
-                host += ":88";
+                host = host.TrimEnd() + ":88";
             values.Add(host);
         }
 
         IReadOnlyList<string> admin = Get("admin_server");
         IReadOnlyList<string> passwords = Get("kpasswd_server");
-        if (passwords.Count == 0)
-            passwords = admin.Select(host => AdminPasswordEndpoint(host).ToString()).ToArray();
+        bool useAdmin = passwords.Count == 0 && admin.Count != 0;
         return new(name)
         {
-            Kdcs = Get("kdc"), AdminServers = admin, PasswordServers = passwords,
+            Kdcs = Get("kdc"), AdminServers = admin,
+            PasswordServers = useAdmin ? admin.Select(AdminPasswordEndpoint).ToArray() : passwords,
+            DefaultPasswordServerJsonValues = useAdmin ? admin.Select(host => host.Split(':', 2)[0] + ":464").ToArray() : null,
             MasterKdcs = Get("master_kdc"), DefaultDomain = domain
         };
 
         IReadOnlyList<string> Get(string key) => servers.TryGetValue(key, out var values) ? values.AsReadOnly() : [];
     }
 
-    private static KerberosLibraryDefaults SetDefault(KerberosLibraryDefaults defaults, string key, string value) => key switch
+    private static string AdminPasswordEndpoint(string server)
     {
-        "allow_weak_crypto" => defaults with { AllowWeakCrypto = ParseBool(value) },
-        "canonicalize" => defaults with { Canonicalize = ParseBool(value) },
-        "ccache_type" => defaults with { CredentialCacheType = ParseInt(value, 0, 4) },
-        "clockskew" => defaults with { ClockSkew = ParseDuration(value) },
-        "default_client_keytab_name" => defaults with { DefaultClientKeytabName = value },
-        "default_keytab_name" => defaults with { DefaultKeytabName = value },
-        "default_realm" => defaults with { DefaultRealm = value },
-        "default_tgs_enctypes" => defaults with { DefaultServiceTicketEncryptionTypes = SplitFields(value) },
-        "default_tkt_enctypes" => defaults with { DefaultInitialTicketEncryptionTypes = SplitFields(value) },
-        "dns_canonicalize_hostname" => defaults with { DnsCanonicalizeHostname = ParseBool(value) },
-        "dns_lookup_kdc" => defaults with { DnsLookupKdc = ParseBool(value) },
-        "dns_lookup_realm" => defaults with { DnsLookupRealm = ParseBool(value) },
-        "extra_addresses" => defaults with { ExtraAddresses = [..defaults.ExtraAddresses, ..value.Split(',').Select(ToIpAddress).OfType<IPAddress>()] },
-        "forwardable" => defaults with { Forwardable = ParseBool(value) },
-        "ignore_acceptor_hostname" => defaults with { IgnoreAcceptorHostname = ParseBool(value) },
-        "k5login_authoritative" => defaults with { K5LoginAuthoritative = ParseBool(value) },
-        "k5login_directory" => defaults with { K5LoginDirectory = value },
-        "kdc_default_options" => defaults with { KdcDefaultOptions = ParseOptions(value) },
-        "kdc_timesync" => defaults with { KdcTimeSync = ParseInt(value, 0) },
-        "noaddresses" => defaults with { NoAddresses = ParseBool(value) },
-        "permitted_enctypes" => defaults with { PermittedEncryptionTypes = SplitFields(value) },
-        "preferred_preauth_types" => defaults with { PreferredPreauthenticationTypes = value.Split(',').Select(part => ParseInt(part)).ToArray() },
-        "proxiable" => defaults with { Proxiable = ParseBool(value) },
-        "rdns" => defaults with { ReverseDns = ParseBool(value) },
-        "realm_try_domains" => defaults with { RealmTryDomains = ParseInt(value, -1) },
-        "renew_lifetime" => defaults with { RenewLifetime = ParseDuration(value) },
-        "safe_checksum_type" => defaults with { SafeChecksumType = ParseInt(value, 0) },
-        "ticket_lifetime" => defaults with { TicketLifetime = ParseDuration(value) },
-        "udp_preference_limit" => defaults with { UdpPreferenceLimit = ParseInt(value, 0, 32700) },
-        "verify_ap_req_nofail" => defaults with { VerifyApplicationRequestNoFail = ParseBool(value) },
-        _ => defaults
-    };
+        string host = server.TrimEnd();
+        int bracket = host.IndexOf(']');
+        int colon = host.IndexOf(':');
+        if (host.StartsWith('[') && bracket >= 0)
+            host = host[1..bracket];
+        else if (colon >= 0 && colon == host.LastIndexOf(':'))
+            host = host[..colon];
+        return new KerberosEndpoint(host, 464).ToString();
+    }
 
-    public static TimeSpan ParseDuration(string value)
+    private static KerberosLibraryDefaults SetDefault(KerberosLibraryDefaults defaults, string key, string value)
+    {
+        switch (key)
+        {
+            case "clockskew":
+                long skew = ParseDurationNanoseconds(value);
+                return defaults with { ClockSkew = FromNanoseconds(skew), ClockSkewNanoseconds = skew };
+            case "renew_lifetime":
+                long renewal = ParseDurationNanoseconds(value);
+                return defaults with { RenewLifetime = FromNanoseconds(renewal), RenewLifetimeNanoseconds = renewal };
+            case "ticket_lifetime":
+                long ticket = ParseDurationNanoseconds(value);
+                return defaults with { TicketLifetime = FromNanoseconds(ticket), TicketLifetimeNanoseconds = ticket };
+            case "kdc_default_options":
+                byte[] bytes = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
+                return defaults with { KdcDefaultOptions = ParseOptions(bytes), KdcDefaultOptionBytes = bytes };
+        }
+
+        return key switch
+        {
+            "allow_weak_crypto" => defaults with { AllowWeakCrypto = ParseBool(value) },
+            "canonicalize" => defaults with { Canonicalize = ParseBool(value) },
+            "ccache_type" => defaults with { CredentialCacheType = ParseUnsigned(value, 4) },
+            "default_client_keytab_name" => defaults with { DefaultClientKeytabName = value },
+            "default_keytab_name" => defaults with { DefaultKeytabName = value },
+            "default_realm" => defaults with { DefaultRealm = value },
+            "default_tgs_enctypes" => defaults with { DefaultServiceTicketEncryptionTypes = SplitFields(value) },
+            "default_tkt_enctypes" => defaults with { DefaultInitialTicketEncryptionTypes = SplitFields(value) },
+            "dns_canonicalize_hostname" => defaults with { DnsCanonicalizeHostname = ParseBool(value) },
+            "dns_lookup_kdc" => defaults with { DnsLookupKdc = ParseBool(value) },
+            "dns_lookup_realm" => defaults with { DnsLookupRealm = ParseBool(value) },
+            "extra_addresses" => defaults with { ExtraAddresses = [..defaults.ExtraAddresses, ..value.Split(',').Select(static text => HostAddress.ParseIpLiteral(text)).OfType<IPAddress>()] },
+            "forwardable" => defaults with { Forwardable = ParseBool(value) },
+            "ignore_acceptor_hostname" => defaults with { IgnoreAcceptorHostname = ParseBool(value) },
+            "k5login_authoritative" => defaults with { K5LoginAuthoritative = ParseBool(value) },
+            "k5login_directory" => defaults with { K5LoginDirectory = value },
+            "kdc_timesync" => defaults with { KdcTimeSync = ParseInt(value, 0) },
+            "noaddresses" => defaults with { NoAddresses = ParseBool(value) },
+            "permitted_enctypes" => defaults with { PermittedEncryptionTypes = SplitFields(value) },
+            "preferred_preauth_types" => defaults with { PreferredPreauthenticationTypes = value.Split(',').Select(part => ParseInt(part)).ToArray() },
+            "proxiable" => defaults with { Proxiable = ParseBool(value) },
+            "rdns" => defaults with { ReverseDns = ParseBool(value) },
+            "realm_try_domains" => defaults with { RealmTryDomains = ParseInt(value, -1) },
+            "safe_checksum_type" => defaults with { SafeChecksumType = ParseInt(value, 0) },
+            "udp_preference_limit" => defaults with { UdpPreferenceLimit = ParseUnsigned(value, 32700) },
+            "verify_ap_req_nofail" => defaults with { VerifyApplicationRequestNoFail = ParseBool(value) },
+            _ => defaults
+        };
+    }
+
+    public static TimeSpan ParseDuration(string value) => FromNanoseconds(ParseDurationNanoseconds(value));
+
+    private static TimeSpan FromNanoseconds(long value) => TimeSpan.FromTicks(value / 100);
+
+    private static long ParseDurationNanoseconds(string value)
     {
         value = value.Trim().Replace(" ", string.Empty, StringComparison.Ordinal);
-        if (uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint seconds))
-            return TimeSpan.FromSeconds(seconds);
+        const long nanosecondsPerSecond = 1_000_000_000;
+        const long nanosecondsPerMinute = 60 * nanosecondsPerSecond;
+        const long nanosecondsPerHour = 60 * nanosecondsPerMinute;
+
+        int day = value.IndexOf('d');
+        if (day >= 0)
+        {
+            uint days = uint.Parse(value.AsSpan(0, day), NumberStyles.None, CultureInfo.InvariantCulture);
+            string remaining = value[(day + 1)..];
+            long remainder = remaining.Length == 0 ? 0 : ParseUnitDuration(remaining);
+            return unchecked(days * (24 * nanosecondsPerHour) + remainder);
+        }
+
+        if (uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint seconds) && seconds > 0)
+            return seconds * nanosecondsPerSecond;
         if (value.Contains(':'))
         {
             string[] fields = value.Split(':');
             if (fields.Length is not (2 or 3))
                 throw new FormatException($"Invalid Kerberos duration {value}.");
-            TimeSpan duration = TimeSpan.FromHours(ParseInt(fields[0], short.MinValue, short.MaxValue))
-                + TimeSpan.FromMinutes(ParseInt(fields[1], short.MinValue, short.MaxValue));
-            return fields.Length == 2 ? duration : duration + TimeSpan.FromSeconds(ParseInt(fields[2], short.MinValue, short.MaxValue));
+            long duration = ParseInt(fields[0], short.MinValue, short.MaxValue) * nanosecondsPerHour
+                + ParseInt(fields[1], short.MinValue, short.MaxValue) * nanosecondsPerMinute;
+            return fields.Length == 2 ? duration : duration + ParseInt(fields[2], short.MinValue, short.MaxValue) * nanosecondsPerSecond;
         }
 
-        TimeSpan total = TimeSpan.Zero;
-        int day = value.IndexOf('d');
-        if (day >= 0)
-        {
-            total = TimeSpan.FromDays(uint.Parse(value.AsSpan(0, day), NumberStyles.None, CultureInfo.InvariantCulture));
-            value = value[(day + 1)..];
-            if (value.Length == 0)
-                return total;
-        }
+        return ParseUnitDuration(value);
 
-        bool negate = value.StartsWith('-');
-        if (negate || value.StartsWith('+'))
-            value = value[1..];
-        decimal ticks = 0;
-        int end = 0;
-        foreach (Match match in DurationParts.Matches(value))
+        static long ParseUnitDuration(string duration)
         {
-            decimal count = decimal.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
-            decimal multiplier = match.Groups[2].Value switch
+            bool negative = duration.StartsWith('-');
+            if (negative || duration.StartsWith('+'))
+                duration = duration[1..];
+            if (duration == "0")
+                return 0;
+
+            ulong limit = negative ? 1UL << 63 : long.MaxValue;
+            ulong total = 0;
+            int end = 0;
+            foreach (Match match in DurationParts.Matches(duration))
             {
-                "h" => TimeSpan.TicksPerHour, "m" => TimeSpan.TicksPerMinute, "s" => TimeSpan.TicksPerSecond,
-                "ms" => TimeSpan.TicksPerMillisecond, "ns" => 0.01m, _ => TimeSpan.TicksPerMicrosecond
-            };
-            ticks += count * multiplier;
-            end = match.Index + match.Length;
+                ulong unit = match.Groups[2].Value switch
+                {
+                    "h" => nanosecondsPerHour, "m" => nanosecondsPerMinute, "s" => nanosecondsPerSecond,
+                    "ms" => 1_000_000, "ns" => 1, _ => 1_000
+                };
+                ReadOnlySpan<char> number = match.Groups[1].ValueSpan;
+                int dot = number.IndexOf('.');
+                ReadOnlySpan<char> whole = dot < 0 ? number : number[..dot];
+                ulong count = whole.IsEmpty ? 0 : ulong.Parse(whole, NumberStyles.None, CultureInfo.InvariantCulture);
+                if (count > (limit - total) / unit)
+                    throw new OverflowException("Kerberos duration exceeds the nanosecond range.");
+                total += count * unit;
+                if (dot >= 0)
+                {
+                    ulong fraction = FractionalNanoseconds(number[(dot + 1)..], unit);
+                    if (fraction > limit - total)
+                        throw new OverflowException("Kerberos duration exceeds the nanosecond range.");
+                    total += fraction;
+                }
+                end = match.Index + match.Length;
+            }
+            if (end != duration.Length || end == 0)
+                throw new FormatException($"Invalid Kerberos duration {duration}.");
+            return negative ? unchecked(-(long)total) : (long)total;
         }
-        if (end != value.Length || end == 0)
-            throw new FormatException($"Invalid Kerberos duration {value}.");
-        return total + TimeSpan.FromTicks((long)(negate ? -ticks : ticks));
+    }
+
+    private static ulong FractionalNanoseconds(ReadOnlySpan<char> digits, ulong unit)
+    {
+        const ulong limit = 1UL << 63;
+        ulong fraction = 0;
+        double scale = 1;
+        foreach (char digit in digits)
+        {
+            if (fraction > limit / 10)
+                break;
+            ulong next = fraction * 10 + (uint)(digit - '0');
+            if (next > limit)
+                break;
+            fraction = next;
+            scale *= 10;
+        }
+        return (ulong)(fraction * (unit / scale));
     }
 
     private static (string Key, string Value) SplitPair(string line)
@@ -438,14 +570,18 @@ public sealed record KerberosConfiguration
         return value;
     }
 
-    private static IPAddress? ToIpAddress(string text) => IPAddress.TryParse(text, out IPAddress? address) ? address : null;
-
-    private static KerberosFlags ParseOptions(string value)
+    private static int ParseUnsigned(string input, int max)
     {
-        byte[] input = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
+        if (!int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value > max)
+            throw new FormatException($"Invalid Kerberos number {input}.");
+        return value;
+    }
+
+    private static KerberosFlags ParseOptions(ReadOnlySpan<byte> input)
+    {
         Span<byte> flags = stackalloc byte[4];
         flags.Clear();
-        input.AsSpan(0, Math.Min(input.Length, 4)).CopyTo(flags);
+        input[..Math.Min(input.Length, flags.Length)].CopyTo(flags);
         return new(BinaryPrimitives.ReadUInt32BigEndian(flags));
     }
 

@@ -199,25 +199,56 @@ public sealed record KerberosChecksum(int Type, byte[] Value)
 
 public sealed record HostAddress(int Type, byte[] Address)
 {
+    /// <summary>Parses an IP literal followed by a port field whose value is ignored.</summary>
     public static HostAddress Parse(string endpoint)
     {
-        KerberosEndpoint parsed = KerberosEndpoint.Parse(endpoint, 0);
-        if (parsed.Port == 0 || !IPAddress.TryParse(parsed.Host, out IPAddress? address))
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ReadOnlySpan<char> text = endpoint.AsSpan();
+        int separator = text.LastIndexOf(':');
+        if (separator < 0 || text[(separator + 1)..].IndexOfAny('[', ']') >= 0)
             throw new FormatException("A Kerberos host address must be an IP endpoint.");
+
+        ReadOnlySpan<char> host = text[..separator];
+        if (host.StartsWith("[", StringComparison.Ordinal) && host.EndsWith("]", StringComparison.Ordinal))
+            host = host[1..^1];
+        else if (host.Contains(':'))
+            throw new FormatException("A Kerberos host address must be an IP endpoint.");
+
+        IPAddress address = ParseIpLiteral(host)
+            ?? throw new FormatException("A Kerberos host address must be an IP endpoint.");
         return FromIpAddress(address);
+    }
+
+    internal static IPAddress? ParseIpLiteral(ReadOnlySpan<char> text)
+    {
+        if (text.IndexOfAnyExcept("0123456789ABCDEFabcdef:.") >= 0 || !IPAddress.TryParse(text, out IPAddress? address))
+            return null;
+
+        int colon = text.LastIndexOf(':');
+        if (colon >= 0 && !text.Contains('.'))
+            return address;
+
+        // IPAddress also accepts packed, abbreviated, hexadecimal and octal IPv4.
+        return text[(colon + 1)..].SequenceEqual(address.MapToIPv4().ToString()) ? address : null;
     }
 
     public static HostAddress Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
 
     public byte[] Encode() => KerberosAsn.Encode(Write);
 
-    public static HostAddress FromIpAddress(IPAddress address)
+    /// <summary>Converts an IP address. A null address yields an IPv6 type with an empty payload.</summary>
+    public static HostAddress FromIpAddress(IPAddress? address)
     {
+        if (address is null)
+            return new(KerberosIana.AddressType.IPv6, []);
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();
         byte[] bytes = address.GetAddressBytes();
-        return new(bytes.Length == 4 ? 2 : 24, bytes);
+        return new(bytes.Length == 4 ? KerberosIana.AddressType.IPv4 : KerberosIana.AddressType.IPv6, bytes);
     }
+
+    public static IReadOnlyList<HostAddress> FromIpAddresses(IEnumerable<IPAddress?> addresses)
+        => addresses.Select(FromIpAddress).ToArray();
 
     public IPAddress ToIpAddress() => (Type, Address.Length) switch
     {
@@ -233,12 +264,37 @@ public sealed record HostAddress(int Type, byte[] Address)
     }
 
     public static IReadOnlyList<HostAddress> GetLocalAddresses()
-        => NetworkInterface.GetAllNetworkInterfaces()
-            .Where(network => network.NetworkInterfaceType != NetworkInterfaceType.Loopback && network.OperationalStatus == OperationalStatus.Up)
-            .SelectMany(network => network.GetIPProperties().UnicastAddresses)
-            .Select(address => FromIpAddress(address.Address)).ToArray();
+    {
+        var addresses = new List<HostAddress>();
+        foreach (NetworkInterface network in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (network.NetworkInterfaceType == NetworkInterfaceType.Loopback || network.OperationalStatus != OperationalStatus.Up)
+                continue;
+
+            UnicastIPAddressInformationCollection unicast;
+            try
+            {
+                unicast = network.GetIPProperties().UnicastAddresses;
+            }
+            catch (NetworkInformationException)
+            {
+                continue;
+            }
+
+            foreach (UnicastIPAddressInformation address in unicast)
+                addresses.Add(FromIpAddress(address.Address));
+        }
+        return addresses.ToArray();
+    }
 
     public bool Matches(HostAddress other) => Type == other.Type && Address.AsSpan().SequenceEqual(other.Address);
+
+    public static bool Contains(IEnumerable<HostAddress> addresses, HostAddress address)
+        => addresses.Any(candidate => candidate.Matches(address));
+
+    /// <summary>Checks equal counts and requires every address in <paramref name="other"/> to occur in <paramref name="addresses"/>.</summary>
+    public static bool ListsMatch(IReadOnlyList<HostAddress> addresses, IReadOnlyList<HostAddress> other)
+        => addresses.Count == other.Count && other.All(address => Contains(addresses, address));
 
     internal static HostAddress Read(AsnReader parent)
     {

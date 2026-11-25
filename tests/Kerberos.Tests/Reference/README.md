@@ -21,6 +21,7 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `credential-metadata-gob` | `credential_metadata_oracle.go` verifies registered application metadata in Go. Set `KERBEROS_TEST_WRITE_METADATA_GOB` when running the managed checks to write a C#-authored snapshot and a Go-fixture round trip, then pass each output path to the Go oracle. |
 | `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers. It captures Go's noncanonical v1 keytab re-encoding separately. |
 | `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
+| `configuration-default.json`, `configuration-populated.json` | `configuration_oracle.go` emits `config.Config.JSON` from the pinned Go module. The default fixture substitutes portable placeholders for the process account's UID and home directory. The populated fixture loads `configuration-populated.conf`. |
 
 To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.22.2, where the reference runner can supply deterministic fixture randomness.
 
@@ -28,6 +29,8 @@ To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.
 GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run \
   /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.go
 ```
+
+Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` for the populated fixture. Redirect standard output to the corresponding JSON file.
 
 Run the offline checks from the repository root.
 

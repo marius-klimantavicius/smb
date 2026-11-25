@@ -1,0 +1,54 @@
+parse	2:7f000001	"127.0.0.1:88"
+parse	2:7f000001	"127.0.0.1:"
+parse	2:7f000001	"127.0.0.1:kdc"
+parse	2:7f000001	"127.0.0.1:65536"
+parse	2:7f000001	"127.0.0.1:0"
+parse	2:7f000001	"127.0.0.1:-1"
+parse	2:7f000001	"127.0.0.1: space"
+parse	2:7f000001	"127.0.0.1:tab\tport"
+parse	2:7f000001	"127.0.0.1:\u0000"
+parse	2:7f000001	"[127.0.0.1]:kdc"
+parse	2:7f000001	"[::ffff:127.0.0.1]:x"
+parse	2:7f000001	"[::FFFF:7f00:1]:"
+parse	24:0000000000000000000000007f000001	"[::127.0.0.1]:x"
+parse	24:20010db80000000000000000c0000201	"[2001:db8::192.0.2.1]:x"
+parse	24:20010db8000000000000000000000001	"[2001:DB8::1]:88"
+parse	24:00000000000000000000000000000000	"[::]:88"
+parse	24:00000000000000000000000000000001	"[::1]:88"
+parse	invalid	"127.1:88"
+parse	invalid	"192.168.001.1:88"
+parse	invalid	"0x7f000001:88"
+parse	invalid	"2130706433:88"
+parse	invalid	"256.0.0.1:88"
+parse	invalid	"[::ffff:127.0.00.1]:88"
+parse	invalid	"[fe80::1%lo]:88"
+parse	invalid	"[fe80::1%0]:88"
+parse	invalid	"[::1/128]:88"
+parse	invalid	"[:::1]:88"
+parse	invalid	"127.0.0.1"
+parse	invalid	"::1:88"
+parse	invalid	"[::1]"
+parse	invalid	"[::1:88"
+parse	invalid	"[::1]88"
+parse	invalid	"[::1]:kdc:extra"
+parse	invalid	"127.0.0.1:[88]"
+parse	invalid	"[[::1]]:88"
+parse	invalid	"[::1]:88]"
+parse	invalid	"localhost:88"
+parse	invalid	" 127.0.0.1:88"
+parse	invalid	"127.0.0.1 :88"
+parse	invalid	"[::1\u0000]:88"
+parse	invalid	":88"
+parse	invalid	"[]:88"
+parse	invalid	""
+from-ips	2:c0000201,24:00000000000000000000000000000001,24:,2:c0000201
+matches-bytes	true
+matches-type	false
+contains-equal	true
+contains-different-type	false
+contains-empty	false
+equal-reordered	true
+equal-duplicate-second	true
+equal-duplicate-first	false
+equal-different-count	false
+equal-empty	true
