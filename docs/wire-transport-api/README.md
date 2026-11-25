@@ -39,7 +39,7 @@ Each field maps to a public property on the named `Smb.Wire` type. Types and mem
 | `LockRequest` | `Locks`, `FileId` | `Parse` |
 | `IoctlRequest` | `CtlCode`, `FileId`, `Input`, `MaxOutputResponse`, `Flags` | `Parse` |
 | `FileInfo` | `Name`, `EndOfFile`, `AllocationSize`, `FileAttributes`, `CreationTime`, `LastAccessTime`, `LastWriteTime`, `ChangeTime` | |
-| `NTError` → `NtStatusException` | `Status` (get-only) | `Error` → `Message` |
+| `NTError` → `NtStatusException` | `Status` (read/write) | `Error` → `Message` |
 
 The session and file-operation request parsers take the full SMB message. On reused receivers, QUERY_DIRECTORY and IOCTL retain the previous `FileName` or `Input` when the corresponding length is zero. Both implementations do this.
 
