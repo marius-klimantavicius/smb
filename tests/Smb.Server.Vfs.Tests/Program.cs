@@ -631,7 +631,7 @@ static void ConcurrentPipeReads()
     byte[] firstOutput = [0];
     Check(pipe.Write(0, first) == first.Length);
     Array.Fill<byte>(first, 99);
-    HandleReadResult firstRead = ReadWithPausedCallback(() =>
+    HandleReadResult firstRead = ReadWithPausedCallback(pipe, firstOutput, () =>
     {
         Span<byte> output = stackalloc byte[1];
         Check(pipe.Read(0, output) == 0);
@@ -657,21 +657,37 @@ static void ConcurrentPipeReads()
     Check(pipe.Read(0, remaining) == 2 && remaining[..2].SequenceEqual(new byte[] { 7, 8 }));
     Check(pipe.Read(0, remaining) == 0);
 
-    firstOutput[0] = 99;
-    Check(pipe.Write(0, [1, 9]) == 2);
-    HandleReadResult inFlight = ReadWithPausedCallback(() =>
+    pipe.Close();
+    foreach (byte[] output in new byte[][] { [99], [] })
     {
-        Check(pipe.Write(0, [10]) == 1);
-        pipe.Close();
-    });
-    Check(inFlight == new HandleReadResult(1, false) && firstOutput[0] == 1);
-    Check(pipe.ReadWithResult(0, remaining) == new HandleReadResult(0, true) && Volatile.Read(ref calls) == 4);
+        var closing = (IReadResultHandle)backend.Open(new("echo", CreateDisposition.Open));
+        int expectedCalls = Volatile.Read(ref calls) + 1;
+        Check(closing.Write(0, [1, 9]) == 2);
+        HandleReadResult inFlight = ReadWithPausedCallback(closing, output, () =>
+        {
+            Check(closing.Write(0, [10]) == 1);
+            closing.Close();
+            CheckClosedReads(closing);
+        });
+        Check(inFlight == new HandleReadResult(output.Length, false));
+        Check(output.Length == 0 || output[0] == 1);
+        CheckClosedReads(closing);
+        Check(Volatile.Read(ref calls) == expectedCalls);
+    }
 
-    HandleReadResult ReadWithPausedCallback(Action whilePaused)
+    static void CheckClosedReads(IReadResultHandle handle)
+    {
+        Span<byte> output = stackalloc byte[] { 99 };
+        var eof = new HandleReadResult(0, true);
+        Check(handle.ReadWithResult(0, output) == eof && output[0] == 99);
+        Check(handle.ReadWithResult(0, Span<byte>.Empty) == eof);
+    }
+
+    HandleReadResult ReadWithPausedCallback(IReadResultHandle handle, byte[] output, Action whilePaused)
     {
         entered.Reset();
         resume.Reset();
-        var read = Task.Factory.StartNew(() => pipe.ReadWithResult(0, firstOutput), CancellationToken.None,
+        var read = Task.Factory.StartNew(() => handle.ReadWithResult(0, output), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
@@ -681,7 +697,7 @@ static void ConcurrentPipeReads()
         finally
         {
             resume.Set();
-            read.GetAwaiter().GetResult();
+            read.WaitAsync(timeout).GetAwaiter().GetResult();
         }
         return read.Result;
     }

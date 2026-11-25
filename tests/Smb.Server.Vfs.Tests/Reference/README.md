@@ -23,6 +23,17 @@ Copy `ordinary_operations_test.go` into `smb/vfs` in the pinned checkout. Run th
 
 The fixtures cover local reads that fill the buffer, reads that return bytes with EOF, zero-length reads and writes, pipe reads before and after close, nonrecursive directory opens, recursive mkdir and removal, and the directory listing after close. They also verify that a partial same-file copy writes the available data before reporting EOF. The managed fixture checks that replacing the original directory with an out-of-share link still denies enumeration and directory creation.
 
+## Named-pipe reads across Close
+
+Copy `pipe_concurrency_test.go` into `smb/vfs` in the pinned Go checkout. Run the Go fixture from that checkout and the managed fixture from this repository's root.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -race -count=1 -run '^TestPort(ConcurrentPipeReads|PipeReadAcrossClose)$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
+```
+
+Both fixtures pause an echo callback for the request `[1, 9]`, queue another write, and let `Close` finish before releasing the callback. The active read returns one byte (`1`) for a one-byte buffer and zero bytes for an empty buffer. Both results have no EOF. Reads started after `Close` return zero bytes and EOF for either buffer size, whether the callback is still paused or has returned. Each case invokes the callback once. The managed handle drops the queued write at close and keeps the late response only for the active read.
+
 ## Directory listing during file changes
 
 Copy `directory_mutation_test.go` into `smb/vfs` in the pinned Go checkout. Run the fixture with Go 1.26.0 on the target OS.

@@ -1,24 +1,27 @@
-package vfs
+package vfs_test
 
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
 )
 
 // Copy this file into smb/vfs in the Go checkout at d07dc723.
-// Run go test -race -run '^TestPortConcurrentPipeReads$' ./smb/vfs with Go 1.26.0.
+// Run go test -race -run '^TestPort(ConcurrentPipeReads|PipeReadAcrossClose)$' ./smb/vfs with Go 1.26.0.
 func TestPortConcurrentPipeReads(t *testing.T) {
 	ctx := context.Background()
 	entered, resume := make(chan struct{}), make(chan struct{})
 	finishFirst := sync.OnceFunc(func() { close(resume) })
 	defer finishFirst()
 	var calls atomic.Int32
-	backend := NewPipeBackend()
+	backend := vfs.NewPipeBackend()
 	backend.Register("echo", func(input []byte) []byte {
 		calls.Add(1)
 		if input[0] == 1 {
@@ -27,7 +30,7 @@ func TestPortConcurrentPipeReads(t *testing.T) {
 		}
 		return input
 	})
-	pipe, err := backend.Open(ctx, OpenOptions{Path: "echo"})
+	pipe, err := backend.Open(ctx, vfs.OpenOptions{Path: "echo", Disposition: vfs.DispositionOpen})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,26 +103,93 @@ func TestPortConcurrentPipeReads(t *testing.T) {
 	checkCalls(3)
 	read(remaining, []byte{7, 8})
 	read(remaining, nil)
+}
 
-	// A close that completes inside the callback leaves the active read's return value intact.
-	var closing Handle
-	backend.Register("closing", func(input []byte) []byte {
-		if err := closing.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
-		return input
-	})
-	closing, err = backend.Open(ctx, OpenOptions{Path: "closing"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := closing.Write(ctx, 0, []byte{1, 9}); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := closing.Read(ctx, 0, output); n != 1 || err != nil || output[0] != 1 {
-		t.Fatalf("active read across close returned %d, %v into %v", n, err, output)
-	}
-	if n, err := closing.Read(ctx, 0, remaining); n != 0 || err != io.EOF {
-		t.Fatalf("next read after close returned %d, %v", n, err)
+func TestPortPipeReadAcrossClose(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		want []byte
+	}{
+		{"one-byte buffer", []byte{1}},
+		{"zero-byte buffer", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entered, resume := make(chan struct{}), make(chan struct{})
+			finish := sync.OnceFunc(func() { close(resume) })
+			defer finish()
+			var calls atomic.Int32
+			backend := vfs.NewPipeBackend()
+			backend.Register("echo", func(input []byte) []byte {
+				if calls.Add(1) == 1 {
+					close(entered)
+					<-resume
+				}
+				return input
+			})
+			pipe, err := backend.Open(ctx, vfs.OpenOptions{Path: "echo", Disposition: vfs.DispositionOpen})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n, err := pipe.Write(ctx, 0, []byte{1, 9}); n != 2 || err != nil {
+				t.Fatalf("first write returned %d, %v", n, err)
+			}
+			type readResult struct {
+				n   int
+				err error
+			}
+			output := bytes.Repeat([]byte{99}, len(tc.want))
+			read := make(chan readResult, 1)
+			go func() {
+				n, err := pipe.Read(ctx, 0, output)
+				read <- readResult{n, err}
+			}()
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("handler did not start")
+			}
+			closed := make(chan error, 1)
+			go func() {
+				if n, err := pipe.Write(ctx, 0, []byte{10}); n != 1 || err != nil {
+					closed <- fmt.Errorf("pending write returned %d, %v", n, err)
+					return
+				}
+				closed <- pipe.Close(ctx)
+			}()
+			select {
+			case err := <-closed:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("close did not finish while the handler was paused")
+			}
+
+			checkClosedReads := func() {
+				t.Helper()
+				buffer := []byte{99}
+				if n, err := pipe.Read(ctx, 0, buffer); n != 0 || err != io.EOF || buffer[0] != 99 {
+					t.Fatalf("read after close returned %d, %v into %v", n, err, buffer)
+				}
+				if n, err := pipe.Read(ctx, 0, nil); n != 0 || err != io.EOF {
+					t.Fatalf("zero-byte read after close returned %d, %v", n, err)
+				}
+			}
+			checkClosedReads()
+			finish()
+			select {
+			case result := <-read:
+				if result.n != len(tc.want) || result.err != nil || !bytes.Equal(output, tc.want) {
+					t.Fatalf("active read returned %d, %v into %v, want %v", result.n, result.err, output, tc.want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("active read did not finish")
+			}
+			checkClosedReads()
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("handler called %d times, want 1", got)
+			}
+		})
 	}
 }
