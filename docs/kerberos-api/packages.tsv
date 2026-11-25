@@ -16,7 +16,7 @@ examples/example.go	example	1	0	0	0	0	0	0	0	0
 examples/httpClient.go	example	1	0	0	0	0	0	0	0	0
 examples/httpServer.go	example	1	0	4	0	4	0	0	0	0
 examples/longRunningClient.go	example	1	0	0	0	0	0	0	0	0
-gssapi	library	4	3	85	61	23	1	0	0	0
+gssapi	library	4	3	85	62	23	0	0	0	0
 iana	library	1	0	1	1	0	0	0	0	0
 iana/addrtype	library	1	0	9	9	0	0	0	0	0
 iana/adtype	library	1	0	16	16	0	0	0	0	0
@@ -34,8 +34,8 @@ kadmin	library	3	2	22	17	5	0	0	0	0
 keytab	library	1	1	22	16	4	0	0	2	0
 krberror	library	1	1	16	16	0	0	0	0	0
 messages	library	9	9	204	136	24	19	25	0	0
-pac	library	11	6	139	81	29	3	3	23	0
-service	library	4	2	33	14	19	0	0	0	0
+pac	library	11	6	139	82	29	2	3	23	0
+service	library	4	2	33	17	16	0	0	0	0
 spnego	library	4	4	74	55	19	0	0	0	0
 test	test support	1	0	6	0	0	0	0	0	6
 test/testdata	test support	1	0	124	0	0	0	0	0	124

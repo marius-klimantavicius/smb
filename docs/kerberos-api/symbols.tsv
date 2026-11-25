@@ -418,12 +418,12 @@ crypto/rfc8009	StringToPBKDF2	func	v8/crypto/rfc8009/keyDerivation.go:82	surface
 crypto/rfc8009	VerifyIntegrity	func	v8/crypto/rfc8009/encryption.go:118	internal	KerberosCryptography.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:664	Comparison and integrity-key handling are part of Decrypt. No standalone equivalent accepting the Go inputs.
 examples/example-AD.go	NewSessionMgr	func	v8/examples/example-AD.go:133	surface	KerberosCookieSessions.ctor	src/Kerberos/KerberosCookieSessions.cs:33	The managed example supplies its cookie keys at construction.
 examples/example-AD.go	SessionMgr	type	v8/examples/example-AD.go:127	surface	KerberosCookieSessions	src/Kerberos/KerberosCookieSessions.cs:23	Example session store maps to the managed cookie implementation for KerberosIdentity.
-examples/example-AD.go	SessionMgr.Get	method	v8/examples/example-AD.go:142	surface	KerberosCookieSessions.FindAsync	src/Kerberos/KerberosCookieSessions.cs:77	Example session store maps to the managed cookie implementation for KerberosIdentity.
-examples/example-AD.go	SessionMgr.New	method	v8/examples/example-AD.go:157	surface	KerberosCookieSessions.StoreAsync	src/Kerberos/KerberosCookieSessions.cs:106	Example session store maps to the managed cookie implementation for KerberosIdentity.
+examples/example-AD.go	SessionMgr.Get	method	v8/examples/example-AD.go:142	surface	KerberosCookieSessions.GetAsync	src/Kerberos/KerberosCookieSessions.cs:100	The example uses the cookie session store to read and write caller-keyed byte values.
+examples/example-AD.go	SessionMgr.New	method	v8/examples/example-AD.go:157	surface	KerberosCookieSessions.SetAsync	src/Kerberos/KerberosCookieSessions.cs:117	The example uses the cookie session store to read and write caller-keyed byte values.
 examples/httpServer.go	NewSessionMgr	func	v8/examples/httpServer.go:75	surface	KerberosCookieSessions.ctor	src/Kerberos/KerberosCookieSessions.cs:33	The managed example supplies its cookie keys at construction.
 examples/httpServer.go	SessionMgr	type	v8/examples/httpServer.go:69	surface	KerberosCookieSessions	src/Kerberos/KerberosCookieSessions.cs:23	Example session store maps to the managed cookie implementation for KerberosIdentity.
-examples/httpServer.go	SessionMgr.Get	method	v8/examples/httpServer.go:84	surface	KerberosCookieSessions.FindAsync	src/Kerberos/KerberosCookieSessions.cs:77	Example session store maps to the managed cookie implementation for KerberosIdentity.
-examples/httpServer.go	SessionMgr.New	method	v8/examples/httpServer.go:99	surface	KerberosCookieSessions.StoreAsync	src/Kerberos/KerberosCookieSessions.cs:106	Example session store maps to the managed cookie implementation for KerberosIdentity.
+examples/httpServer.go	SessionMgr.Get	method	v8/examples/httpServer.go:84	surface	KerberosCookieSessions.GetAsync	src/Kerberos/KerberosCookieSessions.cs:100	The example uses the cookie session store to read and write caller-keyed byte values.
+examples/httpServer.go	SessionMgr.New	method	v8/examples/httpServer.go:99	surface	KerberosCookieSessions.SetAsync	src/Kerberos/KerberosCookieSessions.cs:117	The example uses the cookie session store to read and write caller-keyed byte values.
 gssapi	ContextFlagAnon	const	v8/gssapi/contextFlags.go:13	exact	GssContextFlags.Anonymous	src/Kerberos/Spnego.cs:24	—
 gssapi	ContextFlagConf	const	v8/gssapi/contextFlags.go:11	exact	GssContextFlags.Confidentiality	src/Kerberos/Spnego.cs:22	—
 gssapi	ContextFlagDeleg	const	v8/gssapi/contextFlags.go:7	exact	GssContextFlags.Delegation	src/Kerberos/Spnego.cs:18	—
@@ -438,7 +438,7 @@ gssapi	ContextToken.Marshal	interface method	v8/gssapi/gssapi.go:51	exact	IGssCo
 gssapi	ContextToken.Unmarshal	interface method	v8/gssapi/gssapi.go:52	surface	IGssContextToken.Decode	src/Kerberos/GssContext.cs:79	Returns a new token in the receiver’s format. All four built-in token types implement it. The interface default throws NotSupportedException.
 gssapi	ContextToken.Verify	interface method	v8/gssapi/gssapi.go:53	exact	IGssContextToken.Verify	src/Kerberos/GssContext.cs:82	—
 gssapi	FillerByte	const	v8/gssapi/wrapToken.go:22	surface	System.Byte.MaxValue	System.Private.CoreLib::System.Byte.MaxValue	0xff is byte.MaxValue. The managed wire writer uses the literal.
-gssapi	HdrLen	const	v8/gssapi/wrapToken.go:20	internal	GssMessageHeader.Length	src/Kerberos/GssMessageTokens.cs:152	—
+gssapi	HdrLen	const	v8/gssapi/wrapToken.go:20	exact	GssWrapToken.HeaderLength	src/Kerberos/GssMessageTokens.cs:99	—
 gssapi	MICToken	type	v8/gssapi/MICToken.go:35	surface	GssMicToken	src/Kerberos/GssMessageTokens.cs:46	MIC checksum is generated at construction. The detached payload is supplied separately.
 gssapi	MICToken.Checksum	field	v8/gssapi/MICToken.go:41	exact	GssMicToken.Checksum	src/Kerberos/GssMessageTokens.cs:46	—
 gssapi	MICToken.Flags	field	v8/gssapi/MICToken.go:37	exact	GssMicToken.Flags	src/Kerberos/GssMessageTokens.cs:46	—
@@ -1233,9 +1233,9 @@ service	NewSettings	func	v8/service/settings.go:26	surface	KerberosServiceOption
 service	RequireHostAddr	func	v8/service/settings.go:38	surface	KerberosServiceOptions.RequireHostAddress	src/Kerberos/KerberosService.cs:13	Supply the service option at construction.
 service	SName	func	v8/service/settings.go:129	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:187	servicePrincipal parameter selects the basic-authentication service.
 service	SessionManager	func	v8/service/settings.go:143	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:87	Pass the session provider as the sessions argument on the HTTP boundary.
-service	SessionMgr	type	v8/service/settings.go:160	surface	IKerberosHttpSessions	src/Kerberos/KerberosHttp.cs:30	Typed KerberosIdentity storage. Go uses arbitrary keyed bytes.
-service	SessionMgr.Get	interface method	v8/service/settings.go:162	surface	IKerberosHttpSessions.FindAsync	src/Kerberos/KerberosHttp.cs:32	Typed KerberosIdentity storage. Go uses arbitrary keyed bytes.
-service	SessionMgr.New	interface method	v8/service/settings.go:161	surface	IKerberosHttpSessions.StoreAsync	src/Kerberos/KerberosHttp.cs:33	Typed KerberosIdentity storage. Go uses arbitrary keyed bytes.
+service	SessionMgr	type	v8/service/settings.go:160	exact	IKerberosHttpSessionStore	src/Kerberos/IKerberosHttpSessionStore.cs:8	Stores byte values under caller-selected keys in the HTTP session.
+service	SessionMgr.Get	interface method	v8/service/settings.go:162	exact	IKerberosHttpSessionStore.GetAsync	src/Kerberos/IKerberosHttpSessionStore.cs:11	Stores byte values under caller-selected keys in the HTTP session.
+service	SessionMgr.New	interface method	v8/service/settings.go:161	exact	IKerberosHttpSessionStore.SetAsync	src/Kerberos/IKerberosHttpSessionStore.cs:14	Stores byte values under caller-selected keys in the HTTP session.
 service	Settings	type	v8/service/settings.go:13	exact	KerberosServiceOptions	src/Kerberos/KerberosService.cs:7	—
 service	Settings.ClientAddress	method	v8/service/settings.go:74	exact	KerberosServiceOptions.ClientAddress	src/Kerberos/KerberosService.cs:14	—
 service	Settings.DecodePAC	method	v8/service/settings.go:60	exact	KerberosServiceOptions.DecodePac	src/Kerberos/KerberosService.cs:11	—
