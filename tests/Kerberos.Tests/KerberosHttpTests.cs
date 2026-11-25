@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using Smb.Kerberos;
+using CredentialCache = Smb.Kerberos.CredentialCache;
 
 internal static class KerberosHttpTests
 {
@@ -11,12 +12,17 @@ internal static class KerberosHttpTests
     private const string Completed = "Negotiate oRQwEqADCgEAoQsGCSqGSIb3EgECAg==";
     private const string Incomplete = "Negotiate oRQwEqADCgEBoQsGCSqGSIb3EgECAg==";
     private const string Rejected = "Negotiate oQcwBaADCgEC";
+    private const string CachedService = "HTTP/host.test.gokrb5";
+    private static readonly DateTimeOffset CachedTicketTime = DateTimeOffset.FromUnixTimeSeconds(1499880399);
     private static byte[] FixtureSigningKey => "fixture-only-authentication-key!"u8.ToArray();
     private static byte[] FixtureEncryptionKey => "fixture-AES-key!"u8.ToArray();
 
-    public static async Task RunAsync()
+    public static async Task RunAsync(CredentialCache cache)
     {
         await CheckGoCookiesAsync();
+        await CheckKeyedCookiesAsync();
+        await CheckKeyedAuthenticationAsync(cache);
+        await CheckRepeatedChallengeAsync(cache);
         await CheckChallengeAsync(null, "Negotiate");
         await CheckChallengeAsync("Basic QQ==", "Negotiate");
         await CheckChallengeAsync("Negotiate !", Incomplete);
@@ -68,6 +74,184 @@ internal static class KerberosHttpTests
         clock.Now = issued.AddHours(1).AddSeconds(1);
         using HttpResponseMessage expired = await host.SendAsync(client, cookie: CookieName + "=" + encrypted);
         Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+    }
+
+    private static async Task CheckKeyedCookiesAsync()
+    {
+        string[] fixture = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "http-cookies.txt"))
+            .Last().Split(' ');
+        DateTimeOffset issued = DateTimeOffset.FromUnixTimeSeconds(long.Parse(fixture[0]));
+        var clock = new TestClock(issued.AddMinutes(1));
+        var sessions = new KerberosCookieSessions(CookieName, new KerberosCookieOptions
+        {
+            TimeProvider = clock, MaxAge = TimeSpan.FromHours(2)
+        }, FixtureSigningKey, FixtureEncryptionKey);
+        var service = new KerberosService(ServiceKeytab(), new() { TimeProvider = clock });
+        const string firstKey = "app/cart";
+        const string secondKey = "app/雪";
+        byte[] cart = [0, 128, 255];
+        using var listener = new HttpListener();
+        Uri address = StartLoopbackListener(listener);
+        using var http = new HttpClient(new HttpClientHandler { UseCookies = false });
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        CancellationToken token = deadline.Token;
+
+        string cookie = CookieName + "=" + fixture[2];
+        using (HttpResponseMessage response = await ExchangeAsync(cookie, async context =>
+        {
+            context.Response.AppendHeader("Set-Cookie", "unrelated=value; Path=/");
+            Equal(null, await sessions.GetAsync(context.Request, firstKey, token));
+            await sessions.SetAsync(context, firstKey, cart, token);
+            cart[1] = 0;
+            await sessions.SetAsync(context, secondKey, ReadOnlyMemory<byte>.Empty, token);
+            await ExpectFailureAsync<FormatException>(() => sessions.SetAsync(context, firstKey, new byte[4096], token).AsTask());
+        }))
+        {
+            string[] headers = response.Headers.GetValues("Set-Cookie").ToArray();
+            Equal(2, headers.Length);
+            Equal(true, headers.Contains("unrelated=value; Path=/"));
+            string issuedCookie = headers.Single(header => header.StartsWith(CookieName + "=", StringComparison.Ordinal));
+            Equal(true, issuedCookie.EndsWith("; HttpOnly; Secure; SameSite=Lax", StringComparison.Ordinal));
+            cookie = issuedCookie.Split(';')[0];
+        }
+
+        using (HttpResponseMessage response = await ExchangeAsync(cookie, async context =>
+        {
+            byte[] firstRead = (await sessions.GetAsync(context.Request, firstKey, token))!;
+            Equal("0080FF", Convert.ToHexString(firstRead));
+            firstRead[0] = 255;
+            Equal("0080FF", Convert.ToHexString((await sessions.GetAsync(context.Request, firstKey, token))!));
+            Equal(0, (await sessions.GetAsync(context.Request, secondKey, token))!.Length);
+            Equal(null, await sessions.GetAsync(context.Request, "APP/cart", token));
+            using var canceled = new CancellationTokenSource();
+            canceled.Cancel();
+            await ExpectFailureAsync<OperationCanceledException>(() => sessions.GetAsync(context.Request, firstKey, canceled.Token).AsTask());
+            await ExpectFailureAsync<OperationCanceledException>(() => sessions.SetAsync(context, firstKey, cart, canceled.Token).AsTask());
+            KerberosIdentity? identity = await sessions.FindAsync(context.Request, token);
+            Equal("http-fixture", identity?.Username);
+            Equal(fixture[1], identity?.Credentials?.SessionIdText);
+            await sessions.SetAsync(context, firstKey, new byte[] { 42 }, token);
+        }))
+            cookie = response.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+
+        using HttpResponseMessage noCookie = await ExchangeAsync(null, async context =>
+        {
+            Equal(null, await sessions.GetAsync(context.Request, firstKey, token));
+            Equal(null, await sessions.GetAsync(context.Request, KerberosHttp.IdentitySessionKey, token));
+            await sessions.SetAsync(context, firstKey, cart, token);
+        });
+        string appCookie = noCookie.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
+        using HttpResponseMessage appOnly = await ExchangeAsync(appCookie, async context =>
+        {
+            Equal("0000FF", Convert.ToHexString((await sessions.GetAsync(context.Request, firstKey, token))!));
+            await CheckUnauthenticatedAsync(context);
+        });
+        Equal(HttpStatusCode.Unauthorized, appOnly.StatusCode);
+        Equal("Negotiate", appOnly.Headers.WwwAuthenticate.Single().ToString());
+
+        clock.Now = issued.AddHours(1).AddSeconds(1);
+        using HttpResponseMessage expiredIdentity = await ExchangeAsync(cookie, async context =>
+        {
+            Equal("2A", Convert.ToHexString((await sessions.GetAsync(context.Request, firstKey, token))!));
+            Equal(0, (await sessions.GetAsync(context.Request, secondKey, token))!.Length);
+            Equal(null, await sessions.FindAsync(context.Request, token));
+            await CheckUnauthenticatedAsync(context);
+        });
+        Equal(HttpStatusCode.Unauthorized, expiredIdentity.StatusCode);
+
+        int valueStart = CookieName.Length + 1;
+        string tampered = cookie[..valueStart] + (cookie[valueStart] == 'A' ? "B" : "A") + cookie[(valueStart + 1)..];
+        await CheckInvalidCookieAsync(tampered);
+        clock.Now = issued.AddHours(3);
+        await CheckInvalidCookieAsync(cookie);
+
+        Task CheckUnauthenticatedAsync(HttpListenerContext context)
+            => KerberosHttp.AuthenticateAsync(context, service,
+                static (_, _, _) => throw new InvalidOperationException("Expected an unauthenticated session."),
+                sessions, cancellationToken: token);
+
+        async Task CheckInvalidCookieAsync(string invalid)
+        {
+            using HttpResponseMessage response = await ExchangeAsync(invalid, async context =>
+            {
+                await ExpectFailureAsync<FormatException>(() => sessions.GetAsync(context.Request, firstKey, token).AsTask());
+                await ExpectFailureAsync<FormatException>(() => sessions.SetAsync(context, firstKey, cart, token).AsTask());
+                Equal(null, await sessions.FindAsync(context.Request, token));
+            });
+            Equal(false, response.Headers.Contains("Set-Cookie"));
+        }
+
+        async Task<HttpResponseMessage> ExchangeAsync(string? requestCookie, Func<HttpListenerContext, Task> exchange)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, address);
+            if (requestCookie is not null)
+                request.Headers.Add("Cookie", requestCookie);
+            Task<HttpResponseMessage> send = http.SendAsync(request, token);
+            HttpListenerContext context = await listener.GetContextAsync().WaitAsync(token);
+            using (context.Response)
+                await exchange(context);
+            return await send;
+        }
+    }
+
+    private static async Task CheckKeyedAuthenticationAsync(CredentialCache cache)
+    {
+        var clock = new TestClock(CachedTicketTime);
+        using var kerberos = KerberosClient.FromCredentialCache(cache, new(), new() { TimeProvider = clock, AutoRenewTickets = false });
+        var service = new KerberosService(ServiceKeytab(), new() { TimeProvider = clock, RequireValidPac = false });
+        var sessions = new KeyedSessionStore { FailRead = true };
+        using var host = new LoopbackServer(service, sessions);
+        using var http = new HttpClient();
+        using var client = new KerberosHttpClient(kerberos, CachedService, http);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using (HttpResponseMessage accepted = await client.GetAsync(host.Address, deadline.Token))
+        {
+            Equal(HttpStatusCode.OK, accepted.StatusCode);
+            Equal(Completed, accepted.Headers.WwwAuthenticate.Single().ToString());
+            Equal("testuser1", (await accepted.Content.ReadAsStringAsync()).Split('|')[0]);
+        }
+        sessions.FailRead = false;
+        using (HttpResponseMessage cached = await client.GetAsync(host.Address, deadline.Token))
+        {
+            Equal(HttpStatusCode.OK, cached.StatusCode);
+            Equal(false, cached.Headers.Contains(KerberosHttp.AuthenticateHeader));
+        }
+        KerberosCredentials credentials = KerberosCredentials.DecodeGoGob(sessions.Value!);
+        Equal(true, credentials.Authenticated);
+        Equal("testuser1", credentials.Username);
+
+        clock.Now = credentials.ValidUntil;
+        using (HttpResponseMessage expired = await host.SendAsync(http))
+            Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+
+        clock.Now = CachedTicketTime.AddMilliseconds(1);
+        sessions.Value = [255];
+        sessions.FailWrite = true;
+        using HttpResponseMessage failure = await client.GetAsync(host.Address, deadline.Token);
+        Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
+        Equal("Internal Server Error\n", await failure.Content.ReadAsStringAsync());
+        Equal(false, failure.Headers.Contains(KerberosHttp.AuthenticateHeader));
+    }
+
+    private static async Task CheckRepeatedChallengeAsync(CredentialCache cache)
+    {
+        var clock = new TestClock(CachedTicketTime);
+        using var kerberos = KerberosClient.FromCredentialCache(cache, new(), new() { TimeProvider = clock, AutoRenewTickets = false });
+        using var transport = new RepeatedChallengeTransport();
+        using var http = new HttpClient(transport);
+        using var client = new KerberosHttpClient(kerberos, CachedService, http);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using HttpResponseMessage response = await client.GetAsync(new Uri("http://one.example/"), deadline.Token);
+        Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Equal("Negotiate", response.Headers.WwwAuthenticate.Single().ToString());
+        Equal(2, transport.RequestCount);
+    }
+
+    private static async Task ExpectFailureAsync<T>(Func<Task> operation) where T : Exception
+    {
+        try { await operation(); }
+        catch (T) { return; }
+        throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 
     private static async Task CheckChallengeAsync(string? authorization, string expected)
@@ -391,6 +575,52 @@ internal static class KerberosHttpTests
     {
         public DateTimeOffset Now { get; set; } = now;
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class KeyedSessionStore : IKerberosHttpSessionStore
+    {
+        public byte[]? Value { get; set; }
+        public bool FailRead { get; set; }
+        public bool FailWrite { get; set; }
+
+        public ValueTask<byte[]?> GetAsync(HttpListenerRequest request, string key, CancellationToken cancellationToken)
+        {
+            Equal("github.com/jcmturner/gokrb5/v8/sessionCredentials", key);
+            if (FailRead)
+                throw new IOException("Fixture session read failure.");
+            return ValueTask.FromResult(Value?.ToArray());
+        }
+
+        public ValueTask SetAsync(HttpListenerContext context, string key, ReadOnlyMemory<byte> value,
+            CancellationToken cancellationToken)
+        {
+            Equal("github.com/jcmturner/gokrb5/v8/sessionCredentials", key);
+            if (FailWrite)
+                throw new IOException("Fixture session write failure.");
+            Value = value.ToArray();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class RepeatedChallengeTransport : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            if (RequestCount == 1)
+                Equal(null, request.Headers.Authorization);
+            else
+            {
+                Equal(2, RequestCount);
+                Equal("Negotiate", request.Headers.Authorization?.Scheme);
+                Equal(true, request.Headers.Authorization?.Parameter?.Length > 0);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            response.Headers.WwwAuthenticate.ParseAdd("Negotiate");
+            return Task.FromResult(response);
+        }
     }
 
     private sealed class LoopbackServer : IDisposable

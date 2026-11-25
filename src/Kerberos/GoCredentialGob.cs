@@ -17,7 +17,6 @@ internal static class GoCredentialGob
     private const string InterfaceSliceName = "[]interface {}";
     private const string TimeRegistrationName = "time.Time";
     private const string ActiveDirectoryName = "github.com/jcmturner/gokrb5/v8/credentials.ADCredentials";
-    private const string SessionCredentials = "github.com/jcmturner/gokrb5/v8/sessionCredentials";
 
     private enum GobType { Array, Slice, Structure, Map, GobValue, BinaryValue, TextValue }
     private enum ScalarId { Boolean = 1, Integer, Unsigned, Floating, Bytes, String, Complex, Interface }
@@ -142,7 +141,7 @@ internal static class GoCredentialGob
         }
     }
 
-    internal static byte[] EncodeSessionCredentials(ReadOnlySpan<byte> credentials)
+    internal static byte[] EncodeSessionValues(Dictionary<string, byte[]> values)
     {
         const int map = 64;
         var output = new GobWriter();
@@ -150,25 +149,28 @@ internal static class GoCredentialGob
         var value = new GobWriter();
         value.WriteInteger(map);
         value.WriteUnsigned(0);
-        value.WriteUnsigned(1);
-        var key = new GobWriter();
-        key.WriteUnsigned(0);
-        key.WriteString(SessionCredentials);
-        value.WriteString("string");
-        value.WriteInteger((int)ScalarId.String);
-        value.WriteBytes(key.AsSpan());
-        var data = new GobWriter();
-        data.WriteUnsigned(0);
-        data.WriteBytes(credentials);
-        value.WriteString("[]uint8");
-        value.WriteInteger((int)ScalarId.Bytes);
-        value.WriteBytes(data.AsSpan());
+        value.WriteUnsigned((ulong)values.Count);
+        foreach ((string name, byte[] payload) in values)
+        {
+            var key = new GobWriter();
+            key.WriteUnsigned(0);
+            key.WriteString(name);
+            value.WriteString("string");
+            value.WriteInteger((int)ScalarId.String);
+            value.WriteBytes(key.AsSpan());
+            var data = new GobWriter();
+            data.WriteUnsigned(0);
+            data.WriteBytes(payload);
+            value.WriteString("[]uint8");
+            value.WriteInteger((int)ScalarId.Bytes);
+            value.WriteBytes(data.AsSpan());
+        }
         output.WriteBytes(value.AsSpan());
         return output.ToArray();
     }
 
-    internal static byte[]? DecodeSessionCredentials(ReadOnlyMemory<byte> input)
-        => new GobReader(input).ReadSessionCredentials();
+    internal static Dictionary<string, byte[]> DecodeSessionValues(ReadOnlyMemory<byte> input)
+        => new GobReader(input).ReadSessionValues();
 
     private static ActiveDirectoryCredentials DecodeAd(Dictionary<string, object?> data) => new()
     {
@@ -648,24 +650,24 @@ internal static class GoCredentialGob
                 throw new FormatException("Unexpected data after the credential gob value.");
         }
 
-        public byte[]? ReadSessionCredentials()
+        public Dictionary<string, byte[]> ReadSessionValues()
         {
             int id = ReadTypeId(false);
             if (!types.TryGetValue(id, out TypeDefinition? type) ||
                 type is not { Kind: GobType.Map, First: (int)ScalarId.Interface, Second: (int)ScalarId.Interface } || ReadUnsigned() != 0)
                 throw new FormatException("Expected a Gorilla cookie session map.");
 
-            byte[]? credentials = null;
+            var values = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             int count = ReadCount();
             for (int index = 0; index < count; index++)
             {
                 object? key = ReadValue((int)ScalarId.Interface, 0);
                 object? value = ReadValue((int)ScalarId.Interface, 0);
-                if (key is InterfaceValue { Value: SessionCredentials } && value is InterfaceValue registered)
-                    credentials = registered.Value as byte[];
+                if (key is InterfaceValue { Value: string name } && value is InterfaceValue { Value: byte[] payload })
+                    values[name] = payload;
             }
             CheckEnd();
-            return credentials;
+            return values;
         }
 
         public int ReadTypeId(bool interfaceValue)

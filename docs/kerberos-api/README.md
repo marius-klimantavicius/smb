@@ -35,6 +35,12 @@ Each TSV row identifies the upstream package, spelling, declaration kind and sou
 
 The current kadmin map includes the standalone `PasswordChangeRequest.Create` factory, the request encoder's partial outputs through `TryEncode`, and the client's typed exception carrying an authenticated rejection. [kadmin audit](../../tests/Kerberos.Tests/Reference/kadmin-api.md)
 
+## HTTP session API
+
+`IKerberosHttpSessionStore.GetAsync` and `SetAsync` expose keyed byte values. Pass either a keyed store or an existing `IKerberosHttpSessions` to `KerberosHttp.AuthenticateAsync`. The keyed interface adapts authentication to the Go gob credential payload under `KerberosHttp.IdentitySessionKey`. The built-in cookie store keeps application entries alongside that identity. A missing key returns null. An invalid or expired cookie raises a format error through the keyed API. Authentication can fall back to Negotiate after a failed session read and returns HTTP 500 if saving a verified identity fails. [Managed session interface](../../src/Kerberos/IKerberosHttpSessionStore.cs) · [Cookie implementation](../../src/Kerberos/KerberosCookieSessions.cs) · [Pinned Go session interface](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/settings.go#L143-L163)
+
+`KerberosHttpClient.SendAsync` answers at most one bare Negotiate 401 per redirect hop and returns a repeated 401 to the caller. The pinned Go `Do` recursively retries each bare Negotiate 401 as long as obtaining a token and sending the request succeed. Its redirect count applies only to redirects. [Managed HTTP fixture](../../tests/Kerberos.Tests/KerberosHttpTests.cs) · [Pinned Go HTTP client](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/spnego/http.go#L82-L121)
+
 ## Counting declarations and selectors
 
 The library total comprises 107 types, 140 package functions, 355 receiver methods, 35 declared interface methods, 401 named fields, five embedded fields, 383 constants and one variable. The 35 interface methods comprise 21 on `etype.EType`, eight on `gssapi.Mechanism`, four on `gssapi.ContextToken` and two on `service.SessionMgr`. Separate Go names with the same numeric value or managed target have separate rows.

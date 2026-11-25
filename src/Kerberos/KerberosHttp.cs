@@ -39,6 +39,9 @@ public static class KerberosHttp
     public const string AuthorizationHeader = "Authorization";
     public const string AuthenticateHeader = "WWW-Authenticate";
 
+    /// <summary>The session key reserved for verified Kerberos credentials in the Go gob format.</summary>
+    public const string IdentitySessionKey = "github.com/jcmturner/gokrb5/v8/sessionCredentials";
+
     /// <summary>The unauthorized message before the HTTP error response adds its line feed.</summary>
     public const string UnauthorizedMessage = "Unauthorised.\n";
 
@@ -270,6 +273,8 @@ public sealed class KerberosHttpClient : IDisposable
         this.http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
     }
 
+    /// <summary>Sends a request and answers at most one bare Negotiate challenge per redirect hop.</summary>
+    /// <remarks>Returns a repeated bare 401 after sending a Negotiate authorization header.</remarks>
     public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);

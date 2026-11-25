@@ -384,7 +384,7 @@ await ClientConfigurationTests.RunAsync();
 await KdcTransportTests.RunAsync();
 await PasswordChangeRejectionTests.RunAsync();
 await DnsDiscoveryTests.RunAsync();
-await KerberosHttpTests.RunAsync();
+await KerberosHttpTests.RunAsync(cache);
 
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_NATIVE_FILES") is { } nativeFixtures)
 {
@@ -488,6 +488,13 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     await httpServer;
     await KerberosServiceTests.RunLiveAsync(client, acceptorKeytab, spn, username, realm);
     await KerberosHttpTests.RunLiveAsync(client, acceptor, acceptorKeytab, spn, username);
+    string basicHeader = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
+    var basic = new KerberosBasicAuthenticator(basicHeader, spn, configuration, acceptor);
+    Equal("Kerberos Basic", basic.Mechanism);
+    KerberosIdentity basicIdentity = await basic.AuthenticateAsync();
+    Equal(username, basicIdentity.Username);
+    Equal(realm, basicIdentity.Realm);
+    Equal(true, basicIdentity.Credentials?.Authenticated == true);
 
     if (passwordEndpoint is not null)
     {
