@@ -6,7 +6,7 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 
 | Upstream package | Top-level | Local | KDC | AD | Priv | Managed | Partial | Uncovered |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `client` | 33 | 4 | 21 | 5 | 3 | 30 | 2 | 1 |
+| `client` | 33 | 4 | 21 | 5 | 3 | 30 | 3 | 0 |
 | `config` | 11 | 10 | 0 | 0 | 1 | 11 | 0 | 0 |
 | `credentials` | 10 | 8 | 0 | 0 | 2 | 9 | 0 | 1 |
 | `crypto` | 12 | 12 | 0 | 0 | 0 | 12 | 0 | 0 |
@@ -21,7 +21,7 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 | `service` | 9 | 9 | 0 | 0 | 0 | 7 | 1 | 1 |
 | `spnego` | 23 | 16 | 7 | 0 | 0 | 21 | 2 | 0 |
 | `types` | 27 | 27 | 0 | 0 | 0 | 27 | 0 | 0 |
-| **Total** | 219 | 180 | 28 | 5 | 6 | 201 | 11 | 7 |
+| **Total** | 219 | 180 | 28 | 5 | 6 | 201 | 12 | 6 |
 
 ## Reading the environment gates
 
@@ -30,7 +30,7 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 - **AD** means `TESTAD=1`. These five client cases use the AD realm/account policy, service keytabs and, for the trust case, another domain.
 - **Priv** means `TESTPRIVILEGED=1`. The two DNS cases depend on the fixture realm's SRV records in the system resolver. The four native-cache cases use host Kerberos configuration and installed MIT tools. The upstream helpers write `/etc/krb5.conf`, invoke `kinit` and, as needed, `kvno` and `klist`. The gate name alone does not establish that every assertion requires root. [Gate definitions][gates] · [Client fixture helpers][client-helpers] · [Credential fixture helpers][cred-helpers]
 
-The recorded **Go** integration work passed 21 selected KDC tests, an additional multi-threaded HTTP run and the short-ticket renewal loop. Two privileged client cache tests skipped in that run. The **managed** live record covers MIT and Samba AD ticket acquisition, all six enctypes with password and keytab credentials, the MIT resource-realm referral, FILE cache consumption, password change/restoration and HTTP negotiation. The six-profile matrix includes Windows clients connecting to MIT. The upstream two-domain AD trust case remains open. Individual rows cite the relevant managed checks. [Fixture identifiers and prior Go runs][images] · [Managed live record][live]
+The recorded **Go** integration work passed 21 selected KDC tests, an additional multi-threaded HTTP run and the short-ticket renewal loop. Two privileged client cache tests skipped in that run. The **managed** live record covers MIT and Samba AD ticket acquisition, all six enctypes with password and keytab credentials, the MIT resource-realm referral, FILE cache consumption, password change/restoration and HTTP negotiation. The six-profile matrix includes Windows clients connecting to MIT. Both clients also passed the two-domain Samba AD trust check with AES-256 session keys. The Samba trust rejected the upstream RC4-only request. [Fixture identifiers and prior Go runs][images] · [Managed live record][live] · [AD trust comparison][ad-trust]
 
 ## Reproduce the inventory
 
@@ -82,7 +82,7 @@ The [client fixture report](client-upstream-verification.md) records the named c
 | [`TestClient_SuccessfulLogin_AD_Without_PreAuth`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L34) | AD | Partial | Keytab login with FAST disabled worked for the synthetic account with the directory's preauthentication exemption flag. Samba 4.19.5 still issued a challenge and the client retried it. The AD login without a challenge remains open. [Assertions](../ClientAdInteropTests.cs#L28) |
 | [`TestClient_GetServiceTicket_AD`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L49) | AD | Managed | Compare the SPN and AES-256 session enctype. The service account keytab decrypts the ticket and the verified PAC identifies the `USER` logon domain. [Assertions](../ClientAdInteropTests.cs#L48) |
 | [`TestClient_GetServiceTicket_AD_USER_DOMAIN`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L135) | AD | Managed | Enable canonicalization and request RC4 with FAST disabled. Compare the SPN and verify the PAC effective name with the service account keytab. The upstream key-enctype assertion is commented out. [Assertions](../ClientAdInteropTests.cs#L61) |
-| [`TestClient_GetServiceTicket_AD_TRUST_USER_DOMAIN`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L89) | AD | Uncovered | No corresponding two-domain AD trust run with the upstream service session enctype and PAC identity assertions. |
+| [`TestClient_GetServiceTicket_AD_TRUST_USER_DOMAIN`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L89) | AD | Partial | Go and C# acquired cross-domain tickets with AES-256 session keys from Samba 4.19.5. The resource HTTP service verified the home user's PAC with its own keytab. The home KDC rejected the upstream RC4-only TGS request with error 14 for both clients. [AD trust comparison][ad-trust] |
 | [`TestClient_Login_DNSKDCs`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_dns_test.go#L12) | Priv | Partial | Keytab login with an empty realm list succeeded via SRV lookup and a private resolver. The OS resolver selection path from the upstream fixture remains unverified. [Assertions](../ClientInteropTests.cs#L289) |
 | [`TestClient_SuccessfulLogin_Keytab`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_integration_test.go#L30) | KDC | Managed | Establish a valid `TEST.GOKRB5` session on all three pinned MIT images over UDP with the upstream keytab. [Assertions](../ClientInteropTests.cs#L27) |
 | [`TestClient_SuccessfulLogin_Password`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_integration_test.go#L57) | KDC | Managed | Establish a valid `TEST.GOKRB5` session on all three pinned MIT images over UDP with the upstream fixture password. [Assertions](../ClientInteropTests.cs#L27) |
@@ -308,3 +308,4 @@ The only upstream `t.Run` table contributes these six additional named results. 
 [messages]: messages-api.md
 [types]: types-api.md
 [expiry]: ../../Smb.Server.Tests/KerberosAdapterTests.cs#L110
+[ad-trust]: ad-trust/README.md

@@ -1,0 +1,158 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using Smb.Kerberos;
+
+const string user = "testuser1";
+const string home = "HOME.TRUST.TEST";
+const string resource = "RESOURCE.TRUST.TEST";
+const string spn = "HTTP/host.resource.trust.test";
+
+string configPath = args[0];
+int expected = int.Parse(args[1]);
+var configuration = KerberosConfiguration.Parse(File.ReadAllText(configPath));
+var acceptor = new KerberosService(Keytab.Load("/tmp/service.keytab"), new()
+{
+    RequireValidPac = true,
+    Logger = Console.WriteLine
+});
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+using var listener = new HttpListener();
+var reservation = new TcpListener(IPAddress.Any, 0);
+reservation.Start();
+int port = ((IPEndPoint)reservation.LocalEndpoint).Port;
+reservation.Stop();
+var url = new Uri($"http://host.resource.trust.test:{port}/");
+listener.Prefixes.Add(url.AbsoluteUri);
+listener.Start();
+Task server = ServeAsync();
+try
+{
+    var start = new ProcessStartInfo("/fixture/gokrb5");
+    start.ArgumentList.Add(configPath);
+    start.ArgumentList.Add(args[1]);
+    start.ArgumentList.Add(url.AbsoluteUri);
+    using var go = Process.Start(start) ?? throw new InvalidOperationException("Could not start gokrb5.");
+    try
+    {
+        await go.WaitForExitAsync(deadline.Token);
+    }
+    finally
+    {
+        if (!go.HasExited)
+            go.Kill();
+    }
+
+    int managed = await RunManagedAsync();
+    if (managed == 0 && go.ExitCode == 0)
+        return 0;
+    if (expected == 23 && managed == 14 && go.ExitCode == 14)
+        return 14;
+    Console.Error.WriteLine($"Comparison FAIL (gokrb5 exit {go.ExitCode}, managed exit {managed})");
+    return 1;
+}
+finally
+{
+    await deadline.CancelAsync();
+    await server;
+}
+
+async Task<int> RunManagedAsync()
+{
+    var transport = new RecordingTransport(configuration);
+    using var client = KerberosClient.WithKeytab(user, home, Keytab.Load("/tmp/client.keytab"), configuration, new()
+    {
+        DisablePaFxFast = true,
+        AutoRenewTickets = false,
+        Transport = transport
+    });
+    await client.LoginAsync(deadline.Token);
+    Console.WriteLine("Managed keytab login PASS");
+    KerberosServiceTicket ticket;
+    try
+    {
+        ticket = await client.GetServiceTicketAsync(spn, deadline.Token);
+    }
+    catch (KerberosException error) when (expected == 23 && error.Code == KerberosErrorCode.EncryptionTypeUnsupported
+        && error.ProtocolError is not null)
+    {
+        Console.WriteLine("Managed cross-domain TGS REJECTED KDC_ERR_ETYPE_NOSUPP (14)");
+        return 14;
+    }
+
+    if (ticket.Ticket.Service.ToString() != spn || ticket.Ticket.Realm != resource || (int)ticket.SessionKey.Type != expected)
+        throw new InvalidOperationException("Managed client returned an unexpected service principal, realm or session enctype.");
+    string homeRequest = configuration.ResolveRealm("host.resource.trust.test") == resource
+        ? "krbtgt/" + resource
+        : spn;
+    if (!transport.Exchanges.SequenceEqual(new[]
+        {
+            $"{home} {homeRequest} -> krbtgt/{resource}@{home}",
+            $"{resource} {spn} -> {spn}@{resource}"
+        }))
+        throw new InvalidOperationException("Managed client used an unexpected TGS exchange sequence.");
+    Console.WriteLine($"Managed ticket PASS {spn}@{resource} session enctype {expected}");
+
+    using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+    using var request = new HttpRequestMessage(HttpMethod.Get, url);
+    await KerberosHttp.SetAuthorizationAsync(request, client, spn, deadline.Token);
+    using HttpResponseMessage response = await http.SendAsync(request, deadline.Token);
+    if (response.StatusCode != HttpStatusCode.NoContent)
+        throw new InvalidOperationException($"HTTP service returned {response.StatusCode}.");
+    Console.WriteLine($"Managed HTTP and verified PAC PASS {user}@{home}");
+    return 0;
+}
+
+async Task ServeAsync()
+{
+    try
+    {
+        while (!deadline.IsCancellationRequested)
+        {
+            var context = await listener.GetContextAsync().WaitAsync(deadline.Token);
+            using var response = context.Response;
+            await KerberosHttp.AuthenticateAsync(context, acceptor, (_, identity, _) =>
+            {
+                ActiveDirectoryCredentials? pac = identity.Credentials?.GetActiveDirectory();
+                bool match = identity.Username == user && identity.Realm == home &&
+                    pac is { EffectiveName: user, LogonDomainName: "HOME" } &&
+                    identity.Groups.Contains(pac.LogonDomainID + "-513");
+                response.StatusCode = match ? (int)HttpStatusCode.NoContent : (int)HttpStatusCode.Forbidden;
+                return Task.CompletedTask;
+            }, cancellationToken: deadline.Token);
+        }
+    }
+    catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+    {
+    }
+}
+
+sealed class RecordingTransport(KerberosConfiguration configuration) : IKdcTransport
+{
+    private readonly KdcTransport transport = new(configuration);
+    public List<string> Exchanges { get; } = [];
+
+    public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request,
+        CancellationToken cancellationToken = default)
+    {
+        KdcRequest metadata = KdcRequest.Decode(request);
+        if (metadata.Type != KdcRequestType.TicketGranting)
+            return await transport.ExchangeAsync(realm, request, cancellationToken);
+
+        try
+        {
+            byte[] reply = await transport.ExchangeAsync(realm, request, cancellationToken);
+            Ticket issued = KdcReply.Decode(reply).Ticket;
+            string exchange = $"{realm} {metadata.Body.Service} -> {issued.Service}@{issued.Realm}";
+            Exchanges.Add(exchange);
+            Console.WriteLine($"Managed TGS {exchange}");
+            return reply;
+        }
+        catch (KerberosException error) when (error.ProtocolError is not null)
+        {
+            Console.WriteLine($"Managed TGS {realm} {metadata.Body.Service} -> KDC error {(int)error.Code}");
+            throw;
+        }
+    }
+}
