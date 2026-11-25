@@ -37,4 +37,41 @@ One paired loopback run used Linux x86-64 kernel 6.8.0-138, an AMD Ryzen 9 7950X
 | Required encryption | 64 KiB | 521.0 | 605.2 | 653.5 | 827 µs | 823 µs | 810 µs |
 | Required encryption | 1 MiB | 505.2 | 826.4 | 887.1 | 19.25 ms | 9.08 ms | 9.13 ms |
 
-Scheduling, disk cache and TCP buffer state can change these single-run numbers. The workload measures loopback file transfer. Per-frame allocation, retained memory, queued notifications, and disconnect benchmarks remain separate release gates.
+Scheduling, disk cache and TCP buffer state can change these single-run numbers. The workload measures loopback file transfer.
+
+## Framing and connection lifecycle
+
+Run the managed measurements from this repository.
+
+```sh
+dotnet run --project tests/Smb.Server.Tests -c Release -- --measure-lifecycle
+```
+
+For the Go framing comparison, copy `Reference/transport_bench_test.go` into `smb/transport` in a temporary writable copy of the pinned Go server checkout. Run the benchmark from that checkout.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -run '^$' -bench '^BenchmarkPortFramedRoundTrip$' -benchtime=300ms -benchmem ./smb/transport
+```
+
+Each managed frame crosses a 64 KiB pause / 32 KiB resume pipe. The process-wide allocation counter includes both endpoints, with separate runs for a caller-supplied cancellation token and the default token. The Go test uses both ends of `net.Pipe` and counts allocations after the receiver has allocated its reusable buffer. The implementations have different task scheduling and buffer ownership semantics.
+
+| Payload | Caller cancellation | Go allocated B/frame | Managed baseline B/frame | Managed optimized B/frame | Go µs/frame | Managed baseline µs/frame | Managed optimized µs/frame |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 256 B | Default | 0 | 392 | 64 | 0.97 | 1.96 | 1.37 |
+| 256 B | Supplied | | 424 | 224 | | 1.27 | 0.99 |
+| 4 KiB | Default | 0 | 392 | 64 | 0.98 | 1.39 | 0.81 |
+| 4 KiB | Supplied | | 424 | 224 | | 1.50 | 1.00 |
+| 128 KiB | Default | 0 | 1109 | 496 | 2.84 | 10.00 | 20.34 |
+| 128 KiB | Supplied | | 1064 | 944 | | 10.03 | 18.07 |
+
+The optimized transport copies small stream frame bytes into one contiguous pipe write. A large stream payload goes directly from the caller buffer to the underlying stream after the header. Generic pipe writes copy each payload into pipe-owned memory. The receiver can lease complete frames without copying and uses a pooled, growing buffer when it needs to release partially read pipe data. The 128 KiB in-memory case crosses the configured pause threshold and is slower despite lower allocations. The loopback table measures the separate TCP path.
+
+The lifecycle run warms four batches and measures four more batches of 16 SMB sessions. Four sessions are idle, four clients pause after sending the first 1 KiB of a 96 KiB write, and eight directory handles each have a pending change notification. The harness completes the writes, delivers a synthetic change, and queues a replacement notification on each directory before teardown. It alternates client disconnect before server dispose with server dispose before client disconnect. Linux socket descriptors come from `/proc/self/fd`. The VFS counts its open handles directly.
+
+A measured Linux run held 33 additional socket descriptors and 12 VFS handles in each loaded batch. After teardown all four batches had zero additional socket descriptors and zero open handles. Every tracked server, client and VFS handle was unreachable after collection, 0 of 29 per batch. Managed heap changes after teardown ranged from −306,056 to +389,336 bytes relative to the warmed baseline. Full-heap measurements include shared runtime and pool retention. Results from one process run are observational and carry no timing or heap-growth pass threshold.
+
+The pinned Go server passed its own disconnect, listener shutdown, and change notification tests. These use its goroutine counts and separate fixtures.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^Test(NoLeakOnDisconnect|NoLeakOnGracefulShutdown|ShutdownClosesListener|EndToEnd_ChangeNotify)$' -v ./smb/server
+```

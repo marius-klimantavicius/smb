@@ -8,6 +8,12 @@ using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
+if (args is ["--measure-lifecycle"])
+{
+    await LifecycleMeasurements.RunAsync();
+    return;
+}
+
 if (args is ["--serve-go-fixture", var directory])
 {
     await using var fixtureServer = new SmbServer(new SmbServerOptions
@@ -25,6 +31,7 @@ if (args is ["--serve-go-fixture", var directory])
 [
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
+    ("Custom backend failures preserve the connection", BackendFailures),
     ("Lock ranges and oplock breaks", Locks),
     ("Change notifications, cancel and tree teardown", Notifications),
     ("IPC, SRVSVC and FSCTL validation", Pipes),
@@ -63,6 +70,9 @@ static async Task Authentication()
         var first = await client.NegotiateAsync(DialectSMB202, DialectSMB302, DialectSMB311);
         Check(ReadUInt16LittleEndian(first.Body[4..]) == DialectSMB302 && first.Header.Credit == 23);
         Check(ReadUInt16LittleEndian(first.Body[2..]) == (SigningEnabled | SigningRequired));
+        Check(ReadUInt32LittleEndian(first.Body[28..]) == 65_536);
+        Check(ReadUInt32LittleEndian(first.Body[32..]) == 1u << 20);
+        Check(ReadUInt32LittleEndian(first.Body[36..]) == 1u << 20);
         await client.TreeConnectAsync("share", StatusUserSessionDeleted);
 
         var challenge = await client.SetupAsync([1], StatusMoreProcessingRequired);
@@ -110,7 +120,7 @@ static async Task Files()
     await client.ReadAsync(fileId, 3, offset: 4, expectedStatus: StatusEndOfFile);
     await client.QueryInfoAsync(fileId, InfoFile, FileBasicInfoClass, 40);
     var standard = await client.QueryInfoAsync(fileId, InfoFile, FileStandardInfoClass, 24);
-    Check(ReadUInt64LittleEndian(standard.Body[16..]) == 4);
+    Check(ReadUInt64LittleEndian(standard.Body[8..]) == 4 && ReadUInt64LittleEndian(standard.Body[16..]) == 4);
     var filesystem = await client.QueryInfoAsync(fileId, InfoFilesystem, FileFsSizeInformation, 10);
     Check(ReadUInt32LittleEndian(filesystem.Body[4..]) == 10);
     await client.QueryInfoAsync(fileId, InfoSecurity, 0, 100, StatusNotSupported);
@@ -170,6 +180,33 @@ static async Task Locks()
     await client.LockAsync(secondId, LockFlagSharedLock);
     await client.CloseAsync(firstId);
     await client.CloseAsync(secondId);
+}
+
+static async Task BackendFailures()
+{
+    await using var server = Start(new CustomErrorBackend());
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+    await client.SendAsync(CmdCreate, Peer.CreateBody("retryable", FileOpen), expectedStatus: StatusAccessDenied);
+
+    var file = await client.CreateAsync("ordinary", FileOpen);
+    var fileId = new WireId(file.Body[64..80]);
+    var failedRead = await client.ReadAsync(fileId, 16, expectedStatus: StatusAccessDenied);
+    Check(ReadUInt16LittleEndian(failedRead.Body) == 9);
+    var data = await client.ReadAsync(fileId, 1, offset: 1);
+    Check(data.Body[16..].SequenceEqual(new byte[] { 0x33 }));
+
+    var directory = await client.CreateAsync("", FileOpen);
+    var directoryId = new WireId(directory.Body[64..80]);
+    await client.DirectoryAsync(directoryId, "retryable", StatusAccessDenied);
+    var listing = await client.DirectoryAsync(directoryId, "*");
+    Check(Utf16FromBytes(listing.Body[72..88]) == "ordinary");
+
+    await client.IoctlAsync(FSCTLPipeTransceive, fileId, [0], StatusAccessDenied);
+    var processed = await client.IoctlAsync(FSCTLPipeTransceive, fileId, [1]);
+    Check(processed.Body[^1] == 1);
+    await client.CloseAsync(fileId);
+    await client.CloseAsync(directoryId);
 }
 
 static async Task Notifications()
@@ -248,13 +285,16 @@ static async Task Cleanup()
 static async Task ListenerShutdown()
 {
     var backend = new TrackingBackend();
+    var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
     await using var server = new SmbServer(new SmbServerOptions
     {
         EndPoint = new(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", backend)],
-        Authentication = GuestAuthentication.CreateFactory()
+        Authentication = GuestAuthentication.CreateFactory(),
+        Log = log.Enqueue
     });
     var accepting = server.ListenAndServeAsync();
+    Check(log.TryPeek(out string? listening) && listening == $"SMB server listening on {server.LocalEndPoint}");
     await using var client = await Peer.ConnectGuestAsync(server);
     await client.TreeConnectAsync("share");
     await client.CreateAsync("kept", FileOpen);
@@ -340,4 +380,39 @@ internal sealed class TrackingBackend : IBackend
             backend.FirstClose.TrySetResult();
         }
     }
+}
+
+internal sealed class CustomErrorBackend : IBackend
+{
+    public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default) =>
+        options.Path == "retryable" ? throw new CustomBackendException() : new Handle(options.Path);
+
+    private sealed class Handle(string path) : IHandle, IPipeProcessor
+    {
+        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
+        {
+            if (offset == 0)
+                throw new TimeoutException("The backend could not read the file in time.");
+            buffer[0] = 0x33;
+            return 1;
+        }
+
+        public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
+        public void Close(CancellationToken cancellationToken) { }
+
+        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) =>
+            new(path, 2, path.Length == 0, 0, default, default, default, default);
+
+        public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
+        {
+            if (pattern == "retryable")
+                throw new CustomBackendException();
+            yield return new Smb.Server.Vfs.FileInfo("ordinary", 2, false, 0, default, default, default, default);
+        }
+
+        public byte[] ProcessPipe(ReadOnlySpan<byte> input, CancellationToken cancellationToken) =>
+            input[0] == 0 ? throw new CustomBackendException() : input.ToArray();
+    }
+
+    private sealed class CustomBackendException : Exception;
 }

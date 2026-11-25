@@ -114,10 +114,10 @@ internal sealed partial class ServerConnection
         var snapshot = new Dictionary<string, long>(StringComparer.Ordinal);
         try
         {
-            foreach (var info in open.Handle.Enumerate("*", cancellationToken))
+            foreach (var info in EnumerateBackend(open.Handle, "*", cancellationToken))
                 snapshot[info.Name] = info.Size;
         }
-        catch (Exception error) when (IsBackendError(error))
+        catch (BackendEnumerationException)
         {
         }
         return snapshot;

@@ -110,7 +110,7 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
         return SendAsync(CmdRead, body, expectedStatus: expectedStatus);
     }
 
-    public Task<Reply> WriteAsync(WireId fileId, byte[] data, ulong offset = 0)
+    public static byte[] WriteBody(WireId fileId, byte[] data, ulong offset = 0)
     {
         byte[] body = new byte[48 + data.Length];
         WriteUInt16LittleEndian(body, 49);
@@ -119,8 +119,11 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
         WriteUInt64LittleEndian(body.AsSpan(8), offset);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(16));
         data.CopyTo(body, 48);
-        return SendAsync(CmdWrite, body);
+        return body;
     }
+
+    public Task<Reply> WriteAsync(WireId fileId, byte[] data, ulong offset = 0) =>
+        SendAsync(CmdWrite, WriteBody(fileId, data, offset));
 
     public static byte[] CloseBody(WireId fileId)
     {

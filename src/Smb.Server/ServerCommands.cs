@@ -247,18 +247,25 @@ internal sealed partial class ServerConnection
         var request = new CreateRequest();
         request.Parse(message);
         string name = Utf16FromBytes(request.Name.Span);
-        var backend = tree.Share.Backend;
-        var handle = backend.Open(new OpenOptions(name, request.CreateDisposition,
-            (request.CreateOptions & FileDirectoryFile) != 0), cancellationToken);
+        var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0);
+        IHandle handle;
+        try { handle = tree.Share.Backend.Open(options, cancellationToken); }
+        catch (Exception error) when (IsBackendError(error, cancellationToken))
+        {
+            return Error(output, ToStatus(error));
+        }
+
         BackendFileInfo info;
         try
         {
             info = handle.Stat(cancellationToken);
         }
-        catch
+        catch (Exception error)
         {
             try { handle.Close(CancellationToken.None); }
-            catch (Exception error) when (IsBackendError(error)) { }
+            catch (Exception closeError) when (IsBackendError(closeError, CancellationToken.None)) { }
+            if (IsBackendError(error, cancellationToken))
+                return Error(output, ToStatus(error));
             throw;
         }
 
@@ -314,16 +321,30 @@ internal sealed partial class ServerConnection
 
         BackendFileInfo? info = null;
         try { info = open.Handle.Stat(cancellationToken); }
-        catch (Exception error) when (IsBackendError(error)) { }
+        catch (Exception error) when (IsBackendError(error, cancellationToken)) { }
 
         try { open.Handle.Close(cancellationToken); }
-        catch (Exception error) when (info is null && IsBackendError(error)) { }
+        catch (Exception error) when (IsBackendError(error, cancellationToken))
+        {
+            if (info is not null)
+                return Error(output, ToStatus(error));
+        }
 
         tree.Opens.Remove(request.FileId);
         tree.Oplocks.Remove(open.Path);
         CancelOpenNotifications(open);
-        if (open.DeletePending && tree.Share.Backend is IRemover remover)
-            remover.Remove(open.Path, cancellationToken);
+        if (open.DeletePending)
+        {
+            try
+            {
+                if (tree.Share.Backend is IRemover remover)
+                    remover.Remove(open.Path, cancellationToken);
+            }
+            catch (Exception error) when (IsBackendError(error, cancellationToken))
+            {
+                return Error(output, ToStatus(error));
+            }
+        }
 
         var response = new CloseResponse { Flags = (ushort)(request.Flags & CloseFlagPostQueryAttrib) };
         if (info is not null)
@@ -352,7 +373,13 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidParameter);
 
         var response = ReadResponseAlloc(output, (int)request.Length);
-        int length = open.Handle.Read((long)request.Offset, ReadResponseData(response.Span), cancellationToken);
+        var data = ReadResponseData(response.Span);
+        int length;
+        try { length = open.Handle.Read((long)request.Offset, data, cancellationToken); }
+        catch (Exception error) when (IsBackendError(error, cancellationToken))
+        {
+            return Error(output, ToStatus(error));
+        }
         if (length == 0)
             return Error(output, StatusEndOfFile);
         WriteUInt16LittleEndian(response.Span[2..], HeaderSize + 16);
@@ -370,7 +397,13 @@ internal sealed partial class ServerConnection
         if (request.Length > MaximumWriteSize || request.Offset > long.MaxValue)
             return Error(output, StatusInvalidParameter);
 
-        int count = open.Handle.Write((long)request.Offset, request.Data.Span, cancellationToken);
+        var data = request.Data.Span;
+        int count;
+        try { count = open.Handle.Write((long)request.Offset, data, cancellationToken); }
+        catch (Exception error) when (IsBackendError(error, cancellationToken))
+        {
+            return Error(output, ToStatus(error));
+        }
         WriteResponseAppend(output, (uint)count);
         return StatusSuccess;
     }
@@ -396,7 +429,7 @@ internal sealed partial class ServerConnection
         int previous = -1;
         try
         {
-            foreach (var info in open.Handle.Enumerate(pattern, cancellationToken))
+            foreach (var info in EnumerateBackend(open.Handle, pattern, cancellationToken))
             {
                 if (entries.WrittenCount + fixedSize + (long)Encoding.UTF8.GetByteCount(info.Name) * 2 >
                     Math.Min(request.OutputBufferLength, MaximumTransactSize))
@@ -419,8 +452,10 @@ internal sealed partial class ServerConnection
                 previous = offset;
             }
         }
-        catch (Exception error) when (previous != -1 && IsBackendError(error))
+        catch (BackendEnumerationException error)
         {
+            if (previous == -1)
+                return Error(output, error.Status);
         }
 
         if (previous == -1)
@@ -441,7 +476,12 @@ internal sealed partial class ServerConnection
         var info = new ArrayBufferWriter<byte>(128);
         if (request.InfoType == InfoFile)
         {
-            var stat = open.Handle.Stat(cancellationToken);
+            BackendFileInfo stat;
+            try { stat = open.Handle.Stat(cancellationToken); }
+            catch (Exception error) when (IsBackendError(error, cancellationToken))
+            {
+                return Error(output, ToStatus(error));
+            }
             var basic = new FileBasicInformation
             {
                 CreationTime = TimeToFiletime(stat.CreationTime),
@@ -532,6 +572,8 @@ internal sealed partial class ServerConnection
             return Error(output, StatusNotSupported);
 
         var buffer = request.Buffer.Span;
+        var setInfo = open.Handle as ISetInfoer;
+        Vfs.SetInfoRequest? update = null;
         switch (request.FileInfoClass)
         {
             case FileDispositionInformation:
@@ -542,23 +584,23 @@ internal sealed partial class ServerConnection
             case FileBasicInfoClass:
                 var basic = new FileBasicInformation();
                 basic.Parse(buffer);
-                if (open.Handle is ISetInfoer setBasic)
+                if (setInfo is not null)
                 {
-                    setBasic.SetInfo(new Vfs.SetInfoRequest
+                    update = new Vfs.SetInfoRequest
                     {
                         CreationTime = AsTime(basic.CreationTime),
                         LastAccessTime = AsTime(basic.LastAccessTime),
                         LastWriteTime = AsTime(basic.LastWriteTime),
                         ChangeTime = AsTime(basic.ChangeTime),
                         Attributes = basic.FileAttributes == 0 ? null : basic.FileAttributes
-                    }, cancellationToken);
+                    };
                 }
                 break;
             case FileEndOfFileInformation:
                 if (buffer.Length < 8)
                     return Error(output, StatusInvalidParameter);
-                if (open.Handle is ISetInfoer setLength)
-                    setLength.SetInfo(new Vfs.SetInfoRequest { EndOfFile = ReadInt64LittleEndian(buffer) }, cancellationToken);
+                if (setInfo is not null)
+                    update = new Vfs.SetInfoRequest { EndOfFile = ReadInt64LittleEndian(buffer) };
                 break;
             case FileRenameInformation:
                 if (buffer.Length < 20)
@@ -570,10 +612,24 @@ internal sealed partial class ServerConnection
                     return Error(output, StatusNotSupported);
 
                 string name = Utf16FromBytes(buffer.Slice(20, (int)nameLength));
-                renamer.Rename(name, buffer[0] != 0, cancellationToken);
+                bool replace = buffer[0] != 0;
+                try { renamer.Rename(name, replace, cancellationToken); }
+                catch (Exception error) when (IsBackendError(error, cancellationToken))
+                {
+                    return Error(output, ToStatus(error));
+                }
                 break;
             default:
                 return Error(output, StatusNotSupported);
+        }
+
+        if (update is not null)
+        {
+            try { setInfo!.SetInfo(update, cancellationToken); }
+            catch (Exception error) when (IsBackendError(error, cancellationToken))
+            {
+                return Error(output, ToStatus(error));
+            }
         }
 
         SetInfoResponseAppend(output);
@@ -634,7 +690,12 @@ internal sealed partial class ServerConnection
             case FSCTLPipeTransceive:
                 if (!tree.Opens.TryGetValue(request.FileId, out var open) || open.Handle is not IPipeProcessor pipe)
                     return Error(output, StatusNotSupported);
-                result = pipe.ProcessPipe(request.Input.Span, cancellationToken);
+                var input = request.Input.Span;
+                try { result = pipe.ProcessPipe(input, cancellationToken); }
+                catch (Exception error) when (IsBackendError(error, cancellationToken))
+                {
+                    return Error(output, ToStatus(error));
+                }
                 if (result.Length + (long)output.WrittenCount + 48 > MaximumFrameSize)
                     return Error(output, StatusInsufficientResources);
                 break;

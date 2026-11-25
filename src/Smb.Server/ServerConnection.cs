@@ -223,10 +223,6 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                         {
                             status = Error(output, StatusInvalidParameter);
                         }
-                        catch (Exception error) when (IsBackendError(error))
-                        {
-                            status = Error(output, ToStatus(error));
-                        }
                     }
                 }
 
@@ -332,9 +328,9 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         return status;
     }
 
-    private static bool IsBackendError(Exception error) =>
-        error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
-            or ObjectDisposedException;
+    private static bool IsBackendError(Exception error, CancellationToken cancellationToken) =>
+        error is not (OutOfMemoryException or StackOverflowException or AccessViolationException or SEHException)
+        && (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested);
 
     private static uint ToStatus(Exception error) => error switch
     {
@@ -344,6 +340,53 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         EndOfStreamException => StatusEndOfFile,
         _ => StatusAccessDenied
     };
+
+    private static IEnumerable<Vfs.FileInfo> EnumerateBackend(IHandle handle, string pattern, CancellationToken cancellationToken)
+    {
+        IEnumerator<Vfs.FileInfo> entries;
+        try { entries = handle.Enumerate(pattern, cancellationToken).GetEnumerator(); }
+        catch (Exception error) when (IsBackendError(error, cancellationToken))
+        {
+            throw new BackendEnumerationException(error);
+        }
+
+        bool faulted = false;
+        try
+        {
+            while (true)
+            {
+                Vfs.FileInfo item;
+                try
+                {
+                    if (!entries.MoveNext())
+                        yield break;
+                    item = entries.Current;
+                }
+                catch (Exception error)
+                {
+                    faulted = true;
+                    if (IsBackendError(error, cancellationToken))
+                        throw new BackendEnumerationException(error);
+                    throw;
+                }
+                yield return item;
+            }
+        }
+        finally
+        {
+            try { entries.Dispose(); }
+            catch (Exception error) when (IsBackendError(error, faulted ? CancellationToken.None : cancellationToken))
+            {
+                if (!faulted)
+                    throw new BackendEnumerationException(error);
+            }
+        }
+    }
+
+    private sealed class BackendEnumerationException(Exception cause) : Exception("The backend directory enumeration failed.", cause)
+    {
+        public uint Status { get; } = ToStatus(cause);
+    }
 
     private void CloseSession(Session session, CancellationToken cancellationToken)
     {
@@ -358,7 +401,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         foreach (var open in tree.Opens.Values)
         {
             try { open.Handle.Close(cancellationToken); }
-            catch (Exception)
+            catch (Exception error) when (IsBackendError(error, CancellationToken.None))
             {
                 // Continue closing the remaining handles if a backend reports a close failure.
             }
