@@ -6,6 +6,7 @@ import asyncio
 from collections import Counter
 from contextlib import contextmanager
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -19,12 +20,16 @@ import sys
 import tarfile
 import tempfile
 import time
+import zipfile
 
 
 CLIENT = "github.com/hirochachacha/go-smb2@v1.1.0"
 SERVER = "github.com/sonroyaalmerol/go-smb-server@v0.2.1-0.20260715123731-d07dc723a292"
 CLIENT_REVISION = "82da9adcf15307deb147fbe4a0732d0e0b657e2c"
 SERVER_REVISION = "d07dc723a2926177b4bc20c806d95cb2c3b1c70a"
+# Module ZIP bytes for these revisions are pinned in docs/upstream-baseline.md.
+CLIENT_ZIP_SHA256 = "ba6e7a391cc5dfea104dae7b3730c6333671f230853d5e0778972b9de1511f0b"
+SERVER_ZIP_SHA256 = "fd3844ffb7b65c92490017a23fb6aa6cafe4f1fd3e83e22ce5c2ab6af208bbf0"
 FIXTURE = Path(__file__).resolve().parent
 REPO = FIXTURE.parents[2]
 PACKAGES = ["Smb.Authentication", "Smb.Cryptography", "Smb.Transport", "Smb.Wire", "Smb.Client"]
@@ -220,13 +225,19 @@ def go_env(version):
     return dict(os.environ, GOTOOLCHAIN=version, GOFLAGS="", GOWORK="off")
 
 
-def download(module, revision, env, scratch):
+def download(module, revision, zip_sha256, env, scratch):
     result = subprocess.check_output(["go", "mod", "download", "-json", module],
                                      cwd=scratch, env=env, text=True, timeout=60)
     source = json.loads(result)
-    if source.get("Origin", {}).get("Hash") != revision:
+    origin = source.get("Origin") or {}
+    if "Hash" in origin and origin["Hash"] != revision:
         raise RuntimeError(f"Could not verify source revision for {module}")
-    return Path(source["Dir"])
+    archive = Path(source["Zip"]).read_bytes()
+    if hashlib.sha256(archive).hexdigest() != zip_sha256:
+        raise RuntimeError(f"Module ZIP SHA-256 mismatch for {module}")
+    with zipfile.ZipFile(io.BytesIO(archive)) as verified_source:
+        verified_source.extractall(scratch)
+    return scratch / module
 
 
 def run(command, **options):
@@ -475,8 +486,8 @@ def main():
 
         client_env = go_env("go1.22.2")
         server_env = go_env("go1.26.0")
-        client = download(CLIENT, CLIENT_REVISION, client_env, scratch)
-        server = download(SERVER, SERVER_REVISION, server_env, scratch)
+        client = download(CLIENT, CLIENT_REVISION, CLIENT_ZIP_SHA256, client_env, scratch)
+        server = download(SERVER, SERVER_REVISION, SERVER_ZIP_SHA256, server_env, scratch)
         go_client = scratch / "go-client"
         go_server = scratch / "go-server"
         run(["go", "build", "-mod=readonly", "-o", str(go_client), str(FIXTURE / "client-example.go")],

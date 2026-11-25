@@ -51,7 +51,9 @@ python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
   --matrix /tmp/smb-dialect-matrix --verify --managed-revision 47257f2
 ```
 
-The output directory must be new. Verification requires all 98 case identities and compares completed stages, the first client error, readback byte count and SHA-256, on-disk share residue, and observed SMB exchanges. The clients check the write count before completing the `write` stage. In the JSON, a `dial` failure with a signed final SESSION_SETUP success identifies **Setup**, and a `mount` failure identifies **Tree** or **EOF** depending on the exchange and client error. Completed encrypted logoff is checked through the client result and encrypted transform counts. A mismatch exits nonzero and reports the affected cases and fields, with the capture and server logs available for review. [Runner and baseline](run-client-example.py)
+The output directory must be new. A warm Go module cache can omit `Origin.Hash`. The runner checks the pinned ZIP SHA-256 in every run, builds from the verified ZIP, and checks the origin commit when Go reports one. [Source pins](../../../docs/upstream-baseline.md#source-integrity)
+
+Verification requires all 98 case identities and compares completed stages, the first client error, readback byte count and SHA-256, on-disk share residue, and observed SMB exchanges. The clients check the write count before completing the `write` stage. In the JSON, a `dial` failure with a signed final SESSION_SETUP success identifies **Setup**, and a `mount` failure identifies **Tree** or **EOF** depending on the exchange and client error. Completed encrypted logoff is checked through the client result and encrypted transform counts. A mismatch exits nonzero and reports the affected cases and fields, with the capture and server logs available for review. [Runner and baseline](run-client-example.py)
 
 Use `--verify-capture` to verify a saved capture offline.
 
