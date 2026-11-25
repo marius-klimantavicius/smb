@@ -14,7 +14,7 @@ static void Equal<T>(T expected, T actual) where T : notnull
         throw new InvalidOperationException($"Expected {expected}, received {actual}.");
 }
 
-static void Bytes(byte[] expected, byte[] actual) => Equal(Convert.ToHexString(expected), Convert.ToHexString(actual));
+static void Bytes(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual) => Equal(Convert.ToHexString(expected), Convert.ToHexString(actual));
 
 static void Fails(KerberosErrorCode expected, Action test)
 {
@@ -291,16 +291,34 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
     byte[] payload = Convert.FromHexString(fields[2]);
     byte[] cipher = Convert.FromHexString(fields[3]);
     byte[] expectedChecksum = Convert.FromHexString(fields[4]);
+    byte[] expectedIv = fields[5] == "-" ? [] : Convert.FromHexString(fields[5]);
     EncryptionKey key = KerberosCryptography.StringToKey(type, "pássword-value", "TEST.GOKRB5testuser");
+    EncryptionProfile profile = KerberosCryptography.GetProfile(type);
     Bytes(expectedKey, key.Value);
+    Bytes(expectedKey, profile.StringToKey("pássword-value", "TEST.GOKRB5testuser", profile.DefaultParameters));
     Bytes(expectedChecksum, KerberosCryptography.Checksum(payload, key, 11).Value);
-    if (!KerberosCryptography.VerifyChecksum(payload, key, 11, new(KerberosCryptography.GetProfile(type).ChecksumType, expectedChecksum)))
-        throw new InvalidOperationException("Failed to verify Go checksum.");
+    var checksum = new KerberosChecksum(profile.ChecksumType, expectedChecksum);
+    Equal(true, KerberosCryptography.VerifyChecksum(payload, key, 11, checksum));
+    Equal(true, KerberosCryptography.VerifyChecksum(profile, payload, key, 11, checksum));
     byte[] padded = type == EncryptionType.Des3CbcSha1 ? new byte[(payload.Length + 7) / 8 * 8] : payload;
     payload.CopyTo(padded, 0);
     Bytes(padded, KerberosCryptography.Decrypt(cipher, key, 11));
+    byte[] confounder = Enumerable.Repeat((byte)0xA5, profile.ConfounderSize).ToArray();
+    var (nextIv, encrypted) = KerberosCryptography.EncryptMessage(profile, payload, key.Value, 11, confounder);
+    Bytes(expectedIv, nextIv);
+    Bytes(cipher, encrypted);
+    var (randomIv, envelope) = KerberosCryptography.EncryptWithNextIv(payload, key, 11, keyVersion: 7);
+    Equal(7u, envelope.KeyVersion);
+    Bytes(padded, KerberosCryptography.Decrypt(profile, envelope, key, 11));
     Bytes(padded, KerberosCryptography.Decrypt(KerberosCryptography.Encrypt(payload, key, 11), key, 11));
-    cipher[^1] ^= 1;
+    int ivOffset = expectedIv.Length == 0 ? 0 : cipher.AsSpan().IndexOf(expectedIv);
+    Bytes(envelope.Cipher.AsSpan(ivOffset, expectedIv.Length), randomIv);
+    byte[] plaintext = [.. confounder, .. padded];
+    Equal(true, profile.VerifyIntegrity(key.Value, cipher, plaintext, 11));
+    Equal(false, profile.VerifyIntegrity(key.Value, cipher, plaintext, 12));
+    Equal(false, profile.VerifyIntegrity(key.Value, cipher.AsSpan(0, 1), plaintext, 11));
+    cipher[type == EncryptionType.Rc4Hmac ? 0 : cipher.Length - 1] ^= 1;
+    Equal(false, profile.VerifyIntegrity(key.Value, cipher, plaintext, 11));
     Fails(KerberosErrorCode.BadIntegrity, () => KerberosCryptography.Decrypt(cipher, key, 11));
 }
 

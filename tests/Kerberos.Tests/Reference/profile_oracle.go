@@ -44,7 +44,7 @@ func main() {
 		}
 		for _, payload := range payloads {
 			rand.Reader = bytes.NewReader(bytes.Repeat([]byte{0xA5}, profile.GetConfounderByteSize()))
-			_, ciphertext, err := profile.EncryptMessage(key, payload, 11)
+			nextIV, ciphertext, err := profile.EncryptMessage(key, payload, 11)
 			if err != nil {
 				panic(err)
 			}
@@ -52,7 +52,11 @@ func main() {
 			if err != nil {
 				panic(err)
 			}
-			fmt.Printf("%d %x %x %x %x\n", profileID, key, payload, ciphertext, checksum)
+			iv := "-"
+			if len(nextIV) != 0 {
+				iv = hex.EncodeToString(nextIV)
+			}
+			fmt.Printf("%d %x %x %x %x %s\n", profileID, key, payload, ciphertext, checksum, iv)
 		}
 	}
 }

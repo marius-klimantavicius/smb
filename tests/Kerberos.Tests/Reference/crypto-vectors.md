@@ -24,6 +24,10 @@ The managed checks also verify all six encryption profile sizes and signed check
 
 The existing cryptographic outputs matched every published vector. The tests access the library's raw-salt and explicit-confounder paths as internals to exercise the implementations used by the client and randomized message encryption.
 
+Six RFC 3962 appendix B vectors verify raw AES ciphertext and next IV across partial and exact block boundaries. The 24 pinned Go fixture rows verify authenticated ciphertext, checksum and next IV for all six built-ins with a deterministic confounder. The message tests also check randomized envelope encryption, tag tampering, wrong usage and truncated inputs. [RFC 3962 appendix B](https://www.rfc-editor.org/rfc/rfc3962.html#appendix-B) · [Go oracle](profile_oracle.go) · [Fixture](profiles.txt)
+
+An independent AES-GCM implementation in the test assembly exercises the public `IEncryptionType` contract with an unregistered ID. The test covers key generation, opaque string-to-key parameters, the generic derivation and hash helpers, checksums, authenticated envelope round trips and rejection of invalid tags and mismatched identifiers. [Extension tests](../PinnedCryptoExtensionTests.cs)
+
 ## Verification
 
 The Release build and all nine offline managed suites passed on Linux x64 with .NET SDK 10.0.114. The archived upstream module passed 12 tests in `crypto`, two in `crypto/rfc3961` and one in `crypto/rfc4757` with Go 1.22.2.

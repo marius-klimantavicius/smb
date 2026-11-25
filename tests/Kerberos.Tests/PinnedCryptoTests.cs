@@ -14,6 +14,8 @@ internal static partial class PinnedCryptoTests
         NFold();
         Rc4StringToKey();
         AesSha2Vectors();
+        AesCtsNextIvVectors();
+        ExternalEncryptionType();
     }
 
     private static void ProfileSizes()
@@ -45,6 +47,7 @@ internal static partial class PinnedCryptoTests
             Equal(name, "message block bytes", test.MessageBlock, profile.MessageBlockSize);
             Equal(name, "hash", test.Hash, profile.Hash);
             Equal(name, "default string-to-key parameters", test.Parameters, profile.DefaultParameters);
+            Equal(name, "generated protocol key size", test.Key, EncryptionKey.Generate(profile).Value.Length);
         }
         Equal("iteration parameters", "parse high bit", 0x80000000u,
             KerberosCryptography.ParseIterationParameters("80000000"));

@@ -120,6 +120,8 @@ public sealed record EncryptionKey(EncryptionType Type, [property: JsonIgnore] b
 {
     public static EncryptionKey Generate(EncryptionType type) => KerberosCryptography.GenerateKey(type);
 
+    public static EncryptionKey Generate(IEncryptionType profile) => KerberosCryptography.GenerateKey(profile);
+
     public static EncryptionKey Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
 
     public byte[] Encode() => KerberosAsn.Encode(Write);

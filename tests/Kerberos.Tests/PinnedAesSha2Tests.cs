@@ -81,7 +81,7 @@ internal static partial class PinnedCryptoTests
             Bytes(row, "randomized encryption round trip", message,
                 KerberosCryptography.Decrypt(KerberosCryptography.Encrypt(message, key, usage), key, usage));
 
-            byte[] actual = KerberosCryptography.EncryptMessage(profile, message, key.Value, usage, confounder);
+            var (_, actual) = KerberosCryptography.EncryptMessage(profile, message, key.Value, usage, confounder);
             Bytes(row, "integrity HMAC", test.Mac, actual.AsSpan(encrypted.Length));
             Bytes(row, "ciphertext", ciphertext, actual);
         }

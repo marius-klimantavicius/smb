@@ -7,7 +7,7 @@ namespace Smb.Kerberos;
 
 public sealed record EncryptionProfile(
     EncryptionType Type, string Name, int KeySize, int SeedSize, int ConfounderSize,
-    int ChecksumSize, int ChecksumType, HashAlgorithmName Hash, int DefaultIterations)
+    int ChecksumSize, int ChecksumType, HashAlgorithmName Hash, int DefaultIterations) : IEncryptionType
 {
     public int CipherBlockBits => Type switch
     {
@@ -21,6 +21,40 @@ public sealed record EncryptionProfile(
     public int KeySeedBits => SeedSize * 8;
     public int IntegrityBits => ChecksumSize * 8;
     public string DefaultParameters => DefaultIterations == 0 ? string.Empty : DefaultIterations.ToString("x8");
+
+    public byte[] StringToKey(string password, string salt, string? parameters = null)
+    {
+        if (Type == EncryptionType.Des3CbcSha1 && !string.IsNullOrEmpty(parameters))
+            throw new ArgumentException("Triple DES string-to-key parameters must be empty.", nameof(parameters));
+        uint? iterations = Type is EncryptionType.Des3CbcSha1 or EncryptionType.Rc4Hmac || parameters is null
+            ? null : KerberosCryptography.ParseIterationParameters(parameters);
+        return KerberosCryptography.StringToKey(Type, password, salt, iterations).Value;
+    }
+
+    public byte[] RandomToKey(ReadOnlySpan<byte> seed) => KerberosCryptography.RandomToKey(Type, seed);
+    public byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => KerberosCryptography.DeriveKey(Type, key, label);
+    public byte[] DeriveRandom(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => KerberosCryptography.DeriveRandom(Type, key, label);
+
+    public (byte[] NextIv, byte[] Ciphertext) EncryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
+        => KerberosCryptography.EncryptData(Type, key, data);
+
+    public (byte[] NextIv, byte[] Ciphertext) EncryptMessage(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message, uint usage)
+        => KerberosCryptography.EncryptMessage(KerberosCryptography.GetProfile(Type), message, key, usage);
+
+    public byte[] DecryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
+        => KerberosCryptography.DecryptData(Type, key, data);
+
+    public byte[] DecryptMessage(ReadOnlySpan<byte> key, ReadOnlySpan<byte> ciphertext, uint usage)
+        => KerberosCryptography.DecryptMessage(KerberosCryptography.GetProfile(Type), ciphertext, key, usage);
+
+    public bool VerifyIntegrity(ReadOnlySpan<byte> key, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> plaintext, uint usage)
+        => KerberosCryptography.VerifyMessageIntegrity(KerberosCryptography.GetProfile(Type), key, ciphertext, plaintext, usage);
+
+    public byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage)
+        => KerberosCryptography.ChecksumBytes(KerberosCryptography.GetProfile(Type), data, key, usage);
+
+    public bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
+        => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
 }
 
 public static class KerberosCryptography
@@ -67,14 +101,25 @@ public static class KerberosCryptography
         _ => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported checksum type {type}.")
     };
 
-    public static EncryptionKey GenerateKey(EncryptionType type)
+    public static EncryptionKey GenerateKey(EncryptionType type) => GenerateKey(GetProfile(type));
+
+    public static EncryptionKey GenerateKey(IEncryptionType profile)
     {
-        EncryptionProfile profile = GetProfile(type);
-        int seedSize = profile == Des3 ? profile.SeedSize : profile.KeySize;
+        ArgumentNullException.ThrowIfNull(profile);
+        if (profile is EncryptionProfile)
+            profile = GetProfile(profile.Type);
+        // AES-256-SHA384 uses a full-size protocol key and shorter integrity derivation output.
+        int seedSize = ReferenceEquals(profile, Aes256Sha2) ? profile.KeySize : BytesFromBits(profile.KeySeedBits);
         byte[] seed = RandomNumberGenerator.GetBytes(seedSize);
         try
         {
-            return new(type, RandomToKey(type, seed));
+            byte[] value = profile.RandomToKey(seed);
+            if (value.Length != profile.KeySize)
+            {
+                CryptographicOperations.ZeroMemory(value);
+                throw new CryptographicException("Random-to-key returned an invalid key length.");
+            }
+            return new(profile.Type, value);
         }
         finally
         {
@@ -126,6 +171,12 @@ public static class KerberosCryptography
         return StringToKey(profile, password, Encoding.UTF8.GetBytes(salt), iterations);
     }
 
+    public static EncryptionKey StringToKey(IEncryptionType profile, string password, string salt, string? parameters = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return new(profile.Type, profile.StringToKey(password, salt, parameters ?? profile.DefaultParameters));
+    }
+
     internal static EncryptionKey StringToKey(EncryptionType type, string password, ReadOnlySpan<byte> salt, uint? iterations)
         => StringToKey(GetProfile(type), password, salt, iterations);
 
@@ -170,8 +221,9 @@ public static class KerberosCryptography
         return DerivePbkdf2(profile, password, Encoding.UTF8.GetBytes(salt), iterations);
     }
 
-    private static byte[] DerivePbkdf2(EncryptionProfile profile, string password, ReadOnlySpan<byte> salt, uint iterations)
+    public static byte[] DerivePbkdf2(IEncryptionType profile, string password, ReadOnlySpan<byte> salt, uint iterations)
     {
+        ArgumentNullException.ThrowIfNull(profile);
         int iterationCount = checked((int)Math.Max(iterations, 1));
         ArgumentNullException.ThrowIfNull(password);
         return Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), salt, iterationCount, profile.Hash, profile.KeySize);
@@ -218,7 +270,7 @@ public static class KerberosCryptography
         {
             bool longKey = profile == Aes256Sha2 &&
                 (label.SequenceEqual("kerberos"u8) || (!label.IsEmpty && label[^1] == 0xAA));
-            return Sha2Kdf(profile.Hash, baseKey, label, [], longKey ? 32 : profile.SeedSize);
+            return Sha2Kdf(profile, baseKey, label, [], longKey ? 32 : profile.SeedSize);
         }
 
         byte[] random = DeriveRandom(type, baseKey, label);
@@ -230,7 +282,7 @@ public static class KerberosCryptography
     {
         EncryptionProfile profile = GetProfile(type);
         if (IsSha2(profile))
-            return Sha2Kdf(profile.Hash, baseKey, "prf"u8, label, profile == Aes256Sha2 ? 6 : 4);
+            return Sha2Kdf(profile, baseKey, "prf"u8, label, profile == Aes256Sha2 ? 6 : 4);
 
         ValidateKey(profile, baseKey);
         byte[] current = NFold(label, profile.CipherBlockBits / 8);
@@ -273,14 +325,14 @@ public static class KerberosCryptography
     }
 
     public static byte[] PseudoRandom(EncryptionType type, ReadOnlySpan<byte> key, ReadOnlySpan<byte> input)
+        => PseudoRandom(GetProfile(type), key, input);
+
+    public static byte[] PseudoRandom(IEncryptionType profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> input)
     {
-        EncryptionProfile profile = GetProfile(type);
-        byte[] hash = profile.Hash == HashAlgorithmName.MD5 ? MD5.HashData(input)
-            : profile.Hash == HashAlgorithmName.SHA256 ? SHA256.HashData(input)
-            : profile.Hash == HashAlgorithmName.SHA384 ? SHA384.HashData(input)
-            : SHA1.HashData(input);
-        byte[] randomKey = DeriveKey(type, key, "prf"u8);
-        try { return EncryptData(type, randomKey, hash.AsSpan(0, profile.MessageBlockSize)).Ciphertext; }
+        ArgumentNullException.ThrowIfNull(profile);
+        byte[] hash = CryptographicOperations.HashData(profile.Hash, input);
+        byte[] randomKey = profile.DeriveKey(key, "prf"u8);
+        try { return profile.EncryptData(randomKey, hash.AsSpan(0, profile.MessageBlockSize)).Ciphertext; }
         finally { CryptographicOperations.ZeroMemory(randomKey); }
     }
 
@@ -294,16 +346,13 @@ public static class KerberosCryptography
         if (profile == Des3)
         {
             byte[] padded = ZeroPad(data, 8);
-            var encrypted = TransformDes(key, padded, true);
-            CryptographicOperations.ZeroMemory(padded);
-            return (encrypted[^8..], encrypted);
+            try { return EncryptBlockCipher(profile, key, padded); }
+            finally { CryptographicOperations.ZeroMemory(padded); }
         }
         if (data.IsEmpty)
             return ([], []);
 
-        byte[] ciphertext = EncryptAesCts(key, data);
-        int start = data.Length <= 16 ? 0 : ((data.Length - 1) / 16 - 1) * 16;
-        return (ciphertext.AsSpan(start, 16).ToArray(), ciphertext);
+        return EncryptBlockCipher(profile, key, data);
     }
 
     public static byte[] DecryptData(EncryptionType type, ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
@@ -398,82 +447,108 @@ public static class KerberosCryptography
     }
 
     public static KerberosChecksum Checksum(ReadOnlySpan<byte> message, EncryptionKey key, uint usage)
-        => new(GetProfile(key.Type).ChecksumType, ChecksumBytes(message, key, usage, 0x99));
+        => Checksum(GetProfile(key.Type), message, key, usage);
+
+    public static KerberosChecksum Checksum(IEncryptionType profile, ReadOnlySpan<byte> message, EncryptionKey key, uint usage)
+    {
+        ValidateKeyType(profile, key);
+        return new(profile.ChecksumType, profile.GetChecksumHash(key.Value, message, usage));
+    }
 
     public static bool VerifyChecksum(
         ReadOnlySpan<byte> message, EncryptionKey key, uint usage, KerberosChecksum checksum)
     {
         EncryptionProfile profile = GetChecksumProfile(checksum.Type);
-        return CryptographicOperations.FixedTimeEquals(checksum.Value,
-            ChecksumBytes(message, new(profile.Type, key.Value), usage, 0x99));
+        return profile.VerifyChecksum(key.Value, message, checksum.Value, usage);
+    }
+
+    public static bool VerifyChecksum(IEncryptionType profile, ReadOnlySpan<byte> message, EncryptionKey key,
+        uint usage, KerberosChecksum checksum)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return key.Type == profile.Type && checksum.Type == profile.ChecksumType &&
+            profile.VerifyChecksum(key.Value, message, checksum.Value, usage);
     }
 
     public static EncryptedData Encrypt(ReadOnlySpan<byte> message, EncryptionKey key, uint usage, uint keyVersion = 0)
+        => EncryptWithNextIv(message, key, usage, keyVersion).Data;
+
+    public static EncryptedData Encrypt(IEncryptionType profile, ReadOnlySpan<byte> message, EncryptionKey key,
+        uint usage, uint keyVersion = 0)
+        => EncryptWithNextIv(profile, message, key, usage, keyVersion).Data;
+
+    /// <summary>Encrypts an authenticated Kerberos envelope and returns the cipher's next IV.</summary>
+    public static (byte[] NextIv, EncryptedData Data) EncryptWithNextIv(ReadOnlySpan<byte> message,
+        EncryptionKey key, uint usage, uint keyVersion = 0)
+        => EncryptWithNextIv(GetProfile(key.Type), message, key, usage, keyVersion);
+
+    /// <summary>Uses the supplied profile to encrypt an authenticated envelope and return its next IV.</summary>
+    public static (byte[] NextIv, EncryptedData Data) EncryptWithNextIv(IEncryptionType profile,
+        ReadOnlySpan<byte> message, EncryptionKey key, uint usage, uint keyVersion = 0)
     {
-        EncryptionProfile profile = GetProfile(key.Type);
-        byte[] confounder = RandomNumberGenerator.GetBytes(profile.ConfounderSize);
-        try
-        {
-            return new(key.Type, keyVersion, EncryptMessage(profile, message, key.Value, usage, confounder));
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(confounder);
-        }
+        ValidateKeyType(profile, key);
+        var (nextIv, ciphertext) = profile.EncryptMessage(key.Value, message, usage);
+        return (nextIv, new(key.Type, keyVersion, ciphertext));
     }
 
     public static byte[] Decrypt(EncryptedData data, EncryptionKey key, uint usage)
         => Decrypt(data.Cipher, key, usage);
 
     public static byte[] Decrypt(ReadOnlySpan<byte> ciphertext, EncryptionKey key, uint usage)
+        => DecryptMessage(GetProfile(key.Type), ciphertext, key.Value, usage);
+
+    public static byte[] Decrypt(IEncryptionType profile, EncryptedData data, EncryptionKey key, uint usage)
     {
-        EncryptionProfile profile = GetProfile(key.Type);
+        ValidateKeyType(profile, key);
+        if (data.Type != profile.Type)
+            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The encrypted data and profile have different encryption types.");
+        return profile.DecryptMessage(key.Value, data.Cipher, usage);
+    }
+
+    public static byte[] Decrypt(IEncryptionType profile, ReadOnlySpan<byte> ciphertext, EncryptionKey key, uint usage)
+    {
+        ValidateKeyType(profile, key);
+        return profile.DecryptMessage(key.Value, ciphertext, usage);
+    }
+
+    internal static byte[] DecryptMessage(EncryptionProfile profile, ReadOnlySpan<byte> ciphertext,
+        ReadOnlySpan<byte> key, uint usage)
+    {
         if (ciphertext.Length < profile.ConfounderSize + profile.ChecksumSize)
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "Encrypted message is too short.");
 
-        ValidateKey(profile, key.Value);
-        ReadOnlySpan<byte> checksum = profile == Rc4
-            ? ciphertext[..profile.ChecksumSize] : ciphertext[^profile.ChecksumSize..];
-        ReadOnlySpan<byte> encrypted = profile == Rc4
-            ? ciphertext[profile.ChecksumSize..] : ciphertext[..^profile.ChecksumSize];
+        ValidateKey(profile, key);
         byte[] plain;
-        byte[] expected;
         if (profile == Rc4)
         {
-            byte[] signingKey = HMACMD5.HashData(key.Value, Rc4Usage(usage));
-            byte[] encryptionKey = HMACMD5.HashData(signingKey, checksum);
-            plain = LegacyKerberosCrypto.Rc4(encryptionKey, encrypted);
-            expected = HMACMD5.HashData(signingKey, plain);
-            CryptographicOperations.ZeroMemory(signingKey);
-            CryptographicOperations.ZeroMemory(encryptionKey);
-        }
-        else
-        {
-            if (IsSha2(profile))
-            {
-                byte[] input = new byte[AesIv.Length + encrypted.Length];
-                encrypted.CopyTo(input.AsSpan(AesIv.Length));
-                expected = ChecksumBytes(input, key, usage, 0x55);
-                VerifyIntegrity(checksum, expected);
-            }
-
-            byte[] encryptionKey = DeriveKey(key.Type, key.Value, Usage(usage, 0xAA));
+            ReadOnlySpan<byte> checksum = ciphertext[..profile.ChecksumSize];
+            byte[] signingKey = HMACMD5.HashData(key, Rc4Usage(usage));
             try
             {
-                plain = profile == Des3
-                    ? TransformDes(encryptionKey, encrypted, false)
-                    : DecryptAesCts(encryptionKey, encrypted);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(encryptionKey);
-            }
-            expected = IsSha2(profile) ? checksum.ToArray() : ChecksumBytes(plain, key, usage, 0x55);
-        }
+                byte[] encryptionKey = HMACMD5.HashData(signingKey, checksum);
+                try { plain = LegacyKerberosCrypto.Rc4(encryptionKey, ciphertext[profile.ChecksumSize..]); }
+                finally { CryptographicOperations.ZeroMemory(encryptionKey); }
 
+                try
+                {
+                    RequireIntegrity(CryptographicOperations.FixedTimeEquals(checksum, HMACMD5.HashData(signingKey, plain)));
+                    return plain.AsSpan(profile.ConfounderSize).ToArray();
+                }
+                finally { CryptographicOperations.ZeroMemory(plain); }
+            }
+            finally { CryptographicOperations.ZeroMemory(signingKey); }
+        }
+        bool sha2 = IsSha2(profile);
+        if (sha2)
+            RequireIntegrity(VerifyMessageIntegrity(profile, key, ciphertext, [], usage));
+
+        byte[] blockKey = DeriveKey(profile.Type, key, EncryptionUsage(usage));
+        try { plain = DecryptData(profile.Type, blockKey, ciphertext[..^profile.ChecksumSize]); }
+        finally { CryptographicOperations.ZeroMemory(blockKey); }
         try
         {
-            VerifyIntegrity(checksum, expected);
+            if (!sha2)
+                RequireIntegrity(VerifyMessageIntegrity(profile, key, ciphertext, plain, usage));
             return plain.AsSpan(profile.ConfounderSize).ToArray();
         }
         finally
@@ -482,8 +557,36 @@ public static class KerberosCryptography
         }
     }
 
-    internal static byte[] EncryptMessage(EncryptionProfile profile, ReadOnlySpan<byte> message,
-        byte[] key, uint usage, ReadOnlySpan<byte> confounder)
+    internal static bool VerifyMessageIntegrity(EncryptionProfile profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> plaintext, uint usage)
+    {
+        if (key.Length != profile.KeySize || ciphertext.Length < profile.ConfounderSize + profile.ChecksumSize)
+            return false;
+        int encryptedLength = ciphertext.Length - profile.ChecksumSize;
+        if (IsSha2(profile))
+            return CryptographicOperations.FixedTimeEquals(ciphertext[encryptedLength..],
+                GetIntegrityHash(profile, key, AesIv, ciphertext[..encryptedLength], usage));
+        if (plaintext.Length != encryptedLength ||
+            (profile == Des3 && encryptedLength % profile.MessageBlockSize != 0))
+            return false;
+        if (profile != Rc4)
+            return CryptographicOperations.FixedTimeEquals(ciphertext[encryptedLength..], GetIntegrityHash(profile, key, plaintext, usage));
+
+        byte[] signingKey = HMACMD5.HashData(key, Rc4Usage(usage));
+        try { return CryptographicOperations.FixedTimeEquals(ciphertext[..profile.ChecksumSize], HMACMD5.HashData(signingKey, plaintext)); }
+        finally { CryptographicOperations.ZeroMemory(signingKey); }
+    }
+
+    internal static (byte[] NextIv, byte[] Ciphertext) EncryptMessage(EncryptionProfile profile,
+        ReadOnlySpan<byte> message, ReadOnlySpan<byte> key, uint usage)
+    {
+        byte[] confounder = RandomNumberGenerator.GetBytes(profile.ConfounderSize);
+        try { return EncryptMessage(profile, message, key, usage, confounder); }
+        finally { CryptographicOperations.ZeroMemory(confounder); }
+    }
+
+    internal static (byte[] NextIv, byte[] Ciphertext) EncryptMessage(EncryptionProfile profile, ReadOnlySpan<byte> message,
+        ReadOnlySpan<byte> key, uint usage, ReadOnlySpan<byte> confounder)
     {
         ValidateKey(profile, key);
         if (confounder.Length != profile.ConfounderSize)
@@ -504,25 +607,23 @@ public static class KerberosCryptography
                 byte[] raw = LegacyKerberosCrypto.Rc4(rc4Key, plain);
                 CryptographicOperations.ZeroMemory(signingKey);
                 CryptographicOperations.ZeroMemory(rc4Key);
-                return [.. checksum, .. raw];
+                return ([], [.. checksum, .. raw]);
             }
 
             if (usage == 0)
                 throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The encryption profile requires a key usage.");
-            byte[] encryptionKey = DeriveKey(profile.Type, key, Usage(usage, 0xAA));
+            byte[] encryptionKey = DeriveKey(profile.Type, key, EncryptionUsage(usage));
+            byte[] nextIv;
             byte[] encrypted;
-            try
-            {
-                encrypted = profile == Des3
-                    ? TransformDes(encryptionKey, plain, true)
-                    : EncryptAesCts(encryptionKey, plain);
-            }
+            try { (nextIv, encrypted) = EncryptBlockCipher(profile, encryptionKey, plain); }
             finally
             {
                 CryptographicOperations.ZeroMemory(encryptionKey);
             }
-            byte[] input = IsSha2(profile) ? [.. AesIv, .. encrypted] : plain;
-            return [.. encrypted, .. ChecksumBytes(input, new(profile.Type, key), usage, 0x55)];
+            byte[] integrity = IsSha2(profile)
+                ? GetIntegrityHash(profile, key, AesIv, encrypted, usage)
+                : GetIntegrityHash(profile, key, plain, usage);
+            return (nextIv, [.. encrypted, .. integrity]);
         }
         finally
         {
@@ -530,43 +631,70 @@ public static class KerberosCryptography
         }
     }
 
-    private static byte[] ChecksumBytes(ReadOnlySpan<byte> message, EncryptionKey key, uint usage, byte purpose)
+    public static byte[] GetKeyedHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> label)
     {
-        EncryptionProfile profile = GetProfile(key.Type);
-        if (profile == Rc4)
-        {
-            byte[] derived = HMACMD5.HashData(key.Value, "signaturekey\0"u8);
-            using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
-            hash.AppendData(Rc4Usage(usage));
-            hash.AppendData(message);
-            byte[] checksum = HMACMD5.HashData(derived, hash.GetHashAndReset());
-            CryptographicOperations.ZeroMemory(derived);
-            return checksum;
-        }
-
-        byte[] signingKey = DeriveKey(key.Type, key.Value, Usage(usage, purpose));
-        try { return HashData(profile.Hash, signingKey, message)[..profile.ChecksumSize]; }
-        finally { CryptographicOperations.ZeroMemory(signingKey); }
+        ArgumentNullException.ThrowIfNull(profile);
+        byte[] derived = profile.DeriveKey(key, label);
+        try { return CryptographicOperations.HmacData(profile.Hash, derived, data)[..BytesFromBits(profile.IntegrityBits)]; }
+        finally { CryptographicOperations.ZeroMemory(derived); }
     }
 
-    private static byte[] Sha2Kdf(HashAlgorithmName hash, ReadOnlySpan<byte> key,
+    public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, uint usage) => GetKeyedHash(profile, key, data, IntegrityUsage(usage));
+
+    /// <summary>Computes the common usage-derived Kerberos checksum hash.</summary>
+    public static byte[] GetChecksumHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, uint usage) => GetKeyedHash(profile, key, data, ChecksumUsage(usage));
+
+    public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> iv, ReadOnlySpan<byte> ciphertext, uint usage)
+        => GetIntegrityHash(profile, key, [.. iv, .. ciphertext], usage);
+
+    internal static byte[] ChecksumBytes(EncryptionProfile profile, ReadOnlySpan<byte> message, ReadOnlySpan<byte> key, uint usage)
+    {
+        if (profile == Rc4)
+        {
+            byte[] derived = HMACMD5.HashData(key, "signaturekey\0"u8);
+            try
+            {
+                using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+                hash.AppendData(Rc4Usage(usage));
+                hash.AppendData(message);
+                return HMACMD5.HashData(derived, hash.GetHashAndReset());
+            }
+            finally { CryptographicOperations.ZeroMemory(derived); }
+        }
+
+        return GetChecksumHash(profile, key, message, usage);
+    }
+
+    public static byte[] Sha2Kdf(IEncryptionType profile, ReadOnlySpan<byte> key,
         ReadOnlySpan<byte> label, ReadOnlySpan<byte> context, int keySize)
     {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(keySize);
         byte[] input = new byte[sizeof(uint) + label.Length + 1 + context.Length + sizeof(uint)];
         BinaryPrimitives.WriteUInt32BigEndian(input, 1);
         label.CopyTo(input.AsSpan(sizeof(uint)));
         context.CopyTo(input.AsSpan(sizeof(uint) + 1 + label.Length));
-        BinaryPrimitives.WriteInt32BigEndian(input.AsSpan(input.Length - sizeof(uint)), keySize * 8);
-        return HashData(hash, key, input)[..keySize];
+        BinaryPrimitives.WriteInt32BigEndian(input.AsSpan(input.Length - sizeof(uint)), checked(keySize * 8));
+        return CryptographicOperations.HmacData(profile.Hash, key, input)[..keySize];
     }
 
-    private static byte[] HashData(HashAlgorithmName algorithm, ReadOnlySpan<byte> key, ReadOnlySpan<byte> input)
+    private static (byte[] NextIv, byte[] Ciphertext) EncryptBlockCipher(EncryptionProfile profile,
+        ReadOnlySpan<byte> key, ReadOnlySpan<byte> plaintext)
     {
-        if (algorithm == HashAlgorithmName.SHA256)
-            return HMACSHA256.HashData(key, input);
-        if (algorithm == HashAlgorithmName.SHA384)
-            return HMACSHA384.HashData(key, input);
-        return HMACSHA1.HashData(key, input);
+        if (profile == Des3)
+        {
+            byte[] encrypted = TransformDes(key, plaintext, true);
+            return (encrypted[^DesIv.Length..], encrypted);
+        }
+
+        byte[] ciphertext = EncryptAesCts(key, plaintext);
+        int blockSize = AesIv.Length;
+        int offset = plaintext.Length <= blockSize ? 0 : ((plaintext.Length - 1) / blockSize - 1) * blockSize;
+        return (ciphertext.AsSpan(offset, blockSize).ToArray(), ciphertext);
     }
 
     private static byte[] EncryptAesCts(ReadOnlySpan<byte> key, ReadOnlySpan<byte> plaintext)
@@ -661,9 +789,23 @@ public static class KerberosCryptography
                 $"Encryption type {profile.Name} needs a {profile.KeySize}-byte key. Received {key.Length} bytes.");
     }
 
-    private static void VerifyIntegrity(ReadOnlySpan<byte> checksum, ReadOnlySpan<byte> expected)
+    private static int BytesFromBits(int bits)
     {
-        if (!CryptographicOperations.FixedTimeEquals(checksum, expected))
+        if (bits <= 0 || bits % 8 != 0)
+            throw new ArgumentOutOfRangeException(nameof(bits), "The bit length must be a positive multiple of eight.");
+        return bits / 8;
+    }
+
+    private static void ValidateKeyType(IEncryptionType profile, EncryptionKey key)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (key.Type != profile.Type)
+            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The key and profile have different encryption types.");
+    }
+
+    private static void RequireIntegrity(bool verified)
+    {
+        if (!verified)
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "Kerberos integrity verification failed.");
     }
 }

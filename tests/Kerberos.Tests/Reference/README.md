@@ -30,7 +30,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `spnego-neg-token-init`, `spnego-initial` | `spnego/negotiationToken_test.go`, `testNegTokenInit`, and `spnego/spnego_test.go`, `testGSSAPIInit` |
 | `gss-mic-*`, `gss-wrap-*` | `gssapi/MICToken_test.go` and `gssapi/wrapToken_test.go`, challenge and reply constants |
 | `gss-helpers.txt` | Run `gss_helpers_oracle.go` from the pinned Go module and redirect standard output to this fixture. It records exact mechanism names, empty OID results, legacy bit strings and their DER encodings, and the context flag masks. |
-| `profiles.txt`, `profile-operations.txt` | `profile_oracle.go` run against the pinned Go module, with the `operations` argument for the second file |
+| `profiles.txt`, `profile-operations.txt` | `profile_oracle.go` run against the pinned Go module, with the `operations` argument for the second file. The final field in `profiles.txt` is the authenticated encryption next IV, with `-` for RC4-HMAC's empty IV. |
 | `rc4-unicode.txt` | `profile_oracle.go rc4-unicode`, including the upstream behavior for supplementary code points |
 | `pac-claims-hpack` | `pac_claims_oracle.go` encodes an upstream uncompressed claims vector using the HPACK path selected by the pinned RPC dependency |
 | `pac-device`, `pac-delegation` | `pac_metadata_oracle.py` emits synthetic metadata with Samba's NDR encoder. The pinned Go `pac.DeviceInfo` and `pac.S4UDelegationInfo` decoders also accepted the packets. |
