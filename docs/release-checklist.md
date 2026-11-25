@@ -34,6 +34,8 @@ All ten Release suites at `8ed467e` passed on Windows Server 2022 and 2025, incl
 
 At `c08a2d4`, all ten offline executables passed in Debug and Release on Linux. In separate clean archives, both configurations produced seven packages whose assemblies matched their build outputs byte for byte. Three consumers restored from each fresh local feed. Both host layouts ran and contained all 22 expected notices in each configuration. [Packaging commands](dependencies.md) · [Package and host checks](../tests/packaging/verify.py)
 
+Both Windows Server 2022 and 2025 passed all ten Release suites at `a0b8bfb`, including the append-open cancellation regression. At `b386e1d`, the combined Linux Release suites, seven packages, three independent consumers and all twelve live MIT password/keytab profile cases passed. The standalone key generator and decoded PAC data are covered by the packaged Kerberos consumer. The refreshed 1,427-member library inventory has 1,124 direct mappings, 261 with a different public shape, 13 internal, four missing and 25 omitted. [Public API inventory](kerberos-api/README.md) · [Package consumer](../tests/packaging/KerberosConsumer.cs)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.
