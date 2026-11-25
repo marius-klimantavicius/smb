@@ -1,0 +1,16 @@
+new	[Root cause: Encoding_Error] invalid value
+original-after-add	[Root cause: Encoding_Error] KRBMessage_Handling_Error: read failed < invalid value
+wrap	[Root cause: Encoding_Error] Configuration_Error: retry 07 (read) < KRBMessage_Handling_Error: read failed < invalid value
+original-after-wrap	[Root cause: Encoding_Error] KRBMessage_Handling_Error: read failed < invalid value
+wrap-again	[Root cause: Encoding_Error] KDC_Error: request failed < Configuration_Error: retry 07 (read) < KRBMessage_Handling_Error: read failed < invalid value
+wrapped-after-add	[Root cause: Encoding_Error] Decrypting_Error: decrypt failed < Configuration_Error: retry 07 (read) < KRBMessage_Handling_Error: read failed < invalid value
+wrapped-again-after-edit	[Root cause: Encoding_Error] KDC_Error: request failed < Configuration_Error: retry 07 (read) < KRBMessage_Handling_Error: read failed < invalid value
+original-after-second-add	[Root cause: Encoding_Error] Checksum_Error: checksum failed < KRBMessage_Handling_Error: read failed < invalid value
+wrapped-after-original-edit	[Root cause: Encoding_Error] Decrypting_Error: decrypt failed < Configuration_Error: retry 07 (read) < KRBMessage_Handling_Error: read failed < invalid value
+create-literal	[Root cause: Encrypting_Error] Encrypting_Error: value {0}
+create-formatted	[Root cause: Encrypting_Error] Encrypting_Error: value 1.25
+wrap-literal	[Root cause: Networking_Error] Networking_Error: contact {0}: timed out {retry}
+wrap-external	[Root cause: Networking_Error] Networking_Error: contact kdc:88: timed out {retry}
+wrap-external-again	[Root cause: Networking_Error] KDC_Error: request failed < Networking_Error: contact kdc:88: timed out {retry}
+wrap-external-again-after-add	[Root cause: Networking_Error] KRBMessage_Handling_Error: read failed < KDC_Error: request failed < Networking_Error: contact kdc:88: timed out {retry}
+external-after-edits	[Root cause: Networking_Error] Networking_Error: contact kdc:88: timed out {retry}

@@ -75,9 +75,7 @@ foreach (string name in new[] { "enc-data-signed-kvno", "enc-data-large-kvno" })
     bytes = Fixture(name);
     Bytes(bytes, EncryptedData.Decode(bytes).Encode());
 }
-KerberosOperationError originalError = new(KerberosOperationError.EncodingError, "invalid value");
-KerberosOperationError operationError = originalError.Add(KerberosOperationError.MessageError, "read failed");
-Equal("[Root cause: Encoding_Error] KRBMessage_Handling_Error: read failed < invalid value", operationError.Message);
+KerberosOperationErrorTests.Run();
 
 var cache = CredentialCache.Decode(Fixture("ccache"));
 CredentialCacheIdentityTests.Run();
