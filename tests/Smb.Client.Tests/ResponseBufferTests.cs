@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.IO.Pipelines;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
@@ -22,6 +23,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestShareReadFileReferenceAsync);
         await RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);
         await RunScenarioAsync(TestShareCleanupAsync);
+        await RunScenarioAsync(TestCancelDuringFlushAsync);
         await RunScenarioAsync(TestShareEnumerationAsync);
         await RunScenarioAsync(TestGrantedTransactWindowAsync);
         await RunScenarioAsync(TestWriteFileErrorsAsync);
@@ -353,6 +355,36 @@ internal static partial class ResponseBufferTests
             !actual.AsSpan().SequenceEqual(new byte[] { 8, 9, 10 }) ||
             !canceledBuffer.AsSpan().SequenceEqual(new byte[] { 1, 1, 1 }))
             throw new InvalidOperationException("The canceled read reply did not preserve caller buffer ownership.");
+    }
+
+    private static async Task TestCancelDuringFlushAsync(CancellationToken token)
+    {
+        var requests = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1,
+            useSynchronizationContext: false));
+        var replies = new Pipe();
+        var transport = new DirectTcpConnection(replies.Reader, requests.Writer, DirectTcpRole.Client);
+        var server = new DirectTcpConnection(requests.Reader, replies.Writer, DirectTcpRole.Server);
+        await using var peer = new Peer(new ClientConnection(transport, maxCredits: 1), server);
+        SmbShare share = await peer.MountAsync(token);
+        Task<SmbFile> open = share.OpenAsync("remote.bin", token);
+        await peer.RespondCreateAsync(token);
+        SmbFile file = await open;
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task<int> read = file.ReadAtAsync(new byte[1], 0, cancellation.Token).AsTask();
+        using (DirectTcpFrame frame = await server.ReadRequiredMessageAsync(token))
+        {
+            var header = new Header();
+            header.Parse(frame.GetPayloadMemory().Span);
+            if (header.Command != CmdRead)
+                throw new InvalidOperationException("Expected a READ from the open file.");
+            // Holding the frame leaves its flush pending until the peer releases the pipe buffer.
+            cancellation.Cancel();
+            await ExpectCanceledAsync(read.WaitAsync(token));
+        }
+        Task close = file.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
     }
 
     private static async Task TestShareCleanupAsync(CancellationToken token)

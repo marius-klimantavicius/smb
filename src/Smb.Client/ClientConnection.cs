@@ -143,6 +143,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         {
             charge = await credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
             await writeGate.WaitAsync(operation.Token).ConfigureAwait(false);
+            byte[] toSend;
             try
             {
                 if (terminalError is { } error)
@@ -157,7 +158,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                     Credit: credits.Request(requestCredits == 0 ? charge : requestCredits),
                     MessageId: nextMessageId, TreeId: treeId, SessionId: SessionId);
                 header.EncodeAt(packet);
-                byte[] toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
+                toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
 
                 if (Volatile.Read(ref authenticated))
                 {
@@ -177,21 +178,20 @@ internal sealed class ClientConnection : IAsyncDisposable
                     readBuffer.IsEmpty ? 0 : U32(packet.Body()[4..]));
                 pending[header.MessageId] = request;
                 nextMessageId += charge;
-                try
-                {
-                    await transport.WriteMessageAsync(toSend, operation.Token).ConfigureAwait(false);
-                }
-                catch (Exception writeError)
-                {
-                    Fail(ToTransportError(writeError));
-                    throw;
-                }
             }
-            finally
+            catch
             {
                 writeGate.Release();
+                throw;
             }
 
+            // After handoff the connection owns this frame. The caller can cancel its wait
+            // while the ordered sender finishes the frame and releases the next writer.
+            if (await WriteRegisteredFrameAsync(toSend).WaitAsync(operation.Token).ConfigureAwait(false) is { } sendError)
+            {
+                CancelRequest(request, ended.Token);
+                throw sendError;
+            }
             return await request.Completion.Task.WaitAsync(operation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException error) when (token.IsCancellationRequested)
@@ -216,6 +216,25 @@ internal sealed class ClientConnection : IAsyncDisposable
         {
             if (request is null && charge != 0)
                 credits.Grant(charge, charge);
+        }
+    }
+
+    private async Task<Exception?> WriteRegisteredFrameAsync(byte[] frame)
+    {
+        try
+        {
+            await transport.WriteMessageAsync(frame, ended.Token).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception error)
+        {
+            // Fail publishes the transport error to all waiting requests.
+            Fail(ToTransportError(error));
+            return terminalError;
+        }
+        finally
+        {
+            writeGate.Release();
         }
     }
 
