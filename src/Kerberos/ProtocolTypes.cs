@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Formats.Asn1;
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Security.Cryptography;
@@ -269,7 +270,7 @@ public sealed record HostAddress(int Type, byte[] Address)
         var addresses = new List<HostAddress>();
         foreach (NetworkInterface network in NetworkInterface.GetAllNetworkInterfaces())
         {
-            if (network.NetworkInterfaceType == NetworkInterfaceType.Loopback || network.OperationalStatus != OperationalStatus.Up)
+            if (network.NetworkInterfaceType == NetworkInterfaceType.Loopback || !IsInterfaceUp(network))
                 continue;
 
             UnicastIPAddressInformationCollection unicast;
@@ -286,6 +287,27 @@ public sealed record HostAddress(int Type, byte[] Address)
                 addresses.Add(FromIpAddress(address.Address));
         }
         return addresses.ToArray();
+    }
+
+    private static bool IsInterfaceUp(NetworkInterface network)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            // Go checks IFF_UP even when the interface has no carrier.
+            const uint interfaceUp = 0x1;
+            try
+            {
+                ReadOnlySpan<char> flags = File.ReadAllText(Path.Combine("/sys/class/net", network.Name, "flags")).AsSpan().Trim();
+                if (flags.StartsWith("0x", StringComparison.Ordinal) &&
+                    uint.TryParse(flags[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint value))
+                    return (value & interfaceUp) != 0;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return network.OperationalStatus == OperationalStatus.Up;
     }
 
     public bool Matches(HostAddress other) => Type == other.Type && Address.AsSpan().SequenceEqual(other.Address);
