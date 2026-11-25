@@ -55,6 +55,9 @@ internal sealed partial class ServerConnection
         {
             NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks
         });
+#if SMB_LIFECYCLE_PROBES
+        options.LifecycleProbe?.PendingNotification(socket, id, pending[id]);
+#endif
         header.Flags = FlagServerToRedir | FlagAsyncCommand;
         header.AsyncId = id;
         return StatusPending;

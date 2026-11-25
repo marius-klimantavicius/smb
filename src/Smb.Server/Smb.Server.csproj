@@ -6,6 +6,7 @@
     <Description>Managed SMB server with pluggable authentication and filesystems.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <DefineConstants Condition="'$(SmbLifecycleProbes)' == 'true'">$(DefineConstants);SMB_LIFECYCLE_PROBES</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Kerberos/Kerberos.csproj" />

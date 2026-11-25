@@ -31,7 +31,19 @@ public sealed class SmbServerOptions
 
     /// <summary>Receives structured listener and protocol diagnostics when enabled by its source switch.</summary>
     public TraceSource? Logger { get; init; }
+
+#if SMB_LIFECYCLE_PROBES
+    internal ILifecycleProbe? LifecycleProbe { get; init; }
+#endif
 }
+
+#if SMB_LIFECYCLE_PROBES
+internal interface ILifecycleProbe
+{
+    void PendingRead(Socket socket, Task task);
+    void PendingNotification(Socket socket, ulong asyncId, object notification);
+}
+#endif
 
 /// <summary>Serves SMB shares over Direct-TCP with an authenticator for each SMB session.</summary>
 public sealed class SmbServer : IAsyncDisposable

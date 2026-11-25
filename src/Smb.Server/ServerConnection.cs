@@ -45,7 +45,14 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     await transport.WriteMessageAsync(deferredResponse, closing.Token).ConfigureAwait(false);
 
                 transferError = (2, "read error");
+#if SMB_LIFECYCLE_PROBES
+                bool startingRead = read is null;
+#endif
                 read ??= transport.ReadMessageAsync(closing.Token).AsTask();
+#if SMB_LIFECYCLE_PROBES
+                if (startingRead && !read.IsCompleted)
+                    options.LifecycleProbe?.PendingRead(socket, read);
+#endif
                 if (pending.Count > 0 && !read.IsCompleted)
                 {
                     notificationTick ??= Task.Delay(GetPollDelay(), closing.Token);

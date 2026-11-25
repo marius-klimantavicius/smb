@@ -199,6 +199,31 @@ The lifecycle run warms four batches and measures four more batches of 16 SMB se
 
 A measured Linux run held 33 additional socket descriptors and 12 VFS handles in each loaded batch. After teardown all four batches had zero additional socket descriptors and zero open handles. Every tracked server, client and VFS handle was unreachable after collection, 0 of 29 per batch. Managed heap changes after teardown ranged from −306,056 to +389,336 bytes relative to the warmed baseline. Full-heap measurements include shared runtime and pool retention. Results from one process run are observational and carry no timing or heap-growth pass threshold.
 
+### Managed pending operations
+
+Build a clean archive of a revision that includes the probes, then run the existing Linux Release lifecycle harness. Each trial starts a fresh process and alternates the two teardown orders within that process.
+
+```sh
+(
+set -euo pipefail
+revision=$(git rev-parse HEAD)
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+git archive "$revision" | tar -x -C "$work"
+dotnet build "$work/tests/Smb.Server.Tests/Smb.Server.Tests.csproj" -c Release \
+    -p:RestoreLockedMode=true -p:SmbLifecycleProbes=true -o "$work/out"
+for trial in 1 2 3 4 5; do
+    dotnet "$work/out/Smb.Server.Tests.dll" --measure-lifecycle
+done
+)
+```
+
+The opt-in build observes the actual server-side Direct-TCP read tasks and `PendingNotification` records with weak references. The fixture matches the reads by client port and the notifications by port and acknowledged async ID. After each client's last complete request is acknowledged, the probe waits for an incomplete read on every connection. The loaded sample includes the four WRITEs whose remainders are still withheld. The harness verifies all four WRITE replies and all eight change deliveries, then waits for eight replacement notifications and 16 pending frame reads.
+
+The harness verifies that the pending objects survive full collection while in use. It verifies collection of the 12 replaced reads and eight delivered notifications with the connections still active. The other four reads stay pending on their idle connections. A second check verifies collection of all 16 current reads and eight replacement notifications immediately following the first teardown step. In the client-first case the listener stays open for this check. In the server-first case each client observes EOF while the fixture still holds the client sockets open. The managed reachability checks fail with the identities of any surviving operations after a bounded collection retry. The reported socket descriptor counts, VFS counts and total heap bytes are separate measurements.
+
+The standard build excludes the probes. Use the standard build for framing and heap comparisons.
+
 The pinned Go server passed its own disconnect, listener shutdown, and change notification tests. These use its goroutine counts and separate fixtures.
 
 ```sh
@@ -219,7 +244,7 @@ With client-first teardown, the driver closes all client sockets and samples the
 
 - **Heap** is Go `runtime.MemStats.HeapAlloc` after `runtime.GC()` or .NET `GC.GetTotalMemory(false)` after forced compacting collections and finalizer drain. Each includes the runtime heap used by the server and its fixture, including shared pools. The driver runs outside the sampled process.
 - **RSS** is the server process's resident memory from `Rss` in `/proc/<pid>/smaps_rollup`, in KiB. It includes resident native memory and shared mappings. Heap and RSS are point-in-time observations without pass thresholds.
-- **Sockets and handles** are open socket descriptors and descriptors whose targets are the disposable share or paths beneath it, counted in the server's `/proc/<pid>/fd`. The loaded handles are the four files and eight directory handles opened by the clients. Socket deltas use each server's warm baseline, which had zero sockets for Go and one for .NET. Descriptor counts and client EOF confirm observable cleanup. The paired run does not track individual objects or pending operation reachability. The managed-only fixture above tracks its own objects with weak references.
+- **Sockets and handles** are open socket descriptors and descriptors whose targets are the disposable share or paths beneath it, counted in the server's `/proc/<pid>/fd`. The loaded handles are the four files and eight directory handles opened by the clients. Socket deltas use each server's warm baseline, which had zero sockets for Go and one for .NET. Descriptor counts and client EOF confirm observable cleanup. Individual read and notification objects are covered by the [managed pending-operation run](#managed-pending-operations).
 
 All four measured batches on both servers loaded 17 additional server sockets and 12 share descriptors. Both client-first trials on each server reached one additional socket for the listener and zero share descriptors before shutdown. Every stopped server reached zero additional sockets and zero share descriptors. The memory ranges below are relative to each process's warmed baseline.
 

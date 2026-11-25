@@ -11,9 +11,13 @@ using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.WireConstants;
 using BackendFileInfo = Smb.Server.Vfs.FileInfo;
 
-internal static class LifecycleMeasurements
+internal static partial class LifecycleMeasurements
 {
-    private const int Clients = 16;
+    private const int IdleClients = 4;
+    private const int FragmentedWriters = 4;
+    private const int NotifyClients = 8;
+    private const int Clients = IdleClients + FragmentedWriters + NotifyClients;
+    private const int OpenHandles = FragmentedWriters + NotifyClients;
 
     public static async Task RunAsync()
     {
@@ -33,13 +37,23 @@ internal static class LifecycleMeasurements
         for (int round = 1; round <= 4; round++)
         {
             bool disconnectFirst = round % 2 == 1;
-            var (loaded, open, drainedHandles, tracked) = await RunBatchAsync(disconnectFirst, timeout.Token);
+            var (loaded, open, drainedHandles, tracked, operations) = await RunBatchAsync(disconnectFirst, timeout.Token);
             await Task.Yield();
             Snapshot drained = Capture();
             Console.WriteLine($"{round} | {(disconnectFirst ? "disconnect then dispose" : "dispose then disconnect")} | " +
                 $"{loaded.ManagedBytes - baseline.ManagedBytes} | {drained.ManagedBytes - baseline.ManagedBytes} | " +
                 $"{SocketDelta(loaded, baseline)} | {SocketDelta(drained, baseline)} | {open}/{drainedHandles} | " +
                 $"{tracked.Count(item => item.IsAlive)}/{tracked.Count}");
+            if (operations is { } evidence)
+            {
+                string firstStep = disconnectFirst ? "client disconnect" : "server dispose";
+                Console.WriteLine($"  live read tasks / CHANGE_NOTIFY records: " +
+                    $"loaded {evidence.Loaded.Counts}; before teardown {evidence.BeforeTeardown.Counts}; " +
+                    $"completed while connected and still reachable {evidence.Completed.LiveCounts} of {evidence.Completed.Counts}; " +
+                    $"remaining after {firstStep} {evidence.BeforeTeardown.LiveCounts} of {evidence.BeforeTeardown.Counts}");
+                Console.WriteLine($"  after {firstStep}: socket delta {SocketDelta(evidence.FirstTeardown, baseline)}, " +
+                    $"open VFS handles {evidence.OpenHandles}");
+            }
         }
     }
 
@@ -79,15 +93,19 @@ internal static class LifecycleMeasurements
         }
     }
 
-    private static async Task<(Snapshot Loaded, int Open, int Drained, List<WeakReference> Tracked)> RunBatchAsync(
+    private static async Task<BatchResult> RunBatchAsync(
         bool disconnectFirst, CancellationToken cancellationToken)
     {
         var backend = new LifecycleBackend();
+        var probe = PendingOperations.Create();
         await using var server = new SmbServer(new SmbServerOptions
         {
             EndPoint = new(IPAddress.Loopback, 0),
             Authentication = GuestAuthentication.CreateFactory(),
-            Shares = [new DiskShare("share", backend)]
+            Shares = [new DiskShare("share", backend)],
+#if SMB_LIFECYCLE_PROBES
+            LifecycleProbe = probe
+#endif
         });
         Task accepting = server.ListenAndServeAsync(cancellationToken);
         byte[] payload = new byte[96 * 1024];
@@ -100,10 +118,12 @@ internal static class LifecycleMeasurements
             var tracked = new List<WeakReference> { new(server) };
             tracked.AddRange(backend.Handles);
             tracked.AddRange(fixtures.Select(client => new WeakReference(client.Peer)));
+            PendingBatch? loadedOperations = probe is null ? null : await probe.GetPendingAsync(fixtures, cancellationToken);
             Snapshot loaded = Capture();
+            loadedOperations?.RequireLive();
             int open = backend.OpenCount;
-            if (open != 12)
-                throw new InvalidOperationException($"Expected 12 active VFS handles, found {open}.");
+            if (open != OpenHandles)
+                throw new InvalidOperationException($"Expected {OpenHandles} active VFS handles, found {open}.");
 
             foreach (var client in fixtures)
             {
@@ -111,34 +131,75 @@ internal static class LifecycleMeasurements
                 {
                     await client.Stream.WriteAsync(remainder, cancellationToken);
                     var reply = await client.Peer.ReceiveAsync();
-                    if (reply.Header.Status != StatusSuccess || ReadUInt32LittleEndian(reply.Body[4..]) != payload.Length)
+                    if (reply.Header.Command != CmdWrite || reply.Header.Status != StatusSuccess ||
+                        ReadUInt32LittleEndian(reply.Body[4..]) != payload.Length)
                         throw new InvalidDataException("The fragmented write did not complete.");
                 }
             }
 
             backend.PublishChange();
-            foreach (var client in fixtures)
+            for (int i = 0; i < fixtures.Length; i++)
             {
+                var client = fixtures[i];
                 if (client.NotificationId != 0)
                 {
                     var reply = await client.Peer.ReceiveAsync();
-                    if (reply.Header.Status != StatusSuccess || reply.Header.AsyncId != client.NotificationId)
+                    if (reply.Header.Command != CmdChangeNotify || reply.Header.Status != StatusSuccess ||
+                        reply.Header.AsyncId != client.NotificationId)
                         throw new InvalidDataException("Unexpected change notification completion.");
-                    await client.Peer.NotifyAsync(client.Directory);
+                    var replacement = await client.Peer.NotifyAsync(client.Directory);
+                    fixtures[i] = client with { NotificationId = replacement.Header.AsyncId };
                 }
             }
 
+            PendingBatch? beforeTeardown = null;
+            PendingBatch? completed = null;
+            if (probe is not null)
+            {
+                beforeTeardown = await probe.GetPendingAsync(fixtures, cancellationToken);
+                completed = loadedOperations!.Except(beforeTeardown);
+                int expectedCompletedReads = FragmentedWriters + NotifyClients;
+                if (completed.Reads.Length != expectedCompletedReads || completed.Notifications.Length != NotifyClients)
+                    throw new InvalidOperationException(
+                        $"Expected {expectedCompletedReads} completed reads and {NotifyClients} delivered notifications, found {completed.Counts}.");
+                await WaitForCollectionAsync(completed, "after successful SMB replies", cancellationToken);
+                beforeTeardown.RequireLive();
+            }
+
+            Snapshot firstTeardown = default;
+            int firstTeardownHandles = 0;
             if (disconnectFirst)
             {
                 await Task.WhenAll(fixtures.Select(client => client.Peer.DisposeAsync().AsTask()));
                 await backend.AllHandlesClosed.Task.WaitAsync(cancellationToken);
                 Array.Clear(fixtures);
+                if (beforeTeardown is not null)
+                {
+                    firstTeardown = await WaitForCollectionAsync(beforeTeardown, "after client disconnect", cancellationToken);
+                    firstTeardownHandles = backend.OpenCount;
+                    if (server.LocalEndPoint is null || firstTeardownHandles != 0)
+                        throw new InvalidOperationException("Expected a listening server with no open VFS handles after client disconnect.");
+                }
             }
             await server.DisposeAsync();
             await accepting;
             if (backend.OpenCount != 0 || server.LocalEndPoint is not null)
                 throw new InvalidOperationException("Server dispose left resources open.");
-            return (loaded, open, backend.OpenCount, tracked);
+
+            if (!disconnectFirst && beforeTeardown is not null)
+            {
+                byte[] eof = new byte[1];
+                foreach (var client in fixtures)
+                {
+                    if (await client.Stream.ReadAsync(eof, cancellationToken) != 0)
+                        throw new InvalidDataException("Expected EOF after server dispose.");
+                }
+                firstTeardown = await WaitForCollectionAsync(beforeTeardown, "after server dispose", cancellationToken);
+                firstTeardownHandles = backend.OpenCount;
+            }
+            var evidence = beforeTeardown is null ? null :
+                new OperationEvidence(loadedOperations!, completed!, beforeTeardown, firstTeardown, firstTeardownHandles);
+            return new BatchResult(loaded, open, backend.OpenCount, tracked, evidence);
         }
         finally
         {
@@ -158,22 +219,23 @@ internal static class LifecycleMeasurements
         try
         {
             await socket.ConnectAsync(server.LocalEndPoint!, cancellationToken);
+            int port = ((IPEndPoint)socket.LocalEndPoint!).Port;
             var transport = new DirectTcpConnection(socket, DirectTcpRole.Client);
             peer = new Peer(transport);
             var stream = transport.UnderlyingStream!;
             await peer.NegotiateAsync(DialectSMB302);
             await peer.SetupAsync([], StatusSuccess);
             await peer.TreeConnectAsync("share");
-            if (index < 4)
-                return new LifecycleClient(peer, stream);
+            if (index < IdleClients)
+                return new LifecycleClient(peer, stream, port);
 
-            bool slowWriter = index < 8;
+            bool slowWriter = index < IdleClients + FragmentedWriters;
             var opened = await peer.CreateAsync(slowWriter ? $"upload-{index}.bin" : "", FileOpen);
             var id = new WireId(opened.Body[64..80]);
             if (!slowWriter)
             {
                 var pending = await peer.NotifyAsync(id);
-                return new LifecycleClient(peer, stream, NotificationId: pending.Header.AsyncId, Directory: id);
+                return new LifecycleClient(peer, stream, port, NotificationId: pending.Header.AsyncId, Directory: id);
             }
 
             byte[] request = peer.Build(CmdWrite, Peer.WriteBody(id, data));
@@ -181,7 +243,7 @@ internal static class LifecycleMeasurements
             WriteUInt32BigEndian(opening, (uint)request.Length);
             request.AsSpan(0, 1024).CopyTo(opening.AsSpan(DirectTcpConnection.HeaderLength));
             await stream.WriteAsync(opening, cancellationToken);
-            return new LifecycleClient(peer, stream, request.AsMemory(1024));
+            return new LifecycleClient(peer, stream, port, request.AsMemory(1024));
         }
         catch
         {
@@ -209,7 +271,10 @@ internal static class LifecycleMeasurements
 
     private readonly record struct Snapshot(long ManagedBytes, int? SocketDescriptors);
 
-    private sealed record LifecycleClient(Peer Peer, Stream Stream, ReadOnlyMemory<byte>? Remainder = null,
+    private sealed record BatchResult(Snapshot Loaded, int Open, int Drained, List<WeakReference> Tracked,
+        OperationEvidence? Operations);
+
+    private sealed record LifecycleClient(Peer Peer, Stream Stream, int Port, ReadOnlyMemory<byte>? Remainder = null,
         ulong NotificationId = 0, WireId Directory = default);
 
     private sealed class LifecycleBackend : IBackend
