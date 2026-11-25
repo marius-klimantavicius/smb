@@ -40,6 +40,8 @@ At `fe94697`, all ten Release suites passed on Linux and Windows Server 2022 and
 
 A fresh 98-case run at `9ed761d` passed the new matrix verifier against the recorded baseline. All 36 Samba cases completed through logoff. Across all hosts, 56 completed through logoff, eight completed byte verification and cleanup before logoff failed, and 34 stopped during session setup or tree connect. [Matrix and verification command](../tests/Smb.Client.Tests/Reference/dialect-matrix.md#settings-and-verification)
 
+At `2286704`, all ten Release suites passed on Linux and Windows Server 2022 and 2025. The pinned Go directory probe preserved buffered entries after close and returned STATUS_INVALID_HANDLE when it needed another page. All twelve live MIT credential and profile cases passed. At `4bf58e2`, the combined Linux Release and package checks passed with byte-valued SMB pattern matching, local SMB file times, raw Kerberos salt input and independent streaming hashes. The 1,427-member Kerberos library inventory has 1,137 direct mappings, 248 with a different public shape, 13 internal, four missing and 25 omitted. [Kerberos inventory](kerberos-api/README.md) · [SMB timestamp comparison](upstream-baseline.md#standalone-client-metadata-on-a-signed-samba-share)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.
