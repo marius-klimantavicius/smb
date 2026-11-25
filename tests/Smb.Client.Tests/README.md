@@ -46,3 +46,13 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-client-constants.go" cm
 GOTOOLCHAIN=go1.26.0 go run ./cmd/client-constants > "$port_root/tests/Smb.Client.Tests/Reference/client-constants.tsv"
 GOTOOLCHAIN=go1.26.0 go run ./cmd/client-constants csharp > "$port_root/src/Smb.Client/ClientWireConstants.cs"
 ```
+
+## Pinned Go whole-file read vectors
+
+`Reference/read-file.tsv` records READ offsets, lengths, and credit charges from `Share.ReadFile` running against a scripted peer. It also records the result and hash of the returned bytes, including partial data on errors. The managed loopback test replays the peer replies and compares both the requests and the API results. Regenerate the vectors from the same checkout with Go 1.26.0 on linux/amd64.
+
+```sh
+mkdir -p cmd/read-file-vectors
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" cmd/read-file-vectors/main.go
+GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > "$port_root/tests/Smb.Client.Tests/Reference/read-file.tsv"
+```

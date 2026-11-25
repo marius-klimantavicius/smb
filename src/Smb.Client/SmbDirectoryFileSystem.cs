@@ -18,6 +18,7 @@ public sealed class SmbDirectoryFileSystem
     public Task<SmbFileStat> StatAsync(string name, CancellationToken cancellationToken = default) =>
         share.StatAsync(ToSharePath(name), cancellationToken);
 
+    /// <inheritdoc cref="SmbShare.ReadFileAsync" />
     public Task<byte[]> ReadFileAsync(string name, CancellationToken cancellationToken = default) =>
         share.ReadFileAsync(ToSharePath(name), cancellationToken);
 

@@ -481,28 +481,59 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
     }
 
+    /// <summary>Reads the file through the end of the stream and returns its contents.</summary>
+    /// <exception cref="SmbPathException">
+    /// The file could not be opened or read. After a read failure, <see cref="SmbPathException.PartialData"/>
+    /// contains bytes from completed read windows.
+    /// </exception>
     public async Task<byte[]> ReadFileAsync(string name, CancellationToken cancellationToken = default)
     {
+        var output = new ArrayBufferWriter<byte>();
+        int completed = 0;
         SmbFile file = await OpenAsync(name, cancellationToken).ConfigureAwait(false);
         try
         {
-            const int maximumInitialCapacity = 1024 * 1024;
-            long size = Math.Min(file.InitialStat.Size, maximumInitialCapacity - 1);
-            var output = new ArrayBufferWriter<byte>((int)Math.Max(size + 1, 512));
+            // The extra byte is for the EOF probe. Go's signed addition can wrap to a small initial window.
+            long capacity = Math.Max(unchecked(file.InitialStat.Size + 1), 512L);
             while (true)
             {
-                (int count, bool endOfFile) = await file.ReadAtWithEofAsync(output.GetMemory(1), output.WrittenCount,
-                    cancellationToken).ConfigureAwait(false);
-                // A READ can report EOF after earlier chunks filled part of this buffer. Return after an empty EOF.
-                if (count == 0 && endOfFile)
+                if (completed == capacity)
+                    capacity = GrowReadFileCapacity(completed);
+                if (await file.ReadFileWindowAsync(output, capacity - completed, cancellationToken).ConfigureAwait(false))
                     return output.WrittenSpan.ToArray();
-                output.Advance(count);
+                completed = output.WrittenCount;
             }
+        }
+        catch (SmbPathException error) when (completed != 0)
+        {
+            // A failed logical read can have filled several SMB chunks. Go returns the preceding windows.
+            error.PartialData = output.WrittenSpan[..completed].ToArray();
+            throw;
         }
         finally
         {
             await file.TryCloseAsync().ConfigureAwait(false);
         }
+    }
+
+    private static long GrowReadFileCapacity(int capacity)
+    {
+        // Go 1.26 nextslicecap for append by one at a capacity of at least 512, followed by byte-slice roundupsize.
+        long grown = capacity + ((capacity + 3L * 256) >> 2);
+        ReadOnlySpan<ushort> sizeClasses =
+        [
+            896, 1024, 1152, 1280, 1408, 1536, 1792, 2048, 2304, 2688, 3072, 3200, 3456, 4096, 4864,
+            5376, 6144, 6528, 6784, 6912, 8192, 9472, 9728, 10240, 10880, 12288, 13568, 14336, 16384,
+            18432, 19072, 20480, 21760, 24576, 27264, 28672,
+        ];
+        foreach (ushort size in sizeClasses)
+        {
+            if (size >= grown)
+                return size;
+        }
+
+        const int pageSize = 8192;
+        return (grown + pageSize - 1) & ~(pageSize - 1L);
     }
 
     public async Task WriteFileAsync(string name, ReadOnlyMemory<byte> data,

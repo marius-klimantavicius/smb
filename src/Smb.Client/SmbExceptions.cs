@@ -33,6 +33,9 @@ public sealed class SmbPathException(string operation, string path, Exception ca
 {
     public string Operation { get; } = operation;
     public string Path { get; } = path;
+
+    /// <summary>Bytes from completed reads before a whole-file read failed. Empty when no such bytes are available.</summary>
+    public ReadOnlyMemory<byte> PartialData { get; internal set; }
 }
 
 public sealed class SmbLinkException(string operation, string oldPath, string newPath, Exception cause)

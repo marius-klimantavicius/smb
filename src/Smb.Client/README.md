@@ -42,6 +42,10 @@ A token passed when dialing or mounting applies to that operation. Call `WithCon
 
 A stream read at EOF returns zero. Directory reads with a positive count return an empty list after enumeration ends. Remote access-denied and file-not-found statuses map to .NET exception types inside the corresponding `SmbPathException` or `SmbLinkException` and retain the original status as an inner `SmbResponseException`.
 
+`SmbShare.ReadFileAsync` and `SmbDirectoryFileSystem.ReadFileAsync` return the file contents through EOF. If a read fails, including when canceled, `SmbPathException.PartialData` exposes the bytes from completed read windows. A read window can span several SMB READ requests. A failure discards bytes received in that window. The property is empty when no data was completed, such as when the file could not be opened.
+
+After a completed READ returns an SMB error, the client counts the credits granted in the reply. The pinned Go client also refunds its local charge for the failed READ. Under a tight credit limit, the next EOF probe can therefore request different byte counts on the two clients.
+
 The pinned revision and license are recorded in the repository porting plan and package notices.
 
 `DirFS` applies file paths and glob patterns relative to its root. The root itself is a directory name, including any literal pattern characters. Path components retain the reference SMB normalization and are resolved by the remote share.
