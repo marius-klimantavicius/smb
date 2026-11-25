@@ -36,6 +36,7 @@ public sealed class PipeBackend : IBackend
     {
         private readonly object _sync = new();
         private byte[]? _request;
+        private int _requestLength;
         private byte[] _response = [];
         private int _offset;
         private bool _closed;
@@ -45,7 +46,8 @@ public sealed class PipeBackend : IBackend
 
         public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
-            byte[]? input;
+            byte[]? request;
+            int requestLength;
             lock (_sync)
             {
                 if (_closed)
@@ -53,14 +55,17 @@ public sealed class PipeBackend : IBackend
                 if (_offset < _response.Length)
                     return new(CopyResponse(buffer), false);
 
-                input = _request;
-                if (input is null)
+                request = _request;
+                if (request is null)
                     return default;
+                requestLength = _requestLength;
+                // Detach the storage before another write can reuse it.
                 _request = null;
                 _response = [];
                 _offset = 0;
             }
 
+            byte[] input = request.Length == requestLength ? request : request.AsSpan(0, requestLength).ToArray();
             byte[] response = handler(input) ?? [];
             lock (_sync)
             {
@@ -90,8 +95,14 @@ public sealed class PipeBackend : IBackend
         {
             lock (_sync)
             {
-                if (!_closed)
+                if (_closed)
+                    return buffer.Length;
+
+                if (_request is null || _request.Length < buffer.Length)
                     _request = buffer.ToArray();
+                else
+                    buffer.CopyTo(_request);
+                _requestLength = buffer.Length;
                 return buffer.Length;
             }
         }

@@ -597,10 +597,25 @@ static void Pipes()
     Check(pipe.Read(0, output) == 0);
     Check(((IPipeProcessor)pipe).ProcessPipe([1, 2]).SequenceEqual(new byte[] { 2, 1 }));
 
-    backend.Register("empty", input => null);
+    Check(pipe.Write(0, [4, 5, 6]) == 3);
+    Span<byte> shorterRequest = stackalloc byte[] { 7 };
+    Check(pipe.Write(0, shorterRequest) == 1);
+    shorterRequest[0] = 99;
+    Check(pipe.ReadWithResult(0, output) == new HandleReadResult(1, false) && output[0] == 7);
+    Check(pipe.Read(0, output) == 0);
+
+    int emptyCalls = 0;
+    backend.Register("empty", input =>
+    {
+        Check(input.Length == 0);
+        emptyCalls++;
+        return null;
+    });
     var empty = (IReadResultHandle)backend.Open(new("empty", CreateDisposition.Open));
-    empty.Write(0, []);
-    Check(empty.ReadWithResult(0, output) == default);
+    Check(empty.Write(0, [1]) == 1);
+    Check(empty.Write(0, []) == 0);
+    Check(empty.ReadWithResult(0, output) == default && emptyCalls == 1);
+    Check(empty.ReadWithResult(0, output) == default && emptyCalls == 1);
 
     pipe.Close();
     pipe.Write(0, [5]);
