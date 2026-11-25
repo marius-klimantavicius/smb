@@ -232,10 +232,58 @@ The Go cases cover deadline expiry and manual cancellation before and during neg
 
 ## Pinned Go file timestamp vectors
 
-`Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, directory enumeration, and both timestamp setters. Regenerate the vectors from the same checkout.
+`Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, DirFS stat and directory enumeration, and both timestamp setters. On Linux and macOS they also compare the local offsets from the Go vectors using the named zones. The New York vector covers 4 ns before and exactly at the April 1969 spring-forward and November 2024 fall-back transitions. The pre-epoch value truncates to the transition tick, but carries the earlier offset. The Kolkata vector includes signed sub-tick values around the Unix epoch. The tests also verify that constructing or copying a record preserves supplied offsets and that copies preserve sub-tick nanoseconds on untouched properties. Regenerate the vectors from the same checkout.
 
 ```sh
 mkdir -p cmd/file-time-vectors
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-file-times.go" cmd/file-time-vectors/main.go
 GOTOOLCHAIN=go1.26.0 go run ./cmd/file-time-vectors > "$port_root/tests/Smb.Client.Tests/Reference/file-times.tsv"
 ```
+
+### Local file timestamps on Samba
+
+The public API probes read two files seeded on the Samba 4.19.5-Ubuntu filesystem. With Go 1.22.2 and .NET SDK 10.0.114 on Linux, all four timestamps and the modification-time alias agreed on Unix nanoseconds before the fix. The managed offsets were zero. After the fix, Share stat, DirFS stat, and open-handle stat agreed on nanoseconds, local clock readings and offsets in all three zones.
+
+| Client zone | Winter write time | Summer write time |
+| --- | --- | --- |
+| `Etc/UTC` | `2024-01-02 03:04:05.123456700 +00:00` | `2024-07-02 03:04:05.765432100 +00:00` |
+| `Asia/Kolkata` | `2024-01-02 08:34:05.123456700 +05:30` | `2024-07-02 08:34:05.765432100 +05:30` |
+| `America/New_York` | `2024-01-01 22:04:05.123456700 -05:00` | `2024-07-01 23:04:05.765432100 -04:00` |
+
+Use a disposable Samba share named `share` on loopback with the synthetic account `WORKGROUP\alice` and password `secret`. On the server filesystem, seed its root at `share_root` with these files.
+
+```sh
+mkdir -p "$share_root/fixtures"
+touch -d '2024-01-02 03:04:05.123456700 UTC' "$share_root/fixtures/winter.txt"
+touch -d '2024-07-02 03:04:05.765432100 UTC' "$share_root/fixtures/summer.txt"
+touch -d '1905-01-02 03:04:05.123456700 UTC' "$share_root/fixtures/historical.txt"
+```
+
+Set `port` to the Samba loopback port, `go_checkout` to the pinned checkout, and `port_root` to the managed repository's absolute path. Build and compare the probes.
+
+```sh
+probe=$(mktemp -d)
+reference="$port_root/tests/Smb.Client.Tests/Reference"
+(cd "$go_checkout" && GOWORK=off go build -o "$probe/go-stat" "$reference/probe-go-file-times.go")
+cp "$reference/FileTimes.cs.txt" "$probe/Program.cs"
+cat > "$probe/Probe.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$port_root/src/Smb.Client/Smb.Client.csproj" />
+  </ItemGroup>
+</Project>
+EOF
+dotnet build -c Release "$probe/Probe.csproj"
+for zone in Etc/UTC Asia/Kolkata America/New_York; do
+    TZ="$zone" "$probe/go-stat" "$port" winter.txt summer.txt > "$probe/go.tsv"
+    TZ="$zone" dotnet "$probe/bin/Release/net10.0/Probe.dll" "$port" winter.txt summer.txt > "$probe/managed.tsv"
+    diff -u "$probe/go.tsv" "$probe/managed.tsv" || exit 1
+done
+```
+
+Run either probe with `TZ=Asia/Kolkata` and `historical.txt` to inspect the historical offset. Each timestamp column contains the signed Unix nanoseconds, local clock reading and offset in seconds. Go reports `19270` seconds and .NET reports `19320` seconds for that instant, with a 50-second difference in the displayed clock. [Go probe](Reference/probe-go-file-times.go) · [.NET probe](Reference/FileTimes.cs.txt) · [Client timestamp representation](../../src/Smb.Client/README.md#file-timestamps)

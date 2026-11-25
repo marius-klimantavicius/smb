@@ -1,0 +1,35 @@
+using System.Globalization;
+using Smb.Authentication;
+using Smb.Client;
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+CancellationToken token = deadline.Token;
+using var initiator = new NtlmInitiator("alice", "secret", "WORKGROUP");
+var dialer = new Dialer { Initiator = initiator };
+await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
+await using SmbShare share = await session.MountAsync("share", token);
+SmbDirectoryFileSystem dir = share.DirFS("fixtures");
+
+foreach (string name in args[1..])
+{
+    string path = $@"fixtures\{name}";
+    PrintStat("share", await share.StatAsync(path, token));
+    PrintStat("dirfs", await dir.StatAsync(name, token));
+    await using SmbFile file = await share.OpenAsync(path, token);
+    PrintStat("open", await file.StatAsync(token));
+}
+
+static void PrintStat(string operation, SmbFileStat stat)
+{
+    Console.Write($"{operation}\t{stat.Name}");
+    PrintTime(stat.CreationTime, stat.CreationTimeUnixNanoseconds);
+    PrintTime(stat.LastAccessTime, stat.LastAccessTimeUnixNanoseconds);
+    PrintTime(stat.LastWriteTime, stat.LastWriteTimeUnixNanoseconds);
+    PrintTime(stat.ChangeTime, stat.ChangeTimeUnixNanoseconds);
+    PrintTime(stat.ModificationTime, stat.ModificationTimeUnixNanoseconds);
+    Console.WriteLine();
+}
+
+static void PrintTime(DateTimeOffset timestamp, long nanoseconds) =>
+    Console.Write(string.Create(CultureInfo.InvariantCulture,
+        $"\t{nanoseconds} {timestamp:yyyy-MM-dd'T'HH:mm:ss.fffffff}00 {(int)timestamp.Offset.TotalSeconds}"));
