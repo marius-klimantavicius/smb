@@ -1,0 +1,269 @@
+using System.Buffers;
+using System.IO.Pipelines;
+using System.Net;
+using System.Net.Sockets;
+using Smb.Transport;
+
+(string Name, Func<Task> Run)[] cases =
+[
+    ("Coalesced and empty frames", CoalescedFrames),
+    ("Fragmented frame with slow consumer and a small pipe threshold", FragmentedFrame),
+    ("Large frame round trip with pipe backpressure", LargeRoundTrip),
+    ("Pipe buffers stay leased until the frame is disposed", FrameLease),
+    ("Cancellation during header and body reads", CanceledReads),
+    ("Cancellation during a blocked write", CanceledWrite),
+    ("Truncation, invalid type and error recovery", RejectedFrames),
+    ("Server and client length boundaries", RoleBoundaries),
+    ("Socket half-close", SocketHalfClose),
+    ("Disposal with pending read and outstanding frame", Disposal)
+];
+
+foreach (var test in cases)
+{
+    await test.Run().WaitAsync(TimeSpan.FromSeconds(10));
+    Console.WriteLine($"PASS {test.Name}");
+}
+
+static async Task CoalescedFrames()
+{
+    var input = new Pipe();
+    await using var connection = new DirectTcpConnection(input.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    await input.Writer.WriteAsync(new byte[] { 0, 0, 0, 2, 1, 2, 0, 0, 0, 0, 0, 0, 0, 1, 3 });
+    await input.Writer.CompleteAsync();
+
+    using (var frame = (await connection.ReadMessageAsync())!)
+    {
+        Equal(frame.Payload, 1, 2);
+        await Throws<InvalidOperationException>(() => connection.ReadMessageAsync().AsTask());
+    }
+    using (var frame = (await connection.ReadMessageAsync())!)
+        Equal(frame.Payload);
+    using (var frame = (await connection.ReadMessageAsync())!)
+        Equal(frame.Payload, 3);
+    Check(await connection.ReadMessageAsync() is null);
+}
+
+static async Task FragmentedFrame()
+{
+    var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 2, resumeWriterThreshold: 1, minimumSegmentSize: 16));
+    await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    byte[] payload = new byte[513];
+    new Random(4817).NextBytes(payload);
+
+    var send = SendInFragments();
+    using var frame = (await receiver.ReadMessageAsync())!;
+    Equal(frame.Payload, payload);
+    await send;
+
+    async Task SendInFragments()
+    {
+        await pipe.Writer.WriteAsync(new byte[] { 0, 0 });
+        await pipe.Writer.WriteAsync(new byte[] { 2, 1 });
+        for (int offset = 0; offset < payload.Length; offset += 7)
+        {
+            await pipe.Writer.WriteAsync(payload.AsMemory(offset, Math.Min(7, payload.Length - offset)));
+            await Task.Yield();
+        }
+        await pipe.Writer.CompleteAsync();
+    }
+}
+
+static async Task LargeRoundTrip()
+{
+    var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 2048, resumeWriterThreshold: 1024));
+    await using var sender = new DirectTcpConnection(new Pipe().Reader, pipe.Writer, DirectTcpRole.Client);
+    await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    byte[] payload = new byte[128 * 1024 + 27];
+    new Random(31).NextBytes(payload);
+    var send = sender.WriteMessageAsync(payload).AsTask();
+    Check(!send.IsCompleted);
+    using var frame = (await receiver.ReadMessageAsync())!;
+    Equal(frame.Payload, payload);
+    Check(await send == payload.Length + DirectTcpConnection.HeaderLength);
+}
+
+static async Task FrameLease()
+{
+    using var pool = new TrackingMemoryPool();
+    var pipe = new Pipe(new PipeOptions(pool, pauseWriterThreshold: 4, resumeWriterThreshold: 2,
+        minimumSegmentSize: 16));
+    await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    var send = pipe.Writer.WriteAsync(new byte[] { 0, 0, 0, 2, 8, 9 }).AsTask();
+    using var frame = (await receiver.ReadMessageAsync())!;
+    Check(!send.IsCompleted);
+    Check(pool.Outstanding == 1);
+    Equal(frame.Payload, 8, 9);
+    frame.Dispose();
+    await send;
+    await pipe.Writer.CompleteAsync();
+    Check(await receiver.ReadMessageAsync() is null);
+    await receiver.DisposeAsync();
+    Check(pool.Outstanding == 0);
+}
+
+static async Task CanceledReads()
+{
+    var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
+    await using var connection = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Client);
+
+    await CancelAfterConsumption([0, 0]);
+    await CancelAfterConsumption([0, 2, 5]);
+
+    var read = connection.ReadMessageAsync().AsTask();
+    var write = pipe.Writer.WriteAsync(new byte[] { 9 }).AsTask();
+    using (var frame = (await read)!)
+        Equal(frame.Payload, 5, 9);
+    await write;
+    await pipe.Writer.CompleteAsync();
+
+    async Task CancelAfterConsumption(byte[] bytes)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var read = connection.ReadMessageAsync(cancellation.Token).AsTask();
+        await pipe.Writer.WriteAsync(bytes);
+        await cancellation.CancelAsync();
+        await Throws<OperationCanceledException>(() => read);
+    }
+}
+
+static async Task CanceledWrite()
+{
+    var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
+    await using var connection = new DirectTcpConnection(new Pipe().Reader, pipe.Writer, DirectTcpRole.Client);
+    using var cancellation = new CancellationTokenSource();
+    var write = connection.WriteMessageAsync(new byte[] { 1 }, cancellation.Token).AsTask();
+    Check(!write.IsCompleted);
+    await cancellation.CancelAsync();
+    await Throws<OperationCanceledException>(() => write);
+    await Throws<IOException>(() => connection.WriteMessageAsync(new byte[] { 2 }).AsTask());
+    var read = await pipe.Reader.ReadAsync();
+    Equal(read.Buffer, 0, 0, 0, 1);
+    pipe.Reader.AdvanceTo(read.Buffer.End);
+    await pipe.Reader.CompleteAsync();
+}
+
+static async Task RejectedFrames()
+{
+    foreach (var role in Enum.GetValues<DirectTcpRole>())
+    {
+        await using (var connection = new DirectTcpConnection(new MemoryStream([0, 0, 0]), role))
+            await Throws<EndOfStreamException>(() => connection.ReadMessageAsync().AsTask());
+
+        await using (var connection = new DirectTcpConnection(new MemoryStream([0, 0, 0, 3, 1]), role))
+            await Throws<EndOfStreamException>(() => connection.ReadMessageAsync().AsTask());
+
+        await using var invalid = new DirectTcpConnection(new MemoryStream([0x81, 0, 0, 0, 0, 0, 0, 1, 9]), role);
+        await Throws<InvalidDataException>(() => invalid.ReadMessageAsync().AsTask());
+        using var frame = (await invalid.ReadMessageAsync())!;
+        Equal(frame.Payload, 9);
+    }
+}
+
+static async Task RoleBoundaries()
+{
+    byte[] payload = new byte[DirectTcpConnection.ServerMaximumMessageLength + 1];
+    using var stream = new MemoryStream();
+    await using (var client = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true))
+    {
+        Check(await client.WriteMessageAsync(ReadOnlyMemory<byte>.Empty) == 4);
+        await Throws<ArgumentOutOfRangeException>(() => client.WriteMessageAsync(payload.AsMemory(1)).AsTask());
+        int length = DirectTcpConnection.MaximumWirePayloadLength;
+        Check(await client.WriteMessageAsync(payload.AsMemory(0, length)) == length + 4);
+        Check(stream.GetBuffer().AsSpan(0, 8).SequenceEqual(new byte[] { 0, 0, 0, 0, 0, 255, 255, 255 }));
+    }
+    stream.SetLength(0);
+
+    await using var server = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
+    await Throws<ArgumentException>(() => server.WriteMessageAsync(ReadOnlyMemory<byte>.Empty).AsTask());
+    await Throws<ArgumentOutOfRangeException>(() => server.WriteMessageAsync(payload).AsTask());
+    int serverLength = DirectTcpConnection.ServerMaximumMessageLength;
+    Check(await server.WriteMessageAsync(payload.AsMemory(0, serverLength)) == serverLength + 4);
+    Check(stream.GetBuffer().AsSpan(0, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }));
+}
+
+static async Task SocketHalfClose()
+{
+    using var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    await socket.ConnectAsync(listener.LocalEndpoint);
+    using var accepted = await listener.AcceptSocketAsync();
+    await using var client = new DirectTcpConnection(socket, DirectTcpRole.Client, leaveOpen: true);
+    await using var server = new DirectTcpConnection(accepted, DirectTcpRole.Server);
+    Check(ReferenceEquals(client.UnderlyingSocket, socket));
+    Check(await client.WriteMessageAsync(new byte[] { 7 }) == 5);
+    socket.Shutdown(SocketShutdown.Send);
+    using (var frame = (await server.ReadMessageAsync())!)
+        Equal(frame.Payload, 7);
+    Check(await server.ReadMessageAsync() is null);
+    Check(await server.WriteMessageAsync(new byte[] { 42 }) == 5);
+    using (var frame = (await client.ReadMessageAsync())!)
+        Equal(frame.Payload, 42);
+    await client.DisposeAsync();
+    Check(!socket.SafeHandle.IsClosed);
+}
+
+static async Task Disposal()
+{
+    var pipe = new Pipe();
+    var connection = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    var read = connection.ReadMessageAsync().AsTask();
+    await connection.DisposeAsync();
+    await Throws<OperationCanceledException>(() => read);
+    await pipe.Writer.CompleteAsync();
+
+    var leaveOpen = new Pipe();
+    await leaveOpen.Writer.WriteAsync(new byte[] { 0, 0, 0, 1, 2, 9 });
+    var keepPipe = new DirectTcpConnection(leaveOpen.Reader, new Pipe().Writer, DirectTcpRole.Client, leaveOpen: true);
+    using var frame = (await keepPipe.ReadMessageAsync())!;
+    await keepPipe.DisposeAsync();
+    await Throws<ObjectDisposedException>(() => Task.FromResult(frame.Payload));
+    var remaining = await leaveOpen.Reader.ReadAsync();
+    Equal(remaining.Buffer, 9);
+    leaveOpen.Reader.AdvanceTo(remaining.Buffer.End);
+    await leaveOpen.Writer.CompleteAsync();
+    await leaveOpen.Reader.CompleteAsync();
+}
+
+static void Equal(ReadOnlySequence<byte> payload, params byte[] expected) =>
+    Check(payload.ToArray().AsSpan().SequenceEqual(expected));
+
+static void Check(bool condition)
+{
+    if (!condition)
+        throw new InvalidOperationException("Assertion failed.");
+}
+
+static async Task Throws<T>(Func<Task> action) where T : Exception
+{
+    try
+    {
+        await action();
+    }
+    catch (T)
+    {
+        return;
+    }
+    throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+sealed class TrackingMemoryPool : MemoryPool<byte>
+{
+    private int _outstanding;
+    public int Outstanding => Volatile.Read(ref _outstanding);
+    public override int MaxBufferSize => 4096;
+
+    public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
+    {
+        Interlocked.Increment(ref _outstanding);
+        return new Owner(this, new byte[minBufferSize < 0 ? MaxBufferSize : minBufferSize]);
+    }
+
+    protected override void Dispose(bool disposing) { }
+
+    private sealed class Owner(TrackingMemoryPool pool, byte[] bytes) : IMemoryOwner<byte>
+    {
+        public Memory<byte> Memory { get; } = bytes;
+        public void Dispose() => Interlocked.Decrement(ref pool._outstanding);
+    }
+}

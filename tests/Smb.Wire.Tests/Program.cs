@@ -1,0 +1,271 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Text;
+using Smb.Wire;
+using static Smb.Wire.FileSystemInformation;
+using static Smb.Wire.WireConstants;
+using static Smb.Wire.WireResponses;
+using FileInfo = Smb.Wire.FileInfo;
+
+var vectors = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "go-wire-vectors.txt"))
+    .Select(line => line.Split(' ', 2))
+    .ToDictionary(parts => parts[0], parts => parts[1]);
+var data = new byte[] { 0xDE, 0xAD, 0xBE };
+var output = new byte[] { 1, 2 };
+var id = new WireId([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+Equal(id, new WireId((ReadOnlySpan<byte>)id));
+var header = Header.Create(CmdNegotiate);
+header.CreditCharge = 2;
+header.Credit = 7;
+header.Flags = FlagServerToRedir;
+header.MessageId = 42;
+header.TreeId = 0xFFFFFFFF;
+header.SessionId = 0x1234;
+Vector("header", header.Append);
+header.Flags |= FlagAsyncCommand | FlagSigned;
+header.AsyncId = 0x123456789ABCDE;
+header.Signature = id;
+header.NextCommand = 112;
+header.Status = StatusPending;
+Vector("async-header", header.Append);
+
+var parsedHeader = new Header();
+parsedHeader.Parse(Bin("header").AsSpan(3));
+Equal((true, 0xFFFFFFFFu, 42UL, 0x1234UL), (parsedHeader.IsResponse, parsedHeader.TreeId, parsedHeader.MessageId, parsedHeader.SessionId));
+parsedHeader.Parse(Bin("async-header").AsSpan(3));
+Equal((0x123456789ABCDEUL, 0xFFFFFFFFu, StatusPending), (parsedHeader.AsyncId, parsedHeader.TreeId, parsedHeader.Status));
+var badHeader = Bin("header").AsSpan(3).ToArray();
+badHeader[0] = 0xFF;
+Fails("wire: bad protocol id (not an SMB2 packet)", () => parsedHeader.Parse(badHeader));
+Fails("wire: header needs 64 bytes, got 0", () => parsedHeader.Parse([]));
+
+var negotiate = new NegotiateResponse
+{
+    SecurityMode = SigningEnabled, DialectRevision = DialectSMB302, ServerGuid = id,
+    Capabilities = CapLargeMTU, MaxTransactSize = 65536, MaxReadSize = 1048576,
+    MaxWriteSize = 1048576, SystemTime = 1, ServerStartTime = 2, SecurityBuffer = data
+};
+Vector("negotiate-302", negotiate.Append);
+negotiate.DialectRevision = DialectSMB311;
+negotiate.Contexts = [new(CtxPreauthIntegrity, data), new(CtxSigning, new byte[] { 1, 0, 2, 0 })];
+Vector("negotiate-311", negotiate.Append);
+
+var negotiateRequest = new NegotiateRequest();
+var negotiateBody = new byte[42];
+U16(negotiateBody, 0, 36);
+U16(negotiateBody, 2, 3);
+U16(negotiateBody, 4, SigningEnabled);
+U16(negotiateBody, 36, DialectSMB202);
+U16(negotiateBody, 38, DialectSMB21);
+U16(negotiateBody, 40, DialectSMB302);
+negotiateRequest.Parse(negotiateBody);
+Equal(true, negotiateRequest.Dialects.AsSpan().SequenceEqual<ushort>([DialectSMB202, DialectSMB21, DialectSMB302]));
+Array.Resize(ref negotiateBody, 64);
+U16(negotiateBody, 40, DialectSMB311);
+U32(negotiateBody, 28, 112);
+U16(negotiateBody, 32, 1);
+U16(negotiateBody, 48, CtxSigning);
+U16(negotiateBody, 50, 1);
+negotiateBody[56] = 2;
+negotiateRequest.Parse(negotiateBody);
+Equal((CtxSigning, (byte)2), (negotiateRequest.Contexts[0].Type, negotiateRequest.Contexts[0].Data.Span[0]));
+negotiateBody[56] = 3;
+Equal((byte)3, negotiateRequest.Contexts[0].Data.Span[0]);
+Fails("wire: negotiate context data truncated", () => negotiateRequest.Parse(negotiateBody.AsMemory(0, 56)));
+
+Vector("session", new SessionSetupResponse { SessionFlags = SessionFlagEncryptData, SecurityBuffer = data }.Append);
+Vector("tree", new TreeConnectResponse { ShareType = ShareTypeDisk, ShareFlags = 1, Capabilities = 2, MaximalAccess = 3 }.Append);
+Vector("tree-disconnect", new TreeDisconnectResponse().Append);
+Vector("logoff", new LogoffResponse().Append);
+Vector("error", new ErrorResponse { ErrorContextCount = 1, ErrorData = data }.Append);
+Equal("ntstatus 0xC0000022", new NtStatusException(StatusAccessDenied).Message);
+
+var sessionPacket = Packet(24, 25, data);
+U16(sessionPacket, HeaderSize + 12, HeaderSize + 24);
+U16(sessionPacket, HeaderSize + 14, (ushort)data.Length);
+var sessionRequest = new SessionSetupRequest();
+sessionRequest.Parse(sessionPacket);
+Equal(true, sessionRequest.SecurityBuffer.Span.SequenceEqual(data));
+var treePacket = Packet(8, 9, data);
+U16(treePacket, HeaderSize + 2, 1);
+U16(treePacket, HeaderSize + 4, HeaderSize + 8);
+U16(treePacket, HeaderSize + 6, (ushort)data.Length);
+var treeRequest = new TreeConnectRequest();
+treeRequest.Parse(treePacket);
+Equal((1u, true), ((uint)treeRequest.Flags, treeRequest.Path.Span.SequenceEqual(data)));
+
+Vector("create", new CreateResponse
+{
+    FileId = id, OplockLevel = 1, Flags = 2, CreateAction = 3, CreationTime = 4,
+    LastAccessTime = 5, LastWriteTime = 6, ChangeTime = 7, AllocationSize = 8,
+    EndOfFile = 9, FileAttributes = 10
+}.Append);
+Vector("close", new CloseResponse
+{
+    Flags = 2, CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6,
+    ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10
+}.Append);
+Vector("read", writer => ReadResponseAppend(writer, data));
+Vector("read-allocated", writer =>
+{
+    var response = ReadResponseAlloc(writer, 8);
+    data.CopyTo(ReadResponseData(response.Span));
+    ReadResponseSetCount(writer, response.Span, data.Length);
+});
+Vector("write", writer => WriteResponseAppend(writer, 5));
+Vector("query-info", writer => QueryInfoResponseAppend(writer, data));
+Vector("set-info", SetInfoResponseAppend);
+Vector("flush", FlushResponseAppend);
+Vector("lock", LockResponseAppend);
+Vector("ioctl", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, data, output, 1));
+Vector("ioctl-output-only", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, [], output, 1));
+Vector("ioctl-input-only", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, data, [], 1));
+
+var createName = Utf16ToBytes("dir/file.txt");
+var createPacket = Packet(57, 57, createName);
+U32(createPacket, HeaderSize + 36, FileOpenIf);
+U16(createPacket, HeaderSize + 44, HeaderSize + 57);
+U16(createPacket, HeaderSize + 46, (ushort)createName.Length);
+var createRequest = new CreateRequest();
+createRequest.Parse(createPacket);
+Equal((FileOpenIf, "dir/file.txt"), (createRequest.CreateDisposition, Utf16FromBytes(createRequest.Name.Span)));
+createPacket[HeaderSize + 57] = (byte)'f';
+Equal("fir/file.txt", Utf16FromBytes(createRequest.Name.Span));
+Fails("wire: create StructureSize = 56, want 57", () => createRequest.Parse(Packet(57, 56, [])));
+
+var closePacket = Packet(24, 24, []);
+U16(closePacket, HeaderSize + 2, CloseFlagPostQueryAttrib);
+((ReadOnlySpan<byte>)id).CopyTo(closePacket.AsSpan(HeaderSize + 8));
+var closeRequest = new CloseRequest();
+closeRequest.Parse(closePacket);
+Equal((CloseFlagPostQueryAttrib, (byte)15), (closeRequest.Flags, closeRequest.FileId[15]));
+
+var readPacket = Packet(49, 49, []);
+U32(readPacket, HeaderSize + 4, 100);
+U32(readPacket, HeaderSize + 12, 1);
+var readRequest = new ReadRequest();
+readRequest.Parse(readPacket);
+Equal((100u, 1UL << 32), (readRequest.Length, readRequest.Offset));
+var writePacket = Packet(49, 49, data);
+U16(writePacket, HeaderSize + 2, HeaderSize + 49);
+U32(writePacket, HeaderSize + 4, (uint)data.Length);
+var writeRequest = new WriteRequest();
+writeRequest.Parse(writePacket);
+Equal(true, writeRequest.Data.Span.SequenceEqual(data));
+Fails("wire: write data out of range", () => writeRequest.Parse(writePacket.AsMemory(0, writePacket.Length - 1)));
+
+var directoryPacket = Packet(33, 33, createName);
+U16(directoryPacket, HeaderSize + 24, HeaderSize + 33);
+U16(directoryPacket, HeaderSize + 26, (ushort)createName.Length);
+var queryDirectory = new QueryDirectoryRequest();
+queryDirectory.Parse(directoryPacket);
+Equal("dir/file.txt", Utf16FromBytes(queryDirectory.FileName.Span));
+
+var queryInfoPacket = Packet(41, 41, []);
+((ReadOnlySpan<byte>)id).CopyTo(queryInfoPacket.AsSpan(HeaderSize + 24));
+var queryInfo = new QueryInfoRequest();
+queryInfo.Parse(queryInfoPacket);
+Equal((0x03020100u, 0x07060504u, (byte)15), (queryInfo.AdditionalInfo, queryInfo.Flags, queryInfo.FileId[15]));
+var setInfoPacket = Packet(33, 33, data);
+U32(setInfoPacket, HeaderSize + 4, (uint)data.Length);
+U16(setInfoPacket, HeaderSize + 8, HeaderSize + 33);
+var setInfo = new SetInfoRequest();
+setInfo.Parse(setInfoPacket);
+Equal(true, setInfo.Buffer.Span.SequenceEqual(data));
+
+var lockPacket = Packet(72, 48, []);
+U16(lockPacket, HeaderSize + 2, 1);
+U32(lockPacket, HeaderSize + 48, 5);
+U32(lockPacket, HeaderSize + 56, 10);
+U32(lockPacket, HeaderSize + 64, LockFlagSharedLock);
+var lockRequest = new LockRequest();
+lockRequest.Parse(lockPacket);
+Equal((5UL, 10UL, LockFlagSharedLock), (lockRequest.Locks[0].Offset, lockRequest.Locks[0].Length, lockRequest.Locks[0].Flags));
+
+var ioctlPacket = Packet(57, 57, data);
+U32(ioctlPacket, HeaderSize + 4, FSCTLPipeTransceive);
+U32(ioctlPacket, HeaderSize + 24, HeaderSize + 57);
+U32(ioctlPacket, HeaderSize + 28, (uint)data.Length);
+var ioctl = new IoctlRequest();
+ioctl.Parse(ioctlPacket);
+Equal((FSCTLPipeTransceive, true), (ioctl.CtlCode, ioctl.Input.Span.SequenceEqual(data)));
+
+var basic = new FileBasicInformation { CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6, ChangeTime = 7, FileAttributes = 10 };
+var standard = new FileStandardInformation { AllocationSize = 8, EndOfFile = 9, NumberOfLinks = 11, DeletePending = 1, Directory = 1 };
+Vector("basic", basic.Append);
+Vector("standard", standard.Append);
+Vector("all-information", writer => FileAllInformationAppend(writer, basic, standard));
+var parsedBasic = new FileBasicInformation();
+parsedBasic.Parse(Bin("basic").AsSpan(3));
+Equal((basic.CreationTime, basic.LastAccessTime, basic.LastWriteTime, basic.ChangeTime, basic.FileAttributes),
+    (parsedBasic.CreationTime, parsedBasic.LastAccessTime, parsedBasic.LastWriteTime, parsedBasic.ChangeTime, parsedBasic.FileAttributes));
+Vector("directory", writer =>
+{
+    var first = AppendFileDirInfo(writer, new FileInfo { Name = "hello.txt", EndOfFile = 100, FileAttributes = 0x20 });
+    var second = AppendFileDirInfo(writer, new FileInfo { Name = "b.txt" });
+    SetNextEntryOffset(writer, first, second);
+});
+Vector("id-both-directory", writer => AppendFileIdBothDirInfo(writer, new FileInfo
+{
+    Name = "日本🙂", CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6,
+    ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10
+}));
+Equal(vectors["utf16-non-bmp"], Convert.ToHexString(Utf16ToBytes("日本🙂")));
+Equal(vectors["utf16-surrogates"], Convert.ToHexString(Encoding.UTF8.GetBytes(Utf16FromBytes([0x3D, 0xD8, 0x42, 0xDE, (byte)'Z']))));
+foreach (var name in new[] { "", "a", "hello.txt", "日本語", "\\srv\\share" })
+    Equal(name, Utf16FromBytes(Utf16ToBytes(name)));
+
+foreach (var timestamp in new[]
+{
+    new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero),
+    new DateTimeOffset(2035, 6, 7, 8, 9, 10, TimeSpan.Zero).AddTicks(5),
+    DateTimeOffset.UnixEpoch
+})
+    Equal(timestamp, Filetime.FiletimeToTime(Filetime.TimeToFiletime(timestamp)).ToDateTimeOffset());
+Equal(0UL, Filetime.TimeToFiletime(DateTimeOffset.MinValue));
+Equal(true, Filetime.FiletimeToTime(0).IsZero);
+var wrapped = Filetime.FiletimeToTime(1);
+Equal(vectors["filetime-wrap"], $"{wrapped.UnixSeconds}:{wrapped.Nanoseconds}");
+Equal(vectors["filetime-nanos"], Filetime.TimeToFiletime(new FiletimeTimestamp(1, 567)).ToString());
+Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+
+void Vector(string name, Action<ArrayBufferWriter<byte>> append)
+{
+    var writer = new ArrayBufferWriter<byte>();
+    writer.Write<byte>([0xA0, 0xB1, 0xC2]);
+    append(writer);
+    Equal(vectors[name], Convert.ToHexString(writer.WrittenSpan), name);
+}
+
+byte[] Bin(string name) => Convert.FromHexString(vectors[name]);
+static void Equal<T>(T expected, T actual, string? description = null)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new InvalidOperationException($"{description} expected {expected}, got {actual}");
+}
+
+static void Fails(string message, Action action)
+{
+    try
+    {
+        action();
+    }
+    catch (WireFormatException ex)
+    {
+        Equal(message, ex.Message);
+        return;
+    }
+
+    throw new InvalidOperationException($"Expected wire failure {message}");
+}
+
+static byte[] Packet(int fixedLength, ushort structureSize, ReadOnlySpan<byte> payload)
+{
+    var packet = new byte[HeaderSize + fixedLength + payload.Length];
+    U16(packet, HeaderSize, structureSize);
+    payload.CopyTo(packet.AsSpan(HeaderSize + fixedLength));
+    return packet;
+}
+
+static void U16(Span<byte> bytes, int index, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(bytes[index..], value);
+static void U32(Span<byte> bytes, int index, uint value) => BinaryPrimitives.WriteUInt32LittleEndian(bytes[index..], value);

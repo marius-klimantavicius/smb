@@ -1,0 +1,313 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.IO.Pipelines;
+using System.Net.Sockets;
+
+namespace Smb.Transport;
+
+public enum DirectTcpRole
+{
+    Server,
+    Client
+}
+
+/// <summary>Reads and writes SMB Direct-TCP messages over a duplex byte stream.</summary>
+public sealed class DirectTcpConnection : IAsyncDisposable
+{
+    public const int HeaderLength = 4;
+    public const int MaximumWirePayloadLength = 0xFF_FFFF;
+    public const int ServerMaximumMessageLength = 16 << 20;
+
+    private const int WriteChunkSize = 16 * 1024;
+    private readonly PipeReader _input;
+    private readonly PipeWriter _output;
+    private readonly bool _leavePipesOpen;
+    private readonly DirectTcpRole _role;
+    private readonly SemaphoreSlim _readGate = new(1);
+    private readonly SemaphoreSlim _writeGate = new(1);
+    private readonly CancellationTokenSource _closing = new();
+    private readonly object _disposeLock = new();
+    private readonly object _frameLock = new();
+    private readonly byte[] _header = new byte[HeaderLength];
+    private int _headerBytes;
+    private int _bodyLength;
+    private int _bodyBytes;
+    private byte[]? _body;
+    private DirectTcpFrame? _frame;
+    private Task? _disposeTask;
+    private bool _writeInterrupted;
+
+    /// <summary>Creates a connection from pipes. By default disposal completes both pipes.</summary>
+    public DirectTcpConnection(PipeReader input, PipeWriter output, DirectTcpRole role, bool leaveOpen = false)
+    {
+        _input = input ?? throw new ArgumentNullException(nameof(input));
+        _output = output ?? throw new ArgumentNullException(nameof(output));
+        if (role is not (DirectTcpRole.Server or DirectTcpRole.Client))
+            throw new ArgumentOutOfRangeException(nameof(role));
+        _role = role;
+        _leavePipesOpen = leaveOpen;
+    }
+
+    public DirectTcpConnection(IDuplexPipe pipe, DirectTcpRole role, bool leaveOpen = false)
+        : this((pipe ?? throw new ArgumentNullException(nameof(pipe))).Input, pipe.Output, role, leaveOpen)
+    {
+    }
+
+    /// <summary>Creates a connection from a stream. By default disposal closes the stream.</summary>
+    public DirectTcpConnection(Stream stream, DirectTcpRole role, bool leaveOpen = false)
+        : this(PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true)),
+            PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: leaveOpen)), role)
+    {
+        UnderlyingStream = stream;
+    }
+
+    /// <summary>Creates a connection from a connected TCP socket. By default disposal closes the socket.</summary>
+    public DirectTcpConnection(Socket socket, DirectTcpRole role, bool leaveOpen = false)
+        : this(new NetworkStream(socket, ownsSocket: !leaveOpen), role)
+    {
+        UnderlyingSocket = socket;
+    }
+
+    public Stream? UnderlyingStream { get; }
+    public Socket? UnderlyingSocket { get; }
+
+    /// <summary>
+    /// Reads one frame, or returns null at a clean end of input. Disposing the frame releases
+    /// its buffers. A canceled read can be retried, including after receiving part of the frame.
+    /// </summary>
+    public async ValueTask<DirectTcpFrame?> ReadMessageAsync(CancellationToken cancellationToken = default)
+    {
+        using var operation = StartOperation(cancellationToken);
+        if (!_readGate.Wait(0))
+            throw new InvalidOperationException("A frame read is already in progress.");
+        try
+        {
+            lock (_frameLock)
+            {
+                if (_frame is not null)
+                    throw new InvalidOperationException("Dispose the outstanding frame before reading another.");
+            }
+
+            while (true)
+            {
+                ReadResult result;
+                try
+                {
+                    result = await _input.ReadAsync(operation.Token).ConfigureAwait(false);
+                }
+                catch (IOException error) when (_role == DirectTcpRole.Server)
+                {
+                    string part = _headerBytes < HeaderLength ? "header" : "body";
+                    throw new IOException($"transport: read frame {part}: {error.Message}", error);
+                }
+                var buffer = result.Buffer;
+                if (result.IsCanceled)
+                {
+                    _input.AdvanceTo(buffer.Start, buffer.Start);
+                    throw new OperationCanceledException(operation.Token);
+                }
+
+                if (_headerBytes < HeaderLength)
+                {
+                    int count = (int)Math.Min(buffer.Length, HeaderLength - _headerBytes);
+                    buffer.Slice(0, count).CopyTo(_header.AsSpan(_headerBytes));
+                    _headerBytes += count;
+                    buffer = buffer.Slice(count);
+                    if (_headerBytes == HeaderLength)
+                    {
+                        if (_header[0] != 0)
+                        {
+                            _headerBytes = 0;
+                            _input.AdvanceTo(buffer.Start, buffer.Start);
+                            throw new InvalidDataException(_role == DirectTcpRole.Server
+                                ? $"transport: unexpected frame type byte 0x{_header[0]:x2}"
+                                : "invalid transport format");
+                        }
+                        _bodyLength = (int)BinaryPrimitives.ReadUInt32BigEndian(_header);
+                    }
+                }
+
+                if (_headerBytes == HeaderLength)
+                {
+                    if (_body is null && buffer.Length >= _bodyLength)
+                    {
+                        var payload = buffer.Slice(0, _bodyLength);
+                        ResetReadState();
+                        return HoldFrame(payload, () => _input.AdvanceTo(payload.End, payload.End));
+                    }
+
+                    int count = (int)Math.Min(buffer.Length, _bodyLength - _bodyBytes);
+                    if (count > 0)
+                    {
+                        _body ??= ArrayPool<byte>.Shared.Rent(_bodyLength);
+                        buffer.Slice(0, count).CopyTo(_body.AsSpan(_bodyBytes));
+                        _bodyBytes += count;
+                        buffer = buffer.Slice(count);
+                    }
+
+                    if (_bodyBytes == _bodyLength)
+                    {
+                        var body = _body!;
+                        int length = _bodyLength;
+                        ResetReadState();
+                        _input.AdvanceTo(buffer.Start, buffer.Start);
+                        return HoldFrame(new ReadOnlySequence<byte>(body, 0, length),
+                            () => ArrayPool<byte>.Shared.Return(body));
+                    }
+                }
+
+                _input.AdvanceTo(buffer.End);
+                if (result.IsCompleted)
+                {
+                    bool cleanEnd = _headerBytes == 0;
+                    string part = _headerBytes < HeaderLength ? "header" : "body";
+                    ReleasePartialFrame();
+                    if (cleanEnd)
+                        return null;
+
+                    throw new EndOfStreamException(_role == DirectTcpRole.Server
+                        ? $"transport: read frame {part}: unexpected EOF"
+                        : "unexpected EOF");
+                }
+            }
+        }
+        finally
+        {
+            _readGate.Release();
+        }
+    }
+
+    public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+        => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
+
+    /// <summary>Writes one frame and returns the number of bytes sent, including the header.</summary>
+    public async ValueTask<int> WriteMessageAsync(ReadOnlySequence<byte> payload, CancellationToken cancellationToken = default)
+    {
+        using var operation = StartOperation(cancellationToken);
+        int maximumLength = _role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
+        if (payload.Length > maximumLength)
+            throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, _role == DirectTcpRole.Server
+                ? $"transport: frame exceeds maximum length: {payload.Length} bytes"
+                : "max transport size exceeds");
+        if (payload.IsEmpty && _role == DirectTcpRole.Server)
+            throw new ArgumentException("transport: cannot write empty frame", nameof(payload));
+
+        await _writeGate.WaitAsync(operation.Token).ConfigureAwait(false);
+        try
+        {
+            if (_writeInterrupted)
+                throw new IOException("The previous frame write was interrupted.");
+
+            operation.Token.ThrowIfCancellationRequested();
+            BinaryPrimitives.WriteUInt32BigEndian(_output.GetSpan(HeaderLength),
+                (uint)payload.Length & MaximumWirePayloadLength);
+            _output.Advance(HeaderLength);
+            string part = "header";
+            try
+            {
+                CheckFlush(await _output.FlushAsync(operation.Token).ConfigureAwait(false), operation.Token);
+                part = "body";
+                var remaining = payload;
+                while (!remaining.IsEmpty)
+                {
+                    int count = (int)Math.Min(remaining.Length, WriteChunkSize);
+                    remaining.Slice(0, count).CopyTo(_output.GetSpan(count));
+                    _output.Advance(count);
+                    remaining = remaining.Slice(count);
+                    CheckFlush(await _output.FlushAsync(operation.Token).ConfigureAwait(false), operation.Token);
+                }
+            }
+            catch (Exception error)
+            {
+                _writeInterrupted = true;
+                if (_role == DirectTcpRole.Server && error is IOException)
+                    throw new IOException($"transport: write frame {part}: {error.Message}", error);
+                throw;
+            }
+
+            return HeaderLength + (int)payload.Length;
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        lock (_disposeLock)
+            return new ValueTask(_disposeTask ??= DisposeCoreAsync());
+    }
+
+    private async Task DisposeCoreAsync()
+    {
+        await _closing.CancelAsync().ConfigureAwait(false);
+        await _readGate.WaitAsync().ConfigureAwait(false);
+        await _writeGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_frameLock)
+                _frame?.Dispose();
+            ReleasePartialFrame();
+
+            if (!_leavePipesOpen)
+            {
+                try
+                {
+                    await _input.CompleteAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    await _output.CompleteAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            _writeGate.Release();
+            _readGate.Release();
+        }
+    }
+
+    private CancellationTokenSource StartOperation(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_closing.IsCancellationRequested, this);
+        return CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closing.Token);
+    }
+
+    private DirectTcpFrame HoldFrame(ReadOnlySequence<byte> payload, Action release)
+    {
+        lock (_frameLock)
+        {
+            _frame = new DirectTcpFrame(_frameLock, payload, () =>
+            {
+                release();
+                _frame = null;
+            });
+            return _frame;
+        }
+    }
+
+    private void ResetReadState()
+    {
+        _headerBytes = 0;
+        _bodyLength = 0;
+        _bodyBytes = 0;
+        _body = null;
+    }
+
+    private void ReleasePartialFrame()
+    {
+        if (_body is not null)
+            ArrayPool<byte>.Shared.Return(_body);
+        ResetReadState();
+    }
+
+    private static void CheckFlush(FlushResult result, CancellationToken cancellationToken)
+    {
+        if (result.IsCanceled)
+            throw new OperationCanceledException(cancellationToken);
+        if (result.IsCompleted)
+            throw new IOException("The peer completed the output pipe.");
+    }
+}

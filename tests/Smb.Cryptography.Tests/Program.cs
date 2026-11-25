@@ -1,0 +1,175 @@
+using System.Security.Cryptography;
+using Smb.Cryptography;
+
+TestCmac();
+TestSignatures();
+TestKeyDerivation();
+TestTransforms();
+Console.WriteLine("Passed SMB cryptography vectors.");
+
+static void TestCmac()
+{
+    byte[] key = Hex("2b7e151628aed2a6abf7158809cf4f3c");
+    byte[] message = Hex(
+        "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51" +
+        "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710");
+    Span<byte> tag = stackalloc byte[AesCmac.TagSize];
+    foreach (var (length, expected) in new (int, string)[]
+    {
+        (0, "bb1d6929e95937287fa37d129b756746"),
+        (16, "070a16b46b4d4144f79bdd9dd04a287c"),
+        (40, "dfa66747de9ae63030ca32611497c827"),
+        (64, "51f0bebf7e3b9d92fc49741779363cfe")
+    })
+    {
+        AesCmac.HashData(key, message.AsSpan(0, length), tag);
+        Equal(expected, tag, $"CMAC {length} bytes");
+    }
+}
+
+static void TestSignatures()
+{
+    byte[] sessionKey = Hex("726d4c454e63516446695457664e5042");
+    byte[] packet = Hex(
+        "fe534d42400001000000000001007f00090000000000000003000000000000000000000000000000020000007bfba3f4" +
+        "041393e756a048c9092c4e52dc7037190900000048000900a1073005a0030a0100");
+    using var signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(sessionKey));
+    Check(signer.Verify(packet), "Go client TestSign fixture");
+    packet[^1] ^= 0x80;
+    Check(!signer.Verify(packet), "changed signature rejected");
+    Check(signer.Verify(packet), "verification rewrites the signature field");
+    byte[] unsigned = new byte[64];
+    signer.Sign(unsigned);
+    Check(unsigned[16] == 0, "server signing preserves the flags");
+    Check(signer.Verify(unsigned), "server signature roundtrip");
+    Throws<ArgumentException>(() => signer.Sign(new byte[63]));
+    Throws<ArgumentException>(() => signer.Verify(new byte[63]));
+    Throws<ArgumentException>(() => new SmbSigner(new byte[24]));
+
+    using var clientSigner = new SmbSigner("0123456789abcdef"u8, SmbSigningAlgorithm.HmacSha256);
+    byte[] clientPacket = new byte[65];
+    Hex("fe534d42").CopyTo(clientPacket, 0);
+    clientPacket[^1] = 0xff;
+    clientSigner.SignClient(clientPacket);
+    Equal("d124a9e227af714586714a92b2e0d04a", clientPacket.AsSpan(48, 16), "Go HMAC signature");
+    Check(clientPacket[16] == 8 && clientSigner.Verify(clientPacket), "client signed flag and verification");
+    clientSigner.SignClient(clientPacket);
+    Check(!clientSigner.Verify(clientPacket), "client signing includes existing signature bytes");
+}
+
+static void TestKeyDerivation()
+{
+    byte[] sessionKey = "0123456789abcdef"u8.ToArray();
+    Equal("ca3928a6664e3cfdc87eef2dff7c78ac", SmbKeyDerivation.DeriveKey("foo"u8, "bar"u8, "baz"u8), "Go TestKDF");
+    Equal("50c96cc98425483ebd6666750ae700ce", SmbKeyDerivation.DeriveServerEncryptionKey(sessionKey), "server out");
+    Equal("f79b38257f299ce830a3faa8e29c4c8a", SmbKeyDerivation.DeriveServerDecryptionKey(sessionKey), "server in");
+    Equal("f79b38257f299ce830a3faa8e29c4c8a", SmbKeyDerivation.DeriveClientEncryptionKey(sessionKey), "client out");
+    Equal("50c96cc98425483ebd6666750ae700ce", SmbKeyDerivation.DeriveClientDecryptionKey(sessionKey), "client in");
+
+    byte[] hash = SmbPreauthentication.CreateClientHash();
+    SmbPreauthentication.Update(hash, "negotiate"u8);
+    SmbPreauthentication.Update(hash, "session setup"u8);
+    Equal(
+        "b24415cf17120b721ee3e8ddecec4b8fe7e1d3f611874b632424342a211611f48" +
+        "3d7e3ca649612ddd8637824a3567883d7497ae60eff762ce9f7140ef736483f", hash, "client transcript hash");
+    Equal("2de53606231b1d461e809ee8e5d430b4", SmbKeyDerivation.DeriveSmb311SigningKey(sessionKey, hash), "3.1.1 signing key");
+    Equal("efabc2aa81173ddce4cba75b978606cc", SmbKeyDerivation.DeriveSmb311ClientEncryptionKey(sessionKey, hash), "3.1.1 client out");
+    Equal("44f5b17911eb1dbe9d6b07732ac92fba", SmbKeyDerivation.DeriveSmb311ClientDecryptionKey(sessionKey, hash), "3.1.1 client in");
+
+    hash = SmbPreauthentication.CreateServerHash();
+    SmbPreauthentication.Update(hash, "negotiate"u8);
+    SmbPreauthentication.Update(hash, "session setup"u8);
+    Equal(
+        "2ca52be248750a2897ccc79157a756b0f0f04a2c2c481f29cc7e3fa032de88528" +
+        "623e5f5d78996fdc3b9f5b04c8383798af4b91ba0357c5c69b03709f214b512", hash, "server transcript hash");
+    Throws<ArgumentException>(() => SmbPreauthentication.Update(new byte[63], []));
+}
+
+static void TestTransforms()
+{
+    byte[] key = "0123456789abcdef"u8.ToArray();
+    const ulong sessionId = 0x0123456789abcdef;
+    byte[] message = "encrypted SMB message payload"u8.ToArray();
+
+    foreach (var (algorithm, expected) in new (SmbCipherAlgorithm, string)[]
+    {
+        (SmbCipherAlgorithm.Aes128Ccm,
+            "fd534d4289590f8aceb0ce477b42f80a64a86efd303132333435363738396100000000001d00000000000100efcdab8967452301" +
+            "aeada5a837a72755277d25ce372477701bc94f772bb9e9aed1fb6cfef5"),
+        (SmbCipherAlgorithm.Aes128Gcm,
+            "fd534d42f566c04949bced111798f9ac2914ad09303132333435363738396162000000001d00000000000100efcdab8967452301" +
+            "072c6e89571059ec672324a9c6face96e5fb170f0f9b35621df31e1113")
+    })
+    {
+        using var cipher = new SmbTransformCipher(key, algorithm);
+        byte[] nonce = "0123456789ab"u8[..cipher.NonceSize].ToArray();
+        byte[] transform = cipher.Seal(message, sessionId, nonce);
+        Equal(expected, transform, $"Go {algorithm} transform");
+        if (algorithm == SmbCipherAlgorithm.Aes128Ccm)
+        {
+            byte[] fallbackCiphertext = new byte[message.Length];
+            byte[] fallbackTag = new byte[16];
+            AesCcmFallback.Encrypt(key, nonce, message, fallbackCiphertext, fallbackTag, transform.AsSpan(20, 32));
+            Check(fallbackCiphertext.AsSpan().SequenceEqual(transform.AsSpan(52)), "fallback CCM ciphertext");
+            Check(fallbackTag.AsSpan().SequenceEqual(transform.AsSpan(4, 16)), "fallback CCM tag");
+            AesCcmFallback.Decrypt(key, nonce, fallbackCiphertext, fallbackTag, fallbackCiphertext, transform.AsSpan(20, 32));
+            Check(fallbackCiphertext.AsSpan().SequenceEqual(message), "fallback CCM in-place decryption");
+            Equal(
+                "fd534d42c2ee46145c7d5796bc2f8b8b06a2c67c303132333435363738396100000000000000000000000100efcdab8967452301",
+                cipher.Seal([], sessionId, nonce), "Go server empty CCM transform");
+        }
+        Check(cipher.OpenClient(transform, sessionId).AsSpan().SequenceEqual(message), "client open");
+        Check(cipher.Open(transform).Span.SequenceEqual(message), "server open");
+        Check(transform.AsSpan(SmbTransformCipher.TransformHeaderSize).SequenceEqual(message), "in-place plaintext");
+        Check(cipher.Open(cipher.Seal([], sessionId)).IsEmpty, "empty message");
+        byte[] bulk = new byte[65537];
+        Array.Fill(bulk, (byte)0x42);
+        Check(cipher.Open(cipher.Seal(bulk, sessionId)).Span.SequenceEqual(bulk), "bulk message");
+
+        transform = Hex(expected);
+        Throws<InvalidDataException>(() => cipher.Open(transform.AsMemory(0, 51)));
+        Throws<InvalidDataException>(() => cipher.OpenClient(transform, sessionId + 1));
+        Throws<InvalidDataException>(() => cipher.Open(transform.AsMemory(0, transform.Length - 1)));
+        transform[0] ^= 1;
+        Throws<InvalidDataException>(() => cipher.Open(transform));
+        transform[0] ^= 1;
+        transform[42] ^= 1;
+        Throws<InvalidDataException>(() => cipher.OpenClient(transform, sessionId));
+        transform[42] ^= 1;
+
+        // Changing the CCM nonce padding changes AAD without changing the nonce.
+        transform[35] ^= 1;
+        Throws<CryptographicException>(() => cipher.OpenClient(transform, sessionId));
+        transform[35] ^= 1;
+        transform[4] ^= 1;
+        Throws<CryptographicException>(() => cipher.Open(transform));
+        Check(!transform.AsSpan(SmbTransformCipher.TransformHeaderSize).SequenceEqual(message), "no unauthenticated plaintext");
+    }
+
+    Throws<ArgumentException>(() => new SmbTransformCipher(new byte[24]));
+}
+
+static byte[] Hex(string text) => Convert.FromHexString(text);
+
+static void Equal(string expected, ReadOnlySpan<byte> actual, string test) =>
+    Check(actual.SequenceEqual(Hex(expected)), $"{test} expected {expected}, got {Convert.ToHexStringLower(actual)}");
+
+static void Check(bool condition, string test)
+{
+    if (!condition)
+        throw new InvalidOperationException(test);
+}
+
+static void Throws<T>(Action operation) where T : Exception
+{
+    try
+    {
+        operation();
+    }
+    catch (T)
+    {
+        return;
+    }
+
+    throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
