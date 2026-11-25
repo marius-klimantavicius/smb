@@ -191,6 +191,10 @@ On a temporary Samba 4.19.5 share over Linux loopback, go-smb2 `82da9ad` returne
 
 Both clients created a three-level directory and succeeded when asked to create it again. A regular file used either as the target or as a parent produced `mkdir` on the file path, with Go `ENOTDIR` and managed `STATUS_NOT_A_DIRECTORY`. Inspection of the share confirmed the directories existed and canceled calls left no new entries. The managed loopback regression also checks that cancellation during `Stat` sends no further requests and that path attribution handles 12,000 nested components. [Client regression](../tests/Smb.Client.Tests/ResponseBufferTests.cs)
 
+### Directory creation and file close on native Windows shares
+
+The pinned Go client at `82da9ad` and the managed client at `7b811cd` each ran five checks against the native SMB file service on Windows Server 2022 (20348.587) and 2025 (26100.32230). Both created a three-component directory, repeated the creation successfully, and returned a `close` path error on the second explicit close of a regular file. On a canceled share, both returned a cancellation error for explicit close and identified the first directory component as the failing `mkdir` path. The managed client then released the still-open handle through `DisposeAsync`. Each guest used a writable temporary share and a disposable local account. [Client close fixture](../tests/Smb.Client.Tests/FileCloseTests.cs)
+
 ### Partial stream copies
 
 On Linux, go-smb2 `82da9ad` and the managed client at `4d272dd` each created a file on both the pinned Go server and the managed local-disk server. A source stream supplied the three bytes `abc`, then failed on the next read. Each of the four pairings returned a count of three and the original source error, left the destination position at three, and returned `abc` after close and reopen. The managed comparison used `ReadFromWithResultAsync`. The client suite also checks a destination failure during `WriteToWithResultAsync`. [Stream-copy regression tests](../tests/Smb.Client.Tests/CopyResultTests.cs)
