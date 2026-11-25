@@ -24,9 +24,9 @@ static void CheckFilePath()
         string path = Path.Combine(directory.FullName, ".", "credentials");
         File.WriteAllBytes(path, bytes);
         CredentialCache loaded = CredentialCache.Load(path);
-        Check(loaded.Path == path && loaded.DefaultPrincipal.Realm == "EX.TEST");
+        Check(loaded.Path == string.Empty && loaded.DefaultPrincipal.Realm == "EX.TEST");
         loaded.Path = "caller-supplied";
-        Check(loaded.Path == "caller-supplied" && CredentialCache.Load(path).Path == path);
+        Check(loaded.Path == "caller-supplied" && CredentialCache.Load(path).Path == string.Empty);
     }
     finally { directory.Delete(recursive: true); }
 }

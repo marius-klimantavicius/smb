@@ -26,15 +26,10 @@ public sealed class CredentialCache
     public IReadOnlyList<CredentialCacheHeader> Header { get; }
     public IReadOnlyList<CredentialCacheEntry> Entries { get; }
 
-    /// <summary>Gets or sets the source path recorded by <see cref="Load"/>. A cache decoded from bytes starts with an empty path.</summary>
+    /// <summary>Gets or sets the caller-supplied path metadata. Newly loaded caches have an empty path.</summary>
     public string Path { get; set; } = string.Empty;
 
-    public static CredentialCache Load(string path)
-    {
-        CredentialCache cache = Decode(File.ReadAllBytes(path));
-        cache.Path = path;
-        return cache;
-    }
+    public static CredentialCache Load(string path) => Decode(File.ReadAllBytes(path));
 
     public static CredentialCache Decode(ReadOnlyMemory<byte> encoded)
     {
