@@ -51,6 +51,7 @@ foreach (string name in new[] { "as-reply", "tgs-reply" })
     Bytes(bytes, KdcReply.Decode(bytes).Encode());
 }
 KdcReplyPartTests.Run(Fixture("encrypted-reply-part"));
+TgsReplyVerificationTests.Run();
 await KdcPreauthenticationTests.RunAsync();
 AsRequestFactoryTests.Run();
 KerberosFlagTests.Run();

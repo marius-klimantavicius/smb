@@ -386,6 +386,49 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
         KerberosAsn.Write(writer, 6, EncryptedPart.Write);
     });
 
+    /// <summary>Verifies the bindings of an ordinary TGS reply against the request and its authenticated client.</summary>
+    /// <param name="request">The TGS request that produced this reply.</param>
+    /// <param name="decryptedPart">The successfully decrypted and decoded encrypted part of this reply.</param>
+    /// <param name="configuration">The configuration supplying the allowed clock skew.</param>
+    /// <param name="client">The authenticated client principal to use when the request body omits its client name.</param>
+    /// <param name="clock">The clock to use for verification. Defaults to the system clock.</param>
+    /// <exception cref="ArgumentException">The request body omits its client name and <paramref name="client"/> is absent.</exception>
+    /// <exception cref="KerberosException">The messages are of the wrong type or a reply binding fails verification.</exception>
+    public void VerifyTgsReply(KdcRequest request, KdcReplyPart decryptedPart, KerberosConfiguration configuration,
+        PrincipalName? client = null, TimeProvider? clock = null)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(decryptedPart);
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (request.Type != KdcRequestType.TicketGranting || RequestType != KdcRequestType.TicketGranting)
+            throw new KerberosException(KerberosErrorCode.MessageType, "Expected a TGS request and reply.");
+
+        VerifyRequestBindings(request, decryptedPart, client, configuration.Defaults.ClockSkew, clock ?? TimeProvider.System);
+    }
+
+    internal void VerifyRequestBindings(KdcRequest request, KdcReplyPart part, PrincipalName? client,
+        TimeSpan skew, TimeProvider clock)
+    {
+        KdcRequestBody body = request.Body;
+        PrincipalName expectedClient = body.Client ?? client ??
+            throw new ArgumentException("Supply the authenticated client principal when the request omits it.", nameof(client));
+        bool initial = request.Type == KdcRequestType.Authentication;
+        if (!Client.Matches(expectedClient) || part.ServiceRealm != body.Realm ||
+            (initial && (body.Service is null || !part.Service.Matches(body.Service))) ||
+            (!initial && Ticket.Realm != body.Realm))
+            throw new KerberosException(KerberosErrorCode.BadMatch, "KDC reply principal or realm does not match the request.");
+        if (part.Nonce != body.Nonce)
+            throw new KerberosException(KerberosErrorCode.BadMatch, "KDC reply nonce does not match the request.");
+        if ((initial ? body.Addresses.Count > 0 : part.Addresses.Count > 0) &&
+            !HostAddress.ListsMatch(part.Addresses, body.Addresses))
+            throw new KerberosException(KerberosErrorCode.BadAddress, "KDC reply addresses do not match the request.");
+
+        DateTimeOffset now = clock.GetUtcNow();
+        if ((part.AuthTime - now).Duration() > skew &&
+            (initial || part.StartTime is null || (part.StartTime.Value - now).Duration() > skew))
+            throw new KerberosException(KerberosErrorCode.ClockSkew, "The KDC clock difference exceeds the configured tolerance.");
+    }
+
     internal KdcReplyPart Decrypt(EncryptionKey key)
     {
         byte[] plain = KerberosCryptography.Decrypt(EncryptedPart, key, RequestType == KdcRequestType.Authentication ? 3u : 8u);

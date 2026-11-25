@@ -861,25 +861,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     }
 
     private void VerifyReply(KdcRequest request, KdcReply reply, KdcReplyPart part)
-    {
-        KdcRequestBody body = request.Body;
-        bool initial = request.Type == KdcRequestType.Authentication;
-        if (!reply.Client.Matches(body.Client ?? Principal) || part.ServiceRealm != body.Realm ||
-            (initial && (body.Service is null || !part.Service.Matches(body.Service))) ||
-            (!initial && reply.Ticket.Realm != body.Realm))
-            throw new KerberosException(KerberosErrorCode.BadMatch, "KDC reply principal or realm does not match the request.");
-        if (part.Nonce != body.Nonce)
-            throw new KerberosException(KerberosErrorCode.BadMatch, "KDC reply nonce does not match the request.");
-        if ((initial ? body.Addresses.Count > 0 : part.Addresses.Count > 0) &&
-            (body.Addresses.Count != part.Addresses.Count || body.Addresses.Any(address => !part.Addresses.Any(address.Matches))))
-            throw new KerberosException(KerberosErrorCode.BadAddress, "KDC reply addresses do not match the request.");
-
-        DateTimeOffset now = Now;
-        TimeSpan skew = configuration.Defaults.ClockSkew;
-        if ((part.AuthTime - now).Duration() > skew &&
-            (initial || part.StartTime is null || (part.StartTime.Value - now).Duration() > skew))
-            throw new KerberosException(KerberosErrorCode.ClockSkew, "The KDC clock difference exceeds the configured tolerance.");
-    }
+        => reply.VerifyRequestBindings(request, part, Principal, configuration.Defaults.ClockSkew, options.TimeProvider);
 
     private static void VerifyFast(KdcRequest request, KdcReplyPart part, EncryptionKey key)
     {

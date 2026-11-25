@@ -1,0 +1,19 @@
+valid	true	<nil>
+client-name	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: CName in response does not match what was requested. Requested: {NameType:1 NameString:[fixture]}; Reply: {NameType:1 NameString:[Fixture]}
+client-name-type	true	<nil>
+ticket-realm	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: realm in response ticket does not match what was requested. Requested: FIXTURE.TEST; Reply: OTHER.TEST
+service-realm	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: SRealm in response does not match what was requested. Requested: FIXTURE.TEST; Reply: OTHER.TEST
+nonce	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: possible replay attack, nonce in response does not match that in request
+service-alias	true	<nil>
+addresses-reordered	true	<nil>
+address-count	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: addresses listed in the TGS_REP does not match those listed in the TGS_REQ
+address-value	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: addresses listed in the TGS_REP does not match those listed in the TGS_REQ
+reply-addresses-omitted	true	<nil>
+unsolicited-addresses	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: addresses listed in the TGS_REP does not match those listed in the TGS_REQ
+timestamps-past	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: clock skew with KDC too large. Greater than 300 seconds.
+timestamps-future	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: clock skew with KDC too large. Greater than 300 seconds.
+fresh-start	true	<nil>
+fresh-auth	true	<nil>
+start-omitted	true	<nil>
+stale-auth-start-omitted	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: clock skew with KDC too large. Greater than 300 seconds.
+request-client-omitted	false	[Root cause: KRBMessage_Handling_Error] KRBMessage_Handling_Error: CName in response does not match what was requested. Requested: {NameType:0 NameString:[]}; Reply: {NameType:1 NameString:[fixture]}
