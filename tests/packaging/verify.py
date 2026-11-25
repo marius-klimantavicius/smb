@@ -29,61 +29,7 @@ KERBEROS_LICENSES = [
 ]
 
 CONSUMERS = {
-    "Kerberos": '''
-using System.Buffers.Binary;
-using System.Globalization;
-using System.IO;
-using System.Linq;
-using System;
-using Smb.Kerberos;
-var config = KerberosConfiguration.Parse("[libdefaults]\\n default_realm = PORT.TEST");
-IKerberosAuthenticator authenticator = new KerberosBasicAuthenticator(
-    "Basic invalid!", "HTTP/host.port.test", config, new KerberosService(new Keytab()));
-if (config.Defaults.DefaultRealm != "PORT.TEST" || authenticator.Mechanism != "Kerberos Basic")
-    return 1;
-
-byte[] Fixture(string name) => Convert.FromHexString(File.ReadAllText(Path.Combine(args[0], name + ".hex")).Trim());
-var keytab = Keytab.Decode(Fixture("pac-keytab"));
-var (serviceKey, _) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2,
-    EncryptionType.Aes256CtsHmacSha1);
-var pac = KerberosPac.Decode(Fixture("pac"));
-var verified = pac.Verify(serviceKey);
-var (_, clientName) = verified.Client;
-if (clientName != "testuser1" || verified.Client.NameLength != 18 ||
-    verified.UpnDns is not { UpnLength: 42, UpnOffset: 16, DnsDomainNameLength: 22, DnsDomainNameOffset: 64 } ||
-    !new KerberosFlags(verified.Logon.UserFlags).IsSet(PacUserFlagIndex.ExtraSids))
-    return 1;
-
-byte[] oddClient = [.. pac.Buffers.Single(buffer => buffer.Type == 10).Data.Span, 0xA5];
-BinaryPrimitives.WriteUInt16LittleEndian(oddClient.AsSpan(8), 19);
-byte[] logon = pac.Buffers.Single(buffer => buffer.Type == 1).Data.ToArray();
-BinaryPrimitives.WriteUInt32LittleEndian(logon.AsSpan(176), 0x89AB_CDEF);
-BinaryPrimitives.WriteUInt32LittleEndian(logon.AsSpan(180), 0x0123_4567);
-BinaryPrimitives.WriteUInt32LittleEndian(logon.AsSpan(212), 0xFEDC_BA97);
-var decoded = KerberosPac.DecodeLogonInfo(logon);
-if (KerberosPac.DecodeClientInfo(oddClient) is not { Name: "testuser1", NameLength: 19 } ||
-    decoded.Reserved1 != (0x89AB_CDEFu, 0x0123_4567u) || decoded.Reserved3 != 0xFEDC_BA97u)
-    return 1;
-
-try { await authenticator.AuthenticateAsync(); return 1; }
-catch (System.FormatException) { }
-var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
-culture.NumberFormat.NumberDecimalSeparator = ",";
-CultureInfo.CurrentCulture = culture;
-using var clientLog = new StringWriter();
-using var serviceLog = new StringWriter();
-using var client = KerberosClient.WithPassword("fixture", "PORT.TEST", "fixture", config,
-    new() { Logger = clientLog.Write });
-client.Log("client {0} {1:F1}", "fixture", 1.5);
-client.Log("line\\n");
-new SpnegoMechanism(client, "HTTP/localhost").Log("ignored");
-var service = new KerberosService(new Keytab(), new() { Logger = serviceLog.Write });
-new SpnegoMechanism(service).Log("service {0}", 7);
-return config.Defaults.DefaultRealm == "PORT.TEST"
-    && clientLog.ToString() == "client fixture 1.5\\nline\\n"
-    && serviceLog.ToString() == "service 7\\n"
-    && KerberosHttp.UnauthorizedMessage == "Unauthorised.\\n" ? 0 : 1;
-''',
+    "Kerberos": Path(__file__).with_name("KerberosConsumer.cs").read_text(),
     "Smb.Client": '''
 using Smb.Authentication;
 using Smb.Client;

@@ -33,6 +33,57 @@ internal static class SpnegoNegotiationTests
 
         CheckApplicationToken(fixture("gss-ap-req"), "HTTP/host.test.gokrb5", "TEST.GOKRB5",
             EncryptionType.Aes256CtsHmacSha1);
+        CheckInterfaceDecoding(fixture);
+    }
+
+    private static void CheckInterfaceDecoding(Func<string, byte[]> fixture)
+    {
+        var initial = new SpnegoInitialToken([Spnego.KerberosOid], null);
+        var response = new SpnegoResponseToken(SpnegoState.AcceptIncomplete, Spnego.KerberosOid);
+        IGssContextToken negotiation = new SpnegoToken(response);
+        if (negotiation.Decode(fixture("spnego-initial")) is not SpnegoToken { Initial: not null, Response: null } ||
+            negotiation is not SpnegoToken { Response: not null, Initial: null })
+            throw new InvalidOperationException("SPNEGO interface decoding did not return a new initial token.");
+
+        byte[] responseWire = response.Encode();
+        byte[] bareInitial = fixture("spnego-neg-token-init");
+        byte[] framedInitial = fixture("spnego-initial");
+        CheckDecode<SpnegoToken>(negotiation, responseWire, responseWire);
+        CheckDecode<SpnegoInitialToken>(initial, framedInitial, framedInitial);
+        if (((IGssContextToken)initial).Decode(bareInitial) is not SpnegoInitialToken decodedInitial ||
+            !decodedInitial.Encode(includeGssHeader: false).AsSpan().SequenceEqual(bareInitial))
+            throw new InvalidOperationException("SPNEGO interface decoding changed the bare initial token.");
+        CheckDecode<SpnegoResponseToken>(response, responseWire, responseWire);
+
+        var kerberos = new KerberosMechanismToken(ApplicationRequest.Decode(fixture("ap-req")));
+        var reply = new KerberosMechanismToken(ApplicationReply.Decode(fixture("ap-rep")));
+        var error = new KerberosMechanismToken(KerberosErrorMessage.Decode(fixture("krb-error")));
+        CheckDecode<KerberosMechanismToken>(kerberos, fixture("gss-ap-req"), fixture("gss-ap-req"));
+        if (CheckDecode<KerberosMechanismToken>(kerberos, reply.Encode(), reply.Encode()).Verify().Status != GssStatus.Failure ||
+            CheckDecode<KerberosMechanismToken>(kerberos, error.Encode(), error.Encode()).Verify() is not
+                { Status: GssStatus.Unavailable, ProtocolError: not null })
+            throw new InvalidOperationException("Unexpected status for a decoded Kerberos AP-REP or KRB-ERROR.");
+
+        CheckDecodeFailure(initial, responseWire);
+        CheckDecodeFailure(response, fixture("spnego-initial"));
+        CheckDecodeFailure(negotiation, fixture("gss-ap-req"));
+        CheckDecodeFailure(kerberos, fixture("spnego-initial"));
+        CheckDecodeFailure(kerberos, new byte[] { 0x60, 0x01 });
+    }
+
+    private static T CheckDecode<T>(IGssContextToken decoder, byte[] wire, byte[] expected) where T : IGssContextToken
+    {
+        if (decoder.Decode(wire) is T token && !ReferenceEquals(decoder, token) &&
+            token.Encode().AsSpan().SequenceEqual(expected))
+            return token;
+        throw new InvalidOperationException($"Unexpected interface decode result for {typeof(T).Name}.");
+    }
+
+    private static void CheckDecodeFailure(IGssContextToken decoder, byte[] wire)
+    {
+        try { decoder.Decode(wire); }
+        catch (AsnContentException) { return; }
+        throw new InvalidOperationException($"{decoder.GetType().Name} accepted invalid context data through the interface.");
     }
 
     private static void CheckInitial(SpnegoInitialToken initial, byte[] encoded, bool includeGssHeader)

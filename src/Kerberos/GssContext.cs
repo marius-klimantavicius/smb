@@ -73,6 +73,12 @@ public struct GssLegacyContextFlags
 public interface IGssContextToken
 {
     byte[] Encode();
+
+    /// <summary>Decodes a new token using this token's format.</summary>
+    /// <exception cref="NotSupportedException">The token implementation does not provide an interface decoder.</exception>
+    IGssContextToken Decode(ReadOnlyMemory<byte> encoding)
+        => throw new NotSupportedException("This GSS context token does not support decoding through the interface.");
+
     GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null);
 }
 
@@ -82,6 +88,26 @@ public interface IGssMechanism
     Task AcquireCredentialsAsync(CancellationToken cancellationToken = default);
     Task<GssInitiatorContext> InitSecurityContextAsync(CancellationToken cancellationToken = default);
     GssContextResult AcceptSecurityContext(IGssContextToken token, IPAddress? clientAddress = null);
+
+    /// <summary>Creates a detached integrity token for the message.</summary>
+    /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
+    GssMicToken GetMic(ReadOnlySpan<byte> message)
+        => throw new NotSupportedException("This GSS mechanism does not support MIC generation.");
+
+    /// <summary>Verifies a detached integrity token against the message.</summary>
+    /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
+    bool VerifyMic(ReadOnlySpan<byte> message, GssMicToken token)
+        => throw new NotSupportedException("This GSS mechanism does not support MIC verification.");
+
+    /// <summary>Creates an integrity-protected token containing the message.</summary>
+    /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
+    GssWrapToken Wrap(ReadOnlySpan<byte> message)
+        => throw new NotSupportedException("This GSS mechanism does not support wrapping messages.");
+
+    /// <summary>Verifies the wrapped token and returns its message after successful verification.</summary>
+    /// <exception cref="NotSupportedException">The mechanism does not support this operation.</exception>
+    byte[] Unwrap(GssWrapToken token)
+        => throw new NotSupportedException("This GSS mechanism does not support unwrapping messages.");
 }
 
 public sealed record GssInitiatorContext(IGssContextToken Token, EncryptionKey SessionKey);

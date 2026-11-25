@@ -51,6 +51,7 @@ public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]
     }
 
     byte[] IGssContextToken.Encode() => Encode();
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 
     public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
     {
@@ -111,6 +112,8 @@ public sealed record SpnegoResponseToken(SpnegoState State, string? SupportedMec
     public static SpnegoResponseToken Decode(ReadOnlyMemory<byte> encoding)
         => Spnego.Decode(encoding).Response ?? throw new AsnContentException("Expected SPNEGO response token.");
 
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
+
     public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
     {
         if (!Spnego.IsKerberosMechanism(SupportedMechanism))
@@ -156,6 +159,10 @@ public static class Spnego
     public const string MicrosoftKerberosOid = "1.2.840.48018.1.2.2";
     public const string SpnegoOid = "1.3.6.1.5.5.2";
     public const string IakerbOid = "1.3.6.1.5.2.5";
+
+    public const string KerberosApRequestTokenId = "0100";
+    public const string KerberosApReplyTokenId = "0200";
+    public const string KerberosErrorTokenId = "0300";
 
     public static (SpnegoInitialToken? Initial, SpnegoResponseToken? Response) Decode(ReadOnlyMemory<byte> encoding)
     {
@@ -249,6 +256,8 @@ public sealed class SpnegoToken : IGssContextToken
         return initial is not null ? new(initial) : new(response!);
     }
 
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
+
     public byte[] Encode() => Initial?.Encode() ?? Response!.Encode();
 
     public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
@@ -257,6 +266,10 @@ public sealed class SpnegoToken : IGssContextToken
 
 public sealed class KerberosMechanismToken : IGssContextToken
 {
+    private static readonly byte[] ApRequestId = Convert.FromHexString(Spnego.KerberosApRequestTokenId);
+    private static readonly byte[] ApReplyId = Convert.FromHexString(Spnego.KerberosApReplyTokenId);
+    private static readonly byte[] ErrorId = Convert.FromHexString(Spnego.KerberosErrorTokenId);
+
     public string Oid => Spnego.KerberosOid;
     public ApplicationRequest? Request { get; }
     public ApplicationReply? Reply { get; }
@@ -279,22 +292,24 @@ public sealed class KerberosMechanismToken : IGssContextToken
 
         ReadOnlyMemory<byte> data = outer.ReadEncodedValue();
         outer.ThrowIfNotEmpty();
-        return id[0] switch
-        {
-            1 => new(ApplicationRequest.Decode(data)),
-            2 => new(ApplicationReply.Decode(data)),
-            3 => new(KerberosErrorMessage.Decode(data)),
-            _ => throw new AsnContentException("Unsupported Kerberos GSS token identifier.")
-        };
+        if (id.SequenceEqual(ApRequestId))
+            return new(ApplicationRequest.Decode(data));
+        if (id.SequenceEqual(ApReplyId))
+            return new(ApplicationReply.Decode(data));
+        if (id.SequenceEqual(ErrorId))
+            return new(KerberosErrorMessage.Decode(data));
+        throw new AsnContentException("Unsupported Kerberos GSS token identifier.");
     }
+
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 
     public byte[] Encode()
     {
         if (Request is not null)
-            return Spnego.Wrap(Spnego.KerberosOid, [1, 0, .. Request.Encode()]);
+            return Spnego.Wrap(Spnego.KerberosOid, [.. ApRequestId, .. Request.Encode()]);
         if (Reply is not null)
-            return Spnego.Wrap(Spnego.KerberosOid, [2, 0, .. Reply.Encode()]);
-        return Spnego.Wrap(Spnego.KerberosOid, [3, 0, .. Error!.Encode()]);
+            return Spnego.Wrap(Spnego.KerberosOid, [.. ApReplyId, .. Reply.Encode()]);
+        return Spnego.Wrap(Spnego.KerberosOid, [.. ErrorId, .. Error!.Encode()]);
     }
 
     public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
