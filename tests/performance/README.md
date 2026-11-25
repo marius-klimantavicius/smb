@@ -199,6 +199,12 @@ The lifecycle run warms four batches and measures four more batches of 16 SMB se
 
 A measured Linux run held 33 additional socket descriptors and 12 VFS handles in each loaded batch. After teardown all four batches had zero additional socket descriptors and zero open handles. Every tracked server, client and VFS handle was unreachable after collection, 0 of 29 per batch. Managed heap changes after teardown ranged from −306,056 to +389,336 bytes relative to the warmed baseline. Full-heap measurements include shared runtime and pool retention. Results from one process run are observational and carry no timing or heap-growth pass threshold.
 
+The pinned Go server passed its own disconnect, listener shutdown, and change notification tests. These use its goroutine counts and separate fixtures.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^Test(NoLeakOnDisconnect|NoLeakOnGracefulShutdown|ShutdownClosesListener|EndToEnd_ChangeNotify)$' -v ./smb/server
+```
+
 ### Managed pending operations
 
 Build a clean archive of a revision that includes the probes, then run the existing Linux Release lifecycle harness. Each trial starts a fresh process and alternates the two teardown orders within that process.
@@ -224,11 +230,9 @@ The harness verifies that the pending objects survive full collection while in u
 
 The standard build excludes the probes. Use the standard build for framing and heap comparisons.
 
-The pinned Go server passed its own disconnect, listener shutdown, and change notification tests. These use its goroutine counts and separate fixtures.
+At `958c7eb`, five fresh Linux x64 Release processes on CPUs 8–15 produced 20 measured batches, ten in each teardown order. All 560 observed read tasks and 320 notification records became unreachable at the expected stage. Each batch loaded 33 additional socket descriptors and 12 VFS handles. At the first teardown sample, client-first runs had one additional socket descriptor for the listener and server-first runs had 16 for the clients. VFS handle counts were zero at that point in both orders. The fully drained socket delta was zero in every batch. [Per-trial output](Results/pending-operations-958c7eb.txt)
 
-```sh
-GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^Test(NoLeakOnDisconnect|NoLeakOnGracefulShutdown|ShutdownClosesListener|EndToEnd_ChangeNotify)$' -v ./smb/server
-```
+All ten standard Linux Release test executables passed from a separate clean archive, and the standard server assembly contained no probe symbols. In a disposable diagnostic build that strongly rooted the final read tasks and notification records, the check reported all 24 retained objects after client disconnect.
 
 ### Paired lifecycle comparison
 

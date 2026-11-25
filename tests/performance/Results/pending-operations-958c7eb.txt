@@ -1,0 +1,125 @@
+managed_revision=958c7eb1f0488b5f4e50a3293854d9d035c7588e
+2026-11-25T14:32:56Z
+Linux 6.8.0-138-generic x86_64 GNU/Linux
+CPU(s):                                  32
+Model name:                              AMD Ryzen 9 7950X 16-Core Processor
+Cpus_allowed_list:	8-15
+archive_fs=ext4
+10.0.114
+Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+configuration=Release restore=locked SmbLifecycleProbes=true
+
+Trial 1
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1314 | False
+256 | 10000 | 224.0 | 959 | True
+4096 | 10000 | 64.0 | 742 | False
+4096 | 10000 | 224.0 | 928 | True
+131072 | 2000 | 869.3 | 11469 | False
+131072 | 2000 | 1012.5 | 11565 | True
+Warm baseline managed heap bytes 2799312
+round | teardown | loaded heap delta | drained heap delta | loaded socket delta | drained socket delta | VFS handles loaded/drained | reachable fixtures
+1 | disconnect then dispose | 139600 | -534296 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+2 | dispose then disconnect | 147080 | -526416 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+3 | disconnect then dispose | 148392 | -509320 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+4 | dispose then disconnect | 165888 | -508464 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+
+Trial 2
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1281 | False
+256 | 10000 | 224.0 | 942 | True
+4096 | 10000 | 64.0 | 772 | False
+4096 | 10000 | 224.0 | 944 | True
+131072 | 2000 | 563.7 | 16538 | False
+131072 | 2000 | 944.1 | 12116 | True
+Warm baseline managed heap bytes 2666296
+round | teardown | loaded heap delta | drained heap delta | loaded socket delta | drained socket delta | VFS handles loaded/drained | reachable fixtures
+1 | disconnect then dispose | 147048 | -526936 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+2 | dispose then disconnect | 153576 | -379888 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+3 | disconnect then dispose | 294848 | -379936 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+4 | dispose then disconnect | 295272 | -246888 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+
+Trial 3
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1301 | False
+256 | 10000 | 224.0 | 954 | True
+4096 | 10000 | 64.0 | 772 | False
+4096 | 10000 | 224.0 | 958 | True
+131072 | 2000 | 563.7 | 16164 | False
+131072 | 2000 | 944.1 | 11555 | True
+Warm baseline managed heap bytes 2659104
+round | teardown | loaded heap delta | drained heap delta | loaded socket delta | drained socket delta | VFS handles loaded/drained | reachable fixtures
+1 | disconnect then dispose | 139256 | -518528 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+2 | dispose then disconnect | 162568 | -371952 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+3 | disconnect then dispose | 302856 | -240584 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+4 | dispose then disconnect | 434840 | -238224 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+
+Trial 4
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1267 | False
+256 | 10000 | 224.0 | 1012 | True
+4096 | 10000 | 64.0 | 833 | False
+4096 | 10000 | 224.0 | 964 | True
+131072 | 2000 | 496.1 | 17201 | False
+131072 | 2000 | 944.1 | 12246 | True
+Warm baseline managed heap bytes 2536480
+round | teardown | loaded heap delta | drained heap delta | loaded socket delta | drained socket delta | VFS handles loaded/drained | reachable fixtures
+1 | disconnect then dispose | 138952 | -526080 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+2 | dispose then disconnect | 155080 | -256864 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+3 | disconnect then dispose | 417944 | -255768 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+4 | dispose then disconnect | 419008 | -124168 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+
+Trial 5
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1308 | False
+256 | 10000 | 224.0 | 953 | True
+4096 | 10000 | 64.0 | 775 | False
+4096 | 10000 | 224.0 | 963 | True
+131072 | 2000 | 496.1 | 15560 | False
+131072 | 2000 | 944.1 | 11452 | True
+Warm baseline managed heap bytes 2657696
+round | teardown | loaded heap delta | drained heap delta | loaded socket delta | drained socket delta | VFS handles loaded/drained | reachable fixtures
+1 | disconnect then dispose | 140192 | -512344 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+2 | dispose then disconnect | 168816 | -365576 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
+3 | disconnect then dispose | 309016 | -365976 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after client disconnect 0/0 of 16/8
+  after client disconnect: socket delta 1, open VFS handles 0
+4 | dispose then disconnect | 309016 | -350352 | 33 | 0 | 12/0 | 0/29
+  live read tasks / CHANGE_NOTIFY records: loaded 16/8; before teardown 16/8; completed while connected and still reachable 0/0 of 12/8; remaining after server dispose 0/0 of 16/8
+  after server dispose: socket delta 16, open VFS handles 0
