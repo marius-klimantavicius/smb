@@ -22,6 +22,7 @@ internal static partial class ResponseBufferTests
         await TestShareReadFileLargeSizeHintAsync(token);
         await TestShareCleanupAsync(token);
         await TestWritePositionAsync(token);
+        await TestCopyResultsAsync(token);
         await TestNegativeOffsetIoAsync(token);
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
@@ -533,7 +534,7 @@ internal static partial class ResponseBufferTests
             await server.DisposeAsync();
         }
 
-        private static byte[] EncodeBody(Action<ArrayBufferWriter<byte>> append)
+        internal static byte[] EncodeBody(Action<ArrayBufferWriter<byte>> append)
         {
             var writer = new ArrayBufferWriter<byte>();
             Header.Create(0).Append(writer);

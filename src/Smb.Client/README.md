@@ -33,7 +33,7 @@ A token passed when dialing or mounting applies to that operation. Call `WithCon
 | `Share.ReadDir`, `ReadFile`, `WriteFile`, `Statfs`, `Glob`, `DirFS` | `ReadDirectoryAsync`, `ReadFileAsync`, `WriteFileAsync`, `StatFileSystemAsync`, `GlobAsync`, `DirFS` |
 | `File.Close`, `Name`, `Read`, `ReadAt`, `Write`, `WriteAt`, `WriteString` | `SmbFile.CloseAsync`, `Name`, `ReadAsync`, `ReadAtAsync`, `WriteAsync`, `WriteAtAsync`, `WriteStringAsync` |
 | `File.Readdir`, `Readdirnames`, `Seek`, `Stat`, `Statfs`, `Sync`, `Truncate`, `Chmod` | `ReadDirectoryAsync`, `ReadDirectoryNamesAsync`, `SeekAsync`, `StatAsync`, `StatFileSystemAsync`, `FlushAsync`, `TruncateAsync`, `ChmodAsync` |
-| `File.ReadFrom`, `WriteTo` | `ReadFromAsync`, `WriteToAsync`, `CopyToAsync` |
+| `File.ReadFrom`, `WriteTo` | `ReadFromWithResultAsync`, `WriteToWithResultAsync` return the count and error. `ReadFromAsync`, `WriteToAsync`, and `CopyToAsync` throw on failure. |
 | `FileStat`, `FileFsInfo` | `SmbFileStat`, `SmbFileSystemInfo` |
 | `FileStat.Sys`, `Mode`, `IsDir` | The `SmbFileStat` object itself, `Mode` and `FileAttributes`, `IsDirectory` |
 | `TransportError`, `InternalError`, `InvalidResponseError`, `ResponseError`, `ContextError` | `SmbTransportException`, `SmbInternalException`, `SmbInvalidResponseException`, `SmbResponseException`, `SmbContextException` |
@@ -41,6 +41,8 @@ A token passed when dialing or mounting applies to that operation. Call `WithCon
 | Deprecated `Client`, `RemoteFileSystem`, `RemoteFile`, `RemoteFileStat`, `MaxReadSizeLimit` | `SmbSession`, `SmbShare`, `SmbFile`, `SmbFileStat`, obsolete `SmbFile.MaxReadSizeLimit`. C# consumers can define a source alias with `using`. |
 
 A stream read at EOF returns zero. Directory reads with a positive count return the final partial page, then throw `EndOfStreamException` when no entries remain. A zero or negative count returns all remaining entries, including an empty list at EOF. Remote access-denied and file-not-found statuses map to .NET exception types inside the corresponding `SmbPathException` or `SmbLinkException` and retain the original status as an inner `SmbResponseException`.
+
+`SmbCopyResult.BytesCopied` counts bytes from completed stream writes. A failed server-side copy reports `-1` and an `SmbLinkException`. On success, `SmbCopyResult.Error` is null. Argument validation and cancellation throw exceptions.
 
 `SmbShare.ReadFileAsync` and `SmbDirectoryFileSystem.ReadFileAsync` return the file contents through EOF. If a read fails, including when canceled, `SmbPathException.PartialData` exposes the bytes from completed read windows. A read window can span several SMB READ requests. A failure discards bytes received in that window. The property is empty when no data was completed, such as when the file could not be opened.
 

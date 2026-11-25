@@ -1,0 +1,264 @@
+using Smb.Client;
+using Smb.Wire;
+using static Smb.Client.ClientWire;
+using static Smb.Wire.WireConstants;
+
+internal static partial class ResponseBufferTests
+{
+    private const int CopyReadSize = 4;
+    private static readonly byte[] CopyData = "this is a partial read test data"u8.ToArray();
+    private static readonly WireId CopyDestinationId = new([3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]);
+
+    private static async Task TestCopyResultsAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        Task<SmbFile> open = share.OpenFileAsync("copy-source.bin", FileMode.Open, FileAccess.ReadWrite,
+            cancellationToken: token);
+        await peer.RespondCreateAsync(token, size: (ulong)CopyData.Length);
+        SmbFile file = await open;
+        var readError = new IOException("copy source failed");
+        var writeError = new IOException("copy destination failed");
+
+        byte[] prefix = CopyData[..(2 * CopyReadSize)];
+        Task<int> write = file.WriteStringAsync("this", token);
+        await RespondToCopyWritesAsync(peer, prefix[..CopyReadSize], token);
+        CheckCopyCount(await write, CopyReadSize);
+        CheckCopyPosition(file, CopyReadSize);
+
+        file.Position = 0;
+        byte[] buffer = new byte[CreditAccount.PayloadPerCredit];
+        ValueTask<int> read = file.ReadAsync(buffer.AsMemory(), token);
+        await RespondToCopyReadsAsync(peer, CopyReadSize, token);
+        CheckCopyCount(await read, CopyReadSize);
+        CheckCopyBytes(buffer.AsSpan(0, CopyReadSize), prefix.AsSpan(0, CopyReadSize));
+        CheckCopyPosition(file, CopyReadSize);
+
+        file.Position = 0;
+        using (var source = new ShortCopyReader(CopyData))
+        {
+            Task<SmbCopyResult> copy = file.ReadFromWithResultAsync(source, token);
+            await RespondToCopyWritesAsync(peer, CopyData, token);
+            CheckCopyResult(await copy, CopyData.Length, null);
+            CheckCopyPosition(file, CopyData.Length);
+        }
+
+        foreach (bool useResult in new[] { true, false })
+        {
+            file.Position = 0;
+            using var source = new ShortCopyReader(prefix, readError);
+            Task copy = useResult ? file.ReadFromWithResultAsync(source, token) : file.ReadFromAsync(source, token);
+            await RespondToCopyWritesAsync(peer, prefix, token);
+            if (copy is Task<SmbCopyResult> result)
+                CheckCopyResult(await result, prefix.Length, readError);
+            else
+                await ExpectCopyErrorAsync(copy, readError);
+            CheckCopyPosition(file, prefix.Length);
+        }
+
+        file.Position = 0;
+        using (var destination = new MemoryStream())
+        {
+            Task<SmbCopyResult> copy = file.WriteToWithResultAsync(destination, token);
+            await RespondToCopyReadsAsync(peer, CopyData.Length, token);
+            Message eof = await peer.ReceiveReadAsync((ulong)CopyData.Length, CreditAccount.PayloadPerCredit, token);
+            await peer.RespondErrorAsync(eof, StatusEndOfFile, token);
+            CheckCopyResult(await copy, CopyData.Length, null);
+            CheckCopyPosition(file, CopyData.Length);
+            CheckCopyBytes(destination.ToArray(), CopyData);
+        }
+
+        Func<Stream, Task>[] copyOperations =
+        [
+            destination => file.WriteToWithResultAsync(destination, token),
+            destination => file.WriteToAsync(destination, token),
+            destination => file.CopyToAsync(destination, CreditAccount.PayloadPerCredit, token)
+        ];
+        foreach (Func<Stream, Task> copyTo in copyOperations)
+        {
+            file.Position = 0;
+            using var destination = new FailingCopyWriter(writeError);
+            Task copy = copyTo(destination);
+            await RespondToCopyReadsAsync(peer, prefix.Length, token);
+            if (copy is Task<SmbCopyResult> result)
+                CheckCopyResult(await result, CopyReadSize, writeError);
+            else
+                await ExpectCopyErrorAsync(copy, writeError);
+            CheckCopyPosition(file, prefix.Length);
+            CheckCopyBytes(destination.ToArray(), prefix.AsSpan(0, CopyReadSize));
+        }
+
+        using var canceledSource = new ShortCopyReader(CopyData);
+        Task canceled = file.ReadFromWithResultAsync(canceledSource, new CancellationToken(true));
+        try { await canceled; }
+        catch (OperationCanceledException) when (canceled.IsCanceled) { }
+        if (!canceled.IsCanceled)
+            throw new InvalidOperationException("Expected the ordinary stream cancellation to cancel the copy task.");
+
+        await ExpectCanceledAsync(file.WriteToWithResultAsync(Stream.Null, new CancellationToken(true)));
+        try
+        {
+            await file.ReadFromWithResultAsync(file, token);
+            throw new InvalidOperationException("Expected copying a handle onto itself to fail.");
+        }
+        catch (ArgumentException error) when (error.ParamName == "destination") { }
+
+        await TestServerCopyResultAsync(peer, share, file, token);
+        Task close = file.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
+    }
+
+    private static async Task RespondToCopyWritesAsync(Peer peer, byte[] data, CancellationToken token)
+    {
+        using var written = new MemoryStream();
+        for (int offset = 0; offset < data.Length; offset += CopyReadSize)
+        {
+            Message request = await peer.ReceiveAsync(CmdWrite, token);
+            ClientWriteRequest fields = ClientRequestWire.DecodeWrite(request.Body);
+            int length = Math.Min(CopyReadSize, data.Length - offset);
+            if (fields.Offset != (ulong)offset || fields.Data.Length != length)
+                throw new InvalidOperationException($"Expected a copy WRITE of {length} bytes at offset {offset}.");
+            written.Write(fields.Data.Span);
+            await peer.RespondAsync(request, ClientResponseWire.EncodeWrite((uint)length, 0), token);
+        }
+        CheckCopyBytes(written.ToArray(), data);
+    }
+
+    private static async Task RespondToCopyReadsAsync(Peer peer, int length, CancellationToken token)
+    {
+        for (int offset = 0; offset < length; offset += CopyReadSize)
+        {
+            Message request = await peer.ReceiveReadAsync((ulong)offset, CreditAccount.PayloadPerCredit, token);
+            await peer.RespondReadAsync(request, CopyData[offset..(offset + CopyReadSize)], token);
+        }
+    }
+
+    private static async Task TestServerCopyResultAsync(Peer peer, SmbShare share, SmbFile source,
+        CancellationToken token)
+    {
+        Task<SmbFile> open = share.CreateAsync("copy-destination.bin", token);
+        Message request = await peer.ReceiveAsync(CmdCreate, token);
+        var create = new CreateResponse { FileId = CopyDestinationId };
+        await peer.RespondAsync(request, Peer.EncodeBody(create.Append), token);
+        SmbFile destination = await open;
+
+        try
+        {
+            await source.WriteToWithResultAsync(destination, new CancellationToken(true));
+            throw new InvalidOperationException("Expected server-copy cancellation to throw.");
+        }
+        catch (SmbLinkException canceled) when (canceled.InnerException is SmbContextException) { }
+
+        source.Position = 0;
+        destination.Position = 3;
+
+        Task<SmbCopyResult> copy = destination.ReadFromWithResultAsync(source, token);
+        await RespondToServerCopyAsync(peer, StatusAccessDenied, token);
+        SmbCopyResult result = await copy;
+        if (result.BytesCopied != -1 || result.Error is not SmbLinkException
+            {
+                Operation: "copy",
+                InnerException: UnauthorizedAccessException
+                    { InnerException: SmbResponseException { Status: StatusAccessDenied } }
+            } error ||
+            error.OldPath != source.Name || error.NewPath != destination.Name)
+            throw new InvalidOperationException("Expected a server-copy link error with count -1.", result.Error);
+        CheckCopyPosition(source, CopyData.Length);
+        CheckCopyPosition(destination, 3);
+
+        source.Position = 0;
+        copy = source.WriteToWithResultAsync(destination, token);
+        await RespondToServerCopyAsync(peer, StatusSuccess, token);
+        CheckCopyResult(await copy, CopyData.Length, null);
+        CheckCopyPosition(source, CopyData.Length);
+        CheckCopyPosition(destination, 3);
+
+        Task close = destination.CloseAsync(token);
+        request = await peer.ReceiveAsync(CmdClose, token);
+        var response = new CloseResponse();
+        await peer.RespondAsync(request, Peer.EncodeBody(response.Append), token);
+        await close;
+    }
+
+    private static async Task RespondToServerCopyAsync(Peer peer, uint status, CancellationToken token)
+    {
+        Message request = await peer.ReceiveAsync(CmdIoctl, token);
+        ClientIoctlRequest ioctl = ClientRequestWire.DecodeIoctl(request.Body);
+        if (ioctl.ControlCode != FSCTLSrvRequestResumeKey || ioctl.FileId.Equals(CopyDestinationId))
+            throw new InvalidOperationException("Expected a resume key request on the source handle.");
+        byte[] key = new byte[28];
+        key.AsSpan(0, 24).Fill(9);
+        await peer.RespondAsync(request, ClientResponseWire.EncodeIoctl(ioctl.ControlCode, ioctl.FileId, 1, null, key), token);
+
+        request = await peer.ReceiveAsync(CmdQueryInfo, token);
+        byte[] info = new byte[24];
+        Put64(info.AsSpan(8), (ulong)CopyData.Length);
+        await peer.RespondAsync(request, ClientResponseWire.EncodeInfo(info), token);
+
+        request = await peer.ReceiveAsync(CmdIoctl, token);
+        ioctl = ClientRequestWire.DecodeIoctl(request.Body);
+        if (ioctl.ControlCode != FSCTLSrvCopychunk || !ioctl.FileId.Equals(CopyDestinationId) ||
+            !ioctl.Input.Span.SequenceEqual(ClientCopyWire.EncodeCopy(key.AsSpan(0, 24),
+                [new ClientCopyChunk(0, 3, (uint)CopyData.Length)])))
+            throw new InvalidOperationException("Expected the copy chunk on the destination handle at the requested offsets.");
+        if (status != StatusSuccess)
+        {
+            await peer.RespondErrorAsync(request, status, token);
+            return;
+        }
+
+        byte[] counts = new byte[12];
+        Put32(counts, 1);
+        Put32(counts.AsSpan(4), (uint)CopyData.Length);
+        Put32(counts.AsSpan(8), (uint)CopyData.Length);
+        await peer.RespondAsync(request, ClientResponseWire.EncodeIoctl(ioctl.ControlCode, ioctl.FileId, 1, null, counts), token);
+    }
+
+    private static void CheckCopyResult(SmbCopyResult result, long count, Exception? error)
+    {
+        if (result.BytesCopied != count || !ReferenceEquals(result.Error, error))
+            throw new InvalidOperationException($"Expected a copy count of {count}, got {result.BytesCopied}.", result.Error);
+    }
+
+    private static void CheckCopyCount(long actual, long expected)
+    {
+        if (actual != expected)
+            throw new InvalidOperationException($"Expected {expected} bytes, got {actual}.");
+    }
+
+    private static void CheckCopyPosition(SmbFile file, long position)
+    {
+        if (file.Position != position)
+            throw new InvalidOperationException($"Expected {file.Name} at offset {position}, got {file.Position}.");
+    }
+
+    private static void CheckCopyBytes(ReadOnlySpan<byte> actual, ReadOnlySpan<byte> expected)
+    {
+        if (!actual.SequenceEqual(expected))
+            throw new InvalidOperationException("Copy contents differ from the fixture data.");
+    }
+
+    private static async Task ExpectCopyErrorAsync(Task copy, IOException expected)
+    {
+        try { await copy; }
+        catch (IOException error) when (ReferenceEquals(error, expected)) { return; }
+        throw new InvalidOperationException("Expected the original stream error.");
+    }
+
+    private sealed class ShortCopyReader(byte[] data, IOException? error = null) : MemoryStream(data, writable: false)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            error is not null && Position == Length
+                ? ValueTask.FromException<int>(error)
+                : base.ReadAsync(buffer[..Math.Min(CopyReadSize, buffer.Length)], cancellationToken);
+    }
+
+    private sealed class FailingCopyWriter(IOException error) : MemoryStream
+    {
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Length >= CopyReadSize
+                ? ValueTask.FromException(error)
+                : base.WriteAsync(buffer, cancellationToken);
+    }
+}

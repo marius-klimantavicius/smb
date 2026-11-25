@@ -6,13 +6,18 @@ namespace Smb.Client;
 public sealed partial class SmbFile
 {
     /// <summary>Copies data from a stream. SMB files on the same share use server-side copy when supported.</summary>
-    public async Task<long> ReadFromAsync(Stream source, CancellationToken cancellationToken = default)
+    public async Task<long> ReadFromAsync(Stream source, CancellationToken cancellationToken = default) =>
+        (await ReadFromWithResultAsync(source, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
+
+    /// <summary>Copies data from a stream and reports the count with any I/O error.</summary>
+    /// <remarks>Argument validation and cancellation throw exceptions. Same-share SMB files use server-side copy when supported.</remarks>
+    public async Task<SmbCopyResult> ReadFromWithResultAsync(Stream source, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
         int size = MaxWriteSize;
         if (source is SmbFile file && ReferenceEquals(file.share, share) && !ReferenceEquals(file, this))
         {
-            long? copied = await file.CopyOnServerAsync(this, cancellationToken).ConfigureAwait(false);
+            SmbCopyResult? copied = await file.CopyOnServerAsync(this, cancellationToken).ConfigureAwait(false);
             if (copied.HasValue)
                 return copied.Value;
             size = Math.Min(MaxReadSize, size);
@@ -21,13 +26,18 @@ public sealed partial class SmbFile
     }
 
     /// <summary>Copies data to a stream. SMB files on the same share use server-side copy when supported.</summary>
-    public async Task<long> WriteToAsync(Stream destination, CancellationToken cancellationToken = default)
+    public async Task<long> WriteToAsync(Stream destination, CancellationToken cancellationToken = default) =>
+        (await WriteToWithResultAsync(destination, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
+
+    /// <summary>Copies data to a stream and reports the count with any I/O error.</summary>
+    /// <remarks>Argument validation and cancellation throw exceptions. Same-share SMB files use server-side copy when supported.</remarks>
+    public async Task<SmbCopyResult> WriteToWithResultAsync(Stream destination, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
         int size = MaxReadSize;
         if (destination is SmbFile file && ReferenceEquals(file.share, share) && !ReferenceEquals(file, this))
         {
-            long? copied = await CopyOnServerAsync(file, cancellationToken).ConfigureAwait(false);
+            SmbCopyResult? copied = await CopyOnServerAsync(file, cancellationToken).ConfigureAwait(false);
             if (copied.HasValue)
                 return copied.Value;
             size = Math.Min(MaxWriteSize, size);
@@ -41,14 +51,18 @@ public sealed partial class SmbFile
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSize);
         if (destination is SmbFile file && ReferenceEquals(file.share, share) && !ReferenceEquals(file, this))
         {
-            long? copied = await CopyOnServerAsync(file, cancellationToken).ConfigureAwait(false);
-            if (copied.HasValue)
+            SmbCopyResult? copied = await CopyOnServerAsync(file, cancellationToken).ConfigureAwait(false);
+            if (copied is SmbCopyResult result)
+            {
+                result.GetBytesCopiedOrThrow();
                 return;
+            }
         }
-        await CopyStreamAsync(this, destination, bufferSize, cancellationToken).ConfigureAwait(false);
+        (await CopyStreamAsync(this, destination, bufferSize, cancellationToken).ConfigureAwait(false))
+            .GetBytesCopiedOrThrow();
     }
 
-    private async Task<long?> CopyOnServerAsync(SmbFile destination, CancellationToken token)
+    private async Task<SmbCopyResult?> CopyOnServerAsync(SmbFile destination, CancellationToken token)
     {
         using var scope = new CancellationScope(share.ContextToken, token);
         SmbFile first = lockOrder < destination.lockOrder ? this : destination;
@@ -61,7 +75,8 @@ public sealed partial class SmbFile
                 await second.sequential.WaitAsync(scope.Token).ConfigureAwait(false);
                 try
                 {
-                    return await CopyOnServerCoreAsync(destination, scope.Token).ConfigureAwait(false);
+                    long? copied = await CopyOnServerCoreAsync(destination, scope.Token).ConfigureAwait(false);
+                    return copied is long count ? new SmbCopyResult(count, null) : null;
                 }
                 finally
                 {
@@ -75,10 +90,13 @@ public sealed partial class SmbFile
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
-            throw new SmbLinkException("copy", Name, destination.Name,
+            var error = new SmbLinkException("copy", Name, destination.Name,
                 exception is OperationCanceledException and not SmbContextException
                     ? new SmbContextException((OperationCanceledException)exception)
                     : exception);
+            if (SmbShare.CausedBy<OperationCanceledException>(error))
+                throw error;
+            return new SmbCopyResult(-1, error);
         }
     }
 
@@ -125,7 +143,7 @@ public sealed partial class SmbFile
         return total;
     }
 
-    private static async Task<long> CopyStreamAsync(Stream source, Stream destination, int bufferSize,
+    private static async Task<SmbCopyResult> CopyStreamAsync(Stream source, Stream destination, int bufferSize,
         CancellationToken token)
     {
         if (ReferenceEquals(source, destination))
@@ -134,17 +152,22 @@ public sealed partial class SmbFile
             throw new SmbInternalException("the server does not support transferring file data");
 
         byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        long copied = 0;
         try
         {
-            long copied = 0;
             while (true)
             {
                 int count = await source.ReadAsync(buffer.AsMemory(0, bufferSize), token).ConfigureAwait(false);
                 if (count == 0)
-                    return copied;
+                    return new SmbCopyResult(copied, null);
                 await destination.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
                 copied += count;
             }
+        }
+        catch (Exception exception) when (SmbShare.IsOperationError(exception) &&
+            !SmbShare.CausedBy<OperationCanceledException>(exception))
+        {
+            return new SmbCopyResult(copied, exception);
         }
         finally
         {
