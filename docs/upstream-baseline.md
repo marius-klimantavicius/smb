@@ -178,3 +178,9 @@ On Linux, two independent sessions from go-smb2 `82da9ad` connected to the Go an
 Repeating the workload with a directory named `test` and names such as `test/f07` reproduced an upstream path quirk. The example receives SMB paths containing backslashes and parses them using Go slash-path semantics. Both servers consequently listed 21 entries at the root and zero under `test`; both still read the final byte through the name used to write it. This run used the managed host built from `8fcee57`.
 
 All nine Release suites passed again at `a68e359` on Linux x64 and the same Windows Server 2022 and 2025 builds. This revision includes keytab timestamp selection, in-memory directory synchronization, and the Unix directory allocation change. The Linux package check passed for all seven packages and their three independent consumers.
+
+### Standalone client directory EOF and glob cancellation
+
+The Go and C# clients each opened a directory containing a single file named `a.txt` on both the Go and C# local-disk servers. All four pairings returned one name for a two-entry request, reported EOF on the next one-entry request, and returned an empty successful result when asked for all remaining entries. The managed client's positive-count EOF is `EndOfStreamException`. A previously canceled share context produced zero matches for both `docs/a.txt` and `docs/*.txt` on all four pairings. The managed binaries came from `7af3884`.
+
+The adapter still treats its configured root as a literal path. In a directory named `notes[1]` containing only `a.txt`, the managed adapter found the file with `*.txt`; pinned go-smb2 treated the root as part of the glob and returned no matches. [Client API behavior](../src/Smb.Client/README.md)
