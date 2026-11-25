@@ -15,6 +15,10 @@ jcmturner/dnsutils/v2 v2.0.0 (Apache-2.0), DNS SRV discovery and ordering
 SHA-256 f9188186b672e547cfaef66107aa62d65054c5d4f10d4dcd1ff157d6bf8c275d
 License licenses/dnsutils.LICENSE
 
+jcmturner/goidentity/v6 v6.0.1 (Apache-2.0), identity and HTTP context contract
+SHA-256 243e6fd6ea9f3094eea32c55febade6d8aaa1b563db655b0c5327940e4719beb
+License licenses/goidentity.LICENSE
+
 jcmturner/rpc/v2 v2.0.3 (Apache-2.0), NDR PAC structures
 SHA-256 90c595355e5e2c9dc1e1ae71a88491a04c34d8791180098da103217cbf5f5574
 License licenses/rpc.LICENSE

@@ -1,6 +1,7 @@
-"""Pack and run independent .NET consumers using only a fresh local NuGet feed."""
+"""Verify the host distribution and NuGet consumers using only a fresh local feed."""
 
 from pathlib import Path
+import json
 import os
 import subprocess
 import tempfile
@@ -13,12 +14,19 @@ SHARED = {"Smb.Authentication", "Smb.Cryptography", "Smb.Transport", "Smb.Wire"}
 DEPENDENCIES = {name: set() for name in SHARED | {"Kerberos"}}
 DEPENDENCIES["Smb.Client"] = SHARED
 DEPENDENCIES["Smb.Server"] = SHARED | {"Kerberos"}
-UPSTREAM_NOTICES = {
+HOST_LIBRARIES = DEPENDENCIES["Smb.Server"] | {"Smb.Server"}
+UPSTREAM_LICENSES = {
     "Kerberos": ["gokrb5.LICENSE", "gokrb5.NOTICE"],
+    "Smb.Authentication": ["go-x-crypto-v0.54.0.LICENSE"],
     "Smb.Cryptography": ["go-smb2-cmac.LICENSE", "go-smb2-ccm.LICENSE"],
     "Smb.Server": ["go-smb-server.LICENSE", "go-filepath.LICENSE"],
     "Smb.Transport": ["go-smb-server.LICENSE", "go-smb2.LICENSE"],
 }
+KERBEROS_LICENSES = [
+    "aescts.LICENSE", "dnsutils.LICENSE", "go-stdlib.LICENSE", "go-x-crypto.LICENSE",
+    "go-x-net.LICENSE", "goidentity.LICENSE", "gorilla-securecookie.LICENSE",
+    "gorilla-sessions.LICENSE", "rpc.LICENSE",
+]
 
 CONSUMERS = {
     "Kerberos": '''
@@ -112,8 +120,21 @@ return port > 0 ? 0 : 1;
 }
 
 
-def dotnet(cwd, *args, env=None):
-    subprocess.run(["dotnet", *map(str, args)], cwd=cwd, env=env, check=True)
+def dotnet(cwd, *args, env=None, capture_output=False):
+    return subprocess.run(
+        ["dotnet", *map(str, args)], cwd=cwd, env=env, check=True,
+        capture_output=capture_output, text=True,
+    )
+
+
+def license_sources(name):
+    sources = [ROOT / "notices" / filename for filename in UPSTREAM_LICENSES.get(name, [])]
+    kerberos = ROOT / "src" / "Kerberos" / "Licenses"
+    if name == "Kerberos":
+        sources.extend(kerberos / filename for filename in KERBEROS_LICENSES)
+    elif name == "Smb.Authentication":
+        sources.append(kerberos / "go-x-crypto.LICENSE")
+    return sources
 
 
 def inspect_package(feed, name):
@@ -128,9 +149,7 @@ def inspect_package(feed, name):
         if f"lib/net10.0/{name}.dll" not in archive.namelist():
             raise ValueError(f"No .NET 10 assembly in {package.name}")
         project = ROOT / "src" / name
-        licenses = [ROOT / "notices" / filename for filename in UPSTREAM_NOTICES.get(name, [])]
-        licenses.extend((project / "Licenses").glob("*.LICENSE"))
-        notices = {f"licenses/{path.name}": path for path in licenses}
+        notices = {f"licenses/{path.name}": path for path in license_sources(name)}
         if name != "Smb.Server":
             notices["THIRD-PARTY-NOTICES.txt"] = project / "THIRD-PARTY-NOTICES.txt"
         for entry, source in notices.items():
@@ -139,12 +158,70 @@ def inspect_package(feed, name):
         return version
 
 
+def inspect_host(publish, command, env):
+    expected = {}
+    for name in sorted(HOST_LIBRARIES):
+        for source in license_sources(name):
+            entry = f"licenses/{source.name}"
+            if entry in expected and expected[entry] != source:
+                raise ValueError(f"Host license destination has multiple sources: {entry}")
+            expected[entry] = source
+        if name != "Smb.Server":
+            expected[f"{name}.THIRD-PARTY-NOTICES.txt"] = ROOT / "src" / name / "THIRD-PARTY-NOTICES.txt"
+
+    entries = [*publish.glob("*THIRD-PARTY-NOTICES.txt"), *(publish / "licenses").rglob("*")]
+    actual = {path.relative_to(publish).as_posix() for path in entries if path.is_file()}
+    if actual != expected.keys():
+        raise ValueError(f"{publish.name} has unexpected notices {sorted(actual - expected.keys())} "
+                         f"and missing notices {sorted(expected.keys() - actual)}")
+    for entry, source in expected.items():
+        if (publish / entry).read_bytes() != source.read_bytes():
+            raise ValueError(f"{publish.name} changed the original bytes of {entry}")
+
+    result = subprocess.run([*command, "--help"], cwd=publish, env=env, check=True,
+                            capture_output=True, text=True, timeout=30)
+    if not result.stdout.startswith("Usage\n") or "kerberos-auth" not in result.stdout:
+        raise ValueError(f"{publish.name} did not print Smb.Host help")
+    print(f"{publish.name} passed with {len(expected)} original license and notice files.", flush=True)
+
+
+def verify_host(scratch, feed, env):
+    project = ROOT / "src" / "Smb.Host" / "Smb.Host.csproj"
+    publish = scratch / "host-publish"
+    dotnet(ROOT, "publish", project, "-c", "Release", "--no-build", "-o", publish, env=env)
+    deps = json.loads((publish / "Smb.Host.deps.json").read_text(encoding="utf-8"))
+    actual = {key.split("/")[0]: entry["type"] for key, entry in deps["libraries"].items()}
+    expected = dict.fromkeys(HOST_LIBRARIES | {"Smb.Host"}, "project")
+    if actual != expected:
+        raise ValueError(f"Unexpected host runtime dependencies: {actual}")
+    inspect_host(publish, ["dotnet", publish / "Smb.Host.dll"], env)
+
+    rid = dotnet(ROOT, "msbuild", project, "-nologo", "-getProperty:NETCoreSdkRuntimeIdentifier",
+                 env=env, capture_output=True).stdout.strip()
+    # Use the installed apphost and keep RID-specific restore output out of the checked-in lock files.
+    # The single-file analyzer requires a NuGet pack even for a framework-dependent bundle.
+    options = (
+        "-r", rid, "-p:SelfContained=false", "-p:PublishSingleFile=true",
+        "-p:IncludeAllContentForSelfExtract=true", "-p:EnableSingleFileAnalyzer=false",
+        f"-p:ArtifactsPath={scratch / 'single-file-artifacts'}",
+    )
+    dotnet(ROOT, "restore", project, "--source", feed, *options,
+           "-p:RestorePackagesWithLockFile=false", f"-p:NuGetLockFilePath={scratch / 'unused.lock.json'}", env=env)
+    publish = scratch / "host-single-file"
+    dotnet(ROOT, "publish", project, "-c", "Release", "--no-restore", *options, "-o", publish, env=env)
+    if (publish / "Smb.Host.dll").exists():
+        raise ValueError("Single-file publish left Smb.Host.dll outside the bundle")
+    apphost = publish / ("Smb.Host.exe" if os.name == "nt" else "Smb.Host")
+    inspect_host(publish, [apphost], {**env, "DOTNET_BUNDLE_EXTRACT_BASE_DIR": str(scratch / "bundle")})
+
+
 def verify(scratch):
     feed = scratch / "feed"
     feed.mkdir()
     env = {**os.environ, "NUGET_PACKAGES": str(scratch / "package-cache")}
     dotnet(ROOT, "restore", "Smb.slnx", "--locked-mode", "--source", feed, env=env)
     dotnet(ROOT, "build", "Smb.slnx", "-c", "Release", "--no-restore", env=env)
+    verify_host(scratch, feed, env)
     versions = {}
     for name in sorted(DEPENDENCIES):
         dotnet(ROOT, "pack", ROOT / "src" / name, "-c", "Release", "--no-build", "-o", feed, env=env)

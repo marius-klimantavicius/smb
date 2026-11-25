@@ -1,0 +1,3 @@
+/notices/*.LICENSE -text
+/notices/*.NOTICE -text
+/src/Kerberos/Licenses/*.LICENSE -text

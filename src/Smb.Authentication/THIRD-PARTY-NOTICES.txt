@@ -52,6 +52,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The upstream algorithm reference for MD4 uses golang.org/x/crypto at
 v0.54.0 (go-smb-server) and v0.0.0-20200728195943-123391ffb6de (go-smb2).
+The original texts are in licenses/go-x-crypto-v0.54.0.LICENSE and
+licenses/go-x-crypto.LICENSE, respectively.
 Copyright (c) 2009 The Go Authors. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without

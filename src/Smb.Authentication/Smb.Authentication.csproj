@@ -9,6 +9,8 @@
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="" />
     <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Include="../../notices/go-x-crypto-v0.54.0.LICENSE" Pack="true" PackagePath="licenses/" />
+    <None Include="../Kerberos/Licenses/go-x-crypto.LICENSE" Pack="true" PackagePath="licenses/" />
     <InternalsVisibleTo Include="Smb.Authentication.Tests" />
   </ItemGroup>
 </Project>
