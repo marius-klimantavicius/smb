@@ -253,6 +253,8 @@ At `c87b0ad`, both clients set the position of a twelve-byte file to ten with an
 
 Three additional open-handle flushes per client used the same Samba signing policy. Each client accepted a signed success when it was the first reply. When Samba sent an unsigned interim `STATUS_PENDING` before the signed success, each client rejected the flush. Go saw the interim response once and C# saw it twice. The closed-handle result above was measured independently of this server scheduling variation. [Samba signing observations](interop/Linux/README.md)
 
+At `b42c3de`, the same end-relative seek and flush comparison used the public managed `SeekAsync` and `SyncAsync`. All six client/server pairings agreed on positions and peer results after explicit close, including Samba’s `STATUS_FILE_CLOSED` for both operations. [Go and managed seek/sync fixtures](../tests/Smb.Client.Tests/README.md#pinned-go-file-close)
+
 ### Recursive deletion on Samba
 
 The managed client at `6e01b30` and go-smb2 `82da9ad` each recursively removed four Samba directory trees with 99, 100, 101, and 205 files in a nested directory. Inspection on the server confirmed that all eight trees were gone. These counts exercise both sides of the client's 100-name enumeration page. At `4d272dd` the managed client propagated the end of enumeration and left the directory in place. The offline regression covers an empty listing after the first delete attempt reports a nonempty directory. [Client regression tests](../tests/Smb.Client.Tests/ResponseBufferTests.cs)
