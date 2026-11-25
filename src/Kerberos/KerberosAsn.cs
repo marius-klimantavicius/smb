@@ -56,22 +56,32 @@ public static class KerberosAsn
         return result;
     }
 
-    /// <summary>Encodes a length using the pinned 64-bit gokrb5 helper's integer semantics.</summary>
-    /// <remarks>Negative lengths produce one byte containing the low eight bits.</remarks>
-    /// <exception cref="ArgumentOutOfRangeException">The length is at least 2^56, where the Go helper's divisor overflows to zero.</exception>
+    /// <summary>Encodes a length using the pinned gokrb5 helper's native integer width.</summary>
+    /// <remarks>Representable negative lengths produce one byte containing the low eight bits.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The length is outside the signed native integer range, or it reaches the Go helper's
+    /// divide-by-zero threshold (2^24 in a 32-bit process or 2^56 in a 64-bit process).
+    /// </exception>
     public static byte[] MarshalLengthBytes(long length)
     {
+        if (IntPtr.Size == sizeof(int))
+            ArgumentOutOfRangeException.ThrowIfLessThan(length, (long)int.MinValue);
         if (length < 128)
             return [unchecked((byte)length)];
 
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(length, 1L << 56);
+        // The Go divisor becomes zero when it reaches 256 raised to the native byte width.
+        long overflowThreshold = 1L << (8 * (IntPtr.Size - 1));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(length, overflowThreshold);
         Span<byte> bytes = stackalloc byte[sizeof(long)];
         BinaryPrimitives.WriteInt64BigEndian(bytes, length);
         return EncodeLongFormLength(bytes);
     }
 
-    /// <summary>Reads a signed 64-bit length field starting at byte 1, as the pinned gokrb5 helper does.</summary>
-    /// <remarks>The first byte is ignored. Long-form accumulation retains the low 64 bits. Only the length field needs to be present.</remarks>
+    /// <summary>Reads a length field starting at byte 1, as the pinned gokrb5 helper does.</summary>
+    /// <remarks>
+    /// The first byte is ignored. Long-form accumulation wraps at the native integer width, and the
+    /// signed result is returned as a <see cref="long"/>. Only the length field needs to be present.
+    /// </remarks>
     /// <exception cref="AsnContentException">The span ends before the complete length field.</exception>
     public static long GetLengthFromAsn(ReadOnlySpan<byte> encoded)
     {
@@ -84,7 +94,7 @@ public static class KerberosAsn
         int count = first & 0x7F;
         if (count > encoded.Length - 2)
             throw new AsnContentException("Truncated ASN.1 length.");
-        long length = 0;
+        nint length = 0;
         foreach (byte value in encoded.Slice(2, count))
             length = (length << 8) | value;
         return length;

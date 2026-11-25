@@ -18,12 +18,22 @@ using static Smb.Kerberos.KerberosIana.KeyUsage;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
 Bytes([0xFF], KerberosAsn.MarshalLengthBytes(-1));
-Bytes([0x85, 1, 0, 0, 0, 0], KerberosAsn.MarshalLengthBytes(1L << 32));
+bool is32Bit = IntPtr.Size == sizeof(int);
+if (is32Bit)
+{
+    Bytes([0x83, 0xFF, 0xFF, 0xFF], KerberosAsn.MarshalLengthBytes((1L << 24) - 1));
+    Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes(1L << 24));
+    Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes(1L << 32));
+}
+else
+{
+    Bytes([0x85, 1, 0, 0, 0, 0], KerberosAsn.MarshalLengthBytes(1L << 32));
+}
 Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes(1L << 56));
 Throws<AsnContentException>(() => KerberosAsn.GetLengthFromAsn([0x30, 0x82, 1]));
 byte[] highTag = KerberosAsn.AddApplicationTag([2, 1, 1], 31);
 if (KerberosAsn.GetLengthFromAsn([0x30, 3, 2, 1, 1]) != 3 ||
-    KerberosAsn.GetLengthFromAsn([0x30, 0x85, 1, 0, 0, 0, 0]) != 1L << 32 ||
+    KerberosAsn.GetLengthFromAsn([0x30, 0x85, 1, 0, 0, 0, 0]) != (is32Bit ? 0 : 1L << 32) ||
     KerberosAsn.GetLengthFromAsn(highTag) != 31 || KerberosAsn.ReadLength(highTag) != (3, 1))
     throw new InvalidOperationException("Unexpected ASN.1 length result from the Kerberos package.");
 

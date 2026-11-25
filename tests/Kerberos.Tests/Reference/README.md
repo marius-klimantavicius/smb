@@ -76,7 +76,9 @@ GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
   /path/to/smb/tests/Kerberos.Tests/Reference/credential_file_reuse_oracle.go
 ```
 
-Compare the standalone length helper results from the pinned module. On 32-bit Go, marshaling `16777216` panics and reading the length field `84 80 00 00 00` yields `-2147483648`. The managed helpers at `04b7ea3` use 64-bit arithmetic and return `84 01 00 00 00` and `2147483648`, respectively.
+Compare the standalone length helper results from the pinned module. The managed runner selects `asn1-lengths-32.txt` for a 32-bit process and `asn1-lengths.txt` for a 64-bit process. The fixtures cover 13 marshal and 17 read cases on Go 386, and 16 marshal and 17 read cases on Go amd64. Marshaling lengths from `2^24` on 32-bit and `2^56` on 64-bit throws `ArgumentOutOfRangeException` at the Go divide-by-zero boundary. On 32-bit, the managed `long` argument also rejects values outside `Int32` with the same exception. `GetLengthFromAsn` accumulates at native width and returns the signed result as `long`. For example, `84 80 00 00 00` yields `-2147483648` on 32-bit and `2147483648` on 64-bit. Truncated length fields throw `AsnContentException`.
+
+The managed assertions also check the rejected inputs immediately outside the `Int32` range on 32-bit, application tag 31, `EncodeLength` rejecting a negative length, and `ReadLength` rejecting a length greater than `Int32.MaxValue`. Both validating helpers accept `2^24` on either width. [Managed assertions](../KerberosAsnLengthTests.cs)
 
 ```sh
 GOWORK=off GOTOOLCHAIN=go1.22.2 GOARCH=amd64 go -C /path/to/gokrb5/v8 run -mod=readonly \
@@ -86,6 +88,8 @@ GOWORK=off GOTOOLCHAIN=go1.22.2 GOARCH=386 go -C /path/to/gokrb5/v8 run -mod=rea
   "$PWD/tests/Kerberos.Tests/Reference/asn1_length_oracle.go" \
   | diff -u tests/Kerberos.Tests/Reference/asn1-lengths-32.txt -
 ```
+
+On 2026-11-25, both Go 1.22.2 runs reproduced the checked-in fixtures byte for byte. The full Release Kerberos reference runner passed on Linux x64 with .NET 10.0.14. On Windows Server 2022 build 20348.587, a self-contained `win-x86` Release publish used PE32 x86 CoreCLR 10.0.14 and reported a 32-bit process with all 30 Go 386 cases passing. A focused executable running the same `KerberosAsnLengthTests.Run()` against the published library exited 0. The full Windows x86 runner reached and passed the length checks, then failed at `ConfigurationInputTests` case `timesync-unicode-key`. A `win-x86` publish of `d7bf109` reproduced that configuration failure on the same guest. [VM staging runbook](/mnt/storage/VM.md)
 
 Compare the PAC byte snapshots and NTLM flag indices with the pinned module, then run the independent NuGet consumer through the packaging checks.
 

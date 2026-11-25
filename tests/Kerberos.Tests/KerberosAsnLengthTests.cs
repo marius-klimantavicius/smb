@@ -6,8 +6,11 @@ internal static class KerberosAsnLengthTests
 {
     internal static void Run()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "asn1-lengths.txt");
-        foreach (string line in File.ReadLines(path))
+        bool is32Bit = IntPtr.Size == sizeof(int);
+        string fixture = is32Bit ? "asn1-lengths-32.txt" : "asn1-lengths.txt";
+        string path = Path.Combine(AppContext.BaseDirectory, "Reference", fixture);
+        string[] cases = File.ReadAllLines(path);
+        foreach (string line in cases)
         {
             string[] fields = line.Split(' ');
             string input = fields[1];
@@ -33,12 +36,21 @@ internal static class KerberosAsnLengthTests
             }
         }
 
+        if (is32Bit)
+        {
+            Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes((long)int.MinValue - 1));
+            Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes((long)int.MaxValue + 1));
+        }
+
         byte[] highTag = KerberosAsn.AddApplicationTag([2, 1, 1], 31);
         Equal("7F1F03020101", Convert.ToHexString(highTag));
         Equal(31L, KerberosAsn.GetLengthFromAsn(highTag));
         Equal((3, 1), KerberosAsn.ReadLength(highTag));
         Throws<AsnContentException>(() => KerberosAsn.ReadLength([0x30, 0x84, 0x80, 0, 0, 0]));
         Throws<ArgumentOutOfRangeException>(() => KerberosAsn.EncodeLength(-1));
+        Equal("8401000000", Convert.ToHexString(KerberosAsn.EncodeLength(1 << 24)));
+        Equal((1 << 24, 5), KerberosAsn.ReadLength([0x30, 0x84, 1, 0, 0, 0]));
+        Console.WriteLine($"Kerberos ASN.1 length checks passed ({8 * IntPtr.Size}-bit process, {cases.Length} Go oracle cases).");
     }
 
     private static void Equal<T>(T expected, T actual)
