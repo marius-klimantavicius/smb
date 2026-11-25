@@ -61,6 +61,8 @@ internal static class KdcProfileTests
                 var generated = await client.GenerateAndExchangeTgsAsync(principal, realm, cancellationToken: deadline.Token);
                 if (!generated.Reply.Ticket.Service.Matches(principal))
                     throw new InvalidOperationException("The generated TGS request returned a different service.");
+                if (generated.ReplyMetadata?.Nonce != generated.Request.Body.Nonce)
+                    throw new InvalidOperationException("The generated TGS exchange did not return the reply nonce.");
 
                 IGssMechanism initiator = new SpnegoMechanism(client, service);
                 await initiator.AcquireCredentialsAsync(deadline.Token);

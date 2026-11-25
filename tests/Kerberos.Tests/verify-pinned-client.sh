@@ -120,4 +120,7 @@ for attempt in {1..20}; do
 done
 cp "$work/tgt.ccache" "$work/service.ccache"
 native service kvno HTTP/host.test.gokrb5
+export KERBEROS_TEST_EXCHANGE_METADATA="$work/exchange-metadata.json"
+go -C "$upstream" run -mod=readonly "$PWD/tests/Kerberos.Tests/Reference/kdc_exchange_metadata_oracle.go" \
+    "$KERBEROS_TEST_CLIENT_LATEST_TCP" > "$KERBEROS_TEST_EXCHANGE_METADATA"
 dotnet run --project tests/Kerberos.Tests --configuration Release

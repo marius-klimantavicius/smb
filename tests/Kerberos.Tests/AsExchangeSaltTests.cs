@@ -58,6 +58,13 @@ internal static class AsExchangeSaltTests
                 KdcExchangeResult exchange = await client.AsExchangeAsync(client.CreateAsRequest());
                 if (transport.RequestCount != 2)
                     throw new InvalidOperationException("Expected an AS request and an encrypted timestamp retry.");
+                if (exchange.ReplyMetadata is not { HasPreauthentication: false, StartTime: null, RenewUntil: null } metadata ||
+                    metadata.Nonce != exchange.Request.Body.Nonce || metadata.AuthTime != Now)
+                    throw new InvalidOperationException("The AS exchange did not preserve the decoded metadata and optional fields.");
+                var (request, reply) = exchange;
+                var envelope = new KdcExchangeResult(request, reply);
+                if (envelope.ReplyMetadata is not null || envelope != exchange || envelope.GetHashCode() != exchange.GetHashCode())
+                    throw new InvalidOperationException("The exchange envelope did not preserve constructor and equality behavior.");
 
                 using var verifier = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
                 verifier.VerifyAsReply(exchange.Request, exchange.Reply with { Preauthentication = [hint] });

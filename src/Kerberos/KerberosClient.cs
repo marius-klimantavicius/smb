@@ -50,7 +50,17 @@ public sealed record KerberosServiceTicket(Ticket Ticket, EncryptionKey SessionK
 
 public sealed record KerberosClientContext(byte[] Token, EncryptionKey SessionKey, KerberosAuthenticator Authenticator);
 
-public sealed record KdcExchangeResult(KdcRequest Request, KdcReply Reply);
+public sealed record KdcExchangeResult(KdcRequest Request, KdcReply Reply)
+{
+    /// <summary>Gets the validated reply metadata returned by the client exchange.</summary>
+    /// <remarks>This property is null on results created with the public constructor.</remarks>
+    public KdcReplyMetadata? ReplyMetadata { get; internal init; }
+
+    public bool Equals(KdcExchangeResult? other)
+        => other is not null && Request == other.Request && Reply == other.Reply;
+
+    public override int GetHashCode() => HashCode.Combine(Request, Reply);
+}
 
 public sealed record KerberosTicketTimes(string Realm, string Service, DateTimeOffset AuthTime,
     DateTimeOffset StartTime, DateTimeOffset EndTime, DateTimeOffset? RenewUntil);
@@ -224,7 +234,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             EnsureExchangeConfiguration();
             string realm = request.Body.Realm;
-            var (exchange, acquired) = await ExchangeAuthenticationAsync(request, kdcRealm ?? realm, operation.Token).ConfigureAwait(false);
+            var (exchange, acquired) = await ExchangeAuthenticationAsync(request, kdcRealm ?? realm, operation.Token,
+                captureMetadata: true).ConfigureAwait(false);
             KerberosServiceTicket ticket = acquired.Ticket;
             if (ticket.Ticket.Service.Matches(TgtPrincipal(realm)))
                 StoreSession(realm, acquired);
@@ -257,7 +268,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             else
                 session = await GetSessionAsync(realm, operation.Token).ConfigureAwait(false);
 
-            var (exchange, acquired) = await ExchangeTicketAsync(request, realm, session, operation.Token).ConfigureAwait(false);
+            var (exchange, acquired) = await ExchangeTicketAsync(request, realm, session, operation.Token,
+                captureMetadata: true).ConfigureAwait(false);
             if (service.Matches(TgtPrincipal(realm)))
                 StoreSession(realm, acquired);
             else
@@ -745,7 +757,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     }
 
     private async Task<(KdcExchangeResult Exchange, AcquiredTicket Acquired)> ExchangeAuthenticationAsync(
-        KdcRequest request, string currentKdcRealm, CancellationToken cancellationToken)
+        KdcRequest request, string currentKdcRealm, CancellationToken cancellationToken, bool captureMetadata = false)
     {
         string realm = request.Body.Realm;
         var data = request.Preauthentication.ToList();
@@ -801,7 +813,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
         if (reply is null)
             throw new KerberosException(KerberosErrorCode.WrongRealm, "KDC authentication referral limit reached.");
-        return (new(request, reply), VerifyAuthenticationReply(request, reply, hint));
+        AcquiredTicket acquired = VerifyAuthenticationReply(request, reply, hint, captureMetadata, out var metadata);
+        return (new(request, reply) { ReplyMetadata = metadata }, acquired);
     }
 
     private async Task<AcquiredTicket> RequestServiceAsync(PrincipalName service, string realm,
@@ -813,7 +826,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     }
 
     private async Task<(KdcExchangeResult Exchange, AcquiredTicket Acquired)> ExchangeTicketAsync(KdcRequest template,
-        string realm, KerberosServiceTicket grantingTicket, CancellationToken cancellationToken)
+        string realm, KerberosServiceTicket grantingTicket, CancellationToken cancellationToken, bool captureMetadata = false)
     {
         PrincipalName service = template.Body.Service!;
         for (int referral = 0; referral <= MaximumReferrals; referral++)
@@ -824,25 +837,30 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
             KdcReply reply = await SendAsync(realm, request, cancellationToken).ConfigureAwait(false);
             KdcReplyPart part = reply.Decrypt(grantingTicket.SessionKey);
-            try { VerifyReply(request, reply, part); }
+            AcquiredTicket acquired;
+            IReadOnlyList<string> components;
+            try
+            {
+                VerifyReply(request, reply, part);
+                acquired = ToAcquiredTicket(reply, part);
+                components = reply.Ticket.Service.Components;
+                if (components.Count < 2 || components[0] != "krbtgt" || reply.Ticket.Service.Matches(service))
+                    return (new(request, reply) { ReplyMetadata = captureMetadata ? new(part) : null }, acquired);
+            }
             catch
             {
                 CryptographicOperations.ZeroMemory(part.Key.Value);
                 throw;
             }
-            AcquiredTicket acquired = ToAcquiredTicket(reply, part);
-            KerberosServiceTicket ticket = acquired.Ticket;
-            IReadOnlyList<string> components = ticket.Ticket.Service.Components;
-            if (components.Count < 2 || components[0] != "krbtgt" || ticket.Ticket.Service.Matches(service))
-                return (new(request, reply), acquired);
+            finally { ClearReplyPreauthentication(part); }
 
             if (referral == MaximumReferrals)
             {
-                CryptographicOperations.ZeroMemory(ticket.SessionKey.Value);
+                CryptographicOperations.ZeroMemory(part.Key.Value);
                 break;
             }
             realm = components[^1];
-            grantingTicket = ticket;
+            grantingTicket = acquired.Ticket;
             StoreSession(realm, acquired);
             options.Logger?.Invoke($"Following Kerberos ticket referral to {realm}.");
             // User-to-user referrals carry the verifying ticket in the original template.
@@ -868,6 +886,12 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private void VerifyReply(KdcRequest request, KdcReply reply, KdcReplyPart part)
         => reply.VerifyRequestBindings(request, part, Principal, configuration.Defaults.ClockSkew, options.TimeProvider);
+
+    private static void ClearReplyPreauthentication(KdcReplyPart part)
+    {
+        foreach (PreauthenticationData data in part.Preauthentication)
+            CryptographicOperations.ZeroMemory(data.Value);
+    }
 
     private PreauthenticationData CreateTimestamp(string realm, EncryptionTypeInfo hint)
     {
@@ -924,7 +948,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         => ticket with { EncryptedPart = ticket.EncryptedPart with { Cipher = ticket.EncryptedPart.Cipher.ToArray() } };
 
     private static KdcExchangeResult CopyExchange(KdcExchangeResult exchange)
-        => new(exchange.Request, exchange.Reply with { Ticket = CopyTicket(exchange.Reply.Ticket) });
+        => exchange with { Reply = exchange.Reply with { Ticket = CopyTicket(exchange.Reply.Ticket) } };
 
     private void StoreServiceTicket(KerberosServiceTicket ticket, string lookupRealm, DateTimeOffset? startTime)
     {

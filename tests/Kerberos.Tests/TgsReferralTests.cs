@@ -69,6 +69,9 @@ internal static class TgsReferralTests
         if (second.Body.Nonce >= int.MaxValue || second.Preauthentication.Count != 1 ||
             !exchange.Request.Renewal || !exchange.Request.Encode().AsSpan().SequenceEqual(second.Encode()))
             throw new InvalidOperationException("The final exchange must return the fresh referral request and its renewal metadata.");
+        if (exchange.ReplyMetadata is not { } metadata || metadata.Nonce != second.Body.Nonce ||
+            metadata.ServiceRealm != ReferralRealm || !metadata.Service.Matches(Service))
+            throw new InvalidOperationException("The exchange must return metadata from the final referral reply.");
         if (!exchange.Reply.Encode().AsSpan().SequenceEqual(transport.LastReply) ||
             await client.GetCachedTicketAsync(Service.ToString()) is not { } cached ||
             !cached.Ticket.Encode().AsSpan().SequenceEqual(exchange.Reply.Ticket.Encode()) ||

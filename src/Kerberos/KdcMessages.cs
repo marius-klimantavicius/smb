@@ -476,6 +476,45 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
 
 public sealed record KdcLastRequest(int Type, DateTimeOffset Time);
 
+/// <summary>The nonsecret fields of the encrypted reply part from a successful client exchange.</summary>
+public sealed class KdcReplyMetadata
+{
+    internal KdcReplyMetadata(KdcReplyPart part)
+    {
+        ApplicationTag = part.ApplicationTag;
+        Nonce = part.Nonce;
+        ServiceRealm = part.ServiceRealm;
+        Service = part.Service;
+        Flags = part.Flags;
+        LastRequests = part.LastRequests;
+        KeyExpiration = part.KeyExpiration;
+        AuthTime = part.AuthTime;
+        StartTime = part.StartTime;
+        EndTime = part.EndTime;
+        RenewUntil = part.RenewUntil;
+        Addresses = part.Addresses;
+        HasPreauthentication = part.HasPreauthentication;
+    }
+
+    public int ApplicationTag { get; }
+    public uint Nonce { get; }
+    public string ServiceRealm { get; }
+    public PrincipalName Service { get; }
+    public KerberosFlags Flags { get; }
+    public IReadOnlyList<KdcLastRequest> LastRequests { get; }
+    public DateTimeOffset? KeyExpiration { get; }
+    public DateTimeOffset AuthTime { get; }
+    public DateTimeOffset? StartTime { get; }
+    public DateTimeOffset EndTime { get; }
+    public DateTimeOffset? RenewUntil { get; }
+
+    /// <summary>Gets the reply addresses. Their bytes belong to this result.</summary>
+    public IReadOnlyList<HostAddress> Addresses { get; }
+
+    /// <summary>Whether the encrypted PA-DATA field is present, including an empty sequence.</summary>
+    public bool HasPreauthentication { get; }
+}
+
 public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags Flags, DateTimeOffset AuthTime,
     DateTimeOffset EndTime, string ServiceRealm, PrincipalName Service)
 {

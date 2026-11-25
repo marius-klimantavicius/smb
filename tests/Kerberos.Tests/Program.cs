@@ -533,6 +533,13 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_PROFILE_KDC") is { } profi
         Setting("KERBEROS_TEST_PROFILE_SERVICE"));
 }
 
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_EXCHANGE_METADATA") is { } exchangeMetadataReference)
+{
+    string metadataKdc = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_LATEST_TCP")
+        ?? throw new InvalidOperationException("Missing the MIT fixture endpoint for the exchange metadata comparison.");
+    await ExchangeMetadataTests.RunAsync(metadataKdc, exchangeMetadataReference);
+}
+
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_FIXTURES") is { } clientFixtureDirectory)
     await ClientInteropTests.RunAsync(clientFixtureDirectory);
 
