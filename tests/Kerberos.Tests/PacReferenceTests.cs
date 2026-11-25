@@ -95,8 +95,32 @@ internal static class PacReferenceTests
     {
         ReadOnlySpan<byte> server = pac.Buffers.Single(buffer => buffer.Type == 6).Data.Span;
         ReadOnlySpan<byte> kdc = pac.Buffers.Single(buffer => buffer.Type == 7).Data.Span;
-        Equal("100000001E251D98D552BE7DF384F550", Convert.ToHexString(server));
-        Equal("76FFFFFF340BE28B48765D0519EE9346CF53D822", Convert.ToHexString(kdc));
+        var serverSignature = KerberosPac.DecodeSignatureData(server);
+        Equal((uint)KerberosIana.ChecksumType.HMAC_SHA1_96_AES256, serverSignature.SignatureType);
+        Equal("1E251D98D552BE7DF384F550", Convert.ToHexString(serverSignature.Signature.Span));
+        Equal((ushort)0, serverSignature.RodcIdentifier);
+        Equal("10000000000000000000000000000000", Convert.ToHexString(serverSignature.ZeroedBuffer.Span));
+
+        var kdcSignature = KerberosPac.DecodeSignatureData(kdc);
+        Equal(KerberosIana.ChecksumType.KERB_CHECKSUM_HMAC_MD5_UNSIGNED, kdcSignature.SignatureType);
+        Equal("340BE28B48765D0519EE9346CF53D822", Convert.ToHexString(kdcSignature.Signature.Span));
+        Equal((ushort)0, kdcSignature.RodcIdentifier);
+        Equal("76FFFFFF00000000000000000000000000000000", Convert.ToHexString(kdcSignature.ZeroedBuffer.Span));
+
+        byte[] withRodc = [.. kdc, 0x34, 0x12, 0xAB];
+        var rodcSignature = KerberosPac.DecodeSignatureData(withRodc);
+        Equal("76FFFFFF340BE28B48765D0519EE9346CF53D8223412AB", Convert.ToHexString(withRodc));
+        Array.Clear(withRodc);
+        Equal((ushort)0x1234, rodcSignature.RodcIdentifier);
+        Equal("340BE28B48765D0519EE9346CF53D822", Convert.ToHexString(rodcSignature.Signature.Span));
+        Equal("76FFFFFF000000000000000000000000000000003412AB", Convert.ToHexString(rodcSignature.ZeroedBuffer.Span));
+
+        byte[] unknownType = [0xFF, 0, 0, 0, 0x34, 0x12];
+        var unknownSignature = KerberosPac.DecodeSignatureData(unknownType);
+        Equal(255u, unknownSignature.SignatureType);
+        Equal(true, unknownSignature.Signature.IsEmpty);
+        Equal((ushort)0x1234, unknownSignature.RodcIdentifier);
+        Equal("FF0000003412", Convert.ToHexString(unknownSignature.ZeroedBuffer.Span));
     }
 
     private static void CheckVerificationFailures(byte[] encoded, EncryptionKey serviceKey)

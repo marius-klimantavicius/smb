@@ -8,6 +8,8 @@ namespace Smb.Kerberos;
 public sealed record PacBuffer(uint Type, ReadOnlyMemory<byte> Data);
 public sealed record PacClientInfo(long FileTime, string Name);
 public sealed record PacUpnDnsInfo(string Upn, string DnsDomain, uint Flags);
+public sealed record PacSignatureData(uint SignatureType, ReadOnlyMemory<byte> Signature, ushort RodcIdentifier,
+    ReadOnlyMemory<byte> ZeroedBuffer);
 public sealed record PacGroup(uint RelativeId, uint Attributes);
 public sealed record PacExtraSid(string Sid, uint Attributes);
 
@@ -238,6 +240,23 @@ public sealed partial class KerberosPac
         return new(DecodeUnicode(data, upnOffset, upnSize), DecodeUnicode(data, dnsOffset, dnsSize), flags);
     }
 
+    public static PacSignatureData DecodeSignatureData(ReadOnlySpan<byte> data)
+    {
+        uint type = ReadSignatureType(data);
+        int size = type switch
+        {
+            KerberosIana.ChecksumType.KERB_CHECKSUM_HMAC_MD5_UNSIGNED => 16,
+            KerberosIana.ChecksumType.HMAC_SHA1_96_AES128 or KerberosIana.ChecksumType.HMAC_SHA1_96_AES256 => 12,
+            _ => 0
+        };
+        byte[] zeroed = data.ToArray();
+        byte[] signature = CopyAndZeroSignature(zeroed, size);
+        int rodcOffset = sizeof(uint) + size;
+        ushort rodc = data.Length - rodcOffset >= sizeof(ushort)
+            ? BinaryPrimitives.ReadUInt16LittleEndian(data[rodcOffset..]) : (ushort)0;
+        return new(type, signature, rodc, zeroed);
+    }
+
     private static string DecodeUnicode(ReadOnlySpan<byte> data, int offset, int size)
     {
         if (offset > data.Length || size > data.Length - offset)
@@ -247,16 +266,26 @@ public sealed partial class KerberosPac
 
     private static KerberosChecksum ZeroSignature(Span<byte> buffer)
     {
-        if (buffer.Length < 4)
-            throw new FormatException("Truncated PAC signature.");
-        int type = BinaryPrimitives.ReadInt32LittleEndian(buffer);
+        int type = unchecked((int)ReadSignatureType(buffer));
         int size = KerberosCryptography.GetChecksumProfile(type).ChecksumSize;
-        if (buffer.Length - 4 < size)
+        return new(type, CopyAndZeroSignature(buffer, size));
+    }
+
+    private static uint ReadSignatureType(ReadOnlySpan<byte> buffer)
+    {
+        if (buffer.Length < sizeof(uint))
+            throw new FormatException("Truncated PAC signature.");
+        return BinaryPrimitives.ReadUInt32LittleEndian(buffer);
+    }
+
+    private static byte[] CopyAndZeroSignature(Span<byte> buffer, int size)
+    {
+        if (buffer.Length - sizeof(uint) < size)
             throw new FormatException("Truncated PAC signature checksum.");
-        Span<byte> signature = buffer.Slice(4, size);
+        Span<byte> signature = buffer.Slice(sizeof(uint), size);
         byte[] value = signature.ToArray();
         signature.Clear();
-        return new(type, value);
+        return value;
     }
 
     private ref struct PacNdrReader
