@@ -91,3 +91,26 @@ aes256-cts-hmac-sha384-192 keytab AS, TGS, and service validation passed.
 rc4-hmac password AS, TGS, and service validation passed.
 rc4-hmac keytab AS, TGS, and service validation passed.
 Kerberos reference checks passed.
+
+Windows Server 2022 (20348.587) and Server 2025 (26100.32230) | Native file server
+go-smb2 82da9ad and managed b42c3de | Identical output on both servers
+Each I/O row records operation, byte count, result, and sequential file position.
+write 1048601 ok 1048601
+patch 4 ok 1048601
+string 2 ok 1048603
+read-all 1048603 ok 1048603
+buffer c6031684fdbb4cda37a696d6674e939cd5f2691b8e75f185c0a8882645311cb7
+eof 0 eof 1048603
+empty 0 ok 1048603
+at-tail 3 ok 1048603
+at-eof 0 eof 1048603
+closed-read 0 read/io.bin/C0000128 1048603
+closed-write -1 write/io.bin/C0000128 1048602
+closed-at -1 write/io.bin/C0000128 1048602
+closed-empty 0 ok 1048602
+disk 1048603 BFA84619A91A6B5BA0C16F48D76A5D9B4426739E530C4DEC90D279D8006247D9
+open seek-end 10
+open seek-current 10
+closed seek-end seek probe.txt C0000128
+closed sync sync probe.txt C0000128
+closed seek-current 10

@@ -212,6 +212,8 @@ At `b42c3de`, go-smb2 and the five standalone C# result methods ran against pinn
 
 After explicit close, both clients reported zero bytes on a failed read and minus one on a failed write. The failed sequential write moved the position back one byte, and the failed positional write kept that position. The underlying status was `STATUS_INVALID_HANDLE` on the two repository servers and `STATUS_FILE_CLOSED` on Samba. The empty read succeeded locally in all six runs.
 
+The same file I/O, seek and sync checks at `b42c3de` passed against the native file services on Windows Server 2022 (20348.587) and Server 2025 (26100.32230). Both clients ran inside each disposable guest against its local share using a dedicated local account. Windows returned `STATUS_FILE_CLOSED` for nonempty I/O, end-relative seek and sync after explicit close. Both the read buffer and the file on NTFS had the same respective hashes as the Linux runs. [Windows results](../../docs/interop/windows.txt)
+
 ## Pinned Go file offset boundary
 
 The pinned Go and managed clients both sent READ and WRITE offsets `0x7ffffffffffffffe` and `0x8000000000000000` for three-byte transfers with a two-byte negotiated limit. Positional I/O preserved position. Sequential I/O advanced to `-9223372036854775807`, and a subsequent operation failed because it started at a negative offset. Buffered copy in either direction reported two bytes and the negative-offset error on the next iteration. The server-side copy sent both second-chunk offsets with the high bit set and moved the source position to the reported EOF. The peers use synthetic file handles and simulate the server-side copy with control messages. [Go checks](Reference/file-offset_test.go) · [Managed checks](OffsetBoundaryTests.cs)
