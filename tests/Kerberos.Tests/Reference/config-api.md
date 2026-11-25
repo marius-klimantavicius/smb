@@ -105,6 +105,19 @@ For the DNS row, redirect Go's `net.DefaultResolver` using `net.Resolver{PreferG
 
 The unmodified default, populated and repeated-section JSON fixtures reproduced byte for byte in Go and passed the managed JSON checks. LF and CRLF produce the same result on the sections fixture. Both APIs resolve `host.example.test.` to `HOST.TEST`, `sub.example.test` to `CURRENT.TEST`, and both `HOST.EXAMPLE.TEST.` and `unmapped.test` to the empty string. The endpoint-order checks passed on both sides for duplicate realms, configured and admin-derived endpoints, and single endpoints. [Configuration JSON checks](../ConfigurationJsonTests.cs) [Managed endpoint order checks](../ConfigurationEndpointOrderTests.cs) [Intentional endpoint behavior](../../../docs/upstream-baseline.md#configured-endpoint-order-after-lookup)
 
+### Fractional ticket lifetimes in AS requests
+
+At managed revision `aa465a8`, a ticket lifetime of −1 ns or −99 ns produced a one-second difference in the encoded AS request when issued exactly at midnight UTC. Both constructors ran with the clock fixed to 2000-01-01 00:00:00 UTC using Go 1.26.0 `testing/synctest` and a managed `TimeProvider`. The comparison set `LibDefaults.TicketLifetime` or `WithTicketLifetimeNanoseconds`, called `NewASReqForTGT` or `CreateAsRequestForTgt`, encoded the request and decoded its `Till` field.
+
+| Ticket lifetime (ns) | Pinned gokrb5 decoded Unix seconds | Managed decoded Unix seconds |
+| --- | ---: | ---: |
+| −101, −100 | 946684799 | 946684799 |
+| −99, −1 | 946684799 | 946684800 |
+| 0, 1, 99, 100, 999999999 | 946684800 | 946684800 |
+| 1000000000 | 946684801 | 946684801 |
+
+The managed factory adds the `TimeSpan` projection, which truncates negative sub-tick lifetimes to zero before the DER writer selects the whole second. The exact configuration getter retains the supplied value.
+
 ## Programmatic edits
 
 ```csharp
