@@ -234,14 +234,15 @@ The six-profile interoperability scenario accepts `KERBEROS_TEST_PROFILE_KDC`, `
 
 ## Configuration key casing
 
-Go 1.22.2 and .NET 10.0.14 parsed the same fixture through `NewFromString` and `Parse`. The fixture covers `KDC_TİMESYNC`, `ADMİN_SERVER`, `KDC`, and exact and suffix domain mappings. The later `İSTANBUL.example` entry replaces `istanbul.example` and keeps the original realm value. Both implementations accept a trailing dot, and lookup remains case-sensitive. The fixture produced byte-identical JSON in all four test modes below. [Case fixture](configuration-key-casing.conf) · [Pinned Go parser](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf.go) · [Managed checks](../ConfigurationInputTests.cs#L223)
+Go 1.22.2 uses Unicode 15.0.0 simple lowercase for keys in `[libdefaults]`, within `[realms]` blocks, and in `[domain_realm]`. The managed parser uses BCL invariant casing for ASCII and the pinned Go mappings for other scalars. The fixture covers `KDC_TİMESYNC`, `ADMİN_SERVER`, `KDC`, and exact and suffix domain mappings. It also covers Latin titlecase, Cherokee, Osage, simple sigma casing, and two capitals whose mappings were added in Unicode 16.0. The later `İSTANBUL.example` entry replaces `istanbul.example` and keeps the original realm value. Realm lookup remains case-sensitive and accepts a trailing dot. Invalid directive diagnostics retain the original spelling. [Case fixture](configuration-key-casing.conf) · [Pinned Go parser](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf.go) · [Managed checks](../ConfigurationInputTests.cs)
 
-A comparison through the same parser entry points placed every Unicode scalar accepted in the interior of a key in a separate `probe-<hex>-<scalar>.example` entry under `[domain_realm]`. Unicode scalars that the config syntax treats as delimiters (`LF`, `#`, `;`, and `=`) were excluded. Go 1.22.2 uses Unicode 15.0 and maps two non-ASCII scalars to ASCII lowercase, `U+0130` to `i` and `U+212A` to `k`. The managed parser applies those two mappings in all three config sections and uses `ToLowerInvariant()` for the rest.
+The managed runner compares the SHA-256 of the UTF-8 lowercase output for all 1,112,064 Unicode scalars in order with the Go fixture. Regenerate the digest and the non-ASCII range rows from the repository root using Go 1.22.2. [Go oracle](configuration_key_lowercase_oracle.go) · [Digest fixture](configuration-key-lowercase.txt)
 
-| .NET 10.0.14 globalization mode | Remaining differences from Go 1.22.2 |
-| --- | --- |
-| Linux x64, ICU 74.2 | 0 |
-| Linux x64 and Windows x86, invariant | 27 Unicode 16.0 mappings. Go preserves `U+1C89`, `U+A7CB`, `U+A7CC`, `U+A7DA`, `U+A7DC`, and `U+10D50..U+10D65` and .NET lowercases them. |
-| Windows Server 2022 build 20348.587, x86 NLS | 418 mappings where NLS preserves the scalar and Go lowercases it. Examples include `U+01C5 → U+01C6` (Latin titlecase), `U+13A0 → U+AB70` (Cherokee), and `U+104B0 → U+104D8` (Osage). |
+```sh
+reference=tests/Kerberos.Tests/Reference
+GOTOOLCHAIN=go1.22.2 go run "$reference/configuration_key_lowercase_oracle.go" \
+  > "$reference/configuration-key-lowercase.txt"
+GOTOOLCHAIN=go1.22.2 go run "$reference/configuration_key_lowercase_oracle.go" -ranges
+```
 
-These remaining differences affect the stored domain keys, the corresponding JSON property names, and which spelling can resolve a realm on each backend.
+The Release runner passed on .NET 10.0.14 with Linux x64 ICU 74.2 and invariant globalization, and Windows x86 NLS and invariant globalization on Windows Server 2022 build 20348.587. The invariant runs used `DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0` for formatting tests that construct a named culture. A comparison through the two public parsers also matched stored domain keys and realm resolution in all four modes for 1,112,060 scalars placed inside `PROBE-<hex>-<scalar>.Example` keys. Config delimiters (`LF`, `#`, `;`, and `=`) were covered by the scalar digest.

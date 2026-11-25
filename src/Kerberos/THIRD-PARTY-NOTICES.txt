@@ -44,3 +44,7 @@ License licenses/go-x-net.LICENSE
 Go standard library crypto/des at Go 1.22.2 (BSD-3-Clause), DES tables
 SHA-256 of crypto/des/const.go fb1b9ff9539a17a3cffd374e75bfcedbebbaf23732365af56003f04697c6c3b9
 License licenses/go-stdlib.LICENSE
+
+Go standard library unicode at Go 1.22.2 (BSD-3-Clause), simple lowercase mappings
+SHA-256 of unicode/tables.go 80a109e5dd4ed40a85d69ddf95175f647bbd68c577d27eb475cda63790bb2487
+License licenses/go-stdlib.LICENSE

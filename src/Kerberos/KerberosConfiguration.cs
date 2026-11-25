@@ -1035,8 +1035,7 @@ public sealed partial record KerberosConfiguration
         int next = value.IndexOf('=');
         if (next >= 0)
             value = value[..next];
-        // Go's simple lowercase mappings to ASCII also include dotted I and the Kelvin sign.
-        string key = line[..equals].Trim().Replace('\u0130', 'i').Replace('\u212A', 'k').ToLowerInvariant();
+        string key = GoLowercase.ToLower(line[..equals].Trim());
         return (key, value.Trim().ToString());
     }
 

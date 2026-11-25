@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Smb.Kerberos;
@@ -239,7 +240,13 @@ internal static class ConfigurationInputTests
             ("HOST.köln.example.", "Suffix.Realm"),
             ("host.KÖLN.example", ""),
             ("𐐨.example", "Deseret.Realm"),
-            ("𐐀.example", "")
+            ("𐐀.example", ""),
+            ("ǆ.ꭰ.𐓘.example", "Unicode15.Realm"),
+            ("ǅ.Ꭰ.𐒰.example", ""),
+            ("\uA7CB.\U00010D50.example", "Unicode16.Realm"),
+            ("\u0264.\U00010D70.example", ""),
+            ("οσ.example", "Sigma.Realm"),
+            ("ος.example", "")
         })
         {
             if (config.ResolveRealm(host) != expected)
@@ -252,11 +259,33 @@ internal static class ConfigurationInputTests
         if (json.RootElement.GetProperty("LibDefaults").GetProperty("KDCTimeSync").GetInt32() != 2 ||
             jsonRealm.GetProperty("AdminServer")[0].GetString() != "Admin.EXAMPLE:749" ||
             jsonRealm.GetProperty("KDC")[0].GetString() != "Kdc.EXAMPLE:88" ||
-            mappings.EnumerateObject().Count() != 3 ||
+            mappings.EnumerateObject().Count() != 6 ||
             mappings.GetProperty("istanbul.example").GetString() != "Kİ.Realm" ||
             mappings.GetProperty(".köln.example").GetString() != "Suffix.Realm" ||
-            mappings.GetProperty("𐐨.example").GetString() != "Deseret.Realm")
+            mappings.GetProperty("𐐨.example").GetString() != "Deseret.Realm" ||
+            mappings.GetProperty("ǆ.ꭰ.𐓘.example").GetString() != "Unicode15.Realm" ||
+            mappings.GetProperty("\uA7CB.\U00010D50.example").GetString() != "Unicode16.Realm" ||
+            mappings.GetProperty("οσ.example").GetString() != "Sigma.Realm")
             throw new InvalidOperationException("Configuration JSON lost the normalized keys or original values.");
+
+        CheckUnicodeLowercase();
+    }
+
+    private static void CheckUnicodeLowercase()
+    {
+        // In scalar order, BMP characters occupy one UTF-16 code unit and supplementary characters two.
+        var scalars = new StringBuilder(0xF800 + 2 * 0x100000);
+        Span<char> encoded = stackalloc char[2];
+        for (int codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
+        {
+            if (Rune.TryCreate(codePoint, out Rune scalar))
+                scalars.Append(encoded[..scalar.EncodeToUtf16(encoded)]);
+        }
+
+        string actual = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(GoLowercase.ToLower(scalars.ToString()))));
+        string expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-key-lowercase.txt")).Trim();
+        if (actual != expected)
+            throw new InvalidOperationException($"Go 1.22.2 lowercase digest differs: expected {expected}, received {actual}.");
     }
 
     private static void Check(KerberosConfiguration config, KerberosConfigurationException? warning, string input,
