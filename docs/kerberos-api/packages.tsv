@@ -7,10 +7,10 @@ credentials	library	2	3	87	80	5	2	0	0	0
 crypto	library	7	5	138	59	73	6	0	0	0
 crypto/common	library	1	0	11	7	4	0	0	0	0
 crypto/etype	library	1	0	22	9	12	1	0	0	0
-crypto/rfc3961	library	3	2	12	0	11	1	0	0	0
+crypto/rfc3961	library	3	2	12	1	11	0	0	0	0
 crypto/rfc3962	library	2	0	8	0	8	0	0	0	0
 crypto/rfc4757	library	4	1	9	0	9	0	0	0	0
-crypto/rfc8009	library	2	0	15	0	12	3	0	0	0
+crypto/rfc8009	library	2	0	15	4	11	0	0	0	0
 examples/example-AD.go	example	1	0	4	0	4	0	0	0	0
 examples/example.go	example	1	0	0	0	0	0	0	0	0
 examples/httpClient.go	example	1	0	0	0	0	0	0	0	0
