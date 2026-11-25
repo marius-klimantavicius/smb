@@ -30,6 +30,7 @@ static void TestCmac()
     }
 
     using var aesCmac = AesCmac.Create(key);
+    Check(aesCmac.TagSize == 16 && aesCmac.BlockSize == 16, "Go AES CMAC sizes");
     aesCmac.AppendData(message.AsSpan(0, 16));
     aesCmac.GetCurrentHash(tag);
     Equal("070a16b46b4d4144f79bdd9dd04a287c", tag, "CMAC complete-block snapshot");
@@ -46,9 +47,9 @@ static void TestCmac()
     des.Mode = CipherMode.ECB;
     des.Padding = PaddingMode.None;
     using var desCmac = new Cmac(des.CreateEncryptor());
-    Check(desCmac.TagSize == 8 && desCmac.BlockSize == 8, "CMAC Triple DES block size");
+    Check(desCmac.TagSize == 8 && desCmac.BlockSize == 16, "Go Triple DES CMAC sizes");
     desCmac.AppendData("first part"u8);
-    desCmac.GetCurrentHash(tag);
+    desCmac.GetCurrentHash(tag[..desCmac.TagSize]);
     Equal("30acfab7acc633d4", tag[..8], "Go Triple DES CMAC snapshot");
     desCmac.AppendData(", remainder"u8);
     desCmac.GetCurrentHash(tag);
@@ -151,6 +152,8 @@ static void TestTransforms()
         byte[] nonce = "0123456789ab"u8[..cipher.NonceSize].ToArray();
         byte[] transform = cipher.Seal(message, sessionId, nonce);
         Equal(expected, transform, $"Go {algorithm} transform");
+        byte[] empty = cipher.Seal([], sessionId, nonce);
+        Check(cipher.Open(empty).IsEmpty, $"server opens empty {algorithm} transform");
         if (algorithm == SmbCipherAlgorithm.Aes128Ccm)
         {
             byte[] fallbackCiphertext = new byte[message.Length];
@@ -163,12 +166,20 @@ static void TestTransforms()
             Check(fallbackCiphertext.AsSpan().SequenceEqual(message), "fallback CCM in-place decryption");
             Equal(
                 "fd534d42c2ee46145c7d5796bc2f8b8b06a2c67c303132333435363738396100000000000000000000000100efcdab8967452301",
-                cipher.Seal([], sessionId, nonce), "Go server empty CCM transform");
+                empty, "Go server empty CCM transform");
+            var error = Throws<CryptographicException>(() => cipher.OpenClient(empty, sessionId));
+            Check(error.Message == "cipher: incorrect ciphertext length given to CCM", "Go client rejects empty CCM transform");
         }
+        else
+            Check(cipher.OpenClient(empty, sessionId).Length == 0, "client opens empty GCM transform");
+
+        empty[4] ^= 1;
+        Throws<AuthenticationTagMismatchException>(() => cipher.Open(empty));
+        Throws<AuthenticationTagMismatchException>(() => cipher.OpenClient(empty, sessionId));
+
         Check(cipher.OpenClient(transform, sessionId).AsSpan().SequenceEqual(message), "client open");
         Check(cipher.Open(transform).Span.SequenceEqual(message), "server open");
         Check(transform.AsSpan(SmbTransformCipher.TransformHeaderSize).SequenceEqual(message), "in-place plaintext");
-        Check(cipher.Open(cipher.Seal([], sessionId)).IsEmpty, "empty message");
         byte[] bulk = new byte[65537];
         Array.Fill(bulk, (byte)0x42);
         Check(cipher.Open(cipher.Seal(bulk, sessionId)).Span.SequenceEqual(bulk), "bulk message");
@@ -227,13 +238,17 @@ static void TestCcm()
             }
         }
         Equal(reference, hash.GetHashAndReset(), useFallback ? "Go CCM fallback sizes" : "Go CCM preferred-provider sizes");
+
+        using var emptyMode = useFallback ? CreateFallbackCcm(key, 13, 4) : new Ccm(key, 13, 4);
+        emptyMode.Encrypt(nonce, [], [], buffer.AsSpan(0, 4), aad.AsSpan(0, 19));
+        Equal("8bdc3502", buffer.AsSpan(0, 4), "Go empty configurable CCM tag");
+        var error = Throws<CryptographicException>(() => emptyMode.Decrypt(nonce, [], buffer.AsSpan(0, 4), [], aad.AsSpan(0, 19)));
+        Check(error.Message == "cipher: incorrect ciphertext length given to CCM", "Go client rejects empty CCM payload");
+        Throws<AuthenticationTagMismatchException>(() => emptyMode.Decrypt(nonce, [], buffer.AsSpan(0, 4), [], aad.AsSpan(0, 18)));
     }
 
     using var boundary = new Ccm(key, 13, 4);
     Check(boundary.MaximumPayloadLength == 65535, "CCM two-byte length limit");
-    boundary.Encrypt(nonce, [], [], buffer.AsSpan(0, 4), aad.AsSpan(0, 19));
-    Equal("8bdc3502", buffer.AsSpan(0, 4), "Go empty configurable CCM tag");
-    boundary.Decrypt(nonce, [], buffer.AsSpan(0, 4), [], aad.AsSpan(0, 19));
     Throws<ArgumentException>(() => new Ccm(key, 6, 16));
     Throws<ArgumentException>(() => new Ccm(key, 14, 16));
     Throws<ArgumentException>(() => new Ccm(key, 11, 3));
@@ -285,15 +300,15 @@ static void Check(bool condition, string test)
         throw new InvalidOperationException(test);
 }
 
-static void Throws<T>(Action operation) where T : Exception
+static T Throws<T>(Action operation) where T : Exception
 {
     try
     {
         operation();
     }
-    catch (T)
+    catch (T error)
     {
-        return;
+        return error;
     }
 
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");

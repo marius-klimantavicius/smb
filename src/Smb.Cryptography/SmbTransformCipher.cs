@@ -79,7 +79,7 @@ public sealed class SmbTransformCipher : IDisposable
         if (originalSize != payload.Length)
             throw new InvalidDataException($"encryption: OriginalMessageSize {originalSize} != ciphertext {payload.Length}");
 
-        Decrypt(transform.Span, payload.Span);
+        Decrypt(transform.Span, payload.Span, allowEmptyCcmPayload: true);
         return payload;
     }
 
@@ -93,7 +93,7 @@ public sealed class SmbTransformCipher : IDisposable
             throw new InvalidDataException("unknown session id returned");
 
         byte[] message = new byte[transform.Length - TransformHeaderSize];
-        Decrypt(transform, message);
+        Decrypt(transform, message, allowEmptyCcmPayload: false);
         return message;
     }
 
@@ -119,7 +119,7 @@ public sealed class SmbTransformCipher : IDisposable
             throw new InvalidDataException("encryption: bad transform protocol id");
     }
 
-    private void Decrypt(ReadOnlySpan<byte> transform, Span<byte> plaintext)
+    private void Decrypt(ReadOnlySpan<byte> transform, Span<byte> plaintext, bool allowEmptyCcmPayload)
     {
         ReadOnlySpan<byte> nonce = transform.Slice(20, NonceSize);
         ReadOnlySpan<byte> ciphertext = transform[TransformHeaderSize..];
@@ -130,7 +130,7 @@ public sealed class SmbTransformCipher : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (ccm is not null)
-                ccm.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
+                ccm.Decrypt(nonce, ciphertext, tag, plaintext, associatedData, allowEmptyCcmPayload);
             else
                 gcm!.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
         }

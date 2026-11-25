@@ -52,23 +52,27 @@ public sealed class Cmac : IDisposable
         }
     }
 
-    public int BlockSize => state.Length;
-    public int TagSize => BlockSize;
+    /// <summary>Gets the 16-byte block size reported by the pinned go-smb2 CMAC API.</summary>
+    public int BlockSize => 16;
+
+    /// <summary>Gets the tag length in bytes, equal to the underlying cipher block size.</summary>
+    public int TagSize => digest.Length;
 
     public void AppendData(ReadOnlySpan<byte> data)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        int blockSize = state.Length;
         while (!data.IsEmpty)
         {
             // The last complete block stays unencrypted until more data arrives.
-            if (position == BlockSize)
+            if (position == blockSize)
             {
-                encryptor.TransformBlock(state, 0, BlockSize, scratch, 0);
+                encryptor.TransformBlock(state, 0, blockSize, scratch, 0);
                 (state, scratch) = (scratch, state);
                 position = 0;
             }
 
-            int count = Math.Min(data.Length, BlockSize - position);
+            int count = Math.Min(data.Length, blockSize - position);
             Xor(state.AsSpan(position, count), data[..count]);
             position += count;
             data = data[count..];
@@ -82,13 +86,14 @@ public sealed class Cmac : IDisposable
         if (tag.Length < TagSize)
             throw new ArgumentException("The destination is smaller than the CMAC tag.", nameof(tag));
 
-        bool complete = position == BlockSize;
+        int blockSize = state.Length;
+        bool complete = position == blockSize;
         state.CopyTo(scratch, 0);
         Xor(scratch, complete ? fullBlockKey : partialBlockKey);
         if (!complete)
             scratch[position] ^= 0x80;
 
-        encryptor.TransformBlock(scratch, 0, BlockSize, digest, 0);
+        encryptor.TransformBlock(scratch, 0, blockSize, digest, 0);
         digest.CopyTo(tag);
     }
 

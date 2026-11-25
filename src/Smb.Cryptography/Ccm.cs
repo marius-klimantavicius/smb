@@ -67,8 +67,14 @@ public sealed class Ccm : IDisposable
         }
     }
 
+    /// <summary>Authenticates and decrypts a CCM ciphertext using the go-smb2 client profile.</summary>
+    /// <exception cref="CryptographicException">The ciphertext authenticates and has an empty payload.</exception>
     public void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag,
-        Span<byte> plaintext, ReadOnlySpan<byte> associatedData = default)
+        Span<byte> plaintext, ReadOnlySpan<byte> associatedData = default) =>
+        Decrypt(nonce, ciphertext, tag, plaintext, associatedData, allowEmptyPayload: false);
+
+    internal void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag,
+        Span<byte> plaintext, ReadOnlySpan<byte> associatedData, bool allowEmptyPayload)
     {
         lock (sync)
         {
@@ -77,6 +83,10 @@ public sealed class Ccm : IDisposable
                 native!.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
             else
                 fallback.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
+
+            // Apply the client length rule after tag verification. The server accepts authenticated empty payloads.
+            if (ciphertext.IsEmpty && !allowEmptyPayload)
+                throw new CryptographicException("cipher: incorrect ciphertext length given to CCM");
         }
     }
 
