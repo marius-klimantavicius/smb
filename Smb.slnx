@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Kerberos/Kerberos.csproj" />
     <Project Path="src/Smb.Authentication/Smb.Authentication.csproj" />
+    <Project Path="src/Smb.Client/Smb.Client.csproj" />
     <Project Path="src/Smb.Cryptography/Smb.Cryptography.csproj" />
     <Project Path="src/Smb.Host/Smb.Host.csproj" />
     <Project Path="src/Smb.Server/Smb.Server.csproj" />
@@ -11,6 +12,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Kerberos.Tests/Kerberos.Tests.csproj" />
     <Project Path="tests/Smb.Authentication.Tests/Smb.Authentication.Tests.csproj" />
+    <Project Path="tests/Smb.Client.Tests/Smb.Client.Tests.csproj" />
     <Project Path="tests/Smb.Cryptography.Tests/Smb.Cryptography.Tests.csproj" />
     <Project Path="tests/Smb.Server.Tests/Smb.Server.Tests.csproj" />
     <Project Path="tests/Smb.Server.Vfs.Tests/Smb.Server.Vfs.Tests.csproj" />

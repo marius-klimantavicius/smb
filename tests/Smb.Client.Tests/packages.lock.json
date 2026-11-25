@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "smb.authentication": {
+        "type": "Project"
+      },
+      "smb.client": {
+        "type": "Project",
+        "dependencies": {
+          "Smb.Authentication": "[1.0.0, )",
+          "Smb.Cryptography": "[1.0.0, )",
+          "Smb.Transport": "[1.0.0, )",
+          "Smb.Wire": "[1.0.0, )"
+        }
+      },
+      "smb.cryptography": {
+        "type": "Project"
+      },
+      "smb.transport": {
+        "type": "Project"
+      },
+      "smb.wire": {
+        "type": "Project"
+      }
+    }
+  }
+}

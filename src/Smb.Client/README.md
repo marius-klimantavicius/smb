@@ -1,0 +1,45 @@
+# Smb.Client
+
+Smb.Client is a .NET 10 library for SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 over Direct TCP. It depends on the repository's SMB transport, wire, authentication, and cryptography libraries. A connection carries one authenticated session and any number of mounted shares.
+
+```csharp
+using Smb.Authentication;
+using Smb.Client;
+
+using var initiator = new NtlmInitiator(user: "alice", password: password, domain: "WORKGROUP");
+var dialer = new Dialer { Initiator = initiator };
+
+await using var session = await dialer.ConnectAsync("files.example.com", cancellationToken: cancellationToken);
+await using var share = await session.MountAsync("documents", cancellationToken);
+byte[] report = await share.ReadFileAsync(@"quarterly\report.txt", cancellationToken);
+await share.UnmountAsync(cancellationToken);
+await session.LogoffAsync(cancellationToken);
+```
+
+Use `Dialer.DialAsync` to start from an already-connected socket or a duplex stream. `SmbFile` implements `Stream`. `ReadAtAsync` and `WriteAtAsync` use independent positions and can run concurrently. Dispose files before unmounting their share. `DisposeAsync` on the session closes its transport. Use `LogoffAsync` to send the protocol logoff.
+
+A token passed when dialing or mounting applies to that operation. Call `WithContext` to attach a token to later operations on the returned session or share view. An operation can also take its own cancellation token. .NET cancellation tokens use the same signal for explicit cancellation and for `CancellationTokenSource.CancelAfter`.
+
+## Reference API
+
+| go-smb2 v1.1.0 | .NET |
+| --- | --- |
+| `Dialer.Dial`, `DialContext`, `Negotiator` | `Dialer.DialAsync`, `ConnectAsync`, `Negotiator` |
+| `Initiator`, `NTLMInitiator` | `IAuthenticationInitiator`, `NtlmInitiator` in Smb.Authentication |
+| `Session.WithContext`, `Mount`, `ListSharenames`, `Logoff` | `SmbSession.WithContext`, `MountAsync`, `ListShareNamesAsync`, `LogoffAsync` |
+| `Share.WithContext`, `Umount`, `Create`, `Open`, `OpenFile` | `SmbShare.WithContext`, `UnmountAsync`, `CreateAsync`, `OpenAsync`, `OpenFileAsync` |
+| `Share.Mkdir`, `MkdirAll`, `Remove`, `RemoveAll`, `Rename` | `CreateDirectoryAsync`, `CreateDirectoryAllAsync`, `RemoveAsync`, `RemoveAllAsync`, `RenameAsync` |
+| `Share.Readlink`, `Symlink`, `Lstat`, `Stat`, `Truncate`, `Chtimes`, `Chmod` | `ReadLinkAsync`, `CreateSymbolicLinkAsync`, `LstatAsync`, `StatAsync`, `TruncateAsync`, `SetTimesAsync`, `ChmodAsync` |
+| `Share.ReadDir`, `ReadFile`, `WriteFile`, `Statfs`, `Glob`, `DirFS` | `ReadDirectoryAsync`, `ReadFileAsync`, `WriteFileAsync`, `StatFileSystemAsync`, `GlobAsync`, `DirFS` |
+| `File.Close`, `Name`, `Read`, `ReadAt`, `Write`, `WriteAt`, `WriteString` | `SmbFile.CloseAsync`, `Name`, `ReadAsync`, `ReadAtAsync`, `WriteAsync`, `WriteAtAsync`, `WriteStringAsync` |
+| `File.Readdir`, `Readdirnames`, `Seek`, `Stat`, `Statfs`, `Sync`, `Truncate`, `Chmod` | `ReadDirectoryAsync`, `ReadDirectoryNamesAsync`, `SeekAsync`, `StatAsync`, `StatFileSystemAsync`, `FlushAsync`, `TruncateAsync`, `ChmodAsync` |
+| `File.ReadFrom`, `WriteTo` | `ReadFromAsync`, `WriteToAsync`, `CopyToAsync` |
+| `FileStat`, `FileFsInfo` | `SmbFileStat`, `SmbFileSystemInfo` |
+| `FileStat.Sys`, `Mode`, `IsDir` | The `SmbFileStat` object itself, `Mode` and `FileAttributes`, `IsDirectory` |
+| `TransportError`, `InternalError`, `InvalidResponseError`, `ResponseError`, `ContextError` | `SmbTransportException`, `SmbInternalException`, `SmbInvalidResponseException`, `SmbResponseException`, `SmbContextException` |
+| `NORMALIZE_PATH`, `PathSeparator`, `IsPathSeparator`, `Match`, `ErrBadPattern` | `SmbPath.NormalizePaths`, `PathSeparator`, `IsPathSeparator`, `Match`, `SmbBadPatternException` |
+| Deprecated `Client`, `RemoteFileSystem`, `RemoteFile`, `RemoteFileStat`, `MaxReadSizeLimit` | `SmbSession`, `SmbShare`, `SmbFile`, `SmbFileStat`, obsolete `SmbFile.MaxReadSizeLimit`. C# consumers can define a source alias with `using`. |
+
+A stream read at EOF returns zero. Directory reads with a positive count return an empty list after enumeration ends. Remote access-denied and file-not-found statuses map to .NET exception types inside the corresponding `SmbPathException` or `SmbLinkException` and retain the original status as an inner `SmbResponseException`.
+
+The pinned revision and license are recorded in the repository porting plan and package notices.

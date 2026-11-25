@@ -1,0 +1,150 @@
+using Smb.Client;
+
+internal static class HelperTests
+{
+    internal static void Run()
+    {
+        (string Pattern, string Name, bool Matches)[] cases =
+        [
+            ("abc", "abc", true), ("*", "abc", true), ("*c", "abc", true),
+            ("a*", "a", true), ("a*", "abc", true), ("a*", @"ab\c", false),
+            ("a*/b", @"abc\b", true), ("a*/b", @"a\c\b", false),
+            ("a*b*c*d*e*/f", @"axbxcxdxe\f", true), ("a*b*c*d*e*/f", @"axbxcxdxexxx\f", true),
+            ("a*b*c*d*e*/f", @"axbxcxdxe\xxx\f", false), ("a*b*c*d*e*/f", @"axbxcxdxexxx\fff", false),
+            ("a*b?c*x", "abxbbxdbxebxczzx", true), ("a*b?c*x", "abxbbxdbxebxczzy", false),
+            ("ab[c]", "abc", true), ("ab[b-d]", "abc", true), ("ab[e-g]", "abc", false),
+            ("ab[^c]", "abc", false), ("ab[^b-d]", "abc", false), ("ab[^e-g]", "abc", true),
+            ("a?b", "a☺b", true), ("a?b", "a📄b", true), ("a[^a]b", "a☺b", true),
+            ("a???b", "a☺b", false), ("a[^a][^a][^a]b", "a☺b", false),
+            ("[a-ζ]*", "α", true), ("*[a-ζ]", "A", false), ("a?b", @"a\b", false),
+            ("a*b", @"a\b", false), ("*x", "xxx", true)
+        ];
+        foreach (var (pattern, name, matches) in cases)
+            Equal(matches, SmbPath.Match(pattern, name), $"match {pattern} against {name}");
+
+        (string Pattern, string Name)[] invalid =
+        [
+            ("[]a]", "]"), ("[-]", "-"), ("[x-]", "x"), ("[x-]", "-"), ("[x-]", "z"),
+            ("[-x]", "x"), ("[-x]", "-"), ("[-x]", "a"), ("[a-b-c]", "a"), ("[", "a"),
+            ("[^", "a"), ("[^bc", "a"), ("a[", "a"), ("a[", "ab"), ("a[", "x"), ("a/b[", "x")
+        ];
+        foreach (var (pattern, name) in invalid)
+            Throws<SmbBadPatternException>(() => SmbPath.Match(pattern, name), $"invalid pattern {pattern}");
+
+        Equal("test.ext", SmbPath.SimplifyPattern("test.ext"), "plain pattern");
+        Equal("ab?.ext", SmbPath.SimplifyPattern("ab[0-9].ext"), "range translated for SMB");
+        Equal("tes?", SmbPath.SimplifyPattern("tes?"), "single-character wildcard");
+        CheckRpc();
+    }
+
+    internal static async Task CheckShareNamesAsync(SmbSession session, CancellationToken token,
+        params string[] expected)
+    {
+        IReadOnlyList<string> names = await session.ListShareNamesAsync(token);
+        if (expected.Length == 0)
+        {
+            Equal(0, names.Count, "pinned server share enumeration");
+            return;
+        }
+        foreach (string shareName in expected)
+        {
+            if (!names.Contains(shareName, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Expected share {shareName} among {string.Join(", ", names)}");
+        }
+    }
+
+    internal static async Task RunInteropAsync(SmbSession session, SmbShare share, string shareName,
+        CancellationToken token)
+    {
+        string? readOnlyShare = Environment.GetEnvironmentVariable("SMB_CLIENT_READONLY_SHARE");
+        await CheckShareNamesAsync(session, token, readOnlyShare is null ? ["IPC$", shareName] :
+            ["IPC$", shareName, readOnlyShare]);
+
+        string root = $"smb-glob-{Guid.NewGuid():N}";
+        string[] directories = ["dir3", "dir1", "dir2"];
+        try
+        {
+            await share.CreateDirectoryAsync(root, cancellationToken: token);
+            foreach (string directory in directories)
+                await share.CreateDirectoryAsync(SmbPath.Join(root, directory), cancellationToken: token);
+
+            foreach (string directory in directories.Prepend(""))
+            {
+                foreach (string name in new[] { "abc.ext", "ab9.ext", "ab1.ext", "test", "tes" })
+                {
+                    string file = directory.Length == 0 ? SmbPath.Join(root, name) :
+                        SmbPath.Join(root, directory, name);
+                    await share.WriteFileAsync(file, new byte[] { 42 }, cancellationToken: token);
+                }
+            }
+
+            await ExpectMatches("ab[0-9].ext", "ab1.ext", "ab9.ext");
+            await ExpectMatches("tes?", "test");
+            await ExpectMatches("./tes", "tes");
+            await ExpectMatches("dir[0-2]/ab[0-9].ext", @"dir1\ab1.ext", @"dir1\ab9.ext", @"dir2\ab1.ext", @"dir2\ab9.ext");
+            await ExpectMatches("*/ab[0-9].ext", @"dir1\ab1.ext", @"dir1\ab9.ext", @"dir2\ab1.ext", @"dir2\ab9.ext",
+                @"dir3\ab1.ext", @"dir3\ab9.ext");
+            await ExpectMatches("*/abcd");
+            await ExpectMatches("missing");
+        }
+        finally
+        {
+            await share.RemoveAllAsync(root, token);
+        }
+
+        async Task ExpectMatches(string pattern, params string[] expected)
+        {
+            IReadOnlyList<string> matches = await share.DirFS(root).GlobAsync(pattern, token);
+            Equal(string.Join(", ", expected), string.Join(", ", matches), $"glob {pattern}");
+        }
+    }
+
+    private static void CheckRpc()
+    {
+        const uint callId = 0x12345678;
+        Equal("05000B03100000004800000078563412B810B810000000000100000000000100" +
+            "C84F324B7016D30112785A47BF6EE18803000000045D888AEB1CC9119FE808002B10486002000000",
+            Convert.ToHexString(Msrpc.EncodeBind(callId)), "RPC bind request");
+        Equal("05000003100000004C000000785634123400000000000F0000000200040000000000000004000000" +
+            "41003DD8C4DC00000100000001000000040002000000000000000000FFFFFFFF00000000",
+            Convert.ToHexString(Msrpc.EncodeShareEnum(callId, "A📄")), "RPC enumeration request");
+
+        byte[] bindAck = Convert.FromHexString("05000C03100000003800000078563412D016D016B6530000000028000100000000000000" +
+            "045D888AEB1CC9119FE808002B10486002000000");
+        Msrpc.ValidateBindAck(bindAck, callId);
+        Throws<SmbInvalidResponseException>(() => Msrpc.ValidateBindAck(bindAck, callId + 1), "bind call ID");
+
+        byte[] levelOne = Convert.FromHexString("010000000100000000000200020000000400020002000000" +
+            "08000200000000000C000200100002000000000000000000" +
+            "04000000000000000400000041003DD8C4DC0000" +
+            "02000000000000000200000078000000" +
+            "02000000000000000200000042000000" +
+            "020000000000000000000000");
+        Equal("A📄, B", string.Join(", ", Msrpc.DecodeShareNames(levelOne)), "level-one response with optional remark");
+        Throws<SmbInvalidResponseException>(() => Msrpc.DecodeShareNames(levelOne.AsSpan(0, levelOne.Length - 4)),
+            "truncated enum reply");
+
+        byte[] levelZero = Convert.FromHexString("00000000000000000000020001000000040002000100000008000200" +
+            "02000000000000000200000041000000010000000000000000000000");
+        Equal("A", Msrpc.DecodeShareNames(levelZero).Single(), "level-zero response");
+    }
+
+    private static void Equal<T>(T expected, T actual, string description)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new InvalidOperationException($"{description}: expected {expected}, got {actual}");
+    }
+
+    private static void Throws<T>(Action action, string description) where T : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (T)
+        {
+            return;
+        }
+        throw new InvalidOperationException($"{description}: expected {typeof(T).Name}");
+    }
+}
