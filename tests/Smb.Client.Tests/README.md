@@ -35,6 +35,8 @@ Samba 4.22.10 can create and read reparse data for symbolic links. The Samba pro
 
 Samba 4.22.10 ran all 35 named Go cases successfully at the default balance. The managed Samba profile passed from SMB 2.0.2 through 3.1.1. The managed client also passed its SMB 3.0 profiles against the pinned Go server and the managed disk host. [Managed interop entry point](Program.cs) · [Go suite inventory](Reference/reference-suite.json)
 
+The authenticated example workflow compares the pinned Go and packaged .NET clients against both hosts and Samba across five dialects. It records the first failed stage, byte validation, cleanup, and applicable signing and encryption policies for each pairing. [Per-dialect comparison and runner](Reference/dialect-matrix.md)
+
 | Go case | Managed exercise |
 | --- | --- |
 | `TestReaddir` | `OpenAsync` and paged `ReadDirectoryAsync` / `ReadDirectoryNamesAsync`. The fixtures cover empty, final partial and exhausted pages, and cached pages after `CloseAsync`. |

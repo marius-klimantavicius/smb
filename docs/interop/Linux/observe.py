@@ -45,10 +45,28 @@ def observe(frame, direction, counts):
         description += f" signed={bool(flags & 8)}"
         if direction == "response":
             description += f" status=0x{status:08x}"
+        if command == 0 and direction == "request" and len(body) >= 36:
+            offer_count, mode = struct.unpack_from("<HH", body, 2)
+            if offer_count <= (len(body) - 36) // 2:
+                offers = struct.unpack_from(f"<{offer_count}H", body, 36)
+                description += f" offers={','.join(f'0x{offer:04x}' for offer in offers)} security=0x{mode:04x}"
         if command == 0 and direction == "response" and status == 0 and len(body) >= 28:
             mode, dialect = struct.unpack_from("<HH", body, 2)
             capabilities, = struct.unpack_from("<I", body, 24)
             description += f" dialect=0x{dialect:04x} security=0x{mode:04x} caps=0x{capabilities:08x}"
+            if dialect == 0x0311 and len(body) >= 64:
+                contexts, = struct.unpack_from("<H", body, 6)
+                offset, = struct.unpack_from("<I", body, 60)
+                offset -= 64
+                for _ in range(contexts):
+                    if offset < 64 or offset + 8 > len(body):
+                        break
+                    kind, length = struct.unpack_from("<HH", body, offset)
+                    if kind == 2 and length >= 4 and offset + 8 + length <= len(body):
+                        cipher, = struct.unpack_from("<H", body, offset + 10)
+                        description += f" cipher=0x{cipher:04x}"
+                        break
+                    offset += (8 + length + 7) & ~7
         if command == 1 and direction == "request" and len(body) >= 24:
             start, length = struct.unpack_from("<HH", body, 12)
             if start >= 64:
@@ -65,7 +83,7 @@ def observe(frame, direction, counts):
         pos += next_command
 
 
-async def proxy(client_in, client_out, host, port, label):
+async def proxy(client_in, client_out, host, port, label=None):
     counts = Counter()
 
     async def forward(reader, writer, direction):
@@ -87,10 +105,11 @@ async def proxy(client_in, client_out, host, port, label):
                              forward(server_in, client_out, "response"))
     finally:
         client_out.close()
-        if counts:
+        if label is not None and counts:
             print(label, flush=True)
             for (direction, description), count in counts.items():
                 print(f"  {count:3} {direction:8} {description}", flush=True)
+    return counts
 
 
 async def main(routes):

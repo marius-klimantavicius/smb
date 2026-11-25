@@ -1,0 +1,55 @@
+# Phase 3 authenticated file workflow by dialect
+
+Of 98 runs, 56 completed through LOGOFF and eight more verified the file bytes and unmounted before LOGOFF failed. The remaining 34 stopped during session setup or tree connect. Samba completed all 36 of its runs.
+
+## Results
+
+Each cell lists the **pinned Go client / packaged .NET client**. Both clients offered exactly the listed dialect. Every server selected it and returned `STATUS_SUCCESS` (`0x00000000`) for NEGOTIATE. NTLMv2 session setup returned `STATUS_MORE_PROCESSING_REQUIRED` (`0xc0000016`) and then a signed `STATUS_SUCCESS` on all 98 connections.
+
+| Dialect | Policy | Pinned Go server | Managed host | Samba 4.22.10 |
+| --- | --- | --- | --- | --- |
+| SMB 2.0.2 (`0x0202`) | Ordinary | Tree / Setup | Tree / Setup | Pass / Pass |
+| SMB 2.0.2 | Client requires signing | Tree / Setup | Tree / Setup | Pass / Pass |
+| SMB 2.0.2 | Server requires signing | — | Tree / Setup | Pass / Pass |
+| SMB 2.0.2 | Server requires encryption | — | — | — |
+| SMB 2.1 (`0x0210`) | Ordinary | Tree / Setup | Tree / Setup | Pass / Pass |
+| SMB 2.1 | Client requires signing | Tree / Setup | Tree / Setup | Pass / Pass |
+| SMB 2.1 | Server requires signing | — | Tree / Setup | Pass / Pass |
+| SMB 2.1 | Server requires encryption | — | — | — |
+| SMB 3.0 (`0x0300`) | Ordinary | Logoff / Logoff | Pass / Pass | Pass / Pass |
+| SMB 3.0 | Client requires signing | Logoff / Logoff | Pass / Pass | Pass / Pass |
+| SMB 3.0 | Server requires signing | — | Pass / Pass | Pass / Pass |
+| SMB 3.0 | Server requires encryption | Pass / Pass | Pass / Pass | Pass / Pass |
+| SMB 3.0.2 (`0x0302`) | Ordinary | Logoff / Logoff | Pass / Pass | Pass / Pass |
+| SMB 3.0.2 | Client requires signing | Logoff / Logoff | Pass / Pass | Pass / Pass |
+| SMB 3.0.2 | Server requires signing | — | Pass / Pass | Pass / Pass |
+| SMB 3.0.2 | Server requires encryption | Pass / Pass | Pass / Pass | Pass / Pass |
+| SMB 3.1.1 (`0x0311`) | Ordinary | Tree / Setup | Tree / Setup | Pass / Pass |
+| SMB 3.1.1 | Client requires signing | Tree / Setup | Tree / Setup | Pass / Pass |
+| SMB 3.1.1 | Server requires signing | — | Tree / Setup | Pass / Pass |
+| SMB 3.1.1 | Server requires encryption | EOF / Setup | EOF / Setup | Pass / Pass |
+
+- **Pass** completes session setup, tree connect, create, write, seek to offset zero, read to EOF, close, delete, tree disconnect and logoff. The write count and exact readback both matched the 12 bytes of `Hello world!` (SHA-256 `c0535e4be2b79ffd93291305436bf889314e4a3faec05ecffcbb7df31ad9e51a`). The runner checked the on-disk share after every connection and found all 98 empty. The two probes follow the upstream example's sequence and check its deferred cleanup calls explicitly. [Example mapping](../../../docs/go-smb2-internal-accounting.md#standalone-example-on-authenticated-loopback)
+- **Logoff** completes every stage through the byte check, close, delete and tree disconnect. The pinned server returned a LOGOFF response with status `0x00000000` and the signed bit set. Both clients returned `invalid response error: unverified packet returned`.
+- **Tree** completes client-side session setup. The Go client sends a signed TREE_CONNECT and receives a signed `STATUS_ACCESS_DENIED` (`0xc0000022`). The client returns `invalid response error: unverified packet returned`.
+- **Setup** is the packaged client's rejection of the final signed SESSION_SETUP success with `invalid response error: unverified packet returned`. It sends no TREE_CONNECT.
+- **EOF** completes client-side session setup. The Go client sends one encrypted TREE_CONNECT and receives no reply before `connection error: EOF`. The earlier pinned Go replay reached the same stage on both hosts. [SMB 3.1.1 encryption replay](../../performance/README.md#encryption-required-reads-and-writes)
+- **—** marks an unexercised cell. SMB 2.0.2 and 2.1 precede SMB encryption. The pinned Go server has no server-side option to require signing. For any failed run, stages after the failure were unexercised.
+
+Unencrypted file workflows returned signed `STATUS_SUCCESS` for CREATE, WRITE, CLOSE, deletion and TREE_DISCONNECT. READ returned success for the data and `STATUS_END_OF_FILE` (`0xc0000011`) at EOF. The seek is a client API result. In required-encryption runs, the final SESSION_SETUP flags were `0x0004` and the successful file exchanges used SMB transforms in both directions. The pinned Go server's successful encrypted runs ended with a plaintext, unsigned LOGOFF success. The managed host and Samba completed LOGOFF in the encrypted exchange.
+
+## Settings and reproduction
+
+All runs used Direct TCP over IPv4 loopback, NTLMv2 as the fixture user `WORKGROUP\alice`, and a fresh writable local-disk `share`. The Go and managed hosts used an SMB 3.1.1 ceiling. Samba allowed SMB2_02 through SMB3_11. Ordinary and encryption runs exchanged signing-enabled mode (`0x0001`). The client-signing runs set `RequireMessageSigning` and sent `0x0002`, and the server-signing runs used the client default and received `0x0003`. Only the required-encryption profile enabled session encryption on the servers. It used AES-128-CCM for every SMB 3 dialect, with cipher ID `0x0001` in all encrypted SMB 3.1.1 NEGOTIATE replies. Separate combined signing-and-encryption settings and other SMB 3.1.1 ciphers were outside this comparison.
+
+- Go client `hirochachacha/go-smb2 v1.1.0` at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, built with Go 1.22.2. Go server `sonroyaalmerol/go-smb-server v0.2.1-0.20260715123731-d07dc723a292` at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, built with Go 1.26.0. The launcher uses the public server options for dialect and encryption. [Module ZIP hashes](../../../docs/upstream-baseline.md#source-integrity) · [Go launcher](dialect-server.go)
+- Managed host and packages built in Release from `3c0b36b0bf2105ae26c4c6359777a25697a87b70`, .NET SDK 10.0.114 and runtime 10.0.14. The consumer restored `Smb.Client` and its four dependencies from a fresh local NuGet feed.
+- Samba `samba-server` and `samba-common-tools` at `4.22.10-r0` on `docker.io/library/alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2`, with Podman 3.4.2. The harness ran on Linux x86-64 and ext4 with Python 3.12.3.
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+  --matrix /tmp/smb-dialect-matrix \
+  --managed-revision 3c0b36b0bf2105ae26c4c6359777a25697a87b70
+```
+
+The output directory must be new. The JSON records completed stages, the first client error, validated readback digests, share residue and Direct TCP metadata for each case. The observer reports SMB command status and the signed bit for unencrypted frames and counts encrypted transforms. The runner exits successfully when it collects the matrix, including the recorded interoperability failures. [Runner](run-client-example.py)

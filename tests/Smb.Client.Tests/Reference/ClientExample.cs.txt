@@ -1,31 +1,82 @@
+using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Client;
 
-using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-CancellationToken token = deadline.Token;
-using var initiator = new NtlmInitiator("alice", "secret", "WORKGROUP");
-var dialer = new Dialer { Initiator = initiator };
-await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
-if (session.IsGuest)
-    throw new InvalidOperationException("Expected an authenticated session.");
-
-await using SmbShare share = await session.MountAsync(@"\\127.0.0.1\share", token);
-await using SmbFile file = await share.CreateAsync("hello.txt", token);
-await file.WriteAsync("Hello world!"u8.ToArray(), token);
-if (await file.SeekAsync(0, SeekOrigin.Begin, token) != 0)
-    throw new InvalidOperationException("Seek did not return zero.");
-
-using var data = new MemoryStream();
-await file.CopyToAsync(data, token);
-await file.CloseAsync(token);
-await share.RemoveAsync("hello.txt", token);
-await share.UnmountAsync(token);
-Console.WriteLine(System.Text.Encoding.UTF8.GetString(data.ToArray()));
+bool matrix = args.Length == 3;
 try
 {
-    await session.LogoffAsync(token);
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    CancellationToken token = deadline.Token;
+    using var initiator = new NtlmInitiator("alice", "secret", "WORKGROUP");
+    var dialer = new Dialer
+    {
+        Initiator = initiator,
+        Negotiator = new Negotiator
+        {
+            SpecifiedDialect = matrix ? (SmbDialect)Convert.ToUInt16(args[1], 16) : SmbDialect.Default,
+            RequireMessageSigning = matrix && args[2] == "required"
+        }
+    };
+
+    Stage("dial");
+    await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
+    if (session.IsGuest)
+        throw new InvalidOperationException("Expected an authenticated session.");
+
+    Stage("mount");
+    SmbShare share = await session.MountAsync(@"\\127.0.0.1\share", token);
+    Stage("create");
+    SmbFile file = await share.CreateAsync("hello.txt", token);
+    byte[] payload = "Hello world!"u8.ToArray();
+
+    Stage("write");
+    await file.WriteAsync(payload, token);
+    if (file.Position != payload.Length)
+        throw new InvalidOperationException($"Wrote {file.Position} bytes.");
+
+    Stage("seek");
+    if (await file.SeekAsync(0, SeekOrigin.Begin, token) != 0)
+        throw new InvalidOperationException("Seek did not return zero.");
+
+    Stage("read");
+    using var data = new MemoryStream();
+    await file.CopyToAsync(data, token);
+    byte[] actual = data.ToArray();
+    string digest = Convert.ToHexStringLower(SHA256.HashData(actual));
+    if (!actual.AsSpan().SequenceEqual(payload))
+        throw new InvalidOperationException($"Read {actual.Length} bytes with SHA-256 {digest}");
+    if (matrix)
+        Console.WriteLine($"readback={actual.Length}:{digest}");
+
+    Stage("close");
+    await file.CloseAsync(token);
+    Stage("delete");
+    await share.RemoveAsync("hello.txt", token);
+    Stage("unmount");
+    await share.UnmountAsync(token);
+    if (!matrix)
+        Console.WriteLine(System.Text.Encoding.UTF8.GetString(actual));
+
+    Stage("logoff");
+    try
+    {
+        await session.LogoffAsync(token);
+    }
+    catch (SmbInvalidResponseException error) when (!matrix)
+    {
+        Console.Error.WriteLine(error.Message);
+    }
+    Stage("complete");
+    return 0;
 }
-catch (SmbInvalidResponseException error)
+catch (Exception error)
 {
     Console.Error.WriteLine(error.Message);
+    return 1;
+}
+
+void Stage(string name)
+{
+    if (matrix)
+        Console.WriteLine(name);
 }
