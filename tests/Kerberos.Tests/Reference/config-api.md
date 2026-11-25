@@ -154,6 +154,10 @@ The public parsers report the first fatal error with the pinned Go section wrapp
 
 The [Go oracle](configuration_errors_oracle.go) compares `NewFromString` with `NewFromReader` for the [diagnostic fixtures](configuration-errors.txt). Managed checks compare both `Parse` overloads, `Load`, and `ParseTokens` with those messages. The cases cover boolean failures, integer syntax and range precedence, UTF-8 hex errors, and both duration error forms. The managed parser retains `FormatException` or `OverflowException` as the inner exception when a setting's value fails to parse. The standalone `ParseDuration` retains its .NET exception types. [Managed checks](../ConfigurationInputTests.cs)
 
+### Empty address and endpoint lists
+
+For a programmatically constructed configuration, pinned Go serializes an untouched `ExtraAddresses`, `AdminServer`, `KDC`, `KPasswdServer` or `MasterKDC` as JSON `null`. Assigning an empty slice to any one field changes that field to `[]`. A comparison of all 32 combinations against the managed package at `77a0389` matched only the all-untouched case. The package emitted `null` for all five fields in every case. The oracle prints the five members in the order listed here. [Go comparison](configuration_empty_lists_oracle.go)
+
 ## Replay the baseline
 
 Run from the repository root with a pinned Go checkout at `gokrb5`. The existing AST inventory can target `config` by substituting the package directory. The fixture README has the Go JSON commands and the managed suite command. [Fixture instructions](README.md)
@@ -167,6 +171,7 @@ go run "$probe_dir/inventory.go" "$gokrb5"
 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_endpoint_order_oracle.go" \
   "$reference/configuration-endpoint-order.conf"
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_enctypes_oracle.go"
+GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_empty_lists_oracle.go"
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_errors_oracle.go" \
   | diff -u "$reference/configuration-errors.txt" -
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_replacements_oracle.go" \
