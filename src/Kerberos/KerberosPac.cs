@@ -5,7 +5,16 @@ using System.Text;
 
 namespace Smb.Kerberos;
 
-public sealed record PacBuffer(uint Type, ReadOnlyMemory<byte> Data);
+public sealed record PacBuffer(uint Type, ReadOnlyMemory<byte> Data)
+{
+    /// <summary>Gets the encoded byte offset from the beginning of the PAC. A manually constructed buffer defaults to zero.</summary>
+    public ulong Offset { get; internal init; }
+
+    // Preserve value equality for callers that construct a buffer from its type and data.
+    public bool Equals(PacBuffer? other) => other is not null && Type == other.Type && Data.Equals(other.Data);
+    public override int GetHashCode() => HashCode.Combine(Type, Data);
+}
+
 public sealed record PacClientInfo(long FileTime, string Name)
 {
     /// <summary>Gets the encoded client name length in bytes.</summary>
@@ -87,14 +96,12 @@ public sealed record PacLogonInfo(
 public sealed partial class KerberosPac
 {
     private readonly byte[] encoded;
-    private readonly (int Offset, int Length)[] locations;
     public uint Version { get; }
     public IReadOnlyList<PacBuffer> Buffers { get; }
 
-    private KerberosPac(byte[] encoded, uint version, PacBuffer[] buffers, (int Offset, int Length)[] locations)
+    private KerberosPac(byte[] encoded, uint version, PacBuffer[] buffers)
     {
         this.encoded = encoded;
-        this.locations = locations;
         Version = version;
         Buffers = Array.AsReadOnly(buffers);
     }
@@ -109,7 +116,6 @@ public sealed partial class KerberosPac
         if (count > (bytes.Length - 8) / 16)
             throw new FormatException("Truncated PAC buffer directory.");
         var buffers = new PacBuffer[count];
-        var locations = new (int Offset, int Length)[count];
         for (int index = 0; index < buffers.Length; index++)
         {
             ReadOnlySpan<byte> entry = bytes.AsSpan(8 + 16 * index, 16);
@@ -118,10 +124,9 @@ public sealed partial class KerberosPac
             ulong offset = BinaryPrimitives.ReadUInt64LittleEndian(entry[8..]);
             if (offset > (uint)bytes.Length || size > (uint)bytes.Length - offset)
                 throw new FormatException("A PAC buffer exceeds the encoded PAC.");
-            buffers[index] = new(type, bytes.AsMemory((int)offset, (int)size));
-            locations[index] = ((int)offset, (int)size);
+            buffers[index] = new(type, bytes.AsMemory((int)offset, (int)size)) { Offset = offset };
         }
-        return new(bytes, version, buffers, locations);
+        return new(bytes, version, buffers);
     }
 
     public VerifiedKerberosPac Verify(EncryptionKey serviceKey, Action<string>? logger = null)
@@ -136,20 +141,18 @@ public sealed partial class KerberosPac
         KerberosChecksum? server = null;
         KerberosChecksum? kdc = null;
         byte[] zeroed = encoded.ToArray();
-        for (int index = 0; index < Buffers.Count; index++)
+        foreach (PacBuffer buffer in Buffers)
         {
-            PacBuffer buffer = Buffers[index];
-            var (offset, length) = locations[index];
             switch (buffer.Type)
             {
                 case 1 when logon is null:
                     logon = DecodeLogonInfo(buffer.Data.Span);
                     break;
                 case 6 when server is null:
-                    server = ZeroSignature(zeroed.AsSpan(offset, length));
+                    server = ZeroSignature(zeroed.AsSpan((int)buffer.Offset, buffer.Data.Length));
                     break;
                 case 7 when kdc is null:
-                    kdc = ZeroSignature(zeroed.AsSpan(offset, length));
+                    kdc = ZeroSignature(zeroed.AsSpan((int)buffer.Offset, buffer.Data.Length));
                     break;
                 case 10 when client is null:
                     client = DecodeClientInfo(buffer.Data.Span);

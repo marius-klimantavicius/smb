@@ -73,6 +73,14 @@ static async Task<int> CheckMetadataAndLogging(string fixtures)
     var (serviceKey, _) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2,
         EncryptionType.Aes256CtsHmacSha1);
     var pac = KerberosPac.Decode(Fixture("pac"));
+    PacBuffer clientBuffer = pac.Buffers.Single(buffer => buffer.Type == 10);
+    var (type, data) = clientBuffer;
+    var standaloneBuffer = new PacBuffer(type, data);
+    ulong offset = clientBuffer.Offset;
+    if (offset != 640 || data.Length != 28 || standaloneBuffer.Offset != 0 || standaloneBuffer != clientBuffer ||
+        standaloneBuffer.GetHashCode() != clientBuffer.GetHashCode())
+        return 1;
+
     var verified = pac.Verify(serviceKey);
     var (_, clientName) = verified.Client;
     if (clientName != "testuser1" || verified.Client.NameLength != 18 ||
@@ -80,7 +88,7 @@ static async Task<int> CheckMetadataAndLogging(string fixtures)
         !new KerberosFlags(verified.Logon.UserFlags).IsSet(PacUserFlagIndex.ExtraSids))
         return 1;
 
-    byte[] oddClient = [.. pac.Buffers.Single(buffer => buffer.Type == 10).Data.Span, 0xA5];
+    byte[] oddClient = [.. data.Span, 0xA5];
     BinaryPrimitives.WriteUInt16LittleEndian(oddClient.AsSpan(8), 19);
     byte[] logon = pac.Buffers.Single(buffer => buffer.Type == 1).Data.ToArray();
     BinaryPrimitives.WriteUInt32LittleEndian(logon.AsSpan(176), 0x89AB_CDEF);

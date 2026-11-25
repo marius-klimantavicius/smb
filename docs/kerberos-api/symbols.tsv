@@ -1079,11 +1079,11 @@ pac	ClientClaimsInfo	type	v8/pac/client_claims.go:14	surface	PacClaims	src/Kerbe
 pac	ClientClaimsInfo.ClaimsSet	field	v8/pac/client_claims.go:16	surface	PacClaims.Sources	src/Kerberos/KerberosPacExtensions.cs:14	Flattened model also retains uncompressed size and set/metadata reserved fields. The encoded metadata object is not exposed.
 pac	ClientClaimsInfo.ClaimsSetMetadata	field	v8/pac/client_claims.go:15	surface	PacClaims.Compression	src/Kerberos/KerberosPacExtensions.cs:13	Select the verified claim projection. Compression, reserved data and sources are readable, while the original serialized metadata envelope is absent.
 pac	ClientClaimsInfo.Unmarshal	method	v8/pac/client_claims.go:20	surface	KerberosPac.DecodeClaims	src/Kerberos/KerberosPacExtensions.cs:68	Flattened model also retains uncompressed size and set/metadata reserved fields. The encoded metadata object is not exposed.
-pac	ClientInfo	type	v8/pac/client_info.go:10	exact	PacClientInfo	src/Kerberos/KerberosPac.cs:9	—
-pac	ClientInfo.ClientID	field	v8/pac/client_info.go:11	exact	PacClientInfo.FileTime	src/Kerberos/KerberosPac.cs:9	—
-pac	ClientInfo.Name	field	v8/pac/client_info.go:13	exact	PacClientInfo.Name	src/Kerberos/KerberosPac.cs:9	—
-pac	ClientInfo.NameLength	field	v8/pac/client_info.go:12	exact	PacClientInfo.NameLength	src/Kerberos/KerberosPac.cs:12	—
-pac	ClientInfo.Unmarshal	method	v8/pac/client_info.go:17	exact	KerberosPac.DecodeClientInfo	src/Kerberos/KerberosPac.cs:267	—
+pac	ClientInfo	type	v8/pac/client_info.go:10	exact	PacClientInfo	src/Kerberos/KerberosPac.cs:18	—
+pac	ClientInfo.ClientID	field	v8/pac/client_info.go:11	exact	PacClientInfo.FileTime	src/Kerberos/KerberosPac.cs:18	—
+pac	ClientInfo.Name	field	v8/pac/client_info.go:13	exact	PacClientInfo.Name	src/Kerberos/KerberosPac.cs:18	—
+pac	ClientInfo.NameLength	field	v8/pac/client_info.go:12	exact	PacClientInfo.NameLength	src/Kerberos/KerberosPac.cs:21	—
+pac	ClientInfo.Unmarshal	method	v8/pac/client_info.go:17	exact	KerberosPac.DecodeClientInfo	src/Kerberos/KerberosPac.cs:270	—
 pac	CredentialData	type	v8/pac/credentials_info.go:73	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	CredentialData.CredentialCount	field	v8/pac/credentials_info.go:74	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	CredentialData.Credentials	field	v8/pac/credentials_info.go:75	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
@@ -1112,46 +1112,46 @@ pac	DeviceInfo.Unmarshal	method	v8/pac/device_info.go:25	exact	KerberosPac.Decod
 pac	DeviceInfo.UserID	field	v8/pac/device_info.go:13	exact	PacDeviceInfo.UserId	src/Kerberos/KerberosPacExtensions.cs:5	—
 pac	InfoBuffer	type	v8/pac/pac_type.go:48	exact	PacBuffer	src/Kerberos/KerberosPac.cs:8	—
 pac	InfoBuffer.CBBufferSize	field	v8/pac/pac_type.go:50	surface	PacBuffer.Data	src/Kerberos/KerberosPac.cs:8	Read the byte length of Data.
-pac	InfoBuffer.Offset	field	v8/pac/pac_type.go:51	internal	KerberosPac.locations	src/Kerberos/KerberosPac.cs:90	—
+pac	InfoBuffer.Offset	field	v8/pac/pac_type.go:51	exact	PacBuffer.Offset	src/Kerberos/KerberosPac.cs:11	Decoded buffers expose the original 64-bit byte offset from the beginning of the PAC.
 pac	InfoBuffer.ULType	field	v8/pac/pac_type.go:49	exact	PacBuffer.Type	src/Kerberos/KerberosPac.cs:8	—
-pac	KerbValidationInfo	type	v8/pac/kerb_validation_info.go:29	exact	PacLogonInfo	src/Kerberos/KerberosPac.cs:52	—
-pac	KerbValidationInfo.BadPasswordCount	field	v8/pac/kerb_validation_info.go:43	exact	PacLogonInfo.BadPasswordCount	src/Kerberos/KerberosPac.cs:55	—
-pac	KerbValidationInfo.EffectiveName	field	v8/pac/kerb_validation_info.go:36	exact	PacLogonInfo.EffectiveName	src/Kerberos/KerberosPac.cs:54	—
-pac	KerbValidationInfo.ExtraSIDs	field	v8/pac/kerb_validation_info.go:61	exact	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:58	—
-pac	KerbValidationInfo.FailedILogonCount	field	v8/pac/kerb_validation_info.go:58	exact	PacLogonInfo.FailedLogonCount	src/Kerberos/KerberosPac.cs:58	—
-pac	KerbValidationInfo.FullName	field	v8/pac/kerb_validation_info.go:37	exact	PacLogonInfo.FullName	src/Kerberos/KerberosPac.cs:54	—
-pac	KerbValidationInfo.GetGroupMembershipSIDs	method	v8/pac/kerb_validation_info.go:78	exact	PacLogonInfo.GetGroupSids	src/Kerberos/KerberosPac.cs:67	—
-pac	KerbValidationInfo.GroupCount	field	v8/pac/kerb_validation_info.go:46	surface	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:58	Use Count on the decoded collection. The wire count is not exposed separately.
-pac	KerbValidationInfo.GroupIDs	field	v8/pac/kerb_validation_info.go:47	exact	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:58	—
-pac	KerbValidationInfo.HomeDirectory	field	v8/pac/kerb_validation_info.go:40	exact	PacLogonInfo.HomeDirectory	src/Kerberos/KerberosPac.cs:55	—
-pac	KerbValidationInfo.HomeDirectoryDrive	field	v8/pac/kerb_validation_info.go:41	exact	PacLogonInfo.HomeDirectoryDrive	src/Kerberos/KerberosPac.cs:55	—
-pac	KerbValidationInfo.KickOffTime	field	v8/pac/kerb_validation_info.go:32	exact	PacLogonInfo.KickOffTime	src/Kerberos/KerberosPac.cs:53	—
-pac	KerbValidationInfo.LastFailedILogon	field	v8/pac/kerb_validation_info.go:57	exact	PacLogonInfo.LastFailedLogon	src/Kerberos/KerberosPac.cs:57	—
-pac	KerbValidationInfo.LastSuccessfulILogon	field	v8/pac/kerb_validation_info.go:56	exact	PacLogonInfo.LastSuccessfulLogon	src/Kerberos/KerberosPac.cs:57	—
-pac	KerbValidationInfo.LogOffTime	field	v8/pac/kerb_validation_info.go:31	exact	PacLogonInfo.LogOffTime	src/Kerberos/KerberosPac.cs:53	—
-pac	KerbValidationInfo.LogOnTime	field	v8/pac/kerb_validation_info.go:30	exact	PacLogonInfo.LogOnTime	src/Kerberos/KerberosPac.cs:53	—
-pac	KerbValidationInfo.LogonCount	field	v8/pac/kerb_validation_info.go:42	exact	PacLogonInfo.LogonCount	src/Kerberos/KerberosPac.cs:55	—
-pac	KerbValidationInfo.LogonDomainID	field	v8/pac/kerb_validation_info.go:52	exact	PacLogonInfo.LogonDomainSid	src/Kerberos/KerberosPac.cs:56	—
-pac	KerbValidationInfo.LogonDomainName	field	v8/pac/kerb_validation_info.go:51	exact	PacLogonInfo.LogonDomainName	src/Kerberos/KerberosPac.cs:56	—
-pac	KerbValidationInfo.LogonScript	field	v8/pac/kerb_validation_info.go:38	exact	PacLogonInfo.LogonScript	src/Kerberos/KerberosPac.cs:54	—
-pac	KerbValidationInfo.LogonServer	field	v8/pac/kerb_validation_info.go:50	exact	PacLogonInfo.LogonServer	src/Kerberos/KerberosPac.cs:56	—
-pac	KerbValidationInfo.PasswordCanChange	field	v8/pac/kerb_validation_info.go:34	exact	PacLogonInfo.PasswordCanChange	src/Kerberos/KerberosPac.cs:53	—
-pac	KerbValidationInfo.PasswordLastSet	field	v8/pac/kerb_validation_info.go:33	exact	PacLogonInfo.PasswordLastSet	src/Kerberos/KerberosPac.cs:53	—
-pac	KerbValidationInfo.PasswordMustChange	field	v8/pac/kerb_validation_info.go:35	exact	PacLogonInfo.PasswordMustChange	src/Kerberos/KerberosPac.cs:54	—
-pac	KerbValidationInfo.PrimaryGroupID	field	v8/pac/kerb_validation_info.go:45	exact	PacLogonInfo.PrimaryGroupId	src/Kerberos/KerberosPac.cs:56	—
-pac	KerbValidationInfo.ProfilePath	field	v8/pac/kerb_validation_info.go:39	exact	PacLogonInfo.ProfilePath	src/Kerberos/KerberosPac.cs:54	—
-pac	KerbValidationInfo.Reserved1	field	v8/pac/kerb_validation_info.go:53	surface	PacLogonInfo.Reserved1	src/Kerberos/KerberosPac.cs:62	A pair of uints (First, Second) retains both words of the Go two-element array.
-pac	KerbValidationInfo.Reserved3	field	v8/pac/kerb_validation_info.go:59	exact	PacLogonInfo.Reserved3	src/Kerberos/KerberosPac.cs:65	—
-pac	KerbValidationInfo.ResourceGroupCount	field	v8/pac/kerb_validation_info.go:63	surface	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:59	Use Count on the decoded collection. The wire count is not exposed separately.
-pac	KerbValidationInfo.ResourceGroupDomainSID	field	v8/pac/kerb_validation_info.go:62	exact	PacLogonInfo.ResourceGroupDomainSid	src/Kerberos/KerberosPac.cs:59	—
-pac	KerbValidationInfo.ResourceGroupIDs	field	v8/pac/kerb_validation_info.go:64	exact	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:59	—
-pac	KerbValidationInfo.SIDCount	field	v8/pac/kerb_validation_info.go:60	surface	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:58	Use Count on the decoded collection. The wire count is not exposed separately.
-pac	KerbValidationInfo.SubAuthStatus	field	v8/pac/kerb_validation_info.go:55	exact	PacLogonInfo.SubAuthStatus	src/Kerberos/KerberosPac.cs:57	—
-pac	KerbValidationInfo.Unmarshal	method	v8/pac/kerb_validation_info.go:68	exact	KerberosPac.DecodeLogonInfo	src/Kerberos/KerberosPac.cs:210	—
-pac	KerbValidationInfo.UserAccountControl	field	v8/pac/kerb_validation_info.go:54	exact	PacLogonInfo.UserAccountControl	src/Kerberos/KerberosPac.cs:57	—
-pac	KerbValidationInfo.UserFlags	field	v8/pac/kerb_validation_info.go:48	exact	PacLogonInfo.UserFlags	src/Kerberos/KerberosPac.cs:56	—
-pac	KerbValidationInfo.UserID	field	v8/pac/kerb_validation_info.go:44	exact	PacLogonInfo.UserId	src/Kerberos/KerberosPac.cs:55	—
-pac	KerbValidationInfo.UserSessionKey	field	v8/pac/kerb_validation_info.go:49	missing	-	src/Kerberos/KerberosPac.cs:229	Decoder skips this field.
+pac	KerbValidationInfo	type	v8/pac/kerb_validation_info.go:29	exact	PacLogonInfo	src/Kerberos/KerberosPac.cs:61	—
+pac	KerbValidationInfo.BadPasswordCount	field	v8/pac/kerb_validation_info.go:43	exact	PacLogonInfo.BadPasswordCount	src/Kerberos/KerberosPac.cs:64	—
+pac	KerbValidationInfo.EffectiveName	field	v8/pac/kerb_validation_info.go:36	exact	PacLogonInfo.EffectiveName	src/Kerberos/KerberosPac.cs:63	—
+pac	KerbValidationInfo.ExtraSIDs	field	v8/pac/kerb_validation_info.go:61	exact	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:67	—
+pac	KerbValidationInfo.FailedILogonCount	field	v8/pac/kerb_validation_info.go:58	exact	PacLogonInfo.FailedLogonCount	src/Kerberos/KerberosPac.cs:67	—
+pac	KerbValidationInfo.FullName	field	v8/pac/kerb_validation_info.go:37	exact	PacLogonInfo.FullName	src/Kerberos/KerberosPac.cs:63	—
+pac	KerbValidationInfo.GetGroupMembershipSIDs	method	v8/pac/kerb_validation_info.go:78	exact	PacLogonInfo.GetGroupSids	src/Kerberos/KerberosPac.cs:76	—
+pac	KerbValidationInfo.GroupCount	field	v8/pac/kerb_validation_info.go:46	surface	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:67	Use Count on the decoded collection. The wire count is not exposed separately.
+pac	KerbValidationInfo.GroupIDs	field	v8/pac/kerb_validation_info.go:47	exact	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:67	—
+pac	KerbValidationInfo.HomeDirectory	field	v8/pac/kerb_validation_info.go:40	exact	PacLogonInfo.HomeDirectory	src/Kerberos/KerberosPac.cs:64	—
+pac	KerbValidationInfo.HomeDirectoryDrive	field	v8/pac/kerb_validation_info.go:41	exact	PacLogonInfo.HomeDirectoryDrive	src/Kerberos/KerberosPac.cs:64	—
+pac	KerbValidationInfo.KickOffTime	field	v8/pac/kerb_validation_info.go:32	exact	PacLogonInfo.KickOffTime	src/Kerberos/KerberosPac.cs:62	—
+pac	KerbValidationInfo.LastFailedILogon	field	v8/pac/kerb_validation_info.go:57	exact	PacLogonInfo.LastFailedLogon	src/Kerberos/KerberosPac.cs:66	—
+pac	KerbValidationInfo.LastSuccessfulILogon	field	v8/pac/kerb_validation_info.go:56	exact	PacLogonInfo.LastSuccessfulLogon	src/Kerberos/KerberosPac.cs:66	—
+pac	KerbValidationInfo.LogOffTime	field	v8/pac/kerb_validation_info.go:31	exact	PacLogonInfo.LogOffTime	src/Kerberos/KerberosPac.cs:62	—
+pac	KerbValidationInfo.LogOnTime	field	v8/pac/kerb_validation_info.go:30	exact	PacLogonInfo.LogOnTime	src/Kerberos/KerberosPac.cs:62	—
+pac	KerbValidationInfo.LogonCount	field	v8/pac/kerb_validation_info.go:42	exact	PacLogonInfo.LogonCount	src/Kerberos/KerberosPac.cs:64	—
+pac	KerbValidationInfo.LogonDomainID	field	v8/pac/kerb_validation_info.go:52	exact	PacLogonInfo.LogonDomainSid	src/Kerberos/KerberosPac.cs:65	—
+pac	KerbValidationInfo.LogonDomainName	field	v8/pac/kerb_validation_info.go:51	exact	PacLogonInfo.LogonDomainName	src/Kerberos/KerberosPac.cs:65	—
+pac	KerbValidationInfo.LogonScript	field	v8/pac/kerb_validation_info.go:38	exact	PacLogonInfo.LogonScript	src/Kerberos/KerberosPac.cs:63	—
+pac	KerbValidationInfo.LogonServer	field	v8/pac/kerb_validation_info.go:50	exact	PacLogonInfo.LogonServer	src/Kerberos/KerberosPac.cs:65	—
+pac	KerbValidationInfo.PasswordCanChange	field	v8/pac/kerb_validation_info.go:34	exact	PacLogonInfo.PasswordCanChange	src/Kerberos/KerberosPac.cs:62	—
+pac	KerbValidationInfo.PasswordLastSet	field	v8/pac/kerb_validation_info.go:33	exact	PacLogonInfo.PasswordLastSet	src/Kerberos/KerberosPac.cs:62	—
+pac	KerbValidationInfo.PasswordMustChange	field	v8/pac/kerb_validation_info.go:35	exact	PacLogonInfo.PasswordMustChange	src/Kerberos/KerberosPac.cs:63	—
+pac	KerbValidationInfo.PrimaryGroupID	field	v8/pac/kerb_validation_info.go:45	exact	PacLogonInfo.PrimaryGroupId	src/Kerberos/KerberosPac.cs:65	—
+pac	KerbValidationInfo.ProfilePath	field	v8/pac/kerb_validation_info.go:39	exact	PacLogonInfo.ProfilePath	src/Kerberos/KerberosPac.cs:63	—
+pac	KerbValidationInfo.Reserved1	field	v8/pac/kerb_validation_info.go:53	surface	PacLogonInfo.Reserved1	src/Kerberos/KerberosPac.cs:71	A pair of uints (First, Second) retains both words of the Go two-element array.
+pac	KerbValidationInfo.Reserved3	field	v8/pac/kerb_validation_info.go:59	exact	PacLogonInfo.Reserved3	src/Kerberos/KerberosPac.cs:74	—
+pac	KerbValidationInfo.ResourceGroupCount	field	v8/pac/kerb_validation_info.go:63	surface	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:68	Use Count on the decoded collection. The wire count is not exposed separately.
+pac	KerbValidationInfo.ResourceGroupDomainSID	field	v8/pac/kerb_validation_info.go:62	exact	PacLogonInfo.ResourceGroupDomainSid	src/Kerberos/KerberosPac.cs:68	—
+pac	KerbValidationInfo.ResourceGroupIDs	field	v8/pac/kerb_validation_info.go:64	exact	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:68	—
+pac	KerbValidationInfo.SIDCount	field	v8/pac/kerb_validation_info.go:60	surface	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:67	Use Count on the decoded collection. The wire count is not exposed separately.
+pac	KerbValidationInfo.SubAuthStatus	field	v8/pac/kerb_validation_info.go:55	exact	PacLogonInfo.SubAuthStatus	src/Kerberos/KerberosPac.cs:66	—
+pac	KerbValidationInfo.Unmarshal	method	v8/pac/kerb_validation_info.go:68	exact	KerberosPac.DecodeLogonInfo	src/Kerberos/KerberosPac.cs:213	—
+pac	KerbValidationInfo.UserAccountControl	field	v8/pac/kerb_validation_info.go:54	exact	PacLogonInfo.UserAccountControl	src/Kerberos/KerberosPac.cs:66	—
+pac	KerbValidationInfo.UserFlags	field	v8/pac/kerb_validation_info.go:48	exact	PacLogonInfo.UserFlags	src/Kerberos/KerberosPac.cs:65	—
+pac	KerbValidationInfo.UserID	field	v8/pac/kerb_validation_info.go:44	exact	PacLogonInfo.UserId	src/Kerberos/KerberosPac.cs:64	—
+pac	KerbValidationInfo.UserSessionKey	field	v8/pac/kerb_validation_info.go:49	missing	-	src/Kerberos/KerberosPac.cs:232	Decoder skips this field.
 pac	NTLMSupCredLMOWF	const	v8/pac/supplemental_cred.go:15	missing	-	src/Kerberos/KerberosPac.cs:8	No named constant for this upstream assignment.
 pac	NTLMSupCredNTOWF	const	v8/pac/supplemental_cred.go:17	missing	-	src/Kerberos/KerberosPac.cs:8	No named constant for this upstream assignment.
 pac	NTLMSupplementalCred	type	v8/pac/supplemental_cred.go:21	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
@@ -1160,24 +1160,24 @@ pac	NTLMSupplementalCred.LMPassword	field	v8/pac/supplemental_cred.go:24	omitted
 pac	NTLMSupplementalCred.NTPassword	field	v8/pac/supplemental_cred.go:25	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	NTLMSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:29	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	NTLMSupplementalCred.Version	field	v8/pac/supplemental_cred.go:22	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	PACType	type	v8/pac/pac_type.go:29	exact	KerberosPac	src/Kerberos/KerberosPac.cs:87	—
-pac	PACType.Buffers	field	v8/pac/pac_type.go:32	exact	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:92	—
-pac	PACType.CBuffers	field	v8/pac/pac_type.go:30	surface	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:92	Read Buffers.Count.
-pac	PACType.ClientClaimsInfo	field	v8/pac/pac_type.go:41	surface	VerifiedKerberosPac.ClientClaims	src/Kerberos/KerberosPac.cs:486	Available through the separate verified PAC result.
-pac	PACType.ClientInfo	field	v8/pac/pac_type.go:38	surface	VerifiedKerberosPac.Client	src/Kerberos/KerberosPac.cs:482	Available through the separate verified PAC result.
+pac	PACType	type	v8/pac/pac_type.go:29	exact	KerberosPac	src/Kerberos/KerberosPac.cs:96	—
+pac	PACType.Buffers	field	v8/pac/pac_type.go:32	exact	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:100	—
+pac	PACType.CBuffers	field	v8/pac/pac_type.go:30	surface	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:100	Read Buffers.Count.
+pac	PACType.ClientClaimsInfo	field	v8/pac/pac_type.go:41	surface	VerifiedKerberosPac.ClientClaims	src/Kerberos/KerberosPac.cs:489	Available through the separate verified PAC result.
+pac	PACType.ClientInfo	field	v8/pac/pac_type.go:38	surface	VerifiedKerberosPac.Client	src/Kerberos/KerberosPac.cs:485	Available through the separate verified PAC result.
 pac	PACType.CredentialsInfo	field	v8/pac/pac_type.go:35	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	PACType.Data	field	v8/pac/pac_type.go:33	internal	KerberosPac.encoded	src/Kerberos/KerberosPac.cs:89	—
-pac	PACType.DeviceClaimsInfo	field	v8/pac/pac_type.go:43	surface	VerifiedKerberosPac.DeviceClaims	src/Kerberos/KerberosPac.cs:487	Available through the separate verified PAC result.
-pac	PACType.DeviceInfo	field	v8/pac/pac_type.go:42	surface	VerifiedKerberosPac.Device	src/Kerberos/KerberosPac.cs:485	Available through the separate verified PAC result.
-pac	PACType.KDCChecksum	field	v8/pac/pac_type.go:37	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:292	Decode the data of PAC buffer type 7 to read the signature. The verified result does not retain this parsed field.
-pac	PACType.KerbValidationInfo	field	v8/pac/pac_type.go:34	surface	VerifiedKerberosPac.Logon	src/Kerberos/KerberosPac.cs:482	Available through the separate verified PAC result.
-pac	PACType.ProcessPACInfoBuffers	method	v8/pac/pac_type.go:90	surface	KerberosPac.Verify	src/Kerberos/KerberosPac.cs:127	Available through the separate verified PAC result.
-pac	PACType.S4UDelegationInfo	field	v8/pac/pac_type.go:39	surface	VerifiedKerberosPac.Delegation	src/Kerberos/KerberosPac.cs:484	Available through the separate verified PAC result.
-pac	PACType.ServerChecksum	field	v8/pac/pac_type.go:36	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:292	Decode the data of PAC buffer type 6 to read the signature. The verified result does not retain this parsed field.
-pac	PACType.UPNDNSInfo	field	v8/pac/pac_type.go:40	surface	VerifiedKerberosPac.UpnDns	src/Kerberos/KerberosPac.cs:482	Available through the separate verified PAC result.
-pac	PACType.Unmarshal	method	v8/pac/pac_type.go:55	exact	KerberosPac.Decode	src/Kerberos/KerberosPac.cs:102	—
-pac	PACType.Version	field	v8/pac/pac_type.go:31	exact	KerberosPac.Version	src/Kerberos/KerberosPac.cs:91	—
-pac	PACType.ZeroSigData	field	v8/pac/pac_type.go:44	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:316	The whole PAC with both signatures zeroed is temporary verification state. PacSignatureData.ZeroedBuffer covers only one signature buffer.
+pac	PACType.Data	field	v8/pac/pac_type.go:33	internal	KerberosPac.encoded	src/Kerberos/KerberosPac.cs:98	—
+pac	PACType.DeviceClaimsInfo	field	v8/pac/pac_type.go:43	surface	VerifiedKerberosPac.DeviceClaims	src/Kerberos/KerberosPac.cs:490	Available through the separate verified PAC result.
+pac	PACType.DeviceInfo	field	v8/pac/pac_type.go:42	surface	VerifiedKerberosPac.Device	src/Kerberos/KerberosPac.cs:488	Available through the separate verified PAC result.
+pac	PACType.KDCChecksum	field	v8/pac/pac_type.go:37	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:295	Decode the data of PAC buffer type 7 to read the signature. The verified result does not retain this parsed field.
+pac	PACType.KerbValidationInfo	field	v8/pac/pac_type.go:34	surface	VerifiedKerberosPac.Logon	src/Kerberos/KerberosPac.cs:485	Available through the separate verified PAC result.
+pac	PACType.ProcessPACInfoBuffers	method	v8/pac/pac_type.go:90	surface	KerberosPac.Verify	src/Kerberos/KerberosPac.cs:132	Available through the separate verified PAC result.
+pac	PACType.S4UDelegationInfo	field	v8/pac/pac_type.go:39	surface	VerifiedKerberosPac.Delegation	src/Kerberos/KerberosPac.cs:487	Available through the separate verified PAC result.
+pac	PACType.ServerChecksum	field	v8/pac/pac_type.go:36	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:295	Decode the data of PAC buffer type 6 to read the signature. The verified result does not retain this parsed field.
+pac	PACType.UPNDNSInfo	field	v8/pac/pac_type.go:40	surface	VerifiedKerberosPac.UpnDns	src/Kerberos/KerberosPac.cs:485	Available through the separate verified PAC result.
+pac	PACType.Unmarshal	method	v8/pac/pac_type.go:55	exact	KerberosPac.Decode	src/Kerberos/KerberosPac.cs:109	—
+pac	PACType.Version	field	v8/pac/pac_type.go:31	exact	KerberosPac.Version	src/Kerberos/KerberosPac.cs:99	—
+pac	PACType.ZeroSigData	field	v8/pac/pac_type.go:44	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:319	The whole PAC with both signatures zeroed is temporary verification state. PacSignatureData.ZeroedBuffer covers only one signature buffer.
 pac	S4UDelegationInfo	type	v8/pac/s4u_delegation_info.go:12	exact	PacDelegationInfo	src/Kerberos/KerberosPacExtensions.cs:3	—
 pac	S4UDelegationInfo.S4U2proxyTarget	field	v8/pac/s4u_delegation_info.go:13	exact	PacDelegationInfo.ProxyTarget	src/Kerberos/KerberosPacExtensions.cs:3	—
 pac	S4UDelegationInfo.S4UTransitedServices	field	v8/pac/s4u_delegation_info.go:15	exact	PacDelegationInfo.Services	src/Kerberos/KerberosPacExtensions.cs:3	—
@@ -1188,32 +1188,32 @@ pac	SECPKGSupplementalCred.CredentialSize	field	v8/pac/supplemental_cred.go:75	o
 pac	SECPKGSupplementalCred.Credentials	field	v8/pac/supplemental_cred.go:76	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	SECPKGSupplementalCred.PackageName	field	v8/pac/supplemental_cred.go:74	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	SECPKGSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:80	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	SignatureData	type	v8/pac/signature_data.go:23	exact	PacSignatureData	src/Kerberos/KerberosPac.cs:30	—
-pac	SignatureData.RODCIdentifier	field	v8/pac/signature_data.go:26	exact	PacSignatureData.RodcIdentifier	src/Kerberos/KerberosPac.cs:30	—
-pac	SignatureData.Signature	field	v8/pac/signature_data.go:25	exact	PacSignatureData.Signature	src/Kerberos/KerberosPac.cs:30	—
-pac	SignatureData.SignatureType	field	v8/pac/signature_data.go:24	exact	PacSignatureData.SignatureType	src/Kerberos/KerberosPac.cs:30	—
-pac	SignatureData.Unmarshal	method	v8/pac/signature_data.go:30	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:292	Returns the decoded fields and the signature-zeroed copy in PacSignatureData.ZeroedBuffer. Go fills the receiver and returns the zeroed bytes.
-pac	UPNDNSInfo	type	v8/pac/upn_dns_info.go:10	exact	PacUpnDnsInfo	src/Kerberos/KerberosPac.cs:15	—
-pac	UPNDNSInfo.DNSDomain	field	v8/pac/upn_dns_info.go:17	exact	PacUpnDnsInfo.DnsDomain	src/Kerberos/KerberosPac.cs:15	—
-pac	UPNDNSInfo.DNSDomainNameLength	field	v8/pac/upn_dns_info.go:13	exact	PacUpnDnsInfo.DnsDomainNameLength	src/Kerberos/KerberosPac.cs:24	—
-pac	UPNDNSInfo.DNSDomainNameOffset	field	v8/pac/upn_dns_info.go:14	exact	PacUpnDnsInfo.DnsDomainNameOffset	src/Kerberos/KerberosPac.cs:27	—
-pac	UPNDNSInfo.Flags	field	v8/pac/upn_dns_info.go:15	exact	PacUpnDnsInfo.Flags	src/Kerberos/KerberosPac.cs:15	—
-pac	UPNDNSInfo.UPN	field	v8/pac/upn_dns_info.go:16	exact	PacUpnDnsInfo.Upn	src/Kerberos/KerberosPac.cs:15	—
-pac	UPNDNSInfo.UPNLength	field	v8/pac/upn_dns_info.go:11	exact	PacUpnDnsInfo.UpnLength	src/Kerberos/KerberosPac.cs:18	—
-pac	UPNDNSInfo.UPNOffset	field	v8/pac/upn_dns_info.go:12	exact	PacUpnDnsInfo.UpnOffset	src/Kerberos/KerberosPac.cs:21	—
-pac	UPNDNSInfo.Unmarshal	method	v8/pac/upn_dns_info.go:25	exact	KerberosPac.DecodeUpnDnsInfo	src/Kerberos/KerberosPac.cs:276	—
-pac	USERFLAG_AUTH_LMCHALLENGERESP_KEY_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:25	exact	PacUserFlagIndex.AuthLmChallengeResponseKeyNtChallengeResponse	src/Kerberos/KerberosPac.cs:49	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_DC_NTLM2	const	v8/pac/kerb_validation_info.go:20	exact	PacUserFlagIndex.DcNtlm2	src/Kerberos/KerberosPac.cs:44	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_EXTRA_SIDS	const	v8/pac/kerb_validation_info.go:18	exact	PacUserFlagIndex.ExtraSids	src/Kerberos/KerberosPac.cs:41	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_GUEST	const	v8/pac/kerb_validation_info.go:14	exact	PacUserFlagIndex.Guest	src/Kerberos/KerberosPac.cs:38	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_LAN_MANAGER_KEY	const	v8/pac/kerb_validation_info.go:16	exact	PacUserFlagIndex.LanManagerKey	src/Kerberos/KerberosPac.cs:40	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_LM2_LMCHALLENGERESP	const	v8/pac/kerb_validation_info.go:24	exact	PacUserFlagIndex.Lm2LmChallengeResponse	src/Kerberos/KerberosPac.cs:48	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_MACHINE_ACCOUNT	const	v8/pac/kerb_validation_info.go:19	exact	PacUserFlagIndex.MachineAccount	src/Kerberos/KerberosPac.cs:43	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_NO_ENCRYPTION_AVAILABLE	const	v8/pac/kerb_validation_info.go:15	exact	PacUserFlagIndex.NoEncryptionAvailable	src/Kerberos/KerberosPac.cs:39	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_NTLM2_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:23	exact	PacUserFlagIndex.Ntlm2NtChallengeResponse	src/Kerberos/KerberosPac.cs:47	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_PROFILEPATH	const	v8/pac/kerb_validation_info.go:22	exact	PacUserFlagIndex.ProfilePath	src/Kerberos/KerberosPac.cs:46	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_RESOURCE_GROUPIDS	const	v8/pac/kerb_validation_info.go:21	exact	PacUserFlagIndex.ResourceGroupIds	src/Kerberos/KerberosPac.cs:45	MSB-first bit index in the UserFlags word.
-pac	USERFLAG_SUB_AUTH	const	v8/pac/kerb_validation_info.go:17	exact	PacUserFlagIndex.SubAuth	src/Kerberos/KerberosPac.cs:42	MSB-first bit index in the UserFlags word.
+pac	SignatureData	type	v8/pac/signature_data.go:23	exact	PacSignatureData	src/Kerberos/KerberosPac.cs:39	—
+pac	SignatureData.RODCIdentifier	field	v8/pac/signature_data.go:26	exact	PacSignatureData.RodcIdentifier	src/Kerberos/KerberosPac.cs:39	—
+pac	SignatureData.Signature	field	v8/pac/signature_data.go:25	exact	PacSignatureData.Signature	src/Kerberos/KerberosPac.cs:39	—
+pac	SignatureData.SignatureType	field	v8/pac/signature_data.go:24	exact	PacSignatureData.SignatureType	src/Kerberos/KerberosPac.cs:39	—
+pac	SignatureData.Unmarshal	method	v8/pac/signature_data.go:30	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:295	Returns the decoded fields and the signature-zeroed copy in PacSignatureData.ZeroedBuffer. Go fills the receiver and returns the zeroed bytes.
+pac	UPNDNSInfo	type	v8/pac/upn_dns_info.go:10	exact	PacUpnDnsInfo	src/Kerberos/KerberosPac.cs:24	—
+pac	UPNDNSInfo.DNSDomain	field	v8/pac/upn_dns_info.go:17	exact	PacUpnDnsInfo.DnsDomain	src/Kerberos/KerberosPac.cs:24	—
+pac	UPNDNSInfo.DNSDomainNameLength	field	v8/pac/upn_dns_info.go:13	exact	PacUpnDnsInfo.DnsDomainNameLength	src/Kerberos/KerberosPac.cs:33	—
+pac	UPNDNSInfo.DNSDomainNameOffset	field	v8/pac/upn_dns_info.go:14	exact	PacUpnDnsInfo.DnsDomainNameOffset	src/Kerberos/KerberosPac.cs:36	—
+pac	UPNDNSInfo.Flags	field	v8/pac/upn_dns_info.go:15	exact	PacUpnDnsInfo.Flags	src/Kerberos/KerberosPac.cs:24	—
+pac	UPNDNSInfo.UPN	field	v8/pac/upn_dns_info.go:16	exact	PacUpnDnsInfo.Upn	src/Kerberos/KerberosPac.cs:24	—
+pac	UPNDNSInfo.UPNLength	field	v8/pac/upn_dns_info.go:11	exact	PacUpnDnsInfo.UpnLength	src/Kerberos/KerberosPac.cs:27	—
+pac	UPNDNSInfo.UPNOffset	field	v8/pac/upn_dns_info.go:12	exact	PacUpnDnsInfo.UpnOffset	src/Kerberos/KerberosPac.cs:30	—
+pac	UPNDNSInfo.Unmarshal	method	v8/pac/upn_dns_info.go:25	exact	KerberosPac.DecodeUpnDnsInfo	src/Kerberos/KerberosPac.cs:279	—
+pac	USERFLAG_AUTH_LMCHALLENGERESP_KEY_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:25	exact	PacUserFlagIndex.AuthLmChallengeResponseKeyNtChallengeResponse	src/Kerberos/KerberosPac.cs:58	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_DC_NTLM2	const	v8/pac/kerb_validation_info.go:20	exact	PacUserFlagIndex.DcNtlm2	src/Kerberos/KerberosPac.cs:53	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_EXTRA_SIDS	const	v8/pac/kerb_validation_info.go:18	exact	PacUserFlagIndex.ExtraSids	src/Kerberos/KerberosPac.cs:50	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_GUEST	const	v8/pac/kerb_validation_info.go:14	exact	PacUserFlagIndex.Guest	src/Kerberos/KerberosPac.cs:47	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_LAN_MANAGER_KEY	const	v8/pac/kerb_validation_info.go:16	exact	PacUserFlagIndex.LanManagerKey	src/Kerberos/KerberosPac.cs:49	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_LM2_LMCHALLENGERESP	const	v8/pac/kerb_validation_info.go:24	exact	PacUserFlagIndex.Lm2LmChallengeResponse	src/Kerberos/KerberosPac.cs:57	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_MACHINE_ACCOUNT	const	v8/pac/kerb_validation_info.go:19	exact	PacUserFlagIndex.MachineAccount	src/Kerberos/KerberosPac.cs:52	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_NO_ENCRYPTION_AVAILABLE	const	v8/pac/kerb_validation_info.go:15	exact	PacUserFlagIndex.NoEncryptionAvailable	src/Kerberos/KerberosPac.cs:48	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_NTLM2_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:23	exact	PacUserFlagIndex.Ntlm2NtChallengeResponse	src/Kerberos/KerberosPac.cs:56	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_PROFILEPATH	const	v8/pac/kerb_validation_info.go:22	exact	PacUserFlagIndex.ProfilePath	src/Kerberos/KerberosPac.cs:55	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_RESOURCE_GROUPIDS	const	v8/pac/kerb_validation_info.go:21	exact	PacUserFlagIndex.ResourceGroupIds	src/Kerberos/KerberosPac.cs:54	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_SUB_AUTH	const	v8/pac/kerb_validation_info.go:17	exact	PacUserFlagIndex.SubAuth	src/Kerberos/KerberosPac.cs:51	MSB-first bit index in the UserFlags word.
 service	Cache	type	v8/service/cache.go:13	exact	KerberosReplayCache	src/Kerberos/KerberosReplayCache.cs:3	—
 service	Cache.AddEntry	method	v8/service/cache.go:73	exact	KerberosReplayCache.AddEntry	src/Kerberos/KerberosReplayCache.cs:33	—
 service	Cache.ClearOldEntries	method	v8/service/cache.go:103	exact	KerberosReplayCache.ClearOldEntries	src/Kerberos/KerberosReplayCache.cs:52	—

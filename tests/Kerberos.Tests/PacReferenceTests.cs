@@ -13,9 +13,7 @@ internal static class PacReferenceTests
     {
         byte[] encoded = fixture("pac");
         KerberosPac pac = KerberosPac.Decode(encoded);
-        Equal(0u, pac.Version);
-        if (!pac.Buffers.Select(buffer => buffer.Type).SequenceEqual([1u, 10u, 12u, 6u, 7u]))
-            throw new InvalidOperationException("Unexpected upstream PAC buffer directory.");
+        CheckBufferDirectory(pac, encoded);
 
         VerifiedKerberosPac verified = pac.Verify(serviceKey);
         var authorization = AuthorizationData.Decode(fixture("pac-authorization-data"));
@@ -25,6 +23,7 @@ internal static class PacReferenceTests
         Equal(KerberosIana.AuthorizationDataType.ADWin2KPAC, embedded.Type);
         if (!embedded.Data.AsSpan().SequenceEqual(encoded))
             throw new InvalidOperationException("The upstream authorization data did not contain the expected PAC.");
+        CheckBufferDirectory(KerberosPac.Decode(embedded.Data), embedded.Data);
         VerifiedKerberosPac found = KerberosPac.FindAndVerify(authorization, serviceKey, logger: null)
             ?? throw new InvalidOperationException("PAC lookup did not find the signed upstream PAC.");
         Equal(verified.Client, found.Client);
@@ -39,6 +38,26 @@ internal static class PacReferenceTests
         CheckSignatures(pac);
         CheckVerificationFailures(encoded, serviceKey);
         CheckClaims(fixture);
+    }
+
+    private static void CheckBufferDirectory(KerberosPac pac, ReadOnlySpan<byte> encoded)
+    {
+        (uint Type, ulong Offset, int Length)[] expected =
+        [
+            (1, 88, 552), (10, 640, 28), (12, 672, 88), (6, 760, 16), (7, 776, 20)
+        ];
+        Equal(0u, pac.Version);
+        Equal(expected.Length, pac.Buffers.Count);
+        for (int index = 0; index < expected.Length; index++)
+        {
+            PacBuffer buffer = pac.Buffers[index];
+            var (type, offset, length) = expected[index];
+            Equal(type, buffer.Type);
+            Equal(offset, buffer.Offset);
+            Equal(length, buffer.Data.Length);
+            if (!buffer.Data.Span.SequenceEqual(encoded.Slice((int)offset, length)))
+                throw new InvalidOperationException($"Unexpected payload for upstream PAC buffer type {type}.");
+        }
     }
 
     private static void CheckClientMetadata(KerberosPac pac, VerifiedKerberosPac verified)
