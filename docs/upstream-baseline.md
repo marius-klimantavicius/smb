@@ -105,3 +105,18 @@ The official gokrb5 fixtures below are the Linux/amd64 images used for the profi
 | `http` | `sha256:372dfb026206560ac7be571e2b1b176eb2acc7996267024a22a7977a089d0a4e` |
 
 The pinned Go client and SPNEGO packages passed 21 selected KDC tests across these fixtures. They cover password and keytab login, six encryption types, failed login, next-KDC retry, invalid SPNs, cross-realm referrals, service acceptance, file upload, and client teardown. An additional run passed multi-threaded HTTP client use, and the short-ticket test passed its two-minute renewal loop. The two Go tests requiring a privileged native credential cache skipped in this run. The managed cache workflow used an MIT-issued FILE cache.
+
+### Kerberos host-address helpers
+
+On Linux, gokrb5 v8.4.4 `types.GetHostAddress` splits the host and port, parses only the host, and returns its Kerberos address type and bytes. The table records calls to that function and to `HostAddress.Parse` in the .NET 10 Release build at `a3b51a7`. These calls perform no network I/O.
+
+| Input | Go result | C# result at `a3b51a7` |
+| --- | --- | --- |
+| `127.0.0.1:88` | IPv4 `7f000001` | Same |
+| `127.0.0.1:`, `127.0.0.1:kdc`, `127.0.0.1:65536` | IPv4 `7f000001` for all three | Rejected all three |
+| `[::ffff:127.0.0.1]:x` | IPv4 `7f000001` | Rejected |
+| `127.1:88`, `192.168.001.1:88` | Rejected both | Accepted as `127.0.0.1` and `192.168.1.1` |
+| `[fe80::1%lo]:88` | Rejected | Accepted as `fe80::1` |
+| `127.0.0.1`, `::1:88` | Rejected both | Rejected both |
+
+The Go collection helper also has a duplicate-entry quirk. With two distinct IPv4 addresses A and B, `HostAddressesEqual([A, B], [A, A])` returned true. Reversing the arguments returned false. Each entry in the second list only has to match some entry in the first list of the same length.
