@@ -1,6 +1,6 @@
 # Phase 1 wire and transport API inventory
 
-The inventory covers the public `smb/wire` and `smb/transport` packages at Go server commit `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. The managed baseline is the `Smb.Wire` and `Smb.Transport` source at `ad91b3c`. All 345 Go declarations and members have a recorded disposition. The standalone .NET consumer resolves the mapped names in the public assemblies and checks the numeric value and managed integer type of every mapped constant. [Pinned wire](https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/wire) [Pinned transport](https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/transport)
+The inventory covers the public `smb/wire` and `smb/transport` packages at Go server commit `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. All 345 Go declarations and members map to `Smb.Wire` or `Smb.Transport`. The standalone .NET consumer resolves the names in the public assemblies and checks the numeric value and managed integer type of every mapped constant. [Pinned wire](https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/wire) [Pinned transport](https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/transport)
 
 | Go package | Types | Fields | Methods | Functions | Constants | Variables | Aliases |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -64,7 +64,7 @@ The session and file-operation request parsers take the full SMB message. On reu
 | `FramedConn.ReadMessage` | `ReadMessageAsync`. Access the `DirectTcpFrame.Payload` sequence and dispose the frame before the next read. Go reuses its returned slice and reports clean end of input as wrapped `io.EOF`. C# returns `null` at a clean end. |
 | `FramedConn.WriteMessage` | `WriteMessageAsync` with memory or a sequence. Both accept ordinary nonempty frames and reject empty server writes. C# returns the byte count including the four-byte prefix. |
 | `FramedConn.Underlying` | `UnderlyingStream` for stream construction. Socket construction exposes the socket and its network stream through `UnderlyingSocket` and `UnderlyingStream`. Pipe construction leaves both properties null. Use `leaveOpen: true` to retain ownership, as with Go's wrapper. |
-| `ErrFrameTooLarge` | Missing public error identity for `errors.Is`-style classification. The managed write size check throws `ArgumentOutOfRangeException` for `payload`, with the size in `ActualValue`. |
+| `ErrFrameTooLarge` | Server writes exceeding `ServerMaximumMessageLength` throw `FrameTooLargeException`. Callers can also catch its base type `ArgumentOutOfRangeException` and read the payload size from `ActualValue`. |
 
 ## Ordinary-use differences and priority
 
@@ -99,4 +99,4 @@ dotnet run --project "$scratch/managed" --configuration Release -- \
   "$scratch/go-api.tsv" "$scratch/examples.tsv" "$scratch/mapped-api.tsv"
 ```
 
-`mapped-api.tsv` appends the concrete managed target or missing-symbol disposition to each source row. The probe ran with Go 1.26.0 and .NET SDK 10.0.114 on Linux.
+`mapped-api.tsv` appends the concrete managed target to each source row. The probe ran with Go 1.26.0 and .NET SDK 10.0.114 on Linux.

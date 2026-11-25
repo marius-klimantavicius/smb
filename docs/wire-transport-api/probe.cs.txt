@@ -124,11 +124,9 @@ static string MapDeclaration(string line)
         ("transport", "method", "FramedConn.ReadMessage") => "DirectTcpConnection.ReadMessageAsync",
         ("transport", "method", "FramedConn.WriteMessage") => "DirectTcpConnection.WriteMessageAsync",
         ("transport", "method", "FramedConn.Underlying") => "DirectTcpConnection.UnderlyingStream",
-        ("transport", "var", "ErrFrameTooLarge") => null,
+        ("transport", "var", "ErrFrameTooLarge") => nameof(FrameTooLargeException),
         _ => throw new Exception($"Unmapped declaration {line}.")
     };
-    if (target is null)
-        return $"{line}\tgap (no public error sentinel)";
 
     int separator = target.IndexOf('.');
     string typeName = separator < 0 ? target : target[..separator];

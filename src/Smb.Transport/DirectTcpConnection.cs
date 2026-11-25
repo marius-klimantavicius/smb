@@ -186,18 +186,24 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         }
     }
 
+    /// <inheritdoc cref="WriteMessageAsync(ReadOnlySequence{byte}, CancellationToken)"/>
     public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
         => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
 
     /// <summary>Writes one frame and returns the number of bytes sent, including the header.</summary>
+    /// <exception cref="FrameTooLargeException">The server payload exceeds <see cref="ServerMaximumMessageLength"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The client payload exceeds <see cref="MaximumWirePayloadLength"/>.</exception>
     public async ValueTask<int> WriteMessageAsync(ReadOnlySequence<byte> payload, CancellationToken cancellationToken = default)
     {
         using var operation = LinkCancellation(ref cancellationToken);
         int maximumLength = _role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
         if (payload.Length > maximumLength)
-            throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, _role == DirectTcpRole.Server
-                ? $"transport: frame exceeds maximum length: {payload.Length} bytes"
-                : "max transport size exceeds");
+        {
+            if (_role == DirectTcpRole.Server)
+                throw new FrameTooLargeException(nameof(payload), payload.Length);
+
+            throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, "max transport size exceeds");
+        }
         if (payload.IsEmpty && _role == DirectTcpRole.Server)
             throw new ArgumentException("transport: cannot write empty frame", nameof(payload));
 

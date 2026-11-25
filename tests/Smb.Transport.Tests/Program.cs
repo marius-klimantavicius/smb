@@ -187,7 +187,9 @@ static async Task RoleBoundaries()
     await using (var client = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true))
     {
         Check(await client.WriteMessageAsync(ReadOnlyMemory<byte>.Empty) == 4);
-        await Throws<ArgumentOutOfRangeException>(() => client.WriteMessageAsync(payload.AsMemory(1)).AsTask());
+        var clientError = await Throws<ArgumentOutOfRangeException>(() => client.WriteMessageAsync(payload.AsMemory(1)).AsTask());
+        Check(clientError is not FrameTooLargeException);
+        Check(clientError.ParamName == "payload" && Equals(clientError.ActualValue, (long)payload.Length - 1));
         int length = DirectTcpConnection.MaximumWirePayloadLength;
         Check(await client.WriteMessageAsync(payload.AsMemory(0, length)) == length + 4);
         Check(stream.GetBuffer().AsSpan(0, 8).SequenceEqual(new byte[] { 0, 0, 0, 0, 0, 255, 255, 255 }));
@@ -195,11 +197,21 @@ static async Task RoleBoundaries()
     stream.SetLength(0);
 
     await using var server = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
-    await Throws<ArgumentException>(() => server.WriteMessageAsync(ReadOnlyMemory<byte>.Empty).AsTask());
-    await Throws<ArgumentOutOfRangeException>(() => server.WriteMessageAsync(payload).AsTask());
+    var emptyError = await Throws<ArgumentException>(() => server.WriteMessageAsync(ReadOnlyMemory<byte>.Empty).AsTask());
+    Check(emptyError is not FrameTooLargeException);
+    var memoryError = await Throws<FrameTooLargeException>(() => server.WriteMessageAsync(payload.AsMemory()).AsTask());
+    Check(memoryError.ParamName == "payload" && Equals(memoryError.ActualValue, (long)payload.Length));
+    var sequence = new ReadOnlySequence<byte>(payload);
+    var sequenceError = await Throws<ArgumentOutOfRangeException>(() => server.WriteMessageAsync(sequence).AsTask());
+    Check(sequenceError is FrameTooLargeException);
+    Check(sequenceError.ParamName == "payload" && Equals(sequenceError.ActualValue, sequence.Length));
+    Check(stream.Length == 0);
+
+    Check(await server.WriteMessageAsync(new byte[] { 42 }) == 5);
+    Check(stream.ToArray().AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 1, 42 }));
     int serverLength = DirectTcpConnection.ServerMaximumMessageLength;
     Check(await server.WriteMessageAsync(payload.AsMemory(0, serverLength)) == serverLength + 4);
-    Check(stream.GetBuffer().AsSpan(0, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }));
+    Check(stream.GetBuffer().AsSpan(5, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }));
 }
 
 static async Task SocketHalfClose()
@@ -255,15 +267,15 @@ static void Check(bool condition)
         throw new InvalidOperationException("Assertion failed.");
 }
 
-static async Task Throws<T>(Func<Task> action) where T : Exception
+static async Task<T> Throws<T>(Func<Task> action) where T : Exception
 {
     try
     {
         await action();
     }
-    catch (T)
+    catch (T error)
     {
-        return;
+        return error;
     }
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
 }
