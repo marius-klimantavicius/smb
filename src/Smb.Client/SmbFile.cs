@@ -255,6 +255,7 @@ public sealed partial class SmbFile : Stream
     }
 
     /// <summary>Reads up to count entries. A nonpositive count reads all remaining entries.</summary>
+    /// <exception cref="EndOfStreamException">A positive count was requested and the directory has no remaining entries.</exception>
     public async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryAsync(int count = 0,
         CancellationToken cancellationToken = default)
     {
@@ -274,17 +275,19 @@ public sealed partial class SmbFile : Stream
                 {
                     noMoreFiles = true;
                 }
+                catch (Exception exception) when (SmbShare.IsOperationError(exception))
+                {
+                    throw new SmbPathException("readdir", Name, exception);
+                }
             }
 
+            if (count > 0 && directoryEntries.Count == 0)
+                throw new EndOfStreamException("No more directory entries.");
             int amount = count <= 0 ? directoryEntries.Count : Math.Min(count, directoryEntries.Count);
             var result = new SmbFileStat[amount];
             for (int i = 0; i < result.Length; i++)
                 result[i] = directoryEntries.Dequeue();
             return result;
-        }
-        catch (Exception exception) when (SmbShare.IsOperationError(exception))
-        {
-            throw new SmbPathException("readdir", Name, exception);
         }
         finally
         {

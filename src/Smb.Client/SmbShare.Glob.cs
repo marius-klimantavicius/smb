@@ -24,7 +24,7 @@ public sealed partial class SmbShare
                 await LstatAsync(SmbPath.CombineRoot(root, pattern), cancellationToken).ConfigureAwait(false);
                 return [pattern];
             }
-            catch (SmbPathException error) when (!CausedBy<OperationCanceledException>(error))
+            catch (SmbPathException)
             {
                 return [];
             }
@@ -69,7 +69,7 @@ public sealed partial class SmbShare
                 return;
             file = await OpenAsync(path, cancellationToken).ConfigureAwait(false);
         }
-        catch (SmbPathException error) when (!CausedBy<OperationCanceledException>(error))
+        catch (SmbPathException)
         {
             return;
         }

@@ -40,7 +40,7 @@ A token passed when dialing or mounting applies to that operation. Call `WithCon
 | `NORMALIZE_PATH`, `PathSeparator`, `IsPathSeparator`, `Match`, `ErrBadPattern` | `SmbPath.NormalizePaths`, `PathSeparator`, `IsPathSeparator`, `Match`, `SmbBadPatternException` |
 | Deprecated `Client`, `RemoteFileSystem`, `RemoteFile`, `RemoteFileStat`, `MaxReadSizeLimit` | `SmbSession`, `SmbShare`, `SmbFile`, `SmbFileStat`, obsolete `SmbFile.MaxReadSizeLimit`. C# consumers can define a source alias with `using`. |
 
-A stream read at EOF returns zero. Directory reads with a positive count return an empty list after enumeration ends. Remote access-denied and file-not-found statuses map to .NET exception types inside the corresponding `SmbPathException` or `SmbLinkException` and retain the original status as an inner `SmbResponseException`.
+A stream read at EOF returns zero. Directory reads with a positive count return the final partial page, then throw `EndOfStreamException` when no entries remain. A zero or negative count returns all remaining entries, including an empty list at EOF. Remote access-denied and file-not-found statuses map to .NET exception types inside the corresponding `SmbPathException` or `SmbLinkException` and retain the original status as an inner `SmbResponseException`.
 
 `SmbShare.ReadFileAsync` and `SmbDirectoryFileSystem.ReadFileAsync` return the file contents through EOF. If a read fails, including when canceled, `SmbPathException.PartialData` exposes the bytes from completed read windows. A read window can span several SMB READ requests. A failure discards bytes received in that window. The property is empty when no data was completed, such as when the file could not be opened.
 
@@ -48,7 +48,7 @@ After a completed READ returns an SMB error, the client counts the credits grant
 
 The pinned revision and license are recorded in the repository porting plan and package notices.
 
-`DirFS` applies file paths and glob patterns relative to its root. The root itself is a directory name, including any literal pattern characters. Path components retain the reference SMB normalization and are resolved by the remote share.
+`DirFS` applies file paths and glob patterns relative to its root. The managed root is a literal directory name. For example, a root named `notes[1]` stays within that directory. The pinned Go adapter incorporates the root into the pattern and can match a sibling directory. As in Go, a failed lookup or open during globbing yields no matches in that directory, including when the context was already canceled. A failure while reading an open directory propagates to the caller. Path components retain the reference SMB normalization and are resolved by the remote share.
 
 ## File timestamps
 

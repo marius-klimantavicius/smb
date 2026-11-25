@@ -24,6 +24,50 @@ internal static partial class ResponseBufferTests
         await TestWritePositionAsync(token);
         await TestNegativeOffsetIoAsync(token);
         await TestFileTimesAsync(token);
+        await TestDirectoryEndAndGlobCancellationAsync(token);
+    }
+
+    private static async Task TestDirectoryEndAndGlobCancellationAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        SmbShare canceled = share.WithContext(new CancellationToken(canceled: true));
+        foreach (string pattern in new[] { "a.txt", "*.txt" })
+        {
+            if ((await canceled.GlobAsync(pattern)).Count != 0)
+                throw new InvalidOperationException($"Canceled lookup yielded matches for {pattern}.");
+        }
+
+        Task<SmbFile> open = share.DirFS("").OpenAsync("directory", token);
+        await peer.RespondCreateAsync(token);
+        SmbFile directory = await open;
+        Task<IReadOnlyList<string>> page = directory.ReadDirectoryNamesAsync(2, token);
+        Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+        byte[] name = Utf16("a.txt");
+        byte[] entry = new byte[FileDirInfoMinSize + name.Length];
+        Put32(entry.AsSpan(60), (uint)name.Length);
+        name.CopyTo(entry, FileDirInfoMinSize);
+        await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(entry), token);
+        query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+        await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
+        if ((await page).Single() != "a.txt")
+            throw new InvalidOperationException("The final partial page lost its entry.");
+
+        await ExpectEndOfDirectoryAsync(directory.ReadDirectoryAsync(1, token));
+        await ExpectEndOfDirectoryAsync(directory.ReadDirectoryNamesAsync(1, token));
+        if ((await directory.ReadDirectoryAsync(0, token)).Count != 0 ||
+            (await directory.ReadDirectoryNamesAsync(-1, token)).Count != 0)
+            throw new InvalidOperationException("A full read repeated entries after reaching the end.");
+        Task close = directory.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
+
+        static async Task ExpectEndOfDirectoryAsync(Task read)
+        {
+            try { await read; }
+            catch (EndOfStreamException) { return; }
+            throw new InvalidOperationException("A paged read failed to signal the end of the directory.");
+        }
     }
 
     private static async Task TestWritePositionAsync(CancellationToken token)
