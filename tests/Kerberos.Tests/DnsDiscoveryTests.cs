@@ -40,6 +40,7 @@ internal static class DnsDiscoveryTests
 
     internal static async Task RunAsync()
     {
+        await VerifyRawHostLookupsAsync();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var endpoint = (IPEndPoint)udp.Client.LocalEndPoint!;
@@ -74,6 +75,73 @@ internal static class DnsDiscoveryTests
             throw new InvalidOperationException("Kerberos password discovery ignored cancellation.");
         }
         catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
+    }
+
+    private static async Task VerifyRawHostLookupsAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var resolver = (IPEndPoint)udp.Client.LocalEndPoint!;
+        KerberosConfiguration configuration = new()
+        {
+            Defaults = new() { DefaultRealm = "DNS.TEST.", DnsLookupKdc = true },
+            DnsResolvers = [new(resolver.Address.ToString(), resolver.Port)],
+            Realms =
+            [
+                new("DNS.TEST.") { Kdcs = ["ignored.test:kerberos"], PasswordServers = ["ignored.test:kpasswd"] },
+                new("DNS.TEST."),
+                new("CONFIGURED.TEST") { Kdcs = ["Configured.Test.:kerberos"] }
+            ]
+        };
+
+        var configured = await configuration.GetKdcHostsAsync("CONFIGURED.TEST", tcp: false, deadline.Token);
+        if (!configured.SequenceEqual(["Configured.Test.:kerberos"]))
+            throw new InvalidOperationException("Configured KDC strings should take precedence over DNS.");
+
+        var kdc = configuration.GetKdcHostsAsync(null, tcp: true, deadline.Token).AsTask();
+        await SendReplyAsync("_kerberos._tcp.DNS.TEST", 0,
+            Answer("Second.Kdc.Test", 1088, 20), Answer("First.Kdc.Test", 88, 10));
+        if (!(await kdc).SequenceEqual(["First.Kdc.Test:88", "Second.Kdc.Test:1088"]))
+            throw new InvalidOperationException("Unexpected KDC SRV string spelling or priority order.");
+
+        var password = configuration.GetPasswordHostsAsync("DNS.TEST.", tcp: false, deadline.Token).AsTask();
+        await SendReplyAsync("_kpasswd._udp.DNS.TEST", 0,
+            Answer("Second.Password.Test", 1464, 20), Answer("First.Password.Test", 464, 10));
+        if (!(await password).SequenceEqual(["First.Password.Test:464", "Second.Password.Test:1464"]))
+            throw new InvalidOperationException("Unexpected password SRV string spelling or priority order.");
+
+        var root = configuration.GetPasswordHostsAsync("", tcp: true, deadline.Token).AsTask();
+        await SendReplyAsync("_kpasswd._tcp", 0, Answer("", 0, 0));
+        if (!(await root).SequenceEqual([":0"]))
+            throw new InvalidOperationException("Unexpected formatting of the root SRV target.");
+
+        var empty = configuration.GetKdcHostsAsync("EMPTY.DNS.TEST.", tcp: false, deadline.Token).AsTask();
+        await SendReplyAsync("_kerberos._udp.EMPTY.DNS.TEST", 0);
+        await CheckFailureAsync(empty, "DNS SRV lookup failed for kerberos in realm EMPTY.DNS.TEST.: the reply contains no usable SRV records.");
+
+        var emptyPassword = configuration.GetPasswordHostsAsync("DNS.TEST.", tcp: false, deadline.Token).AsTask();
+        await SendReplyAsync("_kpasswd._udp.DNS.TEST", 0);
+        await CheckFailureAsync(emptyPassword, "DNS SRV lookup failed for kpasswd in realm DNS.TEST.: the reply contains no usable SRV records.");
+
+        var missing = configuration.GetPasswordHostsAsync("DNS.TEST.", tcp: true, deadline.Token).AsTask();
+        await SendReplyAsync("_kpasswd._tcp.DNS.TEST", 3);
+        await CheckFailureAsync(missing, "DNS SRV lookup failed for kpasswd in realm DNS.TEST.: the DNS name does not exist.");
+
+        async Task SendReplyAsync(string name, byte code, params byte[][] answers)
+        {
+            UdpReceiveResult query = await udp.ReceiveAsync(deadline.Token);
+            byte[] question = [.. WireName(name), 0, 33, 0, 1];
+            if (!query.Buffer.AsSpan(12).SequenceEqual(question))
+                throw new InvalidOperationException($"Unexpected DNS question for {name}.");
+            await udp.SendAsync(Reply(query.Buffer, code, answers), query.RemoteEndPoint, deadline.Token);
+        }
+
+        static async Task CheckFailureAsync(Task<IReadOnlyList<string>> lookup, string message)
+        {
+            try { await lookup; }
+            catch (KerberosException exception) when (exception.Code == KerberosErrorCode.Generic && exception.Message == message) { return; }
+            throw new InvalidOperationException($"Expected DNS discovery failure '{message}'.");
+        }
     }
 
     private static async Task VerifyPasswordLookupAsync(KerberosConfiguration config, UdpClient udp, string realm,
@@ -187,7 +255,7 @@ internal static class DnsDiscoveryTests
 
     internal static byte[] Answer(string target, ushort port, ushort priority)
     {
-        byte[] wire = WireName(target);
+        byte[] wire = target.Length == 0 ? [0] : WireName(target);
         byte[] header = new byte[18];
         header[0] = 0xC0;
         header[1] = 0x0C;

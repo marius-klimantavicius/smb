@@ -19,6 +19,8 @@ KerberosClientContext context = await client.CreateSpnegoTokenAsync(
 
 For HTTP, wrap the client with `KerberosHttpClient` to respond to an HTTP Negotiate challenge, or use `KerberosHttp.SetAuthorizationAsync` on an existing request.
 
+Use `config.GetKdcHostsAsync(realm, tcp)` and `config.GetPasswordHostsAsync(realm, tcp)` to read endpoint strings in preference order. Configured strings keep their host and port spelling, including service names and leading zeros. `GetKdcEndpointsAsync` and `GetPasswordEndpointsAsync` return typed endpoints for network use.
+
 For custom KDC requests, start with `CreateAsRequest` or `CreateTgsRequest`, then pass the updated request to `AsExchangeAsync` or `TgsExchangeAsync`. The client adds its authentication data, verifies the reply and returns the final request and the encrypted KDC reply. `GenerateAndExchangeTgsAsync` combines TGS request generation and exchange. `GetCachedTicketAsync` attempts renewal on an expired renewable entry and returns `null` on a miss or after the KDC rejects its renewal request.
 
 Inspect cached service SPNs and lifetimes, including expired entries, through `client.GetServiceCacheMetadata().Entries`. Call `client.RemoveCachedTicket(spn)` with the issued SPN or `client.ClearCachedTickets()` to evict all service tickets while retaining the TGT sessions. Applications may set `CredentialCache.Path` after loading the cache.

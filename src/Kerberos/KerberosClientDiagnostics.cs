@@ -102,7 +102,7 @@ public sealed partial class KerberosClient
     {
         token.ThrowIfCancellationRequested();
         IReadOnlyList<string> hosts;
-        try { hosts = await GetDiagnosticKdcHostsAsync(configuration, token).ConfigureAwait(false); }
+        try { hosts = await configuration.GetKdcHostsAsync(Realm, tcp: false, token).ConfigureAwait(false); }
         catch (Exception exception) when (exception is KerberosException or FormatException)
         {
             errors.Add($"error when resolving KDCs for {label} communication: {exception.Message}");
@@ -125,23 +125,6 @@ public sealed partial class KerberosClient
         token.ThrowIfCancellationRequested();
         try { await writer.WriteAsync(section.AsMemory(), token).ConfigureAwait(false); }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
-    }
-
-    private async ValueTask<IReadOnlyList<string>> GetDiagnosticKdcHostsAsync(KerberosConfiguration configuration,
-        CancellationToken token)
-    {
-        string realm = Realm.Length == 0 ? configuration.Defaults.DefaultRealm : Realm;
-        // Configured hosts are printed verbatim, including their original port spelling.
-        if (configuration.Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcHosts() is { } hosts)
-            return hosts;
-        if (!configuration.Defaults.DnsLookupKdc)
-            throw new KerberosException(KerberosErrorCode.Generic, $"no KDCs defined in configuration for realm {realm}");
-
-        var endpoints = await DnsServiceDiscovery.LookupAsync("kerberos", tcp: false, realm, configuration.DnsResolvers, token)
-            .ConfigureAwait(false);
-        if (endpoints.Count == 0)
-            throw new KerberosException(KerberosErrorCode.Generic, $"no KDC SRV records found for realm {realm}");
-        return endpoints.Select(endpoint => endpoint.Host + ":" + endpoint.Port.ToString(CultureInfo.InvariantCulture)).ToArray();
     }
 
     private static KerberosCredentials CopyDiagnosticIdentity(KerberosCredentials identity)

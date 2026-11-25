@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -13,12 +14,25 @@ internal static class DnsServiceDiscovery
 
     private sealed record ServiceRecord(int Priority, int Weight, KerberosEndpoint Target);
 
+    internal static async ValueTask<IReadOnlyList<string>> LookupHostsAsync(string service, bool tcp,
+        string realm, IReadOnlyList<KerberosEndpoint> configuredResolvers, CancellationToken cancellationToken)
+    {
+        // Go's SRV resolver reports NODATA and NXDOMAIN as errors, including for kpasswd.
+        var endpoints = await LookupAsync(service, tcp, realm, configuredResolvers, cancellationToken,
+            requireRecords: true, rawHosts: true).ConfigureAwait(false);
+        return endpoints.Select(endpoint => endpoint.Host.TrimEnd('.') + ":" + endpoint.Port.ToString(CultureInfo.InvariantCulture)).ToArray();
+    }
+
     internal static async ValueTask<IReadOnlyList<KerberosEndpoint>> LookupAsync(string service, bool tcp,
         string realm, IReadOnlyList<KerberosEndpoint> configuredResolvers, CancellationToken cancellationToken,
-        bool requireRecords = false)
+        bool requireRecords = false, bool rawHosts = false)
     {
         string protocol = tcp ? "tcp" : "udp";
-        byte[] request = BuildQuery($"_{service}._{protocol}.{realm.TrimEnd('.')}");
+        string name = $"_{service}._{protocol}.{(rawHosts ? realm : realm.TrimEnd('.'))}";
+        // The Go lookup can query the DNS root when the realm is empty.
+        if (rawHosts && name.EndsWith('.'))
+            name = name[..^1];
+        byte[] request = BuildQuery(name);
         IEnumerable<KerberosEndpoint> resolvers = configuredResolvers.Count == 0 ? SystemResolvers() : configuredResolvers;
         Exception? lastError = null;
         foreach (KerberosEndpoint resolver in resolvers)
@@ -35,7 +49,7 @@ internal static class DnsServiceDiscovery
                 byte[] response = (await udp.ReceiveAsync(timeout.Token).ConfigureAwait(false)).Buffer;
                 if (response.Length >= 4 && (response[2] & 2) != 0)
                     response = await QueryTcpAsync(address, resolver.Port, request, timeout.Token).ConfigureAwait(false);
-                (LookupStatus status, List<ServiceRecord> records) = ParseResponse(response, request);
+                (LookupStatus status, List<ServiceRecord> records) = ParseResponse(response, request, rawHosts);
                 if (requireRecords && status != LookupStatus.Success)
                 {
                     string reason = status == LookupStatus.NameError
@@ -107,7 +121,7 @@ internal static class DnsServiceDiscovery
     }
 
     private static (LookupStatus Status, List<ServiceRecord> Records) ParseResponse(ReadOnlySpan<byte> message,
-        ReadOnlySpan<byte> request)
+        ReadOnlySpan<byte> request, bool includeRootTarget)
     {
         if (message.Length < 12 || !message[..2].SequenceEqual(request[..2]) || (message[2] & 0x80) == 0)
             throw new FormatException("Invalid DNS service reply.");
@@ -146,7 +160,7 @@ internal static class DnsServiceDiscovery
             string target = ReadName(message, ref targetOffset);
             if (targetOffset > position)
                 throw new FormatException("Truncated DNS service target.");
-            if (target.Length > 0)
+            if (target.Length > 0 || includeRootTarget)
                 result.Add(new(priority, weight, new(target, port)));
         }
         return (result.Count > 0 ? LookupStatus.Success : LookupStatus.NoRecords, result);

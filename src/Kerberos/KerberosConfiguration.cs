@@ -291,43 +291,44 @@ public sealed record KerberosRealmConfiguration(string Name)
     internal IReadOnlyList<string>? MasterKdcsForJson { get; private init; }
 
     // The Go parser's fallback splits the admin server at its first colon, even for IPv6.
-    internal IReadOnlyList<string>? DefaultPasswordServerJsonValues
+    internal IReadOnlyList<string>? ParsedPasswordServerHosts
     {
-        init => passwordServers = passwordServers with { JsonHosts = value };
+        init => passwordServers = passwordServers with { RawHosts = value };
     }
 
     internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref kdcs, static host => KerberosEndpoint.Parse(host.TrimEnd(), 88));
     internal string[]? OrderKdcHosts() => OrderEndpoints(ref kdcs, static host => host);
     internal KerberosEndpoint[]? OrderPasswordServers()
         => OrderEndpoints(ref passwordServers, static host => KerberosEndpoint.Parse(host.TrimEnd(), 464));
+    internal string[]? OrderPasswordHosts() => OrderEndpoints(ref passwordServers, static host => host, useRawHosts: true);
 
-    private static T[]? OrderEndpoints<T>(ref EndpointOrder current, Func<string, T> mapHost)
+    private static T[]? OrderEndpoints<T>(ref EndpointOrder current, Func<string, T> mapHost, bool useRawHosts = false)
     {
         EndpointOrder order = Volatile.Read(ref current);
+        IReadOnlyList<string> lookupHosts = useRawHosts ? order.RawHosts ?? order.Hosts : order.Hosts;
         int count = order.Hosts.Count;
         if (count == 0)
             return null;
         if (count == 1)
-            return [mapHost(order.Hosts[0])];
+            return [mapHost(lookupHosts[0])];
 
         int[] indices = Enumerable.Range(0, count).ToArray();
         Random.Shared.Shuffle(indices);
         var endpoints = new T[count];
         var hosts = new string[count];
-        var jsonHosts = order.JsonHosts is null ? null : new string[count];
+        var rawHosts = order.RawHosts is null ? null : new string[count];
         for (int index = 0; index < count; index++)
         {
             int preferenceIndex = indices[index];
             int storedIndex = count - 1 - preferenceIndex;
-            string host = order.Hosts[index];
-            endpoints[preferenceIndex] = mapHost(host);
-            hosts[storedIndex] = host;
-            if (jsonHosts is not null)
-                jsonHosts[storedIndex] = order.JsonHosts![index];
+            endpoints[preferenceIndex] = mapHost(lookupHosts[index]);
+            hosts[storedIndex] = order.Hosts[index];
+            if (rawHosts is not null)
+                rawHosts[storedIndex] = order.RawHosts![index];
         }
 
         // Publish a complete reverse preference order for readers and record copies.
-        Volatile.Write(ref current, order with { Hosts = Array.AsReadOnly(hosts), JsonHosts = jsonHosts });
+        Volatile.Write(ref current, order with { Hosts = Array.AsReadOnly(hosts), RawHosts = rawHosts });
         return endpoints;
     }
 
@@ -335,8 +336,8 @@ public sealed record KerberosRealmConfiguration(string Name)
     {
         internal static readonly EndpointOrder Unspecified = new(Source: null);
         internal IReadOnlyList<string> Hosts { get; init; } = Source is null ? [] : Array.AsReadOnly(Source.ToArray());
-        internal IReadOnlyList<string>? JsonHosts { get; init; }
-        internal IReadOnlyList<string>? HostsForJson => Source is null ? null : JsonHosts ?? Hosts;
+        internal IReadOnlyList<string>? RawHosts { get; init; }
+        internal IReadOnlyList<string>? HostsForJson => Source is null ? null : RawHosts ?? Hosts;
 
         // Lookups change the preference order while a realm may be in a hash collection.
         public bool Equals(EndpointOrder? other) => other is not null &&
@@ -751,6 +752,64 @@ public sealed partial record KerberosConfiguration
         return string.Empty;
     }
 
+    /// <summary>Returns KDC strings in preference order, preserving their configured spelling.</summary>
+    /// <remarks>A null or empty realm uses the default realm. The last matching realm's KDCs take precedence over DNS.</remarks>
+    /// <exception cref="KerberosException">No KDCs are configured and DNS discovery is disabled or fails.</exception>
+    public async ValueTask<IReadOnlyList<string>> GetKdcHostsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
+    {
+        KerberosLibraryDefaults defaults = Defaults;
+        realm = string.IsNullOrEmpty(realm) ? defaults.DefaultRealm : realm;
+        if (Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcHosts() is { } hosts)
+            return hosts;
+        if (!defaults.DnsLookupKdc)
+            throw new KerberosException(KerberosErrorCode.Generic, $"no KDCs defined in configuration for realm {realm}");
+        return await DnsServiceDiscovery.LookupHostsAsync("kerberos", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Returns password server strings in preference order, preserving their configured spelling.</summary>
+    /// <remarks>When DNS discovery is disabled, the first matching realm supplies password servers or admin hosts with port 464.</remarks>
+    /// <exception cref="KerberosException">DNS discovery fails or the selected configuration supplies no servers.</exception>
+    public async ValueTask<IReadOnlyList<string>> GetPasswordHostsAsync(string realm, bool tcp, CancellationToken cancellationToken = default)
+    {
+        if (Defaults.DnsLookupKdc)
+            return await DnsServiceDiscovery.LookupHostsAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
+
+        if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
+        {
+            if (configured.OrderPasswordHosts() is { } hosts)
+                return hosts;
+
+            List<string> adminHosts = [];
+            foreach (string endpoint in configured.AdminServers)
+                if (TryGetAdminHost(endpoint, out var host))
+                    adminHosts.Add(host.ToString() + ":464");
+            if (adminHosts.Count > 0)
+            {
+                string[] ordered = adminHosts.ToArray();
+                Random.Shared.Shuffle(ordered);
+                return ordered;
+            }
+        }
+
+        throw new KerberosException(KerberosErrorCode.Generic, $"no kpasswd or kadmin defined in configuration for realm {realm}");
+    }
+
+    // Match net.SplitHostPort's syntax, including empty host and port fields.
+    private static bool TryGetAdminHost(ReadOnlySpan<char> endpoint, out ReadOnlySpan<char> host)
+    {
+        host = default;
+        int colon = endpoint.LastIndexOf(':');
+        if (colon < 0 || endpoint[(colon + 1)..].IndexOfAny('[', ']') >= 0)
+            return false;
+
+        host = endpoint[..colon];
+        if (host.StartsWith('[') && host.EndsWith(']'))
+            host = host[1..^1];
+        else if (host.Contains(':'))
+            return false;
+        return host.IndexOfAny('[', ']') < 0;
+    }
+
     public async ValueTask<IReadOnlyList<KerberosEndpoint>> GetKdcEndpointsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
     {
         realm = string.IsNullOrEmpty(realm) ? Defaults.DefaultRealm : realm;
@@ -843,16 +902,16 @@ public sealed partial record KerberosConfiguration
 
         IReadOnlyList<string>? admin = Get("admin_server");
         IReadOnlyList<string>? passwords = Get("kpasswd_server");
-        IReadOnlyList<string>? passwordJson = null;
+        IReadOnlyList<string>? parsedPasswordHosts = null;
         if (passwords is null && admin is not null)
         {
             passwords = admin.Select(AdminPasswordEndpoint).ToArray();
-            passwordJson = admin.Select(host => host.Split(':', 2)[0] + ":464").ToArray();
+            parsedPasswordHosts = admin.Select(host => host.Split(':', 2)[0] + ":464").ToArray();
         }
         return new(name)
         {
             Kdcs = Get("kdc"), AdminServers = admin,
-            PasswordServers = passwords, DefaultPasswordServerJsonValues = passwordJson,
+            PasswordServers = passwords, ParsedPasswordServerHosts = parsedPasswordHosts,
             MasterKdcs = Get("master_kdc"), DefaultDomain = domain
         };
 
