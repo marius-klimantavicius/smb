@@ -83,3 +83,15 @@ The runner's `PASS` lines identify successful managed assertions. The short-tick
 | `TestSessions_JSON` | Pass | Populate three realm sessions through AS and TGS exchanges and compare exact JSON in the managed client report. [Assertions](../ClientDiagnosticsTests.cs#L158) · [Expected JSON](client-sessions-pinned.txt) |
 
 The managed client now reports an unconfigured result from `TryValidateConfiguration` after disposal clears its credentials and sessions. The MIT tests set `noaddresses = true` where traffic crosses loopback port translation. The timer and renewal observations check managed scheduling through the client and transport.
+
+### What a caller sees across the client lifetime
+
+On Linux, gokrb5 v8.4.4 with Go 1.22.2 and the Release C# client at `952b291` used the same disposable MIT KDC and fixture principal. Each client printed its diagnostics after construction, after password login, and after requesting `HTTP/host.test.gokrb5` twice. Both reported the same identity and cache counts.
+
+| Observation | Identity’s `Authenticated` field | TGT sessions | Cached service tickets |
+| --- | --- | ---: | ---: |
+| Before login | `false` | 0 | 0 |
+| After successful login | `false` | 1 | 0 |
+| After both service requests | `false` | 1 | 1 |
+
+After Go’s `Destroy`, the configuration check returned `client does not have a username`. Calling `Print` succeeded and reported an empty username and empty caches. After C#’s `Dispose`, `TryValidateConfiguration` returned `client has neither a keytab nor a password set and no session`, and `Print` threw `ObjectDisposedException`. The named upstream test checks that the client becomes unconfigured. These additional observations establish a separate post-disposal API difference.
