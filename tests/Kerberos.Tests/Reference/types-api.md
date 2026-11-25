@@ -1,6 +1,6 @@
 # gokrb5 v8.4.4 types audit
 
-The Go AST inventory at pin `47cd2e7744531465a983bf457bac38e6ad8f4684` covers eight production files, 25 types, 41 fields, 30 receiver methods and 17 package functions. The table includes fields exposed through defined types such as `PAEncTimestamp`. Managed comparisons use the standalone `Smb.Kerberos` API and synthetic inputs. [Pinned Go source](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/types)
+The Go AST inventory at pin `47cd2e7744531465a983bf457bac38e6ad8f4684` covers eight production files, 25 types, 41 fields, 30 receiver methods and 17 package functions. The table includes fields exposed through defined types such as `PAEncTimestamp`. Managed comparisons use the standalone `Smb.Kerberos` API with pinned MIT vectors and synthetic inputs. [Pinned Go source](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/types)
 
 ## Export mapping and current coverage
 
@@ -12,7 +12,7 @@ Managed records expose their properties through constructors and init accessors.
 | `NewKrbFlags`, `SetFlag, SetFlags, UnsetFlag, UnsetFlags, IsFlagSet` | `default(KerberosFlags)`, `With(index, true/false)`, a loop for batches, and `IsSet`. `BitLength` and `ToByteArray` expose the bit string. The fixture covers longer flag values through message codecs. The probe matches the 32-bit default and a 37-bit value after setting and clearing indices on both sides of bit 31. |
 | `HostAddress.AddrType, Address`, `GetHostAddress`, `HostAddress.GetAddress, Equal` | `HostAddress.Type, Address`, `Parse`, `GetAddressBytes, GetAddress, Matches`. Fixtures cover IP literal parsing, standalone DER and protocol equality. For a legacy OCTET STRING, `GetAddressBytes` matches the bytes of Go's string, including `00 ff`. `GetAddress` retains the UTF-8 text view. |
 | `HostAddresses`, `LocalHostAddresses`, `HostAddressFromNetIP, HostAddressesFromNetIPs, HostAddressesContains, HostAddressesEqual`, `HostAddresses.Contains, Equal` | `IReadOnlyList<HostAddress>` with `HostAddress.DecodeSequence, EncodeSequence, GetLocalAddresses, FromIpAddress, FromIpAddresses, Contains, ListsMatch`. Null and empty lists both encode as `3000`. Fixtures match Go DER for one IPv4 address, one IPv6 address and a mixed list with duplicates and legacy addresses. The KDC request and encrypted reply codecs share the same list reader and writer. Existing checks cover reordered values, type-sensitive membership and conversion of detected interfaces. |
-| `EncryptedData.EType, KVNO, Cipher`, `Marshal, Unmarshal`, and `PAEncTimestamp.EType, KVNO, Cipher, Unmarshal` | `EncryptedData.Type, KeyVersion, Cipher`, `Encode, Decode`. Standalone PA-ENC-TIMESTAMP DER matches. The signed legacy KVNO fixture has a managed unsigned view of 4294967295 and re-encodes the original negative INTEGER. The large unsigned fixture exposes 4278190080 and also preserves DER. |
+| `EncryptedData.EType, KVNO, Cipher`, `Marshal, Unmarshal`, and `PAEncTimestamp.EType, KVNO, Cipher, Unmarshal` | `EncryptedData.Type, KeyVersion, Cipher`, `Encode, Decode`. Standalone PA-ENC-TIMESTAMP DER matches. The legacy signed KVNO encodings map to unsigned `KeyVersion` values 4294967295 and 4278190080. Re-encoding preserves each original negative INTEGER. |
 | `EncryptionKey.KeyType, KeyValue, Unmarshal`, `GenerateEncryptionKey` | `EncryptionKey.Type, Value, Decode` and `Generate(type)` for the built-in profiles. Authenticator and reply-part fixture round trips cover embedded key DER. Go takes an `etype.EType` implementation and sizes random bytes using that object. |
 | `Checksum.CksumType, Checksum, Unmarshal` and `PAReqEncPARep.ChksumType, Chksum, Unmarshal` | Both use `KerberosChecksum.Type, Value, Decode`. The probe round trips standalone PA-REQ-ENC-PA-REP checksum DER. |
 | `Authenticator.AVNO, CRealm, CName, Cksum, Cusec, CTime, SubKey, SeqNumber, AuthorizationData`, `Marshal, Unmarshal, GenerateSeqNumberAndSubKey`, `NewAuthenticator` | `KerberosAuthenticator.Version, Realm, Client, Checksum, Microseconds, Time, Subkey, SequenceNumber, AuthorizationData`, `Encode, Decode, GenerateSeqNumberAndSubKey, Create`. The existing DER and generation fixtures cover typical values, a fixed clock, sequence range and the caller's key type and size. Generation returns an edited copy. |
@@ -23,6 +23,40 @@ Managed records expose their properties through constructors and init accessors.
 | `ETypeInfo.Unmarshal`, `ETypeInfoEntry.EType, Salt, Unmarshal`, `PAData.GetETypeInfo` | `EncryptionTypeInfoEntry.Type, Salt, SaltText` with standalone `Decode, Encode, DecodeSequence, EncodeSequence`. `Salt` contains the optional OCTET STRING bytes. `PreauthenticationData.DecodeEncryptionTypes()` at type 11 exposes them through `EncryptionTypeInfo.SaltBytes` alongside the existing `Salt` text view. |
 | `ETypeInfo2.Unmarshal`, `ETypeInfo2Entry.EType, Salt, S2KParams, Unmarshal`, `PAData.GetETypeInfo2` | `EncryptionTypeInfo2Entry.Type, Salt, SaltBytes, Parameters` with standalone `Decode, Encode, DecodeSequence, EncodeSequence`. `Salt` projects the optional GeneralString as UTF-8 text. The typed codec reuses its original bytes until the salt is replaced. `PreauthenticationData.DecodeEncryptionTypes()` at type 19 also exposes `SaltBytes` and `Parameters`, with `Iterations = 4096` for `00 00 10 00`. |
 | `TypedData.DataType, DataValue`, `TypedDataSequence.Unmarshal` | `KerberosTypedData.Type, Data, DecodeSequence`. The existing `typed-data.hex` round trip and a synthetic sequence confirm that absent, empty and populated OCTET STRING values retain their representation. |
+
+## Pinned test replay
+
+All 27 Go cases passed with Go 1.22.2, and their exact inputs passed the managed Release runner with .NET SDK 10.0.114. The cases use local data throughout. The options named `Empty` and `NULL` use identical DER with the authenticator optional fields omitted. The standalone synthetic checks below also exercise an explicitly empty authorization-data sequence. [Pinned vectors](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/test/testdata/test_vectors.go) [Managed replay](../UpstreamProtocolTypeTests.cs) [Additional MIT vectors](types-upstream.txt)
+
+| Go case | Managed check |
+| --- | --- |
+| `TestUnmarshalAuthenticator` | Version, realm, principal type and components, checksum type and bytes, microseconds, time, subkey type and bytes, sequence number and both authorization entries. |
+| `TestUnmarshalAuthenticator_optionalsempty` | Version, realm, principal, microseconds and time, with null checksum and subkey, zero sequence number and absent authorization data. |
+| `TestUnmarshalAuthenticator_optionalsNULL` | Same fields and absence checks on the pinned `NULL` vector. |
+| `TestMarshalAuthenticator` | Exact DER after decode and encode. |
+| `TestUnmarshalAuthorizationData` | Both entries have type AD-IF-RELEVANT and payload `foobar`. |
+| `TestUnmarshalAuthorizationData_kdcissued` | Checksum type and bytes, issuer realm, issuer principal type and components, and both authorization entries. |
+| `TestUnmarshalEncryptedData` | Enctype 0, KVNO 5 and original cipher bytes. |
+| `TestUnmarshalEncryptedData_MSBsetkvno` | Enctype and cipher, bit-preserving managed KVNO 4278190080 corresponding to Go's -16777216, and exact DER. |
+| `TestUnmarshalEncryptedData_kvno_neg1` | Enctype and cipher, bit-preserving managed KVNO 4294967295 corresponding to Go's -1, and exact DER. |
+| `TestUnmarshalEncryptionKey` | Standalone key type 1 and bytes `12345678`. |
+| `TestMarshalEncryptedData` | Exact DER for the ordinary KVNO 5 vector. |
+| `TestGetHostAddress` | Type and raw bytes for both IPv4 inputs and the bracketed IPv6 input, all with port 1234. |
+| `TestKerberosFlags_SetFlag` | Exact bytes after setting Forwardable and RenewableOK. |
+| `TestKerberosFlags_UnsetFlag` | Exact bytes after clearing RenewableOK. |
+| `TestKerberosFlags_IsFlagSet` | Forwardable and RenewableOK are set and Proxiable is clear. |
+| `TestUnmarshalPADataSequence` | Two PA-SAM-RESPONSE entries with the original payload bytes. |
+| `TestUnmarshalPADataSequence_empty` | Zero entries from `3000`. |
+| `TestUnmarshalPAEncTSEnc` | Original UTC instant, 123456 microseconds and exact DER. |
+| `TestUnmarshalPAEncTSEnc_nousec` | Same instant, omitted microseconds represented by null, and exact DER. |
+| `TestUnmarshalETypeInfo` | Three ordered enctype IDs and raw salts, including the omitted salt at index 1. |
+| `TestUnmarshalETypeInfo_only1` | Singleton enctype 0 and raw salt. |
+| `TestUnmarshalETypeInfo_noinfo` | Zero entries from `3000`. |
+| `TestUnmarshalETypeInfo2` | Three ordered enctype IDs, text salts including the omitted salt, and every S2K parameter byte. |
+| `TestUnmarshalETypeInfo2_only1` | Singleton enctype 0, text salt and parameter bytes. |
+| `TestPrincipalName_GetSalt` | Realm and both principal components concatenate to the pinned salt. |
+| `TestParseSPNString` | Name type, components and realm for qualified and unqualified multi-component names and the qualified single-component name. |
+| `TestUnmarshalTypedData` | Both entries' type and original payload bytes. |
 
 ## Reproduction
 

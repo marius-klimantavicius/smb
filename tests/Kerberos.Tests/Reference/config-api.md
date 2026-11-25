@@ -32,6 +32,58 @@ An arrow maps a Go symbol to its managed counterpart. Unqualified managed member
 
 The standalone API map lists the entry points and the warning overloads. The managed configuration uses init-only properties and read-only interfaces for parsed collections. The standalone README uses `Load(path)`, which discards the warning. The coverage notes cite loopback SRV fallback, which the empty-answer comparison below qualifies. [API mapping](../../../src/Kerberos/REFERENCE-API.md) [Standalone README](../../../src/Kerberos/README.md) [Coverage notes](../../../src/Kerberos/PORT-COVERAGE.md)
 
+## Pinned test replay
+
+All 11 Go tests and six named realm subtests passed. The managed Release runner passed the corresponding field assertions. The configuration fixtures retain the pinned input, including comments, section ordering and tabs, with a single space removed from each of four whitespace-only lines. The JSON test uses the upstream expected JSON, including the programmatic `K5LoginDirectory` edit. [Go configuration cases](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf_test.go) [Go endpoint cases](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/hosts_test.go) [Managed replay](../UpstreamConfigurationTests.cs)
+
+The five load rows compare the default realm, both DNS flags, lifetime, forwardability, both keytab names, the initial enctype list, realm count, first realm name, admin and password servers, domain and ordered KDC list, second realm KDC and admin lists, and both `test.gokrb5` mapping keys. The ordered list includes the repeated KDC and the hostname that receives port 88.
+
+| Go case | Managed check |
+| --- | --- |
+| `TestConfig_GetKDCsUsesConfiguredKDC` | DNS-enabled fixture returns exactly `kdc2b.test.gokrb5:88` for a UDP KDC lookup. |
+| `TestResolveKDC` | The TCP KDC lookup returns five distinct SRV targets at port 88. Go used the system resolver in an isolated Linux namespace. The managed runner uses its own loopback resolver endpoint, and a separate managed check also passed against the isolated system resolver. [Managed DNS replay](../DnsDiscoveryTests.cs) |
+| `TestResolveKDCNoDNS` | TCP lookup with DNS disabled returns both configured loopback KDCs, irrespective of preference order. |
+| `TestLoad` | File load yields all listed fields, three realms and no warning. |
+| `TestLoadWithV4Lines` | File load yields all listed fields and two usable realms with an `UnsupportedDirective` warning. |
+| `TestLoad2` | String parser yields all listed fields, two realms and `NoAddresses = true`. |
+| `TestLoadNoBlankLines` | String parser retains all listed fields and both realms across adjacent sections. |
+| `TestLoadTabs` | File load retains all listed fields and both realms with the pinned tab indentation. |
+| `TestParseDuration` | All seven numeric, clock-form and day-plus-unit strings return the expected durations. |
+| `TestResolveRealm` | All six inputs below resolve through the public configuration API. |
+| `TestJSON` | `ToJson()` matches the complete expected JSON after setting `K5LoginDirectory` to `/home/test` on a record copy. |
+| `TestResolveRealm/unknown.com` | Empty string. |
+| `TestResolveRealm/hostname1.example.com` | `EXAMPLE.COM`. |
+| `TestResolveRealm/hostname2.example.com` | `TEST.GOKRB5`. |
+| `TestResolveRealm/one.two.three.example.com` | `EXAMPLE.COM`. |
+| `TestResolveRealm/.test.gokrb5` | `TEST.GOKRB5`. |
+| `TestResolveRealm/foo.testlowercase.org` | `lowercase.org`. |
+
+Only `TestResolveKDC` needs a resolver serving the fixture records and `TESTPRIVILEGED=1` in the original Go suite. A disposable loopback resolver supplies those records without a KDC. The full Go offline run passed 186 cases and skipped 39 gated cases. The isolated `config` and `types` run passed all 44 cases with the DNS gate enabled. Both Go runs used 1.22.2 and the managed suite used .NET SDK 10.0.114.
+
+With Linux user namespaces, `ip`, `dnsmasq` and `dig` available, run the original Go DNS test in a private network and mount namespace.
+
+```sh
+gokrb5=/path/to/gokrb5
+stage=$(mktemp -d)
+git -C "$gokrb5" archive 47cd2e7744531465a983bf457bac38e6ad8f4684 v8 | tar -x -C "$stage"
+printf 'nameserver 127.0.0.1\n' > "$stage/resolv.conf"
+unshare -Urnm bash -euc '
+  ip link set lo up
+  mount --bind "$1/resolv.conf" /etc/resolv.conf
+  dnsmasq --no-daemon --no-resolv --no-hosts --bind-interfaces --listen-address=127.0.0.1 --pid-file= \
+    --srv-host=_kerberos._tcp.test.gokrb5,kdc.test.gokrb5,88,0,1 \
+    --srv-host=_kerberos._tcp.test.gokrb5,kdc1a.test.gokrb5,88,1,1 \
+    --srv-host=_kerberos._tcp.test.gokrb5,kdc2a.test.gokrb5,88,1,1 \
+    --srv-host=_kerberos._tcp.test.gokrb5,kdc1b.test.gokrb5,88,2,1 \
+    --srv-host=_kerberos._tcp.test.gokrb5,kdc2b.test.gokrb5,88,2,1 &
+  resolver=$!
+  trap '\''kill "$resolver" 2>/dev/null || true'\'' EXIT
+  dig @127.0.0.1 +time=1 +tries=3 +short _kerberos._tcp.test.gokrb5 SRV | rg -q kdc
+  GODEBUG=netdns=go INTEGRATION=0 TESTAD=0 TESTPRIVILEGED=1 \
+    go -C "$1/v8" test -mod=readonly -count=1 ./config ./types
+' bash "$stage"
+```
+
 ## Verified differences
 
 For text cases, replay the same input with Go `NewFromString`, `NewFromReader`, `NewFromScanner` with the default splitter, and `Load`. Use managed `Parse(string, out var warning)`, `Parse(new StringReader(text), out var warning)` and `Load(path, out var warning)`. Write file cases as UTF-8, including a BOM only where specified.

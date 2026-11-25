@@ -6,6 +6,38 @@ using Smb.Kerberos;
 
 internal static class DnsDiscoveryTests
 {
+    internal static async Task VerifyUpstreamKdcAsync(KerberosConfiguration precedence, KerberosConfiguration config)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var resolver = (IPEndPoint)udp.Client.LocalEndPoint!;
+        KerberosEndpoint[] resolvers = [new(resolver.Address.ToString(), resolver.Port)];
+        precedence = precedence with { DnsResolvers = resolvers };
+        var configured = await precedence.GetKdcEndpointsAsync("TEST.GOKRB5", tcp: false, deadline.Token);
+        if (configured.Single() != new KerberosEndpoint("kdc2b.test.gokrb5", 88))
+            throw new InvalidOperationException("The configured upstream KDC did not take precedence over DNS.");
+
+        config = config with
+        {
+            Defaults = config.Defaults with { DnsLookupKdc = true },
+            Realms = [],
+            DnsResolvers = resolvers
+        };
+
+        string[] hosts = ["kdc.test.gokrb5", "kdc1a.test.gokrb5", "kdc2a.test.gokrb5", "kdc1b.test.gokrb5", "kdc2b.test.gokrb5"];
+        var pending = config.GetKdcEndpointsAsync(config.Defaults.DefaultRealm, tcp: true, deadline.Token).AsTask();
+        UdpReceiveResult query = await udp.ReceiveAsync(deadline.Token);
+        byte[] question = [.. WireName("_kerberos._tcp.TEST.GOKRB5"), 0, 33, 0, 1];
+        if (!query.Buffer.AsSpan(12).SequenceEqual(question))
+            throw new InvalidOperationException("Unexpected query for the upstream KDC SRV records.");
+        byte[][] answers = hosts.Select((host, index) => Answer(host, 88, (ushort)((index + 1) / 2))).ToArray();
+        await udp.SendAsync(Reply(query.Buffer, 0, answers), query.RemoteEndPoint, deadline.Token);
+
+        var endpoints = await pending;
+        if (endpoints.Count != hosts.Length || !endpoints.ToHashSet().SetEquals(hosts.Select(host => new KerberosEndpoint(host, 88))))
+            throw new InvalidOperationException($"Unexpected upstream KDC SRV results: {string.Join(", ", endpoints)}.");
+    }
+
     internal static async Task RunAsync()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));

@@ -176,6 +176,7 @@ await ConfigurationJsonTests.RunAsync();
 await ConfigurationEnctypeTests.RunAsync();
 await ConfigurationEndpointOrderTests.RunAsync();
 await ConfigurationEditTests.RunAsync();
+await UpstreamConfigurationTests.RunAsync();
 
 const string configurationText = """
     [libdefaults]
@@ -219,6 +220,7 @@ Equal(2, KerberosAsn.GetLengthHeaderSize(KerberosAsn.AddApplicationTag(new byte[
 Equal(IPAddress.IPv6Loopback, HostAddress.FromIpAddress(IPAddress.IPv6Loopback).ToIpAddress());
 Equal("abc", new HostAddress(0, [4, 3, 97, 98, 99]).GetAddress());
 HostAddressTests.Run();
+UpstreamProtocolTypeTests.Run(Fixture);
 
 GssMessageTokenTests.Run();
 
