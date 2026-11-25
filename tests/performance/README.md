@@ -107,3 +107,5 @@ The paired baselines support the following performance budgets for this workload
 | VFS handles and reachable fixture objects after each warm drain | 0 |
 | Additional socket descriptors after each warm drain on Linux | 0 |
 | Process managed heap increase after each warm drain | ≤1 MiB from the warmed baseline |
+
+At revision `c043360`, a fresh Linux x64 Release run measured 64 B/frame for 256 B and 4 KiB frames with the default token and 224 B/frame with caller cancellation. The 128 KiB frames measured 664 B/frame and 944 B/frame respectively. All four measured teardown batches drained their 12 open VFS handles and 33 additional socket descriptors, with zero of 29 tracked fixture objects reachable. The largest post-drain heap increase above the warmed baseline was 101,408 bytes.
