@@ -132,7 +132,27 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     public void Mkdir(string path, CancellationToken cancellationToken = default)
     {
         lock (_paths)
-            CreateDirectory(Resolve(path));
+        {
+            string fullPath = Resolve(path);
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(fullPath);
+                return;
+            }
+
+            // Directory.CreateDirectory applies its explicit Unix mode only to the final component.
+            var missing = new Stack<string>();
+            string current = fullPath;
+            while (GetAttributes(current) is null)
+            {
+                missing.Push(current);
+                current = Path.GetDirectoryName(current)!;
+            }
+            if (missing.Count == 0)
+                CreateDirectory(fullPath);
+            while (missing.TryPop(out string? directory))
+                CreateDirectory(directory);
+        }
     }
 
     public void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length,
@@ -371,26 +391,35 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     private sealed class LocalHandle(LocalBackend backend, string originalPath, string path, string name, FileStream? file, bool append,
         SafeFileHandle? directory = null, string? linkPath = null)
-        : IHandle, ISetInfoer, IRenamer
+        : IReadResultHandle, ISetInfoer, IRenamer
     {
         private volatile bool _closed;
 
-        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
+        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
+            ReadWithResult(offset, buffer, cancellationToken).BytesRead;
+
+        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             CheckOpen();
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            if (buffer.IsEmpty)
+                return default;
             if (file is null)
                 throw new IOException("Cannot read a directory as a file.");
-            ArgumentOutOfRangeException.ThrowIfNegative(offset);
-            return ReadAt(file.SafeFileHandle, buffer, offset);
+            int count = ReadAt(file.SafeFileHandle, buffer, offset);
+            return new(count, count < buffer.Length);
         }
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {
             CheckOpen();
-            if (file is null || !file.CanWrite)
-                throw new UnauthorizedAccessException("The handle is read-only.");
             if (append)
                 throw new IOException("Invalid use of write at offset on a file opened for append.");
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            if (buffer.IsEmpty)
+                return 0;
+            if (file is null || !file.CanWrite)
+                throw new UnauthorizedAccessException("The handle is read-only.");
             RandomAccess.Write(file.SafeFileHandle, buffer, offset);
             return buffer.Length;
         }
@@ -507,7 +536,6 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 lock (backend._paths)
                 {
-                    CheckOpen();
                     (_, directoryPath, bool followedLink) = backend.ResolveSharePath(originalPath);
                     var directoryEntries = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry,
                         new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });

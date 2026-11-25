@@ -10,6 +10,12 @@ GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortBackendErrorContinues$' -v 
 
 The client observes `STATUS_ACCESS_DENIED` for an application-specific open failure, then successfully opens another file on the same connection. The managed server test also checks a backend read timeout, lazy enumeration failure, and custom pipe exception followed by successful operations. The C# pipe callback can throw an exception, while the Go interface returns only the result bytes.
 
+## Listener and logging
+
+Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortListenerLogging$' -v ./smb/server`. The fixture checks a TCP service name and an ephemeral loopback bind. It verifies the listening address in the structured INFO record and runs the same malformed SMB header and socket EOF with the default INFO level and an explicit DEBUG logger. The managed fixture checks the same records at Information and Verbose, verifies that Off emits none, and exercises the inherited string callback at each level.
+
+On the tested Linux host, the default Go resolver and the managed resolver both recognized `HTTP`, its local alias `WWW`, and `Microsoft-DS`. Both accepted leading ASCII whitespace before `0` and rejected a trailing space. Go with `GODEBUG=netdns=go` rejected leading whitespace. The system Go resolver accepted the legacy wildcard spelling `0:0` and wrapped the out-of-range port in `127.0.0.1: 65536`. The managed listener rejects both spellings.
+
 ## SET_INFO timestamps
 
 Copy `set_info_timestamps_test.go` into `smb/server` in the same pinned Go checkout and run:

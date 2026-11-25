@@ -7,6 +7,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),
+    ("Local read status and recursive directory operations", LocalOperations),
     ("Metadata and rename", Metadata),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Directory enumeration", Enumeration),
@@ -68,6 +69,50 @@ static void Disk()
     backend.Remove("test.txt");
     backend.Remove("test.txt");
     Check(!File.Exists(Path.Combine(root.Path, "test.txt")));
+}
+
+static void LocalOperations()
+{
+    using var root = new ScratchDirectory();
+    using var outside = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    Throws<DirectoryNotFoundException>(() => backend.Open(new("outer/inner", CreateDisposition.Open, createDir: true)));
+    backend.Mkdir("outer/inner");
+    if (!OperatingSystem.IsWindows())
+    {
+        UnixFileMode outer = File.GetUnixFileMode(Path.Combine(root.Path, "outer"));
+        UnixFileMode inner = File.GetUnixFileMode(Path.Combine(root.Path, "outer", "inner"));
+        Check(outer == inner && (outer & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0);
+    }
+
+    var directory = (IReadResultHandle)backend.Open(new("outer/inner", CreateDisposition.Open));
+    Check(directory.ReadWithResult(0, []) == default && directory.Write(0, []) == 0);
+    directory.Close();
+
+    var created = backend.Open(new("outer/inner/data", CreateDisposition.Create));
+    Check(created.Write(0, []) == 0);
+    created.Close();
+    var file = (IReadResultHandle)backend.Open(new("outer/inner/data", CreateDisposition.Open));
+    Check(file.Write(0, [1, 2, 3]) == 3);
+    Span<byte> buffer = stackalloc byte[3];
+    Check(file.ReadWithResult(0, buffer) == new HandleReadResult(3, false));
+    Check(file.ReadWithResult(1, buffer) == new HandleReadResult(2, true) && buffer[..2].SequenceEqual(new byte[] { 2, 3 }));
+    Check(file.ReadWithResult(3, buffer) == new HandleReadResult(0, true));
+    Check(file.ReadWithResult(3, []) == default);
+    Throws<ArgumentOutOfRangeException>(() => file.ReadWithResult(-1, []));
+    file.Close();
+
+    Check(directory.Enumerate("*").Single().Name == "data");
+    backend.Remove("outer");
+    Check(!Directory.Exists(Path.Combine(root.Path, "outer")));
+    backend.Remove("outer");
+    if (!OperatingSystem.IsWindows())
+    {
+        Directory.CreateSymbolicLink(Path.Combine(root.Path, "outer"), outside.Path);
+        Throws<UnauthorizedAccessException>(() => directory.Enumerate("*").ToArray());
+        Throws<UnauthorizedAccessException>(() => backend.Mkdir("outer/inner"));
+        Check(!Directory.Exists(Path.Combine(outside.Path, "inner")));
+    }
 }
 
 static void Metadata()
@@ -537,28 +582,30 @@ static void Pipes()
 {
     var backend = new PipeBackend();
     backend.Register("echo", input => input.Reverse().ToArray());
-    var pipe = backend.Open(new("\\PIPE\\echo", CreateDisposition.Open));
+    var pipe = (IReadResultHandle)backend.Open(new("\\PIPE\\echo", CreateDisposition.Open));
     Throws<IOException>(() => backend.Open(new("\\PIPE\\Echo", CreateDisposition.Open)));
     Check(pipe.Stat().Name == "echo" && !pipe.Stat().IsDir && pipe.Stat().Size == 0);
     Check(!pipe.Enumerate("*").Any());
 
     Span<byte> output = stackalloc byte[2];
     Check(pipe.Read(900, output) == 0);
+    Check(pipe.ReadWithResult(900, output) == default);
     Check(pipe.Write(700, [1]) == 1);
     Check(pipe.Write(600, [8, 9, 10]) == 3);
     Check(pipe.Read(123, output) == 2 && output.SequenceEqual(new byte[] { 10, 9 }));
-    Check(pipe.Read(0, output) == 1 && output[0] == 8);
+    Check(pipe.ReadWithResult(0, output) == new HandleReadResult(1, false) && output[0] == 8);
     Check(pipe.Read(0, output) == 0);
     Check(((IPipeProcessor)pipe).ProcessPipe([1, 2]).SequenceEqual(new byte[] { 2, 1 }));
 
     backend.Register("empty", input => null);
-    var empty = backend.Open(new("empty", CreateDisposition.Open));
+    var empty = (IReadResultHandle)backend.Open(new("empty", CreateDisposition.Open));
     empty.Write(0, []);
-    Check(empty.Read(0, output) == 0);
+    Check(empty.ReadWithResult(0, output) == default);
 
     pipe.Close();
     pipe.Write(0, [5]);
     Check(pipe.Read(0, output) == 0);
+    Check(pipe.ReadWithResult(0, output) == new HandleReadResult(0, true));
     Check(((IPipeProcessor)pipe).ProcessPipe([1]).SequenceEqual(new byte[] { 1 }));
 }
 
@@ -579,12 +626,12 @@ static void ConcurrentPipeReads()
         }
         return input;
     });
-    var pipe = backend.Open(new("echo", CreateDisposition.Open));
+    var pipe = (IReadResultHandle)backend.Open(new("echo", CreateDisposition.Open));
     byte[] first = [1, 2, 3];
     byte[] firstOutput = [0];
     Check(pipe.Write(0, first) == first.Length);
     Array.Fill<byte>(first, 99);
-    int firstCount = ReadWithPausedCallback(() =>
+    HandleReadResult firstRead = ReadWithPausedCallback(() =>
     {
         Span<byte> output = stackalloc byte[1];
         Check(pipe.Read(0, output) == 0);
@@ -602,7 +649,7 @@ static void ConcurrentPipeReads()
         // Leave 6 unread while the first callback publishes its response.
     });
 
-    Check(firstCount == 1 && firstOutput[0] == 1);
+    Check(firstRead == new HandleReadResult(1, false) && firstOutput[0] == 1);
     Span<byte> remaining = stackalloc byte[4];
     Check(pipe.Read(0, remaining) == 2 && remaining[..2].SequenceEqual(new byte[] { 2, 3 }));
     Check(pipe.Read(0, Span<byte>.Empty) == 0);
@@ -612,19 +659,19 @@ static void ConcurrentPipeReads()
 
     firstOutput[0] = 99;
     Check(pipe.Write(0, [1, 9]) == 2);
-    int closedCount = ReadWithPausedCallback(() =>
+    HandleReadResult inFlight = ReadWithPausedCallback(() =>
     {
         Check(pipe.Write(0, [10]) == 1);
         pipe.Close();
     });
-    Check(closedCount == 1 && firstOutput[0] == 1);
-    Check(pipe.Read(0, remaining) == 0 && Volatile.Read(ref calls) == 4);
+    Check(inFlight == new HandleReadResult(1, false) && firstOutput[0] == 1);
+    Check(pipe.ReadWithResult(0, remaining) == new HandleReadResult(0, true) && Volatile.Read(ref calls) == 4);
 
-    int ReadWithPausedCallback(Action whilePaused)
+    HandleReadResult ReadWithPausedCallback(Action whilePaused)
     {
         entered.Reset();
         resume.Reset();
-        var read = Task.Factory.StartNew(() => pipe.Read(0, firstOutput), CancellationToken.None,
+        var read = Task.Factory.StartNew(() => pipe.ReadWithResult(0, firstOutput), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {

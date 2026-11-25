@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Smb.Authentication;
@@ -32,13 +33,18 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         using var closing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task<DirectTcpFrame?>? read = null;
         Task? notificationTick = null;
+        (int Id, string Message)? transferError = null;
         try
         {
             while (!closing.IsCancellationRequested)
             {
+                transferError = null;
                 PollNotifications(closing.Token);
+                transferError = (4, "write async error");
                 while (deferred.TryDequeue(out var deferredResponse))
                     await transport.WriteMessageAsync(deferredResponse, closing.Token).ConfigureAwait(false);
+
+                transferError = (2, "read error");
                 read ??= transport.ReadMessageAsync(closing.Token).AsTask();
                 if (pending.Count > 0 && !read.IsCompleted)
                 {
@@ -53,16 +59,31 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 var frame = await read.ConfigureAwait(false);
                 read = null;
                 if (frame is null)
+                {
+                    if (options.Logger?.Switch.ShouldTrace(TraceEventType.Verbose) == true && !closing.IsCancellationRequested)
+                        server.Trace(TraceEventType.Verbose, 2, "read error", error: new EndOfStreamException());
                     break;
+                }
 
+                transferError = null;
                 ReadOnlyMemory<byte> response;
                 using (frame)
                     response = await ProcessFrameAsync(frame.Payload, closing.Token).ConfigureAwait(false);
                 if (!response.IsEmpty)
+                {
+                    transferError = (3, "write error");
                     await transport.WriteMessageAsync(response, closing.Token).ConfigureAwait(false);
+                }
                 if (output.Capacity > MaximumReadSize * 2)
                     output = new ArrayBufferWriter<byte>();
             }
+        }
+        catch (Exception error) when (transferError.HasValue && !closing.IsCancellationRequested &&
+            error is IOException or SocketException or InvalidDataException)
+        {
+            var (id, message) = transferError.Value;
+            server.Trace(TraceEventType.Verbose, id, message, error: error);
+            throw;
         }
         finally
         {
@@ -148,8 +169,9 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 {
                     header.Parse(message.Span[offset..]);
                 }
-                catch (WireFormatException)
+                catch (WireFormatException error)
                 {
+                    server.Trace(TraceEventType.Verbose, 5, "bad header in compound", error: error);
                     break;
                 }
 

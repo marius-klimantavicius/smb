@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -24,7 +25,12 @@ public sealed class SmbServerOptions
     public uint MaximumCredits { get; init; } = 8192;
     public bool RequireEncryption { get; init; }
     public bool RequireSigning { get; init; }
+
+    /// <summary>Receives existing formatted startup and connection messages.</summary>
     public Action<string>? Log { get; init; }
+
+    /// <summary>Receives structured listener and protocol diagnostics when enabled by its source switch.</summary>
+    public TraceSource? Logger { get; init; }
 }
 
 /// <summary>Serves SMB shares over Direct-TCP with an authenticator for each SMB session.</summary>
@@ -64,6 +70,12 @@ public sealed class SmbServer : IAsyncDisposable
 
     internal IReadOnlyDictionary<string, IShare> Shares { get; }
     internal WireId ServerGuid { get; }
+
+    internal void Trace(TraceEventType level, int id, string message, string? address = null, Exception? error = null)
+    {
+        if (options.Logger is { } logger && logger.Switch.ShouldTrace(level))
+            logger.TraceData(level, id, new SmbServerLogEvent(message, address, error));
+    }
 
     /// <summary>The bound endpoint, including the allocated port, or null while starting or stopped.</summary>
     public IPEndPoint? LocalEndPoint
@@ -177,6 +189,8 @@ public sealed class SmbServer : IAsyncDisposable
         try
         {
             options.Log?.Invoke($"SMB server listening on {serving.LocalEndPoint}");
+            if (options.Logger is not null)
+                Trace(TraceEventType.Information, 1, "smb server listening", address: serving.LocalEndPoint!.ToString());
             while (!serving.Stop.IsCancellationRequested)
             {
                 var socket = await listener.AcceptSocketAsync(serving.Stop.Token).ConfigureAwait(false);

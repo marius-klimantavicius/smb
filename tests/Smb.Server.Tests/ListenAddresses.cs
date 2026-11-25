@@ -37,6 +37,7 @@ internal static class ListenAddresses
             Shares = [new DiskShare("share", new PipeBackend())]
         };
         Check(defaults.Address is null && defaults.EndPoint.Equals(new IPEndPoint(wildcard, 445)));
+        Check(defaults.Log is null && defaults.Logger is null);
         foreach (string address in new[] { "", ":", ":0", "[]:", "0.0.0.0:0", "[::]:0", "[::ffff:0.0.0.0]:0" })
             await CheckResolutionAsync(address, wildcard, 0);
         await CheckResolutionAsync(":445", wildcard, 445);
@@ -45,9 +46,23 @@ internal static class ListenAddresses
         await CheckResolutionAsync("127.0.0.1:+", IPAddress.Loopback, 0);
         await CheckResolutionAsync("127.0.0.1:65535", IPAddress.Loopback, 65535);
         await CheckResolutionAsync("127.0.0.1:HTTP", IPAddress.Loopback, 80);
-        if (OperatingSystem.IsLinux() && File.Exists("/etc/services") &&
-            File.ReadLines("/etc/services").Any(line => line.StartsWith("microsoft-ds\t", StringComparison.Ordinal) && line.Contains("445/tcp")))
-            await CheckResolutionAsync("127.0.0.1:microsoft-ds", IPAddress.Loopback, 445);
+        if (OperatingSystem.IsLinux())
+        {
+            await CheckResolutionAsync("127.0.0.1: 0", IPAddress.Loopback, 0);
+            await CheckResolutionAsync("127.0.0.1:\t+1445", IPAddress.Loopback, 1445);
+            if (File.Exists("/etc/services"))
+            {
+                var services = File.ReadAllLines("/etc/services");
+                if (services.Any(line => line.StartsWith("microsoft-ds\t", StringComparison.Ordinal) && line.Contains("445/tcp")))
+                    await CheckResolutionAsync("127.0.0.1:Microsoft-DS", IPAddress.Loopback, 445);
+                if (services.Any(line => line.StartsWith("http\t", StringComparison.Ordinal) && line.Contains("80/tcp\t\twww\t")))
+                    await CheckResolutionAsync("127.0.0.1:WWW", IPAddress.Loopback, 80);
+            }
+        }
+        else
+        {
+            await ThrowsAsync<FormatException>(() => TcpListenAddress.ResolveAsync("localhost: 0").AsTask());
+        }
         await CheckResolutionAsync("[::1%1]:0", new IPAddress(IPAddress.IPv6Loopback.GetAddressBytes(), 1), 0);
         await CheckResolutionAsync("[::1%smb-no-such-interface]:0", IPAddress.IPv6Loopback, 0);
         var loopback = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(network =>
@@ -59,7 +74,8 @@ internal static class ListenAddresses
         {
             "localhost", "127.0.0.1", "[::1]", "::1:0", "[::1:0", "[[::1]]:0", "[::1]extra:0", "localhost:0]",
             "127.0.0.1%lo:0", "[::1%]:0", "localhost:-1", "localhost:65536", "localhost:99999999999999",
-            "localhost: 0", "localhost:smb-unknown-tcp-service", "0:0", "0x0:0", "localhost:0\0"
+            "localhost:0 ", "localhost: 65536", "localhost: +", "localhost:smb-unknown-tcp-service",
+            "0:0", "0x0:0", "localhost:0\0"
         })
             await ThrowsAsync<FormatException>(() => TcpListenAddress.ResolveAsync(address).AsTask());
 

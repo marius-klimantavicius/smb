@@ -98,16 +98,23 @@ internal static class TcpListenAddress
 
     private static async ValueTask<int> ResolvePortAsync(string service, CancellationToken cancellationToken)
     {
-        // Go treats an empty port and a sign with no digits as zero.
-        var digits = service.AsSpan();
+        var number = service.AsSpan();
+        // The default Go resolver on Linux accepts leading ASCII whitespace before a number.
+        if (OperatingSystem.IsLinux())
+            number = number.TrimStart(" \t\n\v\f\r");
+        var digits = number;
         if (!digits.IsEmpty && digits[0] is '+' or '-')
             digits = digits[1..];
         if (digits.IndexOfAnyExceptInRange('0', '9') < 0)
         {
+            // Go also treats an empty port and a bare sign as zero, without whitespace.
             if (digits.IsEmpty)
-                return 0;
-            if (int.TryParse(service, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int port)
-                && port is >= 0 and <= ushort.MaxValue)
+            {
+                if (number.Length == service.Length)
+                    return 0;
+            }
+            else if (int.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int port)
+                     && port is >= 0 and <= ushort.MaxValue)
                 return port;
             throw new FormatException($"Invalid TCP listen port '{service}'.");
         }

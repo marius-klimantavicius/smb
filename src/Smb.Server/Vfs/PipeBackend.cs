@@ -32,7 +32,7 @@ public sealed class PipeBackend : IBackend
         }
     }
 
-    private sealed class PipeHandle(PipeHandler handler, FileInfo info) : IHandle, IPipeProcessor
+    private sealed class PipeHandle(PipeHandler handler, FileInfo info) : IReadResultHandle, IPipeProcessor
     {
         private readonly object _sync = new();
         private byte[]? _request;
@@ -40,19 +40,22 @@ public sealed class PipeBackend : IBackend
         private int _offset;
         private bool _closed;
 
-        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
+        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
+            ReadWithResult(offset, buffer, cancellationToken).BytesRead;
+
+        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             byte[]? input;
             lock (_sync)
             {
                 if (_closed)
-                    return 0;
+                    return new(0, true);
                 if (_offset < _response.Length)
-                    return CopyResponse(buffer);
+                    return new(CopyResponse(buffer), false);
 
                 input = _request;
                 if (input is null)
-                    return 0;
+                    return default;
                 _request = null;
                 _response = [];
                 _offset = 0;
@@ -66,12 +69,12 @@ public sealed class PipeBackend : IBackend
                     // Go finishes the in-flight read. A later read on this handle is already at EOF.
                     int count = Math.Min(response.Length, buffer.Length);
                     response.AsSpan(0, count).CopyTo(buffer);
-                    return count;
+                    return new(count, false);
                 }
                 // Publishing a completed callback replaces any unread response.
                 _response = response;
                 _offset = 0;
-                return CopyResponse(buffer);
+                return new(CopyResponse(buffer), false);
             }
         }
 

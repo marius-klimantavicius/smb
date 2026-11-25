@@ -98,6 +98,15 @@ public interface IHandle
     IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken = default);
 }
 
+/// <summary>A handle that can distinguish a short or empty read from end of file.</summary>
+public interface IReadResultHandle : IHandle
+{
+    HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken = default);
+}
+
+/// <summary>The byte count and whether end of file was observed during the same read.</summary>
+public readonly record struct HandleReadResult(int BytesRead, bool IsEndOfFile);
+
 public interface IRemover
 {
     void Remove(string path, CancellationToken cancellationToken = default);
