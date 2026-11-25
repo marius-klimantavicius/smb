@@ -24,6 +24,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `keytab-ktutil-user.hex`, `keytab-ktutil-service.hex` | The public `ktutilb64` vectors in the pinned `keytab/keytab_test.go`. |
 | `pac`, `pac-logon-ms`, `pac-logon-trust`, `pac-claims-*` | Same file, `MarshaledPAC_AD_WIN2K_PAC` and the corresponding `MarshaledPAC_Kerb_Validation_Info_*` and `MarshaledPAC_ClientClaimsInfo*` constants |
 | `pac-authorization-data` | Same file, `MarshaledPAC_AuthorizationData_GOKRB5`, the nested authorization data used by `TestAuthorizationData_GetPACType_GOKRB5TestData`. |
+| `pac-data.txt` | `pac_data_oracle.go` records the original encoding for a PAC with two opaque entries and nonzero gap and trailing bytes, a header-only PAC, and a zero-buffer PAC with trailing bytes. It also checks the complete PAC in both public fixtures above. |
 | `kpasswd-request`, `kpasswd-reply`, `kpasswd-change-data` | Same file, `MarshaledKpasswd_Req`, `MarshaledKpasswd_Rep` and `MarshaledChangePasswdData` |
 | `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
 | `gss-ap-req` | `spnego/krb5Token_test.go`, `KRB5TokenHex` |
@@ -70,14 +71,19 @@ GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
   /path/to/smb/tests/Kerberos.Tests/Reference/credential_file_reuse_oracle.go
 ```
 
-Compare the PAC NTLM flag fixture with the pinned module, then run the independent NuGet consumer through the packaging checks.
+Compare the PAC byte snapshots and NTLM flag indices with the pinned module, then run the independent NuGet consumer through the packaging checks.
 
 ```sh
+GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
+  "$PWD/tests/Kerberos.Tests/Reference/pac_data_oracle.go" \
+  | diff -u tests/Kerberos.Tests/Reference/pac-data.txt -
 GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
   "$PWD/tests/Kerberos.Tests/Reference/pac_ntlm_flag_indices_oracle.go" \
   | diff -u tests/Kerberos.Tests/Reference/pac-ntlm-flag-indices.txt -
 python3 tests/packaging/verify.py
 ```
+
+The Go oracle confirms that mutating the caller's buffer changes `PACType.Data`. The managed runner overwrites the backing array of a sliced input and checks that `KerberosPac.Data` still matches the original bytes. Managed `Decode` throws `FormatException` for a truncated header or directory and for any buffer range past the end of the encoding. The signed fixture checks that `Verify` leaves the exposed encoding intact when it zeroes signatures in its temporary copy. [Go oracle](pac_data_oracle.go) · [Managed assertions](../PacReferenceTests.cs)
 
 Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` or `configuration-sections.conf`. Redirect standard output to the corresponding JSON file.
 

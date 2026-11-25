@@ -99,6 +99,9 @@ public sealed partial class KerberosPac
     public uint Version { get; }
     public IReadOnlyList<PacBuffer> Buffers { get; }
 
+    /// <summary>Gets the complete original PAC encoding copied by <see cref="Decode"/>, including padding and bytes outside the listed buffers.</summary>
+    public ReadOnlyMemory<byte> Data => encoded;
+
     private KerberosPac(byte[] encoded, uint version, PacBuffer[] buffers)
     {
         this.encoded = encoded;

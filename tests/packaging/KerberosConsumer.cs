@@ -288,7 +288,13 @@ static async Task<int> CheckMetadataAndLogging(string fixtures)
     var keytab = Keytab.Decode(Fixture("pac-keytab"));
     var (serviceKey, _) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2,
         EncryptionType.Aes256CtsHmacSha1);
-    var pac = KerberosPac.Decode(Fixture("pac"));
+    byte[] encodedPac = Fixture("pac");
+    byte[] input = encodedPac.ToArray();
+    var pac = KerberosPac.Decode(input);
+    ReadOnlyMemory<byte> pacData = pac.Data;
+    Array.Clear(input);
+    if (!pacData.Span.SequenceEqual(encodedPac))
+        throw new InvalidOperationException("The decoded PAC did not retain the original encoding.");
     PacBuffer clientBuffer = pac.Buffers.Single(buffer => buffer.Type == 10);
     var (type, data) = clientBuffer;
     var standaloneBuffer = new PacBuffer(type, data);
@@ -298,6 +304,8 @@ static async Task<int> CheckMetadataAndLogging(string fixtures)
         return 1;
 
     var verified = pac.Verify(serviceKey);
+    if (!pacData.Span.SequenceEqual(encodedPac))
+        throw new InvalidOperationException("PAC verification changed the original encoding.");
     var (_, clientName) = verified.Client;
     if (clientName != "testuser1" || verified.Client.NameLength != 18 ||
         verified.UpnDns is not { UpnLength: 42, UpnOffset: 16, DnsDomainNameLength: 22, DnsDomainNameOffset: 64 } ||

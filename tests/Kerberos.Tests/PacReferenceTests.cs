@@ -11,11 +11,14 @@ internal static class PacReferenceTests
 
     internal static void Run(Func<string, byte[]> fixture, EncryptionKey serviceKey)
     {
+        CheckDataFixtures();
+        CheckDecodeBounds();
         byte[] encoded = fixture("pac");
-        KerberosPac pac = KerberosPac.Decode(encoded);
+        KerberosPac pac = DecodeSnapshot("pac", encoded);
         CheckBufferDirectory(pac, encoded);
 
         VerifiedKerberosPac verified = pac.Verify(serviceKey);
+        CheckData("pac after verification", pac, encoded);
         var authorization = AuthorizationData.Decode(fixture("pac-authorization-data"));
         AuthorizationData wrapper = authorization.Single();
         Equal(KerberosIana.AuthorizationDataType.ADIfRelevant, wrapper.Type);
@@ -23,7 +26,7 @@ internal static class PacReferenceTests
         Equal(KerberosIana.AuthorizationDataType.ADWin2KPAC, embedded.Type);
         if (!embedded.Data.AsSpan().SequenceEqual(encoded))
             throw new InvalidOperationException("The upstream authorization data did not contain the expected PAC.");
-        CheckBufferDirectory(KerberosPac.Decode(embedded.Data), embedded.Data);
+        CheckBufferDirectory(DecodeSnapshot("pac-authorization-data", embedded.Data), embedded.Data);
         VerifiedKerberosPac found = KerberosPac.FindAndVerify(authorization, serviceKey, logger: null)
             ?? throw new InvalidOperationException("PAC lookup did not find the signed upstream PAC.");
         Equal(verified.Client, found.Client);
@@ -38,6 +41,53 @@ internal static class PacReferenceTests
         CheckSignatures(pac);
         CheckVerificationFailures(encoded, serviceKey);
         CheckClaims(fixture);
+    }
+
+    private static void CheckDataFixtures()
+    {
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "pac-data.txt")))
+        {
+            string[] columns = line.Split('\t');
+            DecodeSnapshot(columns[0], Convert.FromHexString(columns[1]));
+        }
+    }
+
+    private static KerberosPac DecodeSnapshot(string name, byte[] encoded)
+    {
+        byte[] input = [0xA5, .. encoded, 0x5A];
+        KerberosPac pac = KerberosPac.Decode(input.AsMemory(1, encoded.Length));
+        Array.Fill(input, (byte)0xFF);
+        CheckData(name, pac, encoded);
+        return pac;
+    }
+
+    private static void CheckData(string name, KerberosPac pac, ReadOnlySpan<byte> encoded)
+    {
+        if (!pac.Data.Span.SequenceEqual(encoded))
+            throw new InvalidOperationException($"The decoded PAC did not retain its complete original encoding for {name}.");
+    }
+
+    private static void CheckDecodeBounds()
+    {
+        Reject(new byte[7], "Truncated PAC header.");
+
+        byte[] encoded = new byte[24];
+        BinaryPrimitives.WriteUInt32LittleEndian(encoded, 1);
+        Reject(encoded.AsMemory(0, 23), "Truncated PAC buffer directory.");
+
+        BinaryPrimitives.WriteUInt64LittleEndian(encoded.AsSpan(16), (ulong)encoded.Length);
+        Equal(true, KerberosPac.Decode(encoded).Buffers.Single().Data.IsEmpty);
+        BinaryPrimitives.WriteUInt32LittleEndian(encoded.AsSpan(12), 1);
+        Reject(encoded, "A PAC buffer exceeds the encoded PAC.");
+        BinaryPrimitives.WriteUInt64LittleEndian(encoded.AsSpan(16), ulong.MaxValue);
+        Reject(encoded, "A PAC buffer exceeds the encoded PAC.");
+
+        static void Reject(ReadOnlyMemory<byte> input, string message)
+        {
+            try { KerberosPac.Decode(input); }
+            catch (FormatException exception) when (exception.Message == message) { return; }
+            throw new InvalidOperationException($"Expected PAC decoding to reject the input with '{message}'.");
+        }
     }
 
     private static void CheckBufferDirectory(KerberosPac pac, ReadOnlySpan<byte> encoded)
