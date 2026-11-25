@@ -56,3 +56,13 @@ mkdir -p cmd/read-file-vectors
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" cmd/read-file-vectors/main.go
 GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > "$port_root/tests/Smb.Client.Tests/Reference/read-file.tsv"
 ```
+
+## Pinned Go file timestamp vectors
+
+`Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, directory enumeration, and both timestamp setters. Regenerate the vectors from the same checkout.
+
+```sh
+mkdir -p cmd/file-time-vectors
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-file-times.go" cmd/file-time-vectors/main.go
+GOTOOLCHAIN=go1.26.0 go run ./cmd/file-time-vectors > "$port_root/tests/Smb.Client.Tests/Reference/file-times.tsv"
+```

@@ -30,6 +30,10 @@ The 273 named constants and protocol signatures from `const.go` and `fscc.go` ar
 
 The Go packet implementations operate on raw bytes and can expose individual header fields independently. .NET groups these fields in typed records and composes a typed packet body with the shared header. `ClientConnection` owns the message ID, credits, routing, signing and encryption flags.
 
+## Sequential writes
+
+The pinned client's `Write` and `WriteString` add their `-1` result to the starting position on transport or server errors, even after the server accepts part of the write. The .NET sequential write APIs apply the same one-byte decrement and report the failure with `SmbPathException`.
+
 ## Related packages
 
 | Go package | C# mapping and direction |

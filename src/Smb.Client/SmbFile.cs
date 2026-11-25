@@ -94,6 +94,12 @@ public sealed partial class SmbFile : Stream
             int count = await WriteAtAsync(buffer, position, scope.Token).ConfigureAwait(false);
             position += count;
         }
+        catch (SmbPathException)
+        {
+            // go-smb2 applies the write's -1 result to the sequential position on error.
+            position--;
+            throw;
+        }
         finally
         {
             sequential.Release();

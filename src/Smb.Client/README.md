@@ -49,3 +49,15 @@ After a completed READ returns an SMB error, the client counts the credits grant
 The pinned revision and license are recorded in the repository porting plan and package notices.
 
 `DirFS` applies file paths and glob patterns relative to its root. The root itself is a directory name, including any literal pattern characters. Path components retain the reference SMB normalization and are resolved by the remote share.
+
+## File timestamps
+
+`SmbFileStat` exposes `CreationTimeUnixNanoseconds`, `LastAccessTimeUnixNanoseconds`, `LastWriteTimeUnixNanoseconds`, and `ChangeTimeUnixNanoseconds`. These signed values preserve the full result of go-smb2's FILETIME conversion, including sub-tick precision after signed 64-bit wraparound. `ModificationTimeUnixNanoseconds` aliases the last write time. The `DateTimeOffset` properties truncate toward the Unix epoch to 100 ns ticks. Assigning one of those properties in a `with` expression derives its nanoseconds from the assigned instant and preserves the other timestamps.
+
+Use `SetTimesAsync` with `DateTimeOffset` values or pass the signed Unix nanoseconds directly to `SetTimesUnixNanosecondsAsync`. The client truncates nanoseconds toward zero when encoding the access and modification times in SMB's 100 ns units.
+
+```csharp
+SmbFileStat stat = await share.StatAsync(source, cancellationToken);
+await share.SetTimesUnixNanosecondsAsync(destination, stat.LastAccessTimeUnixNanoseconds,
+    stat.LastWriteTimeUnixNanoseconds, cancellationToken);
+```

@@ -279,8 +279,8 @@ internal readonly record struct ClientFileMetadata(
     long AllocationSize, long EndOfFile, uint FileAttributes)
 {
     internal SmbFileStat Stat(string name) =>
-        new(name, EndOfFile, AllocationSize, (FileAttributes)FileAttributes, CreationTime.ToDateTimeOffset(),
-            LastAccessTime.ToDateTimeOffset(), LastWriteTime.ToDateTimeOffset(), ChangeTime.ToDateTimeOffset());
+        new ClientFileBasicInformation(CreationTime, LastAccessTime, LastWriteTime, ChangeTime, FileAttributes)
+            .Stat(name, EndOfFile, AllocationSize);
 }
 
 internal readonly record struct ClientCreateResponse(

@@ -10,7 +10,7 @@ using Smb.Wire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
-internal static class ResponseBufferTests
+internal static partial class ResponseBufferTests
 {
     internal static async Task RunAsync()
     {
@@ -21,6 +21,64 @@ internal static class ResponseBufferTests
         await TestShareReadFileReferenceAsync(token);
         await TestShareReadFileLargeSizeHintAsync(token);
         await TestShareCleanupAsync(token);
+        await TestWritePositionAsync(token);
+        await TestFileTimesAsync(token);
+    }
+
+    private static async Task TestWritePositionAsync(CancellationToken token)
+    {
+        const string name = "remote.bin";
+        const uint diskFull = 0xC000007F;
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        Task<SmbFile> open = share.OpenFileAsync(name, FileMode.Open, FileAccess.Write, cancellationToken: token);
+        await peer.RespondCreateAsync(token);
+        SmbFile file = await open;
+        if (!file.CanWrite)
+            throw new InvalidOperationException("Expected a writable file handle.");
+        file.Position = 5;
+
+        Task write = file.WriteStringAsync("ab", token);
+        Message request = await peer.ReceiveAsync(CmdWrite, token);
+        ClientWriteRequest fields = ClientRequestWire.DecodeWrite(request.Body);
+        if (fields.Offset != 5 || !fields.Data.Span.SequenceEqual("ab"u8))
+            throw new InvalidOperationException("Expected the sequential WRITE at offset 5.");
+        await peer.RespondAsync(request, ClientResponseWire.EncodeWrite(1, 0), token);
+        request = await peer.ReceiveAsync(CmdWrite, token);
+        fields = ClientRequestWire.DecodeWrite(request.Body);
+        if (fields.Offset != 6 || !fields.Data.Span.SequenceEqual("b"u8))
+            throw new InvalidOperationException("Expected the remaining byte to be written at offset 6.");
+        await peer.RespondErrorAsync(request, diskFull, token);
+        SmbResponseException error = await ExpectWriteErrorAsync<SmbResponseException>(write, file, position: 4);
+        if (error.Status != diskFull)
+            throw new InvalidOperationException("Expected STATUS_DISK_FULL from the sequential write.");
+
+        await peer.Client.DisposeAsync();
+        file.Position = 5;
+        byte[] data = [1];
+        await ExpectWriteErrorAsync<SmbTransportException>(file.WriteAtAsync(data, 17, token).AsTask(), file, position: 5);
+        await file.WriteAsync(ReadOnlyMemory<byte>.Empty, token);
+        if (file.Position != 5)
+            throw new InvalidOperationException("An empty sequential write changed the position.");
+
+        await ExpectWriteErrorAsync<SmbTransportException>(file.WriteAsync(data, token).AsTask(), file, position: 4);
+        file.Position = 5;
+        await ExpectWriteErrorAsync<SmbTransportException>(file.WriteStringAsync("a", token), file, position: 4);
+    }
+
+    private static async Task<T> ExpectWriteErrorAsync<T>(Task write, SmbFile file, long position) where T : Exception
+    {
+        try
+        {
+            await write;
+        }
+        catch (SmbPathException error) when (error.Operation == "write" && error.Path == file.Name && error.InnerException is T cause)
+        {
+            if (file.Position != position)
+                throw new InvalidOperationException($"Expected position {position} after {typeof(T).Name}, got {file.Position}.", error);
+            return cause;
+        }
+        throw new InvalidOperationException($"Expected a write failure caused by {typeof(T).Name}.");
     }
 
     private static async Task TestShareReadFileReferenceAsync(CancellationToken token)
@@ -365,11 +423,14 @@ internal static class ResponseBufferTests
             }
         }
 
-        internal async Task RespondCreateAsync(CancellationToken token, ulong size = 3, ushort creditGrant = 1)
+        internal async Task RespondCreateAsync(CancellationToken token, ulong size = 3, ushort creditGrant = 1,
+            ReadOnlyMemory<byte> timestamps = default)
         {
             Message request = await ReceiveAsync(CmdCreate, token);
             var response = new CreateResponse { FileId = FileId, EndOfFile = size };
-            await RespondAsync(request, EncodeBody(response.Append), token, creditGrant: creditGrant);
+            byte[] packet = EncodeBody(response.Append);
+            timestamps.Span.CopyTo(packet.Body()[8..40]);
+            await RespondAsync(request, packet, token, creditGrant: creditGrant);
         }
 
         internal async Task RespondCloseAsync(CancellationToken token, uint status = StatusSuccess)

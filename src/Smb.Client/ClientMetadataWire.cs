@@ -151,10 +151,11 @@ internal readonly record struct ClientFiletime(ulong Value)
     internal uint HighDateTime => (uint)(Value >> 32);
     internal long Nanoseconds => unchecked(((long)Value - UnixFiletimeOffset) * 100);
 
-    internal DateTimeOffset ToDateTimeOffset() => DateTimeOffset.UnixEpoch.AddTicks(Nanoseconds / 100);
+    internal static DateTimeOffset ToDateTimeOffset(long unixNanoseconds) =>
+        DateTimeOffset.UnixEpoch.AddTicks(unixNanoseconds / 100);
 
-    internal static ClientFiletime FromDateTimeOffset(DateTimeOffset value) =>
-        FromNanoseconds(unchecked((value.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100));
+    internal static long ToUnixNanoseconds(DateTimeOffset value) =>
+        unchecked((value.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);
 
     internal static ClientFiletime FromNanoseconds(long nanoseconds) =>
         new((ulong)(nanoseconds / 100 + UnixFiletimeOffset));
@@ -165,8 +166,8 @@ internal readonly record struct ClientFileBasicInformation(
     uint FileAttributes)
 {
     internal SmbFileStat Stat(string name, long size, long allocation) =>
-        new(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.ToDateTimeOffset(),
-            LastAccessTime.ToDateTimeOffset(), LastWriteTime.ToDateTimeOffset(), ChangeTime.ToDateTimeOffset());
+        new(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.Nanoseconds,
+            LastAccessTime.Nanoseconds, LastWriteTime.Nanoseconds, ChangeTime.Nanoseconds);
 }
 
 internal readonly record struct ClientFileStandardInformation(

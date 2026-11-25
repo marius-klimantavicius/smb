@@ -424,7 +424,14 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
     }
 
-    public async Task SetTimesAsync(string name, DateTimeOffset accessTime, DateTimeOffset modificationTime,
+    public Task SetTimesAsync(string name, DateTimeOffset accessTime, DateTimeOffset modificationTime,
+        CancellationToken cancellationToken = default) =>
+        SetTimesUnixNanosecondsAsync(name, ClientFiletime.ToUnixNanoseconds(accessTime),
+            ClientFiletime.ToUnixNanoseconds(modificationTime), cancellationToken);
+
+    /// <summary>Sets access and modification times from signed Unix nanoseconds, truncating toward zero to SMB's 100 ns units.</summary>
+    public async Task SetTimesUnixNanosecondsAsync(string name, long accessTimeUnixNanoseconds,
+        long modificationTimeUnixNanoseconds,
         CancellationToken cancellationToken = default)
     {
         name = ValidatePath("chtimes", name);
@@ -434,8 +441,8 @@ public sealed partial class SmbShare : IAsyncDisposable
                 .ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
-                byte[] info = ClientMetadataWire.EncodeBasic(new(default, ClientFiletime.FromDateTimeOffset(accessTime),
-                    ClientFiletime.FromDateTimeOffset(modificationTime), default, 0));
+                byte[] info = ClientMetadataWire.EncodeBasic(new(default, ClientFiletime.FromNanoseconds(accessTimeUnixNanoseconds),
+                    ClientFiletime.FromNanoseconds(modificationTimeUnixNanoseconds), default, 0));
                 await file.SetInfoAsync(FileBasicInfoClass, info, cancellationToken).ConfigureAwait(false);
                 return 0;
             }).ConfigureAwait(false);
