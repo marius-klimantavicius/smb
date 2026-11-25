@@ -1,0 +1,97 @@
+Windows AD trust run, 2026-11-25 UTC
+Pinned gokrb5 v8.4.4, commit 47cd2e7744531465a983bf457bac38e6ad8f4684
+Go 1.22.2 windows/amd64, CGO disabled
+Managed library db4c0284a23aae17eae149dfc61b08a54fa66d10
+Release self-contained win-x64, SDK 10.0.114, Microsoft.NETCore.App 10.0.14
+
+home controller
+Windows Server 2022 Datacenter Evaluation build 20348.587 Server Core hostname WS2022-EVAL
+Isolated LAN 10.74.21.10/24, DNS 10.74.21.10, management DNS registration off
+home.trust.test SID S-1-5-21-4012291065-347324855-935259311 controller WS2022-EVAL.home.trust.test
+wc25-eval.resource.trust.test
+Created home.trust.test side of bidirectional forest trust with resource.trust.test
+Verified outbound forest trust with resource.trust.test
+Domain mode Windows2016Domain forest mode Windows2016Forest
+Trust DC=home,DC=trust,DC=test -> resource.trust.test direction BiDirectional ForestTransitive True SelectiveAuthentication False SIDFilteringForestAware False enctypes unset
+Account testuser1 UPN testuser1@HOME.TRUST.TEST SPN  enctypes unset kvno 4 Enabled True DoesNotRequirePreAuth False
+DefaultDomainSupportedEncTypes unset (HKLM:\SYSTEM\CurrentControlSet\Services\Kdc)
+RC4DefaultDisablementPhase unset (HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters)
+SupportedEncryptionTypes unset (HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters)
+SupportedEncryptionTypes unset (HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\Kerberos\Parameters)
+
+resource controller
+Windows Server 2025 Standard Evaluation build 26100.32230 Server Core hostname WC25-EVAL
+Isolated LAN 10.74.21.20/24, DNS 10.74.21.20, management DNS registration off
+resource.trust.test SID S-1-5-21-2263642126-1875904632-1171762421 controller WC25-EVAL.resource.trust.test
+ws2022-eval.home.trust.test
+Created resource.trust.test side of bidirectional forest trust with home.trust.test
+Verified outbound forest trust with home.trust.test
+Domain mode Windows2016Domain forest mode Windows2016Forest
+Trust DC=resource,DC=trust,DC=test -> home.trust.test direction BiDirectional ForestTransitive True SelectiveAuthentication False SIDFilteringForestAware False enctypes unset
+Account trust-http UPN HTTP/host.resource.trust.test@RESOURCE.TRUST.TEST SPN HTTP/host.resource.trust.test enctypes unset kvno 4 Enabled True DoesNotRequirePreAuth False
+DefaultDomainSupportedEncTypes unset (HKLM:\SYSTEM\CurrentControlSet\Services\Kdc)
+RC4DefaultDisablementPhase unset (HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters)
+SupportedEncryptionTypes unset (HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Kerberos\Parameters)
+SupportedEncryptionTypes unset (HKLM:\SYSTEM\CurrentControlSet\Control\Lsa\Kerberos\Parameters)
+
+RC4-only replay
+Profile rc4 AS rc4-hmac TGS rc4-hmac expected service session enctype 23
+gokrb5: TGT session added for HOME.TRUST.TEST (EndTime: 2026-11-26 00:43:12 +0000 UTC)
+gokrb5 keytab login PASS
+gokrb5: ticket added to cache for krbtgt/RESOURCE.TRUST.TEST (EndTime: 2026-11-26 00:43:12 +0000 UTC)
+gokrb5: TGT session added for RESOURCE.TRUST.TEST (EndTime: 2026-11-26 00:43:12 +0000 UTC)
+gokrb5: ticket added to cache for HTTP/host.resource.trust.test (EndTime: 2026-11-26 00:43:12 +0000 UTC)
+gokrb5 ticket HTTP/host.resource.trust.test@RESOURCE.TRUST.TEST session enctype 23 ticket enctype 23
+gokrb5: using SPN HTTP/host.resource.trust.test
+gokrb5: ticket received from cache for HTTP/host.resource.trust.test
+10.74.21.20:54520 testuser1@HOME.TRUST.TEST - SPNEGO authentication succeeded
+Verified PAC effective name testuser1 domain HOME domain SID S-1-5-21-4012291065-347324855-935259311
+gokrb5 HTTP 204 and verified PAC PASS testuser1@HOME.TRUST.TEST
+gokrb5 upstream ticket decryption and PAC PASS effective name testuser1 logon domain HOME
+gokrb5: client destroyed
+Managed AS HOME.TRUST.TEST krbtgt/HOME.TRUST.TEST -> KDC error 25
+Managed AS HOME.TRUST.TEST krbtgt/HOME.TRUST.TEST -> krbtgt/HOME.TRUST.TEST@HOME.TRUST.TEST
+Managed keytab login PASS
+Managed TGS HOME.TRUST.TEST krbtgt/RESOURCE.TRUST.TEST -> krbtgt/RESOURCE.TRUST.TEST@HOME.TRUST.TEST
+Managed TGS RESOURCE.TRUST.TEST HTTP/host.resource.trust.test -> HTTP/host.resource.trust.test@RESOURCE.TRUST.TEST
+Managed ticket HTTP/host.resource.trust.test@RESOURCE.TRUST.TEST session enctype 23 ticket enctype 23
+10.74.21.20:54525 testuser1@HOME.TRUST.TEST - SPNEGO authentication succeeded
+Verified PAC effective name testuser1 domain HOME domain SID S-1-5-21-4012291065-347324855-935259311
+Managed HTTP 204 and verified PAC PASS testuser1@HOME.TRUST.TEST
+Probe exit 0
+
+AES-only control with the same trust
+Profile aes AS aes256-cts-hmac-sha1-96 TGS aes256-cts-hmac-sha1-96 expected service session enctype 18
+gokrb5: TGT session added for HOME.TRUST.TEST (EndTime: 2026-11-26 00:43:13 +0000 UTC)
+gokrb5 keytab login PASS
+gokrb5 TGS [Root cause: KDC_Error] KDC_Error: TGS Exchange Error: kerberos error response from KDC when requesting for krbtgt/RESOURCE.TRUST.TEST: KRB Error: (14) KDC_ERR_ETYPE_NOSUPP KDC has no support for encryption type
+gokrb5: client destroyed
+gokrb5 cross-domain TGS rejected with KDC_ERR_ETYPE_NOSUPP (14)
+Managed AS HOME.TRUST.TEST krbtgt/HOME.TRUST.TEST -> KDC error 25
+Managed AS HOME.TRUST.TEST krbtgt/HOME.TRUST.TEST -> krbtgt/HOME.TRUST.TEST@HOME.TRUST.TEST
+Managed keytab login PASS
+Managed TGS HOME.TRUST.TEST krbtgt/RESOURCE.TRUST.TEST -> KDC error 14
+Managed cross-domain TGS REJECTED KDC_ERR_ETYPE_NOSUPP (14)
+Probe exit 14
+
+Security events from the final RC4 and AES probes
+WS2022-EVAL record 108799 event 4768 TargetUserName=testuser1 ServiceName=krbtgt Status=0x0 PreAuthType=2 TicketEncryptionType=0x17
+WS2022-EVAL record 108800 event 4769 TargetUserName=testuser1@HOME.TRUST.TEST ServiceName=RESOURCE.TRUST.TEST Status=0x0 TicketEncryptionType=0x17
+WS2022-EVAL record 108801 event 4768 TargetUserName=testuser1 ServiceName=krbtgt Status=0x0 PreAuthType=2 TicketEncryptionType=0x17
+WS2022-EVAL record 108802 event 4769 TargetUserName=testuser1@HOME.TRUST.TEST ServiceName=RESOURCE.TRUST.TEST Status=0x0 TicketEncryptionType=0x17
+WS2022-EVAL record 108803 event 4768 TargetUserName=testuser1 ServiceName=krbtgt Status=0x0 PreAuthType=2 TicketEncryptionType=0x12
+WS2022-EVAL record 108804 event 4768 TargetUserName=testuser1 ServiceName=krbtgt Status=0x0 PreAuthType=2 TicketEncryptionType=0x12
+WC25-EVAL record 5774 event 4769 TargetUserName=testuser1@HOME.TRUST.TEST ServiceName=trust-http Status=0x0 TicketEncryptionType=0x17 SessionKeyEncryptionType=0x17 ClientAdvertizedEncryptionTypes=RC4-HMAC-NT
+WC25-EVAL record 5775 event 4769 TargetUserName=testuser1@HOME.TRUST.TEST ServiceName=trust-http Status=0x0 TicketEncryptionType=0x17 SessionKeyEncryptionType=0x17 ClientAdvertizedEncryptionTypes=RC4-HMAC-NT
+
+Disk access from the QEMU processes (octal fdinfo flags)
+home /mnt/storage/windows/ws2022-eval/system.qcow2 flags:	02100000
+home /mnt/storage/ad-trust-RC4-20261125-2/home.qcow2 flags:	02100002
+resource /mnt/storage/containers/wc2025/run-20261118113727850/guest/system.qcow2 flags:	02100000
+resource /mnt/storage/ad-trust-RC4-20261125-2/resource.qcow2 flags:	02100002
+
+After graceful overlay shutdown
+home off
+resource off
+
+Both disposable overlay directories and their staged credentials were removed.
