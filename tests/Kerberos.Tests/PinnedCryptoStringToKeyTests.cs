@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Smb.Kerberos;
 
 internal static partial class PinnedCryptoTests
@@ -75,9 +77,7 @@ internal static partial class PinnedCryptoTests
             string name = $"RFC 8009 {test.Type} string-to-key";
             EncryptionProfile profile = KerberosCryptography.GetProfile(test.Type);
             Bytes(name, "prefixed salt", test.SaltPrefix + saltHex, KerberosCryptography.Sha2Salt(profile, salt));
-            EncryptionKey key = KerberosCryptography.StringToKey(test.Type, "password", salt, 32768);
-            Equal(name, "key type", test.Type, key.Type);
-            Bytes(name, "key", test.Key, key.Value);
+            Bytes(name, "key", test.Key, profile.StringToKeyWithSaltBytes("password", salt, "00008000"));
         }
     }
 
@@ -99,6 +99,30 @@ internal static partial class PinnedCryptoTests
             EncryptionKey key = KerberosCryptography.StringToKey(type, test.Phrase, test.Salt);
             Equal(name, "key type", type, key.Type);
             Bytes(name, "key", test.Key, key.Value);
+        }
+    }
+
+    private static void ProfileSaltBytes()
+    {
+        const string password = "pássword-value";
+        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "profile-salts.txt");
+        foreach (string line in File.ReadLines(path))
+        {
+            string[] fields = line.Split(' ');
+            EncryptionType type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
+            string name = $"{type} {fields[1]} salt";
+            byte[] salt = fields[2] == "-" ? [] : Convert.FromHexString(fields[2]);
+            string? parameters = fields[3] == "-" ? null : fields[3];
+            string key = fields[4];
+            EncryptionProfile profile = KerberosCryptography.GetProfile(type);
+            IEncryptionType contract = profile;
+
+            Bytes(name, "concrete profile", key, profile.StringToKeyWithSaltBytes(password, salt, parameters));
+            Bytes(name, "profile interface", key, contract.StringToKeyWithSaltBytes(password, salt, parameters));
+            if (fields[1] is "utf8" or "empty")
+                Bytes(name, "text salt", key, contract.StringToKey(password, Encoding.UTF8.GetString(salt), parameters));
+            if (type == EncryptionType.Des3CbcSha1 && fields[1] == "empty")
+                Bytes(name, "text default literal", key, profile.StringToKey(password, default!));
         }
     }
 }

@@ -22,11 +22,22 @@ The managed suite replays the 70 published vector cases from the 15 crypto tests
 
 The managed checks also verify all six encryption profile sizes and signed checksum identifiers, including RC4-HMAC's `-138` and the AES-256-SHA384 profile's 24-byte reported size and 32-byte encryption key. Separate assertions check iteration parameter parsing with the high bit set and formatting of the maximum unsigned wire value. [Profile tests](../PinnedCryptoTests.cs)
 
-The existing cryptographic outputs matched every published vector. The tests access the library's raw-salt and explicit-confounder paths as internals to exercise the implementations used by the client and randomized message encryption.
+The existing cryptographic outputs matched every published vector. The tests access the explicit-confounder path as an internal to exercise the implementation used by randomized message encryption. The RFC 8009 keys are checked through the public byte-salt method.
 
 Six RFC 3962 appendix B vectors verify raw AES ciphertext and next IV across partial and exact block boundaries. The 24 pinned Go fixture rows verify authenticated ciphertext, checksum and next IV for all six built-ins with a deterministic confounder. The message tests also check randomized envelope encryption, tag tampering, wrong usage and truncated inputs. [RFC 3962 appendix B](https://www.rfc-editor.org/rfc/rfc3962.html#appendix-B) · [Go oracle](profile_oracle.go) · [Fixture](profiles.txt)
 
 An independent AES-GCM implementation in the test assembly exercises the public `IEncryptionType` contract with an unregistered ID. The test covers key generation, opaque string-to-key parameters, the generic derivation and hash helpers, checksums, authenticated envelope round trips and rejection of invalid tags and mismatched identifiers. [Extension tests](../PinnedCryptoExtensionTests.cs)
+
+## Standalone profile salt bytes
+
+The Go oracle calls the public `EType.StringToKey` contract on all six profiles with a synthetic password. It records 22 results for UTF-8 with an embedded NUL, invalid UTF-8 with embedded NULs, and an empty salt, including four results with explicit AES iteration parameters. The managed suite compares the concrete and interface byte methods with those outputs and checks text calls for the UTF-8 and empty salts. The independent NuGet consumer verifies the typed key helper, rejection by an existing text-only custom profile, and exact forwarding of a sliced binary salt to an opted-in custom profile. [Go oracle](profile_oracle.go) · [Fixture](profile-salts.txt) · [Managed assertions](../PinnedCryptoStringToKeyTests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+From the pinned upstream `v8` module, regenerate the vectors and compare them with the committed fixture.
+
+```sh
+go run -mod=readonly /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.go salts \
+  | diff -u /path/to/smb/tests/Kerberos.Tests/Reference/profile-salts.txt -
+```
 
 ## Standalone password key derivation
 

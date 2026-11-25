@@ -65,6 +65,7 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
 CheckCryptoPrimitives();
 CheckKeyGeneration(args[0]);
 CheckPasswordKeys(args[0]);
+CheckProfileSalts(args[0]);
 await CheckClientConfigAsync(args[0]);
 return await CheckMetadataAndLogging(args[0]);
 
@@ -344,6 +345,38 @@ static void CheckKeyGeneration(string fixtures)
     }
 }
 
+static void CheckProfileSalts(string fixtures)
+{
+    const string password = "pássword-value";
+    foreach (string line in File.ReadLines(Path.Combine(fixtures, "profile-salts.txt")))
+    {
+        string[] fields = line.Split(' ');
+        EncryptionType type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
+        IEncryptionType profile = KerberosCryptography.GetProfile(type);
+        byte[] salt = fields[2] == "-" ? [] : Convert.FromHexString(fields[2]);
+        string? parameters = fields[3] == "-" ? null : fields[3];
+        EncryptionKey key = KerberosCryptography.StringToKeyWithSaltBytes(profile, password, salt, parameters);
+        if (key.Type != type || !key.Value.AsSpan().SequenceEqual(Convert.FromHexString(fields[4])))
+            throw new InvalidOperationException($"{type} {fields[1]} salt key differs from pinned Go.");
+    }
+
+    IEncryptionType textProfile = new ExternalKeyGenerationProfile();
+    Bytes(SHA256.HashData("passwordsaltdefault"u8),
+        KerberosCryptography.StringToKey(textProfile, "password", "salt").Value);
+    Throws<NotSupportedException>(() => textProfile.StringToKeyWithSaltBytes("password", "salt"u8));
+    byte[] saltBuffer = [0x55, 0x00, 0xff, 0x80, 0x55];
+    Throws<NotSupportedException>(() => KerberosCryptography.StringToKeyWithSaltBytes(textProfile, "password", saltBuffer));
+
+    IEncryptionType byteProfile = new ExternalByteSaltProfile();
+    byte[] saltBytes = [0x00, 0xff, 0x80];
+    Bytes(SHA256.HashData([.. "password"u8, .. saltBytes, .. "default"u8]),
+        byteProfile.StringToKeyWithSaltBytes("password", saltBuffer.AsSpan(1, 3)));
+    var externalKey = KerberosCryptography.StringToKeyWithSaltBytes(byteProfile, "password", saltBuffer.AsSpan(1, 3), "custom");
+    if (externalKey.Type != byteProfile.Type)
+        throw new InvalidOperationException("Byte-salt derivation did not use the external profile's encryption type.");
+    Bytes(SHA256.HashData([.. "password"u8, .. saltBytes, .. "custom"u8]), externalKey.Value);
+}
+
 static async Task<int> CheckMetadataAndLogging(string fixtures)
 {
     const int lmOwf = PacNtlmSupplementalCredentialFlagIndex.LmOwf;
@@ -493,7 +526,7 @@ sealed class ExternalToken(byte[] payload) : ContextOnlyToken, IGssContextToken
     public IGssContextToken Decode(ReadOnlyMemory<byte> encoding) => new ExternalToken(encoding.ToArray());
 }
 
-sealed class ExternalKeyGenerationProfile : IEncryptionType
+class ExternalKeyGenerationProfile : IEncryptionType
 {
     public EncryptionType Type => (EncryptionType)(-1111);
     public int KeySize => 32;
@@ -510,13 +543,14 @@ sealed class ExternalKeyGenerationProfile : IEncryptionType
     }
 
     public int ChecksumType => throw new NotSupportedException();
-    public string DefaultParameters => throw new NotSupportedException();
+    public string DefaultParameters => "default";
     public int IntegrityBits => throw new NotSupportedException();
     public int MessageBlockSize => throw new NotSupportedException();
     public int CipherBlockBits => throw new NotSupportedException();
     public int ConfounderSize => throw new NotSupportedException();
     public HashAlgorithmName Hash => throw new NotSupportedException();
-    public byte[] StringToKey(string password, string salt, string? parameters) => throw new NotSupportedException();
+    public byte[] StringToKey(string password, string salt, string? parameters)
+        => SHA256.HashData(Encoding.UTF8.GetBytes(password + salt + (parameters ?? DefaultParameters)));
     public byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => throw new NotSupportedException();
     public byte[] DeriveRandom(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => throw new NotSupportedException();
     public (byte[] NextIv, byte[] Ciphertext) EncryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
@@ -531,4 +565,10 @@ sealed class ExternalKeyGenerationProfile : IEncryptionType
     public byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage) => throw new NotSupportedException();
     public bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
         => throw new NotSupportedException();
+}
+
+sealed class ExternalByteSaltProfile : ExternalKeyGenerationProfile, IEncryptionType
+{
+    public byte[] StringToKeyWithSaltBytes(string password, ReadOnlySpan<byte> salt, string? parameters)
+        => SHA256.HashData([.. Encoding.UTF8.GetBytes(password), .. salt, .. Encoding.UTF8.GetBytes(parameters ?? DefaultParameters)]);
 }

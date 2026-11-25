@@ -202,13 +202,13 @@ credentials	NewFromPrincipalName	func	v8/credentials/credentials.go:93	exact	Ker
 credentials	principal.PrincipalName	field	v8/credentials/ccache.go:43	exact	RealmPrincipal.Principal	src/Kerberos/CredentialCache.cs:6	—
 credentials	principal.Realm	field	v8/credentials/ccache.go:42	exact	RealmPrincipal.Realm	src/Kerberos/CredentialCache.cs:6	—
 crypto	Aes128CtsHmacSha256128	type	v8/crypto/aes128-cts-hmac-sha256-128.go:18	surface	EncryptionType.Aes128CtsHmacSha256	src/Kerberos/ProtocolTypes.cs:17	GetProfile with this ID returns the EncryptionProfile receiver.
-crypto	Aes128CtsHmacSha256128.DecryptData	method	v8/crypto/aes128-cts-hmac-sha256-128.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:46	—
-crypto	Aes128CtsHmacSha256128.DecryptMessage	method	v8/crypto/aes128-cts-hmac-sha256-128.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	—
-crypto	Aes128CtsHmacSha256128.DeriveKey	method	v8/crypto/aes128-cts-hmac-sha256-128.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:37	—
-crypto	Aes128CtsHmacSha256128.DeriveRandom	method	v8/crypto/aes128-cts-hmac-sha256-128.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:38	—
-crypto	Aes128CtsHmacSha256128.EncryptData	method	v8/crypto/aes128-cts-hmac-sha256-128.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:40	—
-crypto	Aes128CtsHmacSha256128.EncryptMessage	method	v8/crypto/aes128-cts-hmac-sha256-128.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Returns (NextIv, Ciphertext).
-crypto	Aes128CtsHmacSha256128.GetChecksumHash	method	v8/crypto/aes128-cts-hmac-sha256-128.go:121	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes128CtsHmacSha256128.DecryptData	method	v8/crypto/aes128-cts-hmac-sha256-128.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Aes128CtsHmacSha256128.DecryptMessage	method	v8/crypto/aes128-cts-hmac-sha256-128.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes128CtsHmacSha256128.DeriveKey	method	v8/crypto/aes128-cts-hmac-sha256-128.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:43	—
+crypto	Aes128CtsHmacSha256128.DeriveRandom	method	v8/crypto/aes128-cts-hmac-sha256-128.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:44	—
+crypto	Aes128CtsHmacSha256128.EncryptData	method	v8/crypto/aes128-cts-hmac-sha256-128.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:46	—
+crypto	Aes128CtsHmacSha256128.EncryptMessage	method	v8/crypto/aes128-cts-hmac-sha256-128.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Returns (NextIv, Ciphertext).
+crypto	Aes128CtsHmacSha256128.GetChecksumHash	method	v8/crypto/aes128-cts-hmac-sha256-128.go:121	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	—
 crypto	Aes128CtsHmacSha256128.GetConfounderByteSize	method	v8/crypto/aes128-cts-hmac-sha256-128.go:57	exact	EncryptionProfile.ConfounderSize	src/Kerberos/KerberosCryptography.cs:11	—
 crypto	Aes128CtsHmacSha256128.GetCypherBlockBitLength	method	v8/crypto/aes128-cts-hmac-sha256-128.go:67	exact	EncryptionProfile.CipherBlockBits	src/Kerberos/KerberosCryptography.cs:14	—
 crypto	Aes128CtsHmacSha256128.GetDefaultStringToKeyParams	method	v8/crypto/aes128-cts-hmac-sha256-128.go:52	exact	EncryptionProfile.DefaultParameters	src/Kerberos/KerberosCryptography.cs:25	—
@@ -219,18 +219,18 @@ crypto	Aes128CtsHmacSha256128.GetHashID	method	v8/crypto/aes128-cts-hmac-sha256-
 crypto	Aes128CtsHmacSha256128.GetKeyByteSize	method	v8/crypto/aes128-cts-hmac-sha256-128.go:32	exact	EncryptionProfile.ReportedKeySize	src/Kerberos/KerberosCryptography.cs:22	—
 crypto	Aes128CtsHmacSha256128.GetKeySeedBitLength	method	v8/crypto/aes128-cts-hmac-sha256-128.go:37	exact	EncryptionProfile.KeySeedBits	src/Kerberos/KerberosCryptography.cs:23	—
 crypto	Aes128CtsHmacSha256128.GetMessageBlockByteSize	method	v8/crypto/aes128-cts-hmac-sha256-128.go:47	exact	EncryptionProfile.MessageBlockSize	src/Kerberos/KerberosCryptography.cs:21	—
-crypto	Aes128CtsHmacSha256128.RandomToKey	method	v8/crypto/aes128-cts-hmac-sha256-128.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:36	—
-crypto	Aes128CtsHmacSha256128.StringToKey	method	v8/crypto/aes128-cts-hmac-sha256-128.go:72	surface	EncryptionProfile.StringToKey	src/Kerberos/KerberosCryptography.cs:27	Accepts textual parameters. Managed salt is a .NET string. Go strings can also carry arbitrary salt octets.
-crypto	Aes128CtsHmacSha256128.VerifyChecksum	method	v8/crypto/aes128-cts-hmac-sha256-128.go:126	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:58	—
-crypto	Aes128CtsHmacSha256128.VerifyIntegrity	method	v8/crypto/aes128-cts-hmac-sha256-128.go:115	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Aes128CtsHmacSha256128.RandomToKey	method	v8/crypto/aes128-cts-hmac-sha256-128.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:42	—
+crypto	Aes128CtsHmacSha256128.StringToKey	method	v8/crypto/aes128-cts-hmac-sha256-128.go:72	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Accepts raw salt bytes and textual parameters.
+crypto	Aes128CtsHmacSha256128.VerifyChecksum	method	v8/crypto/aes128-cts-hmac-sha256-128.go:126	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
+crypto	Aes128CtsHmacSha256128.VerifyIntegrity	method	v8/crypto/aes128-cts-hmac-sha256-128.go:115	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	—
 crypto	Aes128CtsHmacSha96	type	v8/crypto/aes128-cts-hmac-sha1-96.go:19	surface	EncryptionType.Aes128CtsHmacSha1	src/Kerberos/ProtocolTypes.cs:15	GetProfile with this ID returns the EncryptionProfile receiver.
-crypto	Aes128CtsHmacSha96.DecryptData	method	v8/crypto/aes128-cts-hmac-sha1-96.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:46	—
-crypto	Aes128CtsHmacSha96.DecryptMessage	method	v8/crypto/aes128-cts-hmac-sha1-96.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	—
-crypto	Aes128CtsHmacSha96.DeriveKey	method	v8/crypto/aes128-cts-hmac-sha1-96.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:37	—
-crypto	Aes128CtsHmacSha96.DeriveRandom	method	v8/crypto/aes128-cts-hmac-sha1-96.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:38	—
-crypto	Aes128CtsHmacSha96.EncryptData	method	v8/crypto/aes128-cts-hmac-sha1-96.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:40	—
-crypto	Aes128CtsHmacSha96.EncryptMessage	method	v8/crypto/aes128-cts-hmac-sha1-96.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Returns (NextIv, Ciphertext).
-crypto	Aes128CtsHmacSha96.GetChecksumHash	method	v8/crypto/aes128-cts-hmac-sha1-96.go:118	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes128CtsHmacSha96.DecryptData	method	v8/crypto/aes128-cts-hmac-sha1-96.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Aes128CtsHmacSha96.DecryptMessage	method	v8/crypto/aes128-cts-hmac-sha1-96.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes128CtsHmacSha96.DeriveKey	method	v8/crypto/aes128-cts-hmac-sha1-96.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:43	—
+crypto	Aes128CtsHmacSha96.DeriveRandom	method	v8/crypto/aes128-cts-hmac-sha1-96.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:44	—
+crypto	Aes128CtsHmacSha96.EncryptData	method	v8/crypto/aes128-cts-hmac-sha1-96.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:46	—
+crypto	Aes128CtsHmacSha96.EncryptMessage	method	v8/crypto/aes128-cts-hmac-sha1-96.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Returns (NextIv, Ciphertext).
+crypto	Aes128CtsHmacSha96.GetChecksumHash	method	v8/crypto/aes128-cts-hmac-sha1-96.go:118	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	—
 crypto	Aes128CtsHmacSha96.GetConfounderByteSize	method	v8/crypto/aes128-cts-hmac-sha1-96.go:58	exact	EncryptionProfile.ConfounderSize	src/Kerberos/KerberosCryptography.cs:11	—
 crypto	Aes128CtsHmacSha96.GetCypherBlockBitLength	method	v8/crypto/aes128-cts-hmac-sha1-96.go:68	exact	EncryptionProfile.CipherBlockBits	src/Kerberos/KerberosCryptography.cs:14	—
 crypto	Aes128CtsHmacSha96.GetDefaultStringToKeyParams	method	v8/crypto/aes128-cts-hmac-sha1-96.go:53	exact	EncryptionProfile.DefaultParameters	src/Kerberos/KerberosCryptography.cs:25	—
@@ -241,18 +241,18 @@ crypto	Aes128CtsHmacSha96.GetHashID	method	v8/crypto/aes128-cts-hmac-sha1-96.go:
 crypto	Aes128CtsHmacSha96.GetKeyByteSize	method	v8/crypto/aes128-cts-hmac-sha1-96.go:33	exact	EncryptionProfile.ReportedKeySize	src/Kerberos/KerberosCryptography.cs:22	—
 crypto	Aes128CtsHmacSha96.GetKeySeedBitLength	method	v8/crypto/aes128-cts-hmac-sha1-96.go:38	exact	EncryptionProfile.KeySeedBits	src/Kerberos/KerberosCryptography.cs:23	—
 crypto	Aes128CtsHmacSha96.GetMessageBlockByteSize	method	v8/crypto/aes128-cts-hmac-sha1-96.go:48	exact	EncryptionProfile.MessageBlockSize	src/Kerberos/KerberosCryptography.cs:21	—
-crypto	Aes128CtsHmacSha96.RandomToKey	method	v8/crypto/aes128-cts-hmac-sha1-96.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:36	—
-crypto	Aes128CtsHmacSha96.StringToKey	method	v8/crypto/aes128-cts-hmac-sha1-96.go:73	surface	EncryptionProfile.StringToKey	src/Kerberos/KerberosCryptography.cs:27	Accepts textual parameters. Managed salt is a .NET string. Go strings can also carry arbitrary salt octets.
-crypto	Aes128CtsHmacSha96.VerifyChecksum	method	v8/crypto/aes128-cts-hmac-sha1-96.go:123	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:58	—
-crypto	Aes128CtsHmacSha96.VerifyIntegrity	method	v8/crypto/aes128-cts-hmac-sha1-96.go:113	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Aes128CtsHmacSha96.RandomToKey	method	v8/crypto/aes128-cts-hmac-sha1-96.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:42	—
+crypto	Aes128CtsHmacSha96.StringToKey	method	v8/crypto/aes128-cts-hmac-sha1-96.go:73	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Accepts raw salt bytes and textual parameters.
+crypto	Aes128CtsHmacSha96.VerifyChecksum	method	v8/crypto/aes128-cts-hmac-sha1-96.go:123	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
+crypto	Aes128CtsHmacSha96.VerifyIntegrity	method	v8/crypto/aes128-cts-hmac-sha1-96.go:113	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	—
 crypto	Aes256CtsHmacSha384192	type	v8/crypto/aes256-cts-hmac-sha384-192.go:18	surface	EncryptionType.Aes256CtsHmacSha384	src/Kerberos/ProtocolTypes.cs:18	GetProfile with this ID returns the EncryptionProfile receiver.
-crypto	Aes256CtsHmacSha384192.DecryptData	method	v8/crypto/aes256-cts-hmac-sha384-192.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:46	—
-crypto	Aes256CtsHmacSha384192.DecryptMessage	method	v8/crypto/aes256-cts-hmac-sha384-192.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	—
-crypto	Aes256CtsHmacSha384192.DeriveKey	method	v8/crypto/aes256-cts-hmac-sha384-192.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:37	—
-crypto	Aes256CtsHmacSha384192.DeriveRandom	method	v8/crypto/aes256-cts-hmac-sha384-192.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:38	—
-crypto	Aes256CtsHmacSha384192.EncryptData	method	v8/crypto/aes256-cts-hmac-sha384-192.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:40	—
-crypto	Aes256CtsHmacSha384192.EncryptMessage	method	v8/crypto/aes256-cts-hmac-sha384-192.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Returns (NextIv, Ciphertext).
-crypto	Aes256CtsHmacSha384192.GetChecksumHash	method	v8/crypto/aes256-cts-hmac-sha384-192.go:121	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes256CtsHmacSha384192.DecryptData	method	v8/crypto/aes256-cts-hmac-sha384-192.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Aes256CtsHmacSha384192.DecryptMessage	method	v8/crypto/aes256-cts-hmac-sha384-192.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes256CtsHmacSha384192.DeriveKey	method	v8/crypto/aes256-cts-hmac-sha384-192.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:43	—
+crypto	Aes256CtsHmacSha384192.DeriveRandom	method	v8/crypto/aes256-cts-hmac-sha384-192.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:44	—
+crypto	Aes256CtsHmacSha384192.EncryptData	method	v8/crypto/aes256-cts-hmac-sha384-192.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:46	—
+crypto	Aes256CtsHmacSha384192.EncryptMessage	method	v8/crypto/aes256-cts-hmac-sha384-192.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Returns (NextIv, Ciphertext).
+crypto	Aes256CtsHmacSha384192.GetChecksumHash	method	v8/crypto/aes256-cts-hmac-sha384-192.go:121	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	—
 crypto	Aes256CtsHmacSha384192.GetConfounderByteSize	method	v8/crypto/aes256-cts-hmac-sha384-192.go:57	exact	EncryptionProfile.ConfounderSize	src/Kerberos/KerberosCryptography.cs:11	—
 crypto	Aes256CtsHmacSha384192.GetCypherBlockBitLength	method	v8/crypto/aes256-cts-hmac-sha384-192.go:67	exact	EncryptionProfile.CipherBlockBits	src/Kerberos/KerberosCryptography.cs:14	—
 crypto	Aes256CtsHmacSha384192.GetDefaultStringToKeyParams	method	v8/crypto/aes256-cts-hmac-sha384-192.go:52	exact	EncryptionProfile.DefaultParameters	src/Kerberos/KerberosCryptography.cs:25	—
@@ -263,18 +263,18 @@ crypto	Aes256CtsHmacSha384192.GetHashID	method	v8/crypto/aes256-cts-hmac-sha384-
 crypto	Aes256CtsHmacSha384192.GetKeyByteSize	method	v8/crypto/aes256-cts-hmac-sha384-192.go:32	exact	EncryptionProfile.ReportedKeySize	src/Kerberos/KerberosCryptography.cs:22	—
 crypto	Aes256CtsHmacSha384192.GetKeySeedBitLength	method	v8/crypto/aes256-cts-hmac-sha384-192.go:37	exact	EncryptionProfile.KeySeedBits	src/Kerberos/KerberosCryptography.cs:23	—
 crypto	Aes256CtsHmacSha384192.GetMessageBlockByteSize	method	v8/crypto/aes256-cts-hmac-sha384-192.go:47	exact	EncryptionProfile.MessageBlockSize	src/Kerberos/KerberosCryptography.cs:21	—
-crypto	Aes256CtsHmacSha384192.RandomToKey	method	v8/crypto/aes256-cts-hmac-sha384-192.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:36	—
-crypto	Aes256CtsHmacSha384192.StringToKey	method	v8/crypto/aes256-cts-hmac-sha384-192.go:72	surface	EncryptionProfile.StringToKey	src/Kerberos/KerberosCryptography.cs:27	Accepts textual parameters. Managed salt is a .NET string. Go strings can also carry arbitrary salt octets.
-crypto	Aes256CtsHmacSha384192.VerifyChecksum	method	v8/crypto/aes256-cts-hmac-sha384-192.go:126	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:58	—
-crypto	Aes256CtsHmacSha384192.VerifyIntegrity	method	v8/crypto/aes256-cts-hmac-sha384-192.go:115	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Aes256CtsHmacSha384192.RandomToKey	method	v8/crypto/aes256-cts-hmac-sha384-192.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:42	—
+crypto	Aes256CtsHmacSha384192.StringToKey	method	v8/crypto/aes256-cts-hmac-sha384-192.go:72	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Accepts raw salt bytes and textual parameters.
+crypto	Aes256CtsHmacSha384192.VerifyChecksum	method	v8/crypto/aes256-cts-hmac-sha384-192.go:126	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
+crypto	Aes256CtsHmacSha384192.VerifyIntegrity	method	v8/crypto/aes256-cts-hmac-sha384-192.go:115	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	—
 crypto	Aes256CtsHmacSha96	type	v8/crypto/aes256-cts-hmac-sha1-96.go:19	surface	EncryptionType.Aes256CtsHmacSha1	src/Kerberos/ProtocolTypes.cs:16	GetProfile with this ID returns the EncryptionProfile receiver.
-crypto	Aes256CtsHmacSha96.DecryptData	method	v8/crypto/aes256-cts-hmac-sha1-96.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:46	—
-crypto	Aes256CtsHmacSha96.DecryptMessage	method	v8/crypto/aes256-cts-hmac-sha1-96.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	—
-crypto	Aes256CtsHmacSha96.DeriveKey	method	v8/crypto/aes256-cts-hmac-sha1-96.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:37	—
-crypto	Aes256CtsHmacSha96.DeriveRandom	method	v8/crypto/aes256-cts-hmac-sha1-96.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:38	—
-crypto	Aes256CtsHmacSha96.EncryptData	method	v8/crypto/aes256-cts-hmac-sha1-96.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:40	—
-crypto	Aes256CtsHmacSha96.EncryptMessage	method	v8/crypto/aes256-cts-hmac-sha1-96.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Returns (NextIv, Ciphertext).
-crypto	Aes256CtsHmacSha96.GetChecksumHash	method	v8/crypto/aes256-cts-hmac-sha1-96.go:118	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes256CtsHmacSha96.DecryptData	method	v8/crypto/aes256-cts-hmac-sha1-96.go:93	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Aes256CtsHmacSha96.DecryptMessage	method	v8/crypto/aes256-cts-hmac-sha1-96.go:98	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Aes256CtsHmacSha96.DeriveKey	method	v8/crypto/aes256-cts-hmac-sha1-96.go:103	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:43	—
+crypto	Aes256CtsHmacSha96.DeriveRandom	method	v8/crypto/aes256-cts-hmac-sha1-96.go:108	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:44	—
+crypto	Aes256CtsHmacSha96.EncryptData	method	v8/crypto/aes256-cts-hmac-sha1-96.go:83	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:46	—
+crypto	Aes256CtsHmacSha96.EncryptMessage	method	v8/crypto/aes256-cts-hmac-sha1-96.go:88	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Returns (NextIv, Ciphertext).
+crypto	Aes256CtsHmacSha96.GetChecksumHash	method	v8/crypto/aes256-cts-hmac-sha1-96.go:118	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	—
 crypto	Aes256CtsHmacSha96.GetConfounderByteSize	method	v8/crypto/aes256-cts-hmac-sha1-96.go:58	exact	EncryptionProfile.ConfounderSize	src/Kerberos/KerberosCryptography.cs:11	—
 crypto	Aes256CtsHmacSha96.GetCypherBlockBitLength	method	v8/crypto/aes256-cts-hmac-sha1-96.go:68	exact	EncryptionProfile.CipherBlockBits	src/Kerberos/KerberosCryptography.cs:14	—
 crypto	Aes256CtsHmacSha96.GetDefaultStringToKeyParams	method	v8/crypto/aes256-cts-hmac-sha1-96.go:53	exact	EncryptionProfile.DefaultParameters	src/Kerberos/KerberosCryptography.cs:25	—
@@ -285,20 +285,20 @@ crypto	Aes256CtsHmacSha96.GetHashID	method	v8/crypto/aes256-cts-hmac-sha1-96.go:
 crypto	Aes256CtsHmacSha96.GetKeyByteSize	method	v8/crypto/aes256-cts-hmac-sha1-96.go:33	exact	EncryptionProfile.ReportedKeySize	src/Kerberos/KerberosCryptography.cs:22	—
 crypto	Aes256CtsHmacSha96.GetKeySeedBitLength	method	v8/crypto/aes256-cts-hmac-sha1-96.go:38	exact	EncryptionProfile.KeySeedBits	src/Kerberos/KerberosCryptography.cs:23	—
 crypto	Aes256CtsHmacSha96.GetMessageBlockByteSize	method	v8/crypto/aes256-cts-hmac-sha1-96.go:48	exact	EncryptionProfile.MessageBlockSize	src/Kerberos/KerberosCryptography.cs:21	—
-crypto	Aes256CtsHmacSha96.RandomToKey	method	v8/crypto/aes256-cts-hmac-sha1-96.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:36	—
-crypto	Aes256CtsHmacSha96.StringToKey	method	v8/crypto/aes256-cts-hmac-sha1-96.go:73	surface	EncryptionProfile.StringToKey	src/Kerberos/KerberosCryptography.cs:27	Accepts textual parameters. Managed salt is a .NET string. Go strings can also carry arbitrary salt octets.
-crypto	Aes256CtsHmacSha96.VerifyChecksum	method	v8/crypto/aes256-cts-hmac-sha1-96.go:123	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:58	—
-crypto	Aes256CtsHmacSha96.VerifyIntegrity	method	v8/crypto/aes256-cts-hmac-sha1-96.go:113	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:52	—
-crypto	DecryptEncPart	func	v8/crypto/crypto.go:160	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:581	—
-crypto	DecryptMessage	func	v8/crypto/crypto.go:165	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:584	—
+crypto	Aes256CtsHmacSha96.RandomToKey	method	v8/crypto/aes256-cts-hmac-sha1-96.go:78	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:42	—
+crypto	Aes256CtsHmacSha96.StringToKey	method	v8/crypto/aes256-cts-hmac-sha1-96.go:73	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Accepts raw salt bytes and textual parameters.
+crypto	Aes256CtsHmacSha96.VerifyChecksum	method	v8/crypto/aes256-cts-hmac-sha1-96.go:123	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
+crypto	Aes256CtsHmacSha96.VerifyIntegrity	method	v8/crypto/aes256-cts-hmac-sha1-96.go:113	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	—
+crypto	DecryptEncPart	func	v8/crypto/crypto.go:160	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:596	—
+crypto	DecryptMessage	func	v8/crypto/crypto.go:165	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:599	—
 crypto	Des3CbcSha1Kd	type	v8/crypto/des3-cbc-sha1-kd.go:19	surface	EncryptionType.Des3CbcSha1	src/Kerberos/ProtocolTypes.cs:14	GetProfile with this ID returns the EncryptionProfile receiver.
-crypto	Des3CbcSha1Kd.DecryptData	method	v8/crypto/des3-cbc-sha1-kd.go:113	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:46	—
-crypto	Des3CbcSha1Kd.DecryptMessage	method	v8/crypto/des3-cbc-sha1-kd.go:118	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	—
-crypto	Des3CbcSha1Kd.DeriveKey	method	v8/crypto/des3-cbc-sha1-kd.go:94	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:37	—
-crypto	Des3CbcSha1Kd.DeriveRandom	method	v8/crypto/des3-cbc-sha1-kd.go:88	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:38	—
-crypto	Des3CbcSha1Kd.EncryptData	method	v8/crypto/des3-cbc-sha1-kd.go:103	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:40	—
-crypto	Des3CbcSha1Kd.EncryptMessage	method	v8/crypto/des3-cbc-sha1-kd.go:108	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Returns (NextIv, Ciphertext).
-crypto	Des3CbcSha1Kd.GetChecksumHash	method	v8/crypto/des3-cbc-sha1-kd.go:128	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Des3CbcSha1Kd.DecryptData	method	v8/crypto/des3-cbc-sha1-kd.go:113	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	Des3CbcSha1Kd.DecryptMessage	method	v8/crypto/des3-cbc-sha1-kd.go:118	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	Des3CbcSha1Kd.DeriveKey	method	v8/crypto/des3-cbc-sha1-kd.go:94	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:43	—
+crypto	Des3CbcSha1Kd.DeriveRandom	method	v8/crypto/des3-cbc-sha1-kd.go:88	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:44	—
+crypto	Des3CbcSha1Kd.EncryptData	method	v8/crypto/des3-cbc-sha1-kd.go:103	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:46	—
+crypto	Des3CbcSha1Kd.EncryptMessage	method	v8/crypto/des3-cbc-sha1-kd.go:108	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Returns (NextIv, Ciphertext).
+crypto	Des3CbcSha1Kd.GetChecksumHash	method	v8/crypto/des3-cbc-sha1-kd.go:128	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	—
 crypto	Des3CbcSha1Kd.GetConfounderByteSize	method	v8/crypto/des3-cbc-sha1-kd.go:60	exact	EncryptionProfile.ConfounderSize	src/Kerberos/KerberosCryptography.cs:11	—
 crypto	Des3CbcSha1Kd.GetCypherBlockBitLength	method	v8/crypto/des3-cbc-sha1-kd.go:70	exact	EncryptionProfile.CipherBlockBits	src/Kerberos/KerberosCryptography.cs:14	—
 crypto	Des3CbcSha1Kd.GetDefaultStringToKeyParams	method	v8/crypto/des3-cbc-sha1-kd.go:54	exact	EncryptionProfile.DefaultParameters	src/Kerberos/KerberosCryptography.cs:25	—
@@ -309,22 +309,22 @@ crypto	Des3CbcSha1Kd.GetHashID	method	v8/crypto/des3-cbc-sha1-kd.go:28	exact	Enc
 crypto	Des3CbcSha1Kd.GetKeyByteSize	method	v8/crypto/des3-cbc-sha1-kd.go:33	exact	EncryptionProfile.ReportedKeySize	src/Kerberos/KerberosCryptography.cs:22	—
 crypto	Des3CbcSha1Kd.GetKeySeedBitLength	method	v8/crypto/des3-cbc-sha1-kd.go:38	exact	EncryptionProfile.KeySeedBits	src/Kerberos/KerberosCryptography.cs:23	—
 crypto	Des3CbcSha1Kd.GetMessageBlockByteSize	method	v8/crypto/des3-cbc-sha1-kd.go:48	exact	EncryptionProfile.MessageBlockSize	src/Kerberos/KerberosCryptography.cs:21	—
-crypto	Des3CbcSha1Kd.RandomToKey	method	v8/crypto/des3-cbc-sha1-kd.go:83	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:36	—
-crypto	Des3CbcSha1Kd.StringToKey	method	v8/crypto/des3-cbc-sha1-kd.go:75	surface	EncryptionProfile.StringToKey	src/Kerberos/KerberosCryptography.cs:27	Accepts textual parameters. Managed salt is a .NET string. Go strings can also carry arbitrary salt octets.
-crypto	Des3CbcSha1Kd.VerifyChecksum	method	v8/crypto/des3-cbc-sha1-kd.go:133	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:58	—
-crypto	Des3CbcSha1Kd.VerifyIntegrity	method	v8/crypto/des3-cbc-sha1-kd.go:123	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:52	—
-crypto	GetChksumEtype	func	v8/crypto/crypto.go:42	exact	KerberosCryptography.GetChecksumProfile	src/Kerberos/KerberosCryptography.cs:97	—
-crypto	GetEncryptedData	func	v8/crypto/crypto.go:140	exact	KerberosCryptography.Encrypt	src/Kerberos/KerberosCryptography.cs:560	—
-crypto	GetEtype	func	v8/crypto/crypto.go:16	exact	KerberosCryptography.GetProfile	src/Kerberos/KerberosCryptography.cs:79	—
-crypto	GetKeyFromPassword	func	v8/crypto/crypto.go:71	exact	KerberosCryptography.GetKeyFromPassword	src/Kerberos/KerberosCryptography.cs:192	Returns the password-derived key, selected profile and error using the ordered PA-DATA input.
+crypto	Des3CbcSha1Kd.RandomToKey	method	v8/crypto/des3-cbc-sha1-kd.go:83	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:42	—
+crypto	Des3CbcSha1Kd.StringToKey	method	v8/crypto/des3-cbc-sha1-kd.go:75	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Accepts raw salt bytes and textual parameters.
+crypto	Des3CbcSha1Kd.VerifyChecksum	method	v8/crypto/des3-cbc-sha1-kd.go:133	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
+crypto	Des3CbcSha1Kd.VerifyIntegrity	method	v8/crypto/des3-cbc-sha1-kd.go:123	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	—
+crypto	GetChksumEtype	func	v8/crypto/crypto.go:42	exact	KerberosCryptography.GetChecksumProfile	src/Kerberos/KerberosCryptography.cs:103	—
+crypto	GetEncryptedData	func	v8/crypto/crypto.go:140	exact	KerberosCryptography.Encrypt	src/Kerberos/KerberosCryptography.cs:575	—
+crypto	GetEtype	func	v8/crypto/crypto.go:16	exact	KerberosCryptography.GetProfile	src/Kerberos/KerberosCryptography.cs:85	—
+crypto	GetKeyFromPassword	func	v8/crypto/crypto.go:71	exact	KerberosCryptography.GetKeyFromPassword	src/Kerberos/KerberosCryptography.cs:207	Returns the password-derived key, selected profile and error using the ordered PA-DATA input.
 crypto	RC4HMAC	type	v8/crypto/rc4-hmac.go:18	surface	EncryptionType.Rc4Hmac	src/Kerberos/ProtocolTypes.cs:19	GetProfile with this ID returns the EncryptionProfile receiver.
-crypto	RC4HMAC.DecryptData	method	v8/crypto/rc4-hmac.go:97	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:46	—
-crypto	RC4HMAC.DecryptMessage	method	v8/crypto/rc4-hmac.go:102	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	—
-crypto	RC4HMAC.DeriveKey	method	v8/crypto/rc4-hmac.go:107	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:37	—
-crypto	RC4HMAC.DeriveRandom	method	v8/crypto/rc4-hmac.go:112	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:38	—
-crypto	RC4HMAC.EncryptData	method	v8/crypto/rc4-hmac.go:85	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:40	—
-crypto	RC4HMAC.EncryptMessage	method	v8/crypto/rc4-hmac.go:91	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Returns an empty NextIv and the authenticated ciphertext.
-crypto	RC4HMAC.GetChecksumHash	method	v8/crypto/rc4-hmac.go:122	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	RC4HMAC.DecryptData	method	v8/crypto/rc4-hmac.go:97	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:52	—
+crypto	RC4HMAC.DecryptMessage	method	v8/crypto/rc4-hmac.go:102	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	—
+crypto	RC4HMAC.DeriveKey	method	v8/crypto/rc4-hmac.go:107	exact	EncryptionProfile.DeriveKey	src/Kerberos/KerberosCryptography.cs:43	—
+crypto	RC4HMAC.DeriveRandom	method	v8/crypto/rc4-hmac.go:112	exact	EncryptionProfile.DeriveRandom	src/Kerberos/KerberosCryptography.cs:44	—
+crypto	RC4HMAC.EncryptData	method	v8/crypto/rc4-hmac.go:85	exact	EncryptionProfile.EncryptData	src/Kerberos/KerberosCryptography.cs:46	—
+crypto	RC4HMAC.EncryptMessage	method	v8/crypto/rc4-hmac.go:91	exact	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Returns an empty NextIv and the authenticated ciphertext.
+crypto	RC4HMAC.GetChecksumHash	method	v8/crypto/rc4-hmac.go:122	exact	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	—
 crypto	RC4HMAC.GetConfounderByteSize	method	v8/crypto/rc4-hmac.go:57	exact	EncryptionProfile.ConfounderSize	src/Kerberos/KerberosCryptography.cs:11	—
 crypto	RC4HMAC.GetCypherBlockBitLength	method	v8/crypto/rc4-hmac.go:67	exact	EncryptionProfile.CipherBlockBits	src/Kerberos/KerberosCryptography.cs:14	—
 crypto	RC4HMAC.GetDefaultStringToKeyParams	method	v8/crypto/rc4-hmac.go:52	exact	EncryptionProfile.DefaultParameters	src/Kerberos/KerberosCryptography.cs:25	—
@@ -335,21 +335,21 @@ crypto	RC4HMAC.GetHashID	method	v8/crypto/rc4-hmac.go:27	exact	EncryptionProfile
 crypto	RC4HMAC.GetKeyByteSize	method	v8/crypto/rc4-hmac.go:32	exact	EncryptionProfile.ReportedKeySize	src/Kerberos/KerberosCryptography.cs:22	—
 crypto	RC4HMAC.GetKeySeedBitLength	method	v8/crypto/rc4-hmac.go:37	exact	EncryptionProfile.KeySeedBits	src/Kerberos/KerberosCryptography.cs:23	—
 crypto	RC4HMAC.GetMessageBlockByteSize	method	v8/crypto/rc4-hmac.go:47	exact	EncryptionProfile.MessageBlockSize	src/Kerberos/KerberosCryptography.cs:21	—
-crypto	RC4HMAC.RandomToKey	method	v8/crypto/rc4-hmac.go:77	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:36	—
-crypto	RC4HMAC.StringToKey	method	v8/crypto/rc4-hmac.go:72	exact	EncryptionProfile.StringToKey	src/Kerberos/KerberosCryptography.cs:27	—
-crypto	RC4HMAC.VerifyChecksum	method	v8/crypto/rc4-hmac.go:127	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:58	—
-crypto	RC4HMAC.VerifyIntegrity	method	v8/crypto/rc4-hmac.go:117	surface	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:52	Managed verification derives the signing key from the base key and usage. Go uses the supplied signing key directly and ignores usage.
-crypto/common	GetChecksumHash	func	v8/crypto/common/common.go:84	exact	KerberosCryptography.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:734	—
-crypto/common	GetHash	func	v8/crypto/common/common.go:71	exact	KerberosCryptography.GetKeyedHash	src/Kerberos/KerberosCryptography.cs:721	—
-crypto/common	GetIntegrityHash	func	v8/crypto/common/common.go:89	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:730	—
-crypto/common	GetUsageKc	func	v8/crypto/common/common.go:103	exact	KerberosCryptography.ChecksumUsage	src/Kerberos/KerberosCryptography.cs:342	—
-crypto/common	GetUsageKe	func	v8/crypto/common/common.go:110	exact	KerberosCryptography.EncryptionUsage	src/Kerberos/KerberosCryptography.cs:344	—
-crypto/common	GetUsageKi	func	v8/crypto/common/common.go:117	exact	KerberosCryptography.IntegrityUsage	src/Kerberos/KerberosCryptography.cs:346	—
-crypto/common	IterationsToS2Kparams	func	v8/crypto/common/common.go:128	exact	KerberosCryptography.FormatIterationParameters	src/Kerberos/KerberosCryptography.cs:327	—
-crypto/common	PKCS7Pad	func	v8/crypto/common/common.go:32	exact	KerberosCryptography.Pkcs7Pad	src/Kerberos/KerberosCryptography.cs:465	—
-crypto/common	PKCS7Unpad	func	v8/crypto/common/common.go:47	exact	KerberosCryptography.Pkcs7Unpad	src/Kerberos/KerberosCryptography.cs:476	—
-crypto/common	VerifyChecksum	func	v8/crypto/common/common.go:94	surface	KerberosCryptography.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:734	Compare the common checksum bytes with CryptographicOperations.FixedTimeEquals. The profile’s VerifyChecksum may use a profile-specific construction.
-crypto/common	ZeroPad	func	v8/crypto/common/common.go:16	exact	KerberosCryptography.ZeroPad	src/Kerberos/KerberosCryptography.cs:456	—
+crypto	RC4HMAC.RandomToKey	method	v8/crypto/rc4-hmac.go:77	exact	EncryptionProfile.RandomToKey	src/Kerberos/KerberosCryptography.cs:42	—
+crypto	RC4HMAC.StringToKey	method	v8/crypto/rc4-hmac.go:72	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Ignores salt bytes and parameters as Go does.
+crypto	RC4HMAC.VerifyChecksum	method	v8/crypto/rc4-hmac.go:127	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
+crypto	RC4HMAC.VerifyIntegrity	method	v8/crypto/rc4-hmac.go:117	surface	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	Managed verification derives the signing key from the base key and usage. Go uses the supplied signing key directly and ignores usage.
+crypto/common	GetChecksumHash	func	v8/crypto/common/common.go:84	exact	KerberosCryptography.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:749	—
+crypto/common	GetHash	func	v8/crypto/common/common.go:71	exact	KerberosCryptography.GetKeyedHash	src/Kerberos/KerberosCryptography.cs:736	—
+crypto/common	GetIntegrityHash	func	v8/crypto/common/common.go:89	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:745	—
+crypto/common	GetUsageKc	func	v8/crypto/common/common.go:103	exact	KerberosCryptography.ChecksumUsage	src/Kerberos/KerberosCryptography.cs:357	—
+crypto/common	GetUsageKe	func	v8/crypto/common/common.go:110	exact	KerberosCryptography.EncryptionUsage	src/Kerberos/KerberosCryptography.cs:359	—
+crypto/common	GetUsageKi	func	v8/crypto/common/common.go:117	exact	KerberosCryptography.IntegrityUsage	src/Kerberos/KerberosCryptography.cs:361	—
+crypto/common	IterationsToS2Kparams	func	v8/crypto/common/common.go:128	exact	KerberosCryptography.FormatIterationParameters	src/Kerberos/KerberosCryptography.cs:342	—
+crypto/common	PKCS7Pad	func	v8/crypto/common/common.go:32	exact	KerberosCryptography.Pkcs7Pad	src/Kerberos/KerberosCryptography.cs:480	—
+crypto/common	PKCS7Unpad	func	v8/crypto/common/common.go:47	exact	KerberosCryptography.Pkcs7Unpad	src/Kerberos/KerberosCryptography.cs:491	—
+crypto/common	VerifyChecksum	func	v8/crypto/common/common.go:94	surface	KerberosCryptography.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:749	Compare the common checksum bytes with CryptographicOperations.FixedTimeEquals. The profile’s VerifyChecksum may use a profile-specific construction.
+crypto/common	ZeroPad	func	v8/crypto/common/common.go:16	exact	KerberosCryptography.ZeroPad	src/Kerberos/KerberosCryptography.cs:471	—
 crypto/etype	EType	type	v8/crypto/etype/etype.go:7	exact	IEncryptionType	src/Kerberos/IEncryptionType.cs:7	Caller-defined implementations can be passed to standalone profile overloads. Client and service negotiation selects built-ins.
 crypto/etype	EType.DecryptData	interface method	v8/crypto/etype/etype.go:19	exact	IEncryptionType.DecryptData	src/Kerberos/IEncryptionType.cs:32	—
 crypto/etype	EType.DecryptMessage	interface method	v8/crypto/etype/etype.go:20	exact	IEncryptionType.DecryptMessage	src/Kerberos/IEncryptionType.cs:35	—
@@ -369,53 +369,53 @@ crypto/etype	EType.GetKeyByteSize	interface method	v8/crypto/etype/etype.go:10	e
 crypto/etype	EType.GetKeySeedBitLength	interface method	v8/crypto/etype/etype.go:11	exact	IEncryptionType.KeySeedBits	src/Kerberos/IEncryptionType.cs:12	—
 crypto/etype	EType.GetMessageBlockByteSize	interface method	v8/crypto/etype/etype.go:16	exact	IEncryptionType.MessageBlockSize	src/Kerberos/IEncryptionType.cs:15	—
 crypto/etype	EType.RandomToKey	interface method	v8/crypto/etype/etype.go:14	exact	IEncryptionType.RandomToKey	src/Kerberos/IEncryptionType.cs:22	—
-crypto/etype	EType.StringToKey	interface method	v8/crypto/etype/etype.go:13	surface	IEncryptionType.StringToKey	src/Kerberos/IEncryptionType.cs:21	Accepts textual parameters. Managed salt is a .NET string. Go strings can also carry arbitrary salt octets.
+crypto/etype	EType.StringToKey	interface method	v8/crypto/etype/etype.go:13	exact	IEncryptionType.StringToKeyWithSaltBytes	src/Kerberos/IEncryptionType.cs:54	Accepts raw salt bytes and textual parameters. Custom profiles implement this method to opt in.
 crypto/etype	EType.VerifyChecksum	interface method	v8/crypto/etype/etype.go:27	exact	IEncryptionType.VerifyChecksum	src/Kerberos/IEncryptionType.cs:45	—
 crypto/etype	EType.VerifyIntegrity	interface method	v8/crypto/etype/etype.go:25	exact	IEncryptionType.VerifyIntegrity	src/Kerberos/IEncryptionType.cs:42	—
-crypto/rfc3961	DES3DecryptData	func	v8/crypto/rfc3961/encryption.go:73	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:445	Select the built-in rfc3961 profile.
-crypto/rfc3961	DES3DecryptMessage	func	v8/crypto/rfc3961/encryption.go:94	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
-crypto/rfc3961	DES3EncryptData	func	v8/crypto/rfc3961/encryption.go:17	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:426	Select the built-in rfc3961 profile.
-crypto/rfc3961	DES3EncryptMessage	func	v8/crypto/rfc3961/encryption.go:39	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
-crypto/rfc3961	DES3RandomToKey	func	v8/crypto/rfc3961/keyDerivation.go:58	surface	KerberosCryptography.RandomToKey	src/Kerberos/KerberosCryptography.cs:136	Select the built-in rfc3961 profile.
-crypto/rfc3961	DES3StringToKey	func	v8/crypto/rfc3961/keyDerivation.go:68	surface	KerberosCryptography.StringToKey	src/Kerberos/KerberosCryptography.cs:166	Select the built-in rfc3961 profile.
+crypto/rfc3961	DES3DecryptData	func	v8/crypto/rfc3961/encryption.go:73	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:460	Select the built-in rfc3961 profile.
+crypto/rfc3961	DES3DecryptMessage	func	v8/crypto/rfc3961/encryption.go:94	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
+crypto/rfc3961	DES3EncryptData	func	v8/crypto/rfc3961/encryption.go:17	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:441	Select the built-in rfc3961 profile.
+crypto/rfc3961	DES3EncryptMessage	func	v8/crypto/rfc3961/encryption.go:39	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
+crypto/rfc3961	DES3RandomToKey	func	v8/crypto/rfc3961/keyDerivation.go:58	surface	KerberosCryptography.RandomToKey	src/Kerberos/KerberosCryptography.cs:142	Select the built-in rfc3961 profile.
+crypto/rfc3961	DES3StringToKey	func	v8/crypto/rfc3961/keyDerivation.go:68	surface	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Select the built-in rfc3961 profile and pass raw salt bytes. Go’s helper also takes an EType argument.
 crypto/rfc3961	DeriveKey	func	v8/crypto/rfc3961/keyDerivation.go:44	surface	IEncryptionType.DeriveRandom	src/Kerberos/IEncryptionType.cs:24	Pass the result of DeriveRandom to RandomToKey on the same supplied profile. Go packages these calls in a single helper.
-crypto/rfc3961	DeriveRandom	func	v8/crypto/rfc3961/keyDerivation.go:24	surface	KerberosCryptography.DeriveRandom	src/Kerberos/KerberosCryptography.cs:368	Select the built-in rfc3961 profile.
-crypto/rfc3961	Nfold	func	v8/crypto/rfc3961/nfold.go:20	surface	KerberosCryptography.NFold	src/Kerberos/KerberosCryptography.cs:493	Managed output length uses bytes. Go takes bits.
-crypto/rfc3961	PseudoRandom	func	v8/crypto/rfc3961/keyDerivation.go:75	exact	KerberosCryptography.PseudoRandom	src/Kerberos/KerberosCryptography.cs:417	—
+crypto/rfc3961	DeriveRandom	func	v8/crypto/rfc3961/keyDerivation.go:24	surface	KerberosCryptography.DeriveRandom	src/Kerberos/KerberosCryptography.cs:383	Select the built-in rfc3961 profile.
+crypto/rfc3961	Nfold	func	v8/crypto/rfc3961/nfold.go:20	surface	KerberosCryptography.NFold	src/Kerberos/KerberosCryptography.cs:508	Managed output length uses bytes. Go takes bits.
+crypto/rfc3961	PseudoRandom	func	v8/crypto/rfc3961/keyDerivation.go:75	exact	KerberosCryptography.PseudoRandom	src/Kerberos/KerberosCryptography.cs:432	—
 crypto/rfc3961	RandomToKey	func	v8/crypto/rfc3961/keyDerivation.go:53	surface	System.Byte[]	System.Private.CoreLib::System.Byte[]	Identity operation on the supplied array. Profile-based RandomToKey can copy the data.
-crypto/rfc3961	VerifyIntegrity	func	v8/crypto/rfc3961/encryption.go:114	exact	KerberosCryptography.VerifyRfc3961Integrity	src/Kerberos/KerberosCryptography.cs:756	Verifies the supplied plaintext and trailing tag.
-crypto/rfc3962	DecryptData	func	v8/crypto/rfc3962/encryption.go:62	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:445	Select the built-in rfc3962 profile.
-crypto/rfc3962	DecryptMessage	func	v8/crypto/rfc3962/encryption.go:72	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
-crypto/rfc3962	EncryptData	func	v8/crypto/rfc3962/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:426	Select the built-in rfc3962 profile.
-crypto/rfc3962	EncryptMessage	func	v8/crypto/rfc3962/encryption.go:25	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
-crypto/rfc3962	S2KparamsToItertions	func	v8/crypto/rfc3962/keyDerivation.go:37	surface	KerberosCryptography.ParseIterationParameters	src/Kerberos/KerberosCryptography.cs:305	Managed parser throws for invalid hex or length. Go also returns a fallback number alongside the error.
-crypto/rfc3962	StringToKey	func	v8/crypto/rfc3962/keyDerivation.go:17	surface	EncryptionProfile.StringToKey	src/Kerberos/KerberosCryptography.cs:27	Choose the AES-SHA1 profile and pass text salt and parameters. Go’s helper accepts an EType and arbitrary salt octets.
-crypto/rfc3962	StringToKeyIter	func	v8/crypto/rfc3962/keyDerivation.go:31	surface	KerberosCryptography.StringToKey	src/Kerberos/KerberosCryptography.cs:166	Choose the AES-SHA1 profile and pass numeric iterations. The managed PBKDF2 count must fit Int32.
-crypto/rfc3962	StringToPBKDF2	func	v8/crypto/rfc3962/keyDerivation.go:26	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:297	Supply the profile and salt octets directly. Positive iteration counts must fit Int32.
-crypto/rfc4757	Checksum	func	v8/crypto/rfc4757/checksum.go:11	surface	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:55	Use the RC4 profile, key, data and usage to obtain the checksum bytes.
-crypto/rfc4757	DecryptData	func	v8/crypto/rfc4757/encryption.go:31	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:445	Select the built-in rfc4757 profile.
-crypto/rfc4757	DecryptMessage	func	v8/crypto/rfc4757/encryption.go:60	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the RC4 profile. Go ignores the export argument.
-crypto/rfc4757	EncryptData	func	v8/crypto/rfc4757/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:426	Select RC4 and read Ciphertext from the returned pair.
-crypto/rfc4757	EncryptMessage	func	v8/crypto/rfc4757/encryption.go:37	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Use the RC4 profile. Go ignores the export argument. Read Ciphertext from the result.
+crypto/rfc3961	VerifyIntegrity	func	v8/crypto/rfc3961/encryption.go:114	exact	KerberosCryptography.VerifyRfc3961Integrity	src/Kerberos/KerberosCryptography.cs:771	Verifies the supplied plaintext and trailing tag.
+crypto/rfc3962	DecryptData	func	v8/crypto/rfc3962/encryption.go:62	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:460	Select the built-in rfc3962 profile.
+crypto/rfc3962	DecryptMessage	func	v8/crypto/rfc3962/encryption.go:72	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
+crypto/rfc3962	EncryptData	func	v8/crypto/rfc3962/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:441	Select the built-in rfc3962 profile.
+crypto/rfc3962	EncryptMessage	func	v8/crypto/rfc3962/encryption.go:25	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
+crypto/rfc3962	S2KparamsToItertions	func	v8/crypto/rfc3962/keyDerivation.go:37	surface	KerberosCryptography.ParseIterationParameters	src/Kerberos/KerberosCryptography.cs:320	Managed parser throws for invalid hex or length. Go also returns a fallback number alongside the error.
+crypto/rfc3962	StringToKey	func	v8/crypto/rfc3962/keyDerivation.go:17	surface	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Choose the AES-SHA1 profile and pass raw salt bytes and textual parameters. Go’s helper also takes an EType argument.
+crypto/rfc3962	StringToKeyIter	func	v8/crypto/rfc3962/keyDerivation.go:31	surface	KerberosCryptography.StringToKey	src/Kerberos/KerberosCryptography.cs:172	Choose the AES-SHA1 profile and pass numeric iterations. For byte salts pass the formatted count to StringToKeyWithSaltBytes on the profile. The managed PBKDF2 count must fit Int32.
+crypto/rfc3962	StringToPBKDF2	func	v8/crypto/rfc3962/keyDerivation.go:26	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:312	Supply the profile and salt octets directly. Positive iteration counts must fit Int32.
+crypto/rfc4757	Checksum	func	v8/crypto/rfc4757/checksum.go:11	surface	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	Use the RC4 profile, key, data and usage to obtain the checksum bytes.
+crypto/rfc4757	DecryptData	func	v8/crypto/rfc4757/encryption.go:31	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:460	Select the built-in rfc4757 profile.
+crypto/rfc4757	DecryptMessage	func	v8/crypto/rfc4757/encryption.go:60	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the RC4 profile. Go ignores the export argument.
+crypto/rfc4757	EncryptData	func	v8/crypto/rfc4757/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:441	Select RC4 and read Ciphertext from the returned pair.
+crypto/rfc4757	EncryptMessage	func	v8/crypto/rfc4757/encryption.go:37	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the RC4 profile. Go ignores the export argument. Read Ciphertext from the result.
 crypto/rfc4757	HMAC	func	v8/crypto/rfc4757/checksum.go:36	exact	System.Security.Cryptography.HMACMD5.HashData	System.Security.Cryptography::System.Security.Cryptography.HMACMD5.HashData	Use the key and data overload.
-crypto/rfc4757	StringToKey	func	v8/crypto/rfc4757/keyDerivation.go:14	surface	KerberosCryptography.StringToKey	src/Kerberos/KerberosCryptography.cs:166	Select the built-in rfc4757 profile.
-crypto/rfc4757	UsageToMSMsgType	func	v8/crypto/rfc4757/msgtype.go:6	exact	KerberosCryptography.MicrosoftMessageType	src/Kerberos/KerberosCryptography.cs:348	—
+crypto/rfc4757	StringToKey	func	v8/crypto/rfc4757/keyDerivation.go:14	surface	KerberosCryptography.StringToKey	src/Kerberos/KerberosCryptography.cs:172	Select the built-in rfc4757 profile.
+crypto/rfc4757	UsageToMSMsgType	func	v8/crypto/rfc4757/msgtype.go:6	exact	KerberosCryptography.MicrosoftMessageType	src/Kerberos/KerberosCryptography.cs:363	—
 crypto/rfc4757	VerifyIntegrity	func	v8/crypto/rfc4757/encryption.go:77	surface	System.Security.Cryptography.HMACMD5.HashData	System.Security.Cryptography::System.Security.Cryptography.HMACMD5.HashData	HMAC the supplied plaintext. Compare with the profile-length prefix using CryptographicOperations.FixedTimeEquals.
-crypto/rfc8009	DecryptData	func	v8/crypto/rfc8009/encryption.go:75	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:445	Select the built-in rfc8009 profile.
-crypto/rfc8009	DecryptMessage	func	v8/crypto/rfc8009/encryption.go:89	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
-crypto/rfc8009	DeriveKey	func	v8/crypto/rfc8009/keyDerivation.go:27	surface	KerberosCryptography.DeriveKey	src/Kerberos/KerberosCryptography.cs:350	Select the built-in rfc8009 profile.
-crypto/rfc8009	DeriveRandom	func	v8/crypto/rfc8009/keyDerivation.go:19	surface	KerberosCryptography.DeriveRandom	src/Kerberos/KerberosCryptography.cs:368	Select the built-in rfc8009 profile.
-crypto/rfc8009	EncryptData	func	v8/crypto/rfc8009/encryption.go:18	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:426	Select the built-in rfc8009 profile.
-crypto/rfc8009	EncryptMessage	func	v8/crypto/rfc8009/encryption.go:32	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:43	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
-crypto/rfc8009	GetIntegityHash	func	v8/crypto/rfc8009/encryption.go:109	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:738	Accepts the original IV and ciphertext as separate arguments.
+crypto/rfc8009	DecryptData	func	v8/crypto/rfc8009/encryption.go:75	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:460	Select the built-in rfc8009 profile.
+crypto/rfc8009	DecryptMessage	func	v8/crypto/rfc8009/encryption.go:89	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
+crypto/rfc8009	DeriveKey	func	v8/crypto/rfc8009/keyDerivation.go:27	surface	KerberosCryptography.DeriveKey	src/Kerberos/KerberosCryptography.cs:365	Select the built-in rfc8009 profile.
+crypto/rfc8009	DeriveRandom	func	v8/crypto/rfc8009/keyDerivation.go:19	surface	KerberosCryptography.DeriveRandom	src/Kerberos/KerberosCryptography.cs:383	Select the built-in rfc8009 profile.
+crypto/rfc8009	EncryptData	func	v8/crypto/rfc8009/encryption.go:18	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:441	Select the built-in rfc8009 profile.
+crypto/rfc8009	EncryptMessage	func	v8/crypto/rfc8009/encryption.go:32	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
+crypto/rfc8009	GetIntegityHash	func	v8/crypto/rfc8009/encryption.go:109	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:753	Accepts the original IV and ciphertext as separate arguments.
 crypto/rfc8009	GetSaltP	func	v8/crypto/rfc8009/keyDerivation.go:111	surface	System.String.Concat	System.Private.CoreLib::System.String.Concat	For arbitrary enctype names concatenate name, NUL and salt. KerberosCryptography.Sha2Salt handles configured profile names.
-crypto/rfc8009	KDF_HMAC_SHA2	func	v8/crypto/rfc8009/keyDerivation.go:91	exact	KerberosCryptography.Sha2KdfBits	src/Kerberos/KerberosCryptography.cs:806	Takes an output length in bits.
+crypto/rfc8009	KDF_HMAC_SHA2	func	v8/crypto/rfc8009/keyDerivation.go:91	exact	KerberosCryptography.Sha2KdfBits	src/Kerberos/KerberosCryptography.cs:821	Takes an output length in bits.
 crypto/rfc8009	RandomToKey	func	v8/crypto/rfc8009/keyDerivation.go:62	surface	System.Byte[]	System.Private.CoreLib::System.Byte[]	Identity operation on the supplied array. Profile-based RandomToKey can copy the data.
-crypto/rfc8009	S2KparamsToItertions	func	v8/crypto/rfc8009/keyDerivation.go:119	exact	KerberosCryptography.TryParseSha2IterationParameters	src/Kerberos/KerberosCryptography.cs:314	Returns false and 32768 for malformed input.
-crypto/rfc8009	StringToKey	func	v8/crypto/rfc8009/keyDerivation.go:67	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:297	Parse the textual iteration parameters. Supply the salt verbatim, then call RandomToKey and DeriveKey with the kerberos label.
-crypto/rfc8009	StringToKeyIter	func	v8/crypto/rfc8009/keyDerivation.go:76	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:297	Supply the salt verbatim, then call RandomToKey and DeriveKey with the kerberos label.
-crypto/rfc8009	StringToPBKDF2	func	v8/crypto/rfc8009/keyDerivation.go:82	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:297	Supply the profile and salt octets directly. Positive iteration counts must fit Int32.
-crypto/rfc8009	VerifyIntegrity	func	v8/crypto/rfc8009/encryption.go:118	exact	KerberosCryptography.VerifyRfc8009Integrity	src/Kerberos/KerberosCryptography.cs:743	Checks the tag over the zero IV and encrypted body.
+crypto/rfc8009	S2KparamsToItertions	func	v8/crypto/rfc8009/keyDerivation.go:119	exact	KerberosCryptography.TryParseSha2IterationParameters	src/Kerberos/KerberosCryptography.cs:329	Returns false and 32768 for malformed input.
+crypto/rfc8009	StringToKey	func	v8/crypto/rfc8009/keyDerivation.go:67	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:312	Parse the textual iteration parameters. Supply the salt verbatim, then call RandomToKey and DeriveKey with the kerberos label.
+crypto/rfc8009	StringToKeyIter	func	v8/crypto/rfc8009/keyDerivation.go:76	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:312	Supply the salt verbatim, then call RandomToKey and DeriveKey with the kerberos label.
+crypto/rfc8009	StringToPBKDF2	func	v8/crypto/rfc8009/keyDerivation.go:82	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:312	Supply the profile and salt octets directly. Positive iteration counts must fit Int32.
+crypto/rfc8009	VerifyIntegrity	func	v8/crypto/rfc8009/encryption.go:118	exact	KerberosCryptography.VerifyRfc8009Integrity	src/Kerberos/KerberosCryptography.cs:758	Checks the tag over the zero IV and encrypted body.
 examples/example-AD.go	NewSessionMgr	func	v8/examples/example-AD.go:133	surface	KerberosCookieSessions.ctor	src/Kerberos/KerberosCookieSessions.cs:35	The managed example supplies its cookie keys at construction.
 examples/example-AD.go	SessionMgr	type	v8/examples/example-AD.go:127	surface	KerberosCookieSessions	src/Kerberos/KerberosCookieSessions.cs:24	Example session store maps to the managed cookie implementation for KerberosIdentity.
 examples/example-AD.go	SessionMgr.Get	method	v8/examples/example-AD.go:142	surface	KerberosCookieSessions.GetAsync	src/Kerberos/KerberosCookieSessions.cs:100	The example uses the cookie session store to read and write caller-keyed byte values.

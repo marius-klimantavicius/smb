@@ -10,6 +10,10 @@ The method processes `PA-PW-SALT`, `PA-ETYPE-INFO` and `PA-ETYPE-INFO2` in calle
 
 Failures return a null key. An unsupported enctype returns a null profile and a `KerberosException` with `EncryptionTypeUnsupported`. A malformed enctype-info value or failed derivation returns the profile selected before that failure and an exception describing it. The typed codecs require DER, and an empty enctype-info list returns `AsnContentException` where the Go function indexes past the end. The BCL PBKDF2 count must fit `Int32`. [Typed enctype-info codecs](../../src/Kerberos/EncryptionTypeInfo.cs) · [Verification](../../tests/Kerberos.Tests/Reference/crypto-vectors.md#standalone-password-key-derivation)
 
+## Profile string-to-key
+
+Go's `EType.StringToKey` accepts arbitrary salt bytes in a Go string. Both AES-SHA1 profiles pass them to PBKDF2. AES-SHA2 prefixes the enctype name and a NUL byte. Triple DES appends the salt to the password bytes. RC4-HMAC ignores the salt and parameters. The matching standalone entry point is `IEncryptionType.StringToKeyWithSaltBytes`, also available directly on `EncryptionProfile` and through `KerberosCryptography.StringToKeyWithSaltBytes` when a typed key is needed. The byte entry point uses the same derivation as the managed PA-DATA path. An empty salt is passed to the profile as supplied. The PA-DATA helper applies a principal-derived fallback when its selected salt is empty. [Pinned Go interface](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/etype/etype.go#L13) · [Managed profiles](../../src/Kerberos/KerberosCryptography.cs) · [Verification](../../tests/Kerberos.Tests/Reference/crypto-vectors.md#standalone-profile-salt-bytes)
+
 ## RFC 8009
 
 | Go export | Managed correspondence |

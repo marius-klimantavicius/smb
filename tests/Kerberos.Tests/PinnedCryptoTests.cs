@@ -9,6 +9,7 @@ internal static partial class PinnedCryptoTests
         AesSha1StringToKey();
         AesSha2StringToKey();
         Des3StringToKey();
+        ProfileSaltBytes();
         Des3DeriveRandomAndKey();
         Des3WeakKeys();
         Rfc3961StandaloneIntegrity();

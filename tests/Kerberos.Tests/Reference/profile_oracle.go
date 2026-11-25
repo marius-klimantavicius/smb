@@ -16,6 +16,10 @@ func main() {
 		operations()
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "salts" {
+		profileSalts()
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "rc4-unicode" {
 		profile, err := crypto.GetEtype(23)
 		if err != nil {
@@ -57,6 +61,39 @@ func main() {
 				iv = hex.EncodeToString(nextIV)
 			}
 			fmt.Printf("%d %x %x %x %x %s\n", profileID, key, payload, ciphertext, checksum, iv)
+		}
+	}
+}
+
+func profileSalts() {
+	const password = "pássword-value"
+	for _, id := range []int32{16, 17, 18, 19, 20, 23} {
+		profile, err := crypto.GetEtype(id)
+		if err != nil {
+			panic(err)
+		}
+		for _, input := range []struct{ name, salt, parameters string }{
+			{"utf8", "TÉST.雪\x00alice", "-"},
+			{"binary", "\x00\xff\x80\xc0\xaf\x00end", "-"},
+			{"empty", "", "-"},
+			{"binary-explicit", "\x00\xff\x80\xc0\xaf\x00end", "00000002"},
+		} {
+			if input.name == "binary-explicit" && (id == 16 || id == 23) {
+				continue
+			}
+			parameters := input.parameters
+			if parameters == "-" {
+				parameters = profile.GetDefaultStringToKeyParams()
+			}
+			key, err := profile.StringToKey(password, input.salt, parameters)
+			if err != nil {
+				panic(err)
+			}
+			salt := hex.EncodeToString([]byte(input.salt))
+			if salt == "" {
+				salt = "-"
+			}
+			fmt.Printf("%d %s %s %s %x\n", id, input.name, salt, input.parameters, key)
 		}
 	}
 }

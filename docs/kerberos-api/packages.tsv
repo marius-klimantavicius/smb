@@ -4,9 +4,9 @@ asn1tools	library	1	0	4	2	2	0	0	0	0
 client	library	8	6	50	35	13	2	0	0	0
 config	library	3	2	61	49	12	0	0	0	0
 credentials	library	2	3	87	80	5	2	0	0	0
-crypto	library	7	5	138	120	18	0	0	0	0
+crypto	library	7	5	138	125	13	0	0	0	0
 crypto/common	library	1	0	11	10	1	0	0	0	0
-crypto/etype	library	1	0	22	20	2	0	0	0	0
+crypto/etype	library	1	0	22	21	1	0	0	0	0
 crypto/rfc3961	library	3	2	12	2	10	0	0	0	0
 crypto/rfc3962	library	2	0	8	0	8	0	0	0	0
 crypto/rfc4757	library	4	1	9	2	7	0	0	0	0

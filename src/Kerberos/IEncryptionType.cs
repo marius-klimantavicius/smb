@@ -47,4 +47,10 @@ public interface IEncryptionType
     /// <summary>Gets the byte count used by <see cref="EncryptionKey.Generate(IEncryptionType)"/>.</summary>
     /// <remarks>Defaults to <see cref="KeySize"/>, the byte count of a protocol key.</remarks>
     int ReportedKeySize => KeySize;
+
+    /// <summary>Derives a key using raw salt bytes and the supplied profile-specific parameters or the default when omitted.</summary>
+    /// <remarks>Profiles that support this operation accept the salt without text decoding. RC4-HMAC ignores the salt.</remarks>
+    /// <exception cref="NotSupportedException">The profile has not implemented byte-salt derivation.</exception>
+    byte[] StringToKeyWithSaltBytes(string password, ReadOnlySpan<byte> salt, string? parameters = null)
+        => throw new NotSupportedException("This encryption profile does not support byte salts.");
 }

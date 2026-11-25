@@ -25,12 +25,18 @@ public sealed record EncryptionProfile(
     public string DefaultParameters => DefaultIterations == 0 ? string.Empty : DefaultIterations.ToString("x8");
 
     public byte[] StringToKey(string password, string salt, string? parameters = null)
+        => KerberosCryptography.StringToKey(Type, password, salt, ParseStringToKeyParameters(parameters)).Value;
+
+    /// <inheritdoc/>
+    public byte[] StringToKeyWithSaltBytes(string password, ReadOnlySpan<byte> salt, string? parameters = null)
+        => KerberosCryptography.StringToKey(Type, password, salt, ParseStringToKeyParameters(parameters)).Value;
+
+    private uint? ParseStringToKeyParameters(string? parameters)
     {
         if (Type == EncryptionType.Des3CbcSha1 && !string.IsNullOrEmpty(parameters))
             throw new ArgumentException("Triple DES string-to-key parameters must be empty.", nameof(parameters));
-        uint? iterations = Type is EncryptionType.Des3CbcSha1 or EncryptionType.Rc4Hmac || parameters is null
+        return Type is EncryptionType.Des3CbcSha1 or EncryptionType.Rc4Hmac || parameters is null
             ? null : KerberosCryptography.ParseIterationParameters(parameters);
-        return KerberosCryptography.StringToKey(Type, password, salt, iterations).Value;
     }
 
     public byte[] RandomToKey(ReadOnlySpan<byte> seed) => KerberosCryptography.RandomToKey(Type, seed);
@@ -181,6 +187,15 @@ public static class KerberosCryptography
     {
         ArgumentNullException.ThrowIfNull(profile);
         return new(profile.Type, profile.StringToKey(password, salt, parameters ?? profile.DefaultParameters));
+    }
+
+    /// <summary>Derives a key using the supplied profile's byte-salt operation and labels it with the profile's encryption type.</summary>
+    /// <exception cref="NotSupportedException">The profile has not implemented byte-salt derivation.</exception>
+    public static EncryptionKey StringToKeyWithSaltBytes(IEncryptionType profile, string password,
+        ReadOnlySpan<byte> salt, string? parameters = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return new(profile.Type, profile.StringToKeyWithSaltBytes(password, salt, parameters ?? profile.DefaultParameters));
     }
 
     /// <summary>Derives a password key using the pinned gokrb5 PA-DATA selection rules.</summary>
