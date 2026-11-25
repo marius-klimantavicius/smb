@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 
@@ -80,11 +81,23 @@ internal sealed record EncryptedTicketPart(
 
 public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, DateTimeOffset Time, int Microseconds)
 {
+    private IReadOnlyList<AuthorizationData>? authorizationData;
+
     public int Version { get; init; } = 5;
     public KerberosChecksum? Checksum { get; init; }
     public EncryptionKey? Subkey { get; init; }
     public long SequenceNumber { get; init; }
-    public IReadOnlyList<AuthorizationData> AuthorizationData { get; init; } = [];
+
+    /// <summary>Gets the authorization data entries. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
+    [AllowNull]
+    public IReadOnlyList<AuthorizationData> AuthorizationData
+    {
+        get => authorizationData ?? [];
+        init => authorizationData = value;
+    }
+
+    /// <summary>Whether the authorization data field is present, including an empty sequence.</summary>
+    public bool HasAuthorizationData => authorizationData is not null;
 
     public static KerberosAuthenticator Create(string realm, PrincipalName principal, TimeProvider? clock = null)
     {
@@ -135,8 +148,8 @@ public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, D
         DateTimeOffset time = KerberosAsn.ReadTime(sequence, 5);
         EncryptionKey? subKey = KerberosAsn.HasField(sequence, 6) ? KerberosAsn.Read(sequence, 6, EncryptionKey.Read) : null;
         long seq = KerberosAsn.HasField(sequence, 7) ? KerberosAsn.ReadLong(sequence, 7) : 0;
-        IReadOnlyList<AuthorizationData> data = KerberosAsn.HasField(sequence, 8)
-            ? KerberosAsn.Read(sequence, 8, Smb.Kerberos.AuthorizationData.ReadSequence) : [];
+        IReadOnlyList<AuthorizationData>? data = KerberosAsn.HasField(sequence, 8)
+            ? KerberosAsn.Read(sequence, 8, Smb.Kerberos.AuthorizationData.ReadSequence) : null;
         sequence.ThrowIfNotEmpty();
         return new(realm, client, time, usec)
         {
@@ -157,8 +170,8 @@ public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, D
             KerberosAsn.Write(writer, 6, Subkey.Write);
         if (SequenceNumber != 0)
             KerberosAsn.WriteInt(writer, 7, SequenceNumber);
-        if (AuthorizationData.Count != 0)
-            KerberosAsn.Write(writer, 8, field => Smb.Kerberos.AuthorizationData.WriteSequence(field, AuthorizationData));
+        if (authorizationData is { } data)
+            KerberosAsn.Write(writer, 8, field => Smb.Kerberos.AuthorizationData.WriteSequence(field, data));
     });
 }
 
