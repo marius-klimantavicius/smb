@@ -1,0 +1,140 @@
+//go:build ignore
+
+// Emit ordinary API examples using the pinned server packages.
+package main
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"time"
+
+	"github.com/sonroyaalmerol/go-smb-server/smb/transport"
+	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
+)
+
+func main() {
+	header := wire.NewHeader(wire.CmdRead)
+	header.Flags = wire.FlagServerToRedir
+	header.MessageId = 42
+	header.TreeId = 3
+	header.SessionId = 7
+	headerBytes := header.Append(nil)
+	var parsed wire.Header
+	must(parsed.Parse(headerBytes))
+	fmt.Printf("header\t%x\t%d\t%t\n", headerBytes, parsed.MessageId, parsed.IsResponse())
+
+	start := len(headerBytes)
+	read := wire.ReadResponseAlloc(headerBytes, 8)
+	copy(wire.ReadResponseData(read, start), []byte("abc"))
+	allocatedLength := len(read)
+	read = wire.ReadResponseSetCount(read, start, 3)
+	fmt.Printf("read\t%d\t%x\n", allocatedLength, read)
+
+	// One SMB 3.1.1 dialect and one preauthentication context (SHA-512, 32-byte salt).
+	body := make([]byte, 88)
+	put16 := binary.LittleEndian.PutUint16
+	put16(body[0:], 36)
+	put16(body[2:], 1)
+	put16(body[4:], wire.SigningEnabled)
+	copy(body[12:28], []byte{0x5c, 0x7e, 0x35, 0x41, 0xd8, 0xc3, 0x43, 0x40, 0xb1, 0x28, 0x34, 0x21, 0x92, 0x2d, 0x52, 0xb3})
+	binary.LittleEndian.PutUint32(body[28:], wire.HeaderSize+40)
+	put16(body[32:], 1)
+	put16(body[36:], wire.DialectSMB311)
+	put16(body[40:], wire.CtxPreauthIntegrity)
+	put16(body[42:], 38)
+	put16(body[48:], 1)
+	put16(body[50:], 32)
+	put16(body[52:], 1)
+	for i := range 32 {
+		body[54+i] = byte(i)
+	}
+	fmt.Printf("negotiate-body\t%x\n", body)
+	var negotiate wire.NegotiateRequest
+	must(negotiate.Parse(body))
+	body[54] = 0xAB
+	fmt.Printf("negotiate-parsed\t%04x\t%04x\t%x\n",
+		negotiate.Dialects[0], negotiate.Contexts[0].Type, negotiate.Contexts[0].Data)
+	negotiate.Dialects = []uint16{wire.DialectSMB302, wire.DialectSMB311}
+	negotiate.Contexts = []wire.NegotiateContext{
+		{Type: wire.CtxPreauthIntegrity},
+	}
+	negotiate.Contexts[0].Data = body[48:86]
+	negotiate.Contexts[0].Data[6] = 0xCD
+	fmt.Printf("negotiate-edited\t%d\t%d\t%02x\n",
+		len(negotiate.Dialects), len(negotiate.Contexts), body[54])
+
+	first := wire.FileInfo{Name: "notes.txt", EndOfFile: 72}
+	second := wire.FileInfo{Name: "照片", EndOfFile: 42}
+	directory, firstStart := wire.AppendFileDirInfo(nil, first)
+	directory, secondStart := wire.AppendFileDirInfo(directory, second)
+	wire.SetNextEntryOffset(directory, firstStart, secondStart)
+	both, _ := wire.AppendFileIdBothDirInfo(nil, second)
+	fmt.Printf("directory\t%d\t%x\t%x\n", secondStart, directory, both)
+	name := wire.UTF16ToBytes("照片🙂")
+	fmt.Printf("name\t%x\t%s\n", name, wire.UTF16FromBytes(name))
+
+	filetime := wire.TimeToFiletime(time.Unix(-1, 500_000_000))
+	timestamp := wire.FiletimeToTime(filetime)
+	fmt.Printf("filetime\t%d\t%d\t%d\t%t\n",
+		filetime, timestamp.Unix(), timestamp.Nanosecond(), wire.FiletimeToTime(0).IsZero())
+
+	status := wire.NewNTError(wire.StatusAccessDenied)
+	initial := status.Error()
+	status.Status = wire.StatusNotSupported
+	fmt.Printf("status\t%s\t%s\n", initial, status.Error())
+
+	echo := wire.NewHeader(wire.CmdEcho)
+	echo.Flags = wire.FlagServerToRedir
+	echo.MessageId = 43
+	echo.SessionId = 7
+	echoMessage := append(echo.Append(nil), 4, 0, 0, 0)
+	transportExamples(read, echoMessage)
+}
+
+func transportExamples(read, echo []byte) {
+	raw, peer := net.Pipe()
+	defer raw.Close()
+	defer peer.Close()
+	framed := transport.NewFramedConn(raw)
+	stream := make([]byte, transport.HeaderLen+len(read))
+	binary.BigEndian.PutUint32(stream, uint32(len(read)))
+	copy(stream[transport.HeaderLen:], read)
+	stream = binary.BigEndian.AppendUint32(stream, uint32(len(echo)))
+	stream = append(stream, echo...)
+	go func() {
+		_, err := peer.Write(stream)
+		must(err)
+		must(peer.Close())
+	}()
+	for _, label := range []string{"stream-read", "stream-echo"} {
+		message, err := framed.ReadMessage()
+		must(err)
+		fmt.Printf("%s\t%x\n", label, message)
+	}
+	_, err := framed.ReadMessage()
+	fmt.Printf("stream-eof\t%t\t%t\n", errors.Is(err, io.EOF), framed.Underlying() == raw)
+	fmt.Printf("stream-input\t%x\n", stream)
+
+	output, receiver := net.Pipe()
+	defer output.Close()
+	defer receiver.Close()
+	done := make(chan error, 1)
+	go func() {
+		done <- transport.NewFramedConn(output).WriteMessage(echo)
+	}()
+	written := make([]byte, transport.HeaderLen+len(echo))
+	_, err = io.ReadFull(receiver, written)
+	must(err)
+	must(<-done)
+	fmt.Printf("stream-written\t%x\n", written)
+}
+
+func must(err error) {
+	if err != nil {
+		log.Fatal(err)
+	}
+}

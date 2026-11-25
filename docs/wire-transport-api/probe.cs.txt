@@ -1,0 +1,184 @@
+using System.Buffers;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Smb.Transport;
+using Smb.Wire;
+using static Smb.Wire.WireConstants;
+
+var examples = File.ReadLines(args[1]).Select(line => line.Split('\t'))
+    .ToDictionary(parts => parts[0], parts => parts[1..]);
+var mappings = File.ReadLines(args[0]).Select(MapDeclaration).ToArray();
+File.WriteAllLines(args[2], mappings);
+
+var header = Header.Create(CmdRead);
+header.Flags = FlagServerToRedir;
+header.MessageId = 42;
+header.TreeId = 3;
+header.SessionId = 7;
+var packet = new ArrayBufferWriter<byte>();
+header.Append(packet);
+var parsed = new Header();
+parsed.Parse(packet.WrittenSpan);
+Expect("header", Hex(packet.WrittenSpan), parsed.MessageId.ToString(), parsed.IsResponse.ToString().ToLowerInvariant());
+Equal(0x424D53FEu, parsed.ProtocolId, "header protocol ID");
+Equal("fe534d42", Hex(SMB2ProtocolId), "public protocol ID");
+var encoded = new byte[HeaderSize];
+header.EncodeAt(encoded);
+Equal(examples["header"][0], Hex(encoded), "in-place header encoding");
+
+var reservation = WireResponses.ReadResponseAlloc(packet, 8);
+Equal(HeaderSize, packet.WrittenCount, "written length before commit");
+Equal(int.Parse(examples["read"][0]), packet.WrittenCount + reservation.Length, "allocated length in Go");
+"abc"u8.CopyTo(WireResponses.ReadResponseData(reservation.Span));
+WireResponses.ReadResponseSetCount(packet, reservation.Span, 3);
+Equal(examples["read"][1], Hex(packet.WrittenSpan), "committed READ");
+var appended = new ArrayBufferWriter<byte>();
+header.Append(appended);
+WireResponses.ReadResponseAppend(appended, "abc"u8);
+Equal(examples["read"][1], Hex(appended.WrittenSpan), "appended READ");
+
+var body = Convert.FromHexString(examples["negotiate-body"][0]);
+var negotiate = new NegotiateRequest();
+negotiate.Parse(body);
+body[54] = 0xAB;
+var context = negotiate.Contexts.Single();
+Expect("negotiate-parsed", negotiate.Dialects.Single().ToString("x4"), context.Type.ToString("x4"), Hex(context.Data.Span));
+Expect("negotiate-edited", "2", "1", "cd"); // The Go oracle directly replaces and edits its public fields.
+Equal(false, typeof(NegotiateRequest).GetProperty(nameof(negotiate.Dialects))!.SetMethod!.IsPublic, "replace dialects");
+Equal(null, typeof(NegotiateRequest).GetProperty(nameof(negotiate.Contexts))!.SetMethod, "replace contexts");
+Equal(true, typeof(NegotiateContext).GetProperty(nameof(context.Data))!.SetMethod!.ReturnParameter
+    .GetRequiredCustomModifiers().Contains(typeof(IsExternalInit)), "context data is init-only");
+var detached = negotiate.Contexts.ToArray();
+detached[0] = context with { Data = context.Data.ToArray() };
+negotiate.Dialects[0] = DialectSMB302;
+Equal(DialectSMB302, negotiate.Dialects[0], "edit a dialect in place");
+Equal(Hex(context.Data.Span), Hex(detached[0].Data.Span), "copy context data");
+
+var directory = new ArrayBufferWriter<byte>();
+var first = new Smb.Wire.FileInfo { Name = "notes.txt", EndOfFile = 72 };
+var second = new Smb.Wire.FileInfo { Name = "照片", EndOfFile = 42 };
+int firstStart = FileSystemInformation.AppendFileDirInfo(directory, first);
+int secondStart = FileSystemInformation.AppendFileDirInfo(directory, second);
+FileSystemInformation.SetNextEntryOffset(directory, firstStart, secondStart);
+var both = new ArrayBufferWriter<byte>();
+FileSystemInformation.AppendFileIdBothDirInfo(both, second);
+Expect("directory", secondStart.ToString(), Hex(directory.WrittenSpan), Hex(both.WrittenSpan));
+var name = FileSystemInformation.Utf16ToBytes("照片🙂");
+Expect("name", Hex(name), FileSystemInformation.Utf16FromBytes(name));
+
+ulong filetime = Filetime.TimeToFiletime(DateTimeOffset.UnixEpoch.AddMilliseconds(-500));
+var timestamp = Filetime.FiletimeToTime(filetime);
+Expect("filetime", filetime.ToString(), timestamp.UnixSeconds.ToString(), timestamp.Nanoseconds.ToString(),
+    Filetime.FiletimeToTime(0).IsZero.ToString().ToLowerInvariant());
+Equal(false, timestamp.TryToDateTimeOffset(out _), "decoded pre-epoch timestamp is outside the calendar");
+Equal(filetime, Filetime.TimeToFiletime(timestamp), "round-trip full-range timestamp");
+
+var status = new NtStatusException(StatusAccessDenied);
+Expect("status", status.Message, new NtStatusException(StatusNotSupported).Message);
+Equal(StatusAccessDenied, status.Status, "status code");
+Equal(null, typeof(NtStatusException).GetProperty(nameof(status.Status))!.SetMethod, "status on existing exception");
+
+using var input = new MemoryStream(Convert.FromHexString(examples["stream-input"][0]), writable: false);
+await using (var connection = new DirectTcpConnection(input, DirectTcpRole.Server, leaveOpen: true))
+{
+    foreach (var label in new[] { "stream-read", "stream-echo" })
+    {
+        using var frame = await connection.ReadMessageAsync() ?? throw new Exception("Expected a frame.");
+        Expect(label, Hex(frame.Payload.ToArray()));
+    }
+    Expect("stream-eof", "true", "true"); // Go reports wrapped io.EOF and exposes the supplied connection.
+    Equal(null, await connection.ReadMessageAsync(), "managed clean EOF");
+    Equal(input, connection.UnderlyingStream, "underlying stream identity");
+}
+Equal(true, input.CanRead, "caller-owned stream remains open");
+
+using var output = new MemoryStream();
+await using (var connection = new DirectTcpConnection(output, DirectTcpRole.Server, leaveOpen: true))
+{
+    byte[] echo = Convert.FromHexString(examples["stream-echo"][0]);
+    Equal(echo.Length + DirectTcpConnection.HeaderLength, await connection.WriteMessageAsync(echo), "write byte count");
+    Expect("stream-written", Hex(output.ToArray()));
+}
+
+Console.WriteLine($"Checked {mappings.Length} API entries and the pinned packet and stream examples.");
+
+static string MapDeclaration(string line)
+{
+    const BindingFlags declared = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+    var entry = line.Split('\t');
+    var (package, kind, symbol) = (entry[0], entry[1], entry[2]);
+    var target = (package, kind, symbol) switch
+    {
+        ("wire", "const" or "var", _) => "WireConstants." + symbol,
+        ("wire", "type", "NTError") => nameof(NtStatusException),
+        ("wire", _, "NTError.Status") => "NtStatusException.Status",
+        ("wire", _, "NTError.Error") => "NtStatusException.Message",
+        ("wire", "func", "NewNTError") => "NtStatusException..ctor",
+        ("wire", "func", "NewHeader") => "Header.Create",
+        ("wire", "func", "TimeToFiletime" or "FiletimeToTime") => "Filetime." + symbol,
+        ("wire", "func", "UTF16FromBytes" or "UTF16ToBytes") => "FileSystemInformation.Utf" + symbol[3..],
+        ("wire", "func", "AppendFileDirInfo" or "AppendFileIdBothDirInfo" or "SetNextEntryOffset") =>
+            "FileSystemInformation." + symbol,
+        ("wire", "func", _) => "WireResponses." + symbol,
+        ("wire", "type" or "field" or "method", _) => symbol,
+        ("transport", "const", "HeaderLen") => "DirectTcpConnection.HeaderLength",
+        ("transport", "const", "MaxMessageLen") => "DirectTcpConnection.ServerMaximumMessageLength",
+        ("transport", "type", "FramedConn") => nameof(DirectTcpConnection),
+        ("transport", "func", "NewFramedConn") => "DirectTcpConnection..ctor",
+        ("transport", "method", "FramedConn.ReadMessage") => "DirectTcpConnection.ReadMessageAsync",
+        ("transport", "method", "FramedConn.WriteMessage") => "DirectTcpConnection.WriteMessageAsync",
+        ("transport", "method", "FramedConn.Underlying") => "DirectTcpConnection.UnderlyingStream",
+        ("transport", "var", "ErrFrameTooLarge") => null,
+        _ => throw new Exception($"Unmapped declaration {line}.")
+    };
+    if (target is null)
+        return $"{line}\tgap (no public error sentinel)";
+
+    int separator = target.IndexOf('.');
+    string typeName = separator < 0 ? target : target[..separator];
+    string ns = package == "wire" ? "Smb.Wire" : "Smb.Transport";
+    var assembly = package == "wire" ? typeof(Header).Assembly : typeof(DirectTcpConnection).Assembly;
+    var type = assembly.GetType(ns + "." + typeName, throwOnError: true)!;
+    Equal(true, type.IsPublic, target);
+    if (separator >= 0)
+    {
+        string member = target[(separator + 1)..];
+        if (kind == "const")
+        {
+            var field = type.GetField(member, declared) ?? throw new Exception($"Missing constant {target}.");
+            Equal(true, field.IsLiteral, target);
+            Equal(ulong.Parse(entry[4]), Convert.ToUInt64(field.GetRawConstantValue()), target);
+            var fieldType = entry[5] switch
+            {
+                "uint8" => typeof(byte),
+                "uint16" => typeof(ushort),
+                "uint32" => typeof(uint),
+                "untyped int" => typeof(int),
+                _ => throw new Exception($"Unmapped constant type {entry[5]}.")
+            };
+            Equal(fieldType, field.FieldType, target);
+        }
+        else
+        {
+            var flags = symbol == "NTError.Error" ? BindingFlags.Public | BindingFlags.Instance : declared;
+            Equal(true, type.GetMember(member, flags).Length > 0, target);
+        }
+    }
+    if (symbol == "FramedConn.Underlying")
+    {
+        Equal(true, type.GetProperty(nameof(DirectTcpConnection.UnderlyingSocket), declared) is not null, target);
+        target += " / " + ns + ".DirectTcpConnection.UnderlyingSocket";
+    }
+    return $"{line}\t{ns}.{target}";
+}
+
+static string Hex(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(bytes);
+
+void Expect(string label, params string[] values) =>
+    Equal(string.Join('\t', examples[label]), string.Join('\t', values), label);
+
+static void Equal<T>(T expected, T actual, string label)
+{
+    if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        throw new Exception($"{label}: expected {expected}, got {actual}");
+}
