@@ -1,5 +1,7 @@
 # SMB read and write benchmark
 
+[Phase 5 post-integration validation at `ef4969f`](phase5-ef4969f.md) records the paired transfer, framing, and lifecycle reruns, including CPU affinity and concurrent host load.
+
 ## Separate authenticated reads and writes
 
 Run from this repository on Linux with Git, Go and the .NET 10 SDK. The Go checkouts must contain the commits pinned in the porting plan. The runner builds clean Git snapshots, starts one server at a time on an OS-assigned loopback port, and removes its temporary builds and shares at exit. The managed revision defaults to `HEAD`.
