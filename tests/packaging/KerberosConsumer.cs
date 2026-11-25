@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
+using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
 var service = new KerberosService(new Keytab());
 var config = KerberosConfiguration.Parse("[libdefaults]\n default_realm = PORT.TEST");
