@@ -1,0 +1,10 @@
+The Direct-TCP transport adapts framing behavior from the following sources
+using C# and .NET System.IO.Pipelines.
+
+go-smb-server at d07dc723a2926177b4bc20c806d95cb2c3b1c70a, smb/transport
+Copyright (c) 2026 Son Roy Almerol
+MIT License, enclosed in licenses/go-smb-server.LICENSE.
+
+go-smb2 v1.1.0 at 82da9adcf15307deb147fbe4a0732d0e0b657e2c, transport.go
+Copyright (c) 2016 Hiroshi Ioka. All rights reserved.
+BSD 2-Clause License, enclosed in licenses/go-smb2.LICENSE.

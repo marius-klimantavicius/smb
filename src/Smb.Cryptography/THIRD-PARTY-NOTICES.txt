@@ -24,6 +24,11 @@ SOFTWARE.
 
 Adapted SMB client cryptographic protocol behavior from go-smb2 v1.1.0 (82da9adcf15307deb147fbe4a0732d0e0b657e2c) to C# using .NET cryptography.
 
+The incremental CMAC and configurable CCM implementations adapt behavior from
+internal/crypto/cmac and internal/crypto/ccm in that revision. The respective
+BSD 3-Clause licenses are enclosed in licenses/go-smb2-cmac.LICENSE and
+licenses/go-smb2-ccm.LICENSE.
+
 Copyright (c) 2016 Hiroshi Ioka. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without

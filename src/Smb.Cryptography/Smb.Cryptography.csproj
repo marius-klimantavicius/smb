@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Include="../../notices/go-smb2-cmac.LICENSE" Pack="true" PackagePath="licenses/" />
+    <None Include="../../notices/go-smb2-ccm.LICENSE" Pack="true" PackagePath="licenses/" />
     <InternalsVisibleTo Include="Smb.Cryptography.Tests" />
   </ItemGroup>
 </Project>

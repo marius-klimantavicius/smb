@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/des"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/sha512"
 	"fmt"
 	"github.com/hirochachacha/go-smb2/internal/crypto/ccm"
+	"github.com/hirochachacha/go-smb2/internal/crypto/cmac"
 	"testing"
 )
 
@@ -53,4 +55,57 @@ func TestPortOracle(t *testing.T) {
 			kdf(key, []byte("SMBC2SCipherKey\x00"), start),
 			kdf(key, []byte("SMBS2CCipherKey\x00"), start))
 	}
+}
+
+func TestPortPrimitiveOracle(t *testing.T) {
+	desBlock, err := des.NewTripleDESCipher([]byte("0123456789abcdefghijklmn"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := cmac.New(desBlock)
+	mac.Write([]byte("first part"))
+	fmt.Printf("cmac-des-first %x\n", mac.Sum(nil))
+	mac.Write([]byte(", remainder"))
+	fmt.Printf("cmac-des-full %x\n", mac.Sum(nil))
+	mac.Reset()
+	fmt.Printf("cmac-des-empty %x\n", mac.Sum(nil))
+
+	block, err := aes.NewCipher([]byte("0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plaintext, nonce, aad := fixtureBytes(37), fixtureBytes(13), fixtureBytes(65280)
+	hash := sha256.New()
+	for nonceSize := 7; nonceSize <= 13; nonceSize++ {
+		for tagSize := 4; tagSize <= 16; tagSize += 2 {
+			mode, err := ccm.NewCCMWithNonceAndTagSizes(block, nonceSize, tagSize)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, size := range []int{0, 19, 32639, 32640, 65279, 65280} {
+				sealed := mode.Seal(nil, nonce[:nonceSize], plaintext, aad[:size])
+				opened, err := mode.Open(nil, nonce[:nonceSize], sealed, aad[:size])
+				if err != nil || !bytes.Equal(opened, plaintext) {
+					t.Fatalf("nonce=%d tag=%d aad=%d: %x %v", nonceSize, tagSize, size, opened, err)
+				}
+				hash.Write(sealed)
+			}
+		}
+	}
+	fmt.Printf("ccm-sizes %x\n", hash.Sum(nil))
+	mode, _ := ccm.NewCCMWithNonceAndTagSizes(block, 13, 4)
+	fmt.Printf("ccm-empty %x\n", mode.Seal(nil, nonce, nil, aad[:19]))
+	maximum := fixtureBytes(65536)
+	fmt.Printf("ccm-max %x\n", sha256.Sum256(mode.Seal(nil, nonce, maximum[:65535], nil)))
+	if mode.Seal(nil, nonce, maximum, nil) != nil {
+		t.Fatal("oversize payload accepted")
+	}
+}
+
+func fixtureBytes(size int) []byte {
+	bytes := make([]byte, size)
+	for i := range bytes {
+		bytes[i] = byte(i*37 + 11)
+	}
+	return bytes
 }

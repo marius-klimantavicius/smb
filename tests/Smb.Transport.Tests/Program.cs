@@ -13,6 +13,7 @@ using Smb.Transport;
     ("Cancellation during header and body reads", CanceledReads),
     ("Cancellation during a blocked write", CanceledWrite),
     ("Truncation, invalid type and error recovery", RejectedFrames),
+    ("Streams batch small frames and write large payloads directly", StreamWrites),
     ("Server and client length boundaries", RoleBoundaries),
     ("Socket half-close", SocketHalfClose),
     ("Disposal with pending read and outstanding frame", Disposal)
@@ -137,9 +138,23 @@ static async Task CanceledWrite()
     await Throws<OperationCanceledException>(() => write);
     await Throws<IOException>(() => connection.WriteMessageAsync(new byte[] { 2 }).AsTask());
     var read = await pipe.Reader.ReadAsync();
-    Equal(read.Buffer, 0, 0, 0, 1);
+    Equal(read.Buffer, 0, 0, 0, 1, 1);
     pipe.Reader.AdvanceTo(read.Buffer.End);
     await pipe.Reader.CompleteAsync();
+}
+
+static async Task StreamWrites()
+{
+    using var stream = new RecordingWriteStream();
+    await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
+    Check(await connection.WriteMessageAsync(new byte[] { 7, 8, 9 }) == 7);
+    Check(stream.WriteSizes.SequenceEqual([7]));
+
+    var payload = new byte[128 * 1024 + 33];
+    new Random(39).NextBytes(payload);
+    Check(await connection.WriteMessageAsync(payload) == payload.Length + 4);
+    Check(stream.WriteSizes.SequenceEqual([7, 4, payload.Length]));
+    Check(stream.GetBuffer().AsSpan(11, payload.Length).SequenceEqual(payload));
 }
 
 static async Task RejectedFrames()
@@ -265,5 +280,16 @@ sealed class TrackingMemoryPool : MemoryPool<byte>
     {
         public Memory<byte> Memory { get; } = bytes;
         public void Dispose() => Interlocked.Decrement(ref pool._outstanding);
+    }
+}
+
+sealed class RecordingWriteStream : MemoryStream
+{
+    public List<int> WriteSizes { get; } = [];
+
+    public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        WriteSizes.Add(buffer.Length);
+        return base.WriteAsync(buffer, cancellationToken);
     }
 }

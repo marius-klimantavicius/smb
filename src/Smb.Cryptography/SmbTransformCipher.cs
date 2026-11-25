@@ -15,9 +15,10 @@ public sealed class SmbTransformCipher : IDisposable
     private const ushort EncryptedFlag = 1;
     private const int TagSize = 16;
     private static ReadOnlySpan<byte> ProtocolId => [0xfd, (byte)'S', (byte)'M', (byte)'B'];
-    private readonly byte[] key;
-    private readonly SmbCipherAlgorithm algorithm;
-    private bool disposed;
+    private readonly object sync = new();
+    private readonly Ccm? ccm;
+    private readonly AesGcm? gcm;
+    private volatile bool disposed;
 
     public SmbTransformCipher(ReadOnlySpan<byte> key, SmbCipherAlgorithm algorithm = SmbCipherAlgorithm.Aes128Ccm)
     {
@@ -26,11 +27,13 @@ public sealed class SmbTransformCipher : IDisposable
         if (key.Length != 16)
             throw new ArgumentException($"encryption: {algorithm} requires a 16-byte key, got {key.Length}", nameof(key));
 
-        this.algorithm = algorithm;
-        this.key = key.ToArray();
+        if (algorithm == SmbCipherAlgorithm.Aes128Ccm)
+            ccm = new Ccm(key, 11, TagSize);
+        else
+            gcm = new AesGcm(key, TagSize);
     }
 
-    public int NonceSize => algorithm == SmbCipherAlgorithm.Aes128Ccm ? 11 : 12;
+    public int NonceSize => ccm?.NonceSize ?? 12;
 
     public byte[] Seal(ReadOnlySpan<byte> message, ulong sessionId)
     {
@@ -55,20 +58,13 @@ public sealed class SmbTransformCipher : IDisposable
         Span<byte> tag = transform.AsSpan(4, TagSize);
         ReadOnlySpan<byte> associatedData = transform.AsSpan(20, 32);
 
-        if (algorithm == SmbCipherAlgorithm.Aes128Ccm)
+        lock (sync)
         {
-            if (message.IsEmpty || !AesCcm.IsSupported)
-                AesCcmFallback.Encrypt(key, nonce, message, ciphertext, tag, associatedData);
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (ccm is not null)
+                ccm.Encrypt(nonce, message, ciphertext, tag, associatedData);
             else
-            {
-                using var cipher = new AesCcm(key);
-                cipher.Encrypt(nonce, message, ciphertext, tag, associatedData);
-            }
-        }
-        else
-        {
-            using var cipher = new AesGcm(key, TagSize);
-            cipher.Encrypt(nonce, message, ciphertext, tag, associatedData);
+                gcm!.Encrypt(nonce, message, ciphertext, tag, associatedData);
         }
 
         return transform;
@@ -103,8 +99,15 @@ public sealed class SmbTransformCipher : IDisposable
 
     public void Dispose()
     {
-        CryptographicOperations.ZeroMemory(key);
-        disposed = true;
+        lock (sync)
+        {
+            if (disposed)
+                return;
+
+            disposed = true;
+            ccm?.Dispose();
+            gcm?.Dispose();
+        }
     }
 
     private void ValidateHeader(ReadOnlySpan<byte> transform)
@@ -123,20 +126,13 @@ public sealed class SmbTransformCipher : IDisposable
         ReadOnlySpan<byte> tag = transform.Slice(4, TagSize);
         ReadOnlySpan<byte> associatedData = transform.Slice(20, 32);
 
-        if (algorithm == SmbCipherAlgorithm.Aes128Ccm)
+        lock (sync)
         {
-            if (ciphertext.IsEmpty || !AesCcm.IsSupported)
-                AesCcmFallback.Decrypt(key, nonce, ciphertext, tag, plaintext, associatedData);
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (ccm is not null)
+                ccm.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
             else
-            {
-                using var cipher = new AesCcm(key);
-                cipher.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
-            }
-        }
-        else
-        {
-            using var cipher = new AesGcm(key, TagSize);
-            cipher.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
+                gcm!.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
         }
     }
 }

@@ -4,6 +4,7 @@ using Smb.Cryptography;
 TestCmac();
 TestSignatures();
 TestKeyDerivation();
+TestCcm();
 TestTransforms();
 Console.WriteLine("Passed SMB cryptography vectors.");
 
@@ -25,6 +26,34 @@ static void TestCmac()
         AesCmac.HashData(key, message.AsSpan(0, length), tag);
         Equal(expected, tag, $"CMAC {length} bytes");
     }
+
+    using var aesCmac = AesCmac.Create(key);
+    aesCmac.AppendData(message.AsSpan(0, 16));
+    aesCmac.GetCurrentHash(tag);
+    Equal("070a16b46b4d4144f79bdd9dd04a287c", tag, "CMAC complete-block snapshot");
+    aesCmac.AppendData(message.AsSpan(16, 3));
+    aesCmac.AppendData(message.AsSpan(19, 21));
+    aesCmac.GetCurrentHash(tag);
+    Equal("dfa66747de9ae63030ca32611497c827", tag, "CMAC fragmented append");
+    aesCmac.AppendData(message.AsSpan(40));
+    aesCmac.GetCurrentHash(tag);
+    Equal("51f0bebf7e3b9d92fc49741779363cfe", tag, "CMAC append after snapshot");
+
+    using var des = TripleDES.Create();
+    des.Key = "0123456789abcdefghijklmn"u8.ToArray();
+    des.Mode = CipherMode.ECB;
+    des.Padding = PaddingMode.None;
+    using var desCmac = new Cmac(des.CreateEncryptor());
+    Check(desCmac.TagSize == 8 && desCmac.BlockSize == 8, "CMAC Triple DES block size");
+    desCmac.AppendData("first part"u8);
+    desCmac.GetCurrentHash(tag);
+    Equal("30acfab7acc633d4", tag[..8], "Go Triple DES CMAC snapshot");
+    desCmac.AppendData(", remainder"u8);
+    desCmac.GetCurrentHash(tag);
+    Equal("df92740094fc158c", tag[..8], "Go Triple DES CMAC continued");
+    desCmac.Reset();
+    desCmac.GetCurrentHash(tag);
+    Equal("c39eeba97b249706", tag[..8], "Go Triple DES CMAC reset");
 }
 
 static void TestSignatures()
@@ -55,6 +84,21 @@ static void TestSignatures()
     Check(clientPacket[16] == 8 && clientSigner.Verify(clientPacket), "client signed flag and verification");
     clientSigner.SignClient(clientPacket);
     Check(!clientSigner.Verify(clientPacket), "client signing includes existing signature bytes");
+
+    byte[] bulkSigningKey = "0123456789abcdef"u8.ToArray();
+    using var shared = new SmbSigner(bulkSigningKey);
+    Parallel.For(0, 64, iteration =>
+    {
+        int[] sizes = [64, 127, 128, 129, 8192, 8203, 16384, 16403];
+        byte[] bytes = FixtureBytes(sizes[iteration % sizes.Length]);
+        bytes[3] = (byte)iteration;
+        bytes.AsSpan(48, 16).Clear();
+        Span<byte> tag = stackalloc byte[16];
+        AesCmac.HashData(bulkSigningKey, bytes, tag);
+        shared.Sign(bytes);
+        Check(tag.SequenceEqual(bytes.AsSpan(48, 16)), $"bulk CMAC packet length {bytes.Length}");
+        Check(shared.Verify(bytes), "shared signer resets its CBC state");
+    });
 }
 
 static void TestKeyDerivation()
@@ -109,10 +153,11 @@ static void TestTransforms()
         {
             byte[] fallbackCiphertext = new byte[message.Length];
             byte[] fallbackTag = new byte[16];
-            AesCcmFallback.Encrypt(key, nonce, message, fallbackCiphertext, fallbackTag, transform.AsSpan(20, 32));
+            using var fallback = CreateFallbackCcm(key, 11, 16);
+            fallback.Encrypt(nonce, message, fallbackCiphertext, fallbackTag, transform.AsSpan(20, 32));
             Check(fallbackCiphertext.AsSpan().SequenceEqual(transform.AsSpan(52)), "fallback CCM ciphertext");
             Check(fallbackTag.AsSpan().SequenceEqual(transform.AsSpan(4, 16)), "fallback CCM tag");
-            AesCcmFallback.Decrypt(key, nonce, fallbackCiphertext, fallbackTag, fallbackCiphertext, transform.AsSpan(20, 32));
+            fallback.Decrypt(nonce, fallbackCiphertext, fallbackTag, fallbackCiphertext, transform.AsSpan(20, 32));
             Check(fallbackCiphertext.AsSpan().SequenceEqual(message), "fallback CCM in-place decryption");
             Equal(
                 "fd534d42c2ee46145c7d5796bc2f8b8b06a2c67c303132333435363738396100000000000000000000000100efcdab8967452301",
@@ -147,6 +192,84 @@ static void TestTransforms()
     }
 
     Throws<ArgumentException>(() => new SmbTransformCipher(new byte[24]));
+}
+
+static void TestCcm()
+{
+    const string reference = "ad06fd2fa49c810690fc2483d5cbc5c5ff8cd658618ce4dc82539f44c825e4dc";
+    byte[] key = "0123456789abcdef"u8.ToArray();
+    byte[] nonce = FixtureBytes(13);
+    byte[] message = FixtureBytes(37);
+    byte[] aad = FixtureBytes(65280);
+    byte[] buffer = new byte[message.Length + 16];
+    int[] associatedDataSizes = [0, 19, 32639, 32640, 65279, 65280];
+
+    foreach (bool useFallback in new[] { false, true })
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for (int nonceSize = 7; nonceSize <= 13; nonceSize++)
+        {
+            for (int tagSize = 4; tagSize <= 16; tagSize += 2)
+            {
+                using var mode = useFallback ? CreateFallbackCcm(key, nonceSize, tagSize) : new Ccm(key, nonceSize, tagSize);
+                Span<byte> payload = buffer.AsSpan(0, message.Length);
+                Span<byte> tag = buffer.AsSpan(message.Length, tagSize);
+                foreach (int size in associatedDataSizes)
+                {
+                    message.CopyTo(payload);
+                    mode.Encrypt(nonce.AsSpan(0, nonceSize), payload, payload, tag, aad.AsSpan(0, size));
+                    hash.AppendData(buffer.AsSpan(0, message.Length + tagSize));
+                    mode.Decrypt(nonce.AsSpan(0, nonceSize), payload, tag, payload, aad.AsSpan(0, size));
+                    Check(payload.SequenceEqual(message), "CCM configurable in-place roundtrip");
+                }
+            }
+        }
+        Equal(reference, hash.GetHashAndReset(), useFallback ? "Go CCM fallback sizes" : "Go CCM preferred-provider sizes");
+    }
+
+    using var boundary = new Ccm(key, 13, 4);
+    Check(boundary.MaximumPayloadLength == 65535, "CCM two-byte length limit");
+    boundary.Encrypt(nonce, [], [], buffer.AsSpan(0, 4), aad.AsSpan(0, 19));
+    Equal("8bdc3502", buffer.AsSpan(0, 4), "Go empty configurable CCM tag");
+    boundary.Decrypt(nonce, [], buffer.AsSpan(0, 4), [], aad.AsSpan(0, 19));
+    Throws<ArgumentException>(() => new Ccm(key, 6, 16));
+    Throws<ArgumentException>(() => new Ccm(key, 14, 16));
+    Throws<ArgumentException>(() => new Ccm(key, 11, 3));
+    Throws<ArgumentException>(() => new Ccm(key, 11, 17));
+    Throws<ArgumentException>(() => new Ccm(key, 11, 9));
+    Throws<ArgumentException>(() => boundary.Encrypt(nonce.AsSpan(0, 12), [], [], buffer.AsSpan(0, 4)));
+    Throws<ArgumentException>(() => boundary.Encrypt(nonce, [], [], buffer.AsSpan(0, 6)));
+
+    byte[] max = FixtureBytes(65536);
+    byte[] sealedBuffer = new byte[65535 + 4];
+    boundary.Encrypt(nonce, max.AsSpan(0, 65535), sealedBuffer.AsSpan(0, 65535), sealedBuffer.AsSpan(65535));
+    Equal("a923b7e3c281edff4025f68e6a21b839d4090c615bf2404bc18960a617c4424f",
+        SHA256.HashData(sealedBuffer), "Go maximum CCM payload");
+    Throws<ArgumentException>(() => boundary.Encrypt(nonce, max, max, buffer.AsSpan(0, 4)));
+
+    using var fallback = CreateFallbackCcm(key, 13, 4);
+    fallback.Encrypt(nonce, message, buffer.AsSpan(0, message.Length), buffer.AsSpan(message.Length, 4));
+    buffer[message.Length] ^= 0x80;
+    Throws<AuthenticationTagMismatchException>(() => fallback.Decrypt(nonce, buffer.AsSpan(0, message.Length),
+        buffer.AsSpan(message.Length, 4), buffer.AsSpan(0, message.Length)));
+    Check(buffer.AsSpan(0, message.Length).IndexOfAnyExcept((byte)0) < 0, "CCM fallback clears unauthenticated plaintext");
+}
+
+static Ccm CreateFallbackCcm(ReadOnlySpan<byte> key, int nonceSize, int tagSize)
+{
+    using var aes = Aes.Create();
+    aes.SetKey(key);
+    aes.Mode = CipherMode.ECB;
+    aes.Padding = PaddingMode.None;
+    return new Ccm(aes.CreateEncryptor(), nonceSize, tagSize);
+}
+
+static byte[] FixtureBytes(int count)
+{
+    byte[] bytes = new byte[count];
+    for (int i = 0; i < bytes.Length; i++)
+        bytes[i] = (byte)(i * 37 + 11);
+    return bytes;
 }
 
 static byte[] Hex(string text) => Convert.FromHexString(text);

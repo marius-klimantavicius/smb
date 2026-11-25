@@ -4,4 +4,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Include="../../notices/go-smb-server.LICENSE" Pack="true" PackagePath="licenses/" />
+    <None Include="../../notices/go-smb2.LICENSE" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
 </Project>
