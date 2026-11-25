@@ -7,45 +7,50 @@ namespace Smb.Host;
 
 internal sealed class MemoryBackend : IBackend, IRemover
 {
-    private readonly object sync = new();
+    private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Node root = new("", true);
+
+    private Lease Acquire(CancellationToken cancellationToken)
+    {
+        gate.Wait(cancellationToken);
+        return new Lease(gate);
+    }
+
+    private readonly struct Lease(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
+    }
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        lock (sync)
+        using var lease = Acquire(cancellationToken);
+        var (parent, name) = ResolveParent(options.Path);
+        Node? node = name.Length == 0 ? root : parent.Children.GetValueOrDefault(name);
+        var disposition = (CreateDisposition)options.Disposition;
+        if (!options.CreateDir && disposition == CreateDisposition.Create && node is not null)
+            throw new ObjectNameCollisionException(options.Path);
+        if (node is null)
         {
-            var (parent, name) = ResolveParent(options.Path);
-            Node? node = name.Length == 0 ? root : parent.Children.GetValueOrDefault(name);
-            var disposition = (CreateDisposition)options.Disposition;
-            if (!options.CreateDir && disposition == CreateDisposition.Create && node is not null)
-                throw new ObjectNameCollisionException(options.Path);
-            if (node is null)
-            {
-                if (!options.CreateDir && disposition is not (CreateDisposition.Create or CreateDisposition.OpenIf or
-                    CreateDisposition.Supersede or CreateDisposition.Overwrite or CreateDisposition.OverwriteIf))
-                    throw new FileNotFoundException(options.Path);
-                node = new Node(name, options.CreateDir);
-                parent.Children.Add(name, node);
-            }
-            else if (!options.CreateDir && disposition is CreateDisposition.Supersede or
-                CreateDisposition.Overwrite or CreateDisposition.OverwriteIf)
-            {
-                node.Data.Truncate(0);
-            }
-            return new Handle(this, node);
+            if (!options.CreateDir && disposition is not (CreateDisposition.Create or CreateDisposition.OpenIf or
+                CreateDisposition.Supersede or CreateDisposition.Overwrite or CreateDisposition.OverwriteIf))
+                throw new FileNotFoundException(options.Path);
+            node = new Node(name, options.CreateDir);
+            parent.Children.Add(name, node);
         }
+        else if (!options.CreateDir && disposition is CreateDisposition.Supersede or
+            CreateDisposition.Overwrite or CreateDisposition.OverwriteIf)
+        {
+            node.Data.Truncate(0);
+        }
+        return new Handle(this, node);
     }
 
     public void Remove(string path, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        lock (sync)
-        {
-            var (parent, name) = ResolveParent(path);
-            if (!parent.Children.Remove(name))
-                throw new FileNotFoundException(path);
-        }
+        using var lease = Acquire(cancellationToken);
+        var (parent, name) = ResolveParent(path);
+        if (!parent.Children.Remove(name))
+            throw new FileNotFoundException(path);
     }
 
     private (Node Parent, string Name) ResolveParent(string path)
@@ -177,81 +182,76 @@ internal sealed class MemoryBackend : IBackend, IRemover
     {
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            lock (backend.sync)
-                return node.Data.Read(offset, buffer);
+            using var lease = backend.Acquire(cancellationToken);
+            return node.Data.Read(offset, buffer);
         }
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            lock (backend.sync)
-            {
-                node.Data.Write(offset, buffer);
-                node.Time = DateTimeOffset.UtcNow;
-                node.Timestamp = null;
-                return buffer.Length;
-            }
+            using var lease = backend.Acquire(cancellationToken);
+            node.Data.Write(offset, buffer);
+            node.Time = DateTimeOffset.UtcNow;
+            node.Timestamp = null;
+            return buffer.Length;
         }
 
         public void Close(CancellationToken cancellationToken) { }
 
         public FileInfo Stat(CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            lock (backend.sync)
-                return node.Stat();
+            using var lease = backend.Acquire(cancellationToken);
+            return node.Stat();
         }
 
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            lock (backend.sync)
+            return EnumerateEntries();
+
+            IEnumerable<FileInfo> EnumerateEntries()
             {
+                // The iterator can resume or dispose on another thread.
+                using var lease = backend.Acquire(cancellationToken);
                 byte[] match = Encoding.UTF8.GetBytes(pattern);
                 bool matchesAll = match.Length == 0 || match.AsSpan().SequenceEqual("*"u8);
-                var entries = new List<(byte[] Name, Node Node)>();
+                var entries = new List<(byte[] Key, Node Child)>();
                 foreach (var (name, child) in node.Children)
                 {
-                    byte[] encoded = Encoding.UTF8.GetBytes(name);
-                    if (matchesAll || MatchesGlob(match, encoded))
-                        entries.Add((encoded, child));
+                    byte[] key = Encoding.UTF8.GetBytes(name);
+                    if (matchesAll || MatchesGlob(match, key))
+                        entries.Add((key, child));
                 }
-                entries.Sort(static (left, right) => left.Name.AsSpan().SequenceCompareTo(right.Name));
-                return entries.Select(entry => entry.Node.Stat()).ToArray();
+
+                entries.Sort(static (left, right) => left.Key.AsSpan().SequenceCompareTo(right.Key));
+                foreach (var entry in entries)
+                    yield return entry.Child.Stat();
             }
         }
 
         public void SetInfo(SetInfoRequest request, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            lock (backend.sync)
+            using var lease = backend.Acquire(cancellationToken);
+            if (request.EndOfFile is { } size)
+                node.Data.Truncate(size);
+            if (request.LastWriteTimestamp.HasValue || request.LastWriteTime.HasValue)
             {
-                if (request.EndOfFile is { } size)
-                    node.Data.Truncate(size);
-                if (request.LastWriteTimestamp.HasValue || request.LastWriteTime.HasValue)
-                {
-                    node.Time = request.LastWriteTime.GetValueOrDefault();
-                    node.Timestamp = request.LastWriteTimestamp;
-                }
+                node.Time = request.LastWriteTime.GetValueOrDefault();
+                node.Timestamp = request.LastWriteTimestamp;
             }
         }
 
         public void Rename(string newPath, bool replaceIfExists, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            lock (backend.sync)
-            {
-                var (nextParent, name) = backend.ResolveParent(newPath);
-                if (name.Length == 0 || ReferenceEquals(node, backend.root) || Contains(node, nextParent))
-                    throw new IOException("Invalid in-memory rename destination.");
-                // The Go example uses the stored basename to remove an entry at the root.
-                // A nested directory entry keeps its original key and refers to the same node.
-                if (backend.root.Children.TryGetValue(node.Name, out var previous) && ReferenceEquals(previous, node))
-                    backend.root.Children.Remove(node.Name);
-                node.Name = name;
-                nextParent.Children[name] = node;
-            }
+            using var lease = backend.Acquire(cancellationToken);
+            var (nextParent, name) = backend.ResolveParent(newPath);
+            if (name.Length == 0 || ReferenceEquals(node, backend.root) || Contains(node, nextParent))
+                throw new IOException("Invalid in-memory rename destination.");
+            // The Go example uses the stored basename to remove an entry at the root.
+            // A nested directory entry keeps its original key and refers to the same node.
+            if (backend.root.Children.TryGetValue(node.Name, out var previous) && ReferenceEquals(previous, node))
+                backend.root.Children.Remove(node.Name);
+            node.Name = name;
+            nextParent.Children[name] = node;
         }
 
         private static bool Contains(Node ancestor, Node node)

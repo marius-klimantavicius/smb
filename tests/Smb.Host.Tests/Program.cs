@@ -5,6 +5,8 @@ using Smb.Server.Vfs;
 TestSparseFiles();
 TestNestedRename();
 TestBytePatterns();
+TestEnumerationTiming();
+await TestPausedEnumerationAsync();
 await MemoryTimestamps.RunAsync();
 await TestFileCredentialsAsync();
 Console.WriteLine("Passed SMB host example tests.");
@@ -87,6 +89,73 @@ static void TestBytePatterns()
     Check(root.Enumerate("?").Select(entry => entry.Name).SequenceEqual(["A", "a"]), "question mark consumes one byte");
     Check(root.Enumerate("??").Select(entry => entry.Name).SequenceEqual(["ab", "é"]), "two-byte names");
     Check(root.Enumerate("a*").Select(entry => entry.Name).SequenceEqual(["a", "ab"]), "case-sensitive wildcard");
+}
+
+static void TestEnumerationTiming()
+{
+    var backend = new MemoryBackend();
+    var root = Open(backend, "", CreateDisposition.Open);
+    var entries = root.Enumerate("*");
+    using (var iterator = entries.GetEnumerator())
+    {
+        Open(backend, "a", CreateDisposition.Create);
+        Open(backend, "b", CreateDisposition.Create).Write(0, [1]);
+        Check(iterator.MoveNext() && iterator.Current.Name == "a", "enumeration sees files created before the first move");
+        Check(iterator.MoveNext() && iterator.Current.Name == "b" && iterator.Current.Size == 1, "first iteration sees written data");
+        Check(!iterator.MoveNext(), "first iteration reached the end");
+    }
+
+    backend.Remove("a");
+    var renamed = Open(backend, "b", CreateDisposition.Open);
+    ((IRenamer)renamed).Rename("d", replaceIfExists: false);
+    renamed.Write(1, [2]);
+    Open(backend, "c", CreateDisposition.Create);
+    Check(entries.Select(entry => (entry.Name, entry.Size)).SequenceEqual([("c", 0L), ("d", 2L)]),
+        "reusing the enumerable sees current names and metadata");
+}
+
+static async Task TestPausedEnumerationAsync()
+{
+    var backend = new MemoryBackend();
+    var root = Open(backend, "", CreateDisposition.Open);
+    Open(backend, "a", CreateDisposition.Create);
+    var file = Open(backend, "b", CreateDisposition.Create);
+    Open(backend, "c", CreateDisposition.Create);
+    file.Write(0, [1]);
+    var time = DateTimeOffset.FromUnixTimeSeconds(77);
+    ((ISetInfoer)file).SetInfo(new SetInfoRequest { LastWriteTime = time });
+
+    var entries = root.Enumerate("*");
+    using var iterator = entries.GetEnumerator();
+    Check(iterator.MoveNext() && iterator.Current.Name == "a", "start directory iteration");
+    int firstThread = Environment.CurrentManagedThreadId;
+
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var writerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var writer = Task.Run(() =>
+    {
+        writerStarted.SetResult();
+        Check(file.Write(1, [2], deadline.Token) == 1, "write after disposal");
+    });
+    await writerStarted.Task.WaitAsync(deadline.Token);
+
+    await Task.Run(() =>
+    {
+        using var acquisitionTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        Throws<OperationCanceledException>(() => file.Stat(acquisitionTimeout.Token));
+        Check(!writer.IsCompleted, "a writer waits while iteration is paused");
+        Check(Environment.CurrentManagedThreadId != firstThread, "resume the enumerator on another thread");
+        Check(iterator.MoveNext() && iterator.Current.Name == "b" && iterator.Current.Size == 1 && iterator.Current.LastWrite == time,
+            "the paused traversal keeps its original metadata");
+        iterator.Dispose();
+    }).WaitAsync(deadline.Token);
+
+    await writer.WaitAsync(deadline.Token);
+    byte[] data = new byte[2];
+    Check(file.Read(0, data, deadline.Token) == data.Length && data[0] == 1 && data[1] == 2,
+        "read the completed write after early disposal");
+    Check(entries.Select(entry => (entry.Name, entry.Size)).SequenceEqual([("a", 0L), ("b", 2L), ("c", 0L)]),
+        "fresh iteration after early disposal sees the completed write");
 }
 
 static async Task TestFileCredentialsAsync()
