@@ -209,9 +209,10 @@ static async Task RoleBoundaries()
 
     Check(await server.WriteMessageAsync(new byte[] { 42 }) == 5);
     Check(stream.ToArray().AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 1, 42 }));
+    stream.SetLength(0);
     int serverLength = DirectTcpConnection.ServerMaximumMessageLength;
     Check(await server.WriteMessageAsync(payload.AsMemory(0, serverLength)) == serverLength + 4);
-    Check(stream.GetBuffer().AsSpan(5, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }));
+    Check(stream.GetBuffer().AsSpan(0, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }));
 }
 
 static async Task SocketHalfClose()

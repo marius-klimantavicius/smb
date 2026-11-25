@@ -191,7 +191,9 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
 
     /// <summary>Writes one frame and returns the number of bytes sent, including the header.</summary>
-    /// <exception cref="FrameTooLargeException">The server payload exceeds <see cref="ServerMaximumMessageLength"/>.</exception>
+    /// <exception cref="FrameTooLargeException">
+    /// The server payload exceeds <see cref="ServerMaximumMessageLength"/>. No bytes are written.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">The client payload exceeds <see cref="MaximumWirePayloadLength"/>.</exception>
     public async ValueTask<int> WriteMessageAsync(ReadOnlySequence<byte> payload, CancellationToken cancellationToken = default)
     {
