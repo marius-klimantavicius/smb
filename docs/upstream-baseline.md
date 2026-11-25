@@ -135,3 +135,7 @@ On Linux, gokrb5 v8.4.4 `types.GetHostAddress` splits the host and port, parses 
 | `127.0.0.1`, `::1:88` | Rejected both | Rejected both |
 
 The Go collection helper also has a duplicate-entry quirk. With two distinct IPv4 addresses A and B, `HostAddressesEqual([A, B], [A, A])` returned true. Reversing the arguments returned false. Each entry in the second list only has to match some entry in the first list of the same length.
+
+### Configured endpoint order after lookup
+
+In gokrb5 v8.4.4, selecting configured endpoints mutates the parsed realm's backing slice. After each lookup, reading the KDC list from the configuration gives the reverse of the returned preference order. Explicit password servers behave the same way. A Linux run made 64 calls to each lookup using four KDCs and three password servers, with DNS disabled. All 128 stored lists equalled the corresponding reversed results. The managed implementation in `b6bdae8` shuffles a separate array, leaving the stored order unchanged.
