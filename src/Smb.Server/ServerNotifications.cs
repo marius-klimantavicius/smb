@@ -275,8 +275,9 @@ internal sealed partial class ServerConnection
 
     private readonly record struct NotificationSnapshot(Dictionary<string, long> Entries, bool UsesTable);
 
-    // Go 1.26 internal/runtime/maps ranges over the physical layout of a fresh Swiss map. These snapshots have no
-    // deletions or concurrent mutations. Model its per-map salted hash with an independent 64-bit value
+    // Based on Go 1.26 internal/runtime/maps. Copyright 2024 The Go Authors. See notices/go-filepath.LICENSE.
+    // Iteration follows the physical layout of a fresh Swiss map without deletions or concurrent mutations.
+    // Model its per-map salted hash with an independent 64-bit value
     // for each distinct name. Go's actual hash and entropy sources depend on the platform.
     private sealed class NotificationMapOrder : IDisposable
     {
