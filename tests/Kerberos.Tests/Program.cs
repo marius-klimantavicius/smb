@@ -90,11 +90,8 @@ var cache = CredentialCache.Decode(Fixture("ccache"));
 await KdcRenewalTests.RunAsync(cache);
 await TgsReferralTests.RunAsync(cache);
 CredentialCacheIdentityTests.Run();
-Equal((byte)4, cache.Version);
-Equal("testuser1", cache.DefaultPrincipal.Principal.ToString());
-Equal("TEST.GOKRB5", cache.DefaultPrincipal.Realm);
-Equal(3, cache.Entries.Count);
-Equal(2, cache.GetEntries().Count());
+CredentialFileCacheTests.Run(cache, Fixture("credential-zero-gob"));
+KeytabFormatTests.Run(Fixture("keytab-upstream-user"), Fixture("keytab-ktutil-user"), Fixture("keytab-ktutil-service"));
 using (var cachedClient = KerberosClient.FromCredentialCache(cache, new()))
     Equal("testuser1", cachedClient.Principal.ToString());
 byte[]? reencodedVersionOne = null;
@@ -367,6 +364,12 @@ await KdcTransportTests.RunAsync();
 await PasswordChangeRejectionTests.RunAsync();
 await DnsDiscoveryTests.RunAsync();
 await KerberosHttpTests.RunAsync();
+
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_NATIVE_FILES") is { } nativeFixtures)
+{
+    CredentialFileCacheTests.RunNative(nativeFixtures);
+    KeytabFormatTests.RunNative(nativeFixtures);
+}
 
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
 {

@@ -22,14 +22,6 @@ internal static class CredentialCacheIdentityTests
 
     internal static void Run()
     {
-        string cacheHex = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "ccache.hex")).Trim();
-        var serviceEntry = CredentialCache.Decode(Convert.FromHexString(cacheHex))
-            .GetEntry(PrincipalName.Parse("HTTP/host.test.gokrb5").Name)!;
-        Check(serviceEntry.AuthTime.EqualsExact(new DateTimeOffset(2017, 7, 12, 17, 25, 34, TimeSpan.Zero).ToLocalTime()));
-        Check(serviceEntry.StartTime.EqualsExact(new DateTimeOffset(2017, 7, 12, 17, 26, 38, TimeSpan.Zero).ToLocalTime()));
-        Check(serviceEntry.EndTime.EqualsExact(new DateTimeOffset(2017, 7, 13, 5, 25, 34, TimeSpan.Zero).ToLocalTime()));
-        Check(serviceEntry.RenewUntil.EqualsExact(new DateTimeOffset(2017, 7, 13, 17, 25, 28, TimeSpan.Zero).ToLocalTime()));
-
         string[] fixture = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "ccache-identity.txt"));
         var cache = CredentialCache.Decode(Convert.FromHexString(fixture[0]));
         using var expectedJson = JsonDocument.Parse(fixture[1]);

@@ -18,6 +18,8 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `kerberos-flags.txt` | `kerberos_flags_oracle.go` checks 32-, 33-, 37-, 40-, 64- and 73-bit flag fields with the pinned Go AS-REQ, TGS-REQ, AP-REQ and encrypted KDC reply codecs. Each row contains the model, bit length, flag bytes, original DER and DER after Go clears bit 1 and sets bit 2. |
 | `krb-safe`, `krb-priv`, `krb-priv-part`, `krb-cred`, `typed-data` | Same file, `MarshaledKRB5{safe,priv,enc_priv_part,cred,typed_data}` |
 | `service-keytab`, `pac-keytab`, `ccache` | Same file, `HTTP_KEYTAB`, `KEYTAB_SYSHTTP_TEST_GOKRB5`, `CCACHE_TEST` |
+| `keytab-upstream-user.hex` | `KEYTAB_TESTUSER1_TEST_GOKRB5` from the same file. Its bytes also match `test/testdata/testuser1.testtab`. |
+| `keytab-ktutil-user.hex`, `keytab-ktutil-service.hex` | The public `ktutilb64` vectors in the pinned `keytab/keytab_test.go`. |
 | `pac`, `pac-logon-ms`, `pac-logon-trust`, `pac-claims-*` | Same file, `MarshaledPAC_AD_WIN2K_PAC` and the corresponding `MarshaledPAC_Kerb_Validation_Info_*` and `MarshaledPAC_ClientClaimsInfo*` constants |
 | `kpasswd-request`, `kpasswd-reply`, `kpasswd-change-data` | Same file, `MarshaledKpasswd_Req`, `MarshaledKpasswd_Rep` and `MarshaledChangePasswdData` |
 | `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
@@ -30,6 +32,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `pac-claims-hpack` | `pac_claims_oracle.go` encodes an upstream uncompressed claims vector using the HPACK path selected by the pinned RPC dependency |
 | `pac-device`, `pac-delegation` | `pac_metadata_oracle.py` emits synthetic metadata with Samba's NDR encoder. The pinned Go `pac.DeviceInfo` and `pac.S4UDelegationInfo` decoders also accepted the packets. |
 | `credentials-gob` | `credentials_oracle.go` emits a Go credential snapshot and can independently decode a managed snapshot |
+| `credential-zero-gob.hex` | The result of `Marshal` on a zero-value `credentials.Credentials` in the pinned Go module, as used by `TestCredentials_Marshal`. |
 | `credential-session-ids.txt` | `credentials_oracle.go session-ids` emits Go JSON and gob for empty, zero GUID, uppercase UUID and RNG fallback session IDs. Set `KERBEROS_TEST_WRITE_SESSION_ID_GOBS` to an output path and pass it after `session-ids` to verify the managed round trips in Go. |
 | `credential-times.txt` | `TZ=UTC credentials_oracle.go times` emits Go gob and JSON for nanosecond identity timestamps with UTC, fractional-hour, and sub-minute offsets. The JSON columns cover the original identity and separate edits to each timestamp. Set `KERBEROS_TEST_WRITE_IDENTITY_TIME_GOBS` to an output path and pass it after `times` to verify all six managed snapshots in Go. |
 | `credential-json-*.json` | `credential_json_oracle.go` writes exact `Credentials.JSON` bytes for empty metadata, Unicode and positive offsets, and redacted password and keytab identities with escaped text and negative and UTC offsets. |
@@ -111,6 +114,16 @@ Run the offline checks from the repository root.
 ```sh
 dotnet run --project tests/Kerberos.Tests --configuration Release
 ```
+
+The optional native FILE checks use `KERBEROS_TEST_NATIVE_FILES` pointing to a private temporary directory with three files. In a disposable `kdc-latest` container from the [pinned MIT fixtures](../../../docs/upstream-baseline.md#fixture-identifiers-and-logs), use a private `KRB5_CONFIG` and explicit `KRB5CCNAME=FILE:…` paths for the public fixture user `testuser1@TEST.GOKRB5`.
+
+| Test input | Native fixture setup |
+| --- | --- |
+| `native-user.keytab` | In `ktutil`, add password entries with KVNO 2 for AES-256 and then AES-128 CTS HMAC SHA-1, using the upstream fixture password. Write the new keytab with `wkt`. |
+| `tgt.ccache` | Run `kinit -k -t` with the new keytab and confirm the TGT with `klist -s`. |
+| `service.ccache` | Run password `kinit` into a second file, then `kvno HTTP/host.test.gokrb5@TEST.GOKRB5` and `klist -s`. |
+
+The managed checks load the two caches through their explicit paths, compare the returned principal and ticket metadata, and compare the native keytab bytes with a managed keytab built from the same public fixture password. The two original Go cache tests can run with `TESTPRIVILEGED=1` in a disposable container with its own `/etc/krb5.conf` and `/tmp/krb5cc_0`.
 
 For the live checks, provision a disposable test realm with a synthetic password principal and service keytab, then set the following environment variables.
 
