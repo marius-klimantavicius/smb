@@ -20,9 +20,10 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `pac-device`, `pac-delegation` | `pac_metadata_oracle.py` emits synthetic metadata with Samba's NDR encoder. The pinned Go `pac.DeviceInfo` and `pac.S4UDelegationInfo` decoders also accepted the packets. |
 | `credentials-gob` | `credentials_oracle.go` emits a Go credential snapshot and can independently decode a managed snapshot |
 | `credential-session-ids.txt` | `credentials_oracle.go session-ids` emits Go JSON and gob for empty, zero GUID, uppercase UUID and RNG fallback session IDs. Set `KERBEROS_TEST_WRITE_SESSION_ID_GOBS` to an output path and pass it after `session-ids` to verify the managed round trips in Go. |
+| `credential-json-*.json` | `credential_json_oracle.go` writes exact `Credentials.JSON` bytes for empty metadata, Unicode and positive offsets, and redacted password and keytab identities with escaped text and negative and UTC offsets. |
 | `credential-metadata-gob` | `credential_metadata_oracle.go` verifies registered application metadata in Go. Set `KERBEROS_TEST_WRITE_METADATA_GOB` when running the managed checks to write a C#-authored snapshot and a Go-fixture round trip, then pass each output path to the Go oracle. |
 | `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers. It captures Go's noncanonical v1 keytab re-encoding separately. |
-| `ccache-identity.txt` | `ccache_identity_oracle.go` generates a FILE v4 cache containing a multi-component default principal and emits Go's JSON and gob identity snapshots. Set `KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB` to a file path when running the managed checks and pass that path to the oracle to verify the C#-authored gob in Go. |
+| `ccache-identity.txt` | `ccache_identity_oracle.go` generates a FILE v4 cache with a multi-component default principal and emits its Go JSON and gob identity snapshots, followed by a gob containing initialized empty maps. Set `KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB` to a file path when running the managed checks and pass that path to the oracle to verify the four nil and empty map combinations in Go. |
 | `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
 | `configuration-default.json`, `configuration-populated.json` | `configuration_oracle.go` emits `config.Config.JSON` from the pinned Go module. The default fixture substitutes portable placeholders for the process account's UID and home directory. The populated fixture loads `configuration-populated.conf`. |
 | `configuration-endpoint-order.conf` | The shared fixture for `configuration_endpoint_order_oracle.go` and the managed configuration tests. Both check that the selected realm's public list and JSON follow the reverse of each returned preference order. |
@@ -36,6 +37,14 @@ GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run \
 ```
 
 Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` for the populated fixture. Redirect standard output to the corresponding JSON file.
+
+Regenerate the credential JSON fixtures from the pinned Go module. Pass the absolute path to the reference directory.
+
+```sh
+go -C /path/to/gokrb5/v8 run \
+  /path/to/smb/tests/Kerberos.Tests/Reference/credential_json_oracle.go \
+  /path/to/smb/tests/Kerberos.Tests/Reference
+```
 
 Regenerate the flag fixtures from the pinned Go module.
 

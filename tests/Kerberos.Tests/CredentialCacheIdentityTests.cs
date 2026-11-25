@@ -31,7 +31,7 @@ internal static class CredentialCacheIdentityTests
             Check(identity.DisplayName == string.Empty && !identity.Human);
             Check(!identity.Authenticated && !identity.HasPassword && !identity.HasKeytab);
             Check(identity.AuthTime == default && identity.ValidUntil == default && !identity.IsExpired());
-            Check(identity.Attributes.Count == 0 && identity.GoAttributes.Count == 0 && identity.AuthorizationState.Count == 0);
+            CheckEmptyMaps(identity, attributesPresent: false, groupsPresent: false);
         }
 
         first.Username = "changed";
@@ -51,10 +51,66 @@ internal static class CredentialCacheIdentityTests
         {
             Check(identity.DisplayName == go.Username && identity.Human && identity.SessionId != Guid.Empty);
             Check(identity.SessionIdText == identity.SessionId.ToString("D"));
+            CheckMapRoundTrips(identity, attributesPresent: true, groupsPresent: true);
         }
 
+        var goEmpty = KerberosCredentials.DecodeGoGob(Convert.FromHexString(fixture[3]));
+        CheckMapRoundTrips(goEmpty, attributesPresent: true, groupsPresent: true);
+
+        var legacy = KerberosCredentials.Decode("""
+            {"Username":"fixture","DisplayName":"fixture","Realm":"SMB.TEST","PrincipalType":1,
+             "PrincipalComponents":["fixture"],"Attributes":{},"Authorization":{}}
+            """u8);
+        CheckMapRoundTrips(legacy, attributesPresent: true, groupsPresent: true);
+
+        var edited = cache.GetClientCredentials();
+        Check(!edited.RemoveAttribute("missing") && !edited.RemoveAuthorizationAttribute("missing"));
+        edited.SetAuthorizationEnabled("missing", true);
+        CheckEmptyMaps(edited, attributesPresent: false, groupsPresent: false);
+
+        edited.SetAttribute("flag", true);
+        Check(edited.Attributes["flag"].GetBoolean() && edited.RemoveAttribute("flag"));
+        byte[] attributesOnly = CheckMapRoundTrips(edited, attributesPresent: true, groupsPresent: false);
+
+        edited.SetAttributes(null);
+        edited.SetGoAttribute("flag", new("bool", GoCredentialAttributeType.Boolean, true));
+        var typedRoundTrip = KerberosCredentials.DecodeGoGob(edited.EncodeGoGob());
+        Check(typedRoundTrip.GoAttributes.TryGetValue("flag", out var flag) && flag.Value is true);
+        edited.SetAttributes(null);
+        CheckEmptyMaps(edited, attributesPresent: false, groupsPresent: false);
+
+        edited.AddAuthorizationAttribute("flag");
+        edited.SetAuthorizationEnabled("flag", false);
+        Check(edited.AuthorizationState.TryGetValue("flag", out bool enabled) && !enabled);
+        Check(edited.RemoveAuthorizationAttribute("flag"));
+        byte[] groupsOnly = CheckMapRoundTrips(edited, attributesPresent: false, groupsPresent: true);
+
+        edited.SetAttributes(edited.Attributes);
+        byte[] bothMaps = CheckMapRoundTrips(edited, attributesPresent: true, groupsPresent: true);
+
         if (Environment.GetEnvironmentVariable("KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB") is { } path)
-            File.WriteAllText(path, Convert.ToHexString(gob));
+            File.WriteAllLines(path, new[] { gob, attributesOnly, groupsOnly, bothMaps }.Select(Convert.ToHexString));
+    }
+
+    private static byte[] CheckMapRoundTrips(KerberosCredentials identity, bool attributesPresent, bool groupsPresent)
+    {
+        CheckEmptyMaps(identity, attributesPresent, groupsPresent);
+        var managed = KerberosCredentials.Decode(identity.Encode());
+        CheckEmptyMaps(managed, attributesPresent, groupsPresent);
+        byte[] gob = managed.EncodeGoGob();
+        CheckEmptyMaps(KerberosCredentials.DecodeGoGob(gob), attributesPresent, groupsPresent);
+        return gob;
+    }
+
+    private static void CheckEmptyMaps(KerberosCredentials identity, bool attributesPresent, bool groupsPresent)
+    {
+        Check(identity.Attributes.Count == 0 && identity.GoAttributes.Count == 0);
+        Check(identity.AuthorizationState.Count == 0 && identity.AuthorizationAttributes.Count == 0);
+        using var snapshot = JsonDocument.Parse(identity.Encode());
+        Check(snapshot.RootElement.GetProperty("Attributes").ValueKind ==
+            (attributesPresent ? JsonValueKind.Object : JsonValueKind.Null));
+        Check(snapshot.RootElement.GetProperty("Authorization").ValueKind ==
+            (groupsPresent ? JsonValueKind.Object : JsonValueKind.Null));
     }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(condition))] string? assertion = null)

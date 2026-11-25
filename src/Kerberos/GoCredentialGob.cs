@@ -69,10 +69,13 @@ internal static class GoCredentialGob
             ["Username"] = credentials.Username, ["DisplayName"] = credentials.DisplayName, ["Realm"] = credentials.Realm,
             ["CName"] = new Dictionary<string, object?>
                 { ["NameType"] = (long)credentials.Principal.Type, ["NameString"] = credentials.Principal.Components },
-            ["Keytab"] = credentials.HasKeytab, ["Password"] = credentials.HasPassword, ["Attributes"] = attributes,
+            ["Keytab"] = credentials.HasKeytab, ["Password"] = credentials.HasPassword,
+            ["Attributes"] = credentials.HasAttributeMap ? attributes : null,
             ["ValidUntil"] = credentials.ValidUntil, ["Authenticated"] = credentials.Authenticated,
             ["Human"] = credentials.Human, ["AuthTime"] = credentials.AuthTime,
-            ["GroupMembership"] = credentials.AuthorizationState.Select(pair => new KeyValuePair<object?, object?>(pair.Key, pair.Value)).ToArray(),
+            ["GroupMembership"] = credentials.HasGroupMembershipMap
+                ? credentials.AuthorizationState.Select(pair => new KeyValuePair<object?, object?>(pair.Key, pair.Value)).ToArray()
+                : null,
             ["SessionID"] = credentials.SessionIdText
         });
     }
@@ -90,15 +93,18 @@ internal static class GoCredentialGob
             Dictionary<string, object?>? cname = Get<Dictionary<string, object?>?>(data, "CName");
             var principalType = (PrincipalNameType)(cname is null ? 0 : Get<long>(cname, "NameType"));
             string[] principalNames = cname is null ? [] : Get<object?[]?>(cname, "NameString")?.OfType<string>().ToArray() ?? [];
+            var attributes = Get<KeyValuePair<object?, object?>[]?>(data, "Attributes");
+            var groups = Get<KeyValuePair<object?, object?>[]?>(data, "GroupMembership");
             var credentials = new KerberosCredentials(new PrincipalName(principalType, principalNames),
-                GetText(data, "Realm"), GetText(data, "SessionID"))
+                GetText(data, "Realm"), GetText(data, "SessionID"),
+                hasAttributeMap: attributes is not null, hasGroupMembershipMap: groups is not null)
             {
                 Username = GetText(data, "Username"), DisplayName = GetText(data, "DisplayName"),
                 Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human"),
                 ValidUntil = GetTime(data, "ValidUntil"), AuthTime = GetTime(data, "AuthTime")
             };
 
-            if (Get<KeyValuePair<object?, object?>[]>(data, "Attributes") is { } attributes)
+            if (attributes is not null)
             {
                 foreach ((object? key, object? value) in attributes)
                 {
@@ -117,7 +123,7 @@ internal static class GoCredentialGob
                         credentials.SetGoAttribute(name, reader.ConvertAttribute(registered));
                 }
             }
-            if (Get<KeyValuePair<object?, object?>[]>(data, "GroupMembership") is { } groups)
+            if (groups is not null)
             {
                 foreach ((object? key, object? value) in groups)
                 {

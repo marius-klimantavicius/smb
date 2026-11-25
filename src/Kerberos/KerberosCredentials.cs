@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -33,19 +34,23 @@ public sealed class KerberosCredentials
         : this(new PrincipalName(PrincipalNameType.Principal, username), realm) { }
 
     public KerberosCredentials(PrincipalName principal, string realm)
-        : this(principal, realm, new Guid(RandomNumberGenerator.GetBytes(16), bigEndian: true).ToString("D"))
+        : this(principal, realm, new Guid(RandomNumberGenerator.GetBytes(16), bigEndian: true).ToString("D"),
+            hasAttributeMap: true, hasGroupMembershipMap: true)
     {
         DisplayName = Username;
         Human = true;
     }
 
-    internal KerberosCredentials(PrincipalName principal, string realm, string sessionIdText)
+    internal KerberosCredentials(PrincipalName principal, string realm, string sessionIdText,
+        bool hasAttributeMap, bool hasGroupMembershipMap)
     {
         Username = principal.ToString();
         Realm = realm;
         Principal = principal;
         SessionIdText = sessionIdText;
         SessionId = Guid.TryParse(sessionIdText, out Guid sessionId) ? sessionId : Guid.Empty;
+        HasAttributeMap = hasAttributeMap;
+        HasGroupMembershipMap = hasGroupMembershipMap;
     }
 
     public string Username { get; set; }
@@ -67,6 +72,8 @@ public sealed class KerberosCredentials
     public IReadOnlyDictionary<string, GoCredentialAttribute> GoAttributes => new ReadOnlyDictionary<string, GoCredentialAttribute>(goAttributes);
     public IReadOnlyCollection<string> AuthorizationAttributes => authorization.Keys;
     public IReadOnlyDictionary<string, bool> AuthorizationState => new ReadOnlyDictionary<string, bool>(authorization);
+    internal bool HasAttributeMap { get; private set; }
+    internal bool HasGroupMembershipMap { get; private set; }
 
     public KerberosCredentials WithPassword(string secret)
     {
@@ -86,6 +93,7 @@ public sealed class KerberosCredentials
     {
         attributes[name] = JsonSerializer.SerializeToElement(value);
         goAttributes.Remove(name);
+        HasAttributeMap = true;
     }
 
     /// <summary>Sets an application value whose Go interface type must be preserved in gob snapshots.</summary>
@@ -97,15 +105,19 @@ public sealed class KerberosCredentials
         (GoCredentialAttribute snapshot, JsonElement projection) = GoCredentialGob.SnapshotAttribute(value);
         attributes[name] = projection;
         goAttributes[name] = snapshot;
+        HasAttributeMap = true;
     }
 
-    public void SetAttributes(IReadOnlyDictionary<string, JsonElement> values)
+    /// <summary>Replaces the attributes map. Passing null represents a nil map in snapshots.</summary>
+    public void SetAttributes(IReadOnlyDictionary<string, JsonElement>? values)
     {
-        KeyValuePair<string, JsonElement>[] snapshot = values.ToArray();
+        KeyValuePair<string, JsonElement>[] snapshot = values?
+            .Select(pair => new KeyValuePair<string, JsonElement>(pair.Key, pair.Value.Clone())).ToArray() ?? [];
         attributes.Clear();
         goAttributes.Clear();
+        HasAttributeMap = values is not null;
         foreach ((string name, JsonElement value) in snapshot)
-            attributes[name] = value.Clone();
+            attributes[name] = value;
     }
 
     public bool RemoveAttribute(string name)
@@ -113,7 +125,11 @@ public sealed class KerberosCredentials
         goAttributes.Remove(name);
         return attributes.Remove(name);
     }
-    public void AddAuthorizationAttribute(string name) => authorization[name] = true;
+    public void AddAuthorizationAttribute(string name)
+    {
+        authorization[name] = true;
+        HasGroupMembershipMap = true;
+    }
     public bool RemoveAuthorizationAttribute(string name) => authorization.Remove(name);
     public bool IsAuthorized(string name) => authorization.GetValueOrDefault(name);
 
@@ -158,14 +174,16 @@ public sealed class KerberosCredentials
     public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(new CredentialSnapshot(
         Username, DisplayName, Realm, Principal.Type, Principal.Components.ToArray(),
         ValidUntil, Authenticated, Human, AuthTime, SessionId,
-        attributes, authorization, SessionIdText == FormatSessionId(SessionId) ? null : SessionIdText));
+        HasAttributeMap ? attributes : null, HasGroupMembershipMap ? authorization : null,
+        SessionIdText == FormatSessionId(SessionId) ? null : SessionIdText));
 
     public static KerberosCredentials Decode(ReadOnlySpan<byte> encoded)
     {
         CredentialSnapshot snapshot = JsonSerializer.Deserialize<CredentialSnapshot>(encoded)
             ?? throw new FormatException("Kerberos credentials payload is empty.");
         var credentials = new KerberosCredentials(new PrincipalName(snapshot.PrincipalType, snapshot.PrincipalComponents),
-            snapshot.Realm, snapshot.SessionIdText ?? FormatSessionId(snapshot.SessionId))
+            snapshot.Realm, snapshot.SessionIdText ?? FormatSessionId(snapshot.SessionId),
+            hasAttributeMap: snapshot.Attributes is not null, hasGroupMembershipMap: snapshot.Authorization is not null)
         {
             Username = snapshot.Username,
             DisplayName = snapshot.DisplayName,
@@ -175,18 +193,26 @@ public sealed class KerberosCredentials
             ValidUntil = snapshot.ValidUntil
         };
         credentials.SetAttributes(snapshot.Attributes);
-        foreach ((string key, bool value) in snapshot.Authorization)
-            credentials.authorization[key] = value;
+        if (snapshot.Authorization is { } groups)
+            foreach ((string key, bool value) in groups)
+                credentials.authorization[key] = value;
         return credentials;
     }
 
-    public string ToJson() => JsonSerializer.Serialize(new
+    /// <summary>Returns the redacted identity metadata as gokrb5-compatible JSON.</summary>
+    public string ToJson() => GoJson.SerializeIndented(new
     {
         Username, DisplayName, Realm, Keytab = HasKeytab, Password = HasPassword,
-        ValidUntil = ValidUntil.UtcDateTime, Authenticated, Human, AuthTime = AuthTime.UtcDateTime, SessionID = SessionIdText
-    }, new JsonSerializerOptions { WriteIndented = true });
+        ValidUntil = FormatJsonTime(ValidUntil), Authenticated, Human, AuthTime = FormatJsonTime(AuthTime), SessionID = SessionIdText
+    });
 
     internal (string? Password, Keytab? Keytab) Secret => (HasPassword ? password : null, HasKeytab ? keytab : null);
+
+    private static string FormatJsonTime(DateTimeOffset time)
+    {
+        const string timestamp = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF";
+        return time.ToString(time.Offset == TimeSpan.Zero ? timestamp + "'Z'" : timestamp + "zzz", CultureInfo.InvariantCulture);
+    }
 
     private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");
 
@@ -196,6 +222,6 @@ public sealed class KerberosCredentials
     private sealed record CredentialSnapshot(string Username, string DisplayName, string Realm,
         PrincipalNameType PrincipalType, string[] PrincipalComponents,
         DateTimeOffset ValidUntil, bool Authenticated, bool Human, DateTimeOffset AuthTime, Guid SessionId,
-        Dictionary<string, JsonElement> Attributes, Dictionary<string, bool> Authorization,
+        Dictionary<string, JsonElement>? Attributes, Dictionary<string, bool>? Authorization,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SessionIdText);
 }

@@ -59,7 +59,8 @@ public sealed class CredentialCache
 
     /// <summary>Returns a new identity for the cache's default principal.</summary>
     public KerberosCredentials GetClientCredentials()
-        => new(DefaultPrincipal.Principal, DefaultPrincipal.Realm, string.Empty);
+        => new(DefaultPrincipal.Principal, DefaultPrincipal.Realm, string.Empty,
+            hasAttributeMap: false, hasGroupMembershipMap: false);
 
     public bool Contains(PrincipalName service) => GetEntry(service) is not null;
 

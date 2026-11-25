@@ -161,6 +161,8 @@ On Linux, gokrb5 v8.4.4 `types.GetHostAddress` splits the host and port, parses 
 
 The Go collection helper also has a duplicate-entry quirk. With two distinct IPv4 addresses A and B, `HostAddressesEqual([A, B], [A, A])` returned true. Reversing the arguments returned false. Each entry in the second list only has to match some entry in the first list of the same length.
 
+On Linux, Go uses the administrative `IFF_UP` flag when collecting local addresses. We compared gokrb5 v8.4.4 and managed revision `d00c021` in a private network namespace with its own sysfs mount. We assigned `192.0.2.9/24` to one end of a virtual Ethernet pair. Both libraries omitted the address while the interface was down, returned it after the interface was brought up with its peer still down, and continued to return it after the peer came up.
+
 ### Configured endpoint order after lookup
 
 In gokrb5 v8.4.4, a configured endpoint lookup leaves the chosen realm's backing slice in the reverse of the returned preference order. This applies to KDCs, explicit password servers and the password server list derived from admin servers during parsing. When a realm appears more than once, the KDC lookup selects the last entry and the password lookup selects the first. At managed revision `0f152df`, lookup shuffled a separate array and left the realm's lists in their original order.

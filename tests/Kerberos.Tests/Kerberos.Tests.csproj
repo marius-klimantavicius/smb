@@ -10,6 +10,7 @@
     <ProjectReference Include="../../src/Kerberos/Kerberos.csproj" />
     <None Update="Reference/*.hex" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Reference/*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Reference/credential-json-*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Reference/configuration-*.conf;Reference/configuration-*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

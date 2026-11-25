@@ -3,19 +3,11 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Smb.Kerberos;
 
 public sealed partial record KerberosConfiguration
 {
-    private static readonly JsonSerializerOptions ConfigurationJsonOptions = new()
-    {
-        WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-    };
-    private static readonly Regex JsonEscapes = new(@"\\\\|\\u([0-9a-fA-F]{4})|[<>&]", RegexOptions.CultureInvariant);
     private static readonly HashSet<string> WeakEncryptionTypes = new(
         SplitFields(KerberosLibraryDefaults.WeakEncryptionTypes), StringComparer.Ordinal);
     private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
@@ -85,8 +77,7 @@ public sealed partial record KerberosConfiguration
                 .ToDictionary(entry => entry.Key, entry => entry.Value)
         };
 
-        // encoding/json escapes HTML-sensitive text but writes other Unicode directly, including supplementary characters.
-        return JsonEscapes.Replace(JsonSerializer.Serialize(configuration, ConfigurationJsonOptions), FormatJsonEscape);
+        return GoJson.SerializeIndented(configuration);
     }
 
     private static long ToNanoseconds(TimeSpan duration) => checked(duration.Ticks * 100);
@@ -116,20 +107,5 @@ public sealed partial record KerberosConfiguration
         ushort low = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(14));
         return text[..(text.LastIndexOf(':') + 1)] + high.ToString("x", CultureInfo.InvariantCulture)
             + ":" + low.ToString("x", CultureInfo.InvariantCulture);
-    }
-
-    private static string FormatJsonEscape(Match match)
-    {
-        if (match.Groups[1].Success)
-        {
-            char value = (char)int.Parse(match.Groups[1].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            return value is <= '\u001f' or '"' or '\\' or '<' or '>' or '&' or '\u2028' or '\u2029'
-                ? match.Value.ToLowerInvariant()
-                : value.ToString();
-        }
-        return match.Value switch
-        {
-            "<" => @"\u003c", ">" => @"\u003e", "&" => @"\u0026", _ => match.Value
-        };
     }
 }
