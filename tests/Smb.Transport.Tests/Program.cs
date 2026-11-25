@@ -4,6 +4,12 @@ using System.Net;
 using System.Net.Sockets;
 using Smb.Transport;
 
+if (args is ["--measure-copies"])
+{
+    await CopyMeasurements.RunAsync();
+    return;
+}
+
 (string Name, Func<Task> Run)[] cases =
 [
     ("Coalesced and empty frames", CoalescedFrames),

@@ -75,3 +75,31 @@ The pinned Go server passed its own disconnect, listener shutdown, and change no
 ```sh
 GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^Test(NoLeakOnDisconnect|NoLeakOnGracefulShutdown|ShutdownClosesListener|EndToEnd_ChangeNotify)$' -v ./smb/server
 ```
+
+## Buffer copies and budgets
+
+```sh
+dotnet run --project tests/Smb.Transport.Tests -c Release -- --measure-copies
+```
+
+The harness checks identities of buffers delivered to the stream and leased from the pipe. A payload presented in a different buffer counts as copied. The fragment fixture fits in one assembly buffer and is consumed in two flushes. The observations exclude the generated four-byte headers, writes into the fixture input pipe, and copies inside the OS, BCL, and socket stack.
+
+| Boundary | Payload bytes | Baseline copied bytes | Optimized copied bytes | Baseline stream writes | Optimized stream writes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small stream send | 256 | 256 | 256 | 2 | 1 |
+| Large stream send | 131072 | 131072 | 0 | 9 | 2 |
+| Two coalesced borrowed pipe frames | 768 | 0 | 0 | | |
+| Two fragments assembled behind pipe backpressure | 4096 | 4096 | 4096 | | |
+
+The paired baselines support the following performance budgets for this workload. Allocation budgets allow for pooled asynchronous pipe bookkeeping and scheduling variation. The release runner reports timings without enforcing a time-based CI threshold.
+
+| Measurement | Budget |
+| --- | ---: |
+| 256 B and 4 KiB managed framing with the default token | ≤96 allocated B/frame |
+| 256 B and 4 KiB managed framing with caller cancellation | ≤256 allocated B/frame |
+| 128 KiB backpressured managed framing with the default token | ≤768 allocated B/frame |
+| 128 KiB backpressured managed framing with caller cancellation | ≤1152 allocated B/frame |
+| 256 B managed CMAC sign or verify | ≤64 allocated B/message |
+| VFS handles and reachable fixture objects after each warm drain | 0 |
+| Additional socket descriptors after each warm drain on Linux | 0 |
+| Process managed heap increase after each warm drain | ≤1 MiB from the warmed baseline |
