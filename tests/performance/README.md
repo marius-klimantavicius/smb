@@ -76,6 +76,55 @@ One paired loopback run used Linux x86-64 kernel 6.8.0-138, an AMD Ryzen 9 7950X
 
 Scheduling, disk cache and TCP buffer state can change these single-run numbers. The workload measures loopback file transfer.
 
+## Component benchmarks
+
+Run from this repository on Linux with Git, Go and the .NET 10 SDK. The runner extracts the pinned Go tree and the selected managed cryptography and wire projects from Git. The managed revision defaults to `HEAD`. It builds the [managed harness](Components/Program.cs) in Release.
+
+```sh
+taskset -c 4 tests/performance/run-components.sh /path/to/go-smb-server 8c05e61b7c51776d3fdb7d949bd6ac1ee8be897f
+```
+
+Choose a CPU allowed by your Linux affinity mask, or omit `taskset`. The recorded run pinned both implementations to CPU 4 on an AMD Ryzen 9 7950X under Linux 6.8.0-138-generic x86-64. It used Go 1.26.0 at server revision `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and .NET SDK 10.0.114 with runtime 10.0.14. The runner executes the 11 original Go benchmarks and the corresponding managed workloads sequentially in five trials, alternating the order and starting fresh processes in each trial.
+
+| Workload | Timed operation and buffer ownership |
+| --- | --- |
+| CCM seal | Seal a zero-filled 4 KiB payload for session 1 with a zero 16-byte AES key. Each call generates a random nonce and returns a newly allocated transform. |
+| CCM open | Copy one prepared transform into a reusable buffer per iteration, then authenticate and decrypt its payload in place. |
+| Server encryption and signing KDFs | Derive each SMB 3.0 key from a zero 16-byte session key. Go returns the first 16 bytes of its digest-backed slice. .NET returns a new 16-byte array. |
+| CMAC sign and verify | Reuse a 256-byte packet with first byte `0xFE` and a zero 16-byte signing key. Sign includes resetting bytes 48 and 49 before each call. Verify starts with a signed packet. |
+| Header encode and parse | Append a 64-byte READ response header with one credit, message ID 42 and session ID 1 to a reset 256-byte buffer. Parse a separate prepared READ header into a reused header instance. |
+| READ response reservation | Reset a 64 KiB destination and initialize the 16-byte READ response body and 4 KiB zeroed payload. Go appends to and extends its slice. .NET returns a writable reservation from its buffer writer. The timed workload ends at the reservation. |
+| UTF-16 decode and encode | Convert `hello-world-test.txt` between its string and 40 wire bytes. The result of decoding uses UTF-8 bytes in a Go string and UTF-16 code units in a .NET string. |
+
+Go uses `testing.B.Loop` with a 300 ms target and `-benchmem`. The managed harness warms each operation with increasingly large batches, calibrates to roughly 300 ms and times one batch with `Stopwatch`. The runner defaults to `DOTNET_TieredCompilation=0` so the JIT compiles optimized code up front. Both exclude fixture creation. Go reports heap bytes and allocation counts per operation. The managed harness reports bytes allocated on the benchmark thread via `GC.GetAllocatedBytesForCurrentThread()`. The counters cover their respective runtime heaps. Object layout and allocator rounding affect reported bytes, and native allocations and retained memory require separate measurements.
+
+The table shows medians of five trials. Parentheses give the minimum and maximum time per operation. Throughput uses decimal MB/s and appears for the workloads with an upstream byte count. The READ response rate measures repeated initialization of a hot buffer in memory. [Per-trial output](Results/components-8c05e61.txt)
+
+| Benchmark | Go ns/op | C# ns/op | Go B/op | Go allocs/op | C# B/op | Go MB/s | C# MB/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `Seal` | 9,311 (9,268–10,303) | 5,187 (4,701–5,312) | 4,976 | 8 | 4,208.06 | 439.90 | 789.65 |
+| `Open` | 8,608 (8,481–11,515) | 3,434 (3,329–3,501) | 112 | 7 | 32 | 475.81 | 1,192.94 |
+| `DeriveKey` | 347.5 (345.6–359.4) | 1,415.5 (1,242.9–1,450.0) | 568 | 9 | 264 | | |
+| `Sign` | 285.2 (283.9–290.7) | 716.1 (652.6–755.8) | 64 | 4 | 24 | 897.48 | 357.48 |
+| `Verify` | 294.0 (293.3–299.0) | 756.6 (670.2–786.2) | 64 | 4 | 24 | 870.88 | 338.38 |
+| `DeriveSigningKey` | 345.8 (343.9–362.1) | 1,400.4 (1,238.1–1,458.9) | 544 | 11 | 264 | | |
+| `HeaderEncode` | 4.63 (4.60–4.74) | 5.09 (4.98–5.19) | 0 | 0 | 0 | | |
+| `HeaderParse` | 2.71 (2.68–2.73) | 3.60 (3.46–4.30) | 0 | 0 | 0 | | |
+| `ReadResponseAlloc` | 30.70 (30.53–30.90) | 34.71 (34.47–51.67) | 0 | 0 | 0 | 133,435.13 | 118,022.96 |
+| `UTF16FromBytes` | 53.39 (52.95–54.07) | 34.40 (33.00–65.34) | 24 | 1 | 176 | | |
+| `UTF16ToBytes` | 23.48 (23.29–24.26) | 63.51 (61.74–114.13) | 48 | 1 | 64 | | |
+
+### CPU affinity and header timings
+
+Two additional five-trial runs used tiered compilation, with CPU 4 available in one run and CPUs 12–15 in the other. Each managed benchmark runs one operation loop on one thread, and the Go processes retain `-test.cpu=1`. With tiering enabled, the available CPU set materially affected header timings. [Single-CPU per-trial output](Results/components-8c05e61-tiered-1cpu.txt) · [Four-CPU per-trial output](Results/components-8c05e61-4cpu.txt)
+
+| Median ns per operation | Go, one CPU | C#, one CPU | Go, four CPUs available | C#, four CPUs available |
+| --- | ---: | ---: | ---: | ---: |
+| Encode header | 4.67 | 53.97 | 4.78 | 3.67 |
+| Parse header | 2.74 | 82.23 | 2.81 | 3.72 |
+
+Both header operations allocated zero managed or Go heap bytes per operation in both runs. The difference across runtime configurations limits what single-CPU timings predict about a running server. Reproduce the four-CPU measurements with `DOTNET_TieredCompilation=1 taskset -c 12-15 tests/performance/run-components.sh /path/to/go-smb-server 8c05e61`.
+
 ## Framing and connection lifecycle
 
 Run the managed measurements from this repository.

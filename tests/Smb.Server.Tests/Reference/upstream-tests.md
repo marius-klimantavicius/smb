@@ -106,7 +106,7 @@ The cryptographic and authentication assertions run locally in .NET. [Crypto fix
 
 ## Benchmarks
 
-All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^$' -bench . -benchtime=1x ./smb/encryption ./smb/signing ./smb/wire`. That single iteration verifies enumeration and basic execution. The managed evidence below is functional coverage and existing end-to-end measurements. Matching paired microbenchmarks for these case definitions remain open. [Performance results and budgets][performance]
+All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^$' -bench . -benchtime=1x ./smb/encryption ./smb/signing ./smb/wire`. That single iteration verifies enumeration and basic execution. The paired driver subsequently ran all 11 cases and their managed equivalents over five trials, recording time per operation, throughput where applicable, and heap allocation. The table below links the corresponding functional checks. [Component benchmarks and results](../../performance/README.md#component-benchmarks)
 
 | Upstream benchmarks | Managed evidence |
 | --- | --- |
@@ -120,7 +120,6 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 
 1. **Complete offline Kerberos adapter rejection assertions.** The remaining adapter cases are empty input, an NTLM mechanism mismatch, a tampered token, and a keytab missing the service principal. The standalone managed tests already assert a keytab mismatch. [Managed rejection checks][managed-kerb-reject] [SMB adapter][adapter]
 2. **Close small assertion gaps.** The wire test can assert decoded command, full flags and credit on the existing header vector. The crypto check can use the exact RFC 3610 input. The NTLM check can directly exercise repeatability and password sensitivity with the upstream tuples. [Wire test][managed-header] [RFC case][ccm-rfc] [NTLM case][ntlm-key]
-3. **Pair the benchmark workloads where component budgets matter.** The existing signed and encrypted loopback measurements include storage, request processing and transport. A matching microbenchmark is needed to attribute changes to 256-byte signing, 4 KiB transforms, KDFs or wire encoding. [Current benchmark workload and results][performance]
 
 [plan]: ../../../PORTING-PLAN.md#phases-and-exit-gates
 [upstream]: https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a

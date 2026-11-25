@@ -1,0 +1,218 @@
+go_server_revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a managed_revision=8c05e61b7c51776d3fdb7d949bd6ac1ee8be897f
+2026-11-25T12:21:01Z
+Linux 6.8.0-138-generic x86_64 GNU/Linux
+CPU(s):                                  32
+Model name:                              AMD Ryzen 9 7950X 16-Core Processor
+Cpus_allowed_list:	12-15
+go version go1.26.0 linux/amd64
+10.0.114
+
+Go trial 1
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/encryption
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSeal      	   37519	      9469 ns/op	 432.55 MB/s	    4976 B/op	       8 allocs/op
+BenchmarkOpen      	   41329	      8730 ns/op	 469.16 MB/s	     112 B/op	       7 allocs/op
+BenchmarkDeriveKey 	  914263	       353.8 ns/op	     568 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/signing
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSign             	 1263994	       284.5 ns/op	 899.81 MB/s	      64 B/op	       4 allocs/op
+BenchmarkVerify           	 1237269	       291.0 ns/op	 879.87 MB/s	      64 B/op	       4 allocs/op
+BenchmarkDeriveSigningKey 	 1000000	       347.5 ns/op	     544 B/op	      11 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/wire
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkHeaderEncode      	77319271	         4.661 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderParse       	135073548	         2.688 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReadResponseAlloc 	11484146	        30.95 ns/op	132327.11 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUTF16FromBytes    	 6295036	        55.54 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes      	14903480	        23.89 ns/op	      48 B/op	       1 allocs/op
+PASS
+
+Managed trial 1
+Managed runtime: .NET 10.0.14 (X64)
+BenchmarkSeal	64371	4671.84 ns/op	876.74 MB/s	4208.06 B/op
+BenchmarkOpen	90450	3311.72 ns/op	1236.82 MB/s	32.00 B/op
+BenchmarkDeriveKey	241508	1234.93 ns/op	264.00 B/op
+BenchmarkSign	480481	624.00 ns/op	410.26 MB/s	24.00 B/op
+BenchmarkVerify	432063	672.70 ns/op	380.55 MB/s	24.00 B/op
+BenchmarkDeriveSigningKey	243682	1247.85 ns/op	264.00 B/op
+BenchmarkHeaderEncode	80915927	3.70 ns/op	0.00 B/op
+BenchmarkHeaderParse	80431353	3.74 ns/op	0.00 B/op
+BenchmarkReadResponseAlloc	9019466	33.18 ns/op	123429.54 MB/s	0.00 B/op
+BenchmarkUTF16FromBytes	9997583	29.65 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	6105024	49.51 ns/op	64.00 B/op
+
+Managed trial 2
+Managed runtime: .NET 10.0.14 (X64)
+BenchmarkSeal	67263	4460.99 ns/op	918.18 MB/s	4208.06 B/op
+BenchmarkOpen	92255	3260.94 ns/op	1256.08 MB/s	32.00 B/op
+BenchmarkDeriveKey	277692	1076.39 ns/op	264.00 B/op
+BenchmarkSign	562778	531.34 ns/op	481.80 MB/s	24.00 B/op
+BenchmarkVerify	497998	602.02 ns/op	425.24 MB/s	24.00 B/op
+BenchmarkDeriveSigningKey	278651	1078.95 ns/op	264.00 B/op
+BenchmarkHeaderEncode	84497880	3.57 ns/op	0.00 B/op
+BenchmarkHeaderParse	79799894	3.69 ns/op	0.00 B/op
+BenchmarkReadResponseAlloc	9164700	32.55 ns/op	125850.46 MB/s	0.00 B/op
+BenchmarkUTF16FromBytes	10090224	29.79 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	6072723	49.30 ns/op	64.00 B/op
+
+Go trial 2
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/encryption
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSeal      	   38035	      9390 ns/op	 436.21 MB/s	    4976 B/op	       8 allocs/op
+BenchmarkOpen      	   41647	      8646 ns/op	 473.72 MB/s	     112 B/op	       7 allocs/op
+BenchmarkDeriveKey 	  954778	       349.8 ns/op	     568 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/signing
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSign             	 1257178	       286.2 ns/op	 894.63 MB/s	      64 B/op	       4 allocs/op
+BenchmarkVerify           	 1230348	       292.7 ns/op	 874.60 MB/s	      64 B/op	       4 allocs/op
+BenchmarkDeriveSigningKey 	 1000000	       349.9 ns/op	     544 B/op	      11 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/wire
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkHeaderEncode      	77498719	         4.672 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderParse       	131847126	         2.730 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReadResponseAlloc 	11456425	        31.14 ns/op	131517.51 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUTF16FromBytes    	 6345921	        55.54 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes      	15114270	        23.86 ns/op	      48 B/op	       1 allocs/op
+PASS
+
+Go trial 3
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/encryption
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSeal      	   37575	      9420 ns/op	 434.81 MB/s	    4976 B/op	       8 allocs/op
+BenchmarkOpen      	   41540	      8663 ns/op	 472.79 MB/s	     112 B/op	       7 allocs/op
+BenchmarkDeriveKey 	  973296	       352.0 ns/op	     568 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/signing
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSign             	 1254579	       286.7 ns/op	 892.96 MB/s	      64 B/op	       4 allocs/op
+BenchmarkVerify           	 1216929	       295.8 ns/op	 865.47 MB/s	      64 B/op	       4 allocs/op
+BenchmarkDeriveSigningKey 	 1000000	       622.3 ns/op	     544 B/op	      11 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/wire
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkHeaderEncode      	78589647	         4.780 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderParse       	128754416	         2.807 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReadResponseAlloc 	11447774	        31.23 ns/op	131155.09 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUTF16FromBytes    	 6233468	        57.78 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes      	14741250	        23.95 ns/op	      48 B/op	       1 allocs/op
+PASS
+
+Managed trial 3
+Managed runtime: .NET 10.0.14 (X64)
+BenchmarkSeal	62745	4885.65 ns/op	838.37 MB/s	4208.06 B/op
+BenchmarkOpen	89570	3355.15 ns/op	1220.81 MB/s	32.00 B/op
+BenchmarkDeriveKey	238117	1247.48 ns/op	264.00 B/op
+BenchmarkSign	473482	636.40 ns/op	402.26 MB/s	24.00 B/op
+BenchmarkVerify	424606	705.32 ns/op	362.95 MB/s	24.00 B/op
+BenchmarkDeriveSigningKey	242243	1242.11 ns/op	264.00 B/op
+BenchmarkHeaderEncode	83794361	3.57 ns/op	0.00 B/op
+BenchmarkHeaderParse	80493321	3.69 ns/op	0.00 B/op
+BenchmarkReadResponseAlloc	9096380	33.16 ns/op	123515.13 MB/s	0.00 B/op
+BenchmarkUTF16FromBytes	9713336	31.20 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	5614753	52.57 ns/op	64.00 B/op
+
+Managed trial 4
+Managed runtime: .NET 10.0.14 (X64)
+BenchmarkSeal	59335	5047.48 ns/op	811.49 MB/s	4208.06 B/op
+BenchmarkOpen	87447	3455.71 ns/op	1185.29 MB/s	32.00 B/op
+BenchmarkDeriveKey	227664	1316.42 ns/op	264.00 B/op
+BenchmarkSign	460723	654.60 ns/op	391.08 MB/s	24.00 B/op
+BenchmarkVerify	430511	683.71 ns/op	374.43 MB/s	24.00 B/op
+BenchmarkDeriveSigningKey	236848	1274.04 ns/op	264.00 B/op
+BenchmarkHeaderEncode	68639526	4.56 ns/op	0.00 B/op
+BenchmarkHeaderParse	80109390	3.72 ns/op	0.00 B/op
+BenchmarkReadResponseAlloc	8914502	33.88 ns/op	120901.50 MB/s	0.00 B/op
+BenchmarkUTF16FromBytes	9103586	32.25 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	5739846	51.74 ns/op	64.00 B/op
+
+Go trial 4
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/encryption
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSeal      	   36406	      9696 ns/op	 422.46 MB/s	    4976 B/op	       8 allocs/op
+BenchmarkOpen      	   41232	      8723 ns/op	 469.56 MB/s	     112 B/op	       7 allocs/op
+BenchmarkDeriveKey 	  955032	       354.7 ns/op	     568 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/signing
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSign             	 1239159	       290.8 ns/op	 880.40 MB/s	      64 B/op	       4 allocs/op
+BenchmarkVerify           	 1000000	       300.4 ns/op	 852.18 MB/s	      64 B/op	       4 allocs/op
+BenchmarkDeriveSigningKey 	  970963	       378.3 ns/op	     544 B/op	      11 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/wire
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkHeaderEncode      	74416219	         5.552 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderParse       	100000000	         4.005 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReadResponseAlloc 	 8362448	        40.55 ns/op	101012.06 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUTF16FromBytes    	 5118100	        69.80 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes      	13851301	        26.19 ns/op	      48 B/op	       1 allocs/op
+PASS
+
+Go trial 5
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/encryption
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSeal      	   34975	     10499 ns/op	 390.14 MB/s	    4976 B/op	       8 allocs/op
+BenchmarkOpen      	   38708	      9091 ns/op	 450.54 MB/s	     112 B/op	       7 allocs/op
+BenchmarkDeriveKey 	  906075	       392.7 ns/op	     568 B/op	       9 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/signing
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkSign             	 1202323	       299.2 ns/op	 855.64 MB/s	      64 B/op	       4 allocs/op
+BenchmarkVerify           	 1000000	       314.5 ns/op	 813.94 MB/s	      64 B/op	       4 allocs/op
+BenchmarkDeriveSigningKey 	  971343	       372.9 ns/op	     544 B/op	      11 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/sonroyaalmerol/go-smb-server/smb/wire
+cpu: AMD Ryzen 9 7950X 16-Core Processor
+BenchmarkHeaderEncode      	73922638	         4.854 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderParse       	100000000	         3.002 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReadResponseAlloc 	11062064	        32.54 ns/op	125877.86 MB/s	       0 B/op	       0 allocs/op
+BenchmarkUTF16FromBytes    	 6050203	        62.55 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes      	14403332	        44.52 ns/op	      48 B/op	       1 allocs/op
+PASS
+
+Managed trial 5
+Managed runtime: .NET 10.0.14 (X64)
+BenchmarkSeal	57138	5106.72 ns/op	802.08 MB/s	4208.06 B/op
+BenchmarkOpen	86409	3455.65 ns/op	1185.31 MB/s	32.00 B/op
+BenchmarkDeriveKey	212199	1336.43 ns/op	264.00 B/op
+BenchmarkSign	471482	638.57 ns/op	400.90 MB/s	24.00 B/op
+BenchmarkVerify	428182	716.09 ns/op	357.50 MB/s	24.00 B/op
+BenchmarkDeriveSigningKey	233137	1288.83 ns/op	264.00 B/op
+BenchmarkHeaderEncode	82926312	3.67 ns/op	0.00 B/op
+BenchmarkHeaderParse	78463776	3.75 ns/op	0.00 B/op
+BenchmarkReadResponseAlloc	9120286	33.61 ns/op	121881.70 MB/s	0.00 B/op
+BenchmarkUTF16FromBytes	9471137	31.50 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	5848595	50.67 ns/op	64.00 B/op
