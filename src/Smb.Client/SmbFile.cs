@@ -75,16 +75,8 @@ public sealed partial class SmbFile : Stream
 
     public async ValueTask<int> ReadAtAsync(Memory<byte> buffer, long offset, CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        try
-        {
-            EnsureOpen();
-            return await ReadCoreAsync(buffer, offset, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (SmbShare.IsOperationError(exception))
-        {
-            throw new SmbPathException("read", Name, exception);
-        }
+        (int count, _) = await ReadAtWithEofAsync(buffer, offset, cancellationToken).ConfigureAwait(false);
+        return count;
     }
 
     public override void Write(byte[] buffer, int offset, int count) =>
@@ -442,34 +434,44 @@ public sealed partial class SmbFile : Stream
         return InfoBuffer(response.Accept(CmdQueryInfo), "query info response");
     }
 
-    private async ValueTask<int> ReadCoreAsync(Memory<byte> buffer, long offset, CancellationToken token)
+    internal async ValueTask<(int Count, bool EndOfFile)> ReadAtWithEofAsync(Memory<byte> buffer, long offset,
+        CancellationToken cancellationToken)
     {
-        int count = 0;
-        while (count < buffer.Length)
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        try
         {
-            int amount = Math.Min(buffer.Length - count, MaxReadSize);
-            if (amount == 0)
-                throw new SmbInternalException("the server does not support reading file data");
-
-            byte[] packet = ClientRequestWire.EncodeRead(
-                new(0, 0, (uint)amount, checked((ulong)(offset + count)), id, 1, 0, 0, 0, 0), default);
-
-            ClientResponse response = await share.ExchangeAsync(CmdRead, packet, token, amount,
-                readBuffer: buffer.Slice(count, amount)).ConfigureAwait(false);
-            try
+            EnsureOpen();
+            int count = 0;
+            while (count < buffer.Length)
             {
-                response.Accept(CmdRead);
-            }
-            catch (SmbResponseException error) when (error.Status == StatusEndOfFile)
-            {
-                return count;
-            }
+                int amount = Math.Min(buffer.Length - count, MaxReadSize);
+                if (amount == 0)
+                    throw new SmbInternalException("the server does not support reading file data");
 
-            count += response.ReadLength;
-            if (response.ReadLength < U32(packet.Body()[4..]))
-                break;
+                byte[] packet = ClientRequestWire.EncodeRead(
+                    new(0, 0, (uint)amount, checked((ulong)(offset + count)), id, 1, 0, 0, 0, 0), default);
+
+                ClientResponse response = await share.ExchangeAsync(CmdRead, packet, cancellationToken, amount,
+                    readBuffer: buffer.Slice(count, amount)).ConfigureAwait(false);
+                try
+                {
+                    response.Accept(CmdRead);
+                }
+                catch (SmbResponseException error) when (error.Status == StatusEndOfFile)
+                {
+                    return (count, true);
+                }
+
+                count += response.ReadLength;
+                if (response.ReadLength < U32(packet.Body()[4..]))
+                    break;
+            }
+            return (count, false);
         }
-        return count;
+        catch (Exception exception) when (SmbShare.IsOperationError(exception))
+        {
+            throw new SmbPathException("read", Name, exception);
+        }
     }
 
     private void CheckTransactSize(int payloadSize)

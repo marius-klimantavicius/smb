@@ -16,7 +16,83 @@ internal static class ResponseBufferTests
         CancellationToken token = timeout.Token;
         await TestCancelReadAsync(statusPending: false, token);
         await TestCancelReadAsync(statusPending: true, token);
+        await TestShareReadFileAsync(token);
         await TestShareCleanupAsync(token);
+    }
+
+    private static async Task TestShareReadFileAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        const string name = "remote.bin";
+
+        Task<byte[]> read = share.ReadFileAsync(name, token);
+        await peer.RespondCreateAsync(token);
+        byte[] data = [1, 2, 3];
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 512, token), data, token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(3, 509, token), StatusEndOfFile, token);
+        await peer.RespondCloseAsync(token, StatusAccessDenied);
+        if (!(await read).AsSpan().SequenceEqual(data))
+            throw new InvalidOperationException("ReadFile did not return the small file after a failed close.");
+
+        read = share.ReadFileAsync(name, token);
+        await peer.RespondCreateAsync(token, size: 600);
+        data = new byte[600];
+        data[^1] = 42;
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 601, token), data, token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(600, 1, token), StatusEndOfFile, token);
+        await peer.RespondCloseAsync(token);
+        if (!(await read).AsSpan().SequenceEqual(data))
+            throw new InvalidOperationException("ReadFile did not return the advertised file contents.");
+
+        read = share.ReadFileAsync(name, token);
+        await peer.RespondCreateAsync(token, size: 0);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(0, 512, token), StatusEndOfFile, token);
+        await peer.RespondCloseAsync(token);
+        if ((await read).Length != 0)
+            throw new InvalidOperationException("ReadFile did not return an empty file at EOF.");
+
+        read = share.ReadFileAsync(name, token);
+        await peer.RespondCreateAsync(token, size: 0);
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 512, token), [], token);
+        data = new byte[512];
+        Array.Fill(data, (byte)19);
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 512, token), data, token);
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(512, 512, token), [20, 21], token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(514, 510, token), StatusEndOfFile, token);
+        await peer.RespondCloseAsync(token);
+        byte[] grown = await read;
+        if (grown.Length != 514 || !grown.AsSpan(0, 512).SequenceEqual(data) || grown[512] != 20 || grown[513] != 21)
+            throw new InvalidOperationException("ReadFile lost data when the file grew past its initial buffer.");
+
+        read = share.ReadFileAsync(name, token);
+        await peer.RespondCreateAsync(token, size: long.MaxValue);
+        data = new byte[CreditAccount.PayloadPerCredit];
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, (uint)data.Length, token), data, token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync((ulong)data.Length, (uint)data.Length, token),
+            StatusEndOfFile, token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync((ulong)data.Length, (uint)data.Length, token),
+            StatusEndOfFile, token);
+        await peer.RespondCloseAsync(token);
+        if ((await read).Length != data.Length)
+            throw new InvalidOperationException("ReadFile lost bytes preceding EOF within a multi-request read.");
+
+        read = share.ReadFileAsync(name, token);
+        await peer.RespondCreateAsync(token);
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 512, token), [1], token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(1, 511, token), StatusAccessDenied, token);
+        await peer.RespondCloseAsync(token, StatusInvalidHandle);
+        try
+        {
+            await read;
+        }
+        catch (SmbPathException error) when (error.Operation == "read" && error.Path == name &&
+            error.InnerException is UnauthorizedAccessException
+            { InnerException: SmbResponseException { Status: StatusAccessDenied } })
+        {
+            return;
+        }
+        throw new InvalidOperationException("ReadFile did not report the read error after a failed close.");
     }
 
     private static async Task TestCancelReadAsync(bool statusPending, CancellationToken token)
@@ -274,27 +350,45 @@ internal static class ResponseBufferTests
             }
         }
 
-        internal async Task RespondCreateAsync(CancellationToken token)
+        internal async Task RespondCreateAsync(CancellationToken token, ulong size = 3)
         {
             Message request = await ReceiveAsync(CmdCreate, token);
-            var response = new CreateResponse { FileId = FileId, EndOfFile = 3 };
+            var response = new CreateResponse { FileId = FileId, EndOfFile = size };
             await RespondAsync(request, EncodeBody(response.Append), token);
         }
 
-        internal async Task RespondCloseAsync(CancellationToken token)
+        internal async Task RespondCloseAsync(CancellationToken token, uint status = StatusSuccess)
         {
             Message request = await ReceiveAsync(CmdClose, token);
             var fields = new CloseRequest();
             fields.Parse(request.Packet);
             if (!fields.FileId.Equals(FileId))
                 throw new InvalidOperationException("The client closed a different handle.");
+            if (status != StatusSuccess)
+            {
+                await RespondErrorAsync(request, status, token);
+                return;
+            }
             var response = new CloseResponse();
             await RespondAsync(request, EncodeBody(response.Append), token);
+        }
+
+        internal async Task<Message> ReceiveReadAsync(ulong offset, uint length, CancellationToken token)
+        {
+            Message request = await ReceiveAsync(CmdRead, token);
+            ClientReadRequest fields = ClientRequestWire.DecodeRead(request.Body.Span);
+            if (fields.Offset != offset || fields.Length != length || fields.MinimumCount != 1 || !fields.FileId.Equals(FileId))
+                throw new InvalidOperationException($"Expected READ length {length} at offset {offset} with minimum count 1, " +
+                    $"received length {fields.Length} at offset {fields.Offset} with minimum count {fields.MinimumCount}.");
+            return request;
         }
 
         internal Task RespondReadAsync(Message request, byte[] data, CancellationToken token, ulong asyncId = 0) =>
             RespondAsync(request, EncodeBody(writer => WireResponses.ReadResponseAppend(writer, data)), token,
                 asyncId: asyncId);
+
+        internal Task RespondErrorAsync(Message request, uint status, CancellationToken token) =>
+            RespondAsync(request, ClientErrorWire.EncodeError(null), token, status);
 
         internal async Task RespondAsync(Message request, byte[] packet, CancellationToken token, uint status = 0,
             ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0)

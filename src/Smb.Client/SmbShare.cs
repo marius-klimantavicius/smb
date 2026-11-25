@@ -2,6 +2,7 @@
 // Copyright 2009 The Go Authors. Portions copyright 2016 Hiroshi Ioka.
 // See THIRD-PARTY-NOTICES.txt for the BSD license.
 
+using System.Buffers;
 using Smb.Wire;
 using static Smb.Client.ClientFileWire;
 using static Smb.Client.ClientWire;
@@ -485,11 +486,18 @@ public sealed partial class SmbShare : IAsyncDisposable
         SmbFile file = await OpenAsync(name, cancellationToken).ConfigureAwait(false);
         try
         {
-            long length = file.InitialStat.Size;
-            int initial = (int)Math.Clamp(length < long.MaxValue ? length + 1 : length, 512, 1024 * 1024);
-            using var output = new MemoryStream(initial);
-            await file.WriteToAsync(output, cancellationToken).ConfigureAwait(false);
-            return output.ToArray();
+            const int maximumInitialCapacity = 1024 * 1024;
+            long size = Math.Min(file.InitialStat.Size, maximumInitialCapacity - 1);
+            var output = new ArrayBufferWriter<byte>((int)Math.Max(size + 1, 512));
+            while (true)
+            {
+                (int count, bool endOfFile) = await file.ReadAtWithEofAsync(output.GetMemory(1), output.WrittenCount,
+                    cancellationToken).ConfigureAwait(false);
+                // A READ can report EOF after earlier chunks filled part of this buffer. Return after an empty EOF.
+                if (count == 0 && endOfFile)
+                    return output.WrittenSpan.ToArray();
+                output.Advance(count);
+            }
         }
         finally
         {
