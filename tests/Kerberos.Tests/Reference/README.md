@@ -34,6 +34,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `rc4-unicode.txt` | `profile_oracle.go rc4-unicode`, including the upstream behavior for supplementary code points |
 | `pac-claims-hpack` | `pac_claims_oracle.go` encodes an upstream uncompressed claims vector using the HPACK path selected by the pinned RPC dependency |
 | `pac-device`, `pac-delegation` | `pac_metadata_oracle.py` emits synthetic metadata with Samba's NDR encoder. The pinned Go `pac.DeviceInfo` and `pac.S4UDelegationInfo` decoders also accepted the packets. |
+| `pac-ntlm-flag-indices.txt` | `pac_ntlm_flag_indices_oracle.go` reads `pac.NTLMSupCredLMOWF` and `pac.NTLMSupCredNTOWF` from the pinned module. The independent NuGet consumer compares its C# constants with this output. |
 | `credentials-gob` | `credentials_oracle.go` emits a Go credential snapshot and can independently decode a managed snapshot |
 | `credential-zero-gob.hex` | The result of `Marshal` on a zero-value `credentials.Credentials` in the pinned Go module, as used by `TestCredentials_Marshal`. |
 | `credential-session-ids.txt` | `credentials_oracle.go session-ids` emits Go JSON and gob for empty, zero GUID, uppercase UUID and RNG fallback session IDs. Set `KERBEROS_TEST_WRITE_SESSION_ID_GOBS` to an output path and pass it after `session-ids` to verify the managed round trips in Go. |
@@ -67,6 +68,15 @@ Run the credential file reuse oracle from the pinned module.
 ```sh
 GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
   /path/to/smb/tests/Kerberos.Tests/Reference/credential_file_reuse_oracle.go
+```
+
+Compare the PAC NTLM flag fixture with the pinned module, then run the independent NuGet consumer through the packaging checks.
+
+```sh
+GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
+  "$PWD/tests/Kerberos.Tests/Reference/pac_ntlm_flag_indices_oracle.go" \
+  | diff -u tests/Kerberos.Tests/Reference/pac-ntlm-flag-indices.txt -
+python3 tests/packaging/verify.py
 ```
 
 Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` or `configuration-sections.conf`. Redirect standard output to the corresponding JSON file.

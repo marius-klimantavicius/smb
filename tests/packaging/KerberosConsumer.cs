@@ -91,6 +91,17 @@ static void CheckCryptoPrimitives()
 
 static async Task<int> CheckMetadataAndLogging(string fixtures)
 {
+    const int lmOwf = PacNtlmSupplementalCredentialFlagIndex.LmOwf;
+    const int ntOwf = PacNtlmSupplementalCredentialFlagIndex.NtOwf;
+    string[] flagIndices =
+    [
+        FormattableString.Invariant($"NTLMSupCredLMOWF {lmOwf}"),
+        FormattableString.Invariant($"NTLMSupCredNTOWF {ntOwf}")
+    ];
+    if (!flagIndices.SequenceEqual(File.ReadLines(Path.Combine(fixtures, "pac-ntlm-flag-indices.txt")),
+            StringComparer.Ordinal))
+        throw new InvalidOperationException("PAC NTLM supplemental credential flag indices differ from gokrb5.");
+
     var config = KerberosConfiguration.Parse("[libdefaults]\n default_realm = PORT.TEST");
     IKerberosAuthenticator authenticator = new KerberosBasicAuthenticator(
         "Basic invalid!", "HTTP/host.port.test", config, new KerberosService(new Keytab()));
