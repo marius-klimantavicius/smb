@@ -210,3 +210,9 @@ At `1bfd97c`, eleven redacted client-report and service-cache fixtures regenerat
 Against the disposable MIT TEST.GOKRB5 KDC, both Go and C# obtained a ticket for `HTTP/host.test.gokrb5`. Both treated `@TEST.GOKRB5` appended to the same string as a literal part of the service name and received KDC error 7. Callers supplying a realm separately can use `GetServiceTicketForRealmAsync`. The six-profile KDC suite passed on Linux for both password and keytab authentication.
 
 All nine Release suites at this revision passed on Linux x64 and native Windows Server 2022 and 2025. The package check built all seven libraries and ran three independent consumers using only the generated local feed.
+
+### Directory notification replies
+
+The same seven loopback cases ran against the Go and C# local-disk servers on Linux and on native Windows Server 2022 and 2025. The interim and final status, async ID relationship, credits, and final response body matched in every case. Adding a file triggered a notification even with a zero filter. A size change was ignored by the file-name filter until a second file was added. A 16-byte result fit exactly and buffers of 15 and zero bytes produced an empty successful reply. The managed Windows run used `1c92583`. [Differential fixture](../tests/Smb.Server.Tests/Reference/change_notify_test.go)
+
+On idle Linux loopback connections the first change was delivered in approximately 500–514 ms by C# and 601 ms by Go. The C# server sends at the watch poll. Delivery latency is recorded as a measurement.
