@@ -1,128 +1,123 @@
-// Copy into smb/server at d07dc723a2926177b4bc20c806d95cb2c3b1c70a, then run
-// GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotifyBatches$' -v ./smb/server
+// Run inside smb/server in the pinned Go source tree. Set the two SMB_FIXTURE
+// variables to run the same requests against the managed loopback test host.
 package server
 
 import (
-	"context"
+	"bytes"
+	"encoding/binary"
 	"encoding/hex"
-	"slices"
+	"net"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/sonroyaalmerol/go-smb-server/smb/transport"
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
+	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
 )
 
-func TestPortChangeNotifyBatches(t *testing.T) {
-	ctx := context.Background()
-	const all = FileNotifyChangeFileName | FileNotifyChangeSize
-	const trials = 4096
-
-	for _, large := range []bool{false, true} {
-		backend := newMemBackend()
-		put := func(name string, disposition uint32, size int) {
-			t.Helper()
-			h, err := backend.Open(ctx, vfs.OpenOptions{Path: name, Disposition: disposition})
+func TestPortNotifyDirectoryChanges(t *testing.T) {
+	const added = "000000000100000004000000610032f3"
+	cases := []struct {
+		name, change     string
+		filter, capacity uint32
+		body             string
+	}{
+		{"addition-with-zero-filter", "add", 0, 128, added},
+		{"removal-with-directory-filter", "remove", FileNotifyChangeDirName, 128, "000000000200000004000000610032f3"},
+		{"size-change", "grow", FileNotifyChangeSize, 128, "000000000300000004000000610032f3"},
+		{"size-ignored-before-addition", "grow-then-add", FileNotifyChangeFileName, 128, "0000000001000000020000007a00"},
+		{"exact-capacity", "add", FileNotifyChangeAttributes, 16, added},
+		{"short-by-one", "add", FileNotifyChangeAttributes, 15, ""},
+		{"zero-capacity", "add", FileNotifyChangeAttributes, 0, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var client net.Conn
+			root := t.TempDir()
+			if endpoint := os.Getenv("SMB_FIXTURE_ENDPOINT"); endpoint != "" {
+				root = os.Getenv("SMB_FIXTURE_ROOT")
+				if root == "" {
+					t.Fatal("SMB_FIXTURE_ROOT must be the disposable share directory")
+				}
+				var err error
+				client, err = net.DialTimeout("tcp", endpoint, 2*time.Second)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				backend, err := vfs.NewLocalBackend(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var server net.Conn
+				client, server = newPipeConns()
+				defer serveOn(newTestServer(backend), server)()
+			}
+			defer client.Close()
+			if err := client.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, "a🌲")
+			create := func(name, contents string) {
+				f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Remove(name) })
+				defer f.Close()
+				if _, err := f.WriteString(contents); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.change != "add" {
+				create(path, "1")
+			}
+			fc := transport.NewFramedConn(client)
+			negotiate(t, fc)
+			session := sessionSetup(t, fc)
+			tree := treeConnect(t, fc, session)
+			mustWrite(t, fc, buildCreate(session, tree, "", wire.FileOpen))
+			header, response := readReply(t, fc)
+			if header.Status != wire.StatusSuccess || len(response) < 144 {
+				t.Fatal("failed to open watched directory")
+			}
+			var id [16]byte
+			copy(id[:], response[128:144])
+			request := buildChangeNotify(session, tree, id, tc.filter)
+			binary.LittleEndian.PutUint32(request[68:72], tc.capacity)
+			start := time.Now()
+			mustWrite(t, fc, request)
+			pending, _ := readReply(t, fc)
+			if pending.Status != wire.StatusPending || pending.Credit != 0 || pending.AsyncId == 0 {
+				t.Fatalf("invalid interim reply %+v", pending)
+			}
+			switch tc.change {
+			case "remove":
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			case "add":
+				create(path, "12")
+			case "grow", "grow-then-add":
+				if err := os.WriteFile(path, []byte("12"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if tc.change == "grow-then-add" {
+					time.Sleep(750 * time.Millisecond)
+					create(filepath.Join(root, "z"), "")
+				}
+			}
+			final, message := readReply(t, fc)
+			want, err := hex.DecodeString(tc.body)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := h.Write(ctx, 0, make([]byte, size)); err != nil {
-				t.Fatal(err)
+			if final.Status != wire.StatusSuccess || final.AsyncId != pending.AsyncId || final.Credit != 1 || !bytes.Equal(message[64:], want) {
+				t.Fatalf("unexpected final reply: status=%x id=%d credit=%d body=%x", final.Status, final.AsyncId, final.Credit, message[64:])
 			}
-		}
-		for _, name := range []string{"a-grow", "b-gone", "c-grow", "d-gone", "e-same"} {
-			put(name, vfs.DispositionCreate, 1)
-		}
-		if large {
-			for _, name := range []string{"g-same", "h-same", "i-same", "j-same"} {
-				put(name, vfs.DispositionCreate, 1)
-			}
-		}
-		dir, err := backend.Open(ctx, vfs.OpenOptions{Disposition: vfs.DispositionOpen})
-		if err != nil {
-			t.Fatal(err)
-		}
-		before := make([]map[string]uint64, trials)
-		for i := range before {
-			before[i] = snapshotEntries(dir, ctx)
-		}
-		for _, name := range []string{"b-gone", "d-gone"} {
-			if err := backend.Remove(ctx, name); err != nil {
-				t.Fatal(err)
-			}
-		}
-		removedOnly := make([]map[string]uint64, trials)
-		for i := range removedOnly {
-			removedOnly[i] = snapshotEntries(dir, ctx)
-		}
-		put("a-grow", vfs.DispositionOpen, 4)
-		put("c-grow", vfs.DispositionOpen, 3)
-		for _, name := range []string{"b-é", "d-😀", "f-long-name"} {
-			put(name, vfs.DispositionCreate, 1)
-		}
-
-		currentOrder := []notifyEvent{{3, "a-grow"}, {1, "b-é"}, {3, "c-grow"}, {1, "d-😀"}, {1, "f-long-name"}}
-		removalOrder := []notifyEvent{{2, "b-gone"}, {2, "d-gone"}}
-		filters := []uint32{all, 0, FileNotifyChangeFileName, FileNotifyChangeDirName, FileNotifyChangeSize, FileNotifyChangeLastWrite}
-		limits := []uint32{0, 17, 18, 41, 42, 165, 166, 4096}
-		counts := make(map[[2]uint32]map[string]bool)
-		var removedFirst = make(map[string]bool)
-		for i, old := range before {
-			cur := snapshotEntries(dir, ctx)
-			for _, filter := range filters {
-				events := diffEntries(old, cur, filter)
-				var wantCurrent, wantRemoved []notifyEvent
-				for _, event := range currentOrder {
-					if event.action == 1 || filter&FileNotifyChangeSize != 0 {
-						wantCurrent = append(wantCurrent, event)
-					}
-				}
-				if filter&(FileNotifyChangeFileName|FileNotifyChangeDirName) != 0 {
-					wantRemoved = removalOrder
-				}
-				if len(events) != len(wantCurrent)+len(wantRemoved) ||
-					!notifyBatchMatches(events[:len(wantCurrent)], wantCurrent, large) ||
-					!notifyBatchMatches(events[len(wantCurrent):], wantRemoved, large) {
-					t.Fatalf("large=%v filter=%x unexpected events: %v", large, filter, events)
-				}
-				for _, limit := range limits {
-					key := [2]uint32{filter, limit}
-					if counts[key] == nil {
-						counts[key] = make(map[string]bool)
-					}
-					counts[key][hex.EncodeToString(buildChangeNotifyBody(events, limit))] = true
-				}
-			}
-			removedFirst[string(buildChangeNotifyBody(diffEntries(old, removedOnly[i], all), 24))] = true
-		}
-		for limit, want := range map[uint32]int{0: 1, 17: 1, 18: 3, 41: 5, 42: 5} {
-			if !large && len(counts[[2]uint32{all, limit}]) != want {
-				t.Fatalf("small map at %d bytes: got %d distinct bodies, want %d", limit, len(counts[[2]uint32{all, limit}]), want)
-			}
-		}
-		if len(removedFirst) != 2 {
-			t.Fatalf("large=%v: expected either removal to appear first, got %d bodies", large, len(removedFirst))
-		}
-		if !large && (!counts[[2]uint32{all, 18}]["00000000010000000600000062002d00e900"] ||
-			!counts[[2]uint32{all, 18}]["00000000010000000600000064002d0000f6"]) {
-			t.Fatal("did not observe both 18-byte UTF-16 records")
-		}
-		t.Logf("large=%v: distinct bodies for 18/41/42/165/166 bytes: %d/%d/%d/%d/%d", large,
-			len(counts[[2]uint32{all, 18}]), len(counts[[2]uint32{all, 41}]), len(counts[[2]uint32{all, 42}]),
-			len(counts[[2]uint32{all, 165}]), len(counts[[2]uint32{all, 166}]))
+			t.Logf("body=%x elapsed=%v", message[64:], time.Since(start))
+		})
 	}
-}
-
-func notifyBatchMatches(got, want []notifyEvent, large bool) bool {
-	if len(want) == 0 {
-		return len(got) == 0
-	}
-	if large {
-		for _, event := range want {
-			if !slices.Contains(got, event) {
-				return false
-			}
-		}
-		return true
-	}
-	first := slices.Index(want, got[0])
-	return first >= 0 && slices.Equal(got, append(slices.Clone(want[first:]), want[:first]...))
 }

@@ -132,7 +132,11 @@ start_host() {
 cd "$upstream"
 export GOTOOLCHAIN=go1.26.0
 go_test() {
-    go test -count=1 -timeout=30s -v -overlay "$fixture/overlay.json" "$@" ./smb/server
+    go test -count=1 -timeout=30s -v -overlay "$fixture/overlay.json" "$@" ./smb/server | tee "$fixture/go-test.log"
+    if ! grep -q '^=== RUN   ' "$fixture/go-test.log"; then
+        echo "The selected Go tests did not run: $*" >&2
+        return 1
+    fi
 }
 
 start_host raw "$test_host" --serve-go-fixture "$fixture/raw"
