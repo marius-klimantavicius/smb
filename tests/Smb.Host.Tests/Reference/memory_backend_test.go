@@ -49,12 +49,19 @@ func TestMemoryBackendPortOracle(t *testing.T) {
 	}
 
 	root := open("", vfs.DispositionOpen, true)
-	for _, name := range []string{"\U00010000", "\ue000", "é", "ab", "a", "A"} {
-		open(name, vfs.DispositionCreate, false)
+	names := []string{"A", "a", "ab", "e\u0301", "é", "\ud7ff", "\ue000", "\ufffd", "\ufffe",
+		"\U00010000", "\U00010001", "\U0010ffff"}
+	for i := len(names) - 1; i >= 0; i-- {
+		open(names[i], vfs.DispositionCreate, false)
 	}
-	list(root, "", []string{"A", "a", "ab", "é", "\ue000", "\U00010000"})
+	list(root, "", names)
+	list(root, "*", names)
 	list(root, "?", []string{"A", "a"})
 	list(root, "??", []string{"ab", "é"})
+	list(root, "???", []string{"e\u0301", "\ud7ff", "\ue000", "\ufffd", "\ufffe"})
+	list(root, "????", names[9:])
+	list(root, "é", []string{"é"})
+	list(root, "a*", []string{"a", "ab"})
 
 	first := open("first", vfs.DispositionOpenIf, true)
 	open("second", vfs.DispositionOpenIf, true)
@@ -77,7 +84,9 @@ func TestMemoryBackendPortOracle(t *testing.T) {
 	alias := open("first/before", vfs.DispositionOpen, false)
 	write(alias, 0, []byte{2})
 	read(open("second/after", vfs.DispositionOpen, false), 0, []byte{2, 8})
+	open("first/az", vfs.DispositionCreate, false)
 	list(first, "before", []string{"after"})
+	list(first, "*", []string{"az", "after"})
 }
 
 func TestMemoryBackendTimestampOracle(t *testing.T) {

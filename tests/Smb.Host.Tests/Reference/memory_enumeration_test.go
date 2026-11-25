@@ -22,10 +22,12 @@ func TestMemoryBackendEnumerationOracle(t *testing.T) {
 		}
 		return handle
 	}
-	entries := open("", vfs.DispositionOpen).Enumerate(ctx, "*")
-	open("a", vfs.DispositionCreate)
-	file := open("b", vfs.DispositionCreate)
-	tail := open("c", vfs.DispositionCreate)
+	root := open("", vfs.DispositionOpen)
+	entries := root.Enumerate(ctx, "*")
+	emptyPatternEntries := root.Enumerate(ctx, "")
+	open("\ue000", vfs.DispositionCreate)
+	file := open("\U00010000", vfs.DispositionCreate)
+	tail := open("\U00010001", vfs.DispositionCreate)
 	if n, err := file.Write(ctx, 0, []byte{1}); n != 1 || err != nil {
 		t.Fatalf("initial write: %d, %v", n, err)
 	}
@@ -35,31 +37,33 @@ func TestMemoryBackendEnumerationOracle(t *testing.T) {
 	}
 	checkEntries := func(want ...entry) {
 		t.Helper()
-		var got []entry
-		for info, err := range entries {
-			if err != nil {
-				t.Fatal(err)
+		for _, sequence := range []iter.Seq2[vfs.FileInfo, error]{entries, emptyPatternEntries} {
+			var got []entry
+			for info, err := range sequence {
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, entry{info.Name, info.Size})
 			}
-			got = append(got, entry{info.Name, info.Size})
-		}
-		if !slices.Equal(got, want) {
-			t.Fatalf("entries = %v, want %v", got, want)
+			if !slices.Equal(got, want) {
+				t.Fatalf("entries = %v, want %v", got, want)
+			}
 		}
 	}
-	checkEntries(entry{"a", 0}, entry{"b", 1}, entry{"c", 0})
+	checkEntries(entry{"\ue000", 0}, entry{"\U00010000", 1}, entry{"\U00010001", 0})
 
-	if err := backend.Remove(ctx, "a"); err != nil {
+	if err := backend.Remove(ctx, "\ue000"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tail.(vfs.Renamer).Rename(ctx, "d", false); err != nil {
+	if err := tail.(vfs.Renamer).Rename(ctx, "\U00010002", false); err != nil {
 		t.Fatal(err)
 	}
-	open("aa", vfs.DispositionCreate)
+	open("\ufffd", vfs.DispositionCreate)
 
 	next, stop := iter.Pull2(entries)
 	defer stop()
 	info, err, ok := next()
-	if !ok || err != nil || info.Name != "aa" {
+	if !ok || err != nil || info.Name != "\ufffd" {
 		t.Fatalf("fresh iteration starts with %q, %v, %t", info.Name, err, ok)
 	}
 	if backend.mu.TryLock() {
@@ -84,10 +88,10 @@ func TestMemoryBackendEnumerationOracle(t *testing.T) {
 	default:
 	}
 	info, err, ok = next()
-	if !ok || err != nil || info.Name != "b" || info.Size != 1 {
+	if !ok || err != nil || info.Name != "\U00010000" || info.Size != 1 {
 		t.Fatalf("suspended iteration resumed with %#v, %v, %t", info, err, ok)
 	}
-	stop() // Release the mutex before consuming d.
+	stop() // Release the mutex before consuming the last entry.
 	select {
 	case err := <-done:
 		if err != nil {
@@ -100,5 +104,5 @@ func TestMemoryBackendEnumerationOracle(t *testing.T) {
 	if n, err := file.Read(ctx, 0, data); n != len(data) || err != nil || !bytes.Equal(data, []byte{1, 2}) {
 		t.Fatalf("read after write: %v, %d, %v", data, n, err)
 	}
-	checkEntries(entry{"aa", 0}, entry{"b", 2}, entry{"d", 0})
+	checkEntries(entry{"\ufffd", 0}, entry{"\U00010000", 2}, entry{"\U00010002", 0})
 }

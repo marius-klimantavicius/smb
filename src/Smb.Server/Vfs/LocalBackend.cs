@@ -558,7 +558,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     }
                 }
 
-                snapshot.Sort((left, right) => CompareNames(left.Name, right.Name));
+                snapshot.Sort(static (left, right) => Utf8StringOrder.Compare(left.Name, right.Name));
                 Predicate<string>? matches = null;
                 foreach (ListingEntry entry in snapshot)
                 {
@@ -612,22 +612,6 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             bool IsDirectory = false, bool HasMetadata = false);
 
         private void CheckOpen() => ObjectDisposedException.ThrowIf(_closed, this);
-    }
-
-    private static int CompareNames(string left, string right)
-    {
-        // Comparing Unicode scalars gives the same order as comparing their UTF-8 encodings.
-        var leftRunes = left.EnumerateRunes();
-        var rightRunes = right.EnumerateRunes();
-        while (leftRunes.MoveNext())
-        {
-            if (!rightRunes.MoveNext())
-                return 1;
-            int comparison = leftRunes.Current.CompareTo(rightRunes.Current);
-            if (comparison != 0)
-                return comparison;
-        }
-        return rightRunes.MoveNext() ? -1 : 0;
     }
 
     private static SafeFileHandle OpenDirectory(string path)

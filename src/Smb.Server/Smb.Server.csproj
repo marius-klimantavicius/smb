@@ -22,5 +22,6 @@
     <None Include="../../notices/go-filepath.LICENSE" Pack="true" PackagePath="licenses/" />
     <InternalsVisibleTo Include="Smb.Server.Vfs.Tests" />
     <InternalsVisibleTo Include="Smb.Server.Tests" />
+    <InternalsVisibleTo Include="Smb.Host" />
   </ItemGroup>
 </Project>

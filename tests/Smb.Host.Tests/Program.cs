@@ -5,6 +5,7 @@ using Smb.Server.Vfs;
 TestSparseFiles();
 TestNestedRename();
 TestBytePatterns();
+TestInvalidSurrogatePatterns();
 TestEnumerationTiming();
 await TestPausedEnumerationAsync();
 await MemoryTimestamps.RunAsync();
@@ -67,13 +68,16 @@ static void TestNestedRename()
     ReadEquals(Open(backend, "before", CreateDisposition.Open), 0, 8);
     alias.Write(0, [2]);
     ReadEquals(renamed, 0, 2);
+    Open(backend, "first/az", CreateDisposition.Create);
     Check(first.Enumerate("before").Single().Name == "after", "match old key and report current node name");
+    Check(first.Enumerate("*").Select(entry => entry.Name).SequenceEqual(["az", "after"]),
+        "sort by original directory key and report current node name");
     ((IRenamer)renamed).Rename("at-root", replaceIfExists: false);
     ((IRenamer)renamed).Rename("final", replaceIfExists: false);
     Throws<FileNotFoundException>(() => Open(backend, "at-root", CreateDisposition.Open));
     ReadEquals(Open(backend, "final", CreateDisposition.Open), 0, 2);
     backend.Remove("first/before");
-    Check(!first.Enumerate("*").Any(), "remove old alias");
+    Check(first.Enumerate("*").Single().Name == "az", "remove old alias");
     ReadEquals(Open(backend, "second/after", CreateDisposition.Open), 0, 2);
 }
 
@@ -81,14 +85,44 @@ static void TestBytePatterns()
 {
     var backend = new MemoryBackend();
     var root = Open(backend, "", CreateDisposition.Open);
-    string[] expected = ["A", "a", "ab", "é", "\ue000", "\U00010000"];
+    string[] expected = ["A", "a", "ab", "e\u0301", "é", "\ud7ff", "\ue000", "\ufffd", "\ufffe",
+        "\U00010000", "\U00010001", "\U0010ffff"];
     foreach (string name in expected.Reverse())
         Open(backend, name, CreateDisposition.Create);
 
     Check(root.Enumerate("").Select(entry => entry.Name).SequenceEqual(expected), "UTF-8 byte ordering and empty pattern");
+    Check(root.Enumerate("*").Select(entry => entry.Name).SequenceEqual(expected), "UTF-8 byte ordering and star pattern");
     Check(root.Enumerate("?").Select(entry => entry.Name).SequenceEqual(["A", "a"]), "question mark consumes one byte");
     Check(root.Enumerate("??").Select(entry => entry.Name).SequenceEqual(["ab", "é"]), "two-byte names");
+    Check(root.Enumerate("???").Select(entry => entry.Name).SequenceEqual(["e\u0301", "\ud7ff", "\ue000", "\ufffd", "\ufffe"]),
+        "three-byte names");
+    Check(root.Enumerate("????").Select(entry => entry.Name).SequenceEqual(expected[9..]), "four-byte names");
+    Check(root.Enumerate("é").Single().Name == "é", "literal match distinguishes canonically equivalent names");
     Check(root.Enumerate("a*").Select(entry => entry.Name).SequenceEqual(["a", "ab"]), "case-sensitive wildcard");
+}
+
+static void TestInvalidSurrogatePatterns()
+{
+    var backend = new MemoryBackend();
+    var root = Open(backend, "", CreateDisposition.Open);
+    string[] expected = ["\ue000", "\ud800", "\udc00", "\ufffd", "\ud800x", "\ud800\ud800", "\ufffe",
+        "\U00010000", "\U00010001"];
+    foreach (string name in expected.Reverse())
+        Open(backend, name, CreateDisposition.Create);
+
+    var filtered = root.Enumerate("**").Select(entry => entry.Name).ToArray();
+    Check(filtered.Order(StringComparer.Ordinal).SequenceEqual(expected.Order(StringComparer.Ordinal)),
+        "bytewise glob sees every original name");
+    Check(filtered.Select(ConvertToUtf8Hex).SequenceEqual(expected.Select(ConvertToUtf8Hex)),
+        "replacement characters sort at U+FFFD");
+    foreach (string pattern in new[] { "", "*" })
+        Check(root.Enumerate(pattern).Select(entry => entry.Name).SequenceEqual(filtered),
+            "unfiltered order matches byte order, including equal replacement encodings");
+    Check(root.Enumerate("\udfff").Select(entry => entry.Name).Order(StringComparer.Ordinal)
+            .SequenceEqual(expected[1..4].Order(StringComparer.Ordinal)),
+        "invalid surrogate in a literal pattern matches replacement bytes");
+
+    static string ConvertToUtf8Hex(string name) => Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(name));
 }
 
 static void TestEnumerationTiming()
@@ -96,22 +130,31 @@ static void TestEnumerationTiming()
     var backend = new MemoryBackend();
     var root = Open(backend, "", CreateDisposition.Open);
     var entries = root.Enumerate("*");
+    var emptyPatternEntries = root.Enumerate("");
     using (var iterator = entries.GetEnumerator())
     {
-        Open(backend, "a", CreateDisposition.Create);
-        Open(backend, "b", CreateDisposition.Create).Write(0, [1]);
-        Check(iterator.MoveNext() && iterator.Current.Name == "a", "enumeration sees files created before the first move");
-        Check(iterator.MoveNext() && iterator.Current.Name == "b" && iterator.Current.Size == 1, "first iteration sees written data");
+        Open(backend, "\ue000", CreateDisposition.Create);
+        Open(backend, "\U00010000", CreateDisposition.Create).Write(0, [1]);
+        Check(iterator.MoveNext() && iterator.Current.Name == "\ue000", "enumeration sees files created before the first move");
+        Check(iterator.MoveNext() && iterator.Current.Name == "\U00010000" && iterator.Current.Size == 1,
+            "first iteration sees written data");
         Check(!iterator.MoveNext(), "first iteration reached the end");
     }
 
-    backend.Remove("a");
-    var renamed = Open(backend, "b", CreateDisposition.Open);
-    ((IRenamer)renamed).Rename("d", replaceIfExists: false);
+    (string Name, long Size)[] initial = [("\ue000", 0L), ("\U00010000", 1L)];
+    Check(emptyPatternEntries.Select(entry => (entry.Name, entry.Size)).SequenceEqual(initial),
+        "empty pattern sees the initial files");
+
+    backend.Remove("\ue000");
+    var renamed = Open(backend, "\U00010000", CreateDisposition.Open);
+    ((IRenamer)renamed).Rename("\U00010002", replaceIfExists: false);
     renamed.Write(1, [2]);
-    Open(backend, "c", CreateDisposition.Create);
-    Check(entries.Select(entry => (entry.Name, entry.Size)).SequenceEqual([("c", 0L), ("d", 2L)]),
-        "reusing the enumerable sees current names and metadata");
+    Open(backend, "\ufffd", CreateDisposition.Create);
+    Open(backend, "\U00010001", CreateDisposition.Create);
+    (string Name, long Size)[] updated = [("\ufffd", 0L), ("\U00010001", 0L), ("\U00010002", 2L)];
+    foreach (var sequence in new[] { entries, emptyPatternEntries })
+        Check(sequence.Select(entry => (entry.Name, entry.Size)).SequenceEqual(updated),
+            "reusing the enumerable sees current names and metadata");
 }
 
 static async Task TestPausedEnumerationAsync()
