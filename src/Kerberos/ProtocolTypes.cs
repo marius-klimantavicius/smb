@@ -1,6 +1,7 @@
 using System.Formats.Asn1;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 
 namespace Smb.Kerberos;
 
@@ -80,6 +81,10 @@ public sealed record PrincipalName(PrincipalNameType Type, IReadOnlyList<string>
 
     public override string ToString() => string.Join('/', Components);
 
+    public static PrincipalName Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
+
+    public byte[] Encode() => KerberosAsn.Encode(Write);
+
     internal static PrincipalName Read(AsnReader parent)
     {
         AsnReader sequence = parent.ReadSequence();
@@ -107,9 +112,13 @@ public sealed record PrincipalName(PrincipalNameType Type, IReadOnlyList<string>
     }
 }
 
-public sealed record EncryptionKey(EncryptionType Type, byte[] Value)
+public sealed record EncryptionKey(EncryptionType Type, [property: JsonIgnore] byte[] Value)
 {
     public static EncryptionKey Generate(EncryptionType type) => KerberosCryptography.GenerateKey(type);
+
+    public static EncryptionKey Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
+
+    public byte[] Encode() => KerberosAsn.Encode(Write);
 
     internal static EncryptionKey Read(AsnReader parent)
     {
@@ -131,14 +140,22 @@ public sealed record EncryptionKey(EncryptionType Type, byte[] Value)
 
 public sealed record EncryptedData(EncryptionType Type, uint KeyVersion, byte[] Cipher)
 {
+    private long? SignedKeyVersion { get; init; }
+
+    public static EncryptedData Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
+
+    public byte[] Encode() => KerberosAsn.Encode(Write);
+
     internal static EncryptedData Read(AsnReader parent)
     {
         AsnReader sequence = parent.ReadSequence();
         var type = (EncryptionType)KerberosAsn.ReadInt(sequence, 0);
-        uint version = KerberosAsn.HasField(sequence, 1) ? KerberosAsn.ReadUInt(sequence, 1) : 0;
+        long version = KerberosAsn.HasField(sequence, 1) ? KerberosAsn.ReadLong(sequence, 1) : 0;
+        if (version is < int.MinValue or > uint.MaxValue)
+            throw new AsnContentException("Invalid Kerberos key version.");
         byte[] cipher = KerberosAsn.ReadOctets(sequence, 2);
         sequence.ThrowIfNotEmpty();
-        return new(type, version, cipher);
+        return new(type, unchecked((uint)version), cipher) { SignedKeyVersion = version < 0 ? version : null };
     }
 
     internal void Write(AsnWriter writer)
@@ -147,7 +164,8 @@ public sealed record EncryptedData(EncryptionType Type, uint KeyVersion, byte[] 
         {
             KerberosAsn.WriteInt(writer, 0, (int)Type);
             if (KeyVersion != 0)
-                KerberosAsn.WriteInt(writer, 1, KeyVersion);
+                KerberosAsn.WriteInt(writer, 1,
+                    SignedKeyVersion is long signed && unchecked((uint)signed) == KeyVersion ? signed : KeyVersion);
             KerberosAsn.WriteOctets(writer, 2, Cipher);
         }
     }
@@ -155,6 +173,10 @@ public sealed record EncryptedData(EncryptionType Type, uint KeyVersion, byte[] 
 
 public sealed record KerberosChecksum(int Type, byte[] Value)
 {
+    public static KerberosChecksum Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
+
+    public byte[] Encode() => KerberosAsn.Encode(Write);
+
     internal static KerberosChecksum Read(AsnReader parent)
     {
         AsnReader sequence = parent.ReadSequence();
@@ -175,6 +197,18 @@ public sealed record KerberosChecksum(int Type, byte[] Value)
 
 public sealed record HostAddress(int Type, byte[] Address)
 {
+    public static HostAddress Parse(string endpoint)
+    {
+        KerberosEndpoint parsed = KerberosEndpoint.Parse(endpoint, 0);
+        if (parsed.Port == 0 || !IPAddress.TryParse(parsed.Host, out IPAddress? address))
+            throw new FormatException("A Kerberos host address must be an IP endpoint.");
+        return FromIpAddress(address);
+    }
+
+    public static HostAddress Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
+
+    public byte[] Encode() => KerberosAsn.Encode(Write);
+
     public static HostAddress FromIpAddress(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6)
@@ -223,7 +257,10 @@ public sealed record HostAddress(int Type, byte[] Address)
 public sealed record AuthorizationData(int Type, byte[] Data)
 {
     public static IReadOnlyList<AuthorizationData> Decode(ReadOnlyMemory<byte> encoding)
-        => ReadSequence(new(encoding, AsnEncodingRules.DER));
+        => KerberosAsn.Decode(encoding, ReadSequence);
+
+    public static byte[] EncodeSequence(IReadOnlyList<AuthorizationData> entries)
+        => KerberosAsn.Encode(writer => WriteSequence(writer, entries));
 
     internal static IReadOnlyList<AuthorizationData> ReadSequence(AsnReader parent)
     {
@@ -263,4 +300,67 @@ public readonly record struct KerberosFlags(uint Value)
         uint mask = 0x8000_0000u >> index;
         return new(set ? Value | mask : Value & ~mask);
     }
+}
+
+public sealed record KerberosTypedData(int Type, byte[]? Data)
+{
+    public static IReadOnlyList<KerberosTypedData> DecodeSequence(ReadOnlyMemory<byte> encoding)
+    {
+        var result = new List<KerberosTypedData>();
+        var parent = new AsnReader(encoding, AsnEncodingRules.DER);
+        AsnReader sequence = parent.ReadSequence();
+        while (sequence.HasData)
+        {
+            AsnReader item = sequence.ReadSequence();
+            int type = KerberosAsn.ReadInt(item, 0);
+            byte[]? data = KerberosAsn.HasField(item, 1) ? KerberosAsn.ReadOctets(item, 1) : null;
+            item.ThrowIfNotEmpty();
+            result.Add(new(type, data));
+        }
+        parent.ThrowIfNotEmpty();
+        return result.AsReadOnly();
+    }
+
+    public static byte[] EncodeSequence(IReadOnlyList<KerberosTypedData> data)
+    {
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        using (writer.PushSequence())
+            foreach (KerberosTypedData element in data)
+                using (writer.PushSequence())
+                {
+                    KerberosAsn.WriteInt(writer, 0, element.Type);
+                    if (element.Data is not null)
+                        KerberosAsn.WriteOctets(writer, 1, element.Data);
+                }
+        return writer.Encode();
+    }
+}
+
+public sealed record KdcIssuedAuthorizationData(KerberosChecksum Checksum, IReadOnlyList<AuthorizationData> Entries)
+{
+    public string? IssuerRealm { get; init; }
+    public PrincipalName? Issuer { get; init; }
+
+    public static KdcIssuedAuthorizationData Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, parent =>
+    {
+        AsnReader reader = parent.ReadSequence();
+        var checksum = KerberosAsn.Read(reader, 0, KerberosChecksum.Read);
+        string? realm = KerberosAsn.HasField(reader, 1) ? KerberosAsn.ReadString(reader, 1) : null;
+        var name = KdcRequestBody.ReadOptionalPrincipal(reader, 2);
+        var entries = KerberosAsn.Read(reader, 3, AuthorizationData.ReadSequence);
+        reader.ThrowIfNotEmpty();
+        return new KdcIssuedAuthorizationData(checksum, entries) { IssuerRealm = realm, Issuer = name };
+    });
+}
+
+public sealed record ConditionalAuthorizationData(int ConditionCount, IReadOnlyList<AuthorizationData> Entries)
+{
+    public static ConditionalAuthorizationData Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, parent =>
+    {
+        AsnReader reader = parent.ReadSequence();
+        int count = KerberosAsn.ReadInt(reader, 0);
+        var entries = KerberosAsn.Read(reader, 1, AuthorizationData.ReadSequence);
+        reader.ThrowIfNotEmpty();
+        return new ConditionalAuthorizationData(count, entries);
+    });
 }

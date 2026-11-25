@@ -7,7 +7,21 @@ namespace Smb.Kerberos;
 
 public sealed record EncryptionProfile(
     EncryptionType Type, string Name, int KeySize, int SeedSize, int ConfounderSize,
-    int ChecksumSize, int ChecksumType, HashAlgorithmName Hash, int DefaultIterations);
+    int ChecksumSize, int ChecksumType, HashAlgorithmName Hash, int DefaultIterations)
+{
+    public int CipherBlockBits => Type switch
+    {
+        EncryptionType.Des3CbcSha1 => 64,
+        EncryptionType.Rc4Hmac => 8,
+        _ => 128
+    };
+
+    public int MessageBlockSize => Type == EncryptionType.Des3CbcSha1 ? 8 : 1;
+    public int ReportedKeySize => Type == EncryptionType.Aes256CtsHmacSha384 ? SeedSize : KeySize;
+    public int KeySeedBits => SeedSize * 8;
+    public int IntegrityBits => ChecksumSize * 8;
+    public string DefaultParameters => DefaultIterations == 0 ? string.Empty : DefaultIterations.ToString("x8");
+}
 
 public static class KerberosCryptography
 {
@@ -116,14 +130,41 @@ public static class KerberosCryptography
             }
         }
 
-        if (IsSha2(profile))
-            salt = profile.Name + "\0" + salt;
-        uint count = iterations ?? (uint)profile.DefaultIterations;
-        byte[] initial = Rfc2898DeriveBytes.Pbkdf2(password, Encoding.UTF8.GetBytes(salt),
-            checked((int)Math.Max(count, 1)), profile.Hash, profile.KeySize);
+        byte[] initial = DerivePbkdf2(type, password, IsSha2(profile) ? Sha2Salt(profile, salt) : salt,
+            iterations ?? (uint)profile.DefaultIterations);
         try { return new(type, DeriveKey(type, initial, "kerberos"u8)); }
         finally { CryptographicOperations.ZeroMemory(initial); }
     }
+
+    public static byte[] DerivePbkdf2(EncryptionType type, string password, string salt, uint iterations)
+    {
+        EncryptionProfile profile = GetProfile(type);
+        if (profile.DefaultIterations == 0)
+            throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The profile does not derive keys using PBKDF2.");
+        return Rfc2898DeriveBytes.Pbkdf2(password, Encoding.UTF8.GetBytes(salt),
+            checked((int)Math.Max(iterations, 1)), profile.Hash, profile.KeySize);
+    }
+
+    public static uint ParseIterationParameters(string parameters)
+    {
+        byte[] bytes = Convert.FromHexString(parameters);
+        if (bytes.Length != sizeof(uint))
+            throw new FormatException("Kerberos string-to-key parameters must contain four bytes.");
+        return BinaryPrimitives.ReadUInt32BigEndian(bytes);
+    }
+
+    public static string FormatIterationParameters(uint iterations)
+        => iterations.ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static string Sha2Salt(EncryptionProfile profile, string salt) => profile.Name + "\0" + salt;
+
+    public static byte[] ChecksumUsage(uint usage) => Usage(usage, 0x99);
+
+    public static byte[] EncryptionUsage(uint usage) => Usage(usage, 0xAA);
+
+    public static byte[] IntegrityUsage(uint usage) => Usage(usage, 0x55);
+
+    public static byte[] MicrosoftMessageType(uint usage) => Rc4Usage(usage);
 
     public static byte[] DeriveKey(EncryptionType type, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
     {
@@ -138,9 +179,45 @@ public static class KerberosCryptography
             return Sha2Kdf(profile.Hash, baseKey, label, [], longKey ? 32 : profile.SeedSize);
         }
 
+        byte[] random = DeriveRandom(type, baseKey, label);
+        try { return RandomToKey(type, random); }
+        finally { CryptographicOperations.ZeroMemory(random); }
+    }
+
+    public static byte[] DeriveRandom(EncryptionType type, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
+    {
+        EncryptionProfile profile = GetProfile(type);
+        if (IsSha2(profile))
+            return Sha2Kdf(profile.Hash, baseKey, "prf"u8, label, profile == Aes256Sha2 ? 6 : 4);
+
         ValidateKey(profile, baseKey);
-        byte[] current = NFold(label, profile.ConfounderSize);
+        byte[] current = NFold(label, profile.CipherBlockBits / 8);
         byte[] output = new byte[profile.SeedSize];
+        if (profile == Rc4)
+        {
+            for (int offset = 0; offset < output.Length; offset++)
+            {
+                byte[] next = LegacyKerberosCrypto.Rc4(baseKey, current);
+                CryptographicOperations.ZeroMemory(current);
+                current = next;
+                output[offset] = current[0];
+            }
+            CryptographicOperations.ZeroMemory(current);
+            return output;
+        }
+        if (profile == Des3 && DesCompatibility.IsRepeated(baseKey))
+        {
+            for (int offset = 0; offset < output.Length; offset += current.Length)
+            {
+                byte[] next = DesCompatibility.TransformRepeated(baseKey, current, true);
+                CryptographicOperations.ZeroMemory(current);
+                current = next;
+                current.AsSpan(0, Math.Min(current.Length, output.Length - offset)).CopyTo(output.AsSpan(offset));
+            }
+            CryptographicOperations.ZeroMemory(current);
+            return output;
+        }
+
         using SymmetricAlgorithm cipher = profile == Des3 ? TripleDES.Create() : Aes.Create();
         cipher.SetKey(baseKey);
         for (int offset = 0; offset < output.Length; offset += current.Length)
@@ -150,9 +227,89 @@ public static class KerberosCryptography
         }
 
         CryptographicOperations.ZeroMemory(current);
-        byte[] result = RandomToKey(type, output);
-        CryptographicOperations.ZeroMemory(output);
-        return result;
+        return output;
+    }
+
+    public static byte[] PseudoRandom(EncryptionType type, ReadOnlySpan<byte> key, ReadOnlySpan<byte> input)
+    {
+        EncryptionProfile profile = GetProfile(type);
+        byte[] hash = profile.Hash == HashAlgorithmName.MD5 ? MD5.HashData(input)
+            : profile.Hash == HashAlgorithmName.SHA256 ? SHA256.HashData(input)
+            : profile.Hash == HashAlgorithmName.SHA384 ? SHA384.HashData(input)
+            : SHA1.HashData(input);
+        byte[] randomKey = DeriveKey(type, key, "prf"u8);
+        try { return EncryptData(type, randomKey, hash.AsSpan(0, profile.MessageBlockSize)).Ciphertext; }
+        finally { CryptographicOperations.ZeroMemory(randomKey); }
+    }
+
+    public static (byte[] NextIv, byte[] Ciphertext) EncryptData(EncryptionType type, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data)
+    {
+        EncryptionProfile profile = GetProfile(type);
+        ValidateKey(profile, key);
+        if (profile == Rc4)
+            return ([], LegacyKerberosCrypto.Rc4(key, data));
+        if (profile == Des3)
+        {
+            byte[] padded = ZeroPad(data, 8);
+            var encrypted = TransformDes(key, padded, true);
+            CryptographicOperations.ZeroMemory(padded);
+            return (encrypted[^8..], encrypted);
+        }
+        if (data.IsEmpty)
+            return ([], []);
+
+        byte[] ciphertext = EncryptAesCts(key, data);
+        int start = data.Length <= 16 ? 0 : ((data.Length - 1) / 16 - 1) * 16;
+        return (ciphertext.AsSpan(start, 16).ToArray(), ciphertext);
+    }
+
+    public static byte[] DecryptData(EncryptionType type, ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
+    {
+        EncryptionProfile profile = GetProfile(type);
+        ValidateKey(profile, key);
+        if (profile == Rc4)
+            return LegacyKerberosCrypto.Rc4(key, data);
+        if (data.Length < profile.CipherBlockBits / 8)
+            throw new KerberosException(KerberosErrorCode.BadIntegrity, "Ciphertext is shorter than one block.");
+        return profile == Des3 ? TransformDes(key, data, false) : DecryptAesCts(key, data);
+    }
+
+    public static byte[] ZeroPad(ReadOnlySpan<byte> data, int blockSize)
+    {
+        ValidatePaddingInput(data, blockSize);
+        int padding = (blockSize - data.Length % blockSize) % blockSize;
+        byte[] padded = new byte[checked(data.Length + padding)];
+        data.CopyTo(padded);
+        return padded;
+    }
+
+    public static byte[] Pkcs7Pad(ReadOnlySpan<byte> data, int blockSize)
+    {
+        ValidatePaddingInput(data, blockSize);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(blockSize, byte.MaxValue);
+        int padding = blockSize - data.Length % blockSize;
+        byte[] padded = new byte[checked(data.Length + padding)];
+        data.CopyTo(padded);
+        padded.AsSpan(data.Length).Fill((byte)padding);
+        return padded;
+    }
+
+    public static byte[] Pkcs7Unpad(ReadOnlySpan<byte> data, int blockSize)
+    {
+        ValidatePaddingInput(data, blockSize);
+        int padding = data[^1];
+        if (data.Length % blockSize != 0 || padding == 0 || padding > data.Length ||
+            data[^padding..].ContainsAnyExcept((byte)padding))
+            throw new FormatException("Invalid PKCS#7 padding.");
+        return data[..^padding].ToArray();
+    }
+
+    private static void ValidatePaddingInput(ReadOnlySpan<byte> data, int blockSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(blockSize);
+        if (data.IsEmpty)
+            throw new ArgumentException("Data cannot be empty.", nameof(data));
     }
 
     public static byte[] NFold(ReadOnlySpan<byte> input, int outputLength)
@@ -413,6 +570,8 @@ public static class KerberosCryptography
 
     private static byte[] TransformDes(ReadOnlySpan<byte> key, ReadOnlySpan<byte> input, bool encrypt)
     {
+        if (DesCompatibility.IsRepeated(key))
+            return DesCompatibility.TransformRepeated(key, input, encrypt);
         using TripleDES des = TripleDES.Create();
         des.SetKey(key);
         return encrypt ? des.EncryptCbc(input, DesIv, PaddingMode.None) : des.DecryptCbc(input, DesIv, PaddingMode.None);

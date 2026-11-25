@@ -1,6 +1,7 @@
 using System.Formats.Asn1;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -9,9 +10,21 @@ namespace Smb.Kerberos;
 public sealed record KerberosIdentity(string Username, string Realm, DateTimeOffset ValidUntil, IReadOnlyList<string> Groups)
 {
     public Guid SessionId { get; init; } = Guid.NewGuid();
+    public KerberosCredentials? Credentials { get; internal init; }
+    public DateTimeOffset AuthTime => Credentials?.AuthTime ?? default;
 
     internal static KerberosIdentity FromAcceptance(KerberosAcceptance acceptance)
-        => new(acceptance.Username, acceptance.Realm, acceptance.ValidUntil, acceptance.Groups);
+        => acceptance.Credentials is { } credentials
+            ? FromCredentials(credentials)
+            : new(acceptance.Username, acceptance.Realm, acceptance.ValidUntil, acceptance.Groups);
+
+    internal static KerberosIdentity FromCredentials(KerberosCredentials credentials)
+        => new(credentials.Username, credentials.Realm, credentials.ValidUntil,
+            credentials.AuthorizationAttributes.Where(credentials.IsAuthorized).ToArray())
+        {
+            SessionId = credentials.SessionId,
+            Credentials = credentials
+        };
 }
 
 public interface IKerberosHttpSessions
@@ -26,6 +39,8 @@ public static class KerberosHttp
     public const string AuthorizationHeader = "Authorization";
     public const string AuthenticateHeader = "WWW-Authenticate";
     private const string UnauthorizedMessage = "Unauthorised.\n\n";
+    private static readonly string incomplete = Negotiate(SpnegoState.AcceptIncomplete, Spnego.KerberosOid);
+    private static readonly string reject = Negotiate(SpnegoState.Reject);
 
     public static async Task SetAuthorizationAsync(HttpRequestMessage request, KerberosClient client,
         string? servicePrincipal = null, CancellationToken cancellationToken = default)
@@ -33,7 +48,25 @@ public static class KerberosHttp
         if (string.IsNullOrEmpty(servicePrincipal))
         {
             Uri uri = request.RequestUri ?? throw new ArgumentException("Request URI is required.", nameof(request));
-            servicePrincipal = "HTTP/" + uri.IdnHost.TrimEnd('.').ToLowerInvariant();
+            string host = uri.IdnHost.TrimEnd('.');
+            if (!IPAddress.TryParse(host, out _))
+            {
+                try
+                {
+                    IPHostEntry entry = await Dns.GetHostEntryAsync(uri.IdnHost, AddressFamily.Unspecified, cancellationToken)
+                        .ConfigureAwait(false);
+                    host = entry.HostName.TrimEnd('.');
+                }
+                catch (SocketException)
+                {
+                    // The name in the URL can still identify the Kerberos service principal.
+                }
+            }
+
+            host = host.ToLowerInvariant();
+            servicePrincipal = "HTTP/" + host;
+            string authorityHost = uri.HostNameType == UriHostNameType.IPv6 && !host.StartsWith('[') ? "[" + host + "]" : host;
+            request.Headers.Host = uri.IsDefaultPort ? authorityHost : authorityHost + ":" + uri.Port;
         }
 
         KerberosClientContext context = await client.CreateSpnegoTokenAsync(servicePrincipal,
@@ -54,68 +87,98 @@ public static class KerberosHttp
     {
         if (sessions is not null)
         {
-            KerberosIdentity? existing = await sessions.FindAsync(context.Request, cancellationToken).ConfigureAwait(false);
-            if (existing is not null && existing.ValidUntil > (clock ?? TimeProvider.System).GetUtcNow())
+            KerberosIdentity? existing = null;
+            try { existing = await sessions.FindAsync(context.Request, cancellationToken).ConfigureAwait(false); }
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                service.Log($"{context.Request.RemoteEndPoint} - SPNEGO session read failed: {exception.Message}");
+            }
+            if (existing is not null && existing.ValidUntil > (clock ?? service.Clock).GetUtcNow())
+            {
+                service.Log($"{context.Request.RemoteEndPoint} - SPNEGO request served under session {existing.SessionId}");
                 await handler(context, existing, cancellationToken).ConfigureAwait(false);
                 return;
             }
         }
 
-        if (!AuthenticationHeaderValue.TryParse(context.Request.Headers[AuthorizationHeader], out var header) ||
-            !string.Equals(header.Scheme, Scheme, StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(header.Parameter))
+        string? authorization = context.Request.Headers[AuthorizationHeader];
+        if (authorization is null || !authorization.StartsWith(Scheme + " ", StringComparison.OrdinalIgnoreCase))
         {
-            await UnauthorizedAsync(context.Response, Scheme, cancellationToken).ConfigureAwait(false);
+            await ErrorAsync(context.Response, HttpStatusCode.Unauthorized, UnauthorizedMessage, Scheme, cancellationToken)
+                .ConfigureAwait(false);
             return;
         }
 
-        byte[] token;
-        try { token = Convert.FromBase64String(header.Parameter); }
-        catch (FormatException)
-        {
-            await UnauthorizedAsync(context.Response, Negotiate(SpnegoState.AcceptIncomplete, Spnego.KerberosOid), cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
+        string parameter = authorization[(Scheme.Length + 1)..];
+        ApplicationRequest request;
+        string? challenge = null;
         try
         {
-            var (initial, response) = Spnego.Decode(token);
-            bool hasKerberos = initial?.Mechanisms.Any(IsKerberos) ?? IsKerberos(response?.SupportedMechanism);
-            if (!hasKerberos)
-            {
-                await UnauthorizedAsync(context.Response, Negotiate(SpnegoState.Reject), cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            if (initial?.MechanismToken is null && response?.ResponseToken is null)
-            {
-                await UnauthorizedAsync(context.Response, Negotiate(SpnegoState.AcceptIncomplete, Spnego.KerberosOid), cancellationToken).ConfigureAwait(false);
-                return;
-            }
+            if (parameter.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('+' or '/' or '=' or '\r' or '\n')))
+                throw new FormatException("Invalid Base64 in the Negotiate header.");
+            request = ReadApplicationRequest(Convert.FromBase64String(parameter), out challenge);
         }
-        catch (AsnContentException)
+        catch (Exception exception) when (exception is FormatException or AsnContentException or KerberosException or OverflowException)
         {
-            try { Spnego.DecodeKerberosRequest(token); }
-            catch (Exception exception) when (exception is AsnContentException or KerberosException or OverflowException)
-            {
-                await UnauthorizedAsync(context.Response, Negotiate(SpnegoState.AcceptIncomplete, Spnego.KerberosOid), cancellationToken).ConfigureAwait(false);
-                return;
-            }
+            service.Log($"{context.Request.RemoteEndPoint} - SPNEGO validation error: {exception.Message}");
+            await ErrorAsync(context.Response, HttpStatusCode.Unauthorized, UnauthorizedMessage, challenge ?? incomplete, cancellationToken)
+                .ConfigureAwait(false);
+            return;
         }
 
         KerberosAcceptance acceptance;
-        try { acceptance = service.Accept(token, context.Request.RemoteEndPoint?.Address); }
-        catch (KerberosException)
+        try { acceptance = service.Verify(request, context.Request.RemoteEndPoint?.Address); }
+        catch (KerberosException exception)
         {
-            await UnauthorizedAsync(context.Response, Negotiate(SpnegoState.Reject), cancellationToken).ConfigureAwait(false);
+            service.Log($"{context.Request.RemoteEndPoint} - SPNEGO validation error: {exception.Message}");
+            await ErrorAsync(context.Response, HttpStatusCode.Unauthorized, UnauthorizedMessage, reject, cancellationToken)
+                .ConfigureAwait(false);
             return;
         }
 
-        KerberosIdentity identity = KerberosIdentity.FromAcceptance(acceptance);
         CryptographicOperations.ZeroMemory(acceptance.SessionKey);
+        KerberosIdentity identity = KerberosIdentity.FromAcceptance(acceptance);
         if (sessions is not null)
-            await sessions.StoreAsync(context, identity, cancellationToken).ConfigureAwait(false);
+        {
+            try { await sessions.StoreAsync(context, identity, cancellationToken).ConfigureAwait(false); }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                service.Log($"{context.Request.RemoteEndPoint} - SPNEGO session creation failed: {exception.Message}");
+                await ErrorAsync(context.Response, HttpStatusCode.InternalServerError, "Internal Server Error\n", null, cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+            service.Log($"{context.Request.RemoteEndPoint} {identity.Username}@{identity.Realm} - SPNEGO new session ({identity.SessionId}) created");
+        }
         context.Response.Headers[AuthenticateHeader] = Scheme + " " + Convert.ToBase64String(acceptance.OutputToken);
+        service.Log($"{context.Request.RemoteEndPoint} {identity.Username}@{identity.Realm} - SPNEGO authentication succeeded");
         await handler(context, identity, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static ApplicationRequest ReadApplicationRequest(byte[] token, out string? challenge)
+    {
+        challenge = null;
+        SpnegoInitialToken? initial;
+        SpnegoResponseToken? response;
+        try { (initial, response) = Spnego.Decode(token); }
+        catch (AsnContentException)
+        {
+            KerberosMechanismToken mechanismToken = KerberosMechanismToken.Decode(token);
+            challenge = reject;
+            return mechanismToken.Request ?? throw new AsnContentException("Expected a Kerberos application request.");
+        }
+
+        string? mechanism = initial is null ? response?.SupportedMechanism : initial.Mechanisms.FirstOrDefault();
+        if (!IsKerberos(mechanism))
+        {
+            challenge = reject;
+            throw new AsnContentException("Unsupported SPNEGO mechanism.");
+        }
+        byte[]? mechanismBytes = initial?.MechanismToken ?? response?.ResponseToken;
+        if (mechanismBytes is null)
+            throw new AsnContentException("SPNEGO requires a Kerberos mechanism token.");
+        challenge = reject;
+        return Spnego.DecodeKerberosRequest(mechanismBytes);
     }
 
     public static async Task<KerberosIdentity> AuthenticateBasicAsync(string authorization,
@@ -163,12 +226,15 @@ public static class KerberosHttp
     private static string Negotiate(SpnegoState state, string? mechanism = null)
         => Scheme + " " + Convert.ToBase64String(new SpnegoResponseToken(state, mechanism).Encode());
 
-    private static async Task UnauthorizedAsync(HttpListenerResponse response, string authenticate, CancellationToken cancellationToken)
+    private static async Task ErrorAsync(HttpListenerResponse response, HttpStatusCode status, string message,
+        string? authenticate, CancellationToken cancellationToken)
     {
-        response.StatusCode = (int)HttpStatusCode.Unauthorized;
-        response.Headers[AuthenticateHeader] = authenticate;
+        response.StatusCode = (int)status;
+        if (authenticate is not null)
+            response.Headers[AuthenticateHeader] = authenticate;
+        response.Headers["X-Content-Type-Options"] = "nosniff";
         response.ContentType = "text/plain; charset=utf-8";
-        byte[] bytes = Encoding.UTF8.GetBytes(UnauthorizedMessage);
+        byte[] bytes = Encoding.UTF8.GetBytes(message);
         response.ContentLength64 = bytes.Length;
         await response.OutputStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
     }
@@ -181,8 +247,11 @@ public sealed class KerberosHttpClient : IDisposable
     private readonly HttpClient http;
     private readonly bool ownsClient;
 
+    /// <summary>Creates an HTTP client that answers Kerberos challenges and follows redirects.</summary>
+    /// <remarks>When supplying a transport, disable its automatic redirects and use a separate cookie jar per Kerberos identity.</remarks>
     public KerberosHttpClient(KerberosClient kerberos, string? servicePrincipal = null, HttpClient? http = null)
     {
+        ArgumentNullException.ThrowIfNull(kerberos);
         this.kerberos = kerberos;
         this.servicePrincipal = servicePrincipal;
         ownsClient = http is null;
@@ -191,27 +260,96 @@ public sealed class KerberosHttpClient : IDisposable
 
     public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         byte[]? payload = request.Content is null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        HttpResponseMessage response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (response.StatusCode != HttpStatusCode.Unauthorized ||
-            !response.Headers.WwwAuthenticate.Any(value => string.Equals(value.Scheme, KerberosHttp.Scheme, StringComparison.OrdinalIgnoreCase)))
-            return response;
-
-        response.Dispose();
-        using var retry = new HttpRequestMessage(request.Method, request.RequestUri)
+        HttpRequestMessage current = request;
+        bool authenticated = request.Headers.Authorization?.Scheme.Equals(KerberosHttp.Scheme, StringComparison.OrdinalIgnoreCase) == true;
+        Uri? firstOrigin = null;
+        int redirects = 0;
+        try
         {
-            Version = request.Version,
-            VersionPolicy = request.VersionPolicy,
+            while (true)
+            {
+                HttpResponseMessage response = await http.SendAsync(current, cancellationToken).ConfigureAwait(false);
+                firstOrigin ??= current.RequestUri;
+                if (!authenticated && IsNegotiateChallenge(response) &&
+                    (string.IsNullOrEmpty(servicePrincipal) ||
+                        firstOrigin is not null && current.RequestUri is { } currentUri && SameOrigin(firstOrigin, currentUri)))
+                {
+                    response.Dispose();
+                    HttpRequestMessage retry = Copy(current, current.Method, current.RequestUri, payload);
+                    if (current != request)
+                        current.Dispose();
+                    current = retry;
+                    await KerberosHttp.SetAuthorizationAsync(current, kerberos, servicePrincipal, cancellationToken).ConfigureAwait(false);
+                    authenticated = true;
+                    continue;
+                }
+
+                Uri? source = current.RequestUri;
+                if (source is null || !IsRedirect(response.StatusCode) || response.Headers.Location is not { } location ||
+                    !Uri.TryCreate(source, location, out Uri? target) || target.Scheme is not ("http" or "https") ||
+                    source.Scheme == "https" && target.Scheme == "http")
+                    return response;
+
+                HttpStatusCode status = response.StatusCode;
+                response.Dispose();
+                if (++redirects >= 10)
+                    throw new HttpRequestException("Stopped after 10 HTTP redirects.");
+                HttpMethod method = current.Method;
+                if (status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther)
+                {
+                    method = method == HttpMethod.Head ? HttpMethod.Head : HttpMethod.Get;
+                    payload = null;
+                }
+                HttpRequestMessage redirect = Copy(current, method, target, payload);
+                redirect.Headers.Authorization = null;
+                redirect.Headers.ProxyAuthorization = null;
+                redirect.Headers.Host = null;
+                if (!SameOrigin(source, target))
+                    redirect.Headers.Remove("Cookie");
+                if (current != request)
+                    current.Dispose();
+                current = redirect;
+                authenticated = false;
+            }
+        }
+        finally
+        {
+            if (current != request)
+                current.Dispose();
+        }
+    }
+
+    private static bool IsNegotiateChallenge(HttpResponseMessage response)
+        => response.StatusCode == HttpStatusCode.Unauthorized && response.Headers.WwwAuthenticate.Any(value =>
+            string.Equals(value.Scheme, KerberosHttp.Scheme, StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrEmpty(value.Parameter));
+
+    private static bool IsRedirect(HttpStatusCode status)
+        => status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect;
+
+    private static bool SameOrigin(Uri first, Uri second)
+        => first.Scheme == second.Scheme && first.Port == second.Port &&
+            string.Equals(first.IdnHost, second.IdnHost, StringComparison.OrdinalIgnoreCase);
+
+    private static HttpRequestMessage Copy(HttpRequestMessage original, HttpMethod method, Uri? uri, byte[]? payload)
+    {
+        var copy = new HttpRequestMessage(method, uri)
+        {
+            Version = original.Version,
+            VersionPolicy = original.VersionPolicy,
             Content = payload is null ? null : new ByteArrayContent(payload)
         };
-        foreach (var header in request.Headers)
-            retry.Headers.TryAddWithoutValidation(header.Key, header.Value);
-        if (request.Content is not null && retry.Content is not null)
-            foreach (var header in request.Content.Headers)
-                retry.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
-
-        await KerberosHttp.SetAuthorizationAsync(retry, kerberos, servicePrincipal, cancellationToken).ConfigureAwait(false);
-        return await http.SendAsync(retry, cancellationToken).ConfigureAwait(false);
+        foreach (var option in original.Options)
+            copy.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
+        foreach (var header in original.Headers)
+            copy.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        if (original.Content is not null && copy.Content is not null)
+            foreach (var header in original.Content.Headers)
+                copy.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        return copy;
     }
 
     public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken cancellationToken = default)

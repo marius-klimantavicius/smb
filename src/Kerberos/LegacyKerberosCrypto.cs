@@ -45,9 +45,12 @@ internal static class LegacyKerberosCrypto
             for (int index = 0; index < utf8.Length;)
             {
                 Rune.DecodeFromUtf8(utf8.AsSpan(index), out Rune rune, out int consumed);
-                if (rune.Value > 0xFFFF)
+                if (rune.Value is > 0xFFFF and < 0x100000)
                     throw new ArgumentException("The character could not be encoded.", nameof(password));
-                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(index * 2), (ushort)rune.Value);
+                // The Go encoder reads the first two bytes of the hexadecimal
+                // code point. A six-digit value therefore drops its last byte.
+                int codePoint = rune.Value <= 0xFFFF ? rune.Value : rune.Value >> 8;
+                BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(index * 2), (ushort)codePoint);
                 index += consumed;
             }
             return Md4(bytes);

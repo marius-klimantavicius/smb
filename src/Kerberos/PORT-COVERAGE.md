@@ -1,0 +1,38 @@
+# Port coverage
+
+The pinned reference is gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf457bac38e6ad8f4684. Go 1.22.2 generated the deterministic cryptographic vectors. The repository-wide baseline separately ran the upstream suite with Go 1.26.0.
+
+The [Go API mapping](REFERENCE-API.md) lists the C# entry points and the compatibility choices for named upstream APIs.
+
+| Go package | C# entry points | Evidence |
+| --- | --- | --- |
+| gokrb5 | Assembly `Kerberos`, namespace `Smb.Kerberos` | Standalone Release build and NuGet package |
+| asn1tools | `KerberosAsn` for length encoding and application wrapping | DER message fixtures |
+| iana and subpackages | `KerberosIana` and typed enums | Original numeric assignments and Go aliases |
+| config | `KerberosConfiguration`, `KerberosLibraryDefaults`, `KerberosRealmConfiguration`, `KerberosEndpoint` | Config file, loopback DNS SRV ordering and fallback, and live explicit KDC endpoints |
+| types | `PrincipalName`, `EncryptionKey`, `EncryptedData`, `KerberosFlags`, `KerberosChecksum`, `HostAddress`, `AuthorizationData`, `KdcIssuedAuthorizationData`, `ConditionalAuthorizationData`, `KerberosTypedData`, `PreauthenticationData`, `EncryptionTypeInfo`, `KerberosAuthenticator` | Go/MIT ASN.1 vectors, including signed and large key version values |
+| credentials | `CredentialCache`, `CredentialCacheEntry`, `KerberosCredentials`, `ActiveDirectoryCredentials`, `KerberosIdentity`, client password/keytab/cache constructors | Go-validated FILE v1–v4 fixtures, native MIT client cache, Go gob in both directions, redacted JSON |
+| keytab | `Keytab`, `KeytabEntry` | Go-validated version 1 and pinned version 2 keytabs, MIT client keytab, and MIT/Samba AD acceptors |
+| crypto, crypto/common, crypto/etype, crypto/rfc3961, crypto/rfc3962, crypto/rfc4757, crypto/rfc8009 | `KerberosCryptography`, `EncryptionProfile` | Go reference output across all six profiles, including repeated-component Triple DES |
+| messages | `Ticket`, `ApplicationRequest`, `ApplicationReply`, `ApplicationReplyPart`, `KdcRequest`, `KdcRequestBody`, `KdcReply`, `KdcReplyPart`, `KerberosErrorMessage`, `KerberosSafeMessage`, `KerberosPrivateMessage`, `ProtectedMessageBody`, `KerberosCredentialMessage` | Pinned wire fixtures and live AS/TGS/AP exchanges |
+| krberror | `KerberosException`, `KerberosErrorMessage`, `KerberosOperationError` | Pinned KRB-ERROR bytes, Go operation chain format and live preauthentication errors |
+| client | `KerberosClient`, `KerberosClientOptions`, `KdcTransport`, `IKdcTransport` | MIT and Samba AD. TCP and UDP, password, keytab, FILE cache, trusted realm, user-to-user acquisition, and two short-ticket timer refreshes |
+| kadmin | `PasswordChangeData`, `PasswordChangeRequest`, `PasswordChangeReply`, `PasswordChangeResult`, `KerberosClient.ChangePasswordAsync` | Go packet fixtures and MIT password change, login with replacement, restoration, and login with original |
+| gssapi | `GssStatus`, `GssContextFlags`, `GssTokenFlags`, `GssMicToken`, `GssWrapToken` | Go MIC and integrity Wrap vectors |
+| service | `KerberosService`, `KerberosServiceOptions`, `KerberosAcceptance`, `KerberosReplayCache`, `KerberosHttp.AuthenticateBasicAsync` | MIT and AD token acceptance, shared replay rejection, subkey selection, and PAC groups |
+| spnego | `Spnego`, `SpnegoInitialToken`, `SpnegoResponseToken`, `KerberosMechanismToken`, `KerberosHttp`, `KerberosHttpClient`, `KerberosCookieSessions` | Go wire and Gorilla cookie vectors, HTTP SPNEGO with MIT/AD, and pinned Go decoding managed session cookies |
+| pac | `KerberosPac`, `PacLogonInfo`, `PacDelegationInfo`, `PacDeviceInfo`, `PacClaims`, `VerifiedKerberosPac` | Signed Go and Samba AD PACs, Go logon and claim fixtures, and the pinned HPACK compression quirk |
+| examples | README client and service samples, `examples/Kerberos.Http` with cancellable periodic ticket requests, live test scenarios for keytab, cache, password, and renewals | MIT and Samba AD end to end |
+
+## Behavior and remaining verification
+
+- The application-facing service and cookie store use secure typed identities. The Go gob codec covers the credential snapshot fields, built-in scalar values, homogeneous scalar arrays, nested string-keyed metadata, and the registered AD identity type. JSON diagnostics omit key material. Arbitrary Go-registered application types and Go-specific numeric interface aliases have no managed projection.
+- Ticket grants come from a KDC. The KRB-CRED encrypted payload and PAC credential buffers remain opaque. Ticket issuance and delegated credential extraction are outside the port.
+- The process-wide replay cache expires entries periodically, with the retention set by first use, and checks and adds atomically. A custom time provider gets a separate cache for deterministic verification. Standalone service verification rejects a presented invalid PAC by default. The SMB adapter treats PAC errors as best-effort.
+- The Triple DES compatibility path handles adjacent components that the BCL rejects. AES-256 SHA-384 reports the upstream 24-byte seed and integrity key size, and uses the 32-byte encryption key required by AES.
+- The XPRESS Huffman tag follows gokrb5's pinned RPC dependency by decoding HPACK Huffman. LZNT1 and plain XPRESS remain unsupported in both. Device and delegation NDR decoding still need independent packet fixtures.
+- MIC and integrity-only Wrap token behavior matches the pinned Go implementation. Complete GSS sealing, client verification of AP-REP mutual authentication, and general FAST armoring are beyond the pinned Go implementation.
+- Malformed lengths and truncated fields return managed errors. The DER codecs support 32-bit Kerberos flag sets. Keytab v1 writes the realm-inclusive component count required by the file format. The Go v1 serializer can omit it on re-encoding an existing file.
+- The service address override maps to `KerberosServiceOptions.ClientAddress`. Configure `noaddresses = true` for the rootless Podman KDC fixture so translated source addresses do not invalidate address-bound tickets.
+- The isolated upstream `gokrb5:kdc-latest` served all six encryption profiles. All twelve combinations of profile and password or keytab completed AS exchange, TGS exchange, and strict service verification. The test suite also covers split TCP length prefixes, truncated replies, a 257 KiB KDC reply, and DNS UDP-to-TCP fallback through the standalone Pipelines transport.
+- Older FILE cache and keytab variants pass differential parsing fixtures. Their interoperability with old native tools remains unverified. Windows tests executed the reference fixture suite and SMB server tests separately. The live KDC evidence recorded here was collected on Linux.

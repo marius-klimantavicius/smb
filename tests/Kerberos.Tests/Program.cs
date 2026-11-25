@@ -47,7 +47,10 @@ foreach (string name in new[] { "as-reply", "tgs-reply" })
     bytes = Fixture(name);
     Bytes(bytes, KdcReply.Decode(bytes).Encode());
 }
-Equal(42u, KdcReplyPart.Decode(Fixture("encrypted-reply-part")).Nonce);
+bytes = Fixture("encrypted-reply-part");
+var kdcReplyPart = KdcReplyPart.Decode(bytes);
+Equal(42u, kdcReplyPart.Nonce);
+Bytes(bytes, kdcReplyPart.Encode());
 bytes = Fixture("krb-error");
 Bytes(bytes, KerberosErrorMessage.Decode(bytes).Encode());
 bytes = Fixture("krb-safe");
@@ -58,10 +61,22 @@ bytes = Fixture("krb-priv-part");
 Bytes(bytes, ProtectedMessageBody.DecodePrivate(bytes).EncodePrivate());
 bytes = Fixture("krb-cred");
 Bytes(bytes, KerberosCredentialMessage.Decode(bytes).Encode());
+bytes = Fixture("typed-data");
+Bytes(bytes, KerberosTypedData.EncodeSequence(KerberosTypedData.DecodeSequence(bytes)));
 Bytes(Fixture("kpasswd-change-data"), new PasswordChangeData("newpassword"u8.ToArray(),
     new(PrincipalNameType.Principal, "testuser1"), "TEST.GOKRB5").Encode());
+bytes = Fixture("kpasswd-request");
+Bytes(bytes, PasswordChangeRequest.Decode(bytes).Encode());
 if (PasswordChangeReply.Decode(Fixture("kpasswd-reply")).PrivateMessage is null)
     throw new InvalidOperationException("Failed to decode kpasswd reply.");
+foreach (string name in new[] { "enc-data-signed-kvno", "enc-data-large-kvno" })
+{
+    bytes = Fixture(name);
+    Bytes(bytes, EncryptedData.Decode(bytes).Encode());
+}
+KerberosOperationError originalError = new(KerberosOperationError.EncodingError, "invalid value");
+KerberosOperationError operationError = originalError.Add(KerberosOperationError.MessageError, "read failed");
+Equal("[Root cause: Encoding_Error] KRBMessage_Handling_Error: read failed < invalid value", operationError.Message);
 
 var cache = CredentialCache.Decode(Fixture("ccache"));
 Equal((byte)4, cache.Version);
@@ -71,6 +86,61 @@ Equal(3, cache.Entries.Count);
 Equal(2, cache.GetEntries().Count());
 using (var cachedClient = KerberosClient.FromCredentialCache(cache, new()))
     Equal("testuser1", cachedClient.Principal.ToString());
+foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "legacy-formats.txt")))
+{
+    string[] pair = line.Split(' ', 2);
+    if (!BitConverter.IsLittleEndian && pair[0] is "keytab-v1" or "ccache-v1" or "ccache-v2")
+        continue;
+    byte[] encoding = Convert.FromHexString(pair[1]);
+    if (pair[0] == "keytab-v1")
+    {
+        Keytab legacy = Keytab.Decode(encoding);
+        Equal((byte)1, legacy.Version);
+        Equal("cifs/fixture.example", legacy.Entries[0].Principal.ToString());
+        Equal(257u, legacy.Entries[0].KeyVersion);
+        Equal((byte)1, Keytab.Decode(legacy.Encode()).Version);
+    }
+    else
+    {
+        CredentialCache legacy = CredentialCache.Decode(encoding);
+        Equal((byte)(pair[0][^1] - '0'), legacy.Version);
+        Equal("user", legacy.DefaultPrincipal.Principal.ToString());
+        Equal("SMB.TEST", legacy.DefaultPrincipal.Realm);
+        Equal("cifs/fixture.example", legacy.Entries[0].Service.Principal.ToString());
+        Equal(EncryptionType.Aes128CtsHmacSha1, legacy.Entries[0].SessionKey.Type);
+    }
+}
+
+KerberosCredentials credential = KerberosCredentials.DecodeGoGob(Fixture("credentials-gob"));
+Equal("alice", credential.Username);
+Equal("Alice Fixture", credential.DisplayName);
+Equal("SMB.TEST", credential.Realm);
+Equal("alice", credential.Principal.ToString());
+Equal(new DateTimeOffset(2025, 3, 7, 12, 30, 50, TimeSpan.Zero), credential.AuthTime);
+Equal(true, credential.Authenticated);
+Equal(true, credential.IsAuthorized("enabled"));
+Equal(false, credential.IsAuthorized("disabled"));
+Equal(42, credential.Attributes["number"].GetInt32());
+Equal("test", credential.Attributes["ou"].GetString()!);
+Equal(1000L, credential.GetActiveDirectory()!.UserID);
+Equal("S-1-5-21-1-2-3-513", credential.GetActiveDirectory()!.GroupMembershipSIDs[0]);
+credential.WithPassword("fixture-secret");
+Equal(false, credential.ToJson().Contains("fixture-secret", StringComparison.Ordinal));
+KerberosCredentials jsonCredential = KerberosCredentials.Decode(credential.Encode());
+Equal(false, jsonCredential.HasPassword);
+Equal(credential.SessionId, jsonCredential.SessionId);
+Equal(true, jsonCredential.IsAuthorized("enabled"));
+credential.SetAttribute("list", new[] { 3, 4, 5 });
+credential.SetAttribute("nested", new { Name = "nested", List = new[] { 7, 8 } });
+byte[] encodedCredentials = credential.EncodeGoGob();
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_WRITE_GOB") is { } gobFile)
+    File.WriteAllText(gobFile, Convert.ToHexString(encodedCredentials));
+KerberosCredentials gobCredential = KerberosCredentials.DecodeGoGob(encodedCredentials);
+Equal(false, gobCredential.HasPassword);
+Equal(credential.SessionId, gobCredential.SessionId);
+Equal(1000L, gobCredential.GetActiveDirectory()!.UserID);
+Equal(5, gobCredential.Attributes["list"][2].GetInt32());
+Equal(8, gobCredential.Attributes["nested"].GetProperty("List")[1].GetInt32());
 
 const string configurationText = """
     [libdefaults]
@@ -140,6 +210,20 @@ if (pac.GroupSids.Count == 0)
 Equal("lzhu", KerberosPac.DecodeLogonInfo(Fixture("pac-logon-ms")).EffectiveName);
 Equal(26, KerberosPac.DecodeLogonInfo(Fixture("pac-logon-ms")).Groups.Count);
 KerberosPac.DecodeLogonInfo(Fixture("pac-logon-trust"));
+var claims = KerberosPac.DecodeClaims(Fixture("pac-claims-mixed"));
+Equal(2, claims.Sources[0].Claims.Count);
+Equal(PacClaimType.Int64, claims.Sources[0].Claims[0].Type);
+Equal(28L, (long)claims.Sources[0].Claims[0].Values[0]);
+Equal(PacClaimType.String, claims.Sources[0].Claims[1].Type);
+Equal(4, KerberosPac.DecodeClaims(Fixture("pac-claims-multi-uint64")).Sources[0].Claims[0].Values.Count);
+Equal("str4", (string)KerberosPac.DecodeClaims(Fixture("pac-claims-multi-string")).Sources[0].Claims[0].Values[3]);
+Equal(PacClaimType.Int64, KerberosPac.DecodeClaims(Fixture("pac-claims-int64")).Sources[0].Claims[0].Type);
+Equal(PacClaimType.String, KerberosPac.DecodeClaims(Fixture("pac-claims-string")).Sources[0].Claims[0].Type);
+var compressedClaims = KerberosPac.DecodeClaims(Fixture("pac-claims-hpack"));
+Equal(PacClaimsCompression.XpressHuffman, compressedClaims.Compression);
+var uncompressedClaim = KerberosPac.DecodeClaims(Fixture("pac-claims-string")).Sources[0].Claims[0];
+Equal(uncompressedClaim.Id, compressedClaims.Sources[0].Claims[0].Id);
+Equal(uncompressedClaim.Values[0], compressedClaims.Sources[0].Claims[0].Values[0]);
 
 foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profiles.txt")))
 {
@@ -162,9 +246,64 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
     Fails(KerberosErrorCode.BadIntegrity, () => KerberosCryptography.Decrypt(cipher, key, 11));
 }
 
+foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-operations.txt")))
+{
+    string[] fields = line.Split(' ');
+    EncryptionType type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
+    byte[] key = Convert.FromHexString(fields[1]);
+    byte[] label = Convert.FromHexString(fields[2]);
+    byte[] payload = Convert.FromHexString(fields[3]);
+    byte[] expectedIv = Convert.FromHexString(fields[4]);
+    byte[] expectedCiphertext = Convert.FromHexString(fields[5]);
+    byte[] expectedRandom = Convert.FromHexString(fields[6]);
+    byte[] expectedDerived = Convert.FromHexString(fields[7]);
+    var (iv, ciphertext) = KerberosCryptography.EncryptData(type, key, payload);
+    Bytes(expectedIv, iv);
+    Bytes(expectedCiphertext, ciphertext);
+    byte[] padded = type == EncryptionType.Des3CbcSha1 ? KerberosCryptography.ZeroPad(payload, 8) : payload;
+    Bytes(padded, KerberosCryptography.DecryptData(type, key, ciphertext));
+    Bytes(expectedRandom, KerberosCryptography.DeriveRandom(type, key, label));
+    Bytes(expectedDerived, KerberosCryptography.DeriveKey(type, key, label));
+}
+
+foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "rc4-unicode.txt")))
+{
+    string[] pair = line.Split(' ');
+    string password = Encoding.UTF8.GetString(Convert.FromHexString(pair[0]));
+    if (pair[1] == "error")
+    {
+        try
+        {
+            KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty);
+            throw new InvalidOperationException("Unexpected RC4 supplementary-character support.");
+        }
+        catch (ArgumentException)
+        {
+        }
+    }
+    else
+        Bytes(Convert.FromHexString(pair[1]), KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty).Value);
+}
+
 var service = new KerberosService(Keytab.Decode(Fixture("service-keytab")));
 Fails(KerberosErrorCode.MessageType, () => service.Accept(new byte[] { 0xFF }));
 Fails(KerberosErrorCode.NoKey, () => service.Accept(Fixture("gss-ap-req")));
+var replay = new KerberosReplayCache();
+var application = PrincipalName.Parse("HTTP/service.fixture").Name;
+var unique = KerberosAuthenticator.Create("SMB.TEST", PrincipalName.Parse("replay-fixture").Name);
+int acceptedCount = 0;
+Parallel.For(0, 64, _ =>
+{
+    if (!replay.IsReplay(application, unique))
+        Interlocked.Increment(ref acceptedCount);
+});
+Equal(1, acceptedCount);
+replay.ClearOldEntries(TimeSpan.FromTicks(-1));
+Equal(false, replay.IsReplay(application, unique));
+await ClientLifecycleTests.CancellationAsync();
+await KdcTransportTests.RunAsync();
+await DnsDiscoveryTests.RunAsync();
+await KerberosHttpTests.RunAsync();
 
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
 {
@@ -175,19 +314,22 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     string username = Setting("KERBEROS_TEST_USERNAME");
     string password = Setting("KERBEROS_TEST_PASSWORD");
     string spn = Setting("KERBEROS_TEST_SERVICE");
+    string? passwordEndpoint = Environment.GetEnvironmentVariable("KERBEROS_TEST_KPASSWD");
+    bool udp = Environment.GetEnvironmentVariable("KERBEROS_TEST_UDP") == "1";
     var configuration = KerberosConfiguration.Parse($$"""
         [libdefaults]
         default_realm = {{realm}}
-        udp_preference_limit = 1
+        udp_preference_limit = {{(udp ? 32700 : 1)}}
         [realms]
         {{realm}} = {
             kdc = {{endpoint}}
+            kpasswd_server = {{passwordEndpoint ?? endpoint}}
         }
         """);
     using var client = KerberosClient.WithPassword(username, realm, password, configuration);
     bool expectPac = Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PAC") == "1";
-    var acceptor = new KerberosService(Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB")),
-        new() { RequireValidPac = expectPac });
+    Keytab acceptorKeytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
+    var acceptor = new KerberosService(acceptorKeytab, new() { RequireValidPac = expectPac });
     await client.LoginAsync();
     var first = await client.CreateSpnegoTokenAsync(spn);
     KerberosAcceptance accepted = acceptor.Accept(first.Token);
@@ -201,7 +343,13 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
             throw new InvalidOperationException("Expected the AD Domain Users SID in the verified PAC.");
         Console.WriteLine($"Verified PAC with {accepted.Groups.Count} group SIDs.");
     }
+    if (Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PARTIAL_PAC") == "1")
+    {
+        var partial = await client.CreateSpnegoTokenAsync(spn);
+        Fails(KerberosErrorCode.BadIntegrity, () => new KerberosService(acceptorKeytab).Accept(partial.Token));
+    }
     Fails(KerberosErrorCode.Repeat, () => acceptor.Accept(first.Token));
+    Fails(KerberosErrorCode.Repeat, () => new KerberosService(acceptorKeytab).Accept(first.Token));
     var second = await client.CreateSpnegoTokenAsync(spn, useSubkey: true, wrapSpnego: false);
     Bytes(second.SessionKey.Value, acceptor.Accept(second.Token).SessionKey);
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_KEYTAB") is { } clientKeytab)
@@ -247,7 +395,73 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     Equal(HttpStatusCode.OK, authenticated.StatusCode);
     Equal(username, await authenticated.Content.ReadAsStringAsync(deadline.Token));
     await httpServer;
+    await KerberosHttpTests.RunLiveAsync(client, acceptor, spn, username);
+
+    if (passwordEndpoint is not null)
+    {
+        string account = Setting("KERBEROS_TEST_KPASSWD_USERNAME");
+        string original = Setting("KERBEROS_TEST_KPASSWD_PASSWORD");
+        string replacement = Setting("KERBEROS_TEST_KPASSWD_REPLACEMENT");
+        using var changing = KerberosClient.WithPassword(account, realm, original, configuration);
+        Equal(PasswordChangeStatus.Success, (await changing.ChangePasswordAsync(replacement)).Status);
+        try
+        {
+            using var verification = KerberosClient.WithPassword(account, realm, replacement, configuration);
+            await verification.LoginAsync();
+        }
+        finally
+        {
+            Equal(PasswordChangeStatus.Success, (await changing.ChangePasswordAsync(original)).Status);
+        }
+        using var restored = KerberosClient.WithPassword(account, realm, original, configuration);
+        await restored.LoginAsync();
+        Console.WriteLine("Kerberos password change and restoration passed.");
+    }
+    if (Environment.GetEnvironmentVariable("KERBEROS_TEST_RENEW") == "1")
+    {
+        await ClientLifecycleTests.RenewAsync(username, realm, password, configuration);
+        Console.WriteLine("Kerberos scheduled client renewal passed.");
+    }
+    if (Environment.GetEnvironmentVariable("KERBEROS_TEST_U2U") == "1")
+    {
+        Ticket verifyingTicket = await client.GetTicketGrantingTicketAsync();
+        KerberosServiceTicket userTicket = await client.GetUserToUserTicketAsync(username, verifyingTicket);
+        Equal(username, userTicket.Ticket.Service.ToString());
+        Equal(realm, userTicket.Ticket.Realm);
+        Console.WriteLine("Kerberos user-to-user ticket acquisition passed.");
+    }
     Console.WriteLine("Kerberos live KDC checks passed.");
+}
+
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_TRUSTED_KDC") is { } trustedKdc)
+{
+    static string Setting(string name) => Environment.GetEnvironmentVariable(name)
+        ?? throw new InvalidOperationException($"Missing trust integration setting {name}.");
+
+    await ClientLifecycleTests.CrossRealmAsync(trustedKdc, Setting("KERBEROS_TEST_TRUSTED_RESOURCE_KDC"),
+        Setting("KERBEROS_TEST_TRUSTED_CLIENT_KEYTAB"), Setting("KERBEROS_TEST_TRUSTED_SERVICE_KEYTAB"));
+    Console.WriteLine("Kerberos trusted-realm acquisition and acceptance passed.");
+}
+
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_SHORT_KDC") is { } shortKdc)
+{
+    static string Setting(string name) => Environment.GetEnvironmentVariable(name)
+        ?? throw new InvalidOperationException($"Missing short-ticket integration setting {name}.");
+
+    await ClientLifecycleTests.ShortTicketAsync(shortKdc, Setting("KERBEROS_TEST_SHORT_CLIENT_KEYTAB"),
+        Setting("KERBEROS_TEST_SHORT_SERVICE_KEYTAB"));
+    Console.WriteLine("Kerberos upstream short-ticket renewal passed.");
+}
+
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_PROFILE_KDC") is { } profileKdc)
+{
+    static string Setting(string name) => Environment.GetEnvironmentVariable(name)
+        ?? throw new InvalidOperationException($"Missing profile integration setting {name}.");
+
+    await KdcProfileTests.RunAsync(profileKdc, Setting("KERBEROS_TEST_PROFILE_REALM"),
+        Setting("KERBEROS_TEST_PROFILE_USERNAME"), Setting("KERBEROS_TEST_PROFILE_PASSWORD"),
+        Setting("KERBEROS_TEST_PROFILE_CLIENT_KEYTAB"), Setting("KERBEROS_TEST_PROFILE_SERVICE_KEYTAB"),
+        Setting("KERBEROS_TEST_PROFILE_SERVICE"));
 }
 
 Console.WriteLine("Kerberos reference checks passed.");

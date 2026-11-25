@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using System.Text.Json;
 
 namespace Smb.Kerberos;
 
@@ -23,6 +24,16 @@ public sealed class Keytab
     public byte Version { get; }
 
     public IReadOnlyList<KeytabEntry> Entries => entries.AsReadOnly();
+
+    public string ToJson() => JsonSerializer.Serialize(new
+    {
+        Entries = entries.Select(entry => new
+        {
+            Principal = new { entry.Realm, entry.Principal.Components, entry.Principal.Type },
+            entry.Timestamp, KVNO8 = entry.ShortKeyVersion, KVNO = entry.KeyVersion,
+            Key = new { KeyType = entry.Key.Type }
+        })
+    }, KerberosConfiguration.JsonOptions);
 
     public static Keytab Load(string path) => Decode(File.ReadAllBytes(path));
 

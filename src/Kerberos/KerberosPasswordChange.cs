@@ -36,6 +36,19 @@ public sealed record PasswordChangeData(byte[] NewPassword, PrincipalName? Targe
 
 public sealed record PasswordChangeRequest(ApplicationRequest Application, KerberosPrivateMessage PrivateMessage)
 {
+    public static PasswordChangeRequest Decode(ReadOnlyMemory<byte> encoded)
+    {
+        if (encoded.Length < 6)
+            throw new FormatException("Truncated Kerberos password request header.");
+        int size = BinaryPrimitives.ReadUInt16BigEndian(encoded.Span);
+        int version = BinaryPrimitives.ReadUInt16BigEndian(encoded.Span[2..]);
+        int applicationLength = BinaryPrimitives.ReadUInt16BigEndian(encoded.Span[4..]);
+        if (version != 0xFF80 || size > encoded.Length || size < 6 || applicationLength > size - 6)
+            throw new FormatException("Invalid Kerberos password request header.");
+        return new(ApplicationRequest.Decode(encoded.Slice(6, applicationLength)),
+            KerberosPrivateMessage.Decode(encoded[(6 + applicationLength)..size]));
+    }
+
     public byte[] Encode()
     {
         byte[] app = Application.Encode();

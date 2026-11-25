@@ -7,6 +7,10 @@ namespace Smb.Kerberos;
 
 public sealed record PreauthenticationData(int Type, byte[] Value)
 {
+    public static PreauthenticationData Decode(ReadOnlyMemory<byte> encoded) => KerberosAsn.Decode(encoded, Read);
+
+    public byte[] Encode() => KerberosAsn.Encode(Write);
+
     public static IReadOnlyList<PreauthenticationData> DecodeSequence(ReadOnlyMemory<byte> encoded)
     {
         var parent = new AsnReader(encoded, AsnEncodingRules.DER);
@@ -27,11 +31,7 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
         var result = new List<PreauthenticationData>();
         AsnReader items = parent.ReadSequence();
         while (items.HasData)
-        {
-            AsnReader item = items.ReadSequence();
-            result.Add(new(KerberosAsn.ReadInt(item, 1), KerberosAsn.ReadOctets(item, 2)));
-            item.ThrowIfNotEmpty();
-        }
+            result.Add(Read(items));
         return result.AsReadOnly();
     }
 
@@ -39,11 +39,24 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
     {
         using (writer.PushSequence())
             foreach (PreauthenticationData element in data)
-                using (writer.PushSequence())
-                {
-                    KerberosAsn.WriteInt(writer, 1, element.Type);
-                    KerberosAsn.WriteOctets(writer, 2, element.Value);
-                }
+                element.Write(writer);
+    }
+
+    private static PreauthenticationData Read(AsnReader parent)
+    {
+        AsnReader item = parent.ReadSequence();
+        var data = new PreauthenticationData(KerberosAsn.ReadInt(item, 1), KerberosAsn.ReadOctets(item, 2));
+        item.ThrowIfNotEmpty();
+        return data;
+    }
+
+    private void Write(AsnWriter writer)
+    {
+        using (writer.PushSequence())
+        {
+            KerberosAsn.WriteInt(writer, 1, Type);
+            KerberosAsn.WriteOctets(writer, 2, Value);
+        }
     }
 
     public IReadOnlyList<EncryptionTypeInfo> DecodeEncryptionTypes()
@@ -303,6 +316,35 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
     public IReadOnlyList<PreauthenticationData> Preauthentication { get; init; } = [];
     public int ApplicationTag { get; init; } = 25;
 
+    public byte[] Encode() => KerberosAsn.EncodeApplication(ApplicationTag, writer =>
+    {
+        KerberosAsn.Write(writer, 0, Key.Write);
+        using (writer.PushSequence(KerberosAsn.Context(1)))
+        using (writer.PushSequence())
+            foreach (KdcLastRequest request in LastRequests)
+                using (writer.PushSequence())
+                {
+                    KerberosAsn.WriteInt(writer, 0, request.Type);
+                    KerberosAsn.WriteTime(writer, 1, request.Time);
+                }
+        KerberosAsn.WriteInt(writer, 2, Nonce);
+        if (KeyExpiration.HasValue)
+            KerberosAsn.WriteTime(writer, 3, KeyExpiration.Value);
+        KerberosAsn.WriteFlags(writer, 4, Flags);
+        KerberosAsn.WriteTime(writer, 5, AuthTime);
+        if (StartTime.HasValue)
+            KerberosAsn.WriteTime(writer, 6, StartTime.Value);
+        KerberosAsn.WriteTime(writer, 7, EndTime);
+        if (RenewUntil.HasValue)
+            KerberosAsn.WriteTime(writer, 8, RenewUntil.Value);
+        KerberosAsn.WriteString(writer, 9, ServiceRealm);
+        KerberosAsn.Write(writer, 10, Service.Write);
+        if (Addresses.Count > 0)
+            KerberosAsn.Write(writer, 11, field => HostAddress.WriteSequence(field, Addresses));
+        if (Preauthentication.Count > 0)
+            KerberosAsn.Write(writer, 12, field => PreauthenticationData.WriteSequence(field, Preauthentication));
+    });
+
     public static KdcReplyPart Decode(ReadOnlyMemory<byte> encoded)
     {
         int tag = new AsnReader(encoded, AsnEncodingRules.DER).PeekTag().TagValue;
@@ -403,7 +445,10 @@ public sealed record KerberosErrorMessage(KerberosErrorCode Code, DateTimeOffset
             KerberosAsn.WriteOctets(writer, 12, Data);
     });
 
-    public KerberosException ToException() => new(Code, Text is { Length: > 0 }
-        ? $"KDC returned error {(int)Code} ({Code}). {Text}"
-        : $"KDC returned error {(int)Code} ({Code}).") { ProtocolError = this };
+    public KerberosException ToException()
+    {
+        string description = KerberosIana.ErrorCode.Lookup((int)Code);
+        string message = Text is { Length: > 0 } ? $"KRB Error: {description} - {Text}" : $"KRB Error: {description}";
+        return new(Code, message) { ProtocolError = this };
+    }
 }

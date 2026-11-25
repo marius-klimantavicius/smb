@@ -2,12 +2,17 @@ using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net;
+using System.Security.Principal;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Smb.Kerberos;
 
 public sealed record KerberosLibraryDefaults
 {
+    public const string WeakEncryptionTypes = "des-cbc-crc des-cbc-md4 des-cbc-md5 des-cbc-raw des3-cbc-raw des-hmac-sha1 arcfour-hmac-exp rc4-hmac-exp arcfour-hmac-md5-exp des";
+
     private static readonly IReadOnlyList<string> DefaultTypes = Array.AsReadOnly(new[]
     {
         "aes256-cts-hmac-sha1-96", "aes128-cts-hmac-sha1-96", "des3-cbc-sha1", "arcfour-hmac-md5",
@@ -18,7 +23,7 @@ public sealed record KerberosLibraryDefaults
     public bool Canonicalize { get; init; }
     public int CredentialCacheType { get; init; } = 4;
     public TimeSpan ClockSkew { get; init; } = TimeSpan.FromMinutes(5);
-    public string DefaultClientKeytabName { get; init; } = "/usr/local/var/krb5/user/%{euid}/client.keytab";
+    public string DefaultClientKeytabName { get; init; } = $"/usr/local/var/krb5/user/{GetUserId()}/client.keytab";
     public string DefaultKeytabName { get; init; } = "/etc/krb5.keytab";
     public string DefaultRealm { get; init; } = string.Empty;
     public IReadOnlyList<string> DefaultServiceTicketEncryptionTypes { get; init; } = DefaultTypes;
@@ -54,20 +59,33 @@ public sealed record KerberosLibraryDefaults
         var result = new List<EncryptionType>();
         foreach (string name in names)
         {
-            EncryptionType? type = name switch
-            {
-                "des3-cbc-sha1-kd" => EncryptionType.Des3CbcSha1,
-                "aes128-cts-hmac-sha1-96" or "aes128-cts" or "aes128-sha1" => EncryptionType.Aes128CtsHmacSha1,
-                "aes256-cts-hmac-sha1-96" or "aes256-cts" or "aes256-sha1" => EncryptionType.Aes256CtsHmacSha1,
-                "aes128-cts-hmac-sha256-128" or "aes128-sha2" => EncryptionType.Aes128CtsHmacSha256,
-                "aes256-cts-hmac-sha384-192" or "aes256-sha2" => EncryptionType.Aes256CtsHmacSha384,
-                "arcfour-hmac" or "rc4-hmac" or "arcfour-hmac-md5" => EncryptionType.Rc4Hmac,
-                _ => null
-            };
-            if (type.HasValue)
-                result.Add(type.Value);
+            int type = KerberosIana.EncryptionTypeId.GetSupportedType(name);
+            if (type != 0)
+                result.Add((EncryptionType)type);
         }
         return result.AsReadOnly();
+    }
+
+    private static string GetUserId()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            return identity.User?.Value ?? "0";
+        }
+        if (OperatingSystem.IsLinux() && File.Exists("/proc/self/status"))
+        {
+            try
+            {
+                string? line = File.ReadLines("/proc/self/status").FirstOrDefault(value => value.StartsWith("Uid:", StringComparison.Ordinal));
+                if (line is not null)
+                    return line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[1];
+            }
+            catch (IOException)
+            {
+            }
+        }
+        return "0";
     }
 }
 
@@ -84,11 +102,15 @@ public sealed record KerberosConfiguration
 {
     private static readonly Regex DurationParts = new(@"\G(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)",
         RegexOptions.CultureInvariant);
+    internal static JsonSerializerOptions JsonOptions { get; } = new() { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
     public KerberosLibraryDefaults Defaults { get; init; } = new();
     public IReadOnlyList<KerberosRealmConfiguration> Realms { get; init; } = [];
     public IReadOnlyDictionary<string, string> DomainRealms { get; init; } =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
+    public IReadOnlyList<KerberosEndpoint> DnsResolvers { get; init; } = [];
+
+    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
     public static KerberosConfiguration Load(string path)
     {
@@ -195,16 +217,19 @@ public sealed record KerberosConfiguration
             return Shuffle(hosts, 88);
         if (!Defaults.DnsLookupKdc)
             throw new KerberosException(KerberosErrorCode.Generic, $"No KDCs defined for realm {realm}.");
-        return await DnsServiceDiscovery.LookupAsync("kerberos", tcp, realm, cancellationToken).ConfigureAwait(false);
+        var results = await DnsServiceDiscovery.LookupAsync("kerberos", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
+        if (results.Count == 0)
+            throw new KerberosException(KerberosErrorCode.Generic, $"No KDC SRV records were found for realm {realm}.");
+        return results;
     }
 
     public async ValueTask<IReadOnlyList<KerberosEndpoint>> GetPasswordEndpointsAsync(string realm, bool tcp, CancellationToken cancellationToken = default)
     {
         if (Defaults.DnsLookupKdc)
         {
-            var discovered = await DnsServiceDiscovery.LookupAsync("kpasswd", tcp, realm, cancellationToken).ConfigureAwait(false);
+            var discovered = await DnsServiceDiscovery.LookupAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
             if (discovered.Count == 0)
-                discovered = await DnsServiceDiscovery.LookupAsync("kerberos-adm", tcp, realm, cancellationToken).ConfigureAwait(false);
+                discovered = await DnsServiceDiscovery.LookupAsync("kerberos-adm", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
             if (discovered.Count > 0)
                 return discovered;
         }
@@ -357,10 +382,12 @@ public sealed record KerberosConfiguration
 
     private static string[] SplitFields(string input) => input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
-    private static bool ParseBool(string input) => input.ToLowerInvariant() switch
+    private static bool ParseBool(string input) => input switch
     {
-        "true" or "yes" or "y" or "1" or "t" => true,
-        "false" or "no" or "n" or "0" or "f" => false,
+        "true" or "TRUE" or "True" or "1" or "t" or "T" => true,
+        "false" or "FALSE" or "False" or "0" or "f" or "F" => false,
+        _ when input.Equals("yes", StringComparison.OrdinalIgnoreCase) || input.Equals("y", StringComparison.OrdinalIgnoreCase) => true,
+        _ when input.Equals("no", StringComparison.OrdinalIgnoreCase) || input.Equals("n", StringComparison.OrdinalIgnoreCase) => false,
         _ => throw new FormatException($"Invalid Kerberos boolean value {input}.")
     };
 
@@ -380,6 +407,15 @@ public sealed record KerberosConfiguration
         flags.Clear();
         input.AsSpan(0, Math.Min(input.Length, 4)).CopyTo(flags);
         return new(BinaryPrimitives.ReadUInt32BigEndian(flags));
+    }
+
+    private sealed class IpAddressJsonConverter : JsonConverter<IPAddress>
+    {
+        public override IPAddress Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => IPAddress.Parse(reader.GetString() ?? string.Empty);
+
+        public override void Write(Utf8JsonWriter writer, IPAddress value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value.ToString());
     }
 }
 

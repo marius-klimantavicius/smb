@@ -8,7 +8,7 @@ public static class KerberosAuthentication
 {
     public static AuthenticatorFactory CreateFactory(Keytab keytab, KerberosServiceOptions? options = null)
     {
-        var service = new KerberosService(keytab, options);
+        var service = new KerberosService(keytab, options ?? new KerberosServiceOptions { RequireValidPac = false });
         return () => new Authenticator(service);
     }
 

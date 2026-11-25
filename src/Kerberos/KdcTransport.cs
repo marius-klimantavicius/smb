@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 
@@ -72,18 +71,8 @@ public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTran
     {
         using var client = new TcpClient();
         await client.ConnectAsync(endpoint.Host, endpoint.Port, cancellationToken).ConfigureAwait(false);
-        NetworkStream stream = client.GetStream();
-        byte[] length = new byte[4];
-        BinaryPrimitives.WriteInt32BigEndian(length, request.Length);
-        await stream.WriteAsync(length, cancellationToken).ConfigureAwait(false);
-        await stream.WriteAsync(request, cancellationToken).ConfigureAwait(false);
-        await stream.ReadExactlyAsync(length, cancellationToken).ConfigureAwait(false);
-        int size = BinaryPrimitives.ReadInt32BigEndian(length);
-        if (size is <= 0 or > MaximumMessageSize)
-            throw new IOException("Invalid Kerberos server reply length.");
-        byte[] result = new byte[size];
-        await stream.ReadExactlyAsync(result, cancellationToken).ConfigureAwait(false);
-        return result;
+        return await LengthPrefixedExchange.ExchangeAsync(client.GetStream(), request, 4, MaximumMessageSize,
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<byte[]> SendUdpAsync(KerberosEndpoint endpoint, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)

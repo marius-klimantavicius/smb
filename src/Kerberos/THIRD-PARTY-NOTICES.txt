@@ -1,4 +1,42 @@
 This C# implementation is based on jcmturner/gokrb5/v8 v8.4.4
-(commit 47cd2e7744531465a983bf457bac38e6ad8f4684).
-The port adapts upstream behavior and APIs for .NET and C#.
-The upstream license and notice are included in the licenses directory.
+(commit 47cd2e7744531465a983bf457bac38e6ad8f4684, Apache-2.0).
+The port adapts upstream functions, data layouts, and public APIs for C#.
+The source archive SHA-256 is
+8e468a1161302cb12b6e3f16bf31cd3b093f57c14325e11b348df1472860e313.
+
+The following Go modules were consulted when porting dependency behavior.
+No Go binaries or external .NET libraries are required by the package.
+
+jcmturner/aescts/v2 v2.0.0 (Apache-2.0), AES CTS operation order
+SHA-256 717a211ad4aac248cf33cadde73059c13f8e9462123a0ab2fed5c5e61f7739d7
+License licenses/aescts.LICENSE
+
+jcmturner/dnsutils/v2 v2.0.0 (Apache-2.0), DNS SRV discovery and ordering
+SHA-256 f9188186b672e547cfaef66107aa62d65054c5d4f10d4dcd1ff157d6bf8c275d
+License licenses/dnsutils.LICENSE
+
+jcmturner/rpc/v2 v2.0.3 (Apache-2.0), NDR PAC structures
+SHA-256 90c595355e5e2c9dc1e1ae71a88491a04c34d8791180098da103217cbf5f5574
+License licenses/rpc.LICENSE
+
+golang.org/x/crypto v0.6.0 (BSD-3-Clause), MD4 behavior for legacy RC4
+SHA-256 81ca88af371cff5a84442ba28e23d8f42ccc1387c8fe152e55e87ba4af9e1ac7
+License licenses/go-x-crypto.LICENSE
+
+The gokrb5 license and notice are included in the licenses directory.
+
+gorilla/securecookie v1.1.1 (BSD-3-Clause), authenticated cookie wire format
+SHA-256 dd83a4230e11568159756bbea4d343c88df0cd1415bbbc7cd5badad6cd2ed903
+License licenses/gorilla-securecookie.LICENSE
+
+gorilla/sessions v1.2.1 (BSD-3-Clause), cookie session format and behavior
+SHA-256 2c6aeebfef8062537fd7778067e5e99d4c13f79ac63114e905c97040a6e6b523
+License licenses/gorilla-sessions.LICENSE
+
+golang.org/x/net v0.7.0 (BSD-3-Clause), HPACK Huffman code table
+SHA-256 060552064526a90ac9b0bdce2ba0ab34592decc9428d1441c3c9722f853cd290
+License licenses/go-x-net.LICENSE
+
+Go standard library crypto/des at Go 1.22.2 (BSD-3-Clause), DES tables
+SHA-256 of crypto/des/const.go fb1b9ff9539a17a3cffd374e75bfcedbebbaf23732365af56003f04697c6c3b9
+License licenses/go-stdlib.LICENSE

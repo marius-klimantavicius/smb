@@ -31,6 +31,14 @@ public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]
     public int UnusedRequestFlagBits { get; init; }
     public byte[]? MechanismListMic { get; init; }
 
+    public static SpnegoInitialToken Decode(ReadOnlyMemory<byte> encoding)
+    {
+        var reader = new AsnReader(encoding, AsnEncodingRules.DER);
+        if (reader.PeekTag().HasSameClassAndValue(KerberosAsn.Application(0)))
+            return Spnego.Decode(encoding).Initial ?? throw new AsnContentException("Expected SPNEGO initial token.");
+        return Read(reader);
+    }
+
     public byte[] Encode(bool includeGssHeader = true)
     {
         AsnWriter writer = new(AsnEncodingRules.DER);
@@ -77,6 +85,9 @@ public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]
 public sealed record SpnegoResponseToken(SpnegoState State, string? SupportedMechanism = null, byte[]? ResponseToken = null)
 {
     public byte[]? MechanismListMic { get; init; }
+
+    public static SpnegoResponseToken Decode(ReadOnlyMemory<byte> encoding)
+        => Spnego.Decode(encoding).Response ?? throw new AsnContentException("Expected SPNEGO response token.");
 
     public byte[] Encode()
     {
@@ -135,16 +146,11 @@ public static class Spnego
     }
 
     public static ApplicationRequest DecodeKerberosRequest(ReadOnlyMemory<byte> encoding)
-    {
-        AsnReader reader = new(encoding, AsnEncodingRules.DER);
-        AsnReader outer = reader.ReadSequence(KerberosAsn.Application(0));
-        if (outer.ReadObjectIdentifier() != KerberosOid || !outer.ReadEncodedValue().Span.SequenceEqual(new byte[] { 1, 0 }))
-            throw new AsnContentException("Expected a Kerberos GSS application request.");
-        return ApplicationRequest.Decode(outer.ReadEncodedValue());
-    }
+        => KerberosMechanismToken.Decode(encoding).Request
+            ?? throw new AsnContentException("Expected a Kerberos GSS application request.");
 
     public static byte[] EncodeKerberosRequest(ApplicationRequest request)
-        => Wrap(KerberosOid, [1, 0, .. request.Encode()]);
+        => new KerberosMechanismToken(request).Encode();
 
     public static KerberosChecksum AuthenticatorChecksum(GssContextFlags flags)
     {
@@ -162,5 +168,45 @@ public static class Spnego
         writer.Encode(contents);
         token.CopyTo(contents.AsSpan(writer.GetEncodedLength()));
         return KerberosAsn.Wrap(0x60, contents);
+    }
+}
+
+public sealed class KerberosMechanismToken
+{
+    public ApplicationRequest? Request { get; }
+    public ApplicationReply? Reply { get; }
+    public KerberosErrorMessage? Error { get; }
+
+    public KerberosMechanismToken(ApplicationRequest request) => Request = request;
+    public KerberosMechanismToken(ApplicationReply reply) => Reply = reply;
+    public KerberosMechanismToken(KerberosErrorMessage error) => Error = error;
+
+    public static KerberosMechanismToken Decode(ReadOnlyMemory<byte> encoding)
+    {
+        AsnReader reader = new(encoding, AsnEncodingRules.DER);
+        AsnReader outer = reader.ReadSequence(KerberosAsn.Application(0));
+        if (outer.ReadObjectIdentifier() != Spnego.KerberosOid)
+            throw new AsnContentException("Unexpected Kerberos GSS mechanism identifier.");
+        ReadOnlySpan<byte> id = outer.ReadEncodedValue().Span;
+        if (id.Length != 2 || id[1] != 0)
+            throw new AsnContentException("Invalid Kerberos GSS token identifier.");
+
+        ReadOnlyMemory<byte> data = outer.ReadEncodedValue();
+        return id[0] switch
+        {
+            1 => new(ApplicationRequest.Decode(data)),
+            2 => new(ApplicationReply.Decode(data)),
+            3 => new(KerberosErrorMessage.Decode(data)),
+            _ => throw new AsnContentException("Unsupported Kerberos GSS token identifier.")
+        };
+    }
+
+    public byte[] Encode()
+    {
+        if (Request is not null)
+            return Spnego.Wrap(Spnego.KerberosOid, [1, 0, .. Request.Encode()]);
+        if (Reply is not null)
+            return Spnego.Wrap(Spnego.KerberosOid, [2, 0, .. Reply.Encode()]);
+        return Spnego.Wrap(Spnego.KerberosOid, [3, 0, .. Error!.Encode()]);
     }
 }

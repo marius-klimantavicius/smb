@@ -4,8 +4,53 @@ using System.Text;
 
 namespace Smb.Kerberos;
 
-internal static class KerberosAsn
+public static class KerberosAsn
 {
+    public static byte[] EncodeLength(int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        if (length < 128)
+            return [(byte)length];
+
+        Span<byte> bytes = stackalloc byte[sizeof(int)];
+        BinaryPrimitives.WriteInt32BigEndian(bytes, length);
+        int skip = 0;
+        while (bytes[skip] == 0)
+            skip++;
+        return [(byte)(0x80 | (bytes.Length - skip)), .. bytes[skip..]];
+    }
+
+    public static (int ContentLength, int LengthHeaderSize) ReadLength(ReadOnlySpan<byte> encoded)
+    {
+        if (!Asn1Tag.TryDecode(encoded, out _, out int tagSize) || tagSize >= encoded.Length)
+            throw new AsnContentException("Truncated ASN.1 header.");
+        ReadOnlySpan<byte> bytes = encoded[tagSize..];
+        int first = bytes[0];
+        if (first < 128)
+            return (first, 1);
+        int count = first & 0x7F;
+        if (count is < 1 or > sizeof(int) || count >= bytes.Length)
+            throw new AsnContentException("Invalid ASN.1 length.");
+        uint length = 0;
+        for (int index = 1; index <= count; index++)
+            length = (length << 8) | bytes[index];
+        if (length > int.MaxValue)
+            throw new AsnContentException("ASN.1 length exceeds the supported range.");
+        return ((int)length, 1 + count);
+    }
+
+    public static byte[] AddApplicationTag(ReadOnlySpan<byte> contents, int tagNumber)
+    {
+        Asn1Tag tag = Application(tagNumber);
+        byte[] length = EncodeLength(contents.Length);
+        int tagSize = tag.CalculateEncodedSize();
+        byte[] result = new byte[checked(tagSize + length.Length + contents.Length)];
+        tag.Encode(result);
+        length.CopyTo(result, tagSize);
+        contents.CopyTo(result.AsSpan(tagSize + length.Length));
+        return result;
+    }
+
     internal static Asn1Tag Context(int tag) => new(TagClass.ContextSpecific, tag, isConstructed: true);
 
     internal static Asn1Tag Application(int tag) => new(TagClass.Application, tag, isConstructed: true);
@@ -75,6 +120,21 @@ internal static class KerberosAsn
         return body;
     }
 
+    internal static T Decode<T>(ReadOnlyMemory<byte> encoding, Func<AsnReader, T> read)
+    {
+        var reader = new AsnReader(encoding, AsnEncodingRules.DER);
+        T value = read(reader);
+        reader.ThrowIfNotEmpty();
+        return value;
+    }
+
+    internal static byte[] Encode(Action<AsnWriter> encode)
+    {
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        encode(writer);
+        return writer.Encode();
+    }
+
     internal static byte[] EncodeApplication(int tag, Action<AsnWriter> encode)
     {
         AsnWriter writer = new(AsnEncodingRules.DER);
@@ -115,24 +175,11 @@ internal static class KerberosAsn
 
     internal static byte[] Wrap(byte tag, ReadOnlySpan<byte> contents)
     {
-        int length = contents.Length;
-        Span<byte> lengthBytes = stackalloc byte[sizeof(int)];
-        BinaryPrimitives.WriteInt32BigEndian(lengthBytes, length);
-        int skip = 0;
-        while (skip < lengthBytes.Length - 1 && lengthBytes[skip] == 0)
-            skip++;
-
-        int lengthSize = length < 128 ? 1 : 1 + lengthBytes.Length - skip;
-        byte[] result = new byte[checked(1 + lengthSize + length)];
+        byte[] length = EncodeLength(contents.Length);
+        byte[] result = new byte[checked(1 + length.Length + contents.Length)];
         result[0] = tag;
-        if (length < 128)
-            result[1] = (byte)length;
-        else
-        {
-            result[1] = (byte)(0x80 | (lengthSize - 1));
-            lengthBytes[skip..].CopyTo(result.AsSpan(2));
-        }
-        contents.CopyTo(result.AsSpan(1 + lengthSize));
+        length.CopyTo(result, 1);
+        contents.CopyTo(result.AsSpan(1 + length.Length));
         return result;
     }
 }

@@ -9,14 +9,19 @@ public sealed record KerberosServiceOptions
     public TimeSpan MaxClockSkew { get; init; } = TimeSpan.FromMinutes(5);
     public string? KeytabPrincipal { get; init; }
     public bool DecodePac { get; init; } = true;
-    public bool RequireValidPac { get; init; }
+    public bool RequireValidPac { get; init; } = true;
     public bool RequireHostAddress { get; init; }
+    public IPAddress? ClientAddress { get; init; }
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
     public Action<string>? Logger { get; init; }
 }
 
 public sealed record KerberosAcceptance(string Username, string Realm, byte[] SessionKey, byte[] OutputToken,
-    IReadOnlyList<string> Groups, DateTimeOffset ValidUntil);
+    IReadOnlyList<string> Groups, DateTimeOffset ValidUntil)
+{
+    public KerberosCredentials? Credentials { get; init; }
+    public VerifiedKerberosPac? Pac { get; init; }
+}
 
 public sealed class KerberosService
 {
@@ -24,7 +29,11 @@ public sealed class KerberosService
     private readonly KerberosServiceOptions options;
     private readonly PrincipalName? keytabPrincipal;
     private readonly TimeSpan skew;
-    private readonly ReplayCache replayCache = new();
+    private readonly KerberosReplayCache? replayCache;
+
+    internal TimeProvider Clock => options.TimeProvider;
+
+    internal void Log(string message) => options.Logger?.Invoke(message);
 
     public KerberosService(Keytab keytab, KerberosServiceOptions? options = null)
     {
@@ -34,6 +43,8 @@ public sealed class KerberosService
         if (this.options.KeytabPrincipal is not null)
             keytabPrincipal = PrincipalName.Parse(this.options.KeytabPrincipal).Name;
         skew = this.options.MaxClockSkew == TimeSpan.Zero ? TimeSpan.FromMinutes(5) : this.options.MaxClockSkew;
+        if (this.options.TimeProvider != TimeProvider.System)
+            replayCache = new KerberosReplayCache(this.options.TimeProvider);
     }
 
     public KerberosAcceptance Accept(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null)
@@ -80,7 +91,8 @@ public sealed class KerberosService
             if (now - ticket.EndTime > skew)
                 throw new KerberosException(KerberosErrorCode.TicketExpired, "The service ticket has expired.");
 
-            HostAddress? host = clientAddress is null ? null : HostAddress.FromIpAddress(clientAddress);
+            IPAddress? address = options.ClientAddress ?? clientAddress;
+            HostAddress? host = address is null ? null : HostAddress.FromIpAddress(address);
             if ((ticket.Addresses.Count > 0 && (host is null || !ticket.Addresses.Any(host.Matches))) ||
                 (options.RequireHostAddress && ticket.Addresses.Count == 0))
                 throw new KerberosException(KerberosErrorCode.BadAddress, "The client address does not match the service ticket.");
@@ -92,15 +104,16 @@ public sealed class KerberosService
             DateTimeOffset presented = authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
             if ((presented - now).Duration() > skew)
                 throw new KerberosException(KerberosErrorCode.ClockSkew, "Clock skew between the service and the client is too large.");
-            if (replayCache.IsReplay(envelope.Service, authenticator, presented, now, skew))
+            replayCache?.ClearOldEntries(skew);
+            if ((replayCache ?? KerberosReplayCache.GetShared(skew)).IsReplay(envelope.Service, authenticator))
                 throw new KerberosException(KerberosErrorCode.Repeat, "Kerberos authenticator replay detected.");
 
-            IReadOnlyList<string> groups = [];
+            VerifiedKerberosPac? pac = null;
             if (options.DecodePac)
             {
                 try
                 {
-                    groups = KerberosPac.FindAndVerify(ticket.AuthorizationData, serviceKey, options.Logger)?.GroupSids ?? [];
+                    pac = KerberosPac.FindAndVerify(ticket.AuthorizationData, serviceKey, options.Logger);
                 }
                 catch (Exception ex) when (!options.RequireValidPac && ex is FormatException or KerberosException)
                 {
@@ -110,9 +123,16 @@ public sealed class KerberosService
 
             EncryptionKey selected = subkey is { Value.Length: > 0 } ? subkey : ticket.Key;
             byte[] response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid).Encode();
-            return new(authenticator.Client.ToString(), authenticator.Realm, selected.Value.ToArray(), response, groups, ticket.EndTime);
+            var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm)
+            {
+                Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime
+            };
+            if (pac is not null)
+                credentials.ApplyActiveDirectory(pac.Logon);
+            return new(authenticator.Client.ToString(), authenticator.Realm, selected.Value.ToArray(), response,
+                pac?.GroupSids ?? [], ticket.EndTime) { Credentials = credentials, Pac = pac };
         }
-        catch (Exception exception) when (exception is AsnContentException or CryptographicException or ArgumentOutOfRangeException or OverflowException)
+        catch (Exception exception) when (exception is AsnContentException or CryptographicException or FormatException or ArgumentOutOfRangeException or OverflowException)
         {
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "Invalid encrypted Kerberos application exchange.", exception);
         }
@@ -126,34 +146,4 @@ public sealed class KerberosService
         }
     }
 
-    private sealed class ReplayCache
-    {
-        private readonly Dictionary<(string Client, DateTimeOffset Timestamp), ReplayEntry> entries = [];
-        private readonly PriorityQueue<((string Client, DateTimeOffset Timestamp) Identity, ReplayEntry Entry), DateTimeOffset> expiry = new();
-
-        public bool IsReplay(PrincipalName service, KerberosAuthenticator authenticator,
-            DateTimeOffset presented, DateTimeOffset now, TimeSpan skew)
-        {
-            var identity = (authenticator.Client.ToString(), presented);
-            lock (entries)
-            {
-                while (expiry.TryPeek(out var queued, out DateTimeOffset time) && time < now)
-                {
-                    expiry.Dequeue();
-                    if (entries.TryGetValue(queued.Identity, out ReplayEntry? current) && ReferenceEquals(current, queued.Entry))
-                        entries.Remove(queued.Identity);
-                }
-
-                if (entries.TryGetValue(identity, out ReplayEntry? previous) && previous.Service.Matches(service))
-                    return true;
-
-                ReplayEntry entry = new(service);
-                entries[identity] = entry;
-                expiry.Enqueue((identity, entry), now.Add(skew));
-                return false;
-            }
-        }
-
-        private sealed record ReplayEntry(PrincipalName Service);
-    }
 }

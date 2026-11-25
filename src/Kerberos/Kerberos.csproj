@@ -10,7 +10,10 @@
   </PropertyGroup>
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="" />
+    <None Update="PORT-COVERAGE.md" Pack="true" PackagePath="" />
+    <None Update="REFERENCE-API.md" Pack="true" PackagePath="" />
     <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Update="Licenses/*.LICENSE" Pack="true" PackagePath="licenses/%(Filename)%(Extension)" />
     <None Include="../../notices/gokrb5.LICENSE" Pack="true" PackagePath="licenses/" />
     <None Include="../../notices/gokrb5.NOTICE" Pack="true" PackagePath="licenses/" />
   </ItemGroup>

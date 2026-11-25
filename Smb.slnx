@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/examples/">
+    <Project Path="examples/Kerberos.Http/Kerberos.Http.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Kerberos/Kerberos.csproj" />
     <Project Path="src/Smb.Authentication/Smb.Authentication.csproj" />

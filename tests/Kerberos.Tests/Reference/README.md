@@ -1,0 +1,62 @@
+# Kerberos reference fixtures
+
+The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf457bac38e6ad8f4684. The upstream license and attribution are in the repository's notices directory. Go's `test/testdata/test_vectors.go` attributes its Kerberos ASN.1 vectors to MIT Kerberos' `src/tests/asn.1/reference_encode.out`. Keytabs and FILE cache are upstream integration-test fixtures for synthetic principals.
+
+| Fixture | Upstream source |
+| --- | --- |
+| `authenticator`, `ticket`, `ap-req`, `ap-rep`, `ap-reply-part` | `test/testdata/test_vectors.go`, the corresponding `MarshaledKRB5*` constants |
+| `as-request`, `as-reply`, `tgs-request`, `tgs-reply`, `encrypted-reply-part`, `krb-error` | Same file, `MarshaledKRB5{as_req,as_rep,tgs_req,tgs_rep,enc_kdc_rep_part,error}` |
+| `krb-safe`, `krb-priv`, `krb-priv-part`, `krb-cred`, `typed-data` | Same file, `MarshaledKRB5{safe,priv,enc_priv_part,cred,typed_data}` |
+| `service-keytab`, `pac-keytab`, `ccache` | Same file, `HTTP_KEYTAB`, `KEYTAB_SYSHTTP_TEST_GOKRB5`, `CCACHE_TEST` |
+| `pac`, `pac-logon-ms`, `pac-logon-trust`, `pac-claims-*` | Same file, `MarshaledPAC_AD_WIN2K_PAC` and the corresponding `MarshaledPAC_Kerb_Validation_Info_*` and `MarshaledPAC_ClientClaimsInfo*` constants |
+| `kpasswd-request`, `kpasswd-reply`, `kpasswd-change-data` | Same file, `MarshaledKpasswd_Req`, `MarshaledKpasswd_Rep` and `MarshaledChangePasswdData` |
+| `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
+| `gss-ap-req` | `spnego/krb5Token_test.go`, `KRB5TokenHex` |
+| `gss-mic-*`, `gss-wrap-*` | `gssapi/MICToken_test.go` and `gssapi/wrapToken_test.go`, challenge and reply constants |
+| `profiles.txt`, `profile-operations.txt` | `profile_oracle.go` run against the pinned Go module, with the `operations` argument for the second file |
+| `rc4-unicode.txt` | `profile_oracle.go rc4-unicode`, including the upstream behavior for supplementary code points |
+| `pac-claims-hpack` | `pac_claims_oracle.go` encodes an upstream uncompressed claims vector using the HPACK path selected by the pinned RPC dependency |
+| `credentials-gob` | `credentials_oracle.go` emits a Go credential snapshot and can independently decode a managed snapshot |
+| `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers |
+| `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
+
+To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.22.2, where the reference runner can supply deterministic fixture randomness.
+
+```sh
+GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run \
+  /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.go
+```
+
+Run the offline checks from the repository root.
+
+```sh
+dotnet run --project tests/Kerberos.Tests --configuration Release
+```
+
+For the live checks, provision a disposable test realm with a synthetic password principal and service keytab, then set the following environment variables.
+
+| Variable | Value |
+| --- | --- |
+| `KERBEROS_TEST_KDC` | Local test KDC host and TCP port, or UDP port with `KERBEROS_TEST_UDP=1` |
+| `KERBEROS_TEST_REALM` | Test realm |
+| `KERBEROS_TEST_USERNAME` | Test principal without realm |
+| `KERBEROS_TEST_PASSWORD` | Synthetic password |
+| `KERBEROS_TEST_SERVICE` | Service principal without realm |
+| `KERBEROS_TEST_SERVICE_KEYTAB` | Local service keytab path |
+| `KERBEROS_TEST_EXPECT_PAC` | Set to `1` to require an AD Domain Users group SID in the verified PAC |
+| `KERBEROS_TEST_EXPECT_PARTIAL_PAC` | Set to `1` for a fixture that sends a non-AD PAC so the runner verifies default strict rejection |
+| `KERBEROS_TEST_UDP` | Set to `1` to prefer UDP requests |
+| `KERBEROS_TEST_RENEW` | Set to `1` to check scheduled refresh with a controlled client clock |
+| `KERBEROS_TEST_U2U` | Set to `1` to request a user-to-user ticket in an isolated MIT realm |
+| `KERBEROS_TEST_KPASSWD` | Optional password change endpoint TCP host and port |
+| `KERBEROS_TEST_KPASSWD_USERNAME` | Dedicated disposable principal for changing its own password |
+| `KERBEROS_TEST_KPASSWD_PASSWORD` | Original password |
+| `KERBEROS_TEST_KPASSWD_REPLACEMENT` | Temporary password to test before restoration |
+| `KERBEROS_TEST_CLIENT_KEYTAB` | Optional pre-provisioned client keytab path |
+| `KERBEROS_TEST_CCACHE` | Optional pre-provisioned MIT FILE cache path |
+
+The live checks obtain a TGT and service ticket, verify the service exchange and replay rejection, compare the session key with each side's result, and send a loopback HTTP SPNEGO request. The optional cache and keytab paths must correspond to the provided username and realm. Live credentials are environment inputs and are not fixture files.
+
+The upstream trust scenario accepts `KERBEROS_TEST_TRUSTED_KDC`, `KERBEROS_TEST_TRUSTED_RESOURCE_KDC`, and the corresponding `KERBEROS_TEST_TRUSTED_CLIENT_KEYTAB` and `KERBEROS_TEST_TRUSTED_SERVICE_KEYTAB` paths. It uses TEST.GOKRB5 and RESDOM.GOKRB5. The upstream short-ticket scenario accepts `KERBEROS_TEST_SHORT_KDC`, `KERBEROS_TEST_SHORT_CLIENT_KEYTAB`, and `KERBEROS_TEST_SHORT_SERVICE_KEYTAB`.
+
+The six-profile interoperability scenario accepts `KERBEROS_TEST_PROFILE_KDC`, `KERBEROS_TEST_PROFILE_REALM`, `KERBEROS_TEST_PROFILE_USERNAME`, `KERBEROS_TEST_PROFILE_PASSWORD`, `KERBEROS_TEST_PROFILE_CLIENT_KEYTAB`, `KERBEROS_TEST_PROFILE_SERVICE_KEYTAB`, and `KERBEROS_TEST_PROFILE_SERVICE`. It tests password and keytab acquisition with each profile enabled individually.

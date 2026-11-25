@@ -82,7 +82,8 @@ try
             new KerberosServiceOptions
             {
                 KeytabPrincipal = settings.GetValueOrDefault("spn"),
-                DecodePac = !settings.ContainsKey("no-pac")
+                DecodePac = !settings.ContainsKey("no-pac"),
+                RequireValidPac = false
             });
     }
     else if (mode == "custom-auth" || settings.ContainsKey("users"))

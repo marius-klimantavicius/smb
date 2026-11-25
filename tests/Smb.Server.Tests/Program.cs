@@ -37,6 +37,12 @@ foreach (var (name, run) in tests)
     Console.WriteLine($"PASS {name}");
 }
 
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PARTIAL_PAC") == "1")
+{
+    await KerberosAdapterTests.VerifyPartialPacPolicyAsync();
+    Console.WriteLine("PASS SMB Kerberos default and strict PAC policies");
+}
+
 static async Task Authentication()
 {
     using var scratch = new Scratch();

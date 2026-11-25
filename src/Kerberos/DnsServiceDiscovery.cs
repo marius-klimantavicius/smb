@@ -12,28 +12,26 @@ internal static class DnsServiceDiscovery
     private sealed record ServiceRecord(int Priority, int Weight, KerberosEndpoint Target);
 
     internal static async ValueTask<IReadOnlyList<KerberosEndpoint>> LookupAsync(string service, bool tcp,
-        string realm, CancellationToken cancellationToken)
+        string realm, IReadOnlyList<KerberosEndpoint> configuredResolvers, CancellationToken cancellationToken)
     {
         string protocol = tcp ? "tcp" : "udp";
         byte[] request = BuildQuery($"_{service}._{protocol}.{realm.TrimEnd('.')}");
-        var resolvers = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(static network => network.OperationalStatus == OperationalStatus.Up)
-            .SelectMany(static network => network.GetIPProperties().DnsAddresses)
-            .Where(static address => !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any))
-            .Distinct();
+        IEnumerable<KerberosEndpoint> resolvers = configuredResolvers.Count == 0 ? SystemResolvers() : configuredResolvers;
         Exception? lastError = null;
-        foreach (IPAddress address in resolvers)
+        foreach (KerberosEndpoint resolver in resolvers)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
             try
             {
+                if (!IPAddress.TryParse(resolver.Host, out IPAddress? address))
+                    throw new FormatException("A DNS resolver address must be an IP address.");
                 using var udp = new UdpClient(address.AddressFamily);
-                udp.Connect(address, 53);
+                udp.Connect(address, resolver.Port);
                 await udp.SendAsync(request, timeout.Token).ConfigureAwait(false);
                 byte[] response = (await udp.ReceiveAsync(timeout.Token).ConfigureAwait(false)).Buffer;
                 if (response.Length >= 4 && (response[2] & 2) != 0)
-                    response = await QueryTcpAsync(address, request, timeout.Token).ConfigureAwait(false);
+                    response = await QueryTcpAsync(address, resolver.Port, request, timeout.Token).ConfigureAwait(false);
                 return Order(ParseResponse(response, request));
             }
             catch (Exception ex) when (ex is SocketException or IOException or FormatException ||
@@ -46,19 +44,33 @@ internal static class DnsServiceDiscovery
         throw new KerberosException(KerberosErrorCode.Generic, $"DNS SRV lookup failed for {service} in realm {realm}.", lastError);
     }
 
-    private static async Task<byte[]> QueryTcpAsync(IPAddress address, byte[] query, CancellationToken cancellationToken)
+    private static IEnumerable<KerberosEndpoint> SystemResolvers()
+    {
+        var addresses = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(static network => network.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(static network => network.GetIPProperties().DnsAddresses);
+        if (OperatingSystem.IsLinux() && File.Exists("/etc/resolv.conf"))
+            addresses = addresses.Concat(ReadResolverConfiguration());
+        return addresses.Where(static address => !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.IPv6Any))
+            .Distinct().Select(static address => new KerberosEndpoint(address.ToString(), 53));
+    }
+
+    private static IEnumerable<IPAddress> ReadResolverConfiguration()
+    {
+        foreach (string line in File.ReadLines("/etc/resolv.conf"))
+        {
+            string[] fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length >= 2 && fields[0] == "nameserver" && IPAddress.TryParse(fields[1], out IPAddress? address))
+                yield return address;
+        }
+    }
+
+    private static async Task<byte[]> QueryTcpAsync(IPAddress address, int port, byte[] query, CancellationToken cancellationToken)
     {
         using var client = new TcpClient(address.AddressFamily);
-        await client.ConnectAsync(address, 53, cancellationToken).ConfigureAwait(false);
-        NetworkStream stream = client.GetStream();
-        byte[] length = new byte[2];
-        BinaryPrimitives.WriteUInt16BigEndian(length, checked((ushort)query.Length));
-        await stream.WriteAsync(length, cancellationToken).ConfigureAwait(false);
-        await stream.WriteAsync(query, cancellationToken).ConfigureAwait(false);
-        await stream.ReadExactlyAsync(length, cancellationToken).ConfigureAwait(false);
-        byte[] response = new byte[BinaryPrimitives.ReadUInt16BigEndian(length)];
-        await stream.ReadExactlyAsync(response, cancellationToken).ConfigureAwait(false);
-        return response;
+        await client.ConnectAsync(address, port, cancellationToken).ConfigureAwait(false);
+        return await LengthPrefixedExchange.ExchangeAsync(client.GetStream(), query, 2, ushort.MaxValue,
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static byte[] BuildQuery(string name)
@@ -96,11 +108,14 @@ internal static class DnsServiceDiscovery
         int questions = BinaryPrimitives.ReadUInt16BigEndian(message[4..]);
         int answers = BinaryPrimitives.ReadUInt16BigEndian(message[6..]);
         int position = 12;
-        for (int i = 0; i < questions; i++)
-        {
-            ReadName(message, ref position);
-            Read(message, ref position, 4);
-        }
+        if (questions != 1)
+            throw new FormatException("Unexpected DNS service reply question count.");
+        string answerName = ReadName(message, ref position);
+        int requestedPosition = 12;
+        string requestedName = ReadName(request, ref requestedPosition);
+        if (!string.Equals(answerName, requestedName, StringComparison.OrdinalIgnoreCase) ||
+            !Read(message, ref position, 4).SequenceEqual(request[requestedPosition..]))
+            throw new FormatException("DNS service reply question does not match the request.");
         List<ServiceRecord> result = [];
         for (int i = 0; i < answers; i++)
         {
@@ -173,7 +188,7 @@ internal static class DnsServiceDiscovery
         var result = new List<KerberosEndpoint>(records.Count);
         foreach (var group in records.GroupBy(record => record.Priority).OrderBy(group => group.Key))
         {
-            List<ServiceRecord> remaining = group.OrderBy(record => record.Weight).ToList();
+            List<ServiceRecord> remaining = group.ToList();
             while (remaining.Count > 0)
             {
                 int total = remaining.Sum(record => record.Weight);
@@ -182,10 +197,13 @@ internal static class DnsServiceDiscovery
                     index = Random.Shared.Next(remaining.Count);
                 else
                 {
-                    int draw = Random.Shared.Next(total + 1);
+                    // The Go implementation accepts a uniformly sampled record with probability
+                    // min(total, weight + 1) / total. Draw the equivalent categorical distribution.
+                    int effectiveTotal = remaining.Sum(record => Math.Min(total, record.Weight + 1));
+                    int draw = Random.Shared.Next(effectiveTotal);
                     index = 0;
-                    while (draw > remaining[index].Weight)
-                        draw -= remaining[index++].Weight;
+                    while (draw >= Math.Min(total, remaining[index].Weight + 1))
+                        draw -= Math.Min(total, remaining[index++].Weight + 1);
                 }
                 result.Add(remaining[index].Target);
                 remaining.RemoveAt(index);

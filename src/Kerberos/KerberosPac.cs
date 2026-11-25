@@ -40,7 +40,7 @@ public sealed record PacLogonInfo(
         => string.Concat(domain, "-", relativeId.ToString(CultureInfo.InvariantCulture));
 }
 
-public sealed class KerberosPac
+public sealed partial class KerberosPac
 {
     private readonly byte[] encoded;
     private readonly (int Offset, int Length)[] locations;
@@ -85,6 +85,10 @@ public sealed class KerberosPac
         PacLogonInfo? logon = null;
         PacClientInfo? client = null;
         PacUpnDnsInfo? upn = null;
+        PacDelegationInfo? delegation = null;
+        PacDeviceInfo? device = null;
+        PacClaims? clientClaims = null;
+        PacClaims? deviceClaims = null;
         KerberosChecksum? server = null;
         KerberosChecksum? kdc = null;
         byte[] zeroed = encoded.ToArray();
@@ -106,8 +110,24 @@ public sealed class KerberosPac
                 case 10 when client is null:
                     client = DecodeClientInfo(buffer.Data.Span);
                     break;
+                case 11 when delegation is null:
+                    try { delegation = DecodeDelegationInfo(buffer.Data.Span); }
+                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    break;
                 case 12 when upn is null:
                     try { upn = DecodeUpnDnsInfo(buffer.Data.Span); }
+                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    break;
+                case 13 when clientClaims is null && !buffer.Data.IsEmpty:
+                    try { clientClaims = DecodeClaims(buffer.Data.Span); }
+                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    break;
+                case 14 when device is null:
+                    try { device = DecodeDeviceInfo(buffer.Data.Span); }
+                    catch (FormatException ex) { logger?.Invoke(ex.Message); }
+                    break;
+                case 15 when deviceClaims is null:
+                    try { deviceClaims = DecodeClaims(buffer.Data.Span); }
                     catch (FormatException ex) { logger?.Invoke(ex.Message); }
                     break;
             }
@@ -117,7 +137,10 @@ public sealed class KerberosPac
             throw new FormatException("The PAC lacks its required logon, signature, or client information.");
         if (!KerberosCryptography.VerifyChecksum(zeroed, serviceKey, 17, server))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "PAC service checksum verification failed.");
-        return new(logon, client, upn, logon.GetGroupSids());
+        return new(logon, client, upn, logon.GetGroupSids())
+        {
+            Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims
+        };
     }
 
     internal static VerifiedKerberosPac? FindAndVerify(
@@ -264,6 +287,17 @@ public sealed class KerberosPac
             return littleEndian ? BinaryPrimitives.ReadUInt32LittleEndian(input) : BinaryPrimitives.ReadUInt32BigEndian(input);
         }
 
+        internal byte Byte() => Take(1, 1)[0];
+
+        internal ulong ULong()
+        {
+            ReadOnlySpan<byte> input = Take(8, 8);
+            return littleEndian ? BinaryPrimitives.ReadUInt64LittleEndian(input) : BinaryPrimitives.ReadUInt64BigEndian(input);
+        }
+
+        internal ReadOnlySpan<byte> ReadBytes(uint pointer, uint length)
+            => pointer == 0 ? [] : Take((int)ReadArrayCount(length, 1), 1);
+
         internal ushort UShort()
         {
             ReadOnlySpan<byte> input = Take(2, 2);
@@ -348,7 +382,7 @@ public sealed class KerberosPac
 
         internal void Skip(int size) => Take(size, 1);
 
-        private uint ReadArrayCount(uint declared, int itemSize)
+        internal uint ReadArrayCount(uint declared, int itemSize)
         {
             uint count = UInt();
             if (count != declared || count > (bytes.Length - position) / itemSize)
@@ -367,4 +401,10 @@ public sealed class KerberosPac
     }
 }
 
-public sealed record VerifiedKerberosPac(PacLogonInfo Logon, PacClientInfo Client, PacUpnDnsInfo? UpnDns, IReadOnlyList<string> GroupSids);
+public sealed record VerifiedKerberosPac(PacLogonInfo Logon, PacClientInfo Client, PacUpnDnsInfo? UpnDns, IReadOnlyList<string> GroupSids)
+{
+    public PacDelegationInfo? Delegation { get; init; }
+    public PacDeviceInfo? Device { get; init; }
+    public PacClaims? ClientClaims { get; init; }
+    public PacClaims? DeviceClaims { get; init; }
+}
