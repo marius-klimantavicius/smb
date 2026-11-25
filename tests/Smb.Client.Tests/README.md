@@ -250,6 +250,8 @@ From the managed repository root, run `dotnet run --project tests/Smb.Client.Tes
 
 The pinned Go implementation checks UTF-8 byte index 1 for the colon. Both clients write `é:notes`, `é:`, `漢:\notes`, `😀:notes` and `😀:` with matching substitute and print names and flag `1`. `C:notes` and `1:notes` get a `\??\` substitute prefix and flag `1`, while `C:\notes` gets the prefix and flag `0`. The root-relative `\notes` has flag `0` and uses the target in both names. For `C:`, Go returns `os.ErrInvalid` and .NET throws `ArgumentException` for `target`. The next request is TREE_DISCONNECT in both fixtures.
 
+A live cross-client check at `7a3b6c2` used Samba 4.22.10 with mandatory signing and SMB 3.0.2. Pinned Go created nine links on an empty share and read their targets back. The managed client opened the same links, read their targets, and deleted them. The check then reversed the clients. Both directions returned the original target text for all five Unicode cases above and the four controls `notes`, `C:notes`, `C:\notes`, and `1:notes`. The share was empty after each pass.
+
 Run the Go oracle from a disposable copy of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, with `port_root` set to the managed repository's absolute path. The managed check runs with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Go oracle](Reference/symlink-targets_test.go)
 
 ```bash
