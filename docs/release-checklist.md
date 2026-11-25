@@ -2,6 +2,15 @@
 
 **Full parity remains open at `7ee4f92321e47d823624fac254095b8ba59e8eb8`.** All seven library packages passed. The remaining gates include Kerberos API and assertion coverage, per-dialect interop, and host distribution notices. The client baseline is the server’s reference client, `hirochachacha/go-smb2` v1.1.0. The server owner maintains a separate fork. [Plan and three source pins](../PORTING-PLAN.md)
 
+## Integrated verification after the audit
+
+- At `405ae66`, all nine Linux Release suites, seven packages and three independent package consumers passed together. The Go server replay passed. The same revision passed the six MIT encryption profiles with password and keytab credentials, and Samba 4.22.10 passed ordinary and signing-required operations at all five client dialects. The previously open header, NTLM, CMAC, CCM and Kerberos adapter assertions are covered. [Server test inventory](../tests/Smb.Server.Tests/Reference/upstream-tests.md)
+- The client, service, SPNEGO and PAC fixture updates bring the Kerberos inventory to 183 managed, 25 partial and 11 uncovered cases. The 219 cases count top-level tests. Six additional named realm-resolution subtests passed. [Per-case inventory](../tests/Kerberos.Tests/Reference/upstream-tests.md) · [MIT and AD client matrix](../tests/Kerberos.Tests/Reference/client-upstream-verification.md)
+- At `5935640`, the standalone SMB client sizes directory, metadata and IOCTL requests to the available credits. The focused run passed all five dialects against one-credit Samba. The report distinguishes the pinned client's outcomes and the managed client’s path and close conventions. [Standalone client evidence](../tests/Smb.Client.Tests/README.md)
+- The native Windows redirector stopped before session setup against both SMB hosts. Signed authentication and file operations succeeded against the Samba control on both Server Core guests. Direct SMB2 observations used different dialect ceilings and signing settings for the two test servers. [Windows captures and settings](interop/windows-native.md)
+
+## Original audit at `7ee4f92`
+
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.
 
 | Phase | Evidence and release action |
