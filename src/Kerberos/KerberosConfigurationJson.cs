@@ -11,6 +11,7 @@ public sealed partial record KerberosConfiguration
         SplitFields(KerberosLibraryDefaults.WeakEncryptionTypes), StringComparer.Ordinal);
 
     /// <summary>Returns the configuration as gokrb5-compatible JSON.</summary>
+    /// <exception cref="OverflowException">A duration exceeds the signed 64-bit nanosecond range.</exception>
     public string ToJson()
     {
         KerberosLibraryDefaults defaults = Defaults;
@@ -30,7 +31,7 @@ public sealed partial record KerberosConfiguration
                 defaults.AllowWeakCrypto,
                 defaults.Canonicalize,
                 CCacheType = defaults.CredentialCacheType,
-                Clockskew = defaults.ClockSkewNanoseconds ?? ToNanoseconds(defaults.ClockSkew),
+                Clockskew = defaults.GetClockSkewNanoseconds(),
                 defaults.DefaultClientKeytabName,
                 defaults.DefaultKeytabName,
                 defaults.DefaultRealm,
@@ -55,9 +56,9 @@ public sealed partial record KerberosConfiguration
                 defaults.Proxiable,
                 RDNS = defaults.ReverseDns,
                 defaults.RealmTryDomains,
-                RenewLifetime = defaults.RenewLifetimeNanoseconds ?? ToNanoseconds(defaults.RenewLifetime),
+                RenewLifetime = defaults.GetRenewLifetimeNanoseconds(),
                 defaults.SafeChecksumType,
-                TicketLifetime = defaults.TicketLifetimeNanoseconds ?? ToNanoseconds(defaults.TicketLifetime),
+                TicketLifetime = defaults.GetTicketLifetimeNanoseconds(),
                 UDPPreferenceLimit = defaults.UdpPreferenceLimit,
                 VerifyAPReqNofail = defaults.VerifyApplicationRequestNoFail
             },
@@ -76,8 +77,6 @@ public sealed partial record KerberosConfiguration
 
         return GoJson.SerializeIndented(configuration);
     }
-
-    private static long ToNanoseconds(TimeSpan duration) => checked(duration.Ticks * 100);
 
     private static IReadOnlyList<string>? NullIfEmpty(IReadOnlyList<string> values) => values.Count == 0 ? null : values;
 

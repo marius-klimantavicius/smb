@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net;
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -82,14 +83,41 @@ public sealed record KerberosLibraryDefaults
     public int UdpPreferenceLimit { get; init; } = 1465;
     public bool VerifyApplicationRequestNoFail { get; init; }
 
-    // Keep the original precision of durations and the width of legacy short options for Go-compatible JSON.
-    internal long? ClockSkewNanoseconds { get; init; }
-    internal long? RenewLifetimeNanoseconds { get; init; }
-    internal long? TicketLifetimeNanoseconds { get; init; }
+    private long? ClockSkewNanoseconds { get; init; }
+    private long? RenewLifetimeNanoseconds { get; init; }
+    private long? TicketLifetimeNanoseconds { get; init; }
     internal int? KdcDefaultOptionByteCount { get; init; }
 
-    // Parsed durations can have a nonzero sign even when they round to zero ticks.
+    // Exact durations can have a nonzero sign with zero whole ticks. For TimeSpan assignments, use the tick sign.
     internal int RenewLifetimeSign => Math.Sign(RenewLifetimeNanoseconds ?? RenewLifetime.Ticks);
+
+    /// <summary>Returns the exact clock skew in signed nanoseconds.</summary>
+    /// <exception cref="OverflowException">The clock skew exceeds the signed 64-bit nanosecond range.</exception>
+    public long GetClockSkewNanoseconds() => ClockSkewNanoseconds ?? ToNanoseconds(ClockSkew);
+
+    /// <summary>Returns a copy with the specified exact clock skew. The TimeSpan view truncates toward zero.</summary>
+    public KerberosLibraryDefaults WithClockSkewNanoseconds(long nanoseconds) =>
+        this with { ClockSkew = FromNanoseconds(nanoseconds), ClockSkewNanoseconds = nanoseconds };
+
+    /// <summary>Returns the exact renewal lifetime in signed nanoseconds.</summary>
+    /// <exception cref="OverflowException">The renewal lifetime exceeds the signed 64-bit nanosecond range.</exception>
+    public long GetRenewLifetimeNanoseconds() => RenewLifetimeNanoseconds ?? ToNanoseconds(RenewLifetime);
+
+    /// <summary>Returns a copy with the specified exact renewal lifetime. The TimeSpan view truncates toward zero.</summary>
+    public KerberosLibraryDefaults WithRenewLifetimeNanoseconds(long nanoseconds) =>
+        this with { RenewLifetime = FromNanoseconds(nanoseconds), RenewLifetimeNanoseconds = nanoseconds };
+
+    /// <summary>Returns the exact ticket lifetime in signed nanoseconds.</summary>
+    /// <exception cref="OverflowException">The ticket lifetime exceeds the signed 64-bit nanosecond range.</exception>
+    public long GetTicketLifetimeNanoseconds() => TicketLifetimeNanoseconds ?? ToNanoseconds(TicketLifetime);
+
+    /// <summary>Returns a copy with the specified exact ticket lifetime. The TimeSpan view truncates toward zero.</summary>
+    public KerberosLibraryDefaults WithTicketLifetimeNanoseconds(long nanoseconds) =>
+        this with { TicketLifetime = FromNanoseconds(nanoseconds), TicketLifetimeNanoseconds = nanoseconds };
+
+    internal static TimeSpan FromNanoseconds(long nanoseconds) => TimeSpan.FromTicks(nanoseconds / TimeSpan.NanosecondsPerTick);
+
+    private static long ToNanoseconds(TimeSpan duration) => checked(duration.Ticks * TimeSpan.NanosecondsPerTick);
 
     public IReadOnlyList<EncryptionType> GetInitialTicketTypes() => ResolveEncryptionTypes(DefaultInitialTicketEncryptionTypes);
     public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => ResolveEncryptionTypes(DefaultServiceTicketEncryptionTypes);
@@ -245,8 +273,13 @@ public sealed partial record KerberosConfiguration
 
     public static KerberosConfiguration Load(string path, out KerberosConfigurationException? warning)
     {
-        using StreamReader reader = File.OpenText(path);
-        return Parse(reader, out warning);
+        using var reader = new StreamReader(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        // StreamReader switches to UTF-8 with a preamble when it consumes a UTF-8 BOM.
+        // Restore that character for the parser and keep automatic UTF-16/UTF-32 decoding.
+        _ = reader.Peek();
+        Encoding encoding = reader.CurrentEncoding;
+        bool hasUtf8Bom = encoding.CodePage == Encoding.UTF8.CodePage && !encoding.Preamble.IsEmpty;
+        return Parse(ReadLines(reader, hasUtf8Bom), out warning);
     }
 
     public static KerberosConfiguration Parse(string input) => Parse(input, out _);
@@ -263,14 +296,64 @@ public sealed partial record KerberosConfiguration
     public static KerberosConfiguration Parse(TextReader reader, out KerberosConfigurationException? warning)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        try { return ParseCore(reader, out warning); }
+        return Parse(ReadLines(reader), out warning);
+    }
+
+    private static KerberosConfiguration Parse(IEnumerable<string> lines, out KerberosConfigurationException? warning)
+    {
+        try { return ParseCore(lines, out warning); }
         catch (Exception exception) when (exception is FormatException or OverflowException)
         {
             throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, exception.Message, exception);
         }
     }
 
-    private static KerberosConfiguration ParseCore(TextReader reader, out KerberosConfigurationException? warning)
+    private static IEnumerable<string> ReadLines(TextReader reader, bool prependBom = false)
+    {
+        var buffer = new char[1024];
+        int count = reader.Read(buffer);
+        if (count == 0 && !prependBom)
+        {
+            // Some callers supply a custom TextReader that implements only ReadLine.
+            while (reader.ReadLine() is string line)
+                yield return line;
+            yield break;
+        }
+
+        // Match Go's ScanLines, which splits on LF and drops one trailing CR from each token.
+        var token = new StringBuilder();
+        if (prependBom)
+            token.Append('\uFEFF');
+        while (count > 0)
+        {
+            int start = 0;
+            while (start < count)
+            {
+                int newline = Array.IndexOf(buffer, '\n', start, count - start);
+                if (newline < 0)
+                {
+                    token.Append(buffer, start, count - start);
+                    break;
+                }
+                token.Append(buffer, start, newline - start);
+                yield return FinishToken(token);
+                token.Clear();
+                start = newline + 1;
+            }
+            count = reader.Read(buffer);
+        }
+        if (token.Length > 0)
+            yield return FinishToken(token);
+
+        static string FinishToken(StringBuilder token)
+        {
+            if (token.Length > 0 && token[^1] == '\r')
+                token.Length--;
+            return token.ToString();
+        }
+    }
+
+    private static KerberosConfiguration ParseCore(IEnumerable<string> lines, out KerberosConfigurationException? warning)
     {
         warning = null;
         var defaults = new KerberosLibraryDefaults();
@@ -281,8 +364,9 @@ public sealed partial record KerberosConfiguration
         List<KeyValuePair<string, string>> realmValues = [];
         int ignoredBlocks = 0;
         bool pendingRealmSection = false;
-        while (reader.ReadLine() is string line)
+        foreach (string rawLine in lines)
         {
+            string line = rawLine;
             int comment = line.AsSpan().IndexOfAny('#', ';');
             if (comment >= 0)
             {
@@ -390,13 +474,11 @@ public sealed partial record KerberosConfiguration
     {
         if (Defaults.DnsLookupKdc)
         {
-            var discovered = await DnsServiceDiscovery.LookupAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
-            if (discovered.Count == 0)
-                discovered = await DnsServiceDiscovery.LookupAsync("kerberos-adm", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
-            if (discovered.Count > 0)
-                return discovered;
+            // The reference resolver reports both NODATA and NXDOMAIN as lookup failures.
+            return await DnsServiceDiscovery.LookupAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken,
+                requireRecords: true).ConfigureAwait(false);
         }
-        else if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
+        if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
         {
             if (configured.OrderPasswordServers() is { } passwordEndpoints)
                 return passwordEndpoints;
@@ -470,15 +552,6 @@ public sealed partial record KerberosConfiguration
     {
         switch (key)
         {
-            case "clockskew":
-                long skew = ParseDurationNanoseconds(value);
-                return defaults with { ClockSkew = FromNanoseconds(skew), ClockSkewNanoseconds = skew };
-            case "renew_lifetime":
-                long renewal = ParseDurationNanoseconds(value);
-                return defaults with { RenewLifetime = FromNanoseconds(renewal), RenewLifetimeNanoseconds = renewal };
-            case "ticket_lifetime":
-                long ticket = ParseDurationNanoseconds(value);
-                return defaults with { TicketLifetime = FromNanoseconds(ticket), TicketLifetimeNanoseconds = ticket };
             case "kdc_default_options":
                 byte[] bytes = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
                 return defaults with
@@ -493,6 +566,7 @@ public sealed partial record KerberosConfiguration
             "allow_weak_crypto" => defaults with { AllowWeakCrypto = ParseBool(value) },
             "canonicalize" => defaults with { Canonicalize = ParseBool(value) },
             "ccache_type" => defaults with { CredentialCacheType = ParseUnsigned(value, 4) },
+            "clockskew" => defaults.WithClockSkewNanoseconds(ParseDurationNanoseconds(value)),
             "default_client_keytab_name" => defaults with { DefaultClientKeytabName = value },
             "default_keytab_name" => defaults with { DefaultKeytabName = value },
             "default_realm" => defaults with { DefaultRealm = value },
@@ -513,16 +587,16 @@ public sealed partial record KerberosConfiguration
             "proxiable" => defaults with { Proxiable = ParseBool(value) },
             "rdns" => defaults with { ReverseDns = ParseBool(value) },
             "realm_try_domains" => defaults with { RealmTryDomains = ParseInt(value, -1) },
+            "renew_lifetime" => defaults.WithRenewLifetimeNanoseconds(ParseDurationNanoseconds(value)),
             "safe_checksum_type" => defaults with { SafeChecksumType = ParseInt(value, 0) },
+            "ticket_lifetime" => defaults.WithTicketLifetimeNanoseconds(ParseDurationNanoseconds(value)),
             "udp_preference_limit" => defaults with { UdpPreferenceLimit = ParseUnsigned(value, 32700) },
             "verify_ap_req_nofail" => defaults with { VerifyApplicationRequestNoFail = ParseBool(value) },
             _ => defaults
         };
     }
 
-    public static TimeSpan ParseDuration(string value) => FromNanoseconds(ParseDurationNanoseconds(value));
-
-    private static TimeSpan FromNanoseconds(long value) => TimeSpan.FromTicks(value / 100);
+    public static TimeSpan ParseDuration(string value) => KerberosLibraryDefaults.FromNanoseconds(ParseDurationNanoseconds(value));
 
     private static long ParseDurationNanoseconds(string value)
     {

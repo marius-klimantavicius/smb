@@ -9,10 +9,13 @@ namespace Smb.Kerberos;
 
 internal static class DnsServiceDiscovery
 {
+    private enum LookupStatus { Success, NoRecords, NameError }
+
     private sealed record ServiceRecord(int Priority, int Weight, KerberosEndpoint Target);
 
     internal static async ValueTask<IReadOnlyList<KerberosEndpoint>> LookupAsync(string service, bool tcp,
-        string realm, IReadOnlyList<KerberosEndpoint> configuredResolvers, CancellationToken cancellationToken)
+        string realm, IReadOnlyList<KerberosEndpoint> configuredResolvers, CancellationToken cancellationToken,
+        bool requireRecords = false)
     {
         string protocol = tcp ? "tcp" : "udp";
         byte[] request = BuildQuery($"_{service}._{protocol}.{realm.TrimEnd('.')}");
@@ -32,7 +35,14 @@ internal static class DnsServiceDiscovery
                 byte[] response = (await udp.ReceiveAsync(timeout.Token).ConfigureAwait(false)).Buffer;
                 if (response.Length >= 4 && (response[2] & 2) != 0)
                     response = await QueryTcpAsync(address, resolver.Port, request, timeout.Token).ConfigureAwait(false);
-                return Order(ParseResponse(response, request));
+                (LookupStatus status, List<ServiceRecord> records) = ParseResponse(response, request);
+                if (requireRecords && status != LookupStatus.Success)
+                {
+                    string reason = status == LookupStatus.NameError
+                        ? "the DNS name does not exist" : "the reply contains no usable SRV records";
+                    throw new KerberosException(KerberosErrorCode.Generic, $"DNS SRV lookup failed for {service} in realm {realm}: {reason}.");
+                }
+                return Order(records);
             }
             catch (Exception ex) when (ex is SocketException or IOException or FormatException ||
                 ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
@@ -96,13 +106,14 @@ internal static class DnsServiceDiscovery
         return buffer.ToArray();
     }
 
-    private static List<ServiceRecord> ParseResponse(ReadOnlySpan<byte> message, ReadOnlySpan<byte> request)
+    private static (LookupStatus Status, List<ServiceRecord> Records) ParseResponse(ReadOnlySpan<byte> message,
+        ReadOnlySpan<byte> request)
     {
         if (message.Length < 12 || !message[..2].SequenceEqual(request[..2]) || (message[2] & 0x80) == 0)
             throw new FormatException("Invalid DNS service reply.");
         int code = message[3] & 0x0F;
         if (code == 3)
-            return [];
+            return (LookupStatus.NameError, []);
         if (code != 0)
             throw new FormatException($"DNS service lookup returned error {code}.");
         int questions = BinaryPrimitives.ReadUInt16BigEndian(message[4..]);
@@ -138,7 +149,7 @@ internal static class DnsServiceDiscovery
             if (target.Length > 0)
                 result.Add(new(priority, weight, new(target, port)));
         }
-        return result;
+        return (result.Count > 0 ? LookupStatus.Success : LookupStatus.NoRecords, result);
     }
 
     private static string ReadName(ReadOnlySpan<byte> message, ref int position)

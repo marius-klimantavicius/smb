@@ -19,59 +19,105 @@ internal static class DnsDiscoveryTests
             DnsResolvers = [new(endpoint.Address.ToString(), endpoint.Port)]
         };
 
-        Task responder = RespondAsync(udp, listener, deadline.Token);
+        Task responder = RespondToKdcQueryAsync(udp, listener, deadline.Token);
         IReadOnlyList<KerberosEndpoint> kdc = await config.GetKdcEndpointsAsync(null, tcp: true, deadline.Token);
         if (!kdc.SequenceEqual(new[] { new KerberosEndpoint("first.smb.test", 88), new KerberosEndpoint("second.smb.test", 1088) }))
             throw new InvalidOperationException("Kerberos DNS discovery returned unexpected SRV order.");
-        IReadOnlyList<KerberosEndpoint> password = await config.GetPasswordEndpointsAsync("SMB.TEST", tcp: false, deadline.Token);
-        if (!password.SequenceEqual(new[] { new KerberosEndpoint("admin.smb.test", 464) }))
-            throw new InvalidOperationException("Kerberos password discovery did not fall back to kerberos-adm.");
         await responder;
+
+        await VerifyPasswordLookupAsync(config, udp, "EMPTY.SMB.TEST", 0, null, "no usable SRV records", deadline.Token);
+        await VerifyPasswordLookupAsync(config, udp, "MISSING.SMB.TEST", 3, null, "DNS name does not exist", deadline.Token);
+        await VerifyPasswordLookupAsync(config, udp, "FOUND.SMB.TEST", 0, new("password.smb.test", 1464), null, deadline.Token);
+        await VerifyPasswordLookupAsync(config, udp, "ERROR.SMB.TEST", 2, null, "DNS service lookup returned error 2", deadline.Token);
+
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
+        var pending = config.GetPasswordEndpointsAsync("CANCEL.SMB.TEST", tcp: false, cancelled.Token).AsTask();
+        UdpReceiveResult query = await udp.ReceiveAsync(deadline.Token);
+        if (!query.Buffer.AsSpan(12).StartsWith(WireName("_kpasswd._udp.CANCEL.SMB.TEST")))
+            throw new InvalidOperationException("Unexpected query before Kerberos password discovery cancellation.");
+        await cancelled.CancelAsync();
+        try
+        {
+            await pending;
+            throw new InvalidOperationException("Kerberos password discovery ignored cancellation.");
+        }
+        catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
     }
 
-    private static async Task RespondAsync(UdpClient udp, TcpListener listener, CancellationToken cancellationToken)
+    private static async Task VerifyPasswordLookupAsync(KerberosConfiguration config, UdpClient udp, string realm,
+        byte responseCode, KerberosEndpoint? expectedEndpoint, string? expectedError, CancellationToken cancellationToken)
     {
-        byte[][] expected = [WireName("_kerberos._tcp.SMB.TEST"), WireName("_kpasswd._udp.SMB.TEST"), WireName("_kerberos-adm._udp.SMB.TEST")];
-        for (int queryIndex = 0; queryIndex < expected.Length; queryIndex++)
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task responder = RespondToPasswordQueryAsync(udp, realm, responseCode, expectedEndpoint, stop.Token);
+        try
         {
-            UdpReceiveResult query = await udp.ReceiveAsync(cancellationToken);
-            if (!query.Buffer.AsSpan(12).StartsWith(expected[queryIndex]))
-                throw new InvalidOperationException("Unexpected Kerberos query name.");
-
-            byte[][] answers = queryIndex switch
-            {
-                0 => [Answer("second.smb.test", 1088, 11), Answer("first.smb.test", 88, 10)],
-                1 => [],
-                _ => [Answer("admin.smb.test", 464, 0)]
-            };
-            byte[] reply = [.. query.Buffer, .. answers.SelectMany(answer => answer)];
-            reply[2] = 0x81;
-            reply[3] = 0x80;
-            BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(6), (ushort)answers.Length);
-            if (queryIndex == 0)
-            {
-                byte[] truncated = query.Buffer.ToArray();
-                truncated[2] = 0x83;
-                truncated[3] = 0x80;
-                await udp.SendAsync(truncated, query.RemoteEndPoint, cancellationToken);
-                using TcpClient tcp = await listener.AcceptTcpClientAsync(cancellationToken);
-                tcp.NoDelay = true;
-                NetworkStream stream = tcp.GetStream();
-                byte[] prefix = new byte[2];
-                await stream.ReadExactlyAsync(prefix, cancellationToken);
-                byte[] tcpQuery = new byte[BinaryPrimitives.ReadUInt16BigEndian(prefix)];
-                await stream.ReadExactlyAsync(tcpQuery, cancellationToken);
-                if (!tcpQuery.AsSpan().SequenceEqual(query.Buffer))
-                    throw new InvalidOperationException("Unexpected TCP fallback query.");
-                BinaryPrimitives.WriteUInt16BigEndian(prefix, (ushort)reply.Length);
-                await stream.WriteAsync(prefix.AsMemory(0, 1), cancellationToken);
-                await Task.Delay(15, cancellationToken);
-                await stream.WriteAsync(prefix.AsMemory(1), cancellationToken);
-                await stream.WriteAsync(reply, cancellationToken);
-                continue;
-            }
-            await udp.SendAsync(reply, query.RemoteEndPoint, cancellationToken);
+            var endpoints = await config.GetPasswordEndpointsAsync(realm + ".", tcp: false, cancellationToken);
+            if (expectedEndpoint is null || endpoints.Count != 1 || endpoints[0] != expectedEndpoint)
+                throw new InvalidOperationException($"Unexpected Kerberos password endpoints for {realm}.");
         }
+        catch (KerberosException ex) when (expectedError is not null && ex.Code == KerberosErrorCode.Generic &&
+            ex.Message.Contains("lookup failed for kpasswd", StringComparison.Ordinal) &&
+            (ex.InnerException ?? ex).Message.Contains(expectedError, StringComparison.Ordinal)) { }
+        finally
+        {
+            await stop.CancelAsync();
+            await responder;
+        }
+    }
+
+    private static async Task RespondToPasswordQueryAsync(UdpClient udp, string realm, byte responseCode,
+        KerberosEndpoint? endpoint, CancellationToken cancellationToken)
+    {
+        UdpReceiveResult query = await udp.ReceiveAsync(cancellationToken);
+        if (!query.Buffer.AsSpan(12).StartsWith(WireName($"_kpasswd._udp.{realm}")))
+            throw new InvalidOperationException("Unexpected Kerberos password query name.");
+        byte[][] answers = endpoint is null ? [] : [Answer(endpoint.Host, (ushort)endpoint.Port, 0)];
+        await udp.SendAsync(Reply(query.Buffer, responseCode, answers), query.RemoteEndPoint, cancellationToken);
+
+        try
+        {
+            UdpReceiveResult extra = await udp.ReceiveAsync(cancellationToken);
+            if (extra.Buffer.AsSpan(12).StartsWith(WireName($"_kerberos-adm._udp.{realm}")))
+                await udp.SendAsync(Reply(extra.Buffer, 0, [Answer("admin.smb.test", 464, 0)]), extra.RemoteEndPoint, cancellationToken);
+            throw new InvalidOperationException($"Kerberos password discovery sent an extra query for {realm}.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+    }
+
+    private static async Task RespondToKdcQueryAsync(UdpClient udp, TcpListener listener, CancellationToken cancellationToken)
+    {
+        UdpReceiveResult query = await udp.ReceiveAsync(cancellationToken);
+        if (!query.Buffer.AsSpan(12).StartsWith(WireName("_kerberos._tcp.SMB.TEST")))
+            throw new InvalidOperationException("Unexpected Kerberos KDC query name.");
+
+        byte[] truncated = Reply(query.Buffer, 0, []);
+        truncated[2] |= 2;
+        await udp.SendAsync(truncated, query.RemoteEndPoint, cancellationToken);
+        using TcpClient tcp = await listener.AcceptTcpClientAsync(cancellationToken);
+        tcp.NoDelay = true;
+        NetworkStream stream = tcp.GetStream();
+        byte[] prefix = new byte[2];
+        await stream.ReadExactlyAsync(prefix, cancellationToken);
+        byte[] tcpQuery = new byte[BinaryPrimitives.ReadUInt16BigEndian(prefix)];
+        await stream.ReadExactlyAsync(tcpQuery, cancellationToken);
+        if (!tcpQuery.AsSpan().SequenceEqual(query.Buffer))
+            throw new InvalidOperationException("Unexpected TCP fallback query.");
+
+        byte[] reply = Reply(query.Buffer, 0, [Answer("second.smb.test", 1088, 11), Answer("first.smb.test", 88, 10)]);
+        BinaryPrimitives.WriteUInt16BigEndian(prefix, (ushort)reply.Length);
+        await stream.WriteAsync(prefix.AsMemory(0, 1), cancellationToken);
+        await Task.Delay(15, cancellationToken);
+        await stream.WriteAsync(prefix.AsMemory(1), cancellationToken);
+        await stream.WriteAsync(reply, cancellationToken);
+    }
+
+    private static byte[] Reply(byte[] query, byte responseCode, byte[][] answers)
+    {
+        byte[] reply = [.. query, .. answers.SelectMany(answer => answer)];
+        reply[2] = 0x81;
+        reply[3] = (byte)(0x80 | responseCode);
+        BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(6), (ushort)answers.Length);
+        return reply;
     }
 
     internal static byte[] Answer(string target, ushort port, ushort priority)

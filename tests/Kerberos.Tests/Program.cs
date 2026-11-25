@@ -168,6 +168,7 @@ CredentialGobMetadataTests.Run(Fixture("credential-metadata-gob"));
 CredentialSessionIdTests.Run();
 CredentialJsonTests.Run();
 CredentialTimeTests.Run();
+ConfigurationInputTests.Run();
 await ConfigurationJsonTests.RunAsync();
 await ConfigurationEndpointOrderTests.RunAsync();
 

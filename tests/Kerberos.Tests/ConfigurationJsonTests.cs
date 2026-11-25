@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Smb.Kerberos;
@@ -17,6 +18,7 @@ internal static class ConfigurationJsonTests
             }
         };
         AssertJson("default", ReadJsonFixture("configuration-default.json"), portableDefaults.ToJson());
+        CheckExactDurations(defaults);
 
         var populated = KerberosConfiguration.Load(Reference("configuration-populated.conf"), out var warning);
         if (warning?.Kind != KerberosConfigurationError.UnsupportedDirective)
@@ -66,6 +68,83 @@ internal static class ConfigurationJsonTests
             throw new InvalidOperationException("Configuration overrides did not replace the parsed JSON values.");
 
         await CheckSectionsAsync();
+    }
+
+    private static void CheckExactDurations(KerberosConfiguration configuration)
+    {
+        foreach (string row in File.ReadLines(Reference("configuration-durations.txt")))
+        {
+            string[] fields = row.Split('\t');
+            long skew = long.Parse(fields[0], CultureInfo.InvariantCulture);
+            long renew = long.Parse(fields[1], CultureInfo.InvariantCulture);
+            long ticket = long.Parse(fields[2], CultureInfo.InvariantCulture);
+            var parsed = KerberosConfiguration.Parse(FormattableString.Invariant($"""
+                [libdefaults]
+                clockskew = {skew}ns
+                renew_lifetime = {renew}ns
+                ticket_lifetime = {ticket}ns
+                """));
+            CheckDurationViews(parsed, (skew, renew, ticket));
+
+            var assigned = configuration.Defaults.WithClockSkewNanoseconds(skew)
+                .WithRenewLifetimeNanoseconds(renew).WithTicketLifetimeNanoseconds(ticket);
+            CheckDurationViews(configuration with { Defaults = assigned with { Forwardable = true } }, (skew, renew, ticket));
+
+            long wholeTickSkew = skew - skew % TimeSpan.NanosecondsPerTick;
+            long wholeTickRenew = renew - renew % TimeSpan.NanosecondsPerTick;
+            long wholeTickTicket = ticket - ticket % TimeSpan.NanosecondsPerTick;
+            var edited = parsed.Defaults with { ClockSkew = parsed.Defaults.ClockSkew };
+            CheckDurationViews(parsed with { Defaults = edited }, (wholeTickSkew, renew, ticket));
+            edited = edited with { RenewLifetime = edited.RenewLifetime };
+            CheckDurationViews(parsed with { Defaults = edited }, (wholeTickSkew, wholeTickRenew, ticket));
+            edited = edited with { TicketLifetime = edited.TicketLifetime };
+            CheckDurationViews(parsed with { Defaults = edited }, (wholeTickSkew, wholeTickRenew, wholeTickTicket));
+            CheckDurationViews(parsed, (skew, renew, ticket));
+        }
+
+        CheckDurationViews(configuration, (300_000_000_000, 0, 86_400_000_000_000));
+        foreach (TimeSpan duration in new[] { TimeSpan.MinValue, TimeSpan.MaxValue })
+        {
+            var skew = configuration with { Defaults = configuration.Defaults with { ClockSkew = duration } };
+            var renew = configuration with { Defaults = configuration.Defaults with { RenewLifetime = duration } };
+            var ticket = configuration with { Defaults = configuration.Defaults with { TicketLifetime = duration } };
+            if (skew.Defaults.ClockSkew != duration || renew.Defaults.RenewLifetime != duration || ticket.Defaults.TicketLifetime != duration)
+                throw new InvalidOperationException("A TimeSpan assignment outside the Go duration range lost its value.");
+
+            AssertDurationOverflow(() => skew.Defaults.GetClockSkewNanoseconds());
+            AssertDurationOverflow(() => renew.Defaults.GetRenewLifetimeNanoseconds());
+            AssertDurationOverflow(() => ticket.Defaults.GetTicketLifetimeNanoseconds());
+            AssertDurationOverflow(() => skew.ToJson());
+            AssertDurationOverflow(() => renew.ToJson());
+            AssertDurationOverflow(() => ticket.ToJson());
+        }
+    }
+
+    private static void CheckDurationViews(KerberosConfiguration configuration, (long Skew, long Renew, long Ticket) expected)
+    {
+        KerberosLibraryDefaults defaults = configuration.Defaults;
+        var exact = (defaults.GetClockSkewNanoseconds(), defaults.GetRenewLifetimeNanoseconds(), defaults.GetTicketLifetimeNanoseconds());
+        if (exact != expected)
+            throw new InvalidOperationException($"Expected exact durations {expected}, received {exact}.");
+
+        var ticks = (defaults.ClockSkew.Ticks, defaults.RenewLifetime.Ticks, defaults.TicketLifetime.Ticks);
+        if (ticks != (expected.Skew / TimeSpan.NanosecondsPerTick, expected.Renew / TimeSpan.NanosecondsPerTick,
+            expected.Ticket / TimeSpan.NanosecondsPerTick))
+            throw new InvalidOperationException($"Unexpected TimeSpan ticks {ticks} for exact durations {expected}.");
+
+        using JsonDocument json = JsonDocument.Parse(configuration.ToJson());
+        JsonElement library = json.RootElement.GetProperty("LibDefaults");
+        var serialized = (library.GetProperty("Clockskew").GetInt64(), library.GetProperty("RenewLifetime").GetInt64(),
+            library.GetProperty("TicketLifetime").GetInt64());
+        if (serialized != expected)
+            throw new InvalidOperationException($"Expected JSON durations {expected}, received {serialized}.");
+    }
+
+    private static void AssertDurationOverflow(Action convert)
+    {
+        try { convert(); }
+        catch (OverflowException) { return; }
+        throw new InvalidOperationException("Expected overflow converting a TimeSpan to signed 64-bit nanoseconds.");
     }
 
     private static async Task CheckSectionsAsync()
