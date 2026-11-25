@@ -212,6 +212,7 @@ static async Task TestInteropAsync()
             if (profile == "samba")
             {
                 await TestSambaShareAsync(share, fileName, data, token);
+                await TestSambaSymlinkAsync(share, fileName, data, session.Dialect, token);
                 await HelperTests.RunInteropAsync(session, share, shareName, token);
             }
             else if (pinnedServer)
@@ -313,6 +314,53 @@ static async Task TestSambaShareAsync(SmbShare share, string original, byte[] da
     finally
     {
         await share.RemoveAllAsync(root, token);
+    }
+}
+
+static async Task TestSambaSymlinkAsync(SmbShare share, string original, byte[] data, SmbDialect dialect,
+    CancellationToken token)
+{
+    await CheckLinkAsync(original, data, false);
+    if (dialect == SmbDialect.Smb311)
+    {
+        string evenLengthTarget = original + "x";
+        byte[] shortData = [1, 2, 3];
+        await share.WriteFileAsync(evenLengthTarget, shortData, cancellationToken: token);
+        try
+        {
+            await CheckLinkAsync(evenLengthTarget, shortData, true);
+        }
+        finally
+        {
+            await share.RemoveAsync(evenLengthTarget, token);
+        }
+    }
+
+    async Task CheckLinkAsync(string target, byte[] expected, bool unpaddedContext)
+    {
+        string linkName = "smb-link-" + Guid.NewGuid().ToString("N");
+        await share.CreateSymbolicLinkAsync(target, linkName, token);
+        try
+        {
+            Require((await share.LstatAsync(linkName, token)).IsSymbolicLink, "symlink metadata");
+            Equal(target, await share.ReadLinkAsync(linkName, token), "symlink target");
+            if (unpaddedContext)
+            {
+                SmbPathException error = await ThrowsAsync<SmbPathException>(
+                    () => share.ReadFileAsync(linkName, token), "reference SMB 3.1.1 symbolic link error context");
+                Equal("invalid response error: broken error context response format",
+                    error.InnerException?.Message, "symbolic link error context parser");
+            }
+            else
+            {
+                byte[] result = await share.ReadFileAsync(linkName, token);
+                Require(result.AsSpan().SequenceEqual(expected), "follow root-level symbolic link");
+            }
+        }
+        finally
+        {
+            await share.RemoveAsync(linkName, token);
+        }
     }
 }
 
