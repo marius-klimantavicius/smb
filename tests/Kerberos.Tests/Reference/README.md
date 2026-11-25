@@ -91,6 +91,8 @@ GOWORK=off GOTOOLCHAIN=go1.22.2 GOARCH=386 go -C /path/to/gokrb5/v8 run -mod=rea
 
 On 2026-11-25, both Go 1.22.2 runs reproduced the checked-in fixtures byte for byte. The full Release Kerberos reference runner passed on Linux x64 with .NET 10.0.14. On Windows Server 2022 build 20348.587, a self-contained `win-x86` Release publish used PE32 x86 CoreCLR 10.0.14 and reported a 32-bit process with all 30 Go 386 cases passing. A focused executable running the same `KerberosAsnLengthTests.Run()` against the published library exited 0. The full Windows x86 runner reached and passed the length checks, then failed at `ConfigurationInputTests` case `timesync-unicode-key`. A `win-x86` publish of `d7bf109` reproduced that configuration failure on the same guest. [VM staging runbook](/mnt/storage/VM.md)
 
+Go lowercases the Kelvin sign (`U+212A`) to ASCII `k`. Windows x86 NLS leaves it unchanged in `ToLowerInvariant()`, so the parser previously ignored `KDC_TIMESYNC`. The libdefaults parser now applies the Go mapping before validating the setting and preserves the original spelling in the diagnostic. The full Release runner passed on Windows x86 with NLS and invariant globalization and on Linux x64 with ICU and invariant globalization. The full invariant runs used `DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0` so the formatting tests could construct a named culture. The 38 configuration diagnostic rows matched pinned Go 1.22.2 on amd64 and 386. [Diagnostic fixtures](configuration-errors.txt) · [Managed checks](../ConfigurationInputTests.cs)
+
 Compare the PAC byte snapshots and NTLM flag indices with the pinned module, then run the independent NuGet consumer through the packaging checks.
 
 ```sh

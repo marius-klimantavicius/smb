@@ -686,7 +686,8 @@ public sealed partial record KerberosConfiguration
                 if (equals < 0)
                     throw InvalidSectionLine(section, line);
                 (string key, string value) = SplitPair(line, equals);
-                key = key.Replace('\u0130', 'i').ToLowerInvariant(); // Go lowercases U+0130 to ASCII i.
+                // Go lowercases U+0130 and U+212A to ASCII regardless of the globalization backend.
+                key = key.Replace('\u0130', 'i').Replace('\u212A', 'k').ToLowerInvariant();
                 try { defaults = SetDefault(defaults, key, value); }
                 catch (Exception exception) when (exception is FormatException or OverflowException)
                 {
