@@ -243,9 +243,17 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         CancellationToken cancellationToken = default)
         => TgsExchangeAsync(CreateTgsRequest(service, realm, renewal), cancellationToken: cancellationToken);
 
+    /// <summary>Creates an AS request with an empty PA-DATA sequence.</summary>
     public KdcRequest CreateAsRequest(PrincipalName? service = null)
-        => new(KdcRequestType.Authentication, CreateBody(KdcRequestType.Authentication, Realm, service ?? TgtPrincipal(Realm), renewal: false));
+        => CreateAsRequest(Realm, service ?? TgtPrincipal(Realm));
 
+    private KdcRequest CreateAsRequest(string realm, PrincipalName service)
+        => new(KdcRequestType.Authentication, CreateBody(KdcRequestType.Authentication, realm, service, renewal: false))
+        {
+            Preauthentication = []
+        };
+
+    /// <summary>Creates a TGS request template. The TGS exchange adds the AP-REQ to PA-DATA.</summary>
     public KdcRequest CreateTgsRequest(PrincipalName service, string realm, bool renewal = false)
     {
         ArgumentNullException.ThrowIfNull(service);
@@ -695,8 +703,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private async Task<AcquiredTicket> AuthenticateAsync(string realm, PrincipalName service, CancellationToken cancellationToken)
     {
-        var body = CreateBody(KdcRequestType.Authentication, realm, service, renewal: false);
-        var request = new KdcRequest(KdcRequestType.Authentication, body);
+        KdcRequest request = CreateAsRequest(realm, service);
         var (_, ticket) = await ExchangeAuthenticationAsync(request, realm, cancellationToken).ConfigureAwait(false);
         return ticket;
     }
@@ -721,10 +728,12 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             }
         }
 
+        if (data.Count > 0)
+            request = request with { Preauthentication = data.ToArray() };
+
         KdcReply? reply = null;
         for (int referral = 0; referral <= MaximumReferrals; referral++)
         {
-            request = request with { Preauthentication = data.ToArray() };
             try
             {
                 reply = await SendAsync(currentKdcRealm, request, cancellationToken).ConfigureAwait(false);

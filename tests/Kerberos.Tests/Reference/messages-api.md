@@ -1,6 +1,6 @@
 # gokrb5 v8.4.4 messages audit
 
-The managed baseline for this audit is `d91200a`. The inventory covers all nine production files in the pinned `messages` package. It accounts for 204 declarations and members across 23 types, 10 package functions, 41 receiver methods, 126 named fields and four embedded fields. The two request embeddings also promote five fields each, and the two reply embeddings promote eight each. The request and reply field rows below cover those promoted access paths. Counts come from the Go AST of the commit tree. [Pinned package source](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/messages)
+The initial managed baseline for this audit was `d91200a`. The deterministic comparisons include the subsequent codec changes. The inventory covers all nine production files in the pinned `messages` package. It accounts for 204 declarations and members across 23 types, 10 package functions, 41 receiver methods, 126 named fields and four embedded fields. The two request embeddings also promote five fields each, and the two reply embeddings promote eight each. The request and reply field rows below cover those promoted access paths. Counts come from the Go AST of the commit tree. [Pinned package source](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/messages)
 
 ## Models and receiver methods
 
@@ -9,7 +9,7 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | Go model | Managed type and field mapping | Receiver methods |
 | --- | --- | --- |
 | `APReq` | `ApplicationRequest`. `PVNO → Version`, `MsgType → KRB_AP_REQ`, `APOptions → Options`, `Ticket`, `EncryptedAuthenticator → Authenticator`. Gap for the decrypted `Authenticator` field. `KerberosClientContext.Authenticator` exposes the outgoing GSS authenticator. | `Marshal → Encode`, `Unmarshal → Decode`. `DecryptAuthenticator` is internal and returns the authenticator. Public composition uses `KerberosCryptography.Decrypt` and `KerberosAuthenticator.Decode` with usage 7 for `krbtgt` and 11 otherwise. `Verify → KerberosService.Verify` covers service acceptance and returns a `KerberosAcceptance`. It includes replay checking and PAC policy. A standalone AP-REQ validation result with both decrypted parts is missing. |
-| `APRep` | `ApplicationReply`. `PVNO → Version`, `MsgType → KRB_AP_REP`, `EncPart → EncryptedPart`. | `Unmarshal → Decode`. See the KRB-ERROR result below. |
+| `APRep` | `ApplicationReply`. `PVNO → Version`, `MsgType → KRB_AP_REP`, `EncPart → EncryptedPart`. | `Unmarshal → Decode`. A KRB-ERROR produces a `KerberosException` with the decoded protocol error. |
 | `EncAPRepPart` | `ApplicationReplyPart`. `CTime → ClientTime`, `Cusec → ClientMicroseconds`, `Subkey`, `SequenceNumber`. | `Unmarshal → Decode`. |
 | `ASReq` | `KdcRequest` with `Type = KdcRequestType.Authentication`. Embedded `KDCReqFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `Type`. |
 | `TGSReq` | `KdcRequest` with `Type = KdcRequestType.TicketGranting`. Embedded `KDCReqFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `Type`. |
@@ -18,7 +18,7 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | `ASRep` | `KdcReply` with `RequestType = KdcRequestType.Authentication`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `DecryptEncPart` and `Verify` are implemented inside `KerberosClient.AsExchangeAsync`. Gaps for offline password or keytab decryption with the selected long-term key result, and for verifying a caller-supplied reply against an AS request. |
 | `TGSRep` | `KdcReply` with `RequestType = KdcRequestType.TicketGranting`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `DecryptEncPart` is internal as `KdcReply.Decrypt`. Public composition uses `KerberosCryptography.Decrypt` with usage 8 and `KdcReplyPart.Decode`. `Verify` is available inside `KerberosClient.TgsExchangeAsync`. A standalone check of a caller-supplied reply and request is missing. |
 | `KDCRepFields` | `KdcReply`. `PVNO → Version`, `MsgType → (int)RequestType + 1`, `PAData → Preauthentication`, `CRealm → ClientRealm`, `CName → Client`, `Ticket`, `EncPart → EncryptedPart`. Gap for `DecryptedEncPart` on exchange results. `KdcReplyPart` is public, and `KdcExchangeResult` carries the encrypted reply. | |
-| `EncKDCRepPart` | `KdcReplyPart`. `Key`, `LastReqs → LastRequests`, `Nonce` as `uint`, `KeyExpiration`, `Flags`, `AuthTime`, `StartTime`, `EndTime`, `RenewTill → RenewUntil`, `SRealm → ServiceRealm`, `SName → Service`, `CAddr → Addresses`, `EncPAData → Preauthentication`. | `Marshal → Encode`, `Unmarshal → Decode`. Set `ApplicationTag = 25` for the Go marshaler's tag. |
+| `EncKDCRepPart` | `KdcReplyPart`. `Key`, `LastReqs → LastRequests`, `Nonce` as `uint`, `KeyExpiration`, `Flags`, `AuthTime`, `StartTime`, `EndTime`, `RenewTill → RenewUntil`, `SRealm → ServiceRealm`, `SName → Service`, `CAddr → Addresses`, `EncPAData → Preauthentication`. | `Marshal → Encode`, `Unmarshal → Decode`. Re-encoding a decoded reply writes tag 25. An explicit `ApplicationTag` assignment selects the output tag. |
 | `LastReq` | `KdcLastRequest`. `LRType → Type`, `LRValue → Time`. | |
 | `KRBCred` | `KerberosCredentialMessage`. `PVNO → Version`, `MsgType → KRB_CRED`, `Tickets`, `EncPart → EncryptedPart`. Gap for `DecryptedEncPart`. | `Unmarshal → Decode`. Gap for `DecryptEncPart` with usage 14 and typed credential metadata. `KerberosCryptography.Decrypt` exposes the plaintext bytes for a supplied key. |
 | `EncKrbCredPart` | No public or internal managed model for `TicketInfo`, `Nouce` (Go spelling), `Timestamp`, `Usec`, `SAddress` or `RAddress`. | Gap for `Unmarshal` of the application-tag-29 payload. |
@@ -42,7 +42,7 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | `NewKRBError` | `KerberosErrorMessage.Create` uses UTC and supplies the current microsecond component. Its clock argument allows deterministic construction. |
 | `NewKRBPriv` | `new ProtectedMessageBody(...)` followed by `KerberosPrivateMessage.Encrypt(body, key)` covers the ordinary two-step Go result. The C# encrypted envelope and plaintext body are separate objects. |
 | `NewTicket` | Missing. Go issues a ticket for caller-supplied principals, validity times and a service keytab, generating and returning its session key. C# has `EncryptionKey.Generate`, `Keytab.GetEncryptionKey` and `KerberosCryptography.Encrypt` but lacks a ticket-part encoder and issuance helper for this operation. |
-| `MarshalTicketSequence` | `KdcRequestBody.AdditionalTickets` and `KerberosCredentialMessage.Tickets` expose embedded sequence encoding via their enclosing codecs. Internal `KdcRequestBody.WriteTickets` writes a universal sequence. The standalone helper returning Go's retaggable ASN.1 value is missing. |
+| `MarshalTicketSequence` | `KdcRequestBody.AdditionalTickets` and `KerberosCredentialMessage.Tickets` expose embedded sequence encoding via their enclosing codecs. Internal `KdcRequestBody.WriteTickets` writes a universal sequence. `Ticket.EncodeSequence` returns the standalone retaggable `Asn1RawValue`. |
 
 ## Deterministic comparisons
 
@@ -50,19 +50,18 @@ The Go oracle runs from the checkout at the pin and uses existing MIT vectors pl
 
 | Case | Observation |
 | --- | --- |
-| Password-change AS request, 8-hour ticket lifetime and configured 3-hour renew lifetime | The Go and C# constructors agree on the principal, options, 48-hour renewal from creation and the rest of the DER when Go's PA-DATA is absent. Go's constructor initializes an empty PA-DATA sequence and emits `a3 02 30 00`. C# omits that field on construction and when re-encoding the decoded Go message. `KdcReply.Encode` likewise omits empty PA-DATA by count. |
-| Two tickets in the request body | C# decodes both and reproduces the Go body DER including context tag 11. Go's standalone raw value has class 2, constructed true and default tag 0, with the full universal SEQUENCE in `Bytes`. |
-| Encrypted KDC reply part with application tag 26 | Both decode it. Go always re-encodes with tag 25, while C# preserves 26. The managed `ApplicationTag` property lets callers choose 25 explicitly. |
-| KRB-PRIV body with zero microseconds and sequence number | Go omits both zero-valued optional integers. C# emits both when assigned explicit zero. A control with both integers set to 7 produces identical DER. |
-| Well-formed KRB-ERROR passed to the AP-REP decoder | Go returns `KRBError` code 60 with the decoded message. `ApplicationReply.Decode` throws `AsnContentException`. Managed KDC reply, KRB-SAFE, KRB-PRIV and KRB-CRED decoders already expose the corresponding protocol error path. |
+| Password-change AS request, 8-hour ticket lifetime and configured 3-hour renew lifetime | Both constructors initialize empty PA-DATA and emit `a3 02 30 00`. Both use a 48-hour renewal interval for this request. C# preserves absent, empty and populated PA-DATA when reading and writing KDC messages. |
+| Two tickets in the request body | C# reproduces the Go body DER including context tag 11. The standalone ticket sequence also matches the complete universal SEQUENCE bytes and the constructed context-specific tag 0. |
+| Encrypted KDC reply part with application tag 26 | Both decode tag 26 and re-encode it as tag 25. The managed property reports the input tag. Explicitly setting it to 26 writes tag 26. |
+| KRB-PRIV body with optional microseconds and sequence number | Both implementations omit the optional integers when assigned zero and emit identical DER when both equal 7. |
+| Well-formed KRB-ERROR passed to the AP-REP decoder | Both return the decoded protocol error, including code 60 in the MIT fixture. The managed exception exposes the original error message via `ProtocolError`. |
 | KRB-CRED with the pinned MIT credential-part vector encrypted under a synthetic AES key | Go decrypts and exposes two ticket-info entries and nonce 42. The managed public API stops at the opaque encrypted-part model or raw decrypted bytes. |
 
 ## Follow-up scope
 
 - Expose the decrypted ticket model, direct and keytab-based ticket decryption, validity, PAC extraction and keytab-backed ticket issuance. Share the existing ticket checks with service acceptance.
 - Add standalone AP request construction and decryption, AS and TGS reply decryption and verification, and offline factories for TGS and user-to-user TGS requests with PA-TGS-REQ attached. Make the decrypted KDC reply part available with the successful exchange result. Keep the long-term key lifetime explicit if an AS decryption helper returns it.
-- Add KRB-CRED credential-part decoding, its per-ticket metadata and caller-key decryption. Add a ticket-sequence encoder for standalone callers.
-- Preserve initialized empty AS request PA-DATA where Go's constructor or caller emits it. Map a valid KRB-ERROR in the AP-REP decoder to the existing typed exception. Record the desired encoding conventions for decoded tag 26 and present zero KRB-PRIV integers alongside the byte-preserving managed behavior.
+- Add KRB-CRED credential-part decoding, its per-ticket metadata and caller-key decryption.
 
 ## Reproduce
 

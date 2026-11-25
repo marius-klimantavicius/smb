@@ -30,7 +30,9 @@ Equal("ATHENA.MIT.EDU", authenticator.Realm);
 Bytes(bytes, authenticator.Encode());
 
 bytes = Fixture("ticket");
-Bytes(bytes, Ticket.Decode(bytes).Encode());
+Ticket ticketFixture = Ticket.Decode(bytes);
+Bytes(bytes, ticketFixture.Encode());
+TicketSequenceTests.Run(ticketFixture);
 bytes = Fixture("ap-req");
 Bytes(bytes, ApplicationRequest.Decode(bytes).Encode());
 bytes = Fixture("ap-rep");
@@ -47,10 +49,8 @@ foreach (string name in new[] { "as-reply", "tgs-reply" })
     bytes = Fixture(name);
     Bytes(bytes, KdcReply.Decode(bytes).Encode());
 }
-bytes = Fixture("encrypted-reply-part");
-var kdcReplyPart = KdcReplyPart.Decode(bytes);
-Equal(42u, kdcReplyPart.Nonce);
-Bytes(bytes, kdcReplyPart.Encode());
+KdcReplyPartTests.Run(Fixture("encrypted-reply-part"));
+await KdcPreauthenticationTests.RunAsync();
 KerberosFlagTests.Run();
 bytes = Fixture("krb-error");
 Bytes(bytes, KerberosErrorMessage.Decode(bytes).Encode());
@@ -61,6 +61,7 @@ bytes = Fixture("krb-priv");
 Bytes(bytes, KerberosPrivateMessage.Decode(bytes).Encode());
 bytes = Fixture("krb-priv-part");
 Bytes(bytes, ProtectedMessageBody.DecodePrivate(bytes).EncodePrivate());
+MessageCodecTests.Run();
 bytes = Fixture("krb-cred");
 Bytes(bytes, KerberosCredentialMessage.Decode(bytes).Encode());
 bytes = Fixture("typed-data");

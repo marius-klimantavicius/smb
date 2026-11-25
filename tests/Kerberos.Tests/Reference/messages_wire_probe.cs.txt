@@ -1,11 +1,14 @@
 // Run as a standalone console project referencing src/Kerberos/Kerberos.csproj.
-using System.Formats.Asn1;
 using Smb.Kerberos;
 
 var reference = File.ReadLines(args[0]).Select(line => line.Split('\t', 2))
     .ToDictionary(fields => fields[0], fields => fields[1]);
 byte[] Der(string name) => Convert.FromHexString(reference[name]);
-bool Same(byte[] value, string name) => value.AsSpan().SequenceEqual(Der(name));
+void CheckDer(string name, ReadOnlySpan<byte> actual)
+{
+    if (!actual.SequenceEqual(Der(name)))
+        throw new InvalidDataException($"DER differs from gokrb5 for {name}.");
+}
 
 var stamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
 var config = new KerberosConfiguration
@@ -26,15 +29,20 @@ var body = request.Body with
     Till = stamp, Nonce = 42, RenewUntil = stamp + (request.Body.RenewUntil - request.Body.Till)
 };
 request = request with { Body = body };
-var emptyPa = KdcRequest.Decode(Der("as-password-empty-pa"));
-Console.WriteLine($"AS request matches Go absent PA-DATA: {Same(request.Encode(), "as-password-absent-pa")}");
-Console.WriteLine($"AS request retains Go present empty PA-DATA: {Same(emptyPa.Encode(), "as-password-empty-pa")}");
+CheckDer("as-password-empty-pa", request.Encode());
+foreach (string name in new[] { "as-password-empty-pa", "as-password-absent-pa" })
+    CheckDer(name, KdcRequest.Decode(Der(name)).Encode());
 
 var tickets = KdcRequestBody.Decode(Der("request-body-with-tickets"));
-Console.WriteLine($"Request with {tickets.AdditionalTickets.Count} tickets matches Go DER: {Same(tickets.Encode(), "request-body-with-tickets")}");
+CheckDer("request-body-with-tickets", tickets.Encode());
+var sequence = Ticket.EncodeSequence(tickets.AdditionalTickets);
+CheckDer("ticket-sequence", sequence.Bytes.Span);
+string shape = $"{(int)sequence.Tag.TagClass >> 6},{sequence.Tag.IsConstructed.ToString().ToLowerInvariant()},{sequence.Tag.TagValue}";
+if (shape != reference["ticket-sequence-shape"])
+    throw new InvalidDataException("Ticket sequence has different ASN.1 metadata.");
 
 var reply = KdcReplyPart.Decode(Der("reply-part-input"));
-Console.WriteLine($"Reply part tag after C# re-encoding: {reply.Encode()[0] & 0x1f}; Go: {Der("reply-part-reencoded")[0] & 0x1f}");
+CheckDer("reply-part-reencoded", reply.Encode());
 
 var key = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
 foreach (int number in new[] { 0, 7 })
@@ -45,19 +53,17 @@ foreach (int number in new[] { 0, 7 })
     };
     var message = KerberosPrivateMessage.Encrypt(part, key);
     byte[] plain = KerberosCryptography.Decrypt(message.EncryptedPart, key, 13);
-    Console.WriteLine($"KRB-PRIV optional integers {number} match Go DER: {Same(plain, $"priv-part-{number}")}");
+    CheckDer($"priv-part-{number}", plain);
 }
 
 try
 {
     _ = ApplicationReply.Decode(Der("ap-reply-error-input"));
-    Console.WriteLine("AP reply decoder accepted a KRB-ERROR as an AP-REP");
+    throw new InvalidDataException("AP reply decoder accepted a KRB-ERROR.");
 }
-catch (KerberosException exception) when (exception.ProtocolError is { } error)
+catch (KerberosException exception) when (
+    exception.ProtocolError is { } error &&
+    (int)error.Code == int.Parse(reference["ap-reply-error-code"], System.Globalization.CultureInfo.InvariantCulture))
 {
-    Console.WriteLine($"AP reply decoder returned protocol error {(int)error.Code}");
 }
-catch (AsnContentException exception)
-{
-    Console.WriteLine($"AP reply decoder returned {exception.GetType().Name}; Go protocol error: {reference["ap-reply-error-code"]}");
-}
+Console.WriteLine("Pinned Go message comparisons passed.");

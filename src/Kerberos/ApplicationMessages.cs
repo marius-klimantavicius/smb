@@ -22,6 +22,20 @@ public sealed record Ticket(int Version, string Realm, PrincipalName Service, En
         KerberosAsn.Write(writer, 3, EncryptedPart.Write);
     });
 
+    /// <summary>Encodes tickets in order as a DER SEQUENCE inside a retaggable ASN.1 value.</summary>
+    /// <remarks>
+    /// The outer tag is constructed context-specific tag 0. <see cref="Asn1RawValue.Bytes"/>
+    /// contains the complete SEQUENCE encoding, or is empty when <paramref name="tickets"/>
+    /// is null or empty. <see cref="Asn1RawValue.FullBytes"/> is empty.
+    /// </remarks>
+    public static Asn1RawValue EncodeSequence(IReadOnlyList<Ticket>? tickets)
+    {
+        ReadOnlyMemory<byte> sequence = tickets is { Count: > 0 }
+            ? KerberosAsn.Encode(writer => KdcRequestBody.WriteTickets(writer, tickets))
+            : default;
+        return new(KerberosAsn.Context(0), sequence);
+    }
+
     internal EncryptedTicketPart Decrypt(EncryptionKey serviceKey)
     {
         byte[] plain = KerberosCryptography.Decrypt(EncryptedPart, serviceKey, 2);
@@ -164,6 +178,8 @@ public sealed record ApplicationReply(int Version, EncryptedData EncryptedPart)
 {
     public static ApplicationReply Decode(ReadOnlyMemory<byte> encoding)
     {
+        if (encoding.Span is [0x7E, ..])
+            throw KerberosErrorMessage.Decode(encoding).ToException();
         AsnReader sequence = KerberosAsn.ReadApplication(encoding, 15);
         int version = KerberosAsn.ReadInt(sequence, 0);
         if (KerberosAsn.ReadInt(sequence, 1) != 15)

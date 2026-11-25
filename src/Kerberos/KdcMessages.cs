@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Text;
@@ -40,6 +41,15 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
         using (writer.PushSequence())
             foreach (PreauthenticationData element in data)
                 element.Write(writer);
+    }
+
+    internal static IReadOnlyList<PreauthenticationData>? ReadOptionalSequence(AsnReader parent, int tag)
+        => KerberosAsn.HasField(parent, tag) ? KerberosAsn.Read(parent, tag, ReadSequence) : null;
+
+    internal static void WriteOptionalSequence(AsnWriter writer, int tag, IReadOnlyList<PreauthenticationData>? data)
+    {
+        if (data is not null)
+            KerberosAsn.Write(writer, tag, field => WriteSequence(field, data));
     }
 
     private static PreauthenticationData Read(AsnReader parent)
@@ -225,8 +235,20 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
 
 public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
 {
+    private IReadOnlyList<PreauthenticationData>? preauthentication;
+
     public int Version { get; init; } = 5;
-    public IReadOnlyList<PreauthenticationData> Preauthentication { get; init; } = [];
+
+    /// <summary>Gets the PA-DATA entries. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
+    [AllowNull]
+    public IReadOnlyList<PreauthenticationData> Preauthentication
+    {
+        get => preauthentication ?? [];
+        init => preauthentication = value;
+    }
+
+    /// <summary>Whether the PA-DATA field is present, including an empty sequence.</summary>
+    public bool HasPreauthentication => preauthentication is not null;
 
     public static KdcRequest Decode(ReadOnlyMemory<byte> encoded)
     {
@@ -237,8 +259,7 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
         int version = KerberosAsn.ReadInt(sequence, 1);
         if (KerberosAsn.ReadInt(sequence, 2) != type)
             throw new KerberosException(KerberosErrorCode.MessageType, "Unexpected KDC request message type.");
-        IReadOnlyList<PreauthenticationData> data = KerberosAsn.HasField(sequence, 3)
-            ? KerberosAsn.Read(sequence, 3, PreauthenticationData.ReadSequence) : [];
+        var data = PreauthenticationData.ReadOptionalSequence(sequence, 3);
         var body = KerberosAsn.Read(sequence, 4, KdcRequestBody.Read);
         sequence.ThrowIfNotEmpty();
         return new((KdcRequestType)type, body) { Version = version, Preauthentication = data };
@@ -248,16 +269,27 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
     {
         KerberosAsn.WriteInt(writer, 1, Version);
         KerberosAsn.WriteInt(writer, 2, (int)Type);
-        if (Preauthentication.Count != 0)
-            KerberosAsn.Write(writer, 3, field => PreauthenticationData.WriteSequence(field, Preauthentication));
+        PreauthenticationData.WriteOptionalSequence(writer, 3, preauthentication);
         KerberosAsn.Write(writer, 4, Body.Write);
     });
 }
 
 public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, PrincipalName Client, Ticket Ticket, EncryptedData EncryptedPart)
 {
+    private IReadOnlyList<PreauthenticationData>? preauthentication;
+
     public int Version { get; init; } = 5;
-    public IReadOnlyList<PreauthenticationData> Preauthentication { get; init; } = [];
+
+    /// <summary>Gets the PA-DATA entries. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
+    [AllowNull]
+    public IReadOnlyList<PreauthenticationData> Preauthentication
+    {
+        get => preauthentication ?? [];
+        init => preauthentication = value;
+    }
+
+    /// <summary>Whether the PA-DATA field is present, including an empty sequence.</summary>
+    public bool HasPreauthentication => preauthentication is not null;
 
     public static KdcReply Decode(ReadOnlyMemory<byte> encoded)
     {
@@ -270,8 +302,7 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
         int version = KerberosAsn.ReadInt(sequence, 0);
         if (KerberosAsn.ReadInt(sequence, 1) != tag)
             throw new KerberosException(KerberosErrorCode.MessageType, "Unexpected KDC reply message type.");
-        IReadOnlyList<PreauthenticationData> data = KerberosAsn.HasField(sequence, 2)
-            ? KerberosAsn.Read(sequence, 2, PreauthenticationData.ReadSequence) : [];
+        var data = PreauthenticationData.ReadOptionalSequence(sequence, 2);
         string realm = KerberosAsn.ReadString(sequence, 3);
         var client = KerberosAsn.Read(sequence, 4, PrincipalName.Read);
         var ticket = KerberosAsn.Read(sequence, 5, field => Ticket.Decode(field.ReadEncodedValue()));
@@ -287,8 +318,7 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
     {
         KerberosAsn.WriteInt(writer, 0, Version);
         KerberosAsn.WriteInt(writer, 1, (int)RequestType + 1);
-        if (Preauthentication.Count != 0)
-            KerberosAsn.Write(writer, 2, field => PreauthenticationData.WriteSequence(field, Preauthentication));
+        PreauthenticationData.WriteOptionalSequence(writer, 2, preauthentication);
         KerberosAsn.WriteString(writer, 3, ClientRealm);
         KerberosAsn.Write(writer, 4, Client.Write);
         KerberosAsn.Write(writer, 5, field => field.WriteEncodedValue(Ticket.Encode()));
@@ -308,15 +338,41 @@ public sealed record KdcLastRequest(int Type, DateTimeOffset Time);
 public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags Flags, DateTimeOffset AuthTime,
     DateTimeOffset EndTime, string ServiceRealm, PrincipalName Service)
 {
+    private int applicationTag = KerberosIana.ApplicationTag.EncASRepPart;
+    private int encodingApplicationTag = KerberosIana.ApplicationTag.EncASRepPart;
+    private IReadOnlyList<PreauthenticationData>? preauthentication;
+
     public IReadOnlyList<KdcLastRequest> LastRequests { get; init; } = [];
     public DateTimeOffset? KeyExpiration { get; init; }
     public DateTimeOffset? StartTime { get; init; }
     public DateTimeOffset? RenewUntil { get; init; }
     public IReadOnlyList<HostAddress> Addresses { get; init; } = [];
-    public IReadOnlyList<PreauthenticationData> Preauthentication { get; init; } = [];
-    public int ApplicationTag { get; init; } = 25;
 
-    public byte[] Encode() => KerberosAsn.EncodeApplication(ApplicationTag, writer =>
+    /// <summary>Gets the encrypted PA-DATA entries. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
+    [AllowNull]
+    public IReadOnlyList<PreauthenticationData> Preauthentication
+    {
+        get => preauthentication ?? [];
+        init => preauthentication = value;
+    }
+
+    /// <summary>Whether the encrypted PA-DATA field is present, including an empty sequence.</summary>
+    public bool HasPreauthentication => preauthentication is not null;
+
+    /// <summary>
+    /// Gets the decoded or explicitly assigned application tag. Encoding defaults to tag 25 unless this property is set.
+    /// </summary>
+    public int ApplicationTag
+    {
+        get => applicationTag;
+        init
+        {
+            applicationTag = value;
+            encodingApplicationTag = value;
+        }
+    }
+
+    public byte[] Encode() => KerberosAsn.EncodeApplication(encodingApplicationTag, writer =>
     {
         KerberosAsn.Write(writer, 0, Key.Write);
         using (writer.PushSequence(KerberosAsn.Context(1)))
@@ -341,8 +397,7 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
         KerberosAsn.Write(writer, 10, Service.Write);
         if (Addresses.Count > 0)
             KerberosAsn.Write(writer, 11, field => HostAddress.WriteSequence(field, Addresses));
-        if (Preauthentication.Count > 0)
-            KerberosAsn.Write(writer, 12, field => PreauthenticationData.WriteSequence(field, Preauthentication));
+        PreauthenticationData.WriteOptionalSequence(writer, 12, preauthentication);
     });
 
     public static KdcReplyPart Decode(ReadOnlyMemory<byte> encoded)
@@ -375,13 +430,12 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
         PrincipalName service = KerberosAsn.Read(sequence, 10, PrincipalName.Read);
         IReadOnlyList<HostAddress> addresses = KerberosAsn.HasField(sequence, 11)
             ? KerberosAsn.Read(sequence, 11, HostAddress.ReadSequence) : [];
-        IReadOnlyList<PreauthenticationData> data = KerberosAsn.HasField(sequence, 12)
-            ? KerberosAsn.Read(sequence, 12, PreauthenticationData.ReadSequence) : [];
+        var data = PreauthenticationData.ReadOptionalSequence(sequence, 12);
         sequence.ThrowIfNotEmpty();
         return new(key, nonce, flags, auth, end, realm, service)
         {
             LastRequests = last, KeyExpiration = keyExpiration, StartTime = start, RenewUntil = renew,
-            Addresses = addresses, Preauthentication = data, ApplicationTag = tag
+            Addresses = addresses, Preauthentication = data, applicationTag = tag
         };
     }
 }

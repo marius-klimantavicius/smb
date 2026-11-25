@@ -40,10 +40,10 @@ public sealed record ProtectedMessageBody(byte[] Data, HostAddress Sender)
         KerberosAsn.WriteOctets(writer, 0, Data);
         if (Timestamp is not null)
             KerberosAsn.WriteTime(writer, 1, Timestamp.Value);
-        if (Microseconds.HasValue)
-            KerberosAsn.WriteInt(writer, 2, Microseconds.Value);
-        if (SequenceNumber.HasValue)
-            KerberosAsn.WriteInt(writer, 3, SequenceNumber.Value);
+        if (Microseconds is int microseconds && microseconds != 0)
+            KerberosAsn.WriteInt(writer, 2, microseconds);
+        if (SequenceNumber is long sequenceNumber && sequenceNumber != 0)
+            KerberosAsn.WriteInt(writer, 3, sequenceNumber);
         KerberosAsn.Write(writer, 4, Sender.Write);
         if (Recipient is not null)
             KerberosAsn.Write(writer, 5, Recipient.Write);
