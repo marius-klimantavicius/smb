@@ -170,3 +170,11 @@ On Linux, Go uses the administrative `IFF_UP` flag when collecting local address
 In gokrb5 v8.4.4, a configured endpoint lookup leaves the chosen realm's backing slice in the reverse of the returned preference order. This applies to KDCs, explicit password servers and the password server list derived from admin servers during parsing. When a realm appears more than once, the KDC lookup selects the last entry and the password lookup selects the first. At managed revision `0f152df`, lookup shuffled a separate array and left the realm's lists in their original order.
 
 The pinned Go module and the managed Release suite each ran 64 consecutive lookups for five cases covering duplicate endpoints, single endpoints, repeated realms, and parsed admin defaults. Each result matched the reverse of the chosen realm's public endpoint list and configuration JSON. Managed readers get a complete snapshot even while another lookup publishes a new order. The managed IPv6 admin fallback keeps a usable endpoint and preserves Go's spelling in JSON. [Fixture and Go oracle](../tests/Kerberos.Tests/Reference/README.md)
+
+### Concurrent reads and writes on the in-memory share
+
+On Linux, two independent sessions from go-smb2 `82da9ad` connected to the Go and managed `mem-backend` examples in turn. A writer created 20 one-byte files, `f00` through `f19`. It then wrote values 1 through 50 at offset zero of `f07` while the reader listed the root 50 times. Every listing on both servers returned the same 20 sorted names with size one. A subsequent read returned byte 50.
+
+Repeating the workload with a directory named `test` and names such as `test/f07` reproduced an upstream path quirk. The example receives SMB paths containing backslashes and parses them using Go slash-path semantics. Both servers consequently listed 21 entries at the root and zero under `test`; both still read the final byte through the name used to write it. This run used the managed host built from `8fcee57`.
+
+All nine Release suites passed again at `a68e359` on Linux x64 and the same Windows Server 2022 and 2025 builds. This revision includes keytab timestamp selection, in-memory directory synchronization, and the Unix directory allocation change. The Linux package check passed for all seven packages and their three independent consumers.
