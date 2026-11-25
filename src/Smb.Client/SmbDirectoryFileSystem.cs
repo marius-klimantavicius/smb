@@ -24,21 +24,8 @@ public sealed class SmbDirectoryFileSystem
     public Task<IReadOnlyList<SmbFileStat>> ReadDirectoryAsync(string name, CancellationToken cancellationToken = default) =>
         share.ReadDirectoryAsync(ToSharePath(name), cancellationToken);
 
-    public async Task<IReadOnlyList<string>> GlobAsync(string pattern, CancellationToken cancellationToken = default)
-    {
-        pattern = SmbPath.NormalizePattern(pattern);
-        if (root.Length == 0)
-            return await share.GlobAsync(pattern, cancellationToken).ConfigureAwait(false);
+    public Task<IReadOnlyList<string>> GlobAsync(string pattern, CancellationToken cancellationToken = default) =>
+        share.GlobAsync(root, pattern, cancellationToken);
 
-        IReadOnlyList<string> matches = await share.GlobAsync(root + "\\" + pattern, cancellationToken).ConfigureAwait(false);
-        return matches.Select(match => match[(root.Length + 1)..]).ToArray();
-    }
-
-    private string ToSharePath(string name)
-    {
-        name = SmbPath.Normalize(name);
-        if (root.Length == 0)
-            return name;
-        return name.Length == 0 ? root : root + "\\" + name;
-    }
+    private string ToSharePath(string name) => SmbPath.CombineRoot(root, SmbPath.Normalize(name));
 }

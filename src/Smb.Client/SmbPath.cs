@@ -75,6 +75,13 @@ public static partial class SmbPath
 
     internal static string Join(params string[] elements) => Normalize(string.Join(PathSeparator, elements));
 
+    internal static string CombineRoot(string root, string path)
+    {
+        if (root.Length == 0)
+            return path;
+        return path.Length == 0 ? root : root + PathSeparator + path;
+    }
+
     internal static (string Directory, string File) Split(string path)
     {
         int separator = path.LastIndexOf(PathSeparator) + 1;

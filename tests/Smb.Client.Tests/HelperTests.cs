@@ -86,6 +86,22 @@ internal static class HelperTests
                 @"dir3\ab1.ext", @"dir3\ab9.ext");
             await ExpectMatches("*/abcd");
             await ExpectMatches("missing");
+
+            string literalRoot = SmbPath.Join(root, "notes[1]");
+            string otherRoot = SmbPath.Join(root, "notes1");
+            await share.CreateDirectoryAsync(literalRoot, cancellationToken: token);
+            await share.CreateDirectoryAsync(otherRoot, cancellationToken: token);
+            await share.WriteFileAsync(SmbPath.Join(literalRoot, "wanted.ext"), new byte[] { 42 }, cancellationToken: token);
+            await share.WriteFileAsync(SmbPath.Join(otherRoot, "other.ext"), new byte[] { 13 }, cancellationToken: token);
+
+            SmbDirectoryFileSystem fileSystem = share.DirFS(literalRoot);
+            Equal("wanted.ext", (await fileSystem.GlobAsync("*.ext", token)).Single(), "literal adapter root");
+            Equal("wanted.ext", (await fileSystem.ReadDirectoryAsync(".", token)).Single().Name, "rooted read directory");
+            await using SmbFile rootedFile = await fileSystem.OpenAsync("./wanted.ext", token);
+            Equal(true, rootedFile.CanRead && !rootedFile.CanWrite, "rooted read handle access");
+            byte[] data = new byte[2];
+            Equal(1, await rootedFile.ReadAsync(data, token), "rooted short read");
+            Equal((byte)42, data[0], "rooted file contents");
         }
         finally
         {

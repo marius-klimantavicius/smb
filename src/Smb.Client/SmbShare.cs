@@ -122,9 +122,14 @@ public sealed partial class SmbShare : IAsyncDisposable
                 {
                     await file.SeekAsync(0, SeekOrigin.End, cancellationToken).ConfigureAwait(false);
                 }
+                catch (Exception exception) when (CausedBy<OperationCanceledException>(exception))
+                {
+                    await file.TryCloseAsync().ConfigureAwait(false);
+                    throw;
+                }
                 catch (Exception exception) when (IsOperationError(exception))
                 {
-                    // The reference leaves an append handle open if the size query fails.
+                    // The reference keeps the append handle if its initial size query fails.
                 }
             }
             return file;
@@ -143,7 +148,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             SmbFile file = await OpenHandleAsync(name, FileWriteAttributes, AttributeNormal, ShareReadWrite,
                 FileCreate, FileDirectoryFile, false, false, false, cancellationToken).ConfigureAwait(false);
-            await file.CloseHandleAsync(cancellationToken).ConfigureAwait(false);
+            await file.CloseHandleAsync().ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -288,7 +293,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         finally
         {
-            await directory.TryCloseAsync(cancellationToken).ConfigureAwait(false);
+            await directory.TryCloseAsync().ConfigureAwait(false);
         }
 
         try
@@ -315,7 +320,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.SetInfoAsync(FileRenameInformation, info, cancellationToken).ConfigureAwait(false);
                 return 0;
-            }, cancellationToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -331,7 +336,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, OpenReparsePoint, false,
                 cancellationToken).ConfigureAwait(false);
             var response = await UseHandleAsync(file,
-                () => file.IoctlAsync(GetReparsePoint, default, file.MaxTransactSize, cancellationToken), cancellationToken)
+                () => file.IoctlAsync(GetReparsePoint, default, file.MaxTransactSize, cancellationToken))
                 .ConfigureAwait(false);
             return DecodeSymlink(response.Output.Span);
         }
@@ -375,16 +380,16 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 try
                 {
-                    await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1), cancellationToken)
-                        .ConfigureAwait(false);
+                    await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1),
+                        default, useShareContext: false).ConfigureAwait(false);
                 }
                 catch (Exception error) when (IsOperationError(error))
                 {
                 }
-                await file.TryCloseAsync(cancellationToken).ConfigureAwait(false);
+                await file.TryCloseAsync().ConfigureAwait(false);
                 throw;
             }
-            await file.CloseHandleAsync(cancellationToken).ConfigureAwait(false);
+            await file.CloseHandleAsync().ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -410,7 +415,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.TruncateCoreAsync(size, cancellationToken).ConfigureAwait(false);
                 return 0;
-            }, cancellationToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -432,7 +437,7 @@ public sealed partial class SmbShare : IAsyncDisposable
                     ClientFiletime.FromDateTimeOffset(modificationTime), default, 0));
                 await file.SetInfoAsync(FileBasicInfoClass, info, cancellationToken).ConfigureAwait(false);
                 return 0;
-            }, cancellationToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -451,7 +456,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.ChmodCoreAsync(permissions, cancellationToken).ConfigureAwait(false);
                 return 0;
-            }, cancellationToken).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -471,7 +476,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         finally
         {
-            await file.TryCloseAsync(cancellationToken).ConfigureAwait(false);
+            await file.TryCloseAsync().ConfigureAwait(false);
         }
     }
 
@@ -488,7 +493,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         finally
         {
-            await file.TryCloseAsync(cancellationToken).ConfigureAwait(false);
+            await file.TryCloseAsync().ConfigureAwait(false);
         }
     }
 
@@ -501,7 +506,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             await file.WriteAsync(data, cancellationToken).ConfigureAwait(false);
             return 0;
-        }, cancellationToken).ConfigureAwait(false);
+        }).ConfigureAwait(false);
     }
 
     public async Task<SmbFileSystemInfo> StatFileSystemAsync(string name, CancellationToken cancellationToken = default)
@@ -511,7 +516,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, FileDirectoryFile, true, cancellationToken)
                 .ConfigureAwait(false);
-            return await UseHandleAsync(file, () => file.StatFileSystemCoreAsync(cancellationToken), cancellationToken)
+            return await UseHandleAsync(file, () => file.StatFileSystemCoreAsync(cancellationToken))
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
@@ -529,11 +534,11 @@ public sealed partial class SmbShare : IAsyncDisposable
 
     internal async ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet,
         CancellationToken token, int payloadSize = 0,
-        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default)
+        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, bool useShareContext = true)
     {
         if (tree.Disconnected)
             throw new SmbResponseException(StatusNetworkNameDeleted);
-        using var scope = new CancellationScope(cancellationToken, token);
+        using var scope = new CancellationScope(useShareContext ? cancellationToken : default, token);
         return await tree.Connection.ExchangeAsync(command, packet, scope.Token, tree.Id, tree.Flags,
             payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer).ConfigureAwait(false);
     }
@@ -575,7 +580,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1), token).ConfigureAwait(false);
                 return 0;
-            }, token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -590,7 +595,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, follow ? 0 : OpenReparsePoint, follow,
                 token).ConfigureAwait(false);
-            await file.CloseHandleAsync(token).ConfigureAwait(false);
+            await file.CloseHandleAsync().ConfigureAwait(false);
             return file.InitialStat;
         }
         catch (Exception exception) when (IsOperationError(exception))
@@ -622,7 +627,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         throw new SmbInternalException("Too many levels of symbolic links");
     }
 
-    private static async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action, CancellationToken token)
+    private static async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action)
     {
         T result;
         try
@@ -631,10 +636,10 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch
         {
-            await file.TryCloseAsync(token).ConfigureAwait(false);
+            await file.TryCloseAsync().ConfigureAwait(false);
             throw;
         }
-        await file.CloseHandleAsync(token).ConfigureAwait(false);
+        await file.CloseHandleAsync().ConfigureAwait(false);
         return result;
     }
 

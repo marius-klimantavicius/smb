@@ -18,7 +18,7 @@ await session.LogoffAsync(cancellationToken);
 
 Use `Dialer.DialAsync` to start from an already-connected socket or a duplex stream. `SmbFile` implements `Stream`. `ReadAtAsync` and `WriteAtAsync` use independent positions and can run concurrently. Dispose files before unmounting their share. `DisposeAsync` on the session closes its transport. Use `LogoffAsync` to send the protocol logoff.
 
-A token passed when dialing or mounting applies to that operation. Call `WithContext` to attach a token to later operations on the returned session or share view. An operation can also take its own cancellation token. .NET cancellation tokens use the same signal for explicit cancellation and for `CancellationTokenSource.CancelAfter`.
+A token passed when dialing or mounting applies to that operation. Call `WithContext` to attach a token to later operations on the returned session or share view. An operation can also take its own cancellation token. Cleanup closes handles opened by convenience operations after cancellation. Disposing an open file also releases its handle when the share view's token has been canceled. .NET cancellation tokens use the same signal for explicit cancellation and for `CancellationTokenSource.CancelAfter`.
 
 ## Reference API
 
@@ -43,3 +43,5 @@ A token passed when dialing or mounting applies to that operation. Call `WithCon
 A stream read at EOF returns zero. Directory reads with a positive count return an empty list after enumeration ends. Remote access-denied and file-not-found statuses map to .NET exception types inside the corresponding `SmbPathException` or `SmbLinkException` and retain the original status as an inner `SmbResponseException`.
 
 The pinned revision and license are recorded in the repository porting plan and package notices.
+
+`DirFS` applies file paths and glob patterns relative to its root. The root itself is a directory name, including any literal pattern characters. Path components retain the reference SMB normalization and are resolved by the remote share.

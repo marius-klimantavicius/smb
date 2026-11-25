@@ -6,6 +6,8 @@ Run the offline checks with the .NET 10 SDK.
 dotnet run --project tests/Smb.Client.Tests
 ```
 
+The loopback checks exercise cancellation with one credit, including requests that receive an interim credit grant. They also verify remote handle cleanup after cancellation and the QUERY_INFO and QUERY_DIRECTORY output window with a one-credit balance.
+
 The optional interoperability runner uses a disposable writable share and, when configured, a read-only share. It creates and removes files and directories. Supply credentials for a synthetic local account.
 
 | Variable | Value |

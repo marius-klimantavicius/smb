@@ -317,12 +317,11 @@ public sealed partial class SmbFile : Stream
         GC.SuppressFinalize(this);
     }
 
-    internal async Task CloseHandleAsync(CancellationToken token)
+    internal async Task CloseHandleAsync(CancellationToken token = default)
     {
-        using var scope = new CancellationScope(share.ContextToken, token);
         try
         {
-            await sequential.WaitAsync(scope.Token).ConfigureAwait(false);
+            await sequential.WaitAsync(token).ConfigureAwait(false);
         }
         catch (OperationCanceledException error)
         {
@@ -334,7 +333,8 @@ public sealed partial class SmbFile : Stream
             if (Volatile.Read(ref closed))
                 return;
 
-            ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), scope.Token)
+            ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), token,
+                useShareContext: false)
                 .ConfigureAwait(false);
             _ = ClientResponseWire.DecodeClose(response.Accept(CmdClose).Span);
             Volatile.Write(ref closed, true);
@@ -345,11 +345,11 @@ public sealed partial class SmbFile : Stream
         }
     }
 
-    internal async Task TryCloseAsync(CancellationToken token = default)
+    internal async Task TryCloseAsync()
     {
         try
         {
-            await CloseHandleAsync(token).ConfigureAwait(false);
+            await CloseHandleAsync().ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -382,13 +382,15 @@ public sealed partial class SmbFile : Stream
         return (ioctl.Output, response.Header.Status);
     }
 
-    internal async Task SetInfoAsync(byte infoClass, ReadOnlyMemory<byte> data, CancellationToken token)
+    internal async Task SetInfoAsync(byte infoClass, ReadOnlyMemory<byte> data, CancellationToken token,
+        bool useShareContext = true)
     {
         EnsureOpen();
         CheckTransactSize(data.Length);
         byte[] packet = ClientRequestWire.EncodeSetInfo(new(InfoFile, infoClass, 0, 0, 0, id, data));
 
-        ClientResponse response = await share.ExchangeAsync(CmdSetInfo, packet, token, data.Length)
+        ClientResponse response = await share.ExchangeAsync(CmdSetInfo, packet, token, data.Length,
+            useShareContext: useShareContext)
             .ConfigureAwait(false);
         ClientResponseWire.DecodeEmpty(CmdSetInfo, response.Accept(CmdSetInfo).Span);
     }

@@ -153,8 +153,8 @@ internal sealed class ClientConnection : IAsyncDisposable
                 header.TreeId = treeId;
                 header.CreditCharge = charge;
                 header.Credit = credits.Request(requestCredits == 0 ? charge : requestCredits);
-                if (payloadSize > CreditAccount.PayloadPerCredit)
-                    TrimPayload(command, packet, charge);
+                if ((command is CmdRead or CmdWrite) && payloadSize > CreditAccount.PayloadPerCredit)
+                    TrimReadWritePayload(packet, charge);
 
                 header.EncodeAt(packet);
                 byte[] toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
@@ -173,7 +173,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                     }
                 }
 
-                request = new OutstandingRequest(command, treeId, header.Credit, charge, readBuffer,
+                request = new OutstandingRequest(header.MessageId, command, treeId, header.Credit, charge, readBuffer,
                     readBuffer.IsEmpty ? 0 : U32(packet.Body()[4..]));
                 pending[header.MessageId] = request;
                 nextMessageId += charge;
@@ -196,17 +196,20 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
         catch (OperationCanceledException error) when (token.IsCancellationRequested)
         {
-            request?.Cancel(token);
+            if (request is not null)
+                CancelRequest(request, token);
             throw new SmbContextException(new OperationCanceledException(error.Message, error, token));
         }
         catch (OperationCanceledException) when (terminalError is { } error)
         {
-            request?.Cancel(ended.Token);
+            if (request is not null)
+                CancelRequest(request, ended.Token);
             throw error;
         }
         catch (Exception error) when (terminalError is not null && error is not SmbTransportException)
         {
-            request?.Cancel(ended.Token);
+            if (request is not null)
+                CancelRequest(request, ended.Token);
             throw terminalError;
         }
         finally
@@ -305,19 +308,9 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
     }
 
-    private static void TrimPayload(ushort command, byte[] packet, ushort charge)
+    private static void TrimReadWritePayload(byte[] packet, ushort charge)
     {
-        Span<byte> body = packet.Body();
-        int field = command switch
-        {
-            CmdRead or CmdWrite or CmdQueryInfo => 4,
-            CmdQueryDirectory => 28,
-            _ => -1
-        };
-        if (field < 0)
-            return;
-
-        Span<byte> length = body[field..];
+        Span<byte> length = packet.Body()[4..];
         Put32(length, Math.Min(U32(length), (uint)charge * CreditAccount.PayloadPerCredit));
     }
 
@@ -407,43 +400,64 @@ internal sealed class ClientConnection : IAsyncDisposable
         if (established && header.SessionId != SessionId)
             return;
 
-        SmbInvalidResponseException? invalid = null;
-        if (established)
+        lock (request.Gate)
         {
-            if ((header.Flags & FlagSigned) != 0)
+            if (request.Completion.Task.IsCompleted)
+                return;
+
+            SmbInvalidResponseException? invalid = null;
+            if (established)
             {
-                // DirectTcpConnection owns the writable stream buffers for this frame.
-                if (signer is null || !signer.Verify(MemoryMarshal.AsMemory(packet).Span))
-                    invalid = new("unverified packet returned");
-            }
-            else if (Parameters.RequireSigning && !encrypted && signer is not null)
-            {
-                invalid = new("signing required");
+                if ((header.Flags & FlagSigned) != 0)
+                {
+                    // DirectTcpConnection owns the writable stream buffers for this frame.
+                    if (signer is null || !signer.Verify(MemoryMarshal.AsMemory(packet).Span))
+                        invalid = new("unverified packet returned");
+                }
+                else if (Parameters.RequireSigning && !encrypted && signer is not null)
+                {
+                    invalid = new("signing required");
+                }
+
+                if (request.AsyncId != 0 && header.AsyncId != request.AsyncId)
+                    invalid ??= new($"expected async id: {request.AsyncId}, got {header.AsyncId}");
+                else if (request.TreeId != 0 && (header.Flags & FlagAsyncCommand) == 0 && header.TreeId != request.TreeId)
+                    invalid ??= new($"expected tree id: {request.TreeId}, got {header.TreeId}");
             }
 
-            if (request.AsyncId != 0 && header.AsyncId != request.AsyncId)
-                invalid ??= new($"expected async id: {request.AsyncId}, got {header.AsyncId}");
-            else if (request.TreeId != 0 && (header.Flags & FlagAsyncCommand) == 0 && header.TreeId != request.TreeId)
-                invalid ??= new($"expected tree id: {request.TreeId}, got {header.TreeId}");
-        }
-
-        if (invalid is not null)
-        {
-            if (pending.TryRemove(header.MessageId, out _))
+            if (invalid is null && header.Status == StatusPending)
             {
-                credits.Grant(request.Charge, request.RequestedCredits);
+                if (!request.ReceivedPending)
+                {
+                    request.RecordPending(header.AsyncId, header.Credit);
+                    credits.Grant(header.Credit, 0);
+                }
+                return;
+            }
+
+            if (!pending.TryRemove(header.MessageId, out _))
+                return;
+
+            if (invalid is not null)
+            {
+                credits.Grant(request.UnreturnedCharge, request.UnreturnedRequest);
                 request.Fail(invalid);
             }
+            else
+            {
+                credits.Grant(header.Credit, request.UnreturnedRequest);
+                request.Complete(header, packet, ownsPacket);
+            }
         }
-        else if (header.Status == StatusPending)
+    }
+
+    private void CancelRequest(OutstandingRequest request, CancellationToken cancellationToken)
+    {
+        lock (request.Gate)
         {
-            request.AsyncId = header.AsyncId;
-            credits.Grant(header.Credit, request.RequestedCredits);
-        }
-        else if (pending.TryRemove(header.MessageId, out _))
-        {
-            credits.Grant(header.Credit, request.RequestedCredits);
-            request.Complete(header, packet, ownsPacket);
+            if (pending.TryRemove(request.MessageId, out _))
+                credits.Grant(request.UnreturnedCharge, request.UnreturnedCharge);
+            request.Cancel(cancellationToken);
         }
     }
 
@@ -454,8 +468,12 @@ internal sealed class ClientConnection : IAsyncDisposable
 
         foreach (var entry in pending)
         {
-            if (pending.TryRemove(entry.Key, out OutstandingRequest? request))
-                request.Fail(error);
+            OutstandingRequest request = entry.Value;
+            lock (request.Gate)
+            {
+                if (pending.TryRemove(entry.Key, out _))
+                    request.Fail(error);
+            }
         }
         ended.Cancel();
     }
@@ -464,68 +482,66 @@ internal sealed class ClientConnection : IAsyncDisposable
         error is SmbTransportException ? error : new SmbTransportException(error);
 
     private sealed class OutstandingRequest(
-        ushort command, uint treeId, ushort requested, ushort charge, Memory<byte> readBuffer, uint readLength)
+        ulong messageId, ushort command, uint treeId, ushort requested, ushort charge, Memory<byte> readBuffer, uint readLength)
     {
-        private readonly object gate = new();
-
+        // A request's registry entry, credits, and borrowed caller buffer are retired under the same lock.
+        internal object Gate { get; } = new();
+        internal ulong MessageId { get; } = messageId;
         internal uint TreeId { get; } = treeId;
-        internal ushort RequestedCredits { get; } = requested;
-        internal ushort Charge { get; } = charge;
+        internal ushort UnreturnedRequest { get; private set; } = requested;
+        internal ushort UnreturnedCharge { get; private set; } = charge;
+        internal bool ReceivedPending { get; private set; }
+        internal ulong AsyncId { get; private set; }
         internal TaskCompletionSource<ClientResponse> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal ulong AsyncId { get; set; }
+
+        internal void RecordPending(ulong asyncId, ushort credits)
+        {
+            ReceivedPending = true;
+            AsyncId = asyncId;
+            UnreturnedRequest = (ushort)Math.Max(0, UnreturnedRequest - credits);
+            UnreturnedCharge = (ushort)Math.Max(0, UnreturnedCharge - credits);
+        }
 
         internal void Cancel(CancellationToken cancellationToken)
         {
-            // Synchronize cancellation with the receive loop before returning the caller's memory.
-            lock (gate)
-            {
-                Completion.TrySetCanceled(cancellationToken);
-                readBuffer = default;
-                _ = Completion.Task.Exception;
-            }
+            Completion.TrySetCanceled(cancellationToken);
+            readBuffer = default;
+            _ = Completion.Task.Exception;
         }
 
         internal void Fail(Exception error)
         {
-            lock (gate)
-            {
-                Completion.TrySetException(error);
-                readBuffer = default;
-            }
+            Completion.TrySetException(error);
+            readBuffer = default;
         }
 
         internal void Complete(Header header, ReadOnlyMemory<byte> packet, bool ownsPacket)
         {
-            lock (gate)
+            if (!readBuffer.IsEmpty && header.Command == command && header.Status == StatusSuccess)
             {
-                if (Completion.Task.IsCompleted)
-                    return;
-                if (!readBuffer.IsEmpty && header.Command == command && header.Status == StatusSuccess)
+                try
                 {
-                    try
-                    {
-                        ReadOnlyMemory<byte> data = ClientResponseWire.DecodeRead(packet[HeaderSize..]).Data;
-                        if (data.Length > readLength)
-                            throw Broken("read response");
+                    ReadOnlyMemory<byte> data = ClientResponseWire.DecodeRead(packet[HeaderSize..]).Data;
+                    if (data.Length > readLength)
+                        throw Broken("read response");
 
-                        data.CopyTo(readBuffer);
-                        Completion.TrySetResult(new ClientResponse(header, default, data.Length));
-                    }
-                    catch (SmbInvalidResponseException error)
-                    {
-                        Completion.TrySetException(error);
-                    }
-                    finally
-                    {
-                        readBuffer = default;
-                    }
+                    data.CopyTo(readBuffer);
+                    Completion.TrySetResult(new ClientResponse(header, default, data.Length));
                 }
-                else
+                catch (SmbInvalidResponseException error)
                 {
-                    // The pipe frame can be released as soon as this method returns.
-                    Completion.TrySetResult(new ClientResponse(header, ownsPacket ? packet : packet.ToArray()));
+                    Completion.TrySetException(error);
                 }
+                finally
+                {
+                    readBuffer = default;
+                }
+            }
+            else
+            {
+                // The pipe frame can be released as soon as this method returns.
+                Completion.TrySetResult(new ClientResponse(header, ownsPacket ? packet : packet.ToArray()));
             }
         }
     }

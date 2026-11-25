@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
+using Smb.Authentication;
 using Smb.Client;
 using Smb.Transport;
 using Smb.Wire;
@@ -13,38 +14,167 @@ internal static class ResponseBufferTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         CancellationToken token = timeout.Token;
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        using var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
-        await socket.ConnectAsync(listener.LocalEndpoint, token);
-        using Socket peer = await listener.AcceptSocketAsync(token);
-        await using var server = new DirectTcpConnection(peer, DirectTcpRole.Server);
-        await using var client = new ClientConnection(new DirectTcpConnection(socket, DirectTcpRole.Client), 1);
+        await TestCancelReadAsync(statusPending: false, token);
+        await TestCancelReadAsync(statusPending: true, token);
+        await TestShareCleanupAsync(token);
+    }
 
+    private static async Task TestCancelReadAsync(bool statusPending, CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
         byte[] canceledBuffer = [1, 1, 1];
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task<ClientResponse> canceled = ReadAsync(client, canceledBuffer, cancellation.Token);
-        Header delayed = await ReceiveAsync(server, token);
-        cancellation.Cancel();
-        try
+        Task<ClientResponse> canceled = ReadAsync(peer.Client, canceledBuffer, cancellation.Token);
+        Message delayed = await peer.ReceiveAsync(CmdRead, token);
+        if (statusPending)
+            await peer.RespondAsync(delayed, Request(9, 9), token, status: StatusPending, asyncId: 19);
+        else
         {
-            await canceled;
-            throw new InvalidOperationException("Expected the first read to be canceled.");
-        }
-        catch (SmbContextException)
-        {
+            cancellation.Cancel();
+            await ExpectCanceledAsync(canceled);
         }
 
         byte[] actual = new byte[3];
-        Task<ClientResponse> next = ReadAsync(client, actual, token);
-        await RespondAsync(server, delayed, new byte[] { 5, 6, 7 }, token);
-        Header live = await ReceiveAsync(server, token);
-        await RespondAsync(server, live, new byte[] { 8, 9, 10 }, token);
+        Task<ClientResponse> next = ReadAsync(peer.Client, actual, token);
+        Message live = await peer.ReceiveAsync(CmdRead, token);
+        if (statusPending)
+        {
+            // This request already consumed the interim credit.
+            cancellation.Cancel();
+            await ExpectCanceledAsync(canceled);
+        }
+
+        // The following request cannot use a credit from the canceled request's late reply.
+        await peer.RespondReadAsync(delayed, [5, 6, 7], token, asyncId: statusPending ? 19UL : 0);
+        Task<ClientResponse> queued = ReadAsync(peer.Client, new byte[1], token);
+        await peer.ExpectNoMessageAsync();
+        await peer.RespondReadAsync(live, [8, 9, 10], token);
         ClientResponse received = await next;
+        Message final = await peer.ReceiveAsync(CmdRead, token);
+        await peer.RespondReadAsync(final, [11], token);
+        await queued;
+
         if (received.ReadLength != 3 || !received.Packet.IsEmpty ||
             !actual.AsSpan().SequenceEqual(new byte[] { 8, 9, 10 }) ||
             !canceledBuffer.AsSpan().SequenceEqual(new byte[] { 1, 1, 1 }))
-            throw new InvalidOperationException("The read response did not preserve caller buffer ownership.");
+            throw new InvalidOperationException("The canceled read reply did not preserve caller buffer ownership.");
+    }
+
+    private static async Task TestShareCleanupAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+
+        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            Task read = share.ReadFileAsync("remote.bin", cancellation.Token);
+            await peer.RespondCreateAsync(token);
+            await peer.ReceiveAsync(CmdRead, token);
+            cancellation.Cancel();
+            await peer.RespondCloseAsync(token);
+            await ExpectCanceledAsync(read);
+        }
+
+        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            SmbShare view = share.WithContext(cancellation.Token);
+            Task readDirectory = view.ReadDirectoryAsync("directory");
+            await peer.RespondCreateAsync(token);
+            Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+            AssertWindow(query, U32(query.Body.Span[28..]));
+            cancellation.Cancel();
+            await peer.RespondCloseAsync(token);
+            await ExpectCanceledAsync(readDirectory);
+        }
+
+        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            SmbShare view = share.WithContext(cancellation.Token);
+            Task<SmbFile> open = view.OpenAsync("remote.bin", token);
+            await peer.RespondCreateAsync(token);
+            SmbFile file = await open;
+            Task<SmbFileStat> stat = file.StatAsync(token);
+            Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
+            AssertWindow(query, U32(query.Body.Span[4..]));
+            await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token);
+            await stat;
+
+            byte[] data = new byte[Peer.MaxPayload];
+            ValueTask<int> read = file.ReadAtAsync(data, 0, token);
+            Message readRequest = await peer.ReceiveAsync(CmdRead, token);
+            if (readRequest.Header.CreditCharge != 1 || U32(readRequest.Body.Span[4..]) != CreditAccount.PayloadPerCredit)
+                throw new InvalidOperationException("The large READ did not resize to the available credit.");
+            await peer.RespondReadAsync(readRequest, [12], token);
+            if (await read != 1 || data[0] != 12)
+                throw new InvalidOperationException("The resized READ did not return the fixture data.");
+
+            cancellation.Cancel();
+            Task dispose = file.DisposeAsync().AsTask();
+            await peer.RespondCloseAsync(token);
+            await dispose;
+            if (file.CanRead)
+                throw new InvalidOperationException("Disposing the canceled share's file did not close it.");
+        }
+
+        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            Task write = share.WriteFileAsync("remote.bin", new byte[] { 1 }, cancellationToken: cancellation.Token);
+            await peer.RespondCreateAsync(token);
+            await peer.ReceiveAsync(CmdWrite, token);
+            cancellation.Cancel();
+            await peer.RespondCloseAsync(token);
+            await ExpectCanceledAsync(write);
+        }
+
+        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            SmbShare view = share.WithContext(cancellation.Token);
+            Task link = view.CreateSymbolicLinkAsync("target", "link");
+            await peer.RespondCreateAsync(token);
+            await peer.ReceiveAsync(CmdIoctl, token);
+            cancellation.Cancel();
+            Message rollback = await peer.ReceiveAsync(CmdSetInfo, token);
+            ClientSetInfoRequest fields = ClientRequestWire.DecodeSetInfo(rollback.Body);
+            if (fields.FileInfoClass != FileDispositionInformation || fields.Input.Span[0] != 1)
+                throw new InvalidOperationException("The canceled reparse operation did not remove its placeholder.");
+            await peer.RespondAsync(rollback, ClientResponseWire.EncodeEmpty(CmdSetInfo), token);
+            await peer.RespondCloseAsync(token);
+            await ExpectCanceledAsync(link);
+        }
+
+        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        {
+            Task append = share.OpenFileAsync("remote.bin", FileMode.Append, FileAccess.Write,
+                cancellationToken: cancellation.Token);
+            await peer.RespondCreateAsync(token);
+            await peer.ReceiveAsync(CmdQueryInfo, token);
+            cancellation.Cancel();
+            await peer.RespondCloseAsync(token);
+            await ExpectCanceledAsync(append);
+        }
+    }
+
+    private static void AssertWindow(Message message, uint window)
+    {
+        if (message.Header.CreditCharge != 1 || window != Peer.MaxPayload)
+            throw new InvalidOperationException($"Expected command {message.Header.Command} with one credit and a 1 MiB output window.");
+    }
+
+    private static async Task ExpectCanceledAsync(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (SmbContextException)
+        {
+            return;
+        }
+        catch (SmbPathException error) when (SmbShare.CausedBy<SmbContextException>(error))
+        {
+            return;
+        }
+        throw new InvalidOperationException("Expected the operation to be canceled.");
     }
 
     private static Task<ClientResponse> ReadAsync(ClientConnection connection, Memory<byte> buffer,
@@ -55,25 +185,144 @@ internal static class ResponseBufferTests
         return connection.ExchangeAsync(CmdRead, packet, token, readBuffer: buffer).AsTask();
     }
 
-    private static async Task<Header> ReceiveAsync(DirectTcpConnection connection, CancellationToken token)
+    private readonly record struct Message(Header Header, ReadOnlyMemory<byte> Packet)
     {
-        using DirectTcpFrame frame = await connection.ReadMessageAsync(token)
-            ?? throw new EndOfStreamException();
-        var header = new Header();
-        header.Parse(frame.Payload.ToArray());
-        return header;
+        internal ReadOnlyMemory<byte> Body => Packet[HeaderSize..];
     }
 
-    private static async Task RespondAsync(DirectTcpConnection connection, Header request, byte[] data,
-        CancellationToken token)
+    private sealed class Peer(ClientConnection client, DirectTcpConnection server) : IAsyncDisposable
     {
-        var packet = new ArrayBufferWriter<byte>();
-        Header response = Header.Create(CmdRead);
-        response.Flags = FlagServerToRedir;
-        response.MessageId = request.MessageId;
-        response.Credit = request.Credit;
-        response.Append(packet);
-        WireResponses.ReadResponseAppend(packet, data);
-        await connection.WriteMessageAsync(packet.WrittenMemory, token);
+        internal const uint MaxPayload = 1024 * 1024;
+        private const ulong SessionId = 13;
+        private const uint TreeId = 17;
+        private static readonly WireId FileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+
+        internal ClientConnection Client { get; } = client;
+
+        internal static async Task<Peer> CreateAsync(CancellationToken token)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(listener.LocalEndpoint, token);
+                Socket peer = await listener.AcceptSocketAsync(token);
+                peer.NoDelay = true;
+                return new Peer(new ClientConnection(new DirectTcpConnection(socket, DirectTcpRole.Client), 1),
+                    new DirectTcpConnection(peer, DirectTcpRole.Server));
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+
+        internal async Task<SmbShare> MountAsync(CancellationToken token)
+        {
+            var credentials = new MemoryCredentials();
+            credentials.Add("FIXTURE", "local", "synthetic");
+            var acceptor = new NtlmServer(credentials, "FIXTURE");
+            using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
+            Task handshake = Client.EstablishAsync(new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, initiator, token);
+            Message negotiate = await ReceiveAsync(CmdNegotiate, token);
+            byte[] parameters = ClientResponseWire.EncodeNegotiate(
+                new(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
+                    MaxPayload, MaxPayload, MaxPayload, default, default, 0, 0, 0, default, default), null);
+            await RespondAsync(negotiate, parameters, token);
+
+            Message setup = await ReceiveAsync(CmdSessionSetup, token);
+            AcceptResult challenge = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
+            await RespondAsync(setup, ClientResponseWire.EncodeSessionSetup(0, challenge.OutputToken), token,
+                status: StatusMoreProcessingRequired, sessionId: SessionId);
+
+            setup = await ReceiveAsync(CmdSessionSetup, token);
+            AcceptResult completed = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
+            await RespondAsync(setup, ClientResponseWire.EncodeSessionSetup(0, completed.OutputToken), token, sessionId: SessionId);
+            await handshake;
+
+            var session = new SmbSession(Client, "loopback", default);
+            Task<SmbShare> mounted = session.MountAsync("fixture", token);
+            Message tree = await ReceiveAsync(CmdTreeConnect, token);
+            var treeResponse = new TreeConnectResponse { ShareType = ShareTypeDisk };
+            await RespondAsync(tree, EncodeBody(treeResponse.Append), token, treeId: TreeId);
+            return await mounted;
+        }
+
+        internal async Task<Message> ReceiveAsync(ushort command, CancellationToken token)
+        {
+            using DirectTcpFrame frame = await server.ReadMessageAsync(token) ?? throw new EndOfStreamException();
+            byte[] packet = frame.Payload.ToArray();
+            var header = new Header();
+            header.Parse(packet);
+            if (header.Command != command)
+                throw new InvalidOperationException($"Expected command {command}, received {header.Command}.");
+            return new Message(header, packet);
+        }
+
+        internal async Task ExpectNoMessageAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            try
+            {
+                using DirectTcpFrame? packet = await server.ReadMessageAsync(timeout.Token);
+                throw new InvalidOperationException("A new request used an extra credit.");
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+            }
+        }
+
+        internal async Task RespondCreateAsync(CancellationToken token)
+        {
+            Message request = await ReceiveAsync(CmdCreate, token);
+            var response = new CreateResponse { FileId = FileId, EndOfFile = 3 };
+            await RespondAsync(request, EncodeBody(response.Append), token);
+        }
+
+        internal async Task RespondCloseAsync(CancellationToken token)
+        {
+            Message request = await ReceiveAsync(CmdClose, token);
+            var fields = new CloseRequest();
+            fields.Parse(request.Packet);
+            if (!fields.FileId.Equals(FileId))
+                throw new InvalidOperationException("The client closed a different handle.");
+            var response = new CloseResponse();
+            await RespondAsync(request, EncodeBody(response.Append), token);
+        }
+
+        internal Task RespondReadAsync(Message request, byte[] data, CancellationToken token, ulong asyncId = 0) =>
+            RespondAsync(request, EncodeBody(writer => WireResponses.ReadResponseAppend(writer, data)), token,
+                asyncId: asyncId);
+
+        internal async Task RespondAsync(Message request, byte[] packet, CancellationToken token, uint status = 0,
+            ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0)
+        {
+            Header response = Header.Create(request.Header.Command);
+            response.Flags = FlagServerToRedir | (asyncId == 0 ? 0 : FlagAsyncCommand);
+            response.Status = status;
+            response.MessageId = request.Header.MessageId;
+            response.Credit = 1;
+            response.SessionId = sessionId ?? request.Header.SessionId;
+            response.TreeId = treeId ?? request.Header.TreeId;
+            response.AsyncId = asyncId;
+            response.EncodeAt(packet);
+            await server.WriteMessageAsync(packet, token);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Client.DisposeAsync();
+            await server.DisposeAsync();
+        }
+
+        private static byte[] EncodeBody(Action<ArrayBufferWriter<byte>> append)
+        {
+            var writer = new ArrayBufferWriter<byte>();
+            Header.Create(0).Append(writer);
+            append(writer);
+            return writer.WrittenSpan.ToArray();
+        }
     }
 }
