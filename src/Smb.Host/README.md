@@ -12,7 +12,7 @@ dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir /path
 | `ntlm-auth` | Local disk with the upstream WORKGROUP accounts `alice` and `bob`. |
 | `encrypted` | Local disk with required SMB 3 encryption and the upstream WORKGROUP `alice` account. |
 | `multi-share` | Exposes `documents`, `media`, and `scratch` using `--docs`, `--media`, and `--scratch`. |
-| `mem-backend` | In-memory files with the upstream NTLM `guest` account and empty password. |
+| `mem-backend` | In-memory files with the upstream NTLM `guest` account and empty password. Individual files are capped at 64 MiB. |
 | `custom-auth` | Local disk with NTLM accounts loaded from `--users users.json`. |
 | `kerberos-auth` | Local disk requiring a Kerberos service ticket. Pass `--keytab` for the service keytab. |
 | `samba-kerberos-auth` | Same Kerberos backend with defaults for a Samba/AD keytab. `--spn` overrides keytab principal selection and `--no-pac` disables PAC decoding. |

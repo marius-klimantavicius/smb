@@ -651,7 +651,7 @@ internal sealed partial class ServerConnection
         if (value == 0)
             return null;
         if (value <= (ulong)DateTimeOffset.MaxValue.ToFileTime())
-            return DateTimeOffset.FromFileTime((long)value).ToUniversalTime();
+            return new DateTimeOffset(DateTime.FromFileTimeUtc((long)value));
         throw new WireFormatException("wire: FILETIME is outside the supported range");
     }
 

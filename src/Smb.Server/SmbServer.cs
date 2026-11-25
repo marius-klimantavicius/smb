@@ -136,7 +136,7 @@ public sealed class SmbServer : IAsyncDisposable
             }
         }
         catch (Exception error) when (serving.Stop.IsCancellationRequested &&
-            error is OperationCanceledException or SocketException or ObjectDisposedException)
+            error is OperationCanceledException or SocketException or InvalidOperationException or ObjectDisposedException)
         {
         }
         catch (Exception error) when (serving.ListenerStopped &&
