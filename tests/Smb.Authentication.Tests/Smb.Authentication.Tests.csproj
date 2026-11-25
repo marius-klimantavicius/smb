@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Smb.Authentication/Smb.Authentication.csproj" />
+    <None Update="Reference/ntlm-protection-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Reference/port-auth-vectors.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -45,6 +45,11 @@ public class AuthenticationException : Exception
         : base(message, innerException) { }
 }
 
+public class InvalidNtlmMessageException(string message = "ntlmssp: invalid NTLM message")
+    : AuthenticationException(message);
+
+public sealed class NtlmShortMessageException() : InvalidNtlmMessageException("ntlmssp: short message");
+
 public sealed class LogonFailedException : AuthenticationException
 {
     public LogonFailedException() : base("auth: logon failed") { }

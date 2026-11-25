@@ -27,3 +27,16 @@ dotnet run --configuration Release --project tests/Smb.Authentication.Tests/Smb.
 The managed parser requires a valid ASN.1 envelope and consistent NTLMv2 field boundaries. It checks the authenticate MIC when the client declares one and requires Extended Session Security for NTLMv2. The client checks the final SPNEGO state when the server supplies a completion token. These are stricter than the permissive paths in the pinned Go code. The NTLM server keeps the pinned Go encoding behavior for supplementary Unicode code points.
 
 The authenticated key is available to the calling SMB connection for SMB signing and encryption. RC4 in this library serves NTLM key exchange and NTLM message signatures. Credential forwarding and relay are outside this implementation.
+
+## Message protection and raw NTLM service
+
+Copy [the protection oracle](client/port_ntlm_protection_oracle_test.go) into `internal/ntlm` of a disposable checkout of the pinned client. Run it from that checkout's root. Set `port_root` to this repository's absolute path.
+
+```sh
+GODEBUG=cryptocustomrand=1 GOTOOLCHAIN=go1.26.0 go test -v -run '^TestPortNtlmProtectionOracle$' ./internal/ntlm \
+  | rg '^protection-' > "$port_root/tests/Smb.Authentication.Tests/Reference/ntlm-protection-vectors.txt"
+```
+
+The fixture covers signatures from both sides, signed-message sealing, client-side ciphertext, and the raw NTLM service challenge and authenticate bytes. The raw challenge input contains a fixed server nonce. A second valid challenge supplies a fixed timestamp so its authenticate vector can be regenerated. The SPNEGO vectors cover both negotiation token forms, including Init2 with the pinned hints.
+
+The managed tests also run a complete raw challenge, verify protected data in both directions and check the local identity callback. All accounts are synthetic.

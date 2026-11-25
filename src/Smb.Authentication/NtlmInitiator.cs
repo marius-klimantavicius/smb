@@ -76,10 +76,16 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
     public byte[]? SessionKey => Session?.SessionKey;
     public NtlmSession? Session { get; private set; }
 
+    /// <summary>Offers NTLM message sealing during negotiation.</summary>
+    public bool RequestMessageSealing { get; init; }
+
     public NtlmInitiator Clone()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        return new NtlmInitiator(user, "", domain, workstation, targetSpn, ntHash, clock, fillRandom);
+        return new NtlmInitiator(user, "", domain, workstation, targetSpn, ntHash, clock, fillRandom)
+        {
+            RequestMessageSealing = RequestMessageSealing
+        };
     }
 
     public byte[] Negotiate()
@@ -89,8 +95,9 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
             throw new InvalidOperationException("The NTLM exchange has already started.");
 
         byte[] token = new byte[NtlmMessages.NegotiateHeaderLength + NtlmMessages.Version.Length];
-        NtlmMessages.WriteType(token, 1);
-        BinaryPrimitives.WriteUInt32LittleEndian(token.AsSpan(12), (uint)NtlmMessages.ClientFlags);
+        NtlmMessages.WriteType(token, NtlmMessageType.Negotiate);
+        NtlmFlags flags = NtlmMessages.ClientFlags | (RequestMessageSealing ? NtlmFlags.Seal : 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(token.AsSpan(12), (uint)flags);
         NtlmMessages.Version.CopyTo(token.AsSpan(NtlmMessages.NegotiateHeaderLength));
         negotiateToken = token;
         return token.ToArray();
@@ -102,8 +109,9 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         if (negotiateToken is null || Session is not null)
             throw new InvalidOperationException("The NTLM exchange is not awaiting a challenge.");
 
-        NtlmMessages.CheckType(challenge, 2, 48);
-        NtlmFlags flags = NtlmMessages.ClientFlags & (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(challenge[20..]);
+        NtlmMessages.CheckType(challenge, NtlmMessageType.Challenge, 48);
+        NtlmFlags offered = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(negotiateToken.AsSpan(12));
+        NtlmFlags flags = offered & (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(challenge[20..]);
         const NtlmFlags requiredFlags = NtlmFlags.RequestTarget | NtlmFlags.TargetInfo |
             NtlmFlags.Unicode | NtlmFlags.Ntlm | NtlmFlags.ExtendedSessionSecurity;
         if ((flags & requiredFlags) != requiredFlags ||
@@ -136,7 +144,7 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
 
         byte[] token = new byte[tokenLength];
         Span<byte> output = token;
-        NtlmMessages.WriteType(output, 3);
+        NtlmMessages.WriteType(output, NtlmMessageType.Authenticate);
         int offset = NtlmMessages.AuthenticateHeaderLength;
         NtlmMessages.AppendField(output, 28, ref offset, domainBytes);
         NtlmMessages.AppendField(output, 36, ref offset, userBytes);
@@ -203,12 +211,7 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         NtlmMessages.Version.CopyTo(output[64..]);
         byte[] mic = NtlmCrypto.HmacMd5(exporter, negotiateToken, challengeBytes, token);
         mic.CopyTo(output[72..]);
-        Session = new NtlmSession(user, flags, exporter, new NtlmTargetInfo(
-            DecodeTargetInfoText(originalTargetInfo, avPairs, 1),
-            DecodeTargetInfoText(originalTargetInfo, avPairs, 2),
-            DecodeTargetInfoText(originalTargetInfo, avPairs, 3),
-            DecodeTargetInfoText(originalTargetInfo, avPairs, 4),
-            DecodeTargetInfoText(originalTargetInfo, avPairs, 5)));
+        Session = new NtlmSession(user, flags, exporter, NtlmMessages.ParseTargetInfo(originalTargetInfo, avPairs));
         return token;
     }
 
@@ -260,20 +263,6 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
             NtlmMessages.WriteAvPair(result.AsSpan(offset), NtlmMessages.AvTargetName, spn);
 
         return result;
-    }
-
-    private static string DecodeTargetInfoText(
-        ReadOnlySpan<byte> targetInfo,
-        Dictionary<ushort, Range> ranges,
-        ushort id)
-    {
-        if (!ranges.TryGetValue(id, out Range range))
-            return "";
-        ReadOnlySpan<byte> text = targetInfo[range];
-        text = text[..(text.Length & ~1)];
-        if (text.EndsWith(new byte[] { 0, 0 }))
-            text = text[..^2];
-        return Encoding.Unicode.GetString(text);
     }
 
     public void Dispose()

@@ -116,6 +116,7 @@ await ThrowsAsync<OperationCanceledException>(
 AcceptResult guest = await GuestAuthentication.CreateFactory()().AcceptAsync(ReadOnlyMemory<byte>.Empty);
 Require(guest == new AcceptResult(Identity: new Identity("guest")), "explicit guest accepts with no session key");
 
+await ProtectionTests.RunAsync();
 Console.WriteLine("NTLMv2 and SPNEGO checks passed.");
 
 NtlmInitiator CreateClient(string password = Password, string user = User, byte[]? ntHash = null)
