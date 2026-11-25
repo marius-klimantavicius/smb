@@ -3,9 +3,13 @@ package main
 
 import (
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/jcmturner/gokrb5/v8/config"
+	"github.com/jcmturner/gokrb5/v8/credentials"
+	"github.com/jcmturner/gokrb5/v8/crypto"
+	"github.com/jcmturner/gokrb5/v8/iana/keyusage"
 	"github.com/jcmturner/gokrb5/v8/iana/msgtype"
 	"github.com/jcmturner/gokrb5/v8/messages"
 	"github.com/jcmturner/gokrb5/v8/types"
@@ -62,8 +66,36 @@ func main() {
 	}
 	emit("encrypted-reply-part", func(data types.PADataSequence) ([]byte, error) {
 		part.EncPAData = data
+		verifyReplyData(cfg, req, tgsReq, rep, tgsRep, part)
 		return part.Marshal()
 	})
+}
+
+func verifyReplyData(cfg *config.Config, req messages.ASReq, tgsReq messages.TGSReq, as messages.ASRep, tgs messages.TGSRep, part messages.EncKDCRepPart) {
+	creds := credentials.New(as.CName.PrincipalNameString(), as.CRealm)
+	creds.WithPassword("synthetic-pa-data-fixture")
+	part.AuthTime = time.Now().UTC()
+	part.EndTime = part.AuthTime.Add(time.Hour)
+	der, err := part.Marshal()
+	check(err)
+	key, _, err := crypto.GetKeyFromPassword(creds.Password(), as.CName, as.CRealm, part.Key.KeyType, nil)
+	check(err)
+	as.EncPart, err = crypto.GetEncryptedData(der, key, keyusage.AS_REP_ENCPART, 0)
+	check(err)
+	valid, err := as.Verify(cfg, creds, req)
+	check(err)
+	if !valid || !reflect.DeepEqual(as.DecryptedEncPart.EncPAData, part.EncPAData) {
+		panic("verified AS reply did not preserve encrypted PA-DATA")
+	}
+
+	tgs.EncPart, err = crypto.GetEncryptedData(der, part.Key, keyusage.TGS_REP_ENCPART_SESSION_KEY, 0)
+	check(err)
+	check(tgs.DecryptEncPart(part.Key))
+	valid, err = tgs.Verify(cfg, tgsReq)
+	check(err)
+	if !valid || !reflect.DeepEqual(tgs.DecryptedEncPart.EncPAData, part.EncPAData) {
+		panic("verified TGS reply did not preserve encrypted PA-DATA")
+	}
 }
 
 func emit(model string, marshal func(types.PADataSequence) ([]byte, error)) {
@@ -74,14 +106,19 @@ func emit(model string, marshal func(types.PADataSequence) ([]byte, error)) {
 		{"absent", nil},
 		{"empty", types.PADataSequence{}},
 		{"populated", types.PADataSequence{
-			{PADataType: 16500, PADataValue: []byte{0x01, 0x80, 0xff}},
-			{PADataType: 16501, PADataValue: []byte{}},
+			{PADataType: 16501, PADataValue: []byte{0x01, 0x80, 0xff}},
+			{PADataType: 16500, PADataValue: []byte{}},
+			{PADataType: 16501, PADataValue: []byte{0x00, 0x42}},
 		}},
 	} {
 		der, err := marshal(fixture.data)
-		if err != nil {
-			panic(err)
-		}
+		check(err)
 		fmt.Printf("%s %s %x\n", model, fixture.name, der)
+	}
+}
+
+func check(err error) {
+	if err != nil {
+		panic(err)
 	}
 }

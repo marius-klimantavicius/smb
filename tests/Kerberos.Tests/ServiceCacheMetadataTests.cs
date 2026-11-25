@@ -16,7 +16,48 @@ internal static class ServiceCacheMetadataTests
         CheckStandaloneJson();
         CheckFileImport();
         await CheckClientLifecycleAsync();
+        await CheckExchangePreauthenticationAsync();
         await CheckPinnedEntriesAsync();
+    }
+
+    private static async Task CheckExchangePreauthenticationAsync()
+    {
+        foreach (string line in File.ReadLines(Reference("kdc-preauthentication.txt")))
+        {
+            string[] fields = line.Split(' ', 3);
+            if (fields[0] != "encrypted-reply-part")
+                continue;
+
+            KdcReplyPart expected = KdcReplyPart.Decode(Convert.FromHexString(fields[2]));
+            var clock = new ManualClock(expected.AuthTime);
+            var transport = new FixtureKdc(clock)
+            {
+                ReplyPreauthentication = expected.HasPreauthentication ? expected.Preauthentication : null
+            };
+            await using var client = KerberosClient.WithPassword(Username, Realm, Password, new(),
+                new() { AutoRenewTickets = false, DisablePaFxFast = true, TimeProvider = clock, Transport = transport });
+            KdcExchangeResult authentication = await client.AsExchangeAsync(client.CreateAsRequest());
+            KdcRequest request = client.CreateTgsRequest(new(PrincipalNameType.Principal, Service), Realm);
+            KdcExchangeResult grant = await client.TgsExchangeAsync(request);
+
+            Check(authentication, expected);
+            Check(grant, expected);
+            if (authentication.ReplyMetadata!.Preauthentication is [var first, ..])
+            {
+                first.Value[0] ^= 1;
+                Check(grant, expected);
+                if (first.Value[0] == expected.Preauthentication[0].Value[0])
+                    throw new InvalidOperationException("Editing AS reply metadata changed the fixture PA-DATA bytes.");
+            }
+        }
+
+        static void Check(KdcExchangeResult exchange, KdcReplyPart expected)
+        {
+            if (exchange.ReplyMetadata is not { } metadata || metadata.HasPreauthentication != expected.HasPreauthentication ||
+                !PreauthenticationData.EncodeSequence(metadata.Preauthentication).AsSpan()
+                    .SequenceEqual(PreauthenticationData.EncodeSequence(expected.Preauthentication)))
+                throw new InvalidOperationException($"Encrypted PA-DATA differs from pinned Go for {exchange.Request.Type}.");
+        }
     }
 
     private static void CheckStandaloneJson()
@@ -216,6 +257,7 @@ internal static class ServiceCacheMetadataTests
         private static readonly EncryptionKey ServiceKey = new(EncryptionType.Aes128CtsHmacSha1, Enumerable.Repeat((byte)1, 16).ToArray());
 
         public int ServiceRequests { get; private set; }
+        internal IReadOnlyList<PreauthenticationData>? ReplyPreauthentication { get; init; }
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
@@ -257,7 +299,8 @@ internal static class ServiceCacheMetadataTests
             {
                 StartTime = renewal ? now.AddSeconds(-1) : null,
                 RenewUntil = initial || renewal ? null : now.AddMinutes(15),
-                ApplicationTag = initial ? 25 : 26
+                ApplicationTag = initial ? 25 : 26,
+                Preauthentication = ReplyPreauthentication
             };
             if (usePinnedEntries && !initial)
             {

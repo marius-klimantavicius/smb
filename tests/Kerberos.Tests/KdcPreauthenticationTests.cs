@@ -176,13 +176,14 @@ internal static class KdcPreauthenticationTests
 
     private static void VerifyPresence(string presence, bool present, IReadOnlyList<PreauthenticationData> data)
     {
-        if (present != (presence != "absent") || data.Count != (presence == "populated" ? 2 : 0))
+        if (present != (presence != "absent") || data.Count != (presence == "populated" ? 3 : 0))
             throw new InvalidOperationException($"Unexpected PA-DATA for the {presence} case.");
         if (presence != "populated")
             return;
-        if (data[0].Type != 16500 || data[1].Type != 16501 || data[1].Value.Length != 0)
+        if (data[0].Type != 16501 || data[1].Type != 16500 || data[2].Type != 16501 || data[1].Value.Length != 0)
             throw new InvalidOperationException("Unexpected PA-DATA entries.");
         EqualBytes([0x01, 0x80, 0xff], data[0].Value, "PA-DATA value");
+        EqualBytes([0x00, 0x42], data[2].Value, "repeated PA-DATA type value");
     }
 
     private static void EqualBytes(byte[] expected, byte[] actual, string name)

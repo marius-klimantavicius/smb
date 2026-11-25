@@ -70,7 +70,8 @@ internal static class TgsReferralTests
             !exchange.Request.Renewal || !exchange.Request.Encode().AsSpan().SequenceEqual(second.Encode()))
             throw new InvalidOperationException("The final exchange must return the fresh referral request and its renewal metadata.");
         if (exchange.ReplyMetadata is not { } metadata || metadata.Nonce != second.Body.Nonce ||
-            metadata.ServiceRealm != ReferralRealm || !metadata.Service.Matches(Service))
+            metadata.ServiceRealm != ReferralRealm || !metadata.Service.Matches(Service) ||
+            !metadata.HasPreauthentication || metadata.Preauthentication is not [{ Type: 16500, Value: [2] }])
             throw new InvalidOperationException("The exchange must return metadata from the final referral reply.");
         if (!exchange.Reply.Encode().AsSpan().SequenceEqual(transport.LastReply) ||
             await client.GetCachedTicketAsync(Service.ToString()) is not { } cached ||
@@ -147,7 +148,11 @@ internal static class TgsReferralTests
             var issued = first ? referral : new Ticket(5, realm, Service, new(ServiceKey.Type, 1, [7, 8, 9]));
             DateTimeOffset authTime = Clock.Now.AddSeconds(-1);
             var part = new KdcReplyPart(first ? ReferralKey : ServiceKey, request.Body.Nonce, default, authTime,
-                authTime.AddHours(1), realm, issued.Service) { ApplicationTag = 26 };
+                authTime.AddHours(1), realm, issued.Service)
+            {
+                ApplicationTag = 26,
+                Preauthentication = [new(16500, [first ? (byte)1 : (byte)2])]
+            };
             var reply = new KdcReply(request.Type, home, tgt.Client.Principal, issued,
                 KerberosCryptography.Encrypt(part.Encode(), requestKey, 8));
             if (first)

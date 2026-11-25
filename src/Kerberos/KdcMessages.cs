@@ -476,7 +476,7 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
 
 public sealed record KdcLastRequest(int Type, DateTimeOffset Time);
 
-/// <summary>The nonsecret fields of the encrypted reply part from a successful client exchange.</summary>
+/// <summary>The validated metadata of the encrypted reply part from a successful client exchange.</summary>
 public sealed class KdcReplyMetadata
 {
     internal KdcReplyMetadata(KdcReplyPart part)
@@ -494,6 +494,9 @@ public sealed class KdcReplyMetadata
         RenewUntil = part.RenewUntil;
         Addresses = part.Addresses;
         HasPreauthentication = part.HasPreauthentication;
+        Preauthentication = part.Preauthentication.Count == 0 ? [] : Array.AsReadOnly(part.Preauthentication
+            .Select(static entry => entry with { Value = entry.Value.ToArray() })
+            .ToArray());
     }
 
     public int ApplicationTag { get; }
@@ -510,6 +513,10 @@ public sealed class KdcReplyMetadata
 
     /// <summary>Gets the reply addresses. Their bytes belong to this result.</summary>
     public IReadOnlyList<HostAddress> Addresses { get; }
+
+    /// <summary>Gets the encrypted PA-DATA entries in reply order. Their bytes belong to this result.</summary>
+    /// <remarks>Use <see cref="HasPreauthentication"/> to distinguish an omitted field from an empty sequence.</remarks>
+    public IReadOnlyList<PreauthenticationData> Preauthentication { get; }
 
     /// <summary>Whether the encrypted PA-DATA field is present, including an empty sequence.</summary>
     public bool HasPreauthentication { get; }

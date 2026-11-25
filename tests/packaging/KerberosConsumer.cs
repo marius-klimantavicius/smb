@@ -139,8 +139,50 @@ static async Task CheckClientConfigAsync(string fixtures)
     CheckReport(originalReport.ToString(), original, originalEndpoint);
     CheckReport(replacementReport.ToString(), replacement, replacementEndpoint);
 
+    string populated = File.ReadLines(Path.Combine(fixtures, "kdc-preauthentication.txt"))
+        .Single(line => line.StartsWith("encrypted-reply-part populated ", StringComparison.Ordinal));
+    KdcReplyPart fixture = KdcReplyPart.Decode(Convert.FromHexString(populated.Split(' ', 3)[2]));
+    var clock = new FixedClock(fixture.AuthTime);
+    using var exchangeClient = KerberosClient.WithPassword("user", realm, "fixture", replacement,
+        new() { AutoRenewTickets = false, DisablePaFxFast = true, TimeProvider = clock });
+    EncryptionKey passwordKey = KerberosCryptography.StringToKey(fixture.Key.Type, "fixture", exchangeClient.Principal.GetSalt(realm));
+    Task<KdcExchangeResult> asExchange = exchangeClient.AsExchangeAsync(exchangeClient.CreateAsRequest(), cancellationToken: token);
+    await ReplyToRequestAsync(replacementKdc, KdcRequestType.Authentication, $"krbtgt/{realm}", forwardable: false,
+        encodeReply: request => EncodeReply(request, passwordKey, AS_REP_ENCPART, 25));
+    KdcExchangeResult authentication = await asExchange;
+    CheckPreauthentication(authentication);
+
+    Task<KdcExchangeResult> tgsExchange = exchangeClient.GenerateAndExchangeTgsAsync(
+        new(PrincipalNameType.Principal, service), realm, cancellationToken: token);
+    await ReplyToRequestAsync(replacementKdc, KdcRequestType.TicketGranting, service, forwardable: false,
+        encodeReply: request => EncodeReply(request, fixture.Key, TGS_REP_ENCPART_SESSION_KEY, 26));
+    KdcExchangeResult grant = await tgsExchange;
+    CheckPreauthentication(grant);
+    authentication.ReplyMetadata!.Preauthentication[0].Value[0] ^= 1;
+    CheckPreauthentication(grant);
+
+    byte[] EncodeReply(KdcRequest request, EncryptionKey key, uint usage, int tag)
+    {
+        PrincipalName requestedService = request.Body.Service!;
+        var part = fixture with { Nonce = request.Body.Nonce, ServiceRealm = realm, Service = requestedService, ApplicationTag = tag };
+        var ticket = new Ticket(5, realm, requestedService, new(key.Type, 1, [1, 2, 3]));
+        return new KdcReply(request.Type, realm, exchangeClient.Principal, ticket, KerberosCryptography.Encrypt(part.Encode(), key, usage))
+        {
+            Preauthentication = [new(16502, [0x11])]
+        }.Encode();
+    }
+
+    void CheckPreauthentication(KdcExchangeResult exchange)
+    {
+        if (exchange.ReplyMetadata is not { HasPreauthentication: true } metadata ||
+            exchange.Reply.Preauthentication is not [{ Type: 16502, Value: [0x11] }])
+            throw new InvalidOperationException("The packaged client did not expose the expected reply PA-DATA fields.");
+        Bytes(PreauthenticationData.EncodeSequence(fixture.Preauthentication),
+            PreauthenticationData.EncodeSequence(metadata.Preauthentication));
+    }
+
     async Task ReplyToRequestAsync(TcpListener listener, KdcRequestType requestType, string requestedService, bool forwardable,
-        string? redirect = null, Action? onRequest = null)
+        string? redirect = null, Action? onRequest = null, Func<KdcRequest, byte[]>? encodeReply = null)
     {
         using var connection = await listener.AcceptTcpClientAsync(token);
         using NetworkStream stream = connection.GetStream();
@@ -156,7 +198,7 @@ static async Task CheckClientConfigAsync(string fixtures)
         onRequest?.Invoke();
         var code = redirect is null ? KerberosErrorCode.ClientPrincipalUnknown : KerberosErrorCode.WrongRealm;
         var error = KerberosErrorMessage.Create(request.Body.Service!, realm, code) with { ClientRealm = redirect };
-        byte[] reply = error.Encode();
+        byte[] reply = encodeReply?.Invoke(request) ?? error.Encode();
         BinaryPrimitives.WriteInt32BigEndian(header, reply.Length);
         await stream.WriteAsync(header, token);
         await stream.WriteAsync(reply, token);
