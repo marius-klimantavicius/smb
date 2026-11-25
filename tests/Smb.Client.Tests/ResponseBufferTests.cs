@@ -21,12 +21,17 @@ internal static partial class ResponseBufferTests
         await TestShareReadFileReferenceAsync(token);
         await TestShareReadFileLargeSizeHintAsync(token);
         await TestShareCleanupAsync(token);
+        await TestGrantedTransactWindowAsync(token);
+        await TestWriteFileErrorsAsync(token);
+        await TestCanceledSequentialIoAsync(token);
+        await TestTransportEofAsync(token);
         await TestWritePositionAsync(token);
         await TestCopyResultsAsync(token);
         await TestNegativeOffsetIoAsync(token);
         await TestSeekAsync(token);
         await TestFileCloseAsync(token);
         await TestDeadlinesAsync(token);
+        await TestCanceledClientOperationsAsync(token);
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
         await TestDirectoryBufferAsync(token);
@@ -353,7 +358,7 @@ internal static partial class ResponseBufferTests
             Task readDirectory = view.ReadDirectoryAsync("directory");
             await peer.RespondCreateAsync(token);
             Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
-            AssertWindow(query, U32(query.Body.Span[28..]));
+            AssertWindow(query, U32(query.Body.Span[28..]), credits: 1, CreditAccount.PayloadPerCredit);
             cancellation.Cancel();
             await peer.RespondCloseAsync(token);
             await ExpectCanceledAsync(readDirectory);
@@ -367,7 +372,7 @@ internal static partial class ResponseBufferTests
             SmbFile file = await open;
             Task<SmbFileStat> stat = file.StatAsync(token);
             Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
-            AssertWindow(query, U32(query.Body.Span[4..]));
+            AssertWindow(query, U32(query.Body.Span[4..]), credits: 1, CreditAccount.PayloadPerCredit);
             await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token);
             await stat;
 
@@ -426,10 +431,178 @@ internal static partial class ResponseBufferTests
         }
     }
 
-    private static void AssertWindow(Message message, uint window)
+    private static async Task TestGrantedTransactWindowAsync(CancellationToken token)
     {
-        if (message.Header.CreditCharge != 1 || window != Peer.MaxPayload)
-            throw new InvalidOperationException($"Expected command {message.Header.Command} with one credit and a 1 MiB output window.");
+        const uint bytesPerCredit = CreditAccount.PayloadPerCredit;
+        await using Peer peer = await Peer.CreateAsync(token, maxCredits: 16);
+        SmbShare share = await peer.MountAsync(token);
+
+        Task<string> link = share.ReadLinkAsync("link", token);
+        await peer.RespondCreateAsync(token, creditGrant: 2, expectedPath: "link");
+        Message ioctl = await peer.ReceiveAsync(CmdIoctl, token);
+        ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(ioctl.Body);
+        AssertWindow(ioctl, request.MaxOutputResponse, credits: 2, 2 * bytesPerCredit);
+        if (request.ControlCode != ClientFileWire.GetReparsePoint || !request.Input.IsEmpty)
+            throw new InvalidOperationException("Expected a GET_REPARSE_POINT request without input data.");
+        byte[] reparse = ClientFileWire.EncodeSymlink("target", "target", relative: true);
+        await peer.RespondAsync(ioctl,
+            ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 0, null, reparse), token);
+        await peer.RespondCloseAsync(token);
+        if (await link != "target")
+            throw new InvalidOperationException("Reading the link lost its target when the output window shrank.");
+
+        Task<SmbFile> open = share.OpenAsync("directory", token);
+        await peer.RespondCreateAsync(token, creditGrant: 2, attributes: FileAttributes.Directory);
+        SmbFile directory = await open;
+        Task<SmbFileStat> stat = directory.StatAsync(token);
+        Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
+        AssertWindow(query, U32(query.Body.Span[4..]), credits: 2, 2 * bytesPerCredit);
+        await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token, creditGrant: 2);
+        await stat;
+
+        Task<IReadOnlyList<string>> names = directory.ReadDirectoryNamesAsync(0, token);
+        query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+        AssertWindow(query, U32(query.Body.Span[28..]), credits: 2, 2 * bytesPerCredit);
+        var page = new ArrayBufferWriter<byte>();
+        FileSystemInformation.AppendFileDirInfo(page, new Smb.Wire.FileInfo { Name = "entry" });
+        await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(page.WrittenMemory), token);
+        query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+        AssertWindow(query, U32(query.Body.Span[28..]), credits: 1, bytesPerCredit);
+        await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
+        if (!(await names).SequenceEqual(["entry"]))
+            throw new InvalidOperationException("Changing the window between pages lost a directory entry.");
+        Task close = directory.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
+
+        string destination = new('x', (int)bytesPerCredit / 2 - 1);
+        Task rename = share.RenameAsync("old", destination, token);
+        await peer.RespondCreateAsync(token, expectedPath: "old");
+        // The next request must be cleanup. An indivisible SET_INFO cannot spend a credit the peer never granted.
+        await peer.RespondCloseAsync(token);
+        try
+        {
+            await rename;
+        }
+        catch (SmbLinkException error) when (error.Operation == "rename" && error.OldPath == "old" &&
+            error.NewPath == destination && error.InnerException is SmbInternalException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Expected a local error for a SET_INFO input larger than the granted window.");
+    }
+
+    private static async Task TestWriteFileErrorsAsync(CancellationToken token)
+    {
+        const string path = @"folder\file";
+        const uint diskFull = 0xC000007F;
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+
+        Task write = share.WriteFileAsync("./folder/file", new byte[] { 1 }, cancellationToken: token);
+        await peer.RespondCreateAsync(token, expectedPath: path);
+        await peer.RespondAsync(await peer.ReceiveAsync(CmdWrite, token), ClientResponseWire.EncodeWrite(1, 0), token);
+        await peer.RespondCloseAsync(token, StatusAccessDenied);
+        await ExpectPathErrorAsync(write, "close", path, error => error is UnauthorizedAccessException
+            { InnerException: SmbResponseException { Status: StatusAccessDenied } });
+
+        write = share.WriteFileAsync(path, new byte[] { 1 }, cancellationToken: token);
+        await peer.RespondCreateAsync(token, expectedPath: path);
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdWrite, token), diskFull, token);
+        await peer.RespondCloseAsync(token, StatusAccessDenied);
+        await ExpectPathErrorAsync(write, "write", path, error => error is SmbResponseException { Status: diskFull });
+    }
+
+    private static async Task TestTransportEofAsync(CancellationToken token)
+    {
+        const string path = "remote.bin";
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        Task<SmbFile> open = share.OpenAsync(path, token);
+        await peer.RespondCreateAsync(token);
+        SmbFile file = await open;
+        byte[] data = new byte[3];
+
+        Task<int> read = file.ReadAsync(data, token).AsTask();
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 3, token), [1, 2], token);
+        if (await read != 2 || file.Position != 2 || !data.AsSpan().SequenceEqual(new byte[] { 1, 2, 0 }))
+            throw new InvalidOperationException("A short read returned the wrong bytes or file position.");
+
+        read = file.ReadAsync(data, token).AsTask();
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(2, 3, token), StatusEndOfFile, token);
+        if (await read != 0 || file.Position != 2)
+            throw new InvalidOperationException("An SMB end-of-file status must return zero and preserve position.");
+
+        read = file.ReadAsync(data, token).AsTask();
+        await peer.ReceiveReadAsync(2, 3, token);
+        await peer.CloseTransportAsync();
+        await ExpectPathErrorAsync(read, "read", path, IsCleanTransportEof);
+        await ExpectPathErrorAsync(share.OpenAsync(path, token), "open", path, IsCleanTransportEof);
+        if (file.Position != 2)
+            throw new InvalidOperationException("A disconnect must leave the sequential read position unchanged.");
+
+        static bool IsCleanTransportEof(Exception? error) => error is SmbTransportException
+            { Message: "connection error: EOF", InnerException: EndOfStreamException };
+    }
+
+    private static async Task TestCanceledSequentialIoAsync(CancellationToken token)
+    {
+        const string path = "remote.bin";
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        using var context = new CancellationTokenSource();
+        Task<SmbFile> open = share.WithContext(context.Token).CreateAsync(path);
+        await peer.RespondCreateAsync(token);
+        SmbFile file = await open;
+        file.Position = 5;
+        context.Cancel();
+
+        if (await file.ReadAsync(Memory<byte>.Empty) != 0 || await file.WriteStringAsync("") != 0 ||
+            await file.SeekAsync(0, SeekOrigin.Current) != 5)
+            throw new InvalidOperationException("Empty I/O should complete locally at the current position.");
+
+        byte[] buffer = [42];
+        await ExpectPathErrorAsync(file.ReadAsync(buffer).AsTask(), "read", path, IsShareCancellation);
+        if (await file.SeekAsync(0, SeekOrigin.Current) != 5 || buffer[0] != 42)
+            throw new InvalidOperationException("A canceled READ changed the buffer or position.");
+        await ExpectPathErrorAsync(file.WriteStringAsync("a"), "write", path, IsShareCancellation);
+        if (await file.SeekAsync(0, SeekOrigin.Current) != 4)
+            throw new InvalidOperationException("A canceled sequential WRITE must move the position back by one byte.");
+
+        using var perCall = new CancellationTokenSource();
+        perCall.Cancel();
+        await ExpectPathErrorAsync(file.WriteStringAsync("", perCall.Token), "write", path,
+            error => error is SmbContextException contextError && contextError.CancellationToken == perCall.Token);
+        if (await file.SeekAsync(0, SeekOrigin.Current) != 4)
+            throw new InvalidOperationException("A per-call cancellation changed the position before taking the lock.");
+        await peer.ExpectNoMessageAsync();
+
+        Task dispose = file.DisposeAsync().AsTask();
+        await peer.RespondCloseAsync(token);
+        await dispose;
+
+        bool IsShareCancellation(Exception? error) => error is SmbContextException contextError &&
+            contextError.Message == "context canceled" && !contextError.IsTimeout && contextError.CancellationToken == context.Token;
+    }
+
+    private static async Task ExpectPathErrorAsync(Task task, string operation, string path, Func<Exception?, bool> cause)
+    {
+        try
+        {
+            await task;
+        }
+        catch (SmbPathException error) when (error.Operation == operation && error.Path == path && cause(error.InnerException))
+        {
+            return;
+        }
+        throw new InvalidOperationException($"Expected a {operation} path error for {path}.");
+    }
+
+    private static void AssertWindow(Message message, uint window, ushort credits, uint expectedWindow)
+    {
+        if (message.Header.CreditCharge != credits || window != expectedWindow)
+            throw new InvalidOperationException($"Expected command {message.Header.Command} with {credits} credits " +
+                $"and a {expectedWindow}-byte output window, received {message.Header.CreditCharge} credits and {window} bytes.");
     }
 
     private static async Task ExpectCanceledAsync(Task task)
@@ -610,6 +783,8 @@ internal static partial class ResponseBufferTests
 
         internal Task RespondErrorAsync(Message request, uint status, CancellationToken token, ushort creditGrant = 1) =>
             RespondAsync(request, ClientErrorWire.EncodeError(null), token, status, creditGrant: creditGrant);
+
+        internal ValueTask CloseTransportAsync() => server.DisposeAsync();
 
         internal async Task RespondAsync(Message request, byte[] packet, CancellationToken token, uint status = 0,
             ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0, ushort creditGrant = 1)

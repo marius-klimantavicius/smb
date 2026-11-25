@@ -113,7 +113,7 @@ internal readonly record struct OperationCancellation(CancellationToken Token, C
     {
         if (cause.CancellationToken != Token)
             cause = new OperationCanceledException(cause.Message, cause, Token);
-        return Signal is null ? new SmbContextException(cause) : new SmbContextException(cause, IsTimeout);
+        return new SmbContextException(cause, IsTimeout);
     }
 }
 

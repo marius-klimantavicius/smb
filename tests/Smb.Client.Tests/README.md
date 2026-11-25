@@ -6,7 +6,7 @@ Run the offline checks with the .NET 10 SDK.
 dotnet run --project tests/Smb.Client.Tests
 ```
 
-The loopback checks exercise cancellation with one credit, including requests that receive an interim credit grant. They also verify remote handle cleanup after cancellation and the QUERY_INFO and QUERY_DIRECTORY output window with a one-credit balance.
+The loopback checks exercise cancellation with one credit, including requests that receive an interim credit grant. They verify remote handle cleanup after cancellation, QUERY_DIRECTORY paging as grants change, and QUERY_INFO and IOCTL output windows with small grants. The clean EOF case distinguishes an SMB end-of-file response from closure of the transport.
 
 The optional interoperability runner uses a disposable writable share and, when configured, a read-only share. It creates and removes files and directories. Supply credentials for a synthetic local account.
 
@@ -16,6 +16,7 @@ The optional interoperability runner uses a disposable writable share and, when 
 | `SMB_CLIENT_USER`, `SMB_CLIENT_PASSWORD`, `SMB_CLIENT_DOMAIN` | Fixture credentials. The domain may be omitted. |
 | `SMB_CLIENT_SHARE`, `SMB_CLIENT_READONLY_SHARE` | Writable share and optional read-only share |
 | `SMB_CLIENT_DIALECTS` | Comma-separated `Smb202,Smb210,Smb300,Smb302,Smb311` or `Default` |
+| `SMB_CLIENT_MAX_CREDITS` | Client credit balance limit. Omit it for the default of 128. |
 | `SMB_CLIENT_SIGNING` | Set to `1` to require signing |
 | `SMB_CLIENT_ENCRYPTION` | Set to `1` to assert that the fixture requires encryption |
 | `SMB_CLIENT_PROFILE` | Optional `samba`, `samba-signing`, `pinned-go`, or `pinned-csharp` |
@@ -24,13 +25,42 @@ The optional interoperability runner uses a disposable writable share and, when 
 dotnet run --project tests/Smb.Client.Tests -- interop
 ```
 
-The Samba profile adds directory and filesystem metadata, Unicode, globbing, server-side copy, symbolic links, and read-only share checks. The signing profile validates required signing and the reference error for unsigned Samba FLUSH interim responses. The pinned server profiles record the reference `FILE_ALL_INFORMATION` and LOGOFF behavior.
+The Samba profile adds directory and filesystem metadata, Unicode, globbing, server-side copy, symbolic links, and read-only share checks. The signing profile accepts a signed FLUSH completion and checks for the reference signing error if Samba sends an unsigned interim reply. The pinned server profiles record the reference `FILE_ALL_INFORMATION` and LOGOFF behavior.
 
 Samba 4.22.10 can create and read reparse data for symbolic links. The Samba profile checks the pinned Go client’s SMB 3.1.1 behavior for two root-level relative links. Samba sends aligned error context data for the odd-length target and unpadded data for the even-length target. The client follows the first link and rejects the second context.
+
+## Standalone client scenario coverage
+
+Samba 4.22.10 ran all 35 named Go cases successfully at the default balance. The managed Samba profile passed from SMB 2.0.2 through 3.1.1. The managed client also passed its SMB 3.0 profiles against the pinned Go server and the managed disk host. [Managed interop entry point](Program.cs) · [Go suite inventory](Reference/reference-suite.json)
+
+| Go case | Managed exercise |
+| --- | --- |
+| `TestReaddir` | `OpenAsync` and paged `ReadDirectoryAsync` / `ReadDirectoryNamesAsync`. The fixtures cover empty, final partial and exhausted pages, and cached pages after `CloseAsync`. |
+| `TestFile` | `CreateAsync`, `Name`, sequential and positional I/O, `SeekAsync`, `StatAsync`, and truncate. The Samba runner checks a short read from the end and zero at EOF. The pinned hosts return the same short `FILE_ALL_INFORMATION` record to both clients. |
+| `TestSymlink` | `CreateSymbolicLinkAsync`, `LstatAsync`, `ReadLinkAsync`, and opening through a link. The Samba runner verifies root-relative targets and the SMB 3.1.1 context validation behavior. |
+| `TestIsXXX` | Exclusive-create collision, missing file, read-only file and share, ordinary cancellation, and expired deadline. Managed callers can inspect `SmbPathException.InnerException` and `SmbContextException.IsTimeout`. |
+| `TestRename` | `RenameAsync` and readback at the new name. |
+| `TestChtimes` | `SetTimesAsync` and stat round-trip of the modification time. The loopback fixtures also compare raw access and modification timestamps. |
+| `TestChmod` | Open-handle `ChmodAsync` and `StatAsync` verify the transition from writable to read-only on Samba. |
+| `TestListSharenames` | `ListShareNamesAsync` over `IPC$`. Samba returns its configured names. The pinned fixtures return empty results to both clients. |
+| `TestServerSideCopy` | `WriteToAsync` copies between SMB files on Samba and the integration fixture reads back the destination. Offline cases cover `ReadFromWithResultAsync`, `WriteToWithResultAsync`, and the stream-copy fallback. |
+| `TestRemoveAll` | `RemoveAllAsync` removes nested files and directories. The focused offline case covers EOF after the last child has disappeared. |
+| `TestContextError` | Canceled session, share, and file calls on the loopback fixture verify the session, path, and link exception forms and emit no request. Separate dial tests verify cancellation before and during negotiation. |
+| `TestGlob` | `GlobAsync` verifies literal names, ranges, question marks, nested wildcards, ordering and empty results. |
+| `TestDirFS` | `DirFS` with `OpenAsync`, `StatAsync`, `ReadDirectoryAsync`, and `ReadFileAsync` traverses rooted directories and retrieves nested files. The managed APIs expose directory reads for the application to compose into a walk. |
+| `TestGlobFS` | `DirFS(...).GlobAsync` verifies relative results for literal and wildcard patterns, including nested results. |
+
+The eight offline root cases map to `SmbPath` and mount parsing (`TestBase`, `TestDir`, `TestValidateMountPath`, `TestSimplifyPattern`, `TestMatch`), the partial-stream copy fixtures (`TestCopyBufferPartialRead`), and the separately maintained crypto suites (`TestSign`, `TestKDF`). The remaining 13 named cases run in the Go internal crypto, NTLM and SPNEGO packages. [Managed path and packet checks](Program.cs) · [Glob and RPC checks](HelperTests.cs) · [Copy checks](CopyResultTests.cs) · [Cancellation checks](DeadlineTests.cs)
+
+### Peer-granted credit limits
+
+With a top-level `"max_credit_balance": 1` in `client_conf.json`, the pinned Go suite on Samba 4.22.10 at SMB 3.0 returned 27 passes and eight `STATUS_INVALID_PARAMETER` failures. `TestReaddir`, `TestDirFS`, `TestGlobFS`, `TestRemoveAll`, and `TestGlob` failed at QUERY_DIRECTORY, `TestFile` and `TestChmod` failed at QUERY_INFO, and `TestSymlink` failed at GET_REPARSE_POINT. With `SMB_CLIENT_MAX_CREDITS=1`, the managed Samba profile passed the corresponding operations at every dialect from SMB 2.0.2 through 3.1.1. The wire fixture returns one or two credits to a client configured for up to 16 and checks that advertised windows follow the actual grants. [Managed wire checks](ResponseBufferTests.cs) · [SMB credit calculation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/18183100-026a-46e1-87a4-46013d534b9c)
 
 ## Pinned go-smb2 suite against both servers
 
 The unmodified go-smb2 suite at `82da9adcf15307deb147fbe4a0732d0e0b657e2c` produced **22 passes, 13 failures, and zero skips** against both the Go server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and the managed host at `5c411e39fc571bc8919e81a91905a2150ed05f30`. All 35 named outcomes, per-test diagnostics, and filesystem snapshots matched. The same client suite passed all 35 tests in the existing Samba 4.22.10 control. The Samba client independently reproduced the directory-create collision, failed nested wildcard listing, and empty share enumeration against both servers. [Named JSON results](Reference/reference-suite.json) · [Samba and reverse-direction evidence](../../docs/upstream-baseline.md#samba-fixture-and-observations) · [Managed interoperability evidence](../../docs/upstream-baseline.md#c-interoperability-checks)
+
+A replay with the managed host at `7ee4f92` reproduced all 35 outcomes, 33 supplemental observations, and both filesystem snapshots from the checked-in comparison.
 
 Run from the repository root on Linux with Python 3.12+, Git, Go with the 1.26.0 toolchain, and the .NET 10 SDK. Pass two Git repositories containing the pinned Go commits and a new output directory.
 
@@ -129,7 +159,7 @@ Run the close oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147
 mkdir -p cmd/file-close-oracle
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" cmd/file-close-oracle/
-GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFileClose$' -v -count=1
+GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFile(Close|ReadEof)$' -v -count=1
 ```
 
 | Go operation | Result observed against the scripted peer |
@@ -139,6 +169,9 @@ GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFileClose$' -v -
 | Failed close followed by a retry | `*os.PathError` with `Err` equal to `os.ErrPermission`. The retry sends CLOSE for the same handle and succeeds. |
 | Close on an open handle with a canceled context | `*os.PathError` wrapping `*smb2.ContextError` with `Err` equal to `context.Canceled`. No CLOSE. The test disconnects the tree for cleanup. |
 | Normal `ReadFile` cleanup | One CLOSE after EOF. |
+| `WriteFile` CLOSE fails after a successful WRITE | A `close` path error. A prior WRITE failure takes precedence. |
+| Sequential I/O with an already canceled share context | Empty I/O completes locally. A canceled nonempty WRITE moves the position back by one. |
+| Clean transport closure during a file read | A `read` path error whose transport cause reports `EOF`. A preceding SMB file EOF returns zero bytes and `io.EOF`; the managed `Stream` reports a zero count. |
 
 The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
 

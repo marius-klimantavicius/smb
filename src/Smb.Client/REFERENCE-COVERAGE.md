@@ -15,7 +15,7 @@ The standalone client is based on revision `82da9adcf15307deb147fbe4a0732d0e0b65
 | Close | `ClientRequestWire.EncodeClose`, `Smb.Wire.CloseResponse.Append` | `Smb.Wire.CloseRequest.Parse`, `ClientResponseWire.DecodeClose` |
 | Flush | `ClientRequestWire.EncodeFlush`, `ClientResponseWire.EncodeEmpty` | `ClientRequestWire.DecodeFlush`, `ClientResponseWire.DecodeEmpty` |
 | Read and write, including channel fields | `ClientRequestWire.EncodeRead`, `EncodeWritePrefix`, `EncodeWrite`, `ClientResponseWire.EncodeRead`, `EncodeWrite` | `ClientRequestWire.DecodeRead`, `DecodeWrite`, `ClientResponseWire.DecodeRead`, `DecodeWrite` |
-| Cancel | `ClientRequestWire.EncodeEmpty` with `CmdCancel` and the async or sync header fields | `ClientRequestWire.DecodeEmpty`. Public cancellation stops the local wait, matching the reference client. Late replies can still release credits. |
+| Cancel | `ClientRequestWire.EncodeEmpty` with `CmdCancel` and the async or sync header fields | `ClientRequestWire.DecodeEmpty`. Public cancellation stops the local wait, matching the reference client. An interim response can return credits before a request is canceled. Replies to retired requests are discarded. |
 | IOCTL | `ClientRequestWire.EncodeIoctl`, `ClientResponseWire.EncodeIoctl` | `ClientRequestWire.DecodeIoctl`, `ClientResponseWire.DecodeIoctl` |
 | Query directory | `ClientRequestWire.EncodeQueryDirectory`, `ClientResponseWire.EncodeInfo` | `Smb.Wire.QueryDirectoryRequest.Parse`, `ClientFileWire.InfoBuffer`, `DirectoryEntries` |
 | Query information | `ClientRequestWire.EncodeQueryInfo`, `ClientResponseWire.EncodeInfo` | `ClientRequestWire.DecodeQueryInfo`, `ClientFileWire.InfoBuffer` |

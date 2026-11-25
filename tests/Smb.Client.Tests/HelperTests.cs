@@ -86,6 +86,14 @@ internal static class HelperTests
                 @"dir3\ab1.ext", @"dir3\ab9.ext");
             await ExpectMatches("*/abcd");
             await ExpectMatches("missing");
+            await ExpectMatches("abc.ext", "abc.ext");
+            await ExpectMatches("*", "ab1.ext", "ab9.ext", "abc.ext", "dir1", "dir2", "dir3", "tes", "test");
+
+            SmbDirectoryFileSystem tree = share.DirFS(root);
+            Equal(true, (await tree.StatAsync("dir1", token)).IsDirectory, "rooted directory stat");
+            Equal("ab1.ext, ab9.ext, abc.ext, tes, test", string.Join(", ",
+                (await tree.ReadDirectoryAsync("dir1", token)).Select(static entry => entry.Name)), "rooted directory walk");
+            Equal((byte)42, (await tree.ReadFileAsync("dir1/abc.ext", token)).Single(), "rooted nested file");
 
             string literalRoot = SmbPath.Join(root, "notes[1]");
             string otherRoot = SmbPath.Join(root, "notes1");
@@ -114,6 +122,9 @@ internal static class HelperTests
         {
             IReadOnlyList<string> matches = await share.DirFS(root).GlobAsync(pattern, token);
             Equal(string.Join(", ", expected), string.Join(", ", matches), $"glob {pattern}");
+            matches = await share.GlobAsync(SmbPath.Join(root, SmbPath.NormalizePattern(pattern)), token);
+            Equal(string.Join(", ", expected.Select(name => SmbPath.Join(root, name))),
+                string.Join(", ", matches), $"share glob {pattern}");
         }
     }
 

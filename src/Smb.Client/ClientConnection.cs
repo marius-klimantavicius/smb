@@ -149,15 +149,16 @@ internal sealed class ClientConnection : IAsyncDisposable
                     throw error;
                 operation.Token.ThrowIfCancellationRequested();
 
+                uint payloadLimit = (uint)charge * CreditAccount.PayloadPerCredit;
+                if (payloadSize > payloadLimit)
+                    LimitPayloadToCharge(command, packet, payloadLimit);
+
                 var header = Header.Create(command);
                 header.MessageId = nextMessageId;
                 header.SessionId = SessionId;
                 header.TreeId = treeId;
                 header.CreditCharge = charge;
                 header.Credit = credits.Request(requestCredits == 0 ? charge : requestCredits);
-                if ((command is CmdRead or CmdWrite) && payloadSize > CreditAccount.PayloadPerCredit)
-                    TrimReadWritePayload(packet, charge);
-
                 header.EncodeAt(packet);
                 byte[] toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
 
@@ -310,10 +311,22 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
     }
 
-    private static void TrimReadWritePayload(byte[] packet, ushort charge)
+    private static void LimitPayloadToCharge(ushort command, byte[] packet, uint limit)
     {
-        Span<byte> length = packet.Body()[4..];
-        Put32(length, Math.Min(U32(length), (uint)charge * CreditAccount.PayloadPerCredit));
+        Span<byte> body = packet.Body();
+        // Metadata and IOCTL inputs are indivisible.
+        if (command == CmdSetInfo || (command == CmdIoctl && U32(body[28..]) > limit))
+            throw new SmbInternalException($"request input exceeds the {limit}-byte window granted by the peer");
+
+        int lengthOffset = command switch
+        {
+            CmdRead or CmdWrite or CmdQueryInfo => 4,
+            CmdQueryDirectory => 28,
+            CmdIoctl => 44,
+            _ => throw new InvalidOperationException("Only multi-credit operations can resize their payload.")
+        };
+        Span<byte> length = body[lengthOffset..];
+        Put32(length, Math.Min(U32(length), limit));
     }
 
     private static byte[] AddWriteData(byte[] packet, ReadOnlySpan<byte> data)

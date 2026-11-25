@@ -29,6 +29,90 @@ internal static partial class ResponseBufferTests
         await TestDeadlineCopyAndCloseAsync(guard);
     }
 
+    private static async Task TestCanceledClientOperationsAsync(CancellationToken guard)
+    {
+        await using Peer peer = await Peer.CreateAsync(guard);
+        SmbSession session = await peer.EstablishSessionAsync(guard);
+        SmbShare share = await peer.CompleteMountAsync(session.MountAsync("fixture", guard), guard);
+        using var cancellation = new CancellationTokenSource();
+        SmbSession sessionView = session.WithContext(cancellation.Token);
+        SmbShare view = share.WithContext(cancellation.Token);
+        const string path = "remote.bin";
+        Task<SmbFile> opening = view.CreateAsync(path, guard);
+        await peer.RespondCreateAsync(guard);
+        SmbFile file = await opening;
+        cancellation.Cancel();
+
+        await ExpectContextAsync(sessionView.MountAsync("fixture"), timeout: false);
+        await ExpectContextAsync(sessionView.ListShareNamesAsync(), timeout: false);
+        await ExpectContextAsync(sessionView.LogoffAsync(), timeout: false);
+        await ExpectContextAsync(view.UnmountAsync(), timeout: false);
+
+        using var stream = new MemoryStream(new byte[] { 1, 2, 3 });
+        byte[] data = [42];
+        (string Operation, Func<Task> Invoke)[] operations =
+        [
+            ("chmod", () => view.ChmodAsync(path, 0)),
+            ("chtimes", () => view.SetTimesAsync(path, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)),
+            ("open", () => view.CreateAsync(path)),
+            ("stat", () => view.LstatAsync(path)),
+            ("mkdir", () => view.CreateDirectoryAsync(path)),
+            ("mkdir", () => view.CreateDirectoryAllAsync(path)),
+            ("open", () => view.OpenAsync(path)),
+            ("open", () => view.OpenFileAsync(path, SmbOpenFlags.ReadOnly)),
+            ("open", () => view.ReadDirectoryAsync(path)),
+            ("open", () => view.ReadFileAsync(path)),
+            ("readlink", () => view.ReadLinkAsync(path)),
+            ("remove", () => view.RemoveAsync(path)),
+            ("remove", () => view.RemoveAllAsync(path)),
+            ("stat", () => view.StatAsync(path)),
+            ("statfs", () => view.StatFileSystemAsync(path)),
+            ("truncate", () => view.TruncateAsync(path, 1)),
+            ("open", () => view.WriteFileAsync(path, data)),
+            ("chmod", () => file.ChmodAsync(0)),
+            ("read", () => file.ReadAsync(data).AsTask()),
+            ("read", () => file.ReadAtAsync(data, 0).AsTask()),
+            ("write", () => file.ReadFromAsync(stream)),
+            ("readdir", () => file.ReadDirectoryAsync(-1)),
+            ("readdir", () => file.ReadDirectoryNamesAsync(-1)),
+            ("seek", () => file.SeekAsync(1, SeekOrigin.End)),
+            ("stat", () => file.StatAsync()),
+            ("statfs", () => file.StatFileSystemAsync()),
+            ("sync", () => file.FlushAsync()),
+            ("truncate", () => file.TruncateAsync(1)),
+            ("write", () => file.WriteAsync(data).AsTask()),
+            ("write", () => file.WriteAtAsync(data, 0).AsTask()),
+            ("write", () => file.WriteStringAsync("a")),
+            ("read", () => file.WriteToAsync(stream))
+        ];
+        foreach ((string operation, Func<Task> invoke) in operations)
+        {
+            await file.SeekAsync(0, SeekOrigin.Begin, guard);
+            await ExpectContextAsync(invoke(), timeout: false, operation);
+        }
+
+        await ExpectLinkAsync(view.RenameAsync(path, "new"), "rename");
+        await ExpectLinkAsync(view.CreateSymbolicLinkAsync(path, "new"), "symlink");
+        await peer.ExpectNoMessageAsync();
+        Task dispose = file.DisposeAsync().AsTask();
+        await peer.RespondCloseAsync(guard);
+        await dispose;
+
+        static async Task ExpectLinkAsync(Task operation, string name)
+        {
+            try
+            {
+                await operation;
+            }
+            catch (SmbLinkException error) when (error.Operation == name && error.OldPath == path && error.NewPath == "new" &&
+                error.InnerException is SmbContextException { IsTimeout: false, Message: "context canceled" })
+            {
+                return;
+            }
+            throw new InvalidOperationException($"Expected context cancellation for {name}.");
+        }
+    }
+
     private static async Task TestDeadlineDialAsync(bool during, bool timeout, CancellationToken guard)
     {
         var (socket, server) = await Peer.OpenPairAsync(guard);

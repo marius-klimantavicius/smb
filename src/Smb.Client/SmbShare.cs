@@ -618,11 +618,16 @@ public sealed partial class SmbShare : IAsyncDisposable
         SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.Create | SmbOpenFlags.Truncate | SmbOpenFlags.WriteOnly,
             permissions, scope.Context)
             .ConfigureAwait(false);
-        await UseHandleAsync(file, async () =>
+        try
         {
             await file.WriteCoreAsync(data, scope.Context).ConfigureAwait(false);
-            return 0;
-        }).ConfigureAwait(false);
+        }
+        catch
+        {
+            await file.TryCloseAsync().ConfigureAwait(false);
+            throw;
+        }
+        await file.DisposeAsync().ConfigureAwait(false);
     }
 
     public async Task<SmbFileSystemInfo> StatFileSystemAsync(string name, CancellationToken cancellationToken = default)

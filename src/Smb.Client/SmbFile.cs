@@ -61,12 +61,13 @@ public sealed partial class SmbFile : Stream
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(share.Context, cancellationToken);
-        return await ReadCoreAsync(buffer, scope.Context).ConfigureAwait(false);
+        return await ReadCoreAsync(buffer, scope.Context, cancellationToken).ConfigureAwait(false);
     }
 
-    private async ValueTask<int> ReadCoreAsync(Memory<byte> buffer, OperationCancellation cancellation)
+    private async ValueTask<int> ReadCoreAsync(Memory<byte> buffer, OperationCancellation cancellation,
+        CancellationToken? requestToken = null)
     {
-        await AcquireAsync("read", cancellation).ConfigureAwait(false);
+        await AcquireAsync("read", requestToken is { } token ? token : cancellation).ConfigureAwait(false);
         try
         {
             (int count, _) = await ReadAtCoreAsync(position, buffer.Length, buffer, null, cancellation).ConfigureAwait(false);
@@ -106,12 +107,13 @@ public sealed partial class SmbFile : Stream
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(share.Context, cancellationToken);
-        await WriteCoreAsync(buffer, scope.Context).ConfigureAwait(false);
+        await WriteCoreAsync(buffer, scope.Context, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async ValueTask WriteCoreAsync(ReadOnlyMemory<byte> buffer, OperationCancellation cancellation)
+    internal async ValueTask WriteCoreAsync(ReadOnlyMemory<byte> buffer, OperationCancellation cancellation,
+        CancellationToken? requestToken = null)
     {
-        await AcquireAsync("write", cancellation).ConfigureAwait(false);
+        await AcquireAsync("write", requestToken is { } token ? token : cancellation).ConfigureAwait(false);
         try
         {
             int count = await WriteAtCoreAsync(buffer, position, cancellation).ConfigureAwait(false);
@@ -462,10 +464,11 @@ public sealed partial class SmbFile : Stream
     internal async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryAsync(string pattern, OperationCancellation token)
     {
         EnsureOpen();
+        int size = MaxTransactSize;
         byte[] packet = ClientRequestWire.EncodeQueryDirectory(FileDirectoryInformation, 0, 0, id,
-            (uint)MaxTransactSize, pattern);
+            (uint)size, pattern);
 
-        ClientResponse response = await share.ExchangeAsync(CmdQueryDirectory, packet, token, MaxTransactSize)
+        ClientResponse response = await share.ExchangeAsync(CmdQueryDirectory, packet, token, size)
             .ConfigureAwait(false);
         ReadOnlyMemory<byte> output = InfoBuffer(response.Accept(CmdQueryDirectory), "query directory response");
         return DirectoryEntries(output.Span);

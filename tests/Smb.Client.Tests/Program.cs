@@ -112,6 +112,7 @@ static async Task TestInteropAsync()
     string? profile = Environment.GetEnvironmentVariable("SMB_CLIENT_PROFILE");
     bool pinnedServer = profile is "pinned-go" or "pinned-csharp";
     bool sambaSigning = profile == "samba-signing";
+    ushort maxCredits = ushort.Parse(Environment.GetEnvironmentVariable("SMB_CLIENT_MAX_CREDITS") ?? "0");
     string? configuredDialects = Environment.GetEnvironmentVariable("SMB_CLIENT_DIALECTS");
     SmbDialect[] dialects = (configuredDialects ?? "Default")
         .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
@@ -125,6 +126,7 @@ static async Task TestInteropAsync()
         var dialer = new Dialer
         {
             Initiator = initiator,
+            MaxCreditBalance = maxCredits,
             Negotiator = new Negotiator
             {
                 SpecifiedDialect = dialect,
@@ -209,11 +211,19 @@ static async Task TestInteropAsync()
                 }
                 Equal((long)data.Length + 6, (await share.StatAsync(fileName, token)).Size, "appended size");
                 await share.TruncateAsync(fileName, data.Length, token);
+                await using SmbFile readable = await share.OpenAsync(fileName, token);
+                Equal(fileName, readable.Name, "open file name");
+                Equal((long)data.Length - 3, await readable.SeekAsync(-3, SeekOrigin.End, token), "seek from end");
+                var tail = new byte[10];
+                Equal(3, await readable.ReadAsync(tail, token), "sequential short read at EOF");
+                Require(tail.AsSpan(0, 3).SequenceEqual(data.AsSpan(data.Length - 3)), "sequential read at EOF");
+                Equal(0, await readable.ReadAtAsync(tail, data.Length, token), "positional EOF");
             }
             if (profile == "samba")
             {
                 await TestSambaShareAsync(share, fileName, data, token);
                 await TestSambaSymlinkAsync(share, fileName, data, session.Dialect, token);
+                await TestSambaErrorsAsync(share, fileName, token);
                 await HelperTests.RunInteropAsync(session, share, shareName, token);
             }
             else if (pinnedServer)
@@ -253,9 +263,15 @@ static async Task TestSambaSigningAsync(SmbShare share, CancellationToken token)
         byte[] data = new byte[6];
         Equal(6, await file.ReadAtAsync(data, 0, token), "signed file read");
         Equal("signed", Encoding.UTF8.GetString(data), "signed file data");
-        SmbPathException error = await ThrowsAsync<SmbPathException>(
-            () => file.FlushAsync(token), "reference rejects unsigned pending FLUSH reply");
-        Equal("invalid response error: signing required", error.InnerException?.Message, "unsigned FLUSH error");
+        try
+        {
+            await file.FlushAsync(token);
+        }
+        catch (SmbPathException error) when (error is
+            { Operation: "sync", InnerException: SmbInvalidResponseException { Message: "invalid response error: signing required" } })
+        {
+            // Samba can finish FLUSH before issuing an unsigned interim reply.
+        }
     }
     finally
     {
@@ -287,6 +303,11 @@ static async Task TestSambaShareAsync(SmbShare share, string original, byte[] da
         await share.CreateDirectoryAllAsync(path, cancellationToken: token);
         Require((await share.StatAsync(path, token)).IsDirectory, "nested directory exists");
         Require((await share.StatFileSystemAsync(path, token)).BlockSize > 0, "filesystem block size");
+        await using (SmbFile directory = await share.OpenAsync(path, token))
+        {
+            Equal(0, (await directory.ReadDirectoryAsync(-1, token)).Count, "empty directory");
+            await ThrowsAsync<EndOfStreamException>(() => directory.ReadDirectoryNamesAsync(1, token), "directory EOF");
+        }
         await using (SmbFile source = await share.OpenAsync(original, token))
         await using (SmbFile destination = await share.CreateAsync(copied, token))
         {
@@ -306,7 +327,14 @@ static async Task TestSambaShareAsync(SmbShare share, string original, byte[] da
         DateTimeOffset modified = (await share.StatAsync(renamed, token)).LastWriteTime;
         Require((modified - time).Duration() < TimeSpan.FromSeconds(1), "modified time");
 
-        await share.ChmodAsync(renamed, UnixFileMode.UserRead, token);
+        await using (SmbFile file = await share.OpenFileAsync(renamed, FileMode.Open, FileAccess.ReadWrite,
+            cancellationToken: token))
+        {
+            Equal(SmbShare.DefaultFileMode, (await file.StatAsync(token)).Mode, "writable file mode");
+            await file.ChmodAsync(UnixFileMode.UserRead, token);
+            const UnixFileMode readOnly = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+            Equal(readOnly, (await file.StatAsync(token)).Mode, "read-only file mode");
+        }
         Require((await share.StatAsync(renamed, token)).FileAttributes.HasFlag(FileAttributes.ReadOnly),
             "read-only metadata");
         await share.RemoveAsync(renamed, token);
@@ -316,6 +344,33 @@ static async Task TestSambaShareAsync(SmbShare share, string original, byte[] da
     {
         await share.RemoveAllAsync(root, token);
     }
+}
+
+static async Task TestSambaErrorsAsync(SmbShare share, string fileName, CancellationToken token)
+{
+    SmbPathException collision = await ThrowsAsync<SmbPathException>(() => share.OpenFileAsync(fileName,
+        SmbOpenFlags.Create | SmbOpenFlags.Exclusive, cancellationToken: token), "exclusive create collision");
+    Require(collision is { Operation: "open", InnerException: SmbAlreadyExistsException { Status: StatusObjectNameCollision } },
+        "exclusive create error");
+    string name = fileName + ".readonly";
+    SmbPathException missing = await ThrowsAsync<SmbPathException>(() => share.OpenAsync(name, token), "missing file");
+    Require(missing is { Operation: "open", InnerException: FileNotFoundException }, "missing file error");
+    try
+    {
+        await share.WriteFileAsync(name, new byte[] { 1 }, UnixFileMode.UserRead, token);
+        SmbPathException denied = await ThrowsAsync<SmbPathException>(() => share.WriteFileAsync(name,
+            new byte[] { 2 }, UnixFileMode.UserRead, token), "overwrite a read-only file");
+        Require(denied.InnerException is UnauthorizedAccessException, "read-only file error");
+    }
+    finally
+    {
+        await share.RemoveAllAsync(name, token);
+    }
+
+    using var deadline = new SmbDeadline(DateTimeOffset.UnixEpoch);
+    SmbPathException expired = await ThrowsAsync<SmbPathException>(() => share.WithDeadline(deadline).CreateAsync(fileName),
+        "expired create deadline");
+    Require(expired is { Operation: "open", InnerException: SmbContextException { IsTimeout: true } }, "create timeout");
 }
 
 static async Task TestSambaSymlinkAsync(SmbShare share, string original, byte[] data, SmbDialect dialect,
