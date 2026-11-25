@@ -219,18 +219,7 @@ Equal(IPAddress.IPv6Loopback, HostAddress.FromIpAddress(IPAddress.IPv6Loopback).
 Equal("abc", new HostAddress(0, [4, 3, 97, 98, 99]).GetAddress());
 HostAddressTests.Run();
 
-var gssKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, Convert.FromHexString("14f9bde6b50ec508201a97f74c4e5bd3"));
-byte[] micPayload = Convert.FromHexString("deadbeef");
-bytes = Fixture("gss-mic-acceptor");
-GssMicToken mic = GssMicToken.Decode(bytes, true);
-Equal(true, mic.Verify(micPayload, gssKey, 23));
-Bytes(bytes, mic.Encode());
-Bytes(Fixture("gss-mic-initiator"), GssMicToken.Create(micPayload, gssKey).Encode());
-bytes = Fixture("gss-wrap-acceptor");
-GssWrapToken wrap = GssWrapToken.Decode(bytes, true);
-Equal(true, wrap.Verify(gssKey, 22));
-Bytes(bytes, wrap.Encode());
-Bytes(Fixture("gss-wrap-initiator"), GssWrapToken.Create(wrap.Payload, gssKey).Encode());
+GssMessageTokenTests.Run();
 
 bytes = Fixture("gss-ap-req");
 ApplicationRequest request = Spnego.DecodeKerberosRequest(bytes);
