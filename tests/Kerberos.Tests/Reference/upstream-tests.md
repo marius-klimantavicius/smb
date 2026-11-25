@@ -70,7 +70,7 @@ PYTHON
 
 The [client fixture report](client-upstream-verification.md) records the named cases against MIT 1.6.3, 1.15.1 and 1.16.1, single-domain Samba AD, Apache and native FILE caches. System resolver discovery and challenge-free Windows AD login passed. Both clients obtained a cross-domain service ticket with session enctype 23 on the Windows Server 2022 and 2025 trust fixture. [Windows trust results](ad-trust/windows.md)
 
-Five top-level cases have partial coverage. Two [message cases](#messages) and two [PAC cases](#pac) lack an assertion on an embedded key value. The [service BadMatch case](#service) checks the principal comparison directly and still needs evidence through the public service verifier.
+Four top-level cases have partial coverage. Two [message cases](#messages) and two [PAC cases](#pac) lack an assertion on an embedded key value. All nine [service cases](#service) have managed coverage, including rejection of the original principal-mismatch input through the public verifier.
 
 ## Package mappings
 
