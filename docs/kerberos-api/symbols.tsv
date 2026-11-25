@@ -53,23 +53,23 @@ client	Settings.AssumePreAuthentication	method	v8/client/settings.go:56	exact	Ke
 client	Settings.DisablePAFXFAST	method	v8/client/settings.go:42	exact	KerberosClientOptions.DisablePaFxFast	src/Kerberos/KerberosClient.cs:10	—
 client	Settings.JSON	method	v8/client/settings.go:82	exact	KerberosClientOptions.ToJson	src/Kerberos/KerberosClient.cs:18	—
 client	Settings.Logger	method	v8/client/settings.go:70	exact	KerberosClientOptions.Logger	src/Kerberos/KerberosClient.cs:15	—
-config	Config	type	v8/config/krb5conf.go:24	exact	KerberosConfiguration	src/Kerberos/KerberosConfiguration.cs:355	—
-config	Config.DomainRealm	field	v8/config/krb5conf.go:27	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:388	SetDomainRealms publishes an ordinal map. Null and empty inputs emit null and {} in JSON. SetDomainRealm adds or replaces a mapping.
-config	Config.GetKDCs	method	v8/config/hosts.go:14	exact	KerberosConfiguration.GetKdcEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:746	—
-config	Config.GetKpasswdServers	method	v8/config/hosts.go:62	exact	KerberosConfiguration.GetPasswordEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:759	—
+config	Config	type	v8/config/krb5conf.go:24	exact	KerberosConfiguration	src/Kerberos/KerberosConfiguration.cs:364	—
+config	Config.DomainRealm	field	v8/config/krb5conf.go:27	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:397	SetDomainRealms publishes an ordinal map. Null and empty inputs emit null and {} in JSON. SetDomainRealm adds or replaces a mapping.
+config	Config.GetKDCs	method	v8/config/hosts.go:14	exact	KerberosConfiguration.GetKdcEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:755	—
+config	Config.GetKpasswdServers	method	v8/config/hosts.go:62	exact	KerberosConfiguration.GetPasswordEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:768	—
 config	Config.JSON	method	v8/config/krb5conf.go:726	exact	KerberosConfiguration.ToJson	src/Kerberos/KerberosConfigurationJson.cs:12	—
-config	Config.LibDefaults	field	v8/config/krb5conf.go:25	exact	KerberosConfiguration.Defaults	src/Kerberos/KerberosConfiguration.cs:370	SetDefaults publishes a replacement defaults record. SetDefaultRealm edits the default realm.
-config	Config.Realms	field	v8/config/krb5conf.go:26	surface	KerberosConfiguration.Realms	src/Kerberos/KerberosConfiguration.cs:379	SetRealms preserves order and duplicate names. Null and empty inputs emit null and [] in JSON. ReplaceRealm edits one entry by index.
-config	Config.ResolveRealm	method	v8/config/krb5conf.go:498	exact	KerberosConfiguration.ResolveRealm	src/Kerberos/KerberosConfiguration.cs:733	—
-config	DomainRealm	type	v8/config/krb5conf.go:463	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:388	SetDomainRealms copies entries with ordinal keys. The getter exposes an empty dictionary for a nil map.
-config	Invalid	type	v8/config/error.go:16	surface	KerberosConfigurationError.Invalid	src/Kerberos/KerberosConfiguration.cs:340	Discriminant on KerberosConfigurationException.Kind.
+config	Config.LibDefaults	field	v8/config/krb5conf.go:25	exact	KerberosConfiguration.Defaults	src/Kerberos/KerberosConfiguration.cs:379	SetDefaults publishes a replacement defaults record. SetDefaultRealm edits the default realm.
+config	Config.Realms	field	v8/config/krb5conf.go:26	surface	KerberosConfiguration.Realms	src/Kerberos/KerberosConfiguration.cs:388	SetRealms preserves order and duplicate names. Null and empty inputs emit null and [] in JSON. ReplaceRealm edits one entry by index.
+config	Config.ResolveRealm	method	v8/config/krb5conf.go:498	exact	KerberosConfiguration.ResolveRealm	src/Kerberos/KerberosConfiguration.cs:742	—
+config	DomainRealm	type	v8/config/krb5conf.go:463	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:397	SetDomainRealms copies entries with ordinal keys. The getter exposes an empty dictionary for a nil map.
+config	Invalid	type	v8/config/error.go:16	surface	KerberosConfigurationError.Invalid	src/Kerberos/KerberosConfiguration.cs:349	Discriminant on KerberosConfigurationException.Kind.
 config	Invalid.Error	method	v8/config/error.go:21	surface	System.Exception.Message	System.Private.CoreLib::System.Exception.Message	Readable message on KerberosConfigurationException.
-config	InvalidErrorf	func	v8/config/error.go:26	surface	KerberosConfigurationException.CreateInvalid	src/Kerberos/KerberosConfiguration.cs:350	Uses invariant .NET composite formatting and the Go message prefix.
+config	InvalidErrorf	func	v8/config/error.go:26	surface	KerberosConfigurationException.CreateInvalid	src/Kerberos/KerberosConfiguration.cs:359	Uses invariant .NET composite formatting and the Go message prefix.
 config	LibDefaults	type	v8/config/krb5conf.go:46	exact	KerberosLibraryDefaults	src/Kerberos/KerberosConfiguration.cs:13	—
 config	LibDefaults.AllowWeakCrypto	field	v8/config/krb5conf.go:47	exact	KerberosLibraryDefaults.AllowWeakCrypto	src/Kerberos/KerberosConfiguration.cs:24	—
 config	LibDefaults.CCacheType	field	v8/config/krb5conf.go:50	exact	KerberosLibraryDefaults.CredentialCacheType	src/Kerberos/KerberosConfiguration.cs:26	—
 config	LibDefaults.Canonicalize	field	v8/config/krb5conf.go:49	exact	KerberosLibraryDefaults.Canonicalize	src/Kerberos/KerberosConfiguration.cs:25	—
-config	LibDefaults.Clockskew	field	v8/config/krb5conf.go:51	surface	KerberosLibraryDefaults.GetClockSkewNanoseconds	src/Kerberos/KerberosConfiguration.cs:149	WithClockSkewNanoseconds edits the exact count. ClockSkew projects to TimeSpan.
+config	LibDefaults.Clockskew	field	v8/config/krb5conf.go:51	surface	KerberosLibraryDefaults.GetClockSkewNanoseconds	src/Kerberos/KerberosConfiguration.cs:158	WithClockSkewNanoseconds edits the exact count. ClockSkew projects to TimeSpan.
 config	LibDefaults.DNSCanonicalizeHostname	field	v8/config/krb5conf.go:60	exact	KerberosLibraryDefaults.DnsCanonicalizeHostname	src/Kerberos/KerberosConfiguration.cs:83	—
 config	LibDefaults.DNSLookupKDC	field	v8/config/krb5conf.go:61	exact	KerberosLibraryDefaults.DnsLookupKdc	src/Kerberos/KerberosConfiguration.cs:84	—
 config	LibDefaults.DNSLookupRealm	field	v8/config/krb5conf.go:62	exact	KerberosLibraryDefaults.DnsLookupRealm	src/Kerberos/KerberosConfiguration.cs:85	—
@@ -94,24 +94,24 @@ config	LibDefaults.PreferredPreauthTypes	field	v8/config/krb5conf.go:75	exact	Ke
 config	LibDefaults.Proxiable	field	v8/config/krb5conf.go:76	exact	KerberosLibraryDefaults.Proxiable	src/Kerberos/KerberosConfiguration.cs:114	—
 config	LibDefaults.RDNS	field	v8/config/krb5conf.go:77	exact	KerberosLibraryDefaults.ReverseDns	src/Kerberos/KerberosConfiguration.cs:115	—
 config	LibDefaults.RealmTryDomains	field	v8/config/krb5conf.go:78	exact	KerberosLibraryDefaults.RealmTryDomains	src/Kerberos/KerberosConfiguration.cs:116	—
-config	LibDefaults.RenewLifetime	field	v8/config/krb5conf.go:79	surface	KerberosLibraryDefaults.GetRenewLifetimeNanoseconds	src/Kerberos/KerberosConfiguration.cs:157	WithRenewLifetimeNanoseconds edits the exact count. RenewLifetime projects to TimeSpan.
+config	LibDefaults.RenewLifetime	field	v8/config/krb5conf.go:79	surface	KerberosLibraryDefaults.GetRenewLifetimeNanoseconds	src/Kerberos/KerberosConfiguration.cs:166	WithRenewLifetimeNanoseconds edits the exact count. RenewLifetime projects to TimeSpan.
 config	LibDefaults.SafeChecksumType	field	v8/config/krb5conf.go:80	exact	KerberosLibraryDefaults.SafeChecksumType	src/Kerberos/KerberosConfiguration.cs:126	—
-config	LibDefaults.TicketLifetime	field	v8/config/krb5conf.go:81	surface	KerberosLibraryDefaults.GetTicketLifetimeNanoseconds	src/Kerberos/KerberosConfiguration.cs:165	WithTicketLifetimeNanoseconds edits the exact count. TicketLifetime projects to TimeSpan.
+config	LibDefaults.TicketLifetime	field	v8/config/krb5conf.go:81	surface	KerberosLibraryDefaults.GetTicketLifetimeNanoseconds	src/Kerberos/KerberosConfiguration.cs:174	WithTicketLifetimeNanoseconds edits the exact count. TicketLifetime projects to TimeSpan.
 config	LibDefaults.UDPPreferenceLimit	field	v8/config/krb5conf.go:82	exact	KerberosLibraryDefaults.UdpPreferenceLimit	src/Kerberos/KerberosConfiguration.cs:136	—
 config	LibDefaults.VerifyAPReqNofail	field	v8/config/krb5conf.go:83	exact	KerberosLibraryDefaults.VerifyApplicationRequestNoFail	src/Kerberos/KerberosConfiguration.cs:137	—
-config	Load	func	v8/config/krb5conf.go:518	exact	KerberosConfiguration.Load	src/Kerberos/KerberosConfiguration.cs:468	—
-config	New	func	v8/config/krb5conf.go:37	exact	KerberosConfiguration.ctor	src/Kerberos/KerberosConfiguration.cs:355	—
-config	NewFromReader	func	v8/config/krb5conf.go:535	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:506	—
-config	NewFromScanner	func	v8/config/krb5conf.go:541	surface	KerberosConfiguration.ParseTokens	src/Kerberos/KerberosConfiguration.cs:518	Caller supplies a sequence of scanned tokens.
-config	NewFromString	func	v8/config/krb5conf.go:529	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:488	—
-config	Realm	type	v8/config/krb5conf.go:318	exact	KerberosRealmConfiguration	src/Kerberos/KerberosConfiguration.cs:236	—
-config	Realm.AdminServer	field	v8/config/krb5conf.go:320	exact	KerberosRealmConfiguration.AdminServers	src/Kerberos/KerberosConfiguration.cs:253	—
-config	Realm.DefaultDomain	field	v8/config/krb5conf.go:323	exact	KerberosRealmConfiguration.DefaultDomain	src/Kerberos/KerberosConfiguration.cs:277	—
-config	Realm.KDC	field	v8/config/krb5conf.go:324	exact	KerberosRealmConfiguration.Kdcs	src/Kerberos/KerberosConfiguration.cs:244	—
-config	Realm.KPasswdServer	field	v8/config/krb5conf.go:325	exact	KerberosRealmConfiguration.PasswordServers	src/Kerberos/KerberosConfiguration.cs:262	—
-config	Realm.MasterKDC	field	v8/config/krb5conf.go:326	exact	KerberosRealmConfiguration.MasterKdcs	src/Kerberos/KerberosConfiguration.cs:271	—
-config	Realm.Realm	field	v8/config/krb5conf.go:319	exact	KerberosRealmConfiguration.Name	src/Kerberos/KerberosConfiguration.cs:236	—
-config	UnsupportedDirective	type	v8/config/error.go:6	surface	KerberosConfigurationError.UnsupportedDirective	src/Kerberos/KerberosConfiguration.cs:340	Discriminant on KerberosConfigurationException.Kind.
+config	Load	func	v8/config/krb5conf.go:518	exact	KerberosConfiguration.Load	src/Kerberos/KerberosConfiguration.cs:477	—
+config	New	func	v8/config/krb5conf.go:37	exact	KerberosConfiguration.ctor	src/Kerberos/KerberosConfiguration.cs:364	—
+config	NewFromReader	func	v8/config/krb5conf.go:535	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:515	—
+config	NewFromScanner	func	v8/config/krb5conf.go:541	surface	KerberosConfiguration.ParseTokens	src/Kerberos/KerberosConfiguration.cs:527	Caller supplies a sequence of scanned tokens.
+config	NewFromString	func	v8/config/krb5conf.go:529	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:497	—
+config	Realm	type	v8/config/krb5conf.go:318	exact	KerberosRealmConfiguration	src/Kerberos/KerberosConfiguration.cs:245	—
+config	Realm.AdminServer	field	v8/config/krb5conf.go:320	exact	KerberosRealmConfiguration.AdminServers	src/Kerberos/KerberosConfiguration.cs:262	—
+config	Realm.DefaultDomain	field	v8/config/krb5conf.go:323	exact	KerberosRealmConfiguration.DefaultDomain	src/Kerberos/KerberosConfiguration.cs:286	—
+config	Realm.KDC	field	v8/config/krb5conf.go:324	exact	KerberosRealmConfiguration.Kdcs	src/Kerberos/KerberosConfiguration.cs:253	—
+config	Realm.KPasswdServer	field	v8/config/krb5conf.go:325	exact	KerberosRealmConfiguration.PasswordServers	src/Kerberos/KerberosConfiguration.cs:271	—
+config	Realm.MasterKDC	field	v8/config/krb5conf.go:326	exact	KerberosRealmConfiguration.MasterKdcs	src/Kerberos/KerberosConfiguration.cs:280	—
+config	Realm.Realm	field	v8/config/krb5conf.go:319	exact	KerberosRealmConfiguration.Name	src/Kerberos/KerberosConfiguration.cs:245	—
+config	UnsupportedDirective	type	v8/config/error.go:6	surface	KerberosConfigurationError.UnsupportedDirective	src/Kerberos/KerberosConfiguration.cs:349	Discriminant on KerberosConfigurationException.Kind.
 config	UnsupportedDirective.Error	method	v8/config/error.go:11	surface	System.Exception.Message	System.Private.CoreLib::System.Exception.Message	Readable message on KerberosConfigurationException.
 config	WeakETypeList	const	v8/config/krb5conf.go:34	exact	KerberosLibraryDefaults.WeakEncryptionTypes	src/Kerberos/KerberosConfiguration.cs:15	—
 credentials	ADCredentials	type	v8/credentials/credentials.go:59	exact	ActiveDirectoryCredentials	src/Kerberos/KerberosCredentials.cs:8	—
