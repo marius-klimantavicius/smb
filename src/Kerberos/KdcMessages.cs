@@ -397,6 +397,15 @@ public sealed record KerberosErrorMessage(KerberosErrorCode Code, DateTimeOffset
     public string? Text { get; init; }
     public byte[]? Data { get; init; }
 
+    /// <summary>Creates a KRB-ERROR using the current UTC time and its microsecond component.</summary>
+    public static KerberosErrorMessage Create(PrincipalName service, string serviceRealm, KerberosErrorCode code,
+        string? text = null, TimeProvider? clock = null)
+    {
+        DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
+        int microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
+        return new(code, now, microseconds, serviceRealm, service) { Text = text };
+    }
+
     public static KerberosErrorMessage Decode(ReadOnlyMemory<byte> encoded)
     {
         AsnReader sequence = KerberosAsn.ReadApplication(encoded, 30);
@@ -426,21 +435,22 @@ public sealed record KerberosErrorMessage(KerberosErrorCode Code, DateTimeOffset
     {
         KerberosAsn.WriteInt(writer, 0, Version);
         KerberosAsn.WriteInt(writer, 1, 30);
-        if (ClientTime is DateTimeOffset time)
+        if (ClientTime is DateTimeOffset time && time != default)
             KerberosAsn.WriteTime(writer, 2, time);
-        if (ClientMicroseconds.HasValue)
-            KerberosAsn.WriteInt(writer, 3, ClientMicroseconds.Value);
+        if (ClientMicroseconds is int microseconds && microseconds != 0)
+            KerberosAsn.WriteInt(writer, 3, microseconds);
         KerberosAsn.WriteTime(writer, 4, ServerTime);
         KerberosAsn.WriteInt(writer, 5, ServerMicroseconds);
         KerberosAsn.WriteInt(writer, 6, (int)Code);
-        if (ClientRealm is not null)
+        if (ClientRealm is { Length: > 0 })
             KerberosAsn.WriteString(writer, 7, ClientRealm);
         if (Client is not null)
             KerberosAsn.Write(writer, 8, Client.Write);
         KerberosAsn.WriteString(writer, 9, ServiceRealm);
         KerberosAsn.Write(writer, 10, Service.Write);
-        if (Text is not null)
+        if (Text is { Length: > 0 })
             KerberosAsn.WriteString(writer, 11, Text);
+        // A present, empty data field corresponds to a non-nil empty Go slice.
         if (Data is not null)
             KerberosAsn.WriteOctets(writer, 12, Data);
     });

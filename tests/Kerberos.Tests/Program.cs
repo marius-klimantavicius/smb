@@ -54,6 +54,7 @@ Bytes(bytes, kdcReplyPart.Encode());
 KerberosFlagTests.Run();
 bytes = Fixture("krb-error");
 Bytes(bytes, KerberosErrorMessage.Decode(bytes).Encode());
+KerberosErrorMessageTests.Run();
 bytes = Fixture("krb-safe");
 Bytes(bytes, KerberosSafeMessage.Decode(bytes).Encode());
 bytes = Fixture("krb-priv");
