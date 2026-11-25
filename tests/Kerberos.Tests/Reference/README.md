@@ -27,6 +27,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `pac`, `pac-logon-ms`, `pac-logon-trust`, `pac-claims-*` | Same file, `MarshaledPAC_AD_WIN2K_PAC` and the corresponding `MarshaledPAC_Kerb_Validation_Info_*` and `MarshaledPAC_ClientClaimsInfo*` constants |
 | `pac-authorization-data` | Same file, `MarshaledPAC_AuthorizationData_GOKRB5`, the nested authorization data used by `TestAuthorizationData_GetPACType_GOKRB5TestData`. |
 | `pac-data.txt` | `pac_data_oracle.go` records the original encoding for a PAC with two opaque entries and nonzero gap and trailing bytes, a header-only PAC, and a zero-buffer PAC with trailing bytes. It also checks the complete PAC in both public fixtures above. |
+| `pac-credentials-info.txt` | `pac_credentials_info_oracle.go` records the Go decoder's result phase, unsigned version and enctype, and opaque payload for synthetic type-2 buffers. |
 | `kpasswd-request`, `kpasswd-reply`, `kpasswd-change-data` | Same file, `MarshaledKpasswd_Req`, `MarshaledKpasswd_Rep` and `MarshaledChangePasswdData` |
 | `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
 | `gss-ap-req` | `spnego/krb5Token_test.go`, `KRB5TokenHex` |
@@ -248,3 +249,17 @@ GOTOOLCHAIN=go1.22.2 go run "$reference/configuration_key_lowercase_oracle.go" -
 The Release runner passed on .NET 10.0.14 with Linux x64 ICU 74.2 and invariant globalization, and Windows x86 NLS and invariant globalization on Windows Server 2022 build 20348.587. The invariant runs used `DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0` for formatting tests that construct a named culture. A comparison through the two public parsers also matched stored domain keys and realm resolution in all four modes for 1,112,060 scalars placed inside `PROBE-<hex>-<scalar>.Example` keys. Config delimiters (`LF`, `#`, `;`, and `=`) were covered by the scalar digest.
 
 At `06ffe52`, the x64 Kerberos suite and cache consumer also passed on Windows Server 2022 and 2025 with both NLS and invariant globalization. The Linux integration run regenerated all 186 non-ASCII range rows and the scalar digest using Go 1.22.2, matched the source-table hash in the package notice, and passed the seven-package distribution check.
+
+## PAC credential envelope
+
+The oracle calls pinned `pac.CredentialsInfo.Unmarshal` with a deliberately mismatched key type. The normal, high-bit enctype and empty vectors reach Go's key-type check after all envelope fields are populated. The remaining vectors stop at a truncated header or a nonzero version. Both Go and managed standalone decoding copy the opaque payload. The managed runner also reads the fields from `KerberosPac.CredentialsInfo`, checks public construction with full-width values, and checks that a truncated type-2 buffer raises an error on explicit inspection. [Pinned Go decoder](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/pac/credentials_info.go#L18-L55) · [Go oracle](pac_credentials_info_oracle.go) · [Managed checks](../PacReferenceTests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+The oracle and managed tests cover payload lengths 4,087, 4,088, 4,089, 4,096 and 8,192. An eight-byte header leaves 4,088 bytes in the pinned reader’s buffer. A larger payload produces a short-read error. Both implementations retain the first 4,088 bytes and leave the remaining bytes zero in the partial result. Managed callers can read that result through `PacCredentialsInfoException.PartialValue`.
+
+```sh
+GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
+  "$PWD/tests/Kerberos.Tests/Reference/pac_credentials_info_oracle.go" \
+  | diff -u tests/Kerberos.Tests/Reference/pac-credentials-info.txt -
+dotnet run --project tests/Kerberos.Tests -c Release
+python3 tests/packaging/verify.py
+```

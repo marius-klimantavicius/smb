@@ -34,7 +34,7 @@ kadmin	library	3	2	22	17	5	0	0	0	0
 keytab	library	1	1	22	16	4	0	0	2	0
 krberror	library	1	1	16	16	0	0	0	0	0
 messages	library	9	9	204	144	49	8	3	0	0
-pac	library	11	6	139	84	30	1	1	23	0
+pac	library	11	6	139	87	33	1	1	17	0
 service	library	4	2	33	17	16	0	0	0	0
 spnego	library	4	4	74	55	19	0	0	0	0
 test	test support	1	0	6	0	0	0	0	0	6

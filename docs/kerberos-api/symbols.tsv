@@ -1084,17 +1084,17 @@ pac	ClientInfo.ClientID	field	v8/pac/client_info.go:11	exact	PacClientInfo.FileT
 pac	ClientInfo.Name	field	v8/pac/client_info.go:13	exact	PacClientInfo.Name	src/Kerberos/KerberosPac.cs:18	—
 pac	ClientInfo.NameLength	field	v8/pac/client_info.go:12	exact	PacClientInfo.NameLength	src/Kerberos/KerberosPac.cs:21	—
 pac	ClientInfo.Unmarshal	method	v8/pac/client_info.go:17	exact	KerberosPac.DecodeClientInfo	src/Kerberos/KerberosPac.cs:273	—
-pac	CredentialData	type	v8/pac/credentials_info.go:73	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialData.CredentialCount	field	v8/pac/credentials_info.go:74	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialData.Credentials	field	v8/pac/credentials_info.go:75	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialData.Unmarshal	method	v8/pac/credentials_info.go:79	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialsInfo	type	v8/pac/credentials_info.go:18	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialsInfo.DecryptEncPart	method	v8/pac/credentials_info.go:57	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialsInfo.EType	field	v8/pac/credentials_info.go:20	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialsInfo.PACCredentialData	field	v8/pac/credentials_info.go:22	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialsInfo.PACCredentialDataEncrypted	field	v8/pac/credentials_info.go:21	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialsInfo.Unmarshal	method	v8/pac/credentials_info.go:26	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	CredentialsInfo.Version	field	v8/pac/credentials_info.go:19	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
+pac	CredentialData	type	v8/pac/credentials_info.go:73	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	CredentialData.CredentialCount	field	v8/pac/credentials_info.go:74	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	CredentialData.Credentials	field	v8/pac/credentials_info.go:75	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	CredentialData.Unmarshal	method	v8/pac/credentials_info.go:79	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	CredentialsInfo	type	v8/pac/credentials_info.go:18	exact	PacCredentialsInfo	src/Kerberos/PacCredentialsInfo.cs:6	Public constructor takes the version, enctype and opaque payload.
+pac	CredentialsInfo.DecryptEncPart	method	v8/pac/credentials_info.go:57	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	CredentialsInfo.EType	field	v8/pac/credentials_info.go:20	exact	PacCredentialsInfo.EType	src/Kerberos/PacCredentialsInfo.cs:12	Unsigned 32-bit wire identifier.
+pac	CredentialsInfo.PACCredentialData	field	v8/pac/credentials_info.go:22	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	CredentialsInfo.PACCredentialDataEncrypted	field	v8/pac/credentials_info.go:21	surface	PacCredentialsInfo.PACCredentialDataEncrypted	src/Kerberos/PacCredentialsInfo.cs:15	Read-only memory over an owned copy of the opaque payload.
+pac	CredentialsInfo.Unmarshal	method	v8/pac/credentials_info.go:26	surface	KerberosPac.DecodeCredentialsInfo	src/Kerberos/PacCredentialsInfo.cs:52	Static decoder for the version-zero wire envelope and opaque payload, including an empty payload.
+pac	CredentialsInfo.Version	field	v8/pac/credentials_info.go:19	exact	PacCredentialsInfo.Version	src/Kerberos/PacCredentialsInfo.cs:9	Unsigned 32-bit wire version. Decoding requires zero.
 pac	DeviceClaimsInfo	type	v8/pac/device_claims.go:14	surface	PacClaims	src/Kerberos/KerberosPacExtensions.cs:13	Flattened model also retains uncompressed size and set/metadata reserved fields. The encoded metadata object is not exposed.
 pac	DeviceClaimsInfo.ClaimsSet	field	v8/pac/device_claims.go:16	surface	PacClaims.Sources	src/Kerberos/KerberosPacExtensions.cs:14	Flattened model also retains uncompressed size and set/metadata reserved fields. The encoded metadata object is not exposed.
 pac	DeviceClaimsInfo.ClaimsSetMetadata	field	v8/pac/device_claims.go:15	surface	PacClaims.Compression	src/Kerberos/KerberosPacExtensions.cs:13	Select the verified claim projection. Compression, reserved data and sources are readable, while the original serialized metadata envelope is absent.
@@ -1154,18 +1154,18 @@ pac	KerbValidationInfo.UserID	field	v8/pac/kerb_validation_info.go:44	exact	PacL
 pac	KerbValidationInfo.UserSessionKey	field	v8/pac/kerb_validation_info.go:49	missing	-	src/Kerberos/KerberosPac.cs:232	Decoder skips this field.
 pac	NTLMSupCredLMOWF	const	v8/pac/supplemental_cred.go:15	exact	PacNtlmSupplementalCredentialFlagIndex.LmOwf	src/Kerberos/PacNtlmSupplementalCredentialFlagIndex.cs:7	Supplemental credential flag index.
 pac	NTLMSupCredNTOWF	const	v8/pac/supplemental_cred.go:17	exact	PacNtlmSupplementalCredentialFlagIndex.NtOwf	src/Kerberos/PacNtlmSupplementalCredentialFlagIndex.cs:10	Supplemental credential flag index.
-pac	NTLMSupplementalCred	type	v8/pac/supplemental_cred.go:21	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	NTLMSupplementalCred.Flags	field	v8/pac/supplemental_cred.go:23	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	NTLMSupplementalCred.LMPassword	field	v8/pac/supplemental_cred.go:24	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	NTLMSupplementalCred.NTPassword	field	v8/pac/supplemental_cred.go:25	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	NTLMSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:29	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	NTLMSupplementalCred.Version	field	v8/pac/supplemental_cred.go:22	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
+pac	NTLMSupplementalCred	type	v8/pac/supplemental_cred.go:21	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	NTLMSupplementalCred.Flags	field	v8/pac/supplemental_cred.go:23	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	NTLMSupplementalCred.LMPassword	field	v8/pac/supplemental_cred.go:24	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	NTLMSupplementalCred.NTPassword	field	v8/pac/supplemental_cred.go:25	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	NTLMSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:29	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	NTLMSupplementalCred.Version	field	v8/pac/supplemental_cred.go:22	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
 pac	PACType	type	v8/pac/pac_type.go:29	exact	KerberosPac	src/Kerberos/KerberosPac.cs:96	—
 pac	PACType.Buffers	field	v8/pac/pac_type.go:32	exact	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:100	—
 pac	PACType.CBuffers	field	v8/pac/pac_type.go:30	surface	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:100	Read Buffers.Count.
 pac	PACType.ClientClaimsInfo	field	v8/pac/pac_type.go:41	surface	VerifiedKerberosPac.ClientClaims	src/Kerberos/KerberosPac.cs:492	Available through the separate verified PAC result.
 pac	PACType.ClientInfo	field	v8/pac/pac_type.go:38	surface	VerifiedKerberosPac.Client	src/Kerberos/KerberosPac.cs:488	Available through the separate verified PAC result.
-pac	PACType.CredentialsInfo	field	v8/pac/pac_type.go:35	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
+pac	PACType.CredentialsInfo	field	v8/pac/pac_type.go:35	surface	KerberosPac.CredentialsInfo	src/Kerberos/PacCredentialsInfo.cs:37	Decodes the first type-2 buffer on demand. Pinned Go processing skips type 2.
 pac	PACType.Data	field	v8/pac/pac_type.go:33	surface	KerberosPac.Data	src/Kerberos/KerberosPac.cs:103	Read-only view of the entire input copied by Decode. Go exposes the caller's original slice.
 pac	PACType.DeviceClaimsInfo	field	v8/pac/pac_type.go:43	surface	VerifiedKerberosPac.DeviceClaims	src/Kerberos/KerberosPac.cs:493	Available through the separate verified PAC result.
 pac	PACType.DeviceInfo	field	v8/pac/pac_type.go:42	surface	VerifiedKerberosPac.Device	src/Kerberos/KerberosPac.cs:491	Available through the separate verified PAC result.
@@ -1183,11 +1183,11 @@ pac	S4UDelegationInfo.S4U2proxyTarget	field	v8/pac/s4u_delegation_info.go:13	exa
 pac	S4UDelegationInfo.S4UTransitedServices	field	v8/pac/s4u_delegation_info.go:15	exact	PacDelegationInfo.Services	src/Kerberos/KerberosPacExtensions.cs:3	—
 pac	S4UDelegationInfo.TransitedListSize	field	v8/pac/s4u_delegation_info.go:14	surface	PacDelegationInfo.Services	src/Kerberos/KerberosPacExtensions.cs:3	Read Services.Count.
 pac	S4UDelegationInfo.Unmarshal	method	v8/pac/s4u_delegation_info.go:19	exact	KerberosPac.DecodeDelegationInfo	src/Kerberos/KerberosPacExtensions.cs:19	—
-pac	SECPKGSupplementalCred	type	v8/pac/supplemental_cred.go:73	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	SECPKGSupplementalCred.CredentialSize	field	v8/pac/supplemental_cred.go:75	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	SECPKGSupplementalCred.Credentials	field	v8/pac/supplemental_cred.go:76	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	SECPKGSupplementalCred.PackageName	field	v8/pac/supplemental_cred.go:74	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	SECPKGSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:80	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
+pac	SECPKGSupplementalCred	type	v8/pac/supplemental_cred.go:73	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	SECPKGSupplementalCred.CredentialSize	field	v8/pac/supplemental_cred.go:75	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	SECPKGSupplementalCred.Credentials	field	v8/pac/supplemental_cred.go:76	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	SECPKGSupplementalCred.PackageName	field	v8/pac/supplemental_cred.go:74	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
+pac	SECPKGSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:80	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
 pac	SignatureData	type	v8/pac/signature_data.go:23	exact	PacSignatureData	src/Kerberos/KerberosPac.cs:39	—
 pac	SignatureData.RODCIdentifier	field	v8/pac/signature_data.go:26	exact	PacSignatureData.RodcIdentifier	src/Kerberos/KerberosPac.cs:39	—
 pac	SignatureData.Signature	field	v8/pac/signature_data.go:25	exact	PacSignatureData.Signature	src/Kerberos/KerberosPac.cs:39	—

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using Smb.Kerberos;
 
 internal static class PacReferenceTests
@@ -13,11 +14,13 @@ internal static class PacReferenceTests
     {
         CheckDataFixtures();
         CheckDecodeBounds();
+        CheckCredentialsInfo();
         byte[] encoded = fixture("pac");
         KerberosPac pac = DecodeSnapshot("pac", encoded);
         CheckBufferDirectory(pac, encoded);
 
         VerifiedKerberosPac verified = pac.Verify(serviceKey);
+        Equal<PacCredentialsInfo?>(null, pac.CredentialsInfo);
         CheckData("pac after verification", pac, encoded);
         var authorization = AuthorizationData.Decode(fixture("pac-authorization-data"));
         AuthorizationData wrapper = authorization.Single();
@@ -50,6 +53,81 @@ internal static class PacReferenceTests
             string[] columns = line.Split('\t');
             DecodeSnapshot(columns[0], Convert.FromHexString(columns[1]));
         }
+    }
+
+    private static void CheckCredentialsInfo()
+    {
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "pac-credentials-info.txt")))
+        {
+            string[] columns = line.Split('\t');
+            byte[] wire = Convert.FromHexString(columns[1]);
+            if (columns[2] != "envelope")
+            {
+                PacCredentialsInfo partial = RejectCredentialsInfo(() => KerberosPac.DecodeCredentialsInfo(wire), columns[6]);
+                Equal(uint.Parse(columns[3], NumberStyles.HexNumber, CultureInfo.InvariantCulture), partial.Version);
+                Equal(uint.Parse(columns[4], NumberStyles.HexNumber, CultureInfo.InvariantCulture), partial.EType);
+                Equal(0, partial.PACCredentialDataEncrypted.Length);
+                continue;
+            }
+
+            byte[] encodedPac = [.. Convert.FromHexString("010000000000000002000000000000001800000000000000"), .. wire];
+            BinaryPrimitives.WriteUInt32LittleEndian(encodedPac.AsSpan(12), (uint)wire.Length);
+            KerberosPac pac = KerberosPac.Decode(encodedPac);
+            PacCredentialsInfo standalone = KerberosPac.DecodeCredentialsInfo(wire);
+            PacCredentialsInfo fromPac = pac.CredentialsInfo
+                ?? throw new InvalidOperationException("Expected a type-2 PAC buffer.");
+            Array.Clear(wire);
+            Array.Clear(encodedPac);
+
+            uint version = uint.Parse(columns[3], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            uint eType = uint.Parse(columns[4], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            string payload = columns[5] == "-" ? "" : columns[5];
+            foreach (PacCredentialsInfo info in new[] { standalone, fromPac })
+            {
+                Equal(version, info.Version);
+                Equal(eType, info.EType);
+                Equal(payload, Convert.ToHexString(info.PACCredentialDataEncrypted.Span));
+            }
+        }
+
+        byte[] callerBytes = [0xA5, 0x5A];
+        var constructed = new PacCredentialsInfo(0x89ABCDEF, uint.MaxValue, callerBytes);
+        Array.Clear(callerBytes);
+        Equal(0x89ABCDEFu, constructed.Version);
+        Equal(uint.MaxValue, constructed.EType);
+        Equal("A55A", Convert.ToHexString(constructed.PACCredentialDataEncrypted.Span));
+
+        foreach (int size in new[] { 4087, 4088, 4089, 4096, 8192 })
+        {
+            byte[] envelope = new byte[8 + size];
+            envelope[4] = 18;
+            envelope.AsSpan(8).Fill(0xA5);
+            if (size <= 4088)
+            {
+                Equal(true, KerberosPac.DecodeCredentialsInfo(envelope).PACCredentialDataEncrypted.Span
+                    .SequenceEqual(envelope.AsSpan(8)));
+                continue;
+            }
+            byte[] expected = new byte[size];
+            expected.AsSpan(0, 4088).Fill(0xA5);
+            PacCredentialsInfo partial = RejectCredentialsInfo(() => KerberosPac.DecodeCredentialsInfo(envelope),
+                "error reading PAC Credetials Data: error reading bytes from stream: <nil>");
+            Equal(18u, partial.EType);
+            Equal(true, partial.PACCredentialDataEncrypted.Span.SequenceEqual(expected));
+        }
+
+        // Type 2 is decoded on explicit inspection of the directory entry.
+        KerberosPac truncated = KerberosPac.Decode(Convert.FromHexString(
+            "010000000000000002000000010000001800000000000000A5"));
+        Equal(1, truncated.Buffers.Count);
+        RejectCredentialsInfo(() => truncated.CredentialsInfo, "error reading bytes from stream: <nil>");
+    }
+
+    private static PacCredentialsInfo RejectCredentialsInfo(Func<PacCredentialsInfo?> decode, string message)
+    {
+        try { decode(); }
+        catch (PacCredentialsInfoException exception) when (exception.Message == message) { return exception.PartialValue; }
+        throw new InvalidOperationException($"Expected PAC credential information decoding to fail with '{message}'.");
     }
 
     private static KerberosPac DecodeSnapshot(string name, byte[] encoded)

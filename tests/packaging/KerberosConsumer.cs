@@ -533,6 +533,20 @@ static async Task<int> CheckMetadataAndLogging(string fixtures)
             StringComparer.Ordinal))
         throw new InvalidOperationException("PAC NTLM supplemental credential flag indices differ from gokrb5.");
 
+    byte[] payload = [0xA5];
+    var credentials = new PacCredentialsInfo(0, uint.MaxValue, payload);
+    uint credentialsVersion = credentials.Version;
+    uint credentialsEType = credentials.EType;
+    ReadOnlyMemory<byte> ciphertext = credentials.PACCredentialDataEncrypted;
+    Array.Clear(payload);
+    var emptyCredentialsPac = KerberosPac.Decode(Convert.FromHexString(
+        "01000000000000000200000008000000180000000000000000000000FFFFFFFF"));
+    PacCredentialsInfo emptyCredentials = KerberosPac.DecodeCredentialsInfo(emptyCredentialsPac.Buffers[0].Data.Span);
+    if (credentialsVersion != 0 || credentialsEType != uint.MaxValue || !emptyCredentials.PACCredentialDataEncrypted.IsEmpty ||
+        emptyCredentialsPac.CredentialsInfo is not { Version: 0, EType: uint.MaxValue, PACCredentialDataEncrypted.IsEmpty: true })
+        throw new InvalidOperationException("Unexpected PAC credential information envelope from the Kerberos package.");
+    Bytes([0xA5], ciphertext.ToArray());
+
     var config = KerberosConfiguration.Parse("[libdefaults]\n default_realm = PORT.TEST");
     IKerberosAuthenticator authenticator = new KerberosBasicAuthenticator(
         "Basic invalid!", "HTTP/host.port.test", config, new KerberosService(new Keytab()));
