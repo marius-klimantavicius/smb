@@ -1,0 +1,326 @@
+using System.Globalization;
+using Smb.Kerberos;
+
+internal static class Asn1MessageFixtureTests
+{
+    private const string Realm = "ATHENA.MIT.EDU";
+    private static readonly DateTimeOffset SampleTime = new(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
+
+    private enum RequestBodyFields { Populated, AdditionalTickets, Service }
+
+    internal static void Run(Func<string, byte[]> existingFixture)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "asn1-message-fixtures.txt");
+        var reference = File.ReadLines(path).Where(line => !line.StartsWith('#'))
+            .Select(line => line.Split('\t')).ToDictionary(fields => fields[0]);
+
+        CheckApplicationMessages();
+        CheckRequests();
+        CheckReplies();
+        CheckErrors();
+        CheckProtectedMessages();
+
+        Fixture Read(string name)
+        {
+            if (!reference.TryGetValue(name, out string[]? fields))
+            {
+                byte[] existing = existingFixture(name);
+                return new(name, existing, existing);
+            }
+
+            byte[] input = fields[1] == "-" ? existingFixture(name) : Convert.FromHexString(fields[1]);
+            return new(name, input, fields.Length == 3 ? Convert.FromHexString(fields[2]) : input);
+        }
+
+        void CheckApplicationMessages()
+        {
+            Fixture ticket = Read("ticket");
+            Ticket decodedTicket = Ticket.Decode(ticket.Input);
+            CheckTicket(ticket, decodedTicket, "ticket");
+            ticket.Bytes(ticket.Output, decodedTicket.Encode(), "DER");
+
+            Fixture request = Read("ap-req");
+            ApplicationRequest apRequest = ApplicationRequest.Decode(request.Input);
+            request.Equal(5, apRequest.Version, "version");
+            request.Equal(new KerberosFlags(0xfedcba98), apRequest.Options, "AP options");
+            CheckTicket(request, apRequest.Ticket, "ticket");
+            CheckEncryptedData(request, apRequest.Authenticator, "authenticator");
+            request.Bytes(request.Output, apRequest.Encode(), "DER");
+
+            Fixture reply = Read("ap-rep");
+            ApplicationReply apReply = ApplicationReply.Decode(reply.Input);
+            reply.Equal(5, apReply.Version, "version");
+            CheckEncryptedData(reply, apReply.EncryptedPart, "encrypted part");
+            reply.Bytes(reply.Output, apReply.Encode(), "DER");
+
+            foreach (bool populated in new[] { true, false })
+            {
+                Fixture part = Read(populated ? "ap-reply-part" : "ap-reply-part-omitted");
+                ApplicationReplyPart apPart = ApplicationReplyPart.Decode(part.Input);
+                part.Equal(SampleTime, apPart.ClientTime, "client time");
+                part.Equal(123456, apPart.ClientMicroseconds, "client microseconds");
+                part.Equal(populated ? (EncryptionType)1 : null, apPart.Subkey?.Type, "subkey type");
+                part.Equal(populated ? 17L : null, apPart.SequenceNumber, "sequence number");
+                part.Bytes(part.Output, apPart.Encode(), "DER");
+            }
+        }
+
+        void CheckRequests()
+        {
+            foreach (var (suffix, fields) in new[]
+            {
+                ("", RequestBodyFields.Populated),
+                ("-additional-tickets", RequestBodyFields.AdditionalTickets),
+                ("-service", RequestBodyFields.Service)
+            })
+            {
+                Fixture body = Read("kdc-request-body" + suffix);
+                KdcRequestBody requestBody = KdcRequestBody.Decode(body.Input);
+                CheckRequestBody(body, requestBody, fields);
+                body.Bytes(body.Output, requestBody.Encode(), "DER");
+
+                foreach (var (name, type) in new[]
+                {
+                    ("as-request", KdcRequestType.Authentication),
+                    ("tgs-request", KdcRequestType.TicketGranting)
+                })
+                {
+                    Fixture fixture = Read(name + suffix);
+                    KdcRequest request = KdcRequest.Decode(fixture.Input);
+                    fixture.Equal(5, request.Version, "version");
+                    fixture.Equal(type, request.Type, "message type");
+                    CheckPreauthentication(fixture, request.HasPreauthentication, request.Preauthentication,
+                        fields == RequestBodyFields.Populated);
+                    CheckRequestBody(fixture, request.Body, fields);
+                    fixture.Bytes(body.Output, request.Body.Encode(), "body DER");
+                    fixture.Bytes(fixture.Output, request.Encode(), "DER");
+                }
+            }
+        }
+
+        void CheckReplies()
+        {
+            foreach (bool populated in new[] { true, false })
+            {
+                foreach (var (name, type) in new[]
+                {
+                    ("as-reply", KdcRequestType.Authentication),
+                    ("tgs-reply", KdcRequestType.TicketGranting)
+                })
+                {
+                    Fixture fixture = Read(populated ? name : name + "-omitted");
+                    KdcReply reply = KdcReply.Decode(fixture.Input);
+                    fixture.Equal(5, reply.Version, "version");
+                    fixture.Equal(type, reply.RequestType, "request type");
+                    CheckPreauthentication(fixture, reply.HasPreauthentication, reply.Preauthentication, populated);
+                    fixture.Equal(Realm, reply.ClientRealm, "client realm");
+                    CheckPrincipal(fixture, reply.Client, "client");
+                    CheckTicket(fixture, reply.Ticket, "ticket");
+                    CheckEncryptedData(fixture, reply.EncryptedPart, "encrypted part");
+                    fixture.Bytes(fixture.Output, reply.Encode(), "DER");
+                }
+
+                Fixture part = Read(populated ? "encrypted-reply-part" : "encrypted-reply-part-omitted");
+                KdcReplyPart replyPart = KdcReplyPart.Decode(part.Input);
+                part.Equal(26, replyPart.ApplicationTag, "application tag");
+                part.Equal((EncryptionType)1, replyPart.Key.Type, "key type");
+                part.Sequence([new(-5, SampleTime), new(-5, SampleTime)], replyPart.LastRequests, "last requests");
+                part.Equal(42u, replyPart.Nonce, "nonce");
+                part.Equal(new KerberosFlags(populated ? 0xfedcba98u : 0xfe5cba98u), replyPart.Flags, "flags");
+                part.Equal(SampleTime, replyPart.AuthTime, "authentication time");
+                part.Equal(SampleTime, replyPart.EndTime, "end time");
+                part.Equal(populated ? SampleTime : null, replyPart.KeyExpiration, "key expiration");
+                part.Equal(populated ? SampleTime : null, replyPart.StartTime, "start time");
+                part.Equal(populated ? SampleTime : null, replyPart.RenewUntil, "renew until");
+                part.Equal(Realm, replyPart.ServiceRealm, "service realm");
+                CheckPrincipal(part, replyPart.Service, "service");
+                CheckAddresses(part, replyPart.Addresses, populated ? 2 : 0);
+                CheckPreauthentication(part, replyPart.HasPreauthentication, replyPart.Preauthentication, populated: false);
+                part.Bytes(part.Output, replyPart.Encode(), "Go DER");
+                part.Bytes(part.Input, (replyPart with { ApplicationTag = 26 }).Encode(), "explicit tag 26 DER");
+            }
+        }
+
+        void CheckErrors()
+        {
+            foreach (bool populated in new[] { true, false })
+            {
+                Fixture fixture = Read(populated ? "krb-error" : "krb-error-omitted");
+                string[] status = reference[fixture.Name + "-status"];
+                var errorCode = (KerberosErrorCode)int.Parse(status[1], CultureInfo.InvariantCulture);
+                KerberosErrorMessage error = KerberosErrorMessage.Decode(fixture.Input);
+                fixture.Equal(5, error.Version, "version");
+                fixture.Equal(errorCode, error.Code, "error code");
+                fixture.Equal(SampleTime, error.ServerTime, "server time");
+                fixture.Equal(123456, error.ServerMicroseconds, "server microseconds");
+                fixture.Equal(Realm, error.ServiceRealm, "service realm");
+                CheckPrincipal(fixture, error.Service, "service");
+                fixture.Equal(populated ? SampleTime : null, error.ClientTime, "client time");
+                fixture.Equal<int?>(123456, error.ClientMicroseconds, "client microseconds");
+                fixture.Equal(populated ? Realm : null, error.ClientRealm, "client realm");
+                CheckPrincipal(fixture, error.Client, "client", populated);
+                fixture.Equal(populated ? "krb5data" : null, error.Text, "error text");
+                if (populated)
+                    fixture.Bytes("krb5data"u8, error.Data ?? [], "error data");
+                else
+                    fixture.Equal<byte[]?>(null, error.Data, "error data");
+                fixture.Bytes(fixture.Output, error.Encode(), "DER");
+
+                CheckStatus("KRB-ERROR", error.ToException());
+                foreach (var (name, decode) in new (string Name, Action Decode)[]
+                {
+                    ("AS/TGS-REP", () => KdcReply.Decode(fixture.Input)),
+                    ("AP-REP", () => ApplicationReply.Decode(fixture.Input)),
+                    ("KRB-PRIV", () => KerberosPrivateMessage.Decode(fixture.Input)),
+                    ("KRB-SAFE", () => KerberosSafeMessage.Decode(fixture.Input))
+                })
+                {
+                    try { decode(); }
+                    catch (KerberosException exception)
+                    {
+                        CheckStatus(name, exception);
+                        continue;
+                    }
+                    throw new InvalidOperationException($"{fixture.Name} {name} did not return a protocol error.");
+                }
+
+                void CheckStatus(string source, KerberosException exception)
+                {
+                    fixture.Equal(errorCode, exception.Code, $"{source} status code");
+                    fixture.Equal(status[2], exception.Message, $"{source} status text");
+                    fixture.Bytes(fixture.Output, exception.ProtocolError?.Encode() ?? [], $"{source} protocol error DER");
+                }
+            }
+        }
+
+        void CheckProtectedMessages()
+        {
+            Fixture envelope = Read("krb-priv");
+            KerberosPrivateMessage privateMessage = KerberosPrivateMessage.Decode(envelope.Input);
+            envelope.Equal(5, privateMessage.Version, "version");
+            CheckEncryptedData(envelope, privateMessage.EncryptedPart, "encrypted part");
+            envelope.Bytes(envelope.Output, privateMessage.Encode(), "DER");
+
+            foreach (bool populated in new[] { true, false })
+            {
+                Fixture part = Read(populated ? "krb-priv-part" : "krb-priv-part-omitted");
+                ProtectedMessageBody body = ProtectedMessageBody.DecodePrivate(part.Input);
+                CheckProtectedBody(part, body, populated);
+                part.Bytes(part.Output, body.EncodePrivate(), "DER");
+
+                Fixture safe = Read(populated ? "krb-safe" : "krb-safe-omitted");
+                KerberosSafeMessage safeMessage = KerberosSafeMessage.Decode(safe.Input);
+                safe.Equal(5, safeMessage.Version, "version");
+                CheckProtectedBody(safe, safeMessage.Body, populated);
+                safe.Equal(1, safeMessage.Checksum.Type, "checksum type");
+                safe.Bytes("1234"u8, safeMessage.Checksum.Value, "checksum");
+                safe.Bytes(safe.Output, safeMessage.Encode(), "DER");
+            }
+
+            envelope.Bytes(envelope.Output, privateMessage.Encode(), "DER after decoding the separate body");
+        }
+    }
+
+    private static void CheckRequestBody(Fixture fixture, KdcRequestBody body, RequestBodyFields fields)
+    {
+        bool populated = fields == RequestBodyFields.Populated;
+        bool hasTickets = fields != RequestBodyFields.Service;
+        fixture.Equal(new KerberosFlags(fields == RequestBodyFields.AdditionalTickets ? 0xfedcba98u : 0xfedcba90u),
+            body.Options, "KDC options");
+        CheckPrincipal(fixture, body.Client, "client", populated);
+        fixture.Equal(Realm, body.Realm, "realm");
+        CheckPrincipal(fixture, body.Service, "service", fields != RequestBodyFields.AdditionalTickets);
+        fixture.Equal(populated ? SampleTime : null, body.From, "from time");
+        fixture.Equal(SampleTime, body.Till, "till time");
+        fixture.Equal(populated ? SampleTime : null, body.RenewUntil, "renew until");
+        fixture.Equal(42u, body.Nonce, "nonce");
+        fixture.Sequence([(EncryptionType)0, (EncryptionType)1], body.EncryptionTypes, "encryption types");
+        CheckAddresses(fixture, body.Addresses, populated ? 2 : 0);
+        if (populated)
+            CheckEncryptedData(fixture, body.EncryptedAuthorizationData, "encrypted authorization data");
+        else
+            fixture.Equal(null, body.EncryptedAuthorizationData, "encrypted authorization data");
+        fixture.Equal(hasTickets ? 2 : 0, body.AdditionalTickets.Count, "additional ticket count");
+        foreach (Ticket ticket in body.AdditionalTickets)
+            CheckTicket(fixture, ticket, "additional ticket");
+    }
+
+    private static void CheckPreauthentication(Fixture fixture, bool present, IReadOnlyList<PreauthenticationData> data, bool populated)
+    {
+        fixture.Equal(populated, present, "PA-DATA presence");
+        fixture.Equal(populated ? 2 : 0, data.Count, "PA-DATA count");
+        foreach (PreauthenticationData item in data)
+        {
+            fixture.Equal(KerberosIana.PreauthenticationType.PA_SAM_RESPONSE, item.Type, "PA-DATA type");
+            fixture.Bytes("pa-data"u8, item.Value, "PA-DATA value");
+        }
+    }
+
+    private static void CheckProtectedBody(Fixture fixture, ProtectedMessageBody body, bool populated)
+    {
+        fixture.Bytes("krb5data"u8, body.Data, "user data");
+        fixture.Equal(populated ? SampleTime : null, body.Timestamp, "timestamp");
+        fixture.Equal(populated ? 123456 : null, body.Microseconds, "microseconds");
+        fixture.Equal(populated ? 17L : null, body.SequenceNumber, "sequence number");
+        CheckAddress(fixture, body.Sender, "sender");
+        if (populated)
+            CheckAddress(fixture, body.Recipient, "recipient");
+        else
+            fixture.Equal(null, body.Recipient, "recipient");
+    }
+
+    private static void CheckTicket(Fixture fixture, Ticket ticket, string field)
+    {
+        fixture.Equal(5, ticket.Version, $"{field} version");
+        fixture.Equal(Realm, ticket.Realm, $"{field} realm");
+        CheckPrincipal(fixture, ticket.Service, $"{field} service");
+        CheckEncryptedData(fixture, ticket.EncryptedPart, $"{field} encrypted part");
+    }
+
+    private static void CheckEncryptedData(Fixture fixture, EncryptedData? data, string field)
+    {
+        fixture.Equal<EncryptionType?>((EncryptionType)0, data?.Type, $"{field} type");
+        fixture.Equal<uint?>(5, data?.KeyVersion, $"{field} key version");
+        fixture.Bytes("krbASN.1 test message"u8, data?.Cipher ?? [], $"{field} ciphertext");
+    }
+
+    private static void CheckPrincipal(Fixture fixture, PrincipalName? principal, string field, bool present = true)
+    {
+        fixture.Equal(present ? PrincipalNameType.Principal : null, principal?.Type, $"{field} name type");
+        fixture.Sequence(present ? ["hftsai", "extra"] : [], principal?.Components ?? [], $"{field} name components");
+    }
+
+    private static void CheckAddresses(Fixture fixture, IReadOnlyList<HostAddress> addresses, int count)
+    {
+        fixture.Equal(count, addresses.Count, "address count");
+        foreach (HostAddress address in addresses)
+            CheckAddress(fixture, address, "client address");
+    }
+
+    private static void CheckAddress(Fixture fixture, HostAddress? address, string field)
+    {
+        fixture.Equal<int?>(2, address?.Type, $"{field} address type");
+        fixture.Bytes([0x12, 0xd0, 0x00, 0x23], address?.Address ?? [], $"{field} address");
+    }
+
+    private sealed record Fixture(string Name, byte[] Input, byte[] Output)
+    {
+        internal void Equal<T>(T expected, T actual, string field)
+        {
+            if (!EqualityComparer<T>.Default.Equals(expected, actual))
+                throw new InvalidOperationException($"{Name} {field} expected '{expected}', received '{actual}'.");
+        }
+
+        internal void Sequence<T>(IEnumerable<T> expected, IEnumerable<T> actual, string field)
+        {
+            if (!expected.SequenceEqual(actual))
+                throw new InvalidOperationException($"{Name} {field} expected [{string.Join(", ", expected)}], received [{string.Join(", ", actual)}].");
+        }
+
+        internal void Bytes(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, string field)
+        {
+            if (!expected.SequenceEqual(actual))
+                throw new InvalidOperationException($"{Name} {field} expected {Convert.ToHexString(expected)}, received {Convert.ToHexString(actual)}.");
+        }
+    }
+}

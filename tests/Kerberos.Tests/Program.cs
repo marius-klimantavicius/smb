@@ -30,6 +30,7 @@ Equal("ATHENA.MIT.EDU", authenticator.Realm);
 Bytes(bytes, authenticator.Encode());
 AuthenticatorGenerationTests.Run();
 AuthorizationDataTests.Run();
+Asn1MessageFixtureTests.Run(Fixture);
 
 bytes = Fixture("ticket");
 Ticket ticketFixture = Ticket.Decode(bytes);
