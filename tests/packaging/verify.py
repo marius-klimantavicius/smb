@@ -50,11 +50,18 @@ if (internalError.RawMessage != initial || invalidResponse.RawMessage != initial
     throw new InvalidOperationException("The constructors must expose the supplied raw text.");
 CheckMessage(internalError, "internal error: " + initial);
 CheckMessage(invalidResponse, "invalid response error: " + initial);
+var transport = new SmbTransportException(invalidResponse);
+var pathError = new SmbPathException("stat", "file", transport);
+var linkError = new SmbLinkException("rename", "old", "new", transport);
+CheckMessage(new SmbTransportException(null), "connection error: <nil>");
 
 internalError.RawMessage = changed;
 invalidResponse.RawMessage = changed;
 CheckMessage(internalError, "internal error: " + changed);
 CheckMessage(invalidResponse, "invalid response error: " + changed);
+CheckMessage(transport, "connection error: invalid response error: " + changed);
+CheckMessage(pathError, "stat file: connection error: invalid response error: " + changed);
+CheckMessage(linkError, "rename old new: connection error: invalid response error: " + changed);
 internalError.RawMessage = "";
 invalidResponse.RawMessage = "";
 CheckMessage(internalError, "internal error: ");
