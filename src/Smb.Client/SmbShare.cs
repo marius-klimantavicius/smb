@@ -272,6 +272,10 @@ public sealed partial class SmbShare : IAsyncDisposable
                 {
                     names = await directory.ReadDirectoryNamesAsync(100, cancellationToken).ConfigureAwait(false);
                 }
+                catch (EndOfStreamException)
+                {
+                    break;
+                }
                 catch (SmbPathException error) when (!CausedBy<OperationCanceledException>(error))
                 {
                     first ??= error;
