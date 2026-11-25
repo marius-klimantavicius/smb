@@ -242,6 +242,8 @@ public static class KerberosHttp
 
 public sealed class KerberosHttpClient : IDisposable
 {
+    private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
+        static (left, right) => left.AsSpan().SequenceCompareTo(right));
     private readonly KerberosClient kerberos;
     private readonly string? servicePrincipal;
     private readonly HttpClient http;
@@ -363,7 +365,11 @@ public sealed class KerberosHttpClient : IDisposable
 
     public Task<HttpResponseMessage> PostFormAsync(Uri uri, IEnumerable<KeyValuePair<string, string>> values,
         CancellationToken cancellationToken = default)
-        => PostAsync(uri, new FormUrlEncodedContent(values), cancellationToken);
+    {
+        // Go sorts string keys by byte order. OrderBy keeps the input order of values for each key.
+        var ordered = values.OrderBy(static field => Encoding.UTF8.GetBytes(field.Key ?? string.Empty), Utf8ByteOrder);
+        return PostAsync(uri, new FormUrlEncodedContent(ordered), cancellationToken);
+    }
 
     private async Task<HttpResponseMessage> SendOwnedAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

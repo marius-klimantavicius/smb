@@ -22,6 +22,7 @@ internal static class KerberosHttpTests
         await CheckChallengeAsync("Negotiate " + Convert.ToBase64String(new SpnegoInitialToken([Spnego.KerberosOid], null).Encode()), Incomplete);
         await CheckChallengeAsync("Negotiate " + Convert.ToBase64String(new SpnegoInitialToken(["1.3.6.1.4.1.311.2.2.10", Spnego.KerberosOid], null).Encode()), Rejected);
         await CheckRedirectsAsync();
+        await CheckPostFormAsync();
     }
 
     private static async Task CheckGoCookiesAsync()
@@ -103,6 +104,56 @@ internal static class KerberosHttpTests
         Equal("Negotiate", otherOrigin.Headers.WwwAuthenticate.Single().ToString());
     }
 
+    private static async Task CheckPostFormAsync()
+    {
+        using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new());
+        using var client = new KerberosHttpClient(kerberos);
+        using var listener = new HttpListener();
+        Uri address = StartLoopbackListener(listener);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        string[] fixtures = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "http-post-form.txt"));
+        foreach (string fixture in fixtures)
+        {
+            string[] expected = fixture.Split('\t');
+            KeyValuePair<string, string>[] fields = expected[0] switch
+            {
+                "mixed" =>
+                [
+                    new("z", "first value"),
+                    new("\U0001F600", "supplementary"),
+                    new("a", ""),
+                    new("", "empty key"),
+                    new("z", "second+value"),
+                    new("é", "雪😀"),
+                    new("a +&=%?/~*!'()\t", " +&=%?/~*!'()\r\n\0"),
+                    new("\uE000", "BMP"),
+                    new("", ""),
+                    new("z", "third%value"),
+                    new("a", "after empty"),
+                ],
+                "empty" => [],
+                _ => throw new InvalidOperationException($"Unexpected form fixture {expected[0]}.")
+            };
+
+            Task<HttpResponseMessage> send = client.PostFormAsync(address, fields, deadline.Token);
+            HttpListenerContext context = await listener.GetContextAsync().WaitAsync(deadline.Token);
+            using var body = new MemoryStream();
+            using (HttpListenerResponse response = context.Response)
+            {
+                await context.Request.InputStream.CopyToAsync(body, deadline.Token);
+                response.StatusCode = (int)HttpStatusCode.OK;
+            }
+
+            using HttpResponseMessage result = await send;
+            Equal(HttpStatusCode.OK, result.StatusCode);
+            Equal("POST", context.Request.HttpMethod);
+            Equal(null, context.Request.Headers[KerberosHttp.AuthorizationHeader]);
+            Equal(expected[1], context.Request.Headers.GetValues("Content-Type")!.Single());
+            Equal(expected[2] == "-" ? "" : expected[2], Convert.ToHexString(body.ToArray()));
+        }
+    }
+
     public static async Task RunLiveAsync(KerberosClient kerberos, KerberosService service, string spn, string username)
     {
         var options = new KerberosCookieOptions { Secure = false };
@@ -158,6 +209,17 @@ internal static class KerberosHttpTests
     private static Keytab ServiceKeytab()
         => Keytab.Decode(Convert.FromHexString(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "service-keytab.hex")).Trim()));
 
+    private static Uri StartLoopbackListener(HttpListener listener)
+    {
+        using var reservation = new TcpListener(IPAddress.Loopback, 0);
+        reservation.Start();
+        Uri address = new($"http://127.0.0.1:{((IPEndPoint)reservation.LocalEndpoint).Port}/");
+        reservation.Stop();
+        listener.Prefixes.Add(address.AbsoluteUri);
+        listener.Start();
+        return address;
+    }
+
     private static void Equal<T>(T expected, T actual)
     {
         if (!EqualityComparer<T>.Default.Equals(expected, actual))
@@ -180,12 +242,7 @@ internal static class KerberosHttpTests
         {
             this.service = service;
             this.sessions = sessions;
-            using var reservation = new TcpListener(IPAddress.Loopback, 0);
-            reservation.Start();
-            Address = new Uri($"http://127.0.0.1:{((IPEndPoint)reservation.LocalEndpoint).Port}/");
-            reservation.Stop();
-            listener.Prefixes.Add(Address.AbsoluteUri);
-            listener.Start();
+            Address = StartLoopbackListener(listener);
             _ = Task.Run(RunAsync);
         }
 
