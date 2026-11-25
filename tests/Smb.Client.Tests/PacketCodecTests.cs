@@ -26,6 +26,7 @@ internal static class PacketCodecTests
         TestConstants();
         TestNegotiate();
         TestRequests();
+        TestRequestHeader();
         TestResponses();
         TestErrors();
         TestMetadata();
@@ -137,14 +138,11 @@ internal static class PacketCodecTests
         ClientRequestWire.DecodeEmpty(CmdTreeDisconnect, Body("disconnect-request").Span);
 
         byte[] cancel = ClientRequestWire.EncodeEmpty(CmdCancel);
-        var header = Header.Create(CmdCancel);
-        header.Flags = FlagAsyncCommand;
-        header.MessageId = flag;
-        header.AsyncId = session;
-        header.SessionId = 7;
-        header.EncodeAt(cancel);
+        new ClientRequestHeader(CmdCancel, Flags: FlagAsyncCommand, MessageId: flag, AsyncId: session, SessionId: 7)
+            .EncodeAt(cancel);
         Match("cancel-request", cancel);
         ClientRequestWire.DecodeEmpty(CmdCancel, Body("cancel-request").Span);
+        var header = new Header();
         header.Parse(Vector("cancel-request"));
         Equal(session, header.AsyncId, "cancel async ID");
         Equal((ulong)flag, header.MessageId, "cancel message ID");
@@ -291,6 +289,32 @@ internal static class PacketCodecTests
         ClientErrorResponse error = ClientErrorWire.DecodeError(Body("compound-error"));
         Equal((byte)2, error.ContextCount, "error response context count");
         Equal(0U, error.ByteCount, "pinned error response length field");
+    }
+
+    private static void TestRequestHeader()
+    {
+        // Async LOGOFF with both alternatives populated, from probe-go-internal-codecs.go.
+        var request = new ClientRequestHeader(CmdLogoff, Flags: FlagAsyncCommand, ChannelSequence: 0x1234,
+            Status: 0xfedcba98, TreeId: 0x11223344, AsyncId: 0x0102030405060708);
+        byte[] packet = ClientRequestWire.EncodeEmpty(CmdLogoff);
+        request.EncodeAt(packet);
+        Equal("34120000", Convert.ToHexString(packet.AsSpan(8, 4)), "Go request channel sequence");
+        Equal("0000000044332211", Convert.ToHexString(packet.AsSpan(32, 8)), "Go request tree ID");
+        Equal(FlagAsyncCommand, U32(packet.AsSpan(16)), "Go request async flag");
+        ClientRequestWire.DecodeEmpty(CmdLogoff, packet.Body());
+
+        (request with { ChannelSequence = 0, TreeId = 0 }).EncodeAt(packet);
+        Equal("98BADCFE", Convert.ToHexString(packet.AsSpan(8, 4)), "Go request fallback status");
+        Equal("0807060504030201", Convert.ToHexString(packet.AsSpan(32, 8)), "Go request fallback async ID");
+
+        var shared = Header.Create(CmdLogoff);
+        shared.Status = request.Status;
+        shared.Flags = request.Flags;
+        shared.TreeId = request.TreeId;
+        shared.AsyncId = request.AsyncId;
+        shared.EncodeAt(packet);
+        Equal("98BADCFE", Convert.ToHexString(packet.AsSpan(8, 4)), "shared header status");
+        Equal("0807060504030201", Convert.ToHexString(packet.AsSpan(32, 8)), "shared header async ID");
     }
 
     private static void TestMetadata()

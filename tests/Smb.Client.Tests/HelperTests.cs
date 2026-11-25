@@ -2,6 +2,12 @@ using Smb.Client;
 
 internal static class HelperTests
 {
+    internal const string RpcBindAck = "05000C03100000003800000078563412D016D016B6530000000028000100000000000000" +
+        "045D888AEB1CC9119FE808002B10486002000000";
+    internal const string RpcLevelZeroResult5 = "050002031000000050000000785634123800000000000700" +
+        "00000000000000000000020001000000040002000100000008000200" +
+        "02000000000000000200000041000000010000000000000005000000";
+
     internal static void Run()
     {
         (string Pattern, string Name, bool Matches)[] cases =
@@ -141,8 +147,7 @@ internal static class HelperTests
             "41003DD8C4DC00000000000001000000040002000000000000000000FFFFFFFF00000000",
             Convert.ToHexString(Msrpc.EncodeShareEnum(callId, "A📄", 0)), "RPC level-zero request");
 
-        byte[] bindAck = Convert.FromHexString("05000C03100000003800000078563412D016D016B6530000000028000100000000000000" +
-            "045D888AEB1CC9119FE808002B10486002000000");
+        byte[] bindAck = Convert.FromHexString(RpcBindAck);
         var expectedAck = new MsrpcBindAck(new(5, 0, 12, 3, 0x10, 56, 0, callId), 5840, 5840, 21430);
         Equal(expectedAck, Msrpc.DecodeBindAck(bindAck, callId), "bind acknowledgment fields");
         Throws<SmbInvalidResponseException>(() => Msrpc.DecodeBindAck(bindAck, callId + 1), "bind call ID");
@@ -163,18 +168,14 @@ internal static class HelperTests
             "02000000000000000200000041000000010000000000000000000000");
         Equal("A", Msrpc.DecodeShareNames(levelZero).Single(), "level-zero response");
 
-        byte[] response = Convert.FromHexString("050002031000000050000000785634123800000000000700" +
-            "00000000000000000000020001000000040002000100000008000200" +
-            "02000000000000000200000041000000010000000000000005000000");
+        byte[] response = Convert.FromHexString(RpcLevelZeroResult5);
         var expectedResponse = new MsrpcResponseHeader(new(5, 0, 2, 3, 0x10, 80, 0, callId), 56, 0, 7);
         Equal(expectedResponse, Msrpc.DecodeResponseHeader(response, callId), "enumeration response header");
         Throws<SmbInvalidResponseException>(() => Msrpc.DecodeResponseHeader(response.AsSpan(0, 23), callId),
             "truncated enumeration response header");
         using var stub = new MemoryStream();
         Equal(true, Msrpc.AppendResponse(stub, response, expectedResponse, first: true), "complete response fragment");
-        IOException statusError = Throws<IOException>(() => Msrpc.DecodeShareNames(stub.ToArray()),
-            "enumeration status 5");
-        Equal("net share enum returned Windows error 5", statusError.Message, "enumeration status message");
+        Equal("A", Msrpc.DecodeShareNames(stub.ToArray()).Single(), "enumeration with Windows result 5");
 
         const string utf16 = "A📄\0";
         var destination = new byte[12];
@@ -187,16 +188,6 @@ internal static class HelperTests
         Equal("\uFFFD", ClientWire.Utf16(Convert.FromHexString("00D8FF")), "UTF-16 replaces unpaired surrogate");
         Equal("The operation completed successfully. ", SmbStatus.GetMessage(0), "NTSTATUS alias text");
         Equal("", SmbStatus.GetMessage(0xdeadbeef), "unknown NTSTATUS text");
-
-        var header = Smb.Wire.Header.Create(Smb.Wire.WireConstants.CmdLogoff);
-        header.Status = 0xfedcba98;
-        header.Flags = Smb.Wire.WireConstants.FlagAsyncCommand;
-        header.TreeId = 0x11223344;
-        header.AsyncId = 0x0102030405060708;
-        Span<byte> headerBytes = stackalloc byte[Smb.Wire.WireConstants.HeaderSize];
-        header.EncodeAt(headerBytes);
-        Equal("98BADCFE", Convert.ToHexString(headerBytes[8..12]), "header status field");
-        Equal("0807060504030201", Convert.ToHexString(headerBytes[32..40]), "header async field");
     }
 
     private static void Equal<T>(T expected, T actual, string description)

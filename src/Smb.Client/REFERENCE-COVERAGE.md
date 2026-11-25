@@ -6,7 +6,7 @@ The standalone client is based on revision `82da9adcf15307deb147fbe4a0732d0e0b65
 
 | Pinned file or family | Encode | Decode |
 | --- | --- | --- |
-| SMB2 header and file IDs | `Smb.Wire.Header.EncodeAt`, `WireId`, `ClientFileWire.WithId` | `Header.Parse`, `ClientConnection.ProcessFrame`, `WireId`. File ID properties are the first and last eight bytes. |
+| SMB2 header and file IDs | `ClientRequestHeader.EncodeAt`, `WireId`, `ClientFileWire.WithId` | `Header.Parse`, `ClientConnection.ProcessFrame`, `WireId`. File ID properties are the first and last eight bytes. |
 | Negotiate and 3.1.1 contexts | `ClientNegotiateWire.EncodeRequest`, `EncodeHashContext`, `EncodeCipherContext`, `ClientResponseWire.EncodeNegotiate` | `ClientNegotiateWire.DecodeRequest`, `DecodeContext`, `DecodeHashContext`, `DecodeCipherContext`, `ClientResponseWire.DecodeNegotiate` |
 | Session setup | `ClientRequestWire.EncodeSessionSetup`, `ClientResponseWire.EncodeSessionSetup` | `ClientRequestWire.DecodeSessionSetup`, `ClientResponseWire.DecodeSessionSetup` |
 | Logoff and tree disconnect | `ClientRequestWire.EncodeEmpty`, `ClientResponseWire.EncodeEmpty` | `ClientRequestWire.DecodeEmpty`, `ClientResponseWire.DecodeEmpty` |
@@ -28,7 +28,7 @@ The standalone client is based on revision `82da9adcf15307deb147fbe4a0732d0e0b65
 
 The 273 named constants and protocol signatures from `const.go` and `fscc.go` are present in `ClientWireConstants`. The pinned client `internal/smb2` package contains command identifiers and section headings for lock, echo, change notification and oplock break. Its packet declarations end at the directions in the table. The standalone client offers no separate operations for these commands.
 
-The Go packet implementations operate on raw bytes and can expose individual header fields independently. .NET groups these fields in typed records and composes a typed packet body with the shared header. `ClientConnection` owns the message ID, credits, routing, signing and encryption flags.
+`ClientConnection` composes each typed packet body with a `ClientRequestHeader` before signing or encryption. The request encoder gives a nonzero channel sequence precedence over status and a nonzero tree ID precedence over the async ID. `ClientConnection` owns the message ID, credits and routing.
 
 ## File offsets
 

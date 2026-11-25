@@ -153,12 +153,9 @@ internal sealed class ClientConnection : IAsyncDisposable
                 if (payloadSize > payloadLimit)
                     LimitPayloadToCharge(command, packet, payloadLimit);
 
-                var header = Header.Create(command);
-                header.MessageId = nextMessageId;
-                header.SessionId = SessionId;
-                header.TreeId = treeId;
-                header.CreditCharge = charge;
-                header.Credit = credits.Request(requestCredits == 0 ? charge : requestCredits);
+                var header = new ClientRequestHeader(command, CreditCharge: charge,
+                    Credit: credits.Request(requestCredits == 0 ? charge : requestCredits),
+                    MessageId: nextMessageId, TreeId: treeId, SessionId: SessionId);
                 header.EncodeAt(packet);
                 byte[] toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
 

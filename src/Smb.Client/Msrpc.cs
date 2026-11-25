@@ -129,11 +129,9 @@ internal static class Msrpc
         _ = ReadUInt32(ref stub); // Total entries
         if (ReadUInt32(ref stub) != 0)
             _ = ReadUInt32(ref stub); // Resume handle
-        uint status = ReadUInt32(ref stub);
+        _ = ReadUInt32(ref stub); // The pinned client returns the names regardless of the Windows result.
         if (!stub.IsEmpty)
             throw Broken(ShareEnumFormat);
-        if (status != 0)
-            throw new IOException($"net share enum returned Windows error {status}");
         return names;
     }
 

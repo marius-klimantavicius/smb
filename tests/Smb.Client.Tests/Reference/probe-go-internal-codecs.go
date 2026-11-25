@@ -68,6 +68,11 @@ func main() {
 	packet = make([]byte, logoff.Size())
 	logoff.Encode(packet)
 	fmt.Printf("header-fields %x %x\n", packet[8:12], packet[32:40])
+	logoff.ChannelSequence = 0
+	logoff.TreeId = 0
+	packet = make([]byte, logoff.Size())
+	logoff.Encode(packet)
+	fmt.Printf("header-fallback-fields %x %x\n", packet[8:12], packet[32:40])
 
 	desBlock, err := des.NewTripleDESCipher([]byte("0123456789abcdefghijklmn"))
 	if err != nil {

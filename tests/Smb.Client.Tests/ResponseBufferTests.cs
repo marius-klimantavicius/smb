@@ -22,6 +22,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestShareReadFileReferenceAsync);
         await RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);
         await RunScenarioAsync(TestShareCleanupAsync);
+        await RunScenarioAsync(TestShareEnumerationAsync);
         await RunScenarioAsync(TestGrantedTransactWindowAsync);
         await RunScenarioAsync(TestWriteFileErrorsAsync);
         await RunScenarioAsync(TestCanceledSequentialIoAsync);
@@ -450,6 +451,71 @@ internal static partial class ResponseBufferTests
             cancellation.Cancel();
             await peer.RespondCloseAsync(token);
             await ExpectCanceledAsync(append);
+        }
+    }
+
+    private static async Task TestShareEnumerationAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbSession session = await peer.EstablishSessionAsync(token);
+        byte[] response = Convert.FromHexString(HelperTests.RpcLevelZeroResult5);
+        await CheckListingAsync(response);
+
+        byte[] missingResult = response[..^4];
+        await CheckListingAsync(missingResult, malformed: true);
+        Put16(missingResult.AsSpan(8), (ushort)missingResult.Length);
+        Put32(missingResult.AsSpan(16), (uint)(missingResult.Length - Msrpc.ResponseHeaderSize));
+        await CheckListingAsync(missingResult, malformed: true);
+
+        byte[] wrongContext = (byte[])response.Clone();
+        Put16(wrongContext.AsSpan(20), 1);
+        await CheckListingAsync(wrongContext, malformed: true);
+
+        byte[] invalidNameOffset = (byte[])response.Clone();
+        Put32(invalidNameOffset.AsSpan(56), 3); // The declared maximum name count is two.
+        await CheckListingAsync(invalidNameOffset, malformed: true);
+
+        Task logoff = session.LogoffAsync(token);
+        Message logoffRequest = await peer.ReceiveAsync(CmdLogoff, token);
+        if (logoffRequest.Header.Status != 0 || U64(logoffRequest.Packet.Span[32..]) != 0 ||
+            (logoffRequest.Header.Flags & FlagAsyncCommand) != 0)
+            throw new InvalidOperationException("Ordinary LOGOFF must send zeroes in the two overlapping header fields.");
+        ClientRequestWire.DecodeEmpty(CmdLogoff, logoffRequest.Body.Span);
+        await peer.RespondAsync(logoffRequest, ClientResponseWire.EncodeEmpty(CmdLogoff), token);
+        await logoff;
+
+        async Task CheckListingAsync(byte[] reply, bool malformed = false)
+        {
+            Task<IReadOnlyList<string>> names = session.ListShareNamesAsync(token);
+            Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
+            await peer.RespondTreeConnectAsync(mount, token);
+            await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
+            uint bindCallId = await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
+            uint enumCallId = await RespondPipeAsync(0, reply);
+            if (enumCallId != unchecked(bindCallId + 1))
+                throw new InvalidOperationException("Expected consecutive RPC call IDs.");
+            await peer.RespondCloseAsync(token);
+            Message disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, token);
+            await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
+            if (malformed)
+                await ExpectPathErrorAsync(names, "listSharenames", "srvsvc",
+                    error => error is SmbInvalidResponseException
+                    { Message: "invalid response error: broken net share enum response format" });
+            else if (!(await names).SequenceEqual(["A"]))
+                throw new InvalidOperationException("Expected the pinned client's share list for Windows result 5.");
+        }
+
+        async Task<uint> RespondPipeAsync(byte type, byte[] reply)
+        {
+            Message message = await peer.ReceiveAsync(CmdIoctl, token);
+            ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(message.Body);
+            if (request.ControlCode != FSCTLPipeTransceive || request.Input.Span[2] != type)
+                throw new InvalidOperationException($"Expected an RPC PDU of type {type}.");
+            uint callId = U32(request.Input.Span[12..]);
+            Put32(reply.AsSpan(12), callId);
+            await peer.RespondAsync(message,
+                ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 0, null, reply), token);
+            return callId;
         }
     }
 

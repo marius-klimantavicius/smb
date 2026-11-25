@@ -12,7 +12,7 @@ internal static class ClientRequestWire
         if (command is not (CmdLogoff or CmdTreeDisconnect or CmdCancel))
             throw new ArgumentOutOfRangeException(nameof(command));
         byte[] packet = Request(4, 4);
-        Header.Create(command).EncodeAt(packet);
+        new ClientRequestHeader(command).EncodeAt(packet);
         return packet;
     }
 
@@ -301,6 +301,28 @@ internal static class ClientRequestWire
         ushort length = U16(bytes[14..]);
         return new(bytes[2], bytes[3], U32(bytes[4..]), U32(bytes[8..]), offset, length, U64(bytes[16..]),
             Buffer(body, offset, length, 24, format));
+    }
+}
+
+internal readonly record struct ClientRequestHeader(ushort Command, ushort CreditCharge = 0, ushort Credit = 0,
+    uint Flags = 0, ulong MessageId = 0, uint TreeId = 0, ulong SessionId = 0, ushort ChannelSequence = 0,
+    uint Status = 0, ulong AsyncId = 0)
+{
+    internal void EncodeAt(Span<byte> packet)
+    {
+        SMB2ProtocolId.CopyTo(packet[..4]);
+        Put16(packet[4..6], HeaderSize);
+        Put16(packet[6..8], CreditCharge);
+        // The pinned request encoder gives populated fields precedence even with the async flag set.
+        Put32(packet[8..12], ChannelSequence != 0 ? ChannelSequence : Status);
+        Put16(packet[12..14], Command);
+        Put16(packet[14..16], Credit);
+        Put32(packet[16..20], Flags);
+        packet[20..24].Clear();
+        Put64(packet[24..32], MessageId);
+        Put64(packet[32..40], TreeId != 0 ? (ulong)TreeId << 32 : AsyncId);
+        Put64(packet[40..48], SessionId);
+        packet[48..64].Clear();
     }
 }
 
