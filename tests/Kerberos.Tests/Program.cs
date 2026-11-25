@@ -76,7 +76,7 @@ Bytes(bytes, KerberosTypedData.EncodeSequence(KerberosTypedData.DecodeSequence(b
 Bytes(Fixture("kpasswd-change-data"), new PasswordChangeData("newpassword"u8.ToArray(),
     new(PrincipalNameType.Principal, "testuser1"), "TEST.GOKRB5").Encode());
 bytes = Fixture("kpasswd-request");
-Bytes(bytes, PasswordChangeRequest.Decode(bytes).Encode());
+PasswordChangeRequestTests.Run(bytes);
 PasswordChangeReplyTests.Run(Fixture("kpasswd-reply"));
 foreach (string name in new[] { "enc-data-signed-kvno", "enc-data-large-kvno" })
 {

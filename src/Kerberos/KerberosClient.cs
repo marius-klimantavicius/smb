@@ -552,11 +552,13 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             KdcRequest asRequest = CreateAsRequest(KdcRequest.CreatePasswordChangeService());
             var acquired = await AuthenticateAsync(asRequest, cancellationToken).ConfigureAwait(false);
             KerberosServiceTicket service = acquired.Ticket;
-            EncryptionKey subkey = EncryptionKey.Generate(service.SessionKey.Type);
+            EncryptionKey? subkey = null;
             try
             {
-                var authenticator = KerberosAuthenticator.Create(Realm, Principal, options.TimeProvider) with { Subkey = subkey };
-                PasswordChangeRequest request = PasswordChangeRequest.Create(service, authenticator, newPassword);
+                // The managed client uses the actual key size, including 32 bytes for AES-256/SHA-384.
+                int subkeySize = KerberosCryptography.GetProfile(service.SessionKey.Type).KeySize;
+                (var request, subkey) = PasswordChangeRequest.Create(service.Client, service.ClientRealm,
+                    newPassword, service.Ticket, service.SessionKey, options.TimeProvider, subkeySize);
                 byte[] encoded = request.Encode();
                 bool tcp = configuration.Defaults.UdpPreferenceLimit == 1 || encoded.Length > configuration.Defaults.UdpPreferenceLimit;
                 KdcTransport passwordTransport = transport as KdcTransport ?? new(configuration);
@@ -574,7 +576,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             }
             finally
             {
-                CryptographicOperations.ZeroMemory(subkey.Value);
+                if (subkey is not null)
+                    CryptographicOperations.ZeroMemory(subkey.Value);
                 CryptographicOperations.ZeroMemory(service.SessionKey.Value);
             }
         }

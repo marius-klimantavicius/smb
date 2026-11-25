@@ -573,11 +573,15 @@ public static class KerberosCryptography
     {
         int padded = checked((plaintext.Length + 15) / 16 * 16);
         byte[] input = new byte[padded];
-        plaintext.CopyTo(input);
-        using Aes aes = Aes.Create();
-        aes.SetKey(key);
-        byte[] encrypted = aes.EncryptCbc(input, AesIv, PaddingMode.None);
-        CryptographicOperations.ZeroMemory(input);
+        byte[] encrypted;
+        try
+        {
+            plaintext.CopyTo(input);
+            using Aes aes = Aes.Create();
+            aes.SetKey(key);
+            encrypted = aes.EncryptCbc(input, AesIv, PaddingMode.None);
+        }
+        finally { CryptographicOperations.ZeroMemory(input); }
         if (encrypted.Length == 16)
             return encrypted;
 

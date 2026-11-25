@@ -138,17 +138,25 @@ public static class KerberosAsn
     internal static byte[] Encode(Action<AsnWriter> encode)
     {
         var writer = new AsnWriter(AsnEncodingRules.DER);
-        encode(writer);
-        return writer.Encode();
+        try
+        {
+            encode(writer);
+            return writer.Encode();
+        }
+        finally { writer.Reset(); }
     }
 
     internal static byte[] EncodeApplication(int tag, Action<AsnWriter> encode)
     {
         AsnWriter writer = new(AsnEncodingRules.DER);
-        using (writer.PushSequence(Application(tag)))
-        using (writer.PushSequence())
-            encode(writer);
-        return writer.Encode();
+        try
+        {
+            using (writer.PushSequence(Application(tag)))
+            using (writer.PushSequence())
+                encode(writer);
+            return writer.Encode();
+        }
+        finally { writer.Reset(); }
     }
 
     internal static void Write(AsnWriter writer, int tag, Action<AsnWriter> encode)
