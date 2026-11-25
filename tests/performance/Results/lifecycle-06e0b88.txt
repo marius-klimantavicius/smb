@@ -1,0 +1,36 @@
+go_server_revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a managed_revision=06e0b888ef142c611d11521f6e4cc6f82efb0570
+2026-11-25T13:42:41Z
+Linux 6.8.0-138-generic x86_64 GNU/Linux
+CPU(s):                                  32
+Model name:                              AMD Ryzen 9 7950X 16-Core Processor
+Cpus_allowed_list:	0-31
+share_fs=ext4
+go version go1.26.0 linux/amd64
+10.0.114
+Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+=== RUN   TestPortLifecycleComparison
+server | trial | teardown | stage | heap B | heap delta B | RSS KiB | RSS delta KiB | sockets | socket delta | share fds
+Go | 0 |  | warm baseline | 873408 | +0 | 14056 | +0 | 0 | +0 | 0
+C# | 0 |  | warm baseline | 2827648 | +0 | 74216 | +0 | 1 | +0 | 0
+Go | 1 | disconnect first | loaded | 2163768 | +1290360 | 14276 | +220 | 17 | +17 | 12
+Go | 1 | disconnect first | clients closed | 880072 | +6664 | 14188 | +132 | 1 | +1 | 0
+Go | 1 | disconnect first | server stopped | 837728 | -35680 | 13600 | -456 | 0 | +0 | 0
+C# | 1 | disconnect first | loaded | 2941128 | +113480 | 74364 | +148 | 18 | +17 | 12
+C# | 1 | disconnect first | clients closed | 3109664 | +282016 | 74932 | +716 | 2 | +1 | 0
+C# | 1 | disconnect first | server stopped | 3104160 | +276512 | 74952 | +736 | 1 | +0 | 0
+C# | 2 | shutdown first | loaded | 3218656 | +391008 | 74964 | +748 | 18 | +17 | 12
+C# | 2 | shutdown first | server stopped | 3106200 | +278552 | 75184 | +968 | 1 | +0 | 0
+Go | 2 | shutdown first | loaded | 2167000 | +1293592 | 12156 | -1900 | 17 | +17 | 12
+Go | 2 | shutdown first | server stopped | 877592 | +4184 | 12732 | -1324 | 0 | +0 | 0
+Go | 3 | disconnect first | loaded | 2174520 | +1301112 | 13572 | -484 | 17 | +17 | 12
+Go | 3 | disconnect first | clients closed | 890832 | +17424 | 14148 | +92 | 1 | +1 | 0
+Go | 3 | disconnect first | server stopped | 846032 | -27376 | 14184 | +128 | 0 | +0 | 0
+C# | 3 | disconnect first | loaded | 3302512 | +474864 | 75020 | +804 | 18 | +17 | 12
+C# | 3 | disconnect first | clients closed | 3325160 | +497512 | 75184 | +968 | 2 | +1 | 0
+C# | 3 | disconnect first | server stopped | 3319656 | +492008 | 75184 | +968 | 1 | +0 | 0
+C# | 4 | shutdown first | loaded | 3499448 | +671800 | 75264 | +1048 | 18 | +17 | 12
+C# | 4 | shutdown first | server stopped | 3517872 | +690224 | 75636 | +1420 | 1 | +0 | 0
+Go | 4 | shutdown first | loaded | 2184808 | +1311400 | 12164 | -1892 | 17 | +17 | 12
+Go | 4 | shutdown first | server stopped | 912480 | +39072 | 13000 | -1056 | 0 | +0 | 0
+--- PASS: TestPortLifecycleComparison (9.88s)
+PASS

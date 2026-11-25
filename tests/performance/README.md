@@ -203,6 +203,29 @@ The pinned Go server passed its own disconnect, listener shutdown, and change no
 GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^Test(NoLeakOnDisconnect|NoLeakOnGracefulShutdown|ShutdownClosesListener|EndToEnd_ChangeNotify)$' -v ./smb/server
 ```
 
+### Paired lifecycle comparison
+
+```sh
+tests/performance/run-lifecycle.sh /path/to/go-smb-server 06e0b888ef142c611d11521f6e4cc6f82efb0570
+```
+
+The Linux runner builds clean Git snapshots of the pinned Go server and the selected managed revision, which defaults to `HEAD`. It uses one Go driver and a separate process for each server, with one server listening at a time. Each server warms four batches, then runs four measured batches with a fresh loopback listener and an empty disposable ext4 share for each batch in the recorded run. The runner alternates server order across measured pairs and balances client-first and server-first teardown. The recorded run used Go 1.26.0 at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and .NET SDK 10.0.114 with runtime 10.0.14 at `06e0b888ef142c611d11521f6e4cc6f82efb0570` on Linux 6.8.0-138-generic x86-64 with an AMD Ryzen 9 7950X and all 32 logical CPUs available. [Per-trial output](Results/lifecycle-06e0b88.txt)
+
+Each batch mounts 16 guest SMB 3.0.2 sessions. Four stay idle, four open existing files, and eight each open a directory and queue `CHANGE_NOTIFY`. The writers send the Direct-TCP header and the first 1 KiB of each SMB WRITE frame, then pause for the loaded sample. After resuming, the driver checks all four 96 KiB acknowledgments and exact file contents. It adds a file locally in each watched directory, verifies all eight notifications, then waits for eight replacement requests to return `STATUS_PENDING`. The pinned Go server sets a 200 ms read deadline per frame. The runner resumes each write as soon as sampling finishes and checks successful completion without a timing budget.
+
+With client-first teardown, the driver closes all client sockets and samples the server while its listener remains open. With server-first teardown, it cancels the Go serving context or disposes the managed server, waits for serving to finish and verifies EOF on all 16 client connections before closing client sockets. The last sample keeps the server process alive to observe retained memory across batches.
+
+- **Heap** is Go `runtime.MemStats.HeapAlloc` after `runtime.GC()` or .NET `GC.GetTotalMemory(false)` after forced compacting collections and finalizer drain. Each includes the runtime heap used by the server and its fixture, including shared pools. The driver runs outside the sampled process.
+- **RSS** is the server process's resident memory from `Rss` in `/proc/<pid>/smaps_rollup`, in KiB. It includes resident native memory and shared mappings. Heap and RSS are point-in-time observations without pass thresholds.
+- **Sockets and handles** are open socket descriptors and descriptors whose targets are the disposable share or paths beneath it, counted in the server's `/proc/<pid>/fd`. The loaded handles are the four files and eight directory handles opened by the clients. Socket deltas use each server's warm baseline, which had zero sockets for Go and one for .NET. Descriptor counts and client EOF confirm observable cleanup. The paired run does not track individual objects or pending operation reachability. The managed-only fixture above tracks its own objects with weak references.
+
+All four measured batches on both servers loaded 17 additional server sockets and 12 share descriptors. Both client-first trials on each server reached one additional socket for the listener and zero share descriptors before shutdown. Every stopped server reached zero additional sockets and zero share descriptors. The memory ranges below are relative to each process's warmed baseline.
+
+| Server | Loaded heap delta (B) | Stopped heap delta (B) | Loaded RSS delta (KiB) | Stopped RSS delta (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Go | +1,290,360 to +1,311,400 | −35,680 to +39,072 | −1,900 to +220 | −1,324 to +128 |
+| C# | +113,480 to +671,800 | +276,512 to +690,224 | +148 to +1,048 | +736 to +1,420 |
+
 ## Buffer copies and budgets
 
 ```sh
