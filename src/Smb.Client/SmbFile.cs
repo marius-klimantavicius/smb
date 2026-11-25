@@ -154,15 +154,26 @@ public sealed partial class SmbFile : Stream
         return encoded.Length;
     }
 
-    public override long Seek(long offset, SeekOrigin origin) => SeekAsync(offset, origin).GetAwaiter().GetResult();
-
-    public async Task<long> SeekAsync(long offset, SeekOrigin origin, CancellationToken cancellationToken = default)
+    public override long Seek(long offset, SeekOrigin origin)
     {
-        using var scope = new CancellationScope(share.ContextToken, cancellationToken);
+        EnsureOpen();
+        return SeekCoreAsync(offset, origin, requireOpen: true, default).GetAwaiter().GetResult();
+    }
+
+    /// <summary>Changes the file position. Begin and current seeks use the local position even after the handle is closed.</summary>
+    public Task<long> SeekAsync(long offset, SeekOrigin origin, CancellationToken cancellationToken = default) =>
+        SeekCoreAsync(offset, origin, requireOpen: false, cancellationToken);
+
+    private async Task<long> SeekCoreAsync(long offset, SeekOrigin origin, bool requireOpen,
+        CancellationToken cancellationToken)
+    {
+        bool needsOpenHandle = requireOpen || origin == SeekOrigin.End;
+        using var scope = new CancellationScope(needsOpenHandle ? share.ContextToken : default, cancellationToken);
         await AcquireAsync("seek", scope.Token).ConfigureAwait(false);
         try
         {
-            EnsureOpen();
+            if (needsOpenHandle)
+                EnsureOpen();
             position = origin switch
             {
                 SeekOrigin.Begin => offset,

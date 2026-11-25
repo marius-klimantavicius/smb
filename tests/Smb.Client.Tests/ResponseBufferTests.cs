@@ -24,6 +24,7 @@ internal static partial class ResponseBufferTests
         await TestWritePositionAsync(token);
         await TestCopyResultsAsync(token);
         await TestNegativeOffsetIoAsync(token);
+        await TestSeekAsync(token);
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
     }

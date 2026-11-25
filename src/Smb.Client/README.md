@@ -42,6 +42,8 @@ A token passed when dialing or mounting applies to that operation. Call `WithCon
 
 A stream read at EOF returns zero. Directory reads with a positive count return the final partial page, then throw `EndOfStreamException` when no entries remain. A zero or negative count returns all remaining entries, including an empty list at EOF. Remote access-denied and file-not-found statuses map to .NET exception types inside the corresponding `SmbPathException` or `SmbLinkException` and retain the original status as an inner `SmbResponseException`.
 
+`SmbFile.SeekAsync` with `SeekOrigin.Begin` or `SeekOrigin.Current` uses the local file position, including after `CloseAsync` or when the share's context is canceled. These seeks honor the cancellation token passed to `SeekAsync`. `SeekOrigin.End` requires an open handle and queries the server for the file length. The synchronous `Stream.Seek` and `Stream.Position` members throw `ObjectDisposedException` after close.
+
 `SmbCopyResult.BytesCopied` counts bytes from completed stream writes. A failed server-side copy reports `-1` and an `SmbLinkException`. On success, `SmbCopyResult.Error` is null. Argument validation and cancellation throw exceptions.
 
 `SmbShare.ReadFileAsync` and `SmbDirectoryFileSystem.ReadFileAsync` return the file contents through EOF. If a read fails, including when canceled, `SmbPathException.PartialData` exposes the bytes from completed read windows. A read window can span several SMB READ requests. A failure discards bytes received in that window. The property is empty when no data was completed, such as when the file could not be opened.
