@@ -30,13 +30,15 @@ dotnet build "$repo/tests/Smb.Server.Tests/Smb.Server.Tests.csproj" -c Release -
 host="$repo/src/Smb.Host/bin/Release/net10.0/Smb.Host.dll"
 test_host="$repo/tests/Smb.Server.Tests/bin/Release/net10.0/Smb.Server.Tests.dll"
 
-python3 - "$fixture" "$upstream" <<'PY'
+python3 - "$fixture" "$upstream" "$repo" <<'PY'
 import json
 from pathlib import Path
 import sys
 
-fixture, upstream = map(Path, sys.argv[1:])
+fixture, upstream, repo = map(Path, sys.argv[1:])
 replacements = {}
+notify_test = "change_notify_test.go"
+replacements[str(upstream / "smb/server" / notify_test)] = str(repo / "tests/Smb.Server.Tests/Reference" / notify_test)
 
 
 def source(name):
@@ -146,6 +148,8 @@ for name in Negotiate FullConversation QueryDirectory QueryInfoAndDeleteOnClose 
     esac
     go_test -run "^TestEndToEnd_${name}$"
 done
+
+go_test -run '^TestPortNotifyDirectoryChanges$'
 
 SMB_PASSWORD=secret start_host plain "$host" ntlm-auth --addr 127.0.0.1:0 --dir "$fixture/plain" --domain TEST --user alice
 export SMB_FIXTURE_PLAIN="$endpoint"
