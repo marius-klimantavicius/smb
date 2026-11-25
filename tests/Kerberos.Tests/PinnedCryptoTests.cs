@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using Smb.Kerberos;
 
@@ -6,6 +7,7 @@ internal static partial class PinnedCryptoTests
     internal static void Run()
     {
         ProfileSizes();
+        ProfileHashes();
         AesSha1StringToKey();
         AesSha2StringToKey();
         Des3StringToKey();
@@ -58,6 +60,39 @@ internal static partial class PinnedCryptoTests
             KerberosCryptography.ParseIterationParameters("80000000"));
         Equal("iteration parameters", "encode all bits", "ffffffff",
             KerberosCryptography.FormatIterationParameters(uint.MaxValue));
+    }
+
+    private static void ProfileHashes()
+    {
+        byte[] input = Enumerable.Range(0, 257).Select(static value => (byte)value).ToArray();
+        byte[] alternate = [0xff, 0x00, 0x80, 0x42, 0x0a];
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-hashes.txt")))
+        {
+            string[] fields = line.Split(' ');
+            EncryptionProfile profile = KerberosCryptography.GetProfile((EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture));
+            IEncryptionType contract = profile;
+            Func<HashAlgorithm> factory = contract.GetHashFunc();
+            using HashAlgorithm first = factory();
+            using HashAlgorithm second = factory();
+            Equal(profile.Name, "independent hash instances", false, ReferenceEquals(first, second));
+
+            first.TransformBlock(input, 0, 63, null, 0);
+            second.TransformBlock(alternate, 0, 2, null, 0);
+            first.TransformBlock(input, 63, 65, null, 0);
+            second.TransformFinalBlock(alternate, 2, alternate.Length - 2);
+            first.TransformFinalBlock(input, 128, input.Length - 128);
+            Bytes(profile.Name, "first streaming digest", fields[1], first.Hash);
+            Bytes(profile.Name, "second streaming digest", fields[2], second.Hash);
+
+            first.TransformBlock(input, 0, 63, null, 0);
+            first.Initialize();
+            first.TransformFinalBlock([], 0, 0);
+            Bytes(profile.Name, "empty digest after reset", fields[3], first.Hash);
+            Bytes(profile.Name, "first digest after reuse", fields[1], first.ComputeHash(input));
+
+            using HashAlgorithm fresh = profile.GetHashFunc()();
+            Bytes(profile.Name, "fresh empty digest", fields[3], fresh.ComputeHash([]));
+        }
     }
 
     private static void Rc4StringToKey()

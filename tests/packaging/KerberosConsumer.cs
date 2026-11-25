@@ -66,6 +66,7 @@ CheckCryptoPrimitives();
 CheckKeyGeneration(args[0]);
 CheckPasswordKeys(args[0]);
 CheckProfileSalts(args[0]);
+CheckProfileHashFactory();
 await CheckClientConfigAsync(args[0]);
 return await CheckMetadataAndLogging(args[0]);
 
@@ -377,6 +378,23 @@ static void CheckProfileSalts(string fixtures)
     Bytes(SHA256.HashData([.. "password"u8, .. saltBytes, .. "custom"u8]), externalKey.Value);
 }
 
+static void CheckProfileHashFactory()
+{
+    EncryptionProfile builtIn = KerberosCryptography.GetProfile(EncryptionType.Aes256CtsHmacSha384);
+    byte[] input = [0xff, 0x00, 0x42, 0x80, 0x0a];
+    using HashAlgorithm builtInHash = builtIn.GetHashFunc()();
+    Bytes(SHA384.HashData(input), builtInHash.ComputeHash(input));
+
+    IEncryptionType external = new ExternalHashProfile(SHA512.Create);
+    Func<HashAlgorithm> factory = external.GetHashFunc();
+    using HashAlgorithm first = factory();
+    using HashAlgorithm second = factory();
+    first.TransformBlock(input, 0, 2, null, 0);
+    Bytes(SHA512.HashData([]), second.ComputeHash([]));
+    first.TransformFinalBlock(input, 2, input.Length - 2);
+    Bytes(SHA512.HashData(input), first.Hash!);
+}
+
 static async Task<int> CheckMetadataAndLogging(string fixtures)
 {
     const int lmOwf = PacNtlmSupplementalCredentialFlagIndex.LmOwf;
@@ -571,4 +589,9 @@ sealed class ExternalByteSaltProfile : ExternalKeyGenerationProfile, IEncryption
 {
     public byte[] StringToKeyWithSaltBytes(string password, ReadOnlySpan<byte> salt, string? parameters)
         => SHA256.HashData([.. Encoding.UTF8.GetBytes(password), .. salt, .. Encoding.UTF8.GetBytes(parameters ?? DefaultParameters)]);
+}
+
+sealed class ExternalHashProfile(Func<HashAlgorithm> factory) : ExternalKeyGenerationProfile, IEncryptionType
+{
+    public Func<HashAlgorithm> GetHashFunc() => factory;
 }

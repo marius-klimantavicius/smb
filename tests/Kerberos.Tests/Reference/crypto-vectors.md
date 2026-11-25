@@ -28,6 +28,17 @@ Six RFC 3962 appendix B vectors verify raw AES ciphertext and next IV across par
 
 An independent AES-GCM implementation in the test assembly exercises the public `IEncryptionType` contract with an unregistered ID. The test covers key generation, opaque string-to-key parameters, the generic derivation and hash helpers, checksums, authenticated envelope round trips and rejection of invalid tags and mismatched identifiers. [Extension tests](../PinnedCryptoExtensionTests.cs)
 
+## Streaming hash factory
+
+The Go oracle invokes `EType.GetHashFunc` for all six built-ins. It interleaves writes into two instances from each factory and records both full digests and the empty digest after reset. The managed suite compares those digests, checks that reset discards pending input, and checks reuse and empty input on a fresh instance. The NuGet consumer checks an external profile that supplies its own SHA-512 factory. [Go oracle](profile_oracle.go) · [Fixture](profile-hashes.txt) · [Managed assertions](../PinnedCryptoTests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+From the pinned upstream `v8` module, regenerate the vectors and compare them with the committed fixture.
+
+```sh
+go run -mod=readonly /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.go hashes \
+  | diff -u /path/to/smb/tests/Kerberos.Tests/Reference/profile-hashes.txt -
+```
+
 ## Standalone profile salt bytes
 
 The Go oracle calls the public `EType.StringToKey` contract on all six profiles with a synthetic password. It records 22 results for UTF-8 with an embedded NUL, invalid UTF-8 with embedded NULs, and an empty salt, including four results with explicit AES iteration parameters. The managed suite compares the concrete and interface byte methods with those outputs and checks text calls for the UTF-8 and empty salts. The independent NuGet consumer verifies the typed key helper, rejection by an existing text-only custom profile, and exact forwarding of a sliced binary salt to an opted-in custom profile. [Go oracle](profile_oracle.go) · [Fixture](profile-salts.txt) · [Managed assertions](../PinnedCryptoStringToKeyTests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)

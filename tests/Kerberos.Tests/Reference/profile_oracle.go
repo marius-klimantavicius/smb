@@ -20,6 +20,10 @@ func main() {
 		profileSalts()
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "hashes" {
+		profileHashes()
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "rc4-unicode" {
 		profile, err := crypto.GetEtype(23)
 		if err != nil {
@@ -62,6 +66,30 @@ func main() {
 			}
 			fmt.Printf("%d %x %x %x %x %s\n", profileID, key, payload, ciphertext, checksum, iv)
 		}
+	}
+}
+
+func profileHashes() {
+	input := make([]byte, 257)
+	for i := range input {
+		input[i] = byte(i)
+	}
+	alternate := []byte{0xff, 0x00, 0x80, 0x42, 0x0a}
+	for _, id := range []int32{16, 17, 18, 19, 20, 23} {
+		profile, err := crypto.GetEtype(id)
+		if err != nil {
+			panic(err)
+		}
+		factory := profile.GetHashFunc()
+		first, second := factory(), factory()
+		first.Write(input[:63])
+		second.Write(alternate[:2])
+		first.Write(input[63:128])
+		second.Write(alternate[2:])
+		first.Write(input[128:])
+		digest := first.Sum(nil)
+		first.Reset()
+		fmt.Printf("%d %x %x %x\n", id, digest, second.Sum(nil), first.Sum(nil))
 	}
 }
 

@@ -63,6 +63,9 @@ public sealed record EncryptionProfile(
 
     public bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
         => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
+
+    /// <inheritdoc/>
+    public Func<HashAlgorithm> GetHashFunc() => IEncryptionType.CreateHashFactory(Hash);
 }
 
 public static class KerberosCryptography

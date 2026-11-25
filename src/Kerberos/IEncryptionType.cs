@@ -53,4 +53,25 @@ public interface IEncryptionType
     /// <exception cref="NotSupportedException">The profile has not implemented byte-salt derivation.</exception>
     byte[] StringToKeyWithSaltBytes(string password, ReadOnlySpan<byte> salt, string? parameters = null)
         => throw new NotSupportedException("This encryption profile does not support byte salts.");
+
+    /// <summary>Gets a factory for the profile's unkeyed streaming hash.</summary>
+    /// <remarks>
+    /// Each invocation of the factory returns an independent hash that the caller disposes.
+    /// The default implementation uses <see cref="Hash"/>. Custom profiles can supply their own factory.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">The default implementation has no factory for <see cref="Hash"/>.</exception>
+    Func<HashAlgorithm> GetHashFunc() => CreateHashFactory(Hash);
+
+    internal static Func<HashAlgorithm> CreateHashFactory(HashAlgorithmName hash) => hash.Name switch
+    {
+        "MD5" => MD5.Create,
+        "SHA1" => SHA1.Create,
+        "SHA256" => SHA256.Create,
+        "SHA384" => SHA384.Create,
+        "SHA512" => SHA512.Create,
+        "SHA3-256" => SHA3_256.Create,
+        "SHA3-384" => SHA3_384.Create,
+        "SHA3-512" => SHA3_512.Create,
+        _ => throw new NotSupportedException($"No streaming hash factory is available for '{hash.Name}'.")
+    };
 }
