@@ -179,6 +179,21 @@ GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFile(Close|ReadE
 
 The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
 
+## Pinned Go file offset boundary
+
+The pinned Go and managed clients both sent READ and WRITE offsets `0x7ffffffffffffffe` and `0x8000000000000000` for three-byte transfers with a two-byte negotiated limit. Positional I/O preserved position. Sequential I/O advanced to `-9223372036854775807`, and a subsequent operation failed because it started at a negative offset. Buffered copy in either direction reported two bytes and the negative-offset error on the next iteration. The server-side copy sent both second-chunk offsets with the high bit set and moved the source position to the reported EOF. The peers use synthetic file handles and simulate the server-side copy with control messages. [Go checks](Reference/file-offset_test.go) · [Managed checks](OffsetBoundaryTests.cs)
+
+From a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, with `port_root` set to the managed repository's absolute path, run the reference checks.
+
+```sh
+mkdir -p cmd/offset-boundary-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/file-offset_test.go" cmd/offset-boundary-oracle/
+GOWORK=off go test ./cmd/offset-boundary-oracle \
+    -run '^(TestFileOffsetBoundary|TestServerCopyOffsetBoundary)$' -v -count=1 -timeout=20s
+```
+
 ## Pinned Go directory iteration
 
 The probe exercises `File.Readdir`, `File.Readdirnames`, and `fs.ReadDirFile.ReadDir` through `DirFS.Open` against an authenticated loopback share. All three returned cached entries after explicit close or cancellation of the opening share context. A read requiring another page returned `*os.PathError` with operation `readdir` and path `entries`. After close, the Go client queried with a zero file ID and the host responded with `STATUS_INVALID_HANDLE`. After cancellation, the cause was `*smb2.ContextError` with `context.Canceled`. In both cases the two buffered entries were still available after the failed reads. With EOF already known, positive counts returned `io.EOF` and nonpositive counts returned an empty result, including for an empty directory. [Go probe](Reference/probe-go-directory-buffer.go) · [Pinned iteration](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1267-L1325)

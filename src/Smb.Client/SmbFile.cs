@@ -155,8 +155,9 @@ public sealed partial class SmbFile : Stream
                 if (amount == 0)
                     throw new SmbInternalException("the server does not support writing file data");
 
+                // Only the starting offset is validated. Later chunks can use the high bit of the wire offset.
                 byte[] packet = ClientRequestWire.EncodeWritePrefix(
-                    new(0, (uint)amount, checked((ulong)(offset + sent)), id, 0, 0, 0, 0, 0, default, default), default);
+                    new(0, (uint)amount, unchecked((ulong)(offset + sent)), id, 0, 0, 0, 0, 0, default, default), default);
                 ClientResponse response = await share.ExchangeAsync(CmdWrite, packet, cancellation, amount,
                     writeBuffer: buffer.Slice(sent, amount))
                     .ConfigureAwait(false);
@@ -572,7 +573,7 @@ public sealed partial class SmbFile : Stream
 
                 Memory<byte> destination = output is null ? buffer.Slice(count, amount) : output.GetMemory(amount)[..amount];
                 byte[] packet = ClientRequestWire.EncodeRead(
-                    new(0, 0, (uint)amount, checked((ulong)(offset + count)), id, 1, 0, 0, 0, 0), default);
+                    new(0, 0, (uint)amount, unchecked((ulong)(offset + count)), id, 1, 0, 0, 0, 0), default);
 
                 ClientResponse response = await share.ExchangeAsync(CmdRead, packet, cancellation, amount,
                     readBuffer: destination).ConfigureAwait(false);

@@ -129,7 +129,8 @@ public sealed partial class SmbFile
             for (int i = 0; i < count; i++)
             {
                 long offset = i * (long)chunk;
-                chunks[i] = new(sourceOffset + offset, targetOffset + offset, (uint)Math.Min(length - offset, chunk));
+                chunks[i] = new(unchecked(sourceOffset + offset), unchecked(targetOffset + offset),
+                    (uint)Math.Min(length - offset, chunk));
             }
 
             byte[] input = ClientCopyWire.EncodeCopy(sourceKey.Key.Span, chunks);

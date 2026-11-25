@@ -91,10 +91,14 @@ func record(fixture scenario) {
 }
 
 func handshake(conn net.Conn) {
+	handshakeWithIOLimit(conn, 1024*1024)
+}
+
+func handshakeWithIOLimit(conn net.Conn, limit uint32) {
 	reply(conn, receive(conn, w.SMB2_NEGOTIATE), 1, 0, &w.NegotiateResponse{
 		SecurityMode: w.SMB2_NEGOTIATE_SIGNING_ENABLED, DialectRevision: w.SMB210,
 		Capabilities:    w.SMB2_GLOBAL_CAP_LARGE_MTU,
-		MaxTransactSize: 1024 * 1024, MaxReadSize: 1024 * 1024, MaxWriteSize: 1024 * 1024,
+		MaxTransactSize: 1024 * 1024, MaxReadSize: limit, MaxWriteSize: limit,
 		SystemTime: &w.Filetime{}, ServerStartTime: &w.Filetime{},
 	})
 

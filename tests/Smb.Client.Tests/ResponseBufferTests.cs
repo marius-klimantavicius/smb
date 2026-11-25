@@ -32,6 +32,8 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestWritePositionAsync);
         await RunScenarioAsync(TestCopyResultsAsync);
         await RunScenarioAsync(TestNegativeOffsetIoAsync);
+        await RunScenarioAsync(TestOffsetBoundaryIoAsync);
+        await RunScenarioAsync(TestOffsetBoundaryServerCopyAsync);
         await RunScenarioAsync(TestSeekAsync);
         await RunScenarioAsync(TestFileCloseAsync);
         await RunScenarioAsync(TestDeadlinesAsync);
@@ -806,7 +808,7 @@ internal static partial class ResponseBufferTests
             }
         }
 
-        internal async Task<SmbSession> EstablishSessionAsync(CancellationToken token)
+        internal async Task<SmbSession> EstablishSessionAsync(CancellationToken token, uint ioLimit = MaxPayload)
         {
             var credentials = new MemoryCredentials();
             credentials.Add("FIXTURE", "local", "synthetic");
@@ -816,7 +818,7 @@ internal static partial class ResponseBufferTests
             Message negotiate = await ReceiveAsync(CmdNegotiate, token);
             byte[] parameters = ClientResponseWire.EncodeNegotiate(
                 new(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
-                    MaxPayload, MaxPayload, MaxPayload, default, default, 0, 0, 0, default, default), null);
+                    MaxPayload, ioLimit, ioLimit, default, default, 0, 0, 0, default, default), null);
             await RespondAsync(negotiate, parameters, token);
 
             Message setup = await ReceiveAsync(CmdSessionSetup, token);
@@ -832,9 +834,9 @@ internal static partial class ResponseBufferTests
             return new SmbSession(Client, "loopback", default);
         }
 
-        internal async Task<SmbShare> MountAsync(CancellationToken token)
+        internal async Task<SmbShare> MountAsync(CancellationToken token, uint ioLimit = MaxPayload)
         {
-            SmbSession session = await EstablishSessionAsync(token);
+            SmbSession session = await EstablishSessionAsync(token, ioLimit);
             return await CompleteMountAsync(session.MountAsync("fixture", token), token);
         }
 
