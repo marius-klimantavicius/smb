@@ -55,12 +55,12 @@ client	Settings.JSON	method	v8/client/settings.go:82	exact	KerberosClientOptions
 client	Settings.Logger	method	v8/client/settings.go:70	exact	KerberosClientOptions.Logger	src/Kerberos/KerberosClient.cs:15	—
 config	Config	type	v8/config/krb5conf.go:24	exact	KerberosConfiguration	src/Kerberos/KerberosConfiguration.cs:364	—
 config	Config.DomainRealm	field	v8/config/krb5conf.go:27	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:397	SetDomainRealms publishes an ordinal map. Null and empty inputs emit null and {} in JSON. SetDomainRealm adds or replaces a mapping.
-config	Config.GetKDCs	method	v8/config/hosts.go:14	exact	KerberosConfiguration.GetKdcEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:755	—
-config	Config.GetKpasswdServers	method	v8/config/hosts.go:62	exact	KerberosConfiguration.GetPasswordEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:768	—
+config	Config.GetKDCs	method	v8/config/hosts.go:14	exact	KerberosConfiguration.GetKdcEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:756	—
+config	Config.GetKpasswdServers	method	v8/config/hosts.go:62	exact	KerberosConfiguration.GetPasswordEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:769	—
 config	Config.JSON	method	v8/config/krb5conf.go:726	exact	KerberosConfiguration.ToJson	src/Kerberos/KerberosConfigurationJson.cs:12	—
 config	Config.LibDefaults	field	v8/config/krb5conf.go:25	exact	KerberosConfiguration.Defaults	src/Kerberos/KerberosConfiguration.cs:379	SetDefaults publishes a replacement defaults record. SetDefaultRealm edits the default realm.
 config	Config.Realms	field	v8/config/krb5conf.go:26	surface	KerberosConfiguration.Realms	src/Kerberos/KerberosConfiguration.cs:388	SetRealms preserves order and duplicate names. Null and empty inputs emit null and [] in JSON. ReplaceRealm edits one entry by index.
-config	Config.ResolveRealm	method	v8/config/krb5conf.go:498	exact	KerberosConfiguration.ResolveRealm	src/Kerberos/KerberosConfiguration.cs:742	—
+config	Config.ResolveRealm	method	v8/config/krb5conf.go:498	exact	KerberosConfiguration.ResolveRealm	src/Kerberos/KerberosConfiguration.cs:743	—
 config	DomainRealm	type	v8/config/krb5conf.go:463	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:397	SetDomainRealms copies entries with ordinal keys. The getter exposes an empty dictionary for a nil map.
 config	Invalid	type	v8/config/error.go:16	surface	KerberosConfigurationError.Invalid	src/Kerberos/KerberosConfiguration.cs:349	Discriminant on KerberosConfigurationException.Kind.
 config	Invalid.Error	method	v8/config/error.go:21	surface	System.Exception.Message	System.Private.CoreLib::System.Exception.Message	Readable message on KerberosConfigurationException.
