@@ -13,6 +13,36 @@ internal static class ClientWire
     internal const uint NotifyEnumDirectory = 0x0000010C;
     internal const uint StoppedOnSymlink = 0x8000002D;
 
+    internal static int ContextListLength(int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
+    {
+        int size = start;
+        if (contexts is not null)
+        {
+            foreach (ReadOnlyMemory<byte> context in contexts)
+                size = checked(Align8(size) + context.Length);
+        }
+        return size;
+    }
+
+    internal static uint WriteContexts(Span<byte> bytes, int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts,
+        bool updateNext)
+    {
+        if (contexts is not { Count: > 0 })
+            return 0;
+
+        int offset = Align8(start);
+        int first = offset;
+        for (int i = 0; i < contexts.Count; i++)
+        {
+            ReadOnlySpan<byte> context = contexts[i].Span;
+            context.CopyTo(bytes[offset..]);
+            if (updateNext && i < contexts.Count - 1)
+                Put32(bytes[offset..], (uint)context.Length);
+            offset = Align8(offset + context.Length);
+        }
+        return (uint)(HeaderSize + first);
+    }
+
     internal static ushort U16(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt16LittleEndian(bytes);
     internal static uint U32(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt32LittleEndian(bytes);
     internal static ulong U64(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt64LittleEndian(bytes);
@@ -64,30 +94,19 @@ internal static class ClientWire
 
     internal static SmbResponseException DecodeError(uint status, ReadOnlyMemory<byte> body)
     {
-        Check(body.Span, 8, 9, "error response");
-        uint size = U32(body.Span[4..]);
-        if (size > body.Length - 8)
-            throw Broken("error response");
-
-        ReadOnlyMemory<byte> data = body.Slice(8, (int)size);
-        int count = body.Span[2];
-        if (count == 0)
+        ClientErrorResponse response = ClientErrorWire.DecodeError(body);
+        ReadOnlyMemory<byte> data = response.Data;
+        if (response.ContextCount == 0)
             return new(status, [data]);
 
-        var contexts = new ReadOnlyMemory<byte>[count];
-        for (int i = 0; i < count; i++)
+        var contexts = new ReadOnlyMemory<byte>[response.ContextCount];
+        for (int i = 0; i < contexts.Length; i++)
         {
-            if (data.Length < 8)
+            ClientErrorContext context = ClientErrorWire.DecodeContext(data);
+            contexts[i] = context.Data;
+            if (context.Next > data.Length)
                 throw Broken("error context response");
-            uint itemSize = U32(data.Span);
-            if (itemSize > data.Length - 8)
-                throw Broken("error context response");
-            contexts[i] = data.Slice(8, (int)itemSize);
-
-            int next = Align8(8 + (int)itemSize);
-            if (next > data.Length)
-                throw Broken("error context response");
-            data = data[next..];
+            data = data[context.Next..];
         }
 
         return new(status, contexts);

@@ -75,21 +75,22 @@ internal sealed class ClientConnection : IAsyncDisposable
             throw new SmbInvalidResponseException(
                 $"expected status: {new SmbResponseException(StatusMoreProcessingRequired).Message}, got {new SmbResponseException(response.Header.Status).Message}");
 
-        (ushort flags, ReadOnlyMemory<byte> challenge) = DecodeSetup(response.Accept(CmdSessionSetup));
+        ClientSessionSetupResponse challenge = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
         SessionId = response.Header.SessionId;
-        CheckSigningFlags(flags);
+        CheckSigningFlags(challenge.Flags);
         if (Parameters.UsePreauthentication)
         {
             SmbPreauthentication.Update(preauth, setup);
             SmbPreauthentication.Update(preauth, response.Packet.Span);
         }
 
-        byte[] authenticate = AuthenticationToken(() => spnego.Authenticate(challenge.Span));
+        byte[] authenticate = AuthenticationToken(() => spnego.Authenticate(challenge.Token.Span));
         setup = CreateSetup(authenticate);
         response = await ExchangeAsync(CmdSessionSetup, setup, token).ConfigureAwait(false);
         if (response.Header.SessionId != SessionId)
             throw new SmbInvalidResponseException($"expected session id: {SessionId}, got {response.Header.SessionId}");
-        (sessionFlags, ReadOnlyMemory<byte> finalToken) = DecodeSetup(response.Accept(CmdSessionSetup));
+        ClientSessionSetupResponse final = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
+        sessionFlags = final.Flags;
         if (response.Header.Status != StatusSuccess)
             throw Broken("session setup response");
 
@@ -115,7 +116,7 @@ internal sealed class ClientConnection : IAsyncDisposable
 
         AuthenticationToken(() =>
         {
-            spnego.Complete(finalToken.Span);
+            spnego.Complete(final.Token.Span);
             return [];
         });
         Volatile.Write(ref authenticated, true);
@@ -239,24 +240,9 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
     }
 
-    private byte[] CreateSetup(ReadOnlySpan<byte> token)
-    {
-        byte[] packet = Request(25, 24 + Math.Max(1, token.Length));
-        Span<byte> body = packet.Body();
-        body[3] = (byte)(Parameters.RequireSigning ? SigningRequired : SigningEnabled);
-        Put32(body[4..], Parameters.Capabilities & CapDFS);
-        Put16(body[12..], HeaderSize + 24);
-        Put16(body[14..], checked((ushort)token.Length));
-        token.CopyTo(body[24..]);
-        return packet;
-    }
-
-    private static (ushort Flags, ReadOnlyMemory<byte> Token) DecodeSetup(ReadOnlyMemory<byte> body)
-    {
-        Check(body.Span, 8, 9, "session setup response");
-        return (U16(body.Span[2..]), Buffer(body, U16(body.Span[4..]), U16(body.Span[6..]),
-            8, "session setup response"));
-    }
+    private byte[] CreateSetup(ReadOnlySpan<byte> token) =>
+        ClientRequestWire.EncodeSessionSetup(0, (byte)(Parameters.RequireSigning ? SigningRequired : SigningEnabled),
+            Parameters.Capabilities & CapDFS, 0, 0, token);
 
     private void CheckSigningFlags(ushort flags)
     {
@@ -519,9 +505,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                 {
                     try
                     {
-                        ReadOnlyMemory<byte> body = packet[HeaderSize..];
-                        Check(body.Span, 16, 17, "read response");
-                        ReadOnlyMemory<byte> data = Buffer(body, body.Span[2], U32(body.Span[4..]), 16, "read response");
+                        ReadOnlyMemory<byte> data = ClientResponseWire.DecodeRead(packet[HeaderSize..]).Data;
                         if (data.Length > readLength)
                             throw Broken("read response");
 

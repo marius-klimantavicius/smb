@@ -308,10 +308,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         newPath = ValidatePath("rename to", newPath);
         try
         {
-            byte[] name = Utf16(newPath);
-            byte[] info = new byte[20 + name.Length];
-            Put32(info.AsSpan(16), (uint)name.Length);
-            name.CopyTo(info, 20);
+            byte[] info = ClientMetadataWire.EncodeRename(0, 0, newPath);
             SmbFile file = await OpenHandleAsync(oldPath, DeleteAccess, AttributeNormal, ShareDelete,
                 FileOpen, OpenReparsePoint, false, false, false, cancellationToken).ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
@@ -378,7 +375,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 try
                 {
-                    await file.SetInfoAsync(FileDispositionInformation, new byte[] { 1 }, cancellationToken)
+                    await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1), cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (Exception error) when (IsOperationError(error))
@@ -431,9 +428,8 @@ public sealed partial class SmbShare : IAsyncDisposable
                 .ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
-                byte[] info = new byte[40];
-                Put64(info.AsSpan(8), GoFiletime(accessTime));
-                Put64(info.AsSpan(16), GoFiletime(modificationTime));
+                byte[] info = ClientMetadataWire.EncodeBasic(new(default, ClientFiletime.FromDateTimeOffset(accessTime),
+                    ClientFiletime.FromDateTimeOffset(modificationTime), default, 0));
                 await file.SetInfoAsync(FileBasicInfoClass, info, cancellationToken).ConfigureAwait(false);
                 return 0;
             }, cancellationToken).ConfigureAwait(false);
@@ -558,9 +554,9 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             if (tree.Disconnected)
                 return;
-            ClientResponse response = await tree.Connection.ExchangeAsync(CmdTreeDisconnect, Request(4, 4), scope.Token,
+            ClientResponse response = await tree.Connection.ExchangeAsync(CmdTreeDisconnect, ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), scope.Token,
                 tree.Id, tree.Flags).ConfigureAwait(false);
-            Check(response.Accept(CmdTreeDisconnect).Span, 4, 4, "tree disconnect response");
+            ClientResponseWire.DecodeEmpty(CmdTreeDisconnect, response.Accept(CmdTreeDisconnect).Span);
             tree.Disconnected = true;
         }
         finally
@@ -577,7 +573,7 @@ public sealed partial class SmbShare : IAsyncDisposable
                 OpenReparsePoint, false, false, false, token).ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
-                await file.SetInfoAsync(FileDispositionInformation, new byte[] { 1 }, token).ConfigureAwait(false);
+                await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1), token).ConfigureAwait(false);
                 return 0;
             }, token).ConfigureAwait(false);
         }
@@ -615,7 +611,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             ClientResponse response = await ExchangeAsync(CmdCreate, packet, token).ConfigureAwait(false);
             try
             {
-                (WireId id, SmbFileStat stat) = Opened(name, response.Accept(CmdCreate).Span);
+                (WireId id, SmbFileStat stat) = Opened(name, response.Accept(CmdCreate));
                 return new SmbFile(this, id, name, stat, canRead, canWrite);
             }
             catch (SmbResponseException error) when (follow && error.Status == StoppedOnSymlink && error.ErrorData.Count != 0)
@@ -665,11 +661,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         return false;
     }
 
-    private static ulong GoFiletime(DateTimeOffset time)
-    {
-        long nanoseconds = unchecked((time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);
-        return (ulong)(nanoseconds / 100 + 116_444_736_000_000_000);
-    }
+
 }
 
 internal sealed class SmbNameComparer : IComparer<string>

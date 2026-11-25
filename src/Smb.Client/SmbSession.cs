@@ -1,5 +1,4 @@
 using Smb.Cryptography;
-using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
 namespace Smb.Client;
@@ -29,7 +28,7 @@ public sealed partial class SmbSession : IAsyncDisposable
     public async Task LogoffAsync(CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(this.cancellationToken, cancellationToken);
-        ClientResponse response = await connection.ExchangeAsync(CmdLogoff, Request(4, 4), scope.Token)
+        ClientResponse response = await connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Token)
             .ConfigureAwait(false);
         response.Accept(CmdLogoff);
         await connection.DisposeAsync().ConfigureAwait(false);
@@ -44,16 +43,11 @@ public sealed partial class SmbSession : IAsyncDisposable
         SmbPath.ValidateMount(path);
 
         using var scope = new CancellationScope(this.cancellationToken, cancellationToken);
-        byte[] encodedName = Utf16(path);
-        byte[] packet = Request(9, 8 + encodedName.Length);
-        Put16(packet.Body()[4..], HeaderSize + 8);
-        Put16(packet.Body()[6..], checked((ushort)encodedName.Length));
-        encodedName.CopyTo(packet.Body()[8..]);
+        byte[] packet = ClientRequestWire.EncodeTreeConnect(0, path);
         ClientResponse response = await connection.ExchangeAsync(CmdTreeConnect, packet, scope.Token)
             .ConfigureAwait(false);
-        ReadOnlyMemory<byte> body = response.Accept(CmdTreeConnect);
-        Check(body.Span, 16, 16, "tree connect response");
-        var tree = new SmbTree(connection, path, response.Header.TreeId, U32(body.Span[4..]));
+        ClientTreeConnectResponse treeResponse = ClientResponseWire.DecodeTreeConnect(response.Accept(CmdTreeConnect).Span);
+        var tree = new SmbTree(connection, path, response.Header.TreeId, treeResponse.ShareFlags);
         return new SmbShare(tree, default);
     }
 

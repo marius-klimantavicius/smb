@@ -1,0 +1,190 @@
+using static Smb.Client.ClientWire;
+
+namespace Smb.Client;
+
+internal static class ClientMetadataWire
+{
+    internal static byte[] EncodeRename(byte replaceIfExists, ulong rootDirectory, string name) =>
+        EncodeFileNameInformation(replaceIfExists, rootDirectory, name);
+
+    internal static byte[] EncodeLink(byte replaceIfExists, ulong rootDirectory, string name) =>
+        EncodeFileNameInformation(replaceIfExists, rootDirectory, name);
+
+    private static byte[] EncodeFileNameInformation(byte replaceIfExists, ulong rootDirectory, string name)
+    {
+        byte[] filename = Utf16(name);
+        var bytes = new byte[20 + filename.Length];
+        bytes[0] = replaceIfExists;
+        Put64(bytes.AsSpan(8), rootDirectory);
+        Put32(bytes.AsSpan(16), (uint)filename.Length);
+        filename.CopyTo(bytes, 20);
+        return bytes;
+    }
+
+    internal static byte[] EncodeDisposition(byte deletePending) => [deletePending, 0, 0, 0];
+
+    internal static byte[] EncodePosition(long offset) => EncodeInt64(offset);
+    internal static long DecodePosition(ReadOnlySpan<byte> bytes) => DecodeInt64(bytes, "file position information");
+
+    internal static byte[] EncodeEndOfFile(long size) => EncodeInt64(size);
+    internal static long DecodeEndOfFile(ReadOnlySpan<byte> bytes) => DecodeInt64(bytes, "end of file information");
+
+    internal static long DecodeInternal(ReadOnlySpan<byte> bytes) => DecodeInt64(bytes, "file internal information");
+    internal static uint DecodeEa(ReadOnlySpan<byte> bytes) => DecodeUInt32(bytes, "file EA information");
+    internal static uint DecodeAccess(ReadOnlySpan<byte> bytes) => DecodeUInt32(bytes, "file access information");
+    internal static uint DecodeMode(ReadOnlySpan<byte> bytes) => DecodeUInt32(bytes, "file mode information");
+    internal static uint DecodeAlignment(ReadOnlySpan<byte> bytes) => DecodeUInt32(bytes, "file alignment information");
+
+    internal static string DecodeName(ReadOnlySpan<byte> bytes)
+    {
+        uint length = DecodeUInt32(bytes, "file name information");
+        if (length > bytes.Length - 4)
+            throw Broken("file name information");
+        return Utf16(bytes.Slice(4, (int)length));
+    }
+
+    internal static byte[] EncodeBasic(ClientFileBasicInformation info)
+    {
+        var bytes = new byte[40];
+        Span<byte> fields = bytes;
+        Put64(fields, info.CreationTime.Value);
+        Put64(fields[8..], info.LastAccessTime.Value);
+        Put64(fields[16..], info.LastWriteTime.Value);
+        Put64(fields[24..], info.ChangeTime.Value);
+        Put32(fields[32..], info.FileAttributes);
+        return bytes;
+    }
+
+    internal static ClientFileBasicInformation DecodeBasic(ReadOnlySpan<byte> bytes)
+    {
+        Need(bytes, 40, "file basic information");
+        return new(new(U64(bytes)), new(U64(bytes[8..])), new(U64(bytes[16..])), new(U64(bytes[24..])), U32(bytes[32..]));
+    }
+
+    internal static ClientFileStandardInformation DecodeStandard(ReadOnlySpan<byte> bytes)
+    {
+        Need(bytes, 24, "file standard information");
+        return new((long)U64(bytes), (long)U64(bytes[8..]), U32(bytes[16..]), bytes[20], bytes[21]);
+    }
+
+    internal static ClientFileAllInformation DecodeAll(ReadOnlyMemory<byte> bytes)
+    {
+        Need(bytes.Span, 96, "query info response");
+        return new(bytes);
+    }
+
+    internal static ClientQuotaInformation DecodeQuota(ReadOnlySpan<byte> bytes)
+    {
+        const string format = "file quota information";
+        Need(bytes, 40, format);
+        uint sidLength = U32(bytes[4..]);
+        if (sidLength > bytes.Length - 40)
+            throw Broken(format);
+        return new(U32(bytes), sidLength, new(U64(bytes[8..])), (long)U64(bytes[16..]),
+            (long)U64(bytes[24..]), (long)U64(bytes[32..]), ClientSid.Decode(bytes.Slice(40, (int)sidLength)));
+    }
+
+    internal static byte[] EncodeQueryQuota(bool returnSingle, bool restartScan, ReadOnlySpan<ClientSid> sids)
+    {
+        int length = 16;
+        foreach (ClientSid sid in sids)
+            length += sid.Size + (sids.Length == 1 ? 0 : 8);
+
+        byte[] result = new byte[length];
+        Span<byte> fields = result;
+        fields[0] = returnSingle ? (byte)1 : (byte)0;
+        fields[1] = restartScan ? (byte)1 : (byte)0;
+        switch (sids.Length)
+        {
+            case 0:
+                break;
+            case 1:
+                sids[0].Encode(fields[16..]);
+                Put32(fields[8..], (uint)sids[0].Size);
+                break;
+            default:
+                Put32(fields[4..], 1);
+                int offset = 16;
+                foreach (ClientSid sid in sids)
+                {
+                    Put32(fields[offset..], (uint)(offset + sid.Size));
+                    Put32(fields[(offset + 4)..], (uint)sid.Size);
+                    sid.Encode(fields[(offset + 8)..]);
+                    offset += 8 + sid.Size;
+                }
+                break;
+        }
+        return result;
+    }
+
+    internal static void Need(ReadOnlySpan<byte> bytes, int size, string format)
+    {
+        if (bytes.Length < size)
+            throw Broken(format);
+    }
+
+    private static long DecodeInt64(ReadOnlySpan<byte> bytes, string format)
+    {
+        Need(bytes, 8, format);
+        return (long)U64(bytes);
+    }
+
+    private static uint DecodeUInt32(ReadOnlySpan<byte> bytes, string format)
+    {
+        Need(bytes, 4, format);
+        return U32(bytes);
+    }
+
+    private static byte[] EncodeInt64(long number)
+    {
+        var bytes = new byte[8];
+        Put64(bytes, (ulong)number);
+        return bytes;
+    }
+}
+
+internal readonly record struct ClientFiletime(ulong Value)
+{
+    private const long UnixFiletimeOffset = 116_444_736_000_000_000;
+
+    internal uint LowDateTime => (uint)Value;
+    internal uint HighDateTime => (uint)(Value >> 32);
+    internal long Nanoseconds => unchecked(((long)Value - UnixFiletimeOffset) * 100);
+
+    internal DateTimeOffset ToDateTimeOffset() => DateTimeOffset.UnixEpoch.AddTicks(Nanoseconds / 100);
+
+    internal static ClientFiletime FromDateTimeOffset(DateTimeOffset value) =>
+        FromNanoseconds(unchecked((value.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100));
+
+    internal static ClientFiletime FromNanoseconds(long nanoseconds) =>
+        new((ulong)(nanoseconds / 100 + UnixFiletimeOffset));
+}
+
+internal readonly record struct ClientFileBasicInformation(
+    ClientFiletime CreationTime, ClientFiletime LastAccessTime, ClientFiletime LastWriteTime, ClientFiletime ChangeTime,
+    uint FileAttributes)
+{
+    internal SmbFileStat Stat(string name, long size, long allocation) =>
+        new(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.ToDateTimeOffset(),
+            LastAccessTime.ToDateTimeOffset(), LastWriteTime.ToDateTimeOffset(), ChangeTime.ToDateTimeOffset());
+}
+
+internal readonly record struct ClientFileStandardInformation(
+    long AllocationSize, long EndOfFile, uint NumberOfLinks, byte DeletePending, byte Directory);
+
+internal readonly struct ClientFileAllInformation(ReadOnlyMemory<byte> bytes)
+{
+    internal ClientFileBasicInformation Basic => ClientMetadataWire.DecodeBasic(bytes.Span[..40]);
+    internal ClientFileStandardInformation Standard => ClientMetadataWire.DecodeStandard(bytes.Span[40..64]);
+    internal long IndexNumber => ClientMetadataWire.DecodeInternal(bytes.Span[64..72]);
+    internal uint EaSize => ClientMetadataWire.DecodeEa(bytes.Span[72..76]);
+    internal uint AccessFlags => ClientMetadataWire.DecodeAccess(bytes.Span[76..80]);
+    internal long CurrentByteOffset => ClientMetadataWire.DecodePosition(bytes.Span[80..88]);
+    internal uint Mode => ClientMetadataWire.DecodeMode(bytes.Span[88..92]);
+    internal uint AlignmentRequirement => ClientMetadataWire.DecodeAlignment(bytes.Span[92..96]);
+    internal string Name => ClientMetadataWire.DecodeName(bytes.Span[96..]);
+}
+
+internal readonly record struct ClientQuotaInformation(
+    uint NextEntryOffset, uint SidLength, ClientFiletime ChangeTime,
+    long QuotaUsed, long QuotaThreshold, long QuotaLimit, ClientSid Sid);

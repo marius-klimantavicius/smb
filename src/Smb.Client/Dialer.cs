@@ -15,7 +15,7 @@ public sealed class Dialer
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
         Validate();
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
             try

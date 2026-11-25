@@ -122,16 +122,12 @@ public sealed partial class SmbFile : Stream
                 if (amount == 0)
                     throw new SmbInternalException("the server does not support writing file data");
 
-                byte[] packet = WithId(49, 48, 16, id);
-                Put16(packet.Body()[2..], HeaderSize + 48);
-                Put32(packet.Body()[4..], (uint)amount);
-                Put64(packet.Body()[8..], checked((ulong)(offset + sent)));
+                byte[] packet = ClientRequestWire.EncodeWritePrefix(
+                    new(0, (uint)amount, checked((ulong)(offset + sent)), id, 0, 0, 0, 0, 0, default, default), default);
                 ClientResponse response = await share.ExchangeAsync(CmdWrite, packet, cancellationToken, amount,
                     writeBuffer: buffer.Slice(sent, amount))
                     .ConfigureAwait(false);
-                ReadOnlyMemory<byte> body = response.Accept(CmdWrite);
-                Check(body.Span, 16, 17, "write response");
-                uint count = U32(body.Span[4..]);
+                uint count = ClientResponseWire.DecodeWrite(response.Accept(CmdWrite).Span).Count;
                 if (count == 0 || count > U32(packet.Body()[4..]))
                     throw Broken("write response");
                 sent += (int)count;
@@ -185,12 +181,9 @@ public sealed partial class SmbFile : Stream
         {
             ReadOnlyMemory<byte> info = await QueryInfoAsync(InfoFile, FileAllInformation, MaxTransactSize,
                 cancellationToken).ConfigureAwait(false);
-            if (info.Length < 96)
-                throw Broken("query info response");
-
-            ReadOnlySpan<byte> bytes = info.Span;
-            return SmbFileStat.FromTimeFields(SmbPath.Base(Name), (long)U64(bytes[48..]),
-                (long)U64(bytes[40..]), U32(bytes[32..]), bytes);
+            ClientFileAllInformation all = ClientMetadataWire.DecodeAll(info);
+            ClientFileStandardInformation standard = all.Standard;
+            return all.Basic.Stat(SmbPath.Base(Name), standard.EndOfFile, standard.AllocationSize);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -217,9 +210,9 @@ public sealed partial class SmbFile : Stream
         try
         {
             EnsureOpen();
-            ClientResponse response = await share.ExchangeAsync(CmdFlush, WithId(24, 24, 8, id), cancellationToken)
+            ClientResponse response = await share.ExchangeAsync(CmdFlush, ClientRequestWire.EncodeFlush(id), cancellationToken)
                 .ConfigureAwait(false);
-            Check(response.Accept(CmdFlush).Span, 4, 4, "flush response");
+            ClientResponseWire.DecodeEmpty(CmdFlush, response.Accept(CmdFlush).Span);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -341,9 +334,9 @@ public sealed partial class SmbFile : Stream
             if (Volatile.Read(ref closed))
                 return;
 
-            ClientResponse response = await share.ExchangeAsync(CmdClose, WithId(24, 24, 8, id), scope.Token)
+            ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), scope.Token)
                 .ConfigureAwait(false);
-            Check(response.Accept(CmdClose).Span, 60, 60, "close response");
+            _ = ClientResponseWire.DecodeClose(response.Accept(CmdClose).Span);
             Volatile.Write(ref closed, true);
         }
         finally
@@ -366,13 +359,8 @@ public sealed partial class SmbFile : Stream
     internal async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryAsync(string pattern, CancellationToken token)
     {
         EnsureOpen();
-        byte[] name = Utf16(pattern);
-        byte[] packet = WithId(33, 32 + Math.Max(1, name.Length), 8, id);
-        packet.Body()[2] = FileDirectoryInformation;
-        Put16(packet.Body()[24..], HeaderSize + 32);
-        Put16(packet.Body()[26..], checked((ushort)name.Length));
-        Put32(packet.Body()[28..], (uint)MaxTransactSize);
-        name.CopyTo(packet.Body()[32..]);
+        byte[] packet = ClientRequestWire.EncodeQueryDirectory(FileDirectoryInformation, 0, 0, id,
+            (uint)MaxTransactSize, pattern);
 
         ClientResponse response = await share.ExchangeAsync(CmdQueryDirectory, packet, token, MaxTransactSize)
             .ConfigureAwait(false);
@@ -387,50 +375,26 @@ public sealed partial class SmbFile : Stream
         int payload = Math.Max(input.Length, maxOutput);
         CheckTransactSize(payload);
 
-        byte[] packet = WithId(57, 56 + Math.Max(1, input.Length), 8, id);
-        Put32(packet.Body()[4..], control);
-        if (!input.IsEmpty)
-        {
-            Put32(packet.Body()[24..], HeaderSize + 56);
-            Put32(packet.Body()[28..], (uint)input.Length);
-            input.Span.CopyTo(packet.Body()[56..]);
-        }
-        Put32(packet.Body()[44..], (uint)maxOutput);
-        Put32(packet.Body()[48..], 1);
+        byte[] packet = ClientRequestWire.EncodeIoctl(new(control, id, 0, 0, 0, 0, 0, (uint)maxOutput, 1, input));
 
         ClientResponse response = await share.ExchangeAsync(CmdIoctl, packet, token, payload).ConfigureAwait(false);
-        ReadOnlyMemory<byte> body = response.Accept(CmdIoctl, admitOverflow);
-        const string format = "ioctl response";
-        Check(body.Span, 48, 49, format);
-        _ = Buffer(body, U32(body.Span[24..]), U32(body.Span[28..]), 48, format);
-        return (Buffer(body, U32(body.Span[32..]), U32(body.Span[36..]), 48, format), response.Header.Status);
+        ClientIoctlResponse ioctl = ClientResponseWire.DecodeIoctl(response.Accept(CmdIoctl, admitOverflow));
+        return (ioctl.Output, response.Header.Status);
     }
 
     internal async Task SetInfoAsync(byte infoClass, ReadOnlyMemory<byte> data, CancellationToken token)
     {
         EnsureOpen();
         CheckTransactSize(data.Length);
-        byte[] packet = WithId(33, 32 + Math.Max(1, data.Length), 16, id);
-        packet.Body()[2] = InfoFile;
-        packet.Body()[3] = infoClass;
-        if (!data.IsEmpty)
-        {
-            Put32(packet.Body()[4..], (uint)data.Length);
-            Put16(packet.Body()[8..], HeaderSize + 32);
-            data.Span.CopyTo(packet.Body()[32..]);
-        }
+        byte[] packet = ClientRequestWire.EncodeSetInfo(new(InfoFile, infoClass, 0, 0, 0, id, data));
 
         ClientResponse response = await share.ExchangeAsync(CmdSetInfo, packet, token, data.Length)
             .ConfigureAwait(false);
-        Check(response.Accept(CmdSetInfo).Span, 2, 2, "set info response");
+        ClientResponseWire.DecodeEmpty(CmdSetInfo, response.Accept(CmdSetInfo).Span);
     }
 
-    internal Task TruncateCoreAsync(long size, CancellationToken token)
-    {
-        var bytes = new byte[8];
-        Put64(bytes, (ulong)size);
-        return SetInfoAsync(FileEndOfFileInformation, bytes, token);
-    }
+    internal Task TruncateCoreAsync(long size, CancellationToken token) =>
+        SetInfoAsync(FileEndOfFileInformation, ClientMetadataWire.EncodeEndOfFile(size), token);
 
     internal async Task ChmodCoreAsync(UnixFileMode permissions, CancellationToken token)
     {
@@ -469,10 +433,7 @@ public sealed partial class SmbFile : Stream
     {
         EnsureOpen();
         CheckTransactSize(size);
-        byte[] packet = WithId(41, 41, 24, id);
-        packet.Body()[2] = type;
-        packet.Body()[3] = infoClass;
-        Put32(packet.Body()[4..], (uint)size);
+        byte[] packet = ClientRequestWire.EncodeQueryInfo(new(type, infoClass, (uint)size, 0, 0, 0, 0, id, default));
 
         ClientResponse response = await share.ExchangeAsync(CmdQueryInfo, packet, token, size)
             .ConfigureAwait(false);
@@ -488,10 +449,8 @@ public sealed partial class SmbFile : Stream
             if (amount == 0)
                 throw new SmbInternalException("the server does not support reading file data");
 
-            byte[] packet = WithId(49, 49, 16, id);
-            Put32(packet.Body()[4..], (uint)amount);
-            Put64(packet.Body()[8..], checked((ulong)(offset + count)));
-            Put32(packet.Body()[32..], 1);
+            byte[] packet = ClientRequestWire.EncodeRead(
+                new(0, 0, (uint)amount, checked((ulong)(offset + count)), id, 1, 0, 0, 0, 0), default);
 
             ClientResponse response = await share.ExchangeAsync(CmdRead, packet, token, amount,
                 readBuffer: buffer.Slice(count, amount)).ConfigureAwait(false);

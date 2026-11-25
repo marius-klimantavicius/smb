@@ -1,5 +1,4 @@
 using System.Buffers;
-using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
 namespace Smb.Client;
@@ -94,8 +93,7 @@ public sealed partial class SmbFile
         {
             return null;
         }
-        if (key.Length < 28 || U32(key.Span[24..]) > key.Length - 28)
-            throw Broken("srv request resume key response");
+        ClientCopyResumeKey sourceKey = ClientCopyWire.DecodeResumeKey(key);
 
         long sourceOffset = position;
         long targetOffset = destination.position;
@@ -109,23 +107,17 @@ public sealed partial class SmbFile
         {
             int length = (int)Math.Min(remaining, batch);
             int count = (length + chunk - 1) / chunk;
-            var input = new byte[32 + 24 * count];
-            key.Span[..24].CopyTo(input);
-            Put32(input.AsSpan(24), (uint)count);
+            var chunks = new ClientCopyChunk[count];
             for (int i = 0; i < count; i++)
             {
-                Span<byte> fields = input.AsSpan(32 + 24 * i, 24);
                 long offset = i * (long)chunk;
-                Put64(fields, unchecked((ulong)(sourceOffset + offset)));
-                Put64(fields[8..], unchecked((ulong)(targetOffset + offset)));
-                Put32(fields[16..], (uint)Math.Min(length - offset, chunk));
+                chunks[i] = new(sourceOffset + offset, targetOffset + offset, (uint)Math.Min(length - offset, chunk));
             }
 
+            byte[] input = ClientCopyWire.EncodeCopy(sourceKey.Key.Span, chunks);
             (ReadOnlyMemory<byte> result, _) = await destination.IoctlAsync(FSCTLSrvCopychunk, input, 24, token)
                 .ConfigureAwait(false);
-            if (result.Length < 12)
-                throw Broken("srv copy chunk response");
-            total += U32(result.Span[8..]);
+            total += ClientCopyWire.DecodeCopy(result.Span).TotalBytesWritten;
             remaining -= length;
         }
         while (remaining > 0);

@@ -22,38 +22,15 @@ internal static class ClientFileWire
     internal const uint OpenReparsePoint = 0x00200000;
     internal const uint GetReparsePoint = 0x000900A8;
     internal const uint SetReparsePoint = 0x000900A4;
-    private const uint SymlinkTag = 0xA000000C;
-    private const uint SymlinkErrorTag = 0x4C4D5953;
 
-    internal static byte[] Create(string name, uint access, uint attributes, uint sharing, uint disposition, uint options)
+    internal static byte[] Create(string name, uint access, uint attributes, uint sharing, uint disposition, uint options) =>
+        ClientRequestWire.EncodeCreate(
+            new(0, 0, 2, 0, access, attributes, sharing, disposition, options, 0, 0, 0, 0, name, default), null);
+
+    internal static (WireId Id, SmbFileStat Stat) Opened(string name, ReadOnlyMemory<byte> body)
     {
-        byte[] encoded = Utf16(name);
-        byte[] packet = Request(57, 56 + Math.Max(1, encoded.Length));
-        Span<byte> body = packet.Body();
-        Put32(body[4..], 2);
-        Put32(body[24..], access);
-        Put32(body[28..], attributes);
-        Put32(body[32..], sharing);
-        Put32(body[36..], disposition);
-        Put32(body[40..], options);
-        Put16(body[44..], HeaderSize + 56);
-        Put16(body[46..], checked((ushort)encoded.Length));
-        encoded.CopyTo(body[56..]);
-        return packet;
-    }
-
-    internal static (WireId Id, SmbFileStat Stat) Opened(string name, ReadOnlySpan<byte> body)
-    {
-        Check(body, 88, 89, "create response");
-        uint offset = U32(body[80..]);
-        uint length = U32(body[84..]);
-        if ((offset & 7) != 0 || (ulong)offset + length > (ulong)body.Length + HeaderSize)
-            throw Broken("create response");
-
-        var id = new WireId(body[64..80]);
-        SmbFileStat stat = SmbFileStat.FromTimeFields(SmbPath.Base(name), (long)U64(body[48..]),
-            (long)U64(body[40..]), U32(body[56..]), body[8..]);
-        return (id, stat);
+        ClientCreateResponse response = ClientResponseWire.DecodeCreate(body);
+        return (response.FileId, response.Metadata.Stat(SmbPath.Base(name)));
     }
 
     internal static byte[] WithId(ushort structure, int length, int fileIdOffset, WireId id)
@@ -74,25 +51,31 @@ internal static class ClientFileWire
         var results = new List<SmbFileStat>();
         while (true)
         {
-            if (entries.Length < FileDirInfoMinSize)
-                throw Broken("query directory response");
+            ClientDirectoryInformation entry = DecodeDirectoryEntry(entries);
+            if (entry.Name is not ("." or ".."))
+                results.Add(entry.Metadata.Stat(entry.Name));
 
-            uint next = U32(entries);
-            uint size = U32(entries[60..]);
-            if (size > entries.Length - FileDirInfoMinSize ||
-                (next != 0 && (next > entries.Length || next < FileDirInfoMinSize + size)))
-                throw Broken("query directory response");
-
-            string name = Utf16(entries.Slice(FileDirInfoMinSize, (int)size));
-            if (name is not ("." or ".."))
-                results.Add(SmbFileStat.FromTimeFields(name, (long)U64(entries[40..]),
-                    (long)U64(entries[48..]), U32(entries[56..]), entries[8..]));
-
-            if (next == 0)
+            if (entry.NextOffset == 0)
                 return results;
+            if (entry.NextOffset > entries.Length || entry.NextOffset < FileDirInfoMinSize + entry.NameLength)
+                throw Broken("query directory response");
 
-            entries = entries[(int)next..];
+            entries = entries[(int)entry.NextOffset..];
         }
+    }
+
+    internal static ClientDirectoryInformation DecodeDirectoryEntry(ReadOnlySpan<byte> entry)
+    {
+        const string format = "query directory response";
+        ClientMetadataWire.Need(entry, FileDirInfoMinSize, format);
+        uint nameLength = U32(entry[60..]);
+        if (nameLength > entry.Length - FileDirInfoMinSize)
+            throw Broken(format);
+
+        var metadata = new ClientFileMetadata(new(U64(entry[8..])), new(U64(entry[16..])),
+            new(U64(entry[24..])), new(U64(entry[32..])), (long)U64(entry[48..]), (long)U64(entry[40..]),
+            U32(entry[56..]));
+        return new(U32(entry), U32(entry[4..]), nameLength, Utf16(entry.Slice(FileDirInfoMinSize, (int)nameLength)), metadata);
     }
 
     internal static byte[] EncodeSymlink(string substitute, string print, bool relative)
@@ -100,7 +83,7 @@ internal static class ClientFileWire
         byte[] target = Utf16(substitute);
         byte[] printed = Utf16(print);
         byte[] buffer = new byte[20 + target.Length + printed.Length];
-        Put32(buffer, SymlinkTag);
+        Put32(buffer, ClientErrorWire.SymlinkTag);
         Put16(buffer.AsSpan(4), checked((ushort)(buffer.Length - 8)));
         Put16(buffer.AsSpan(10), (ushort)target.Length);
         Put16(buffer.AsSpan(12), (ushort)target.Length);
@@ -114,44 +97,25 @@ internal static class ClientFileWire
     internal static string DecodeSymlink(ReadOnlySpan<byte> buffer)
     {
         const string format = "symbolic link response data buffer";
-        if (buffer.Length < 20 || U32(buffer) != SymlinkTag)
+        if (buffer.Length < 20 || U32(buffer) != ClientErrorWire.SymlinkTag)
             throw Broken(format);
         int length = U16(buffer[4..]);
         if (length > buffer.Length - 8)
             throw Broken(format);
-        return DisplayTarget(ReadLinkName(buffer[8..], length, format));
+        return DisplayTarget(ClientErrorWire.ReadLinkNames(buffer[8..], length, format).SubstituteName);
     }
 
     internal static string ResolveSymlinkError(string path, ReadOnlySpan<byte> buffer)
     {
-        const string format = "symbolic link error response";
-        if (buffer.Length < 28 || U32(buffer[4..]) != SymlinkErrorTag || U32(buffer[8..]) != SymlinkTag)
-            throw Broken(format);
+        ClientSymbolicLinkError error = ClientErrorWire.DecodeSymbolicLinkError(buffer);
+        (string parsed, string unparsed) = error.SplitPath(path);
+        if (parsed.Length == 0 && unparsed.Length == 0)
+            throw Broken("symbolic link error response");
 
-        uint totalLength = U32(buffer);
-        int reparseLength = U16(buffer[12..]);
-        int unparsedLength = U16(buffer[14..]) / 2;
-        if (totalLength > buffer.Length - 4 || totalLength < 12 + reparseLength ||
-            unparsedLength > path.Length || path.Length == 0)
-            throw Broken(format);
-
-        string target = DisplayTarget(ReadLinkName(buffer[16..], reparseLength, format));
-        string remaining = path[(path.Length - unparsedLength)..];
-        return (U32(buffer[24..]) & 1) != 0
-            ? SmbPath.Dir(path[..(path.Length - unparsedLength)]) + target + remaining
-            : target + remaining;
-    }
-
-    private static string ReadLinkName(ReadOnlySpan<byte> fields, int length, string format)
-    {
-        int targetOffset = U16(fields);
-        int targetLength = U16(fields[2..]);
-        int printOffset = U16(fields[4..]);
-        int printLength = U16(fields[6..]);
-        if (((targetOffset | printOffset) & 1) != 0 ||
-            length < 12 + targetOffset + targetLength || length < 12 + printOffset + printLength)
-            throw Broken(format);
-        return Utf16(fields.Slice(12 + targetOffset, targetLength));
+        string target = DisplayTarget(error.Names.SubstituteName);
+        return (error.Names.Flags & 1) != 0
+            ? SmbPath.Dir(parsed) + target + unparsed
+            : target + unparsed;
     }
 
     private static string DisplayTarget(string target)
@@ -163,3 +127,6 @@ internal static class ClientFileWire
         return target;
     }
 }
+
+internal readonly record struct ClientDirectoryInformation(
+    uint NextOffset, uint FileIndex, uint NameLength, string Name, ClientFileMetadata Metadata);

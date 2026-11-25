@@ -25,3 +25,22 @@ dotnet run --project tests/Smb.Client.Tests -- interop
 The Samba profile adds directory and filesystem metadata, Unicode, globbing, server-side copy, symbolic links, and read-only share checks. The signing profile validates required signing and the reference error for unsigned Samba FLUSH interim responses. The pinned server profiles record the reference `FILE_ALL_INFORMATION` and LOGOFF behavior.
 
 Samba 4.22.10 can create and read reparse data for symbolic links. The Samba profile checks the pinned Go client’s SMB 3.1.1 behavior for two root-level relative links. Samba sends aligned error context data for the odd-length target and unpadded data for the even-length target. The client follows the first link and rejects the second context.
+
+## Pinned Go packet vectors
+
+The offline runner compares encoded bytes and decoded field values against `Reference/client-packets.tsv`. Regenerate it from a disposable checkout of go-smb2 v1.1.0 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. Assign the absolute path of this repository to `port_root` before running these commands from the Go checkout.
+
+```sh
+mkdir -p cmd/client-vectors
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-client-packets.go" cmd/client-vectors/main.go
+GOTOOLCHAIN=go1.26.0 go run ./cmd/client-vectors > "$port_root/tests/Smb.Client.Tests/Reference/client-packets.tsv"
+```
+
+The client constant table can be regenerated from the same checkout.
+
+```sh
+mkdir -p cmd/client-constants
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-client-constants.go" cmd/client-constants/main.go
+GOTOOLCHAIN=go1.26.0 go run ./cmd/client-constants > "$port_root/tests/Smb.Client.Tests/Reference/client-constants.tsv"
+GOTOOLCHAIN=go1.26.0 go run ./cmd/client-constants csharp > "$port_root/src/Smb.Client/ClientWireConstants.cs"
+```

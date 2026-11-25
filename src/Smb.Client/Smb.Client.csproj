@@ -13,6 +13,7 @@
     <ProjectReference Include="../Smb.Transport/Smb.Transport.csproj" />
     <ProjectReference Include="../Smb.Wire/Smb.Wire.csproj" />
     <None Update="README.md" Pack="true" PackagePath="" />
+    <None Update="REFERENCE-COVERAGE.md" Pack="true" PackagePath="" />
     <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
     <InternalsVisibleTo Include="Smb.Client.Tests" />
   </ItemGroup>

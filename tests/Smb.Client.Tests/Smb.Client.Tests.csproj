@@ -7,6 +7,8 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <None Update="Reference/client-packets.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Reference/client-constants.tsv" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Smb.Client/Smb.Client.csproj" />
   </ItemGroup>
 </Project>

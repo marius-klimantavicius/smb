@@ -10,6 +10,7 @@ if (args.Length != 0 && !string.Equals(args[0], "interop", StringComparison.Ordi
 TestStatus();
 TestPath();
 TestNegotiation();
+PacketCodecTests.Run();
 TestReparse();
 HelperTests.Run();
 await TestCreditsAsync();

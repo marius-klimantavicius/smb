@@ -1,5 +1,3 @@
-using static Smb.Client.ClientWire;
-
 namespace Smb.Client;
 
 public sealed record SmbFileStat(
@@ -31,17 +29,6 @@ public sealed record SmbFileStat(
                 mode |= execute;
             return mode;
         }
-    }
-
-    internal static SmbFileStat FromTimeFields(string name, long eof, long allocation, uint attributes,
-        ReadOnlySpan<byte> time) => new(name, eof, allocation, (FileAttributes)attributes,
-            DecodeTime(time), DecodeTime(time[8..]), DecodeTime(time[16..]), DecodeTime(time[24..]));
-
-    private static DateTimeOffset DecodeTime(ReadOnlySpan<byte> time)
-    {
-        const long unixFileTime = 116_444_736_000_000_000;
-        long nanoseconds = unchecked(((long)U64(time) - unixFileTime) * 100);
-        return DateTimeOffset.UnixEpoch.AddTicks(nanoseconds / 100);
     }
 }
 
