@@ -52,6 +52,8 @@ The listener startup and bit-count n-fold changes at `51ab5cc` passed all ten of
 
 On Linux at `1201541`, all eleven Release test programs, seven packages, three independent package consumers and both published host layouts passed. All 98 dialect cases matched the baseline, including all 36 Samba workflows through logoff. Across the three hosts, 56 workflows completed through logoff, eight verified file bytes and cleanup before logoff failed, and 34 stopped at session setup or tree connect. The local Go module cache lacked the commit metadata used by the runner, so this run built the two Go programs from Git archives of the exact pinned commits. Both the live verifier and the saved-capture verifier passed. [Matrix and acceptance criteria](../tests/Smb.Client.Tests/Reference/dialect-matrix.md#settings-and-verification)
 
+At `663b4ba`, all eleven offline Release executables passed on Windows Server 2022 (20348.587) and Server 2025 (26100.32230), including the standalone configuration consumer’s host-string comparisons. On Linux the standalone client example ran from the warm Go module cache. All four client/server pairings returned `Hello world!` and left an empty share. Both clients reproduced the pinned Go host’s logoff signature error and logged off successfully from the managed host. [Client example and source checks](go-smb2-internal-accounting.md)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.
