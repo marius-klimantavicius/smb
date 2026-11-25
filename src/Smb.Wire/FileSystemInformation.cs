@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Text;
 using System.Runtime.InteropServices;
 using static Smb.Wire.WireConstants;
 using static Smb.Wire.WireEncoding;
@@ -20,21 +19,27 @@ public struct FileInfo
 
 public static class FileSystemInformation
 {
-    public static string Utf16FromBytes(ReadOnlySpan<byte> bytes)
-    {
-        // The reference decodes each 16-bit code unit independently.
-        var result = new StringBuilder(bytes.Length / 2);
-        for (var i = 0; i < bytes.Length - 1; i += 2)
+    public static string Utf16FromBytes(ReadOnlySpan<byte> bytes) =>
+        string.Create(bytes.Length / 2, bytes, static (destination, source) =>
         {
-            var unit = (char)U16(bytes[i..]);
-            result.Append(char.IsSurrogate(unit) ? '\uFFFD' : unit);
-        }
-
-        return result.ToString();
-    }
+            // The reference decodes each 16-bit code unit independently.
+            for (var i = 0; i < destination.Length; i++)
+            {
+                var unit = (char)U16(source[(i * 2)..]);
+                destination[i] = char.IsSurrogate(unit) ? '\uFFFD' : unit;
+            }
+        });
 
     public static byte[] Utf16ToBytes(string value)
     {
+        var characters = value.AsSpan();
+        if (BitConverter.IsLittleEndian && !characters.ContainsAnyInRange('\uD800', '\uDFFF'))
+        {
+            var bytes = new byte[checked(value.Length * 2)];
+            MemoryMarshal.AsBytes(characters).CopyTo(bytes);
+            return bytes;
+        }
+
         var result = new byte[EncodedLength(value)];
         EncodeName(value, result);
         return result;

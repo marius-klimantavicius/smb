@@ -64,7 +64,9 @@ func main() {
 	both, _ := wire.AppendFileIdBothDirInfo(prefix(), wire.FileInfo{Name: "日本🙂", CreationTime: 4, LastAccessTime: 5, LastWriteTime: 6, ChangeTime: 7, AllocationSize: 8, EndOfFile: 9, FileAttributes: 10})
 	show("id-both-directory", both)
 	show("utf16-non-bmp", wire.UTF16ToBytes("日本🙂"))
+	show("utf16-rune-truncation", wire.UTF16ToBytes("\xFFA\xFF\x00\U0001D800"))
 	fmt.Printf("utf16-surrogates %X\n", wire.UTF16FromBytes([]byte{0x3D, 0xD8, 0x42, 0xDE, 'Z'}))
+	fmt.Printf("utf16-isolated-surrogates %X\n", wire.UTF16FromBytes([]byte{0x00, 0xD8, 0x00, 0x00, 0xFF, 0xDF, 0xE5, 0x65}))
 	fmt.Printf("filetime-wrap %d:%d\n", wire.FiletimeToTime(1).Unix(), wire.FiletimeToTime(1).Nanosecond())
 	fmt.Printf("filetime-nanos %d\n", wire.TimeToFiletime(time.Unix(1, 567).UTC()))
 }

@@ -211,8 +211,13 @@ Vector("id-both-directory", writer => AppendFileIdBothDirInfo(writer, new FileIn
     ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10
 }));
 Equal(vectors["utf16-non-bmp"], Convert.ToHexString(Utf16ToBytes("日本🙂")));
+Equal(vectors["utf16-rune-truncation"], Convert.ToHexString(Utf16ToBytes("\uD800A\uDFFF\0\U0001D800")));
 Equal(vectors["utf16-surrogates"], Convert.ToHexString(Encoding.UTF8.GetBytes(Utf16FromBytes([0x3D, 0xD8, 0x42, 0xDE, (byte)'Z']))));
-foreach (var name in new[] { "", "a", "hello.txt", "日本語", "\\srv\\share" })
+var isolatedSurrogates = Utf16FromBytes([0x00, 0xD8, 0x00, 0x00, 0xFF, 0xDF, 0xE5, 0x65]);
+Equal("\uFFFD\0\uFFFD日", isolatedSurrogates);
+Equal(vectors["utf16-isolated-surrogates"], Convert.ToHexString(Encoding.UTF8.GetBytes(isolatedSurrogates)));
+Equal("", Utf16FromBytes([(byte)'Z']));
+foreach (var name in new[] { "", "a", "hello.txt", "日本語", "a\0日", "\\srv\\share" })
     Equal(name, Utf16FromBytes(Utf16ToBytes(name)));
 
 foreach (var timestamp in new[]
