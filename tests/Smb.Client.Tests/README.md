@@ -184,6 +184,10 @@ After a successful close, Go's public `File.Stat`, `Statfs`, `Truncate`, and `Ch
 
 At `ba894ae`, the four managed calls threw `ObjectDisposedException` after an explicit close and sent no metadata requests. The managed regression now checks the peer's results, statuses and zero IDs, the original ID on open handles, and the local errors from stream length and disposal. [Go metadata fixture](Reference/file-metadata-after-close_test.go) · [Managed metadata fixture](FileMetadataAfterCloseTests.cs)
 
+At `89b1385`, go-smb2 and C# opened a regular file read/write and issued the four metadata calls before and after closing it. Both repository hosts returned `STATUS_INVALID_HANDLE` (0xC0000008) for each closed-handle call. Samba 4.22.10 with required signing returned `STATUS_FILE_CLOSED` (0xC0000128) for all four. Both clients preserved the peer’s status, operation and path in every case.
+
+While the handle was open, all four calls succeeded on Samba. On each repository host, both clients rejected the file-stat reply as an invalid response and received `STATUS_INVALID_PARAMETER` from the volume-stat query. Truncation and chmod succeeded on all three hosts. Inspection of the share confirmed that truncating the twelve-byte file to five bytes retained exactly `Hello`.
+
 ## Pinned Go file offset boundary
 
 The pinned Go and managed clients both sent READ and WRITE offsets `0x7ffffffffffffffe` and `0x8000000000000000` for three-byte transfers with a two-byte negotiated limit. Positional I/O preserved position. Sequential I/O advanced to `-9223372036854775807`, and a subsequent operation failed because it started at a negative offset. Buffered copy in either direction reported two bytes and the negative-offset error on the next iteration. The server-side copy sent both second-chunk offsets with the high bit set and moved the source position to the reported EOF. The peers use synthetic file handles and simulate the server-side copy with control messages. [Go checks](Reference/file-offset_test.go) · [Managed checks](OffsetBoundaryTests.cs)
