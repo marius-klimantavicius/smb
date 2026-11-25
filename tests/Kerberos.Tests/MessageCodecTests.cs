@@ -7,6 +7,7 @@ internal static class MessageCodecTests
     {
         CheckApplicationReplyError();
         CheckProtectedBodies();
+        CheckTransitedEncoding();
     }
 
     private static void CheckApplicationReplyError()
@@ -72,6 +73,33 @@ internal static class MessageCodecTests
         Equal(((int?)0, (long?)0), (safe.Body.Microseconds, safe.Body.SequenceNumber));
         Equal(fixtures["omitted"][1].ToUpperInvariant(), Convert.ToHexString(privateBody.EncodePrivate()));
         Equal(fixtures["omitted"][2].ToUpperInvariant(), Convert.ToHexString(safe.Encode()));
+    }
+
+    private static void CheckTransitedEncoding()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "transited-encoding.txt");
+        var fixtures = File.ReadLines(path).Select(line => line.Split('\t', 2))
+            .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
+
+        Check("transited-zero", new(0, []));
+        Check("transited-min-type", new(int.MinValue, []));
+        Check("transited-max-type", new(int.MaxValue, []));
+        Check("transited-opaque", new(KerberosIana.TransitedType.DOMAIN_X500_COMPRESS, [0x00, 0xff, 0x80, 0x2c, 0x5c, 0x00]));
+
+        Throws<AsnContentException>(() => TransitedEncoding.Decode(Convert.FromHexString("3004A1020400")));
+        Throws<AsnContentException>(() => TransitedEncoding.Decode(Convert.FromHexString("3005A003020100")));
+        byte[] trailing = [.. fixtures["transited-zero"], 0x05, 0x00];
+        Throws<AsnContentException>(() => TransitedEncoding.Decode(trailing));
+
+        void Check(string label, TransitedEncoding expected)
+        {
+            byte[] der = fixtures[label];
+            Equal(Convert.ToHexString(der), Convert.ToHexString(expected.Encode()));
+            TransitedEncoding decoded = TransitedEncoding.Decode(der);
+            Equal(expected.Type, decoded.Type);
+            Equal(Convert.ToHexString(expected.Contents), Convert.ToHexString(decoded.Contents));
+            Equal(Convert.ToHexString(der), Convert.ToHexString(decoded.Encode()));
+        }
     }
 
     private static T Throws<T>(Action action) where T : Exception

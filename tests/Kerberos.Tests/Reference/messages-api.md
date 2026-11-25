@@ -28,8 +28,8 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | `EncKrbPrivPart`, `KRBSafeBody` | Both use `ProtectedMessageBody`. `UserData → Data`, `Timestamp`, `Usec → Microseconds`, `SequenceNumber`, `SAddress → Sender`, `RAddress → Recipient`. | `EncKrbPrivPart.Unmarshal → ProtectedMessageBody.DecodePrivate`. The safe body is decoded within `KerberosSafeMessage.Decode`. |
 | `KRBSafe` | `KerberosSafeMessage`. `PVNO → Version`, `MsgType → KRB_SAFE`, `SafeBody → Body`, `Cksum → Checksum`. | `Unmarshal → Decode`. |
 | `Ticket` | `Ticket`. `TktVNO → Version`, `Realm`, `SName → Service`, `EncPart → EncryptedPart`. Gap for `DecryptedEncPart`. | `Marshal → Encode`, `Unmarshal → Decode`. `Decrypt` is internal. `DecryptEncPart` key selection is inside `KerberosService.Verify` and can use `KeytabPrincipal`. `Valid → KerberosServiceTicket.ValidateLifetime` for authenticated metadata. `GetPACType` has service-context coverage via `KerberosAcceptance.Pac` and raw PAC verification via `KerberosPac.Decode(...).Verify(key)`. Independent ticket decryption and PAC extraction APIs are missing. |
-| `EncTicketPart` | Internal `EncryptedTicketPart`. Its fields are `Flags`, `Key`, `CRealm → ClientRealm`, `CName → Client`, `Transited → TransitedType/TransitedContents`, `AuthTime`, `StartTime`, `EndTime`, `RenewTill → RenewUntil`, `CAddr → Addresses`, `AuthorizationData`. `KerberosServiceTicket` projects the key, client identity, flags and times reported by the KDC. A public decrypted ticket model is missing. | `Unmarshal` is internal as `EncryptedTicketPart.Decode`. |
-| `TransitedEncoding` | No public model. `TRType → EncryptedTicketPart.TransitedType` and `Contents → EncryptedTicketPart.TransitedContents` are internal. | |
+| `EncTicketPart` | Internal `EncryptedTicketPart`. Its fields are `Flags`, `Key`, `CRealm → ClientRealm`, `CName → Client`, `Transited`, `AuthTime`, `StartTime`, `EndTime`, `RenewTill → RenewUntil`, `CAddr → Addresses`, `AuthorizationData`. `KerberosServiceTicket` projects the key, client identity, flags and times reported by the KDC. A public decrypted ticket model is missing. | `Unmarshal` is internal as `EncryptedTicketPart.Decode`. |
+| `TransitedEncoding` | `TransitedEncoding`. `TRType → Type`, `Contents`. The internal ticket decoder uses the same codec for `EncryptedTicketPart.Transited` during service verification. | Standalone DER through `Encode` and `Decode`. |
 
 ## Package functions
 
@@ -48,7 +48,7 @@ Send the encoded authenticated request directly to the trusted KDC with `KdcTran
 
 ## Deterministic comparisons
 
-The Go oracle runs from the checkout at the pin and uses existing MIT vectors plus fixed synthetic data. The managed probe uses public APIs from a standalone project. The comparisons normalize generated times and nonces and compare the authenticated plaintext for TGS-REQ and KRB-PRIV.
+The Go oracle runs from the checkout at the pin and uses existing MIT vectors plus fixed synthetic data. The managed probe and codec tests use public APIs. The comparisons normalize generated times and nonces and compare the authenticated plaintext for TGS-REQ and KRB-PRIV.
 
 | Case | Observation |
 | --- | --- |
@@ -60,6 +60,7 @@ The Go oracle runs from the checkout at the pin and uses existing MIT vectors pl
 | Managed user-to-user referral | The client preserves the verifying TGT and user-to-user options after a referral. The referral fixture decrypts each request with the corresponding session key and verifies the checksum over the transmitted body. |
 | Live standalone TGS requests | A disposable MIT KDC issued both a service ticket and a user-to-user ticket. The managed probe verified both replies using the requesting client's issued TGT session key. The separate recipient's issued TGT session key decrypted the user-to-user ticket. |
 | Two tickets in the request body | C# reproduces the Go body DER including context tag 11. The standalone ticket sequence also matches the complete universal SEQUENCE bytes and the constructed context-specific tag 0. |
+| Standalone `TransitedEncoding` | Direct Go ASN.1 encoding and the managed codec produce identical DER for the zero value, both signed 32-bit limits, and opaque contents with zero and high bytes. The managed decoder requires both fields and consumes the complete DER value. [Fixtures](transited-encoding.txt) · [Managed checks](../MessageCodecTests.cs) |
 | Encrypted KDC reply part with application tag 26 | Both decode tag 26 and re-encode it as tag 25. The managed property reports the input tag. Explicitly setting it to 26 writes tag 26. |
 | KRB-PRIV body with optional microseconds and sequence number | Both implementations omit the optional integers when assigned zero and emit identical DER when both equal 7. |
 | Well-formed KRB-ERROR passed to the AP-REP decoder | Both return the decoded protocol error, including code 60 in the MIT fixture. The managed exception exposes the original error message via `ProtocolError`. |
@@ -125,6 +126,8 @@ git -C "$gokrb5" archive 47cd2e7744531465a983bf457bac38e6ad8f4684 | tar -x -C "$
 (cd "$probe_dir/gokrb5/v8" && go run -mod=readonly "$reference/messages_wire_oracle.go") > "$probe_dir/wire.tsv"
 grep '^as-factory-' "$probe_dir/wire.tsv" > "$probe_dir/as-request-factories.txt"
 cmp "$probe_dir/as-request-factories.txt" "$reference/as-request-factories.txt"
+grep '^transited-' "$probe_dir/wire.tsv" > "$probe_dir/transited-encoding.txt"
+cmp "$probe_dir/transited-encoding.txt" "$reference/transited-encoding.txt"
 (cd "$probe_dir/gokrb5/v8" && go run -mod=readonly "$reference/tgs_reply_verify_oracle.go") > "$probe_dir/tgs-reply-verify.txt"
 cmp "$probe_dir/tgs-reply-verify.txt" "$reference/tgs-reply-verify.txt"
 GODEBUG=asynctimerchan=0 GOTOOLCHAIN=go1.26.0 go -C "$probe_dir/gokrb5/v8" test -mod=readonly -count=1 -v \
@@ -136,6 +139,7 @@ cp "$reference/messages_wire_probe.cs.txt" "$probe_dir/managed/Program.cs"
 dotnet add "$probe_dir/managed" reference "$repo/src/Kerberos/Kerberos.csproj"
 xxd -r -p "$reference/ccache.hex" > "$probe_dir/reference.ccache"
 dotnet run --project "$probe_dir/managed" --configuration Release -- "$probe_dir/wire.tsv" "$probe_dir/reference.ccache"
+dotnet run --project "$repo/tests/Kerberos.Tests" --configuration Release
 ```
 
 For the live AP-REQ comparison, use a FILE cache with a fresh TGT and one service ticket from the disposable MIT KDC. Pass the cache path to the Go oracle and use that oracle's output and the same cache as the managed probe's first two arguments. Pass the service keytab as the third argument to verify a fresh AP-REQ for the cache client with `KerberosService.Verify`.

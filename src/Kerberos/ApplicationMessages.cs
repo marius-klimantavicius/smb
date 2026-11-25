@@ -58,9 +58,34 @@ public sealed record Ticket(int Version, string Realm, PrincipalName Service, En
     }
 }
 
+/// <summary>Represents the transited realm metadata carried in a Kerberos ticket.</summary>
+public sealed record TransitedEncoding(int Type, byte[] Contents)
+{
+    public static TransitedEncoding Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
+
+    public byte[] Encode() => KerberosAsn.Encode(Write);
+
+    internal static TransitedEncoding Read(AsnReader parent)
+    {
+        AsnReader sequence = parent.ReadSequence();
+        var transited = new TransitedEncoding(KerberosAsn.ReadInt(sequence, 0), KerberosAsn.ReadOctets(sequence, 1));
+        sequence.ThrowIfNotEmpty();
+        return transited;
+    }
+
+    private void Write(AsnWriter writer)
+    {
+        using (writer.PushSequence())
+        {
+            KerberosAsn.WriteInt(writer, 0, Type);
+            KerberosAsn.WriteOctets(writer, 1, Contents);
+        }
+    }
+}
+
 internal sealed record EncryptedTicketPart(
     KerberosFlags Flags, EncryptionKey Key, string ClientRealm, PrincipalName Client,
-    int TransitedType, byte[] TransitedContents, DateTimeOffset AuthTime, DateTimeOffset? StartTime,
+    TransitedEncoding Transited, DateTimeOffset AuthTime, DateTimeOffset? StartTime,
     DateTimeOffset EndTime, DateTimeOffset? RenewUntil, IReadOnlyList<HostAddress> Addresses,
     IReadOnlyList<AuthorizationData> AuthorizationData)
 {
@@ -71,13 +96,7 @@ internal sealed record EncryptedTicketPart(
         EncryptionKey key = KerberosAsn.Read(sequence, 1, EncryptionKey.Read);
         string realm = KerberosAsn.ReadString(sequence, 2);
         PrincipalName client = KerberosAsn.Read(sequence, 3, PrincipalName.Read);
-        var transited = KerberosAsn.Read(sequence, 4, reader =>
-        {
-            AsnReader fields = reader.ReadSequence();
-            var encoding = (KerberosAsn.ReadInt(fields, 0), KerberosAsn.ReadOctets(fields, 1));
-            fields.ThrowIfNotEmpty();
-            return encoding;
-        });
+        TransitedEncoding transited = KerberosAsn.Read(sequence, 4, TransitedEncoding.Read);
         DateTimeOffset authTime = KerberosAsn.ReadTime(sequence, 5);
         DateTimeOffset? startTime = KerberosAsn.ReadOptionalTime(sequence, 6);
         DateTimeOffset endTime = KerberosAsn.ReadTime(sequence, 7);
@@ -87,7 +106,7 @@ internal sealed record EncryptedTicketPart(
         IReadOnlyList<AuthorizationData> data = KerberosAsn.HasField(sequence, 10)
             ? KerberosAsn.Read(sequence, 10, Smb.Kerberos.AuthorizationData.ReadSequence) : [];
         sequence.ThrowIfNotEmpty();
-        return new(flags, key, realm, client, transited.Item1, transited.Item2, authTime, startTime, endTime, renew, addresses, data);
+        return new(flags, key, realm, client, transited, authTime, startTime, endTime, renew, addresses, data);
     }
 }
 

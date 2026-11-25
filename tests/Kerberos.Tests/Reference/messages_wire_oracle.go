@@ -11,6 +11,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/jcmturner/gofork/encoding/asn1"
 	"github.com/jcmturner/gokrb5/v8/config"
 	"github.com/jcmturner/gokrb5/v8/credentials"
 	"github.com/jcmturner/gokrb5/v8/crypto"
@@ -49,6 +50,7 @@ func main() {
 	fmt.Printf("ticket-sequence\t%x\n", raw.Bytes)
 	req.ReqBody.AdditionalTickets = tickets
 	emit("request-body-with-tickets", req.ReqBody.Marshal)
+	emitTransitedEncodings()
 
 	reply26 := fromHex(testdata.MarshaledKRB5enc_kdc_rep_part)
 	reply26[0] = 0x7a // The fixture has tag 25. Both reply tags carry the same fields.
@@ -87,6 +89,20 @@ func main() {
 	check(err)
 	check(cred.DecryptEncPart(key))
 	fmt.Printf("cred-decrypted\t%d entries, nonce %d\n", len(cred.DecryptedEncPart.TicketInfo), cred.DecryptedEncPart.Nouce)
+}
+
+func emitTransitedEncodings() {
+	for _, sample := range []struct {
+		name  string
+		value messages.TransitedEncoding
+	}{
+		{"zero", messages.TransitedEncoding{}},
+		{"min-type", messages.TransitedEncoding{TRType: -1 << 31}},
+		{"max-type", messages.TransitedEncoding{TRType: 1<<31 - 1}},
+		{"opaque", messages.TransitedEncoding{TRType: 1, Contents: []byte{0x00, 0xff, 0x80, 0x2c, 0x5c, 0x00}}},
+	} {
+		emit("transited-"+sample.name, func() ([]byte, error) { return asn1.Marshal(sample.value) })
+	}
 }
 
 func emitAPRequests(stamp time.Time) {
