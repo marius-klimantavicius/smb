@@ -26,3 +26,5 @@ The three source repositories, commit IDs and archive digests appear in [the ups
 | `gopkg.in/yaml.v3` | `v3.0.1` | MIT and Apache-2.0 | Go test assertion support only. | `aab8fbc4e6300ea08e6afe1caea18a21c90c79f489f52c53e2f20431f1a9a015` |
 
 The repository keeps upstream notices under `notices/` and beside the relevant projects. Kerberos includes additional dependency license texts under `src/Kerberos/Licenses/`. The stand-alone client and server use SMB binary fixtures derived from their respective Go revisions. The Kerberos reference fixture README records the origin of its vectors. Interoperability tooling uses Go, Samba, MIT Kerberos, Podman and Windows evaluation guests outside the distributed managed libraries. [Kerberos fixture provenance](../tests/Kerberos.Tests/Reference/README.md)
+
+Run `python3 tests/packaging/verify.py` with the .NET 10 SDK to restore using the lock files, build the solution, inspect all seven package dependency lists and license entries, and run three independent package consumers against a temporary local feed. The server consumer opens and cleanly shuts down a loopback listener.
