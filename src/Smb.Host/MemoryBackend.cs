@@ -1,4 +1,4 @@
-using System.IO.Enumeration;
+using System.Text;
 using Smb.Server.Vfs;
 using FileInfo = Smb.Server.Vfs.FileInfo;
 
@@ -6,7 +6,6 @@ namespace Smb.Host;
 
 internal sealed class MemoryBackend : IBackend, IRemover
 {
-    private const int MaximumFileSize = 64 << 20;
     private readonly object sync = new();
     private readonly Node root = new("", true);
 
@@ -31,9 +30,9 @@ internal sealed class MemoryBackend : IBackend, IRemover
             else if (!options.CreateDir && disposition is CreateDisposition.Supersede or
                 CreateDisposition.Overwrite or CreateDisposition.OverwriteIf)
             {
-                node.Data = [];
+                node.Data.Truncate(0);
             }
-            return new Handle(this, parent, node);
+            return new Handle(this, node);
         }
     }
 
@@ -78,37 +77,108 @@ internal sealed class MemoryBackend : IBackend, IRemover
         public string Name { get; set; } = name;
         public bool IsDirectory { get; } = isDirectory;
         public Dictionary<string, Node> Children { get; } = new(StringComparer.Ordinal);
-        public byte[] Data = [];
+        public SparseFile Data { get; } = new();
         public DateTimeOffset Time { get; set; } = DateTimeOffset.UtcNow;
-        public FileInfo Stat() => new(Name, Data.LongLength, IsDirectory, 0, Time, Time, Time, Time);
+        public FileInfo Stat() => new(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time);
     }
 
-    private sealed class Handle(MemoryBackend backend, Node parent, Node node) : IHandle, IRenamer, ISetInfoer
+    private sealed class SparseFile
+    {
+        private const int PageSize = 4 * 1024;
+        private Dictionary<long, byte[]>? pages;
+        public long Length { get; private set; }
+
+        public int Read(long offset, Span<byte> buffer)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            if (offset >= Length)
+                return 0;
+
+            int length = (int)Math.Min(buffer.Length, Length - offset);
+            Span<byte> remaining = buffer[..length];
+            while (!remaining.IsEmpty)
+            {
+                int pageOffset = (int)(offset % PageSize);
+                int count = Math.Min(remaining.Length, PageSize - pageOffset);
+                if (pages is not null && pages.TryGetValue(offset / PageSize, out var page))
+                    page.AsSpan(pageOffset, count).CopyTo(remaining);
+                else
+                    remaining[..count].Clear();
+
+                offset += count;
+                remaining = remaining[count..];
+            }
+            return length;
+        }
+
+        public void Write(long offset, ReadOnlySpan<byte> buffer)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            if (offset > long.MaxValue - buffer.Length)
+                throw new IOException("The in-memory write extends beyond the supported file offset.");
+
+            while (!buffer.IsEmpty)
+            {
+                long number = offset / PageSize;
+                int pageOffset = (int)(offset % PageSize);
+                int count = Math.Min(buffer.Length, PageSize - pageOffset);
+                pages ??= [];
+                if (!pages.TryGetValue(number, out var page))
+                    pages.Add(number, page = new byte[PageSize]);
+                buffer[..count].CopyTo(page.AsSpan(pageOffset, count));
+
+                offset += count;
+                buffer = buffer[count..];
+            }
+            Length = Math.Max(Length, offset);
+        }
+
+        public void Truncate(long length)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(length);
+            if (length >= Length)
+                return;
+
+            if (length == 0)
+            {
+                pages = null;
+            }
+            else if (pages is not null)
+            {
+                long firstRemoved = length / PageSize;
+                int finalCount = (int)(length % PageSize);
+                if (finalCount != 0)
+                {
+                    if (pages.TryGetValue(firstRemoved, out var last))
+                        last.AsSpan(finalCount).Clear();
+                    firstRemoved++;
+                }
+
+                foreach (long number in pages.Keys)
+                {
+                    if (number >= firstRemoved)
+                        pages.Remove(number);
+                }
+            }
+            Length = length;
+        }
+    }
+
+    private sealed class Handle(MemoryBackend backend, Node node) : IHandle, IRenamer, ISetInfoer
     {
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             lock (backend.sync)
-            {
-                if (offset >= node.Data.Length)
-                    return 0;
-                int count = Math.Min(buffer.Length, node.Data.Length - (int)offset);
-                node.Data.AsSpan((int)offset, count).CopyTo(buffer);
-                return count;
-            }
+                return node.Data.Read(offset, buffer);
         }
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (offset < 0 || offset > MaximumFileSize - buffer.Length)
-                throw new IOException("The in-memory file exceeds the filesystem's size limit.");
             lock (backend.sync)
             {
-                int end = (int)offset + buffer.Length;
-                if (end > node.Data.Length)
-                    Array.Resize(ref node.Data, end);
-                buffer.CopyTo(node.Data.AsSpan((int)offset));
+                node.Data.Write(offset, buffer);
                 node.Time = DateTimeOffset.UtcNow;
                 return buffer.Length;
             }
@@ -128,9 +198,17 @@ internal sealed class MemoryBackend : IBackend, IRemover
             cancellationToken.ThrowIfCancellationRequested();
             lock (backend.sync)
             {
-                return node.Children.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                    .Where(pair => FileSystemName.MatchesSimpleExpression(pattern, pair.Key, ignoreCase: false))
-                    .Select(pair => pair.Value.Stat()).ToArray();
+                byte[] match = Encoding.UTF8.GetBytes(pattern);
+                bool matchesAll = match.Length == 0 || match.AsSpan().SequenceEqual("*"u8);
+                var entries = new List<(byte[] Name, Node Node)>();
+                foreach (var (name, child) in node.Children)
+                {
+                    byte[] encoded = Encoding.UTF8.GetBytes(name);
+                    if (matchesAll || MatchesGlob(match, encoded))
+                        entries.Add((encoded, child));
+                }
+                entries.Sort(static (left, right) => left.Name.AsSpan().SequenceCompareTo(right.Name));
+                return entries.Select(entry => entry.Node.Stat()).ToArray();
             }
         }
 
@@ -139,12 +217,8 @@ internal sealed class MemoryBackend : IBackend, IRemover
             cancellationToken.ThrowIfCancellationRequested();
             lock (backend.sync)
             {
-                if (request.EndOfFile is long size && size < node.Data.Length)
-                {
-                    if (size < 0)
-                        throw new ArgumentOutOfRangeException(nameof(request));
-                    Array.Resize(ref node.Data, (int)size);
-                }
+                if (request.EndOfFile is { } size)
+                    node.Data.Truncate(size);
                 if (request.LastWriteTime is { } writeTime)
                     node.Time = writeTime;
             }
@@ -158,18 +232,63 @@ internal sealed class MemoryBackend : IBackend, IRemover
                 var (nextParent, name) = backend.ResolveParent(newPath);
                 if (name.Length == 0 || ReferenceEquals(node, backend.root) || Contains(node, nextParent))
                     throw new IOException("Invalid in-memory rename destination.");
-                parent.Children.Remove(node.Name);
+                // The Go example uses the stored basename to remove an entry at the root.
+                // A nested directory entry keeps its original key and refers to the same node.
+                if (backend.root.Children.TryGetValue(node.Name, out var previous) && ReferenceEquals(previous, node))
+                    backend.root.Children.Remove(node.Name);
                 node.Name = name;
                 nextParent.Children[name] = node;
-                parent = nextParent;
             }
         }
 
         private static bool Contains(Node ancestor, Node node)
         {
-            if (ReferenceEquals(ancestor, node))
-                return true;
-            return ancestor.Children.Values.Any(child => Contains(child, node));
+            if (!ancestor.IsDirectory)
+                return false;
+            var visited = new HashSet<Node> { ancestor };
+            var pending = new Stack<Node>();
+            pending.Push(ancestor);
+            while (pending.TryPop(out var current))
+            {
+                if (ReferenceEquals(current, node))
+                    return true;
+                foreach (var child in current.Children.Values)
+                {
+                    if (child.IsDirectory && visited.Add(child))
+                        pending.Push(child);
+                }
+            }
+            return false;
         }
+    }
+
+    private static bool MatchesGlob(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name)
+    {
+        int patternIndex = 0, nameIndex = 0;
+        int star = -1, mark = 0;
+        while (nameIndex < name.Length)
+        {
+            if (patternIndex < pattern.Length && (pattern[patternIndex] == '?' || pattern[patternIndex] == name[nameIndex]))
+            {
+                patternIndex++;
+                nameIndex++;
+            }
+            else if (patternIndex < pattern.Length && pattern[patternIndex] == '*')
+            {
+                star = patternIndex++;
+                mark = nameIndex;
+            }
+            else if (star >= 0)
+            {
+                patternIndex = star + 1;
+                nameIndex = ++mark;
+            }
+            else
+                return false;
+        }
+
+        while (patternIndex < pattern.Length && pattern[patternIndex] == '*')
+            patternIndex++;
+        return patternIndex == pattern.Length;
     }
 }

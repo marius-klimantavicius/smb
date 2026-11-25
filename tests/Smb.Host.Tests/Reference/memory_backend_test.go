@@ -1,0 +1,80 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"reflect"
+	"testing"
+
+	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
+)
+
+func TestMemoryBackendPortOracle(t *testing.T) {
+	ctx := context.Background()
+	backend := newMemBackend()
+	open := func(name string, disposition uint32, isDir bool) vfs.Handle {
+		t.Helper()
+		handle, err := backend.Open(ctx, vfs.OpenOptions{Path: name, Disposition: disposition, CreateDir: isDir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return handle
+	}
+	write := func(h vfs.Handle, offset int64, data []byte) {
+		t.Helper()
+		if n, err := h.Write(ctx, offset, data); n != len(data) || err != nil {
+			t.Fatalf("write %d bytes at %d: got %d, %v", len(data), offset, n, err)
+		}
+	}
+	read := func(h vfs.Handle, offset int64, expected []byte) {
+		t.Helper()
+		actual := make([]byte, len(expected))
+		if n, err := h.Read(ctx, offset, actual); n != len(expected) || err != nil || !bytes.Equal(actual, expected) {
+			t.Fatalf("read %d: got %x, %d, %v, want %x", offset, actual, n, err, expected)
+		}
+	}
+	list := func(h vfs.Handle, pattern string, expected []string) {
+		t.Helper()
+		var names []string
+		for info, err := range h.Enumerate(ctx, pattern) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, info.Name)
+		}
+		if !reflect.DeepEqual(names, expected) {
+			t.Fatalf("list %q: got %q, want %q", pattern, names, expected)
+		}
+	}
+
+	root := open("", vfs.DispositionOpen, true)
+	for _, name := range []string{"\U00010000", "\ue000", "é", "ab", "a", "A"} {
+		open(name, vfs.DispositionCreate, false)
+	}
+	list(root, "", []string{"A", "a", "ab", "é", "\ue000", "\U00010000"})
+	list(root, "?", []string{"A", "a"})
+	list(root, "??", []string{"ab", "é"})
+
+	first := open("first", vfs.DispositionOpenIf, true)
+	open("second", vfs.DispositionOpenIf, true)
+	source := open("first/before", vfs.DispositionCreate, false)
+	write(source, 0, []byte{7, 8})
+	const offset = (64 << 20) + (4 << 10) - 2
+	write(source, offset, []byte{1, 2, 3, 4})
+	read(source, offset-3, []byte{0, 0, 0, 1, 2, 3, 4})
+	length := int64(offset + 1)
+	if err := source.(*memHandle).SetInfo(ctx, &vfs.SetInfoRequest{EndOfFile: &length}); err != nil {
+		t.Fatal(err)
+	}
+	write(source, offset+4, []byte{9})
+	read(source, offset, []byte{1, 0, 0, 0, 9})
+
+	open("second/after", vfs.DispositionCreate, false)
+	if err := source.(*memHandle).Rename(ctx, "second/after", false); err != nil {
+		t.Fatal(err)
+	}
+	alias := open("first/before", vfs.DispositionOpen, false)
+	write(alias, 0, []byte{2})
+	read(open("second/after", vfs.DispositionOpen, false), 0, []byte{2, 8})
+	list(first, "before", []string{"after"})
+}

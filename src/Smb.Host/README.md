@@ -12,7 +12,7 @@ dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir /path
 | `ntlm-auth` | Local disk with the upstream WORKGROUP accounts `alice` and `bob`. |
 | `encrypted` | Local disk with required SMB 3 encryption and the upstream WORKGROUP `alice` account. |
 | `multi-share` | Exposes `documents`, `media`, and `scratch` using `--docs`, `--media`, and `--scratch`. |
-| `mem-backend` | In-memory files with the upstream NTLM `guest` account and empty password. Individual files are capped at 64 MiB. |
+| `mem-backend` | Sparse in-memory files with the upstream NTLM `guest` account and empty password. |
 | `custom-auth` | Local disk with NTLM accounts loaded from `--users users.json`. |
 | `kerberos-auth` | Local disk requiring a Kerberos service ticket. Pass `--keytab` for the service keytab. |
 | `samba-kerberos-auth` | Same Kerberos backend with defaults for a Samba/AD keytab. `--spn` overrides keytab principal selection and `--no-pac` disables PAC decoding. |
@@ -24,3 +24,11 @@ The upstream example password for `alice` is `secret`. The upstream example pass
   {"domain": "WORKGROUP", "username": "files", "password": "example-password"}
 ]
 ```
+
+## In-memory example
+
+`mem-backend` follows the pinned upstream example. It listens on all interfaces at port 445 by default and exports the `share` tree. NTLM uses the server name `FILESRV` and accepts `guest` with an empty password in either `WORKGROUP` or the empty domain. The managed host also accepts `--addr`, `--share`, `--server-name` and the common authentication overrides shown by `--help`. SIGINT and SIGTERM stop the server on Linux. File contents are kept in memory for the life of the process.
+
+Logical file sizes use 64-bit offsets. Writes allocate 4 KiB pages as needed and unwritten regions read as zeros. Setting end-of-file truncates existing bytes. The example retains the Go backend’s UTF-8 byte matching and ordering. It also keeps nested rename aliases for directory entries separated by `/`. Listing through an old nested entry can therefore show the renamed file’s current basename. The pinned example uses Go `path` semantics and treats a backslash in a received name as an ordinary character. Renames preserve unrelated root entries and reject directory cycles.
+
+The example behavior comes from the MIT-licensed [pinned Go source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/examples/mem-backend/main.go). See the [Go server license](../../notices/go-smb-server.LICENSE).
