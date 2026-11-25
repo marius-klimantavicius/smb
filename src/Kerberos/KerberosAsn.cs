@@ -14,10 +14,7 @@ public static class KerberosAsn
 
         Span<byte> bytes = stackalloc byte[sizeof(int)];
         BinaryPrimitives.WriteInt32BigEndian(bytes, length);
-        int skip = 0;
-        while (bytes[skip] == 0)
-            skip++;
-        return [(byte)(0x80 | (bytes.Length - skip)), .. bytes[skip..]];
+        return EncodeLongFormLength(bytes);
     }
 
     public static (int ContentLength, int LengthHeaderSize) ReadLength(ReadOnlySpan<byte> encoded)
@@ -57,6 +54,48 @@ public static class KerberosAsn
         length.CopyTo(result, tagSize);
         contents.CopyTo(result.AsSpan(tagSize + length.Length));
         return result;
+    }
+
+    /// <summary>Encodes a length using the pinned 64-bit gokrb5 helper's integer semantics.</summary>
+    /// <remarks>Negative lengths produce one byte containing the low eight bits.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The length is at least 2^56, where the Go helper's divisor overflows to zero.</exception>
+    public static byte[] MarshalLengthBytes(long length)
+    {
+        if (length < 128)
+            return [unchecked((byte)length)];
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(length, 1L << 56);
+        Span<byte> bytes = stackalloc byte[sizeof(long)];
+        BinaryPrimitives.WriteInt64BigEndian(bytes, length);
+        return EncodeLongFormLength(bytes);
+    }
+
+    /// <summary>Reads a signed 64-bit length field starting at byte 1, as the pinned gokrb5 helper does.</summary>
+    /// <remarks>The first byte is ignored. Long-form accumulation retains the low 64 bits. Only the length field needs to be present.</remarks>
+    /// <exception cref="AsnContentException">The span ends before the complete length field.</exception>
+    public static long GetLengthFromAsn(ReadOnlySpan<byte> encoded)
+    {
+        if (encoded.Length < 2)
+            throw new AsnContentException("Truncated ASN.1 header.");
+        int first = encoded[1];
+        if (first < 128)
+            return first;
+
+        int count = first & 0x7F;
+        if (count > encoded.Length - 2)
+            throw new AsnContentException("Truncated ASN.1 length.");
+        long length = 0;
+        foreach (byte value in encoded.Slice(2, count))
+            length = (length << 8) | value;
+        return length;
+    }
+
+    private static byte[] EncodeLongFormLength(ReadOnlySpan<byte> bytes)
+    {
+        int skip = 0;
+        while (bytes[skip] == 0)
+            skip++;
+        return [(byte)(0x80 | (bytes.Length - skip)), .. bytes[skip..]];
     }
 
     internal static Asn1Tag Context(int tag) => new(TagClass.ContextSpecific, tag, isConstructed: true);

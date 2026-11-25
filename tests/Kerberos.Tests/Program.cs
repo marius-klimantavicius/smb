@@ -31,6 +31,7 @@ Bytes(bytes, authenticator.Encode());
 AuthenticatorGenerationTests.Run();
 AuthorizationDataTests.Run();
 Asn1MessageFixtureTests.Run(Fixture);
+KerberosAsnLengthTests.Run();
 
 bytes = Fixture("ticket");
 Ticket ticketFixture = Ticket.Decode(bytes);
