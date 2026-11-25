@@ -36,6 +36,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestOffsetBoundaryServerCopyAsync);
         await RunScenarioAsync(TestSeekAsync);
         await RunScenarioAsync(TestFileCloseAsync);
+        await RunScenarioAsync(TestFileMetadataAfterCloseAsync);
         await RunScenarioAsync(TestDeadlinesAsync);
         await RunScenarioAsync(TestCanceledClientOperationsAsync);
         await RunScenarioAsync(TestFileTimesAsync);

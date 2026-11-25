@@ -162,8 +162,9 @@ Run the close oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147
 ```sh
 mkdir -p cmd/file-close-oracle
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
-    "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" cmd/file-close-oracle/
-GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFile(Close|ReadEof)$' -v -count=1
+    "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/file-metadata-after-close_test.go" cmd/file-close-oracle/
+GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFile(Close|ReadEof|MetadataAfterClose)$' -v -count=1
 ```
 
 | Go operation | Result observed against the scripted peer |
@@ -178,6 +179,10 @@ GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFile(Close|ReadE
 | Clean transport closure during a file read | A `read` path error whose transport cause reports `EOF`. A preceding SMB file EOF returns zero bytes and `io.EOF`; the managed `Stream` reports a zero count. |
 
 The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
+
+After a successful close, Go's public `File.Stat`, `Statfs`, `Truncate`, and `Chmod` sent QUERY_INFO or SET_INFO with all 16 file ID bytes set to zero. Each returned an `os.PathError` with its operation and file path when the peer replied with `STATUS_INVALID_HANDLE`. Successful replies returned the supplied file and volume metadata or completed the update. `Chmod` queried basic information first. When that query succeeded, its SET_INFO request used the same zero ID and a SET_INFO failure surfaced as a `chmod` path error. A negative truncate returned `os.ErrInvalid` locally.
+
+At `ba894ae`, the four managed calls threw `ObjectDisposedException` after an explicit close and sent no metadata requests. The managed regression now checks the peer's results, statuses and zero IDs, the original ID on open handles, and the local errors from stream length and disposal. [Go metadata fixture](Reference/file-metadata-after-close_test.go) · [Managed metadata fixture](FileMetadataAfterCloseTests.cs)
 
 ## Pinned Go file offset boundary
 
