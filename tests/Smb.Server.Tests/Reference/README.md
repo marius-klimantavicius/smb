@@ -49,3 +49,11 @@ GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstR
 ```
 
 The bias fixture measures 100,000 fresh snapshots at both nine and fifteen entries with room for one record. On linux/amd64, the first inserted name appeared first in about 31% and 16% of trials, respectively. The managed loopback suite compares the distributions within a sampling tolerance and checks membership after table splits. Individual orders vary with the map hash and iterator offsets. The managed layout draws independent random hashes for each snapshot to reproduce the selection distribution across platforms.
+
+## Directory pages and compound query offsets
+
+Copy `directory_pages_test.go` into `smb/server` at the pinned revision. Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -v -run '^TestPortDirectoryPages$' ./smb/server` to exercise Go. The repository's `compare-pinned-go.sh` sends the same queries to the managed server.
+
+The fixture opens one directory with three files. It checks the record chain, names, lengths, and end-of-enumeration status across retry, restart, and reopen. A 73-byte budget yields no entries. A retry with 74 bytes returns one padded 80-byte record. The multibyte name `é.txt` requires a budget of 76 bytes for the same 80-byte record. Successful enumeration marks the handle finished, even if only the first entry fit.
+
+The pinned server counts the output buffer offset from the start of the whole SMB response for both QUERY_DIRECTORY and QUERY_INFO. Each command reports 72 alone and 144 following a 72-byte ECHO response. Clients interpreting the latter field relative to the second SMB header see an offset 72 bytes past the payload start. The port preserves this upstream behavior.
