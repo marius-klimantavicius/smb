@@ -21,6 +21,8 @@ For HTTP, wrap the client with `KerberosHttpClient` to respond to an HTTP Negoti
 
 For custom KDC requests, start with `CreateAsRequest` or `CreateTgsRequest`, then pass the updated request to `AsExchangeAsync` or `TgsExchangeAsync`. The client adds its authentication data, verifies the reply and returns the final request and the encrypted KDC reply. `GenerateAndExchangeTgsAsync` combines TGS request generation and exchange. `GetCachedTicketAsync` attempts renewal on an expired renewable entry and returns `null` on a miss or after the KDC rejects its renewal request.
 
+Inspect cached service SPNs and lifetimes, including expired entries, through `client.GetServiceCacheMetadata().Entries`. Call `client.RemoveCachedTicket(spn)` with the issued SPN or `client.ClearCachedTickets()` to evict all service tickets while retaining the TGT sessions. `CredentialCache.Load(path)` records the supplied path in `CredentialCache.Path`.
+
 Use `client.VerifyAsReply(request, reply)` to validate a received AS reply offline with the client's configured password or keytab. Pass the request as sent, including its preauthentication data. Verification uses the configured clock and leaves the messages and client state untouched.
 
 ## Credential identity

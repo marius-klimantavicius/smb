@@ -1,0 +1,134 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Smb.Kerberos;
+
+CheckFilePath();
+CheckMetadata();
+Console.WriteLine("FILE cache path and service cache metadata checks passed.");
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
+{
+    await CheckClientCacheAsync(endpoint);
+    Console.WriteLine("Live service cache lifecycle checks passed.");
+}
+
+static void CheckFilePath()
+{
+    // FILE v4 with an empty header and the default principal user@EX.TEST.
+    byte[] bytes = Convert.FromHexString("0504000000000001000000010000000745582e544553540000000475736572");
+    var decoded = CredentialCache.Decode(bytes);
+    Check(decoded.Path == string.Empty);
+
+    DirectoryInfo directory = Directory.CreateTempSubdirectory("kerberos-cache-consumer-");
+    try
+    {
+        string path = Path.Combine(directory.FullName, ".", "credentials");
+        File.WriteAllBytes(path, bytes);
+        CredentialCache loaded = CredentialCache.Load(path);
+        Check(loaded.Path == path && loaded.DefaultPrincipal.Realm == "EX.TEST");
+        loaded.Path = "caller-supplied";
+        Check(loaded.Path == "caller-supplied" && CredentialCache.Load(path).Path == path);
+    }
+    finally { directory.Delete(recursive: true); }
+}
+
+static void CheckMetadata()
+{
+    var entry = new KerberosServiceCacheEntry("issued/service", default, default, default);
+    var metadata = new KerberosServiceCacheMetadata(new Dictionary<string, KerberosServiceCacheEntry>
+    {
+        ["key/😀"] = entry with { Spn = "first" },
+        ["key/\uE000"] = entry with { Spn = "second" },
+        ["Key"] = entry
+    });
+    var entries = metadata.Entries;
+    Check(entries.Keys.SequenceEqual(["Key", "key/\uE000", "key/😀"]));
+    Check(entries["Key"] == entry && !entries.ContainsKey("key") && !entries.ContainsKey(entry.Spn));
+    using var json = JsonDocument.Parse(metadata.ToJson());
+    Check(json.RootElement.EnumerateArray().Select(item => item.GetProperty("SPN").GetString())
+        .SequenceEqual([entry.Spn, "second", "first"]));
+    Check(!metadata.RemoveEntry("key") && metadata.RemoveEntry("Key"));
+    metadata.Clear();
+    Check(metadata.Entries.Count == 0 && metadata.ToJson() == "null" && entries.Count == 3);
+}
+
+static async Task CheckClientCacheAsync(string endpoint)
+{
+    string realm = Setting("KERBEROS_TEST_REALM");
+    string firstService = Setting("KERBEROS_TEST_SERVICE");
+    string secondService = Setting("KERBEROS_TEST_CACHE_SECOND_SERVICE");
+    var configuration = new KerberosConfiguration
+    {
+        Defaults = new() { DefaultRealm = realm, UdpPreferenceLimit = 1 },
+        Realms = [new(realm) { Kdcs = [endpoint] }]
+    };
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var clock = new TestClock();
+    await using var client = KerberosClient.WithPassword(Setting("KERBEROS_TEST_USERNAME"), realm,
+        Setting("KERBEROS_TEST_PASSWORD"), configuration, new() { AutoRenewTickets = false, TimeProvider = clock });
+
+    await client.LoginAsync(deadline.Token);
+    KerberosTicketTimes? session = client.GetSessionTimes(realm);
+    Check(session is not null && client.GetServiceCacheMetadata().Entries.Count == 0);
+
+    KerberosServiceTicket second = await client.GetServiceTicketAsync(secondService, deadline.Token);
+    KerberosServiceTicket first = await client.GetServiceTicketAsync(firstService, deadline.Token);
+    string firstKey = first.Ticket.Service.ToString();
+    string secondKey = second.Ticket.Service.ToString();
+    Check(firstKey != secondKey);
+
+    var snapshot = client.GetServiceCacheMetadata();
+    var entries = snapshot.Entries;
+    Check(entries.Count == 2);
+    Check(entries[firstKey] == Metadata(first) && entries[secondKey] == Metadata(second));
+    using var json = JsonDocument.Parse(snapshot.ToJson());
+    Check(json.RootElement[0].EnumerateObject().Select(property => property.Name)
+        .SequenceEqual(["SPN", "AuthTime", "StartTime", "EndTime", "RenewTill"]));
+
+    clock.UtcNow = first.EndTime;
+    Check(!client.TryGetCachedTicket(firstKey, out _) && client.GetServiceCacheMetadata().Entries[firstKey] == Metadata(first));
+    clock.UtcNow = null;
+
+    snapshot.Clear();
+    client.RemoveCachedTicket(firstKey + "@" + realm);
+    Check(client.GetServiceCacheMetadata().Entries.Count == 2 && entries.Count == 2);
+    client.RemoveCachedTicket(firstKey);
+    Check(await client.GetCachedTicketAsync(firstKey, deadline.Token) is null);
+    Check(client.GetServiceCacheMetadata().Entries.Keys.SequenceEqual([secondKey]));
+    await client.GetServiceTicketAsync(firstService, deadline.Token);
+    Check(client.GetServiceCacheMetadata().Entries.Count == 2);
+
+    var reads = Enumerable.Range(0, 12).Select(_ => Task.Run(() =>
+    {
+        var current = client.GetServiceCacheMetadata().Entries;
+        Check(current.Count == 0 || (current.Count == 2 && current.ContainsKey(firstKey) && current.ContainsKey(secondKey)));
+    }));
+    await Task.WhenAll(reads.Append(Task.Run(client.ClearCachedTickets))).WaitAsync(deadline.Token);
+    Check(client.GetServiceCacheMetadata().Entries.Count == 0 && entries.Count == 2);
+    Check(await client.GetCachedTicketAsync(secondKey, deadline.Token) is null);
+    Check(client.GetSessionTimes(realm) == session);
+    await client.GetServiceTicketAsync(secondService, deadline.Token);
+    Check(client.GetServiceCacheMetadata().Entries.Keys.SequenceEqual([secondKey]));
+
+    await client.DisposeAsync();
+    try { client.ClearCachedTickets(); }
+    catch (ObjectDisposedException) { return; }
+    throw new InvalidOperationException("Clearing a disposed client's cache should fail.");
+
+    static KerberosServiceCacheEntry Metadata(KerberosServiceTicket ticket) => new(ticket.Ticket.Service.ToString(),
+        ticket.AuthTime, ticket.HasStartTime ? ticket.StartTime : default, ticket.EndTime, ticket.RenewUntil);
+}
+
+static string Setting(string name) => Environment.GetEnvironmentVariable(name)
+    ?? throw new InvalidOperationException($"Missing test setting {name}.");
+
+static void Check(bool condition, [CallerArgumentExpression(nameof(condition))] string? expression = null)
+{
+    if (!condition)
+        throw new InvalidOperationException($"Cache consumer check failed: {expression}");
+}
+
+sealed class TestClock : TimeProvider
+{
+    public DateTimeOffset? UtcNow { get; set; }
+    public override DateTimeOffset GetUtcNow() => UtcNow ?? DateTimeOffset.UtcNow;
+}

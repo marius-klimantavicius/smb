@@ -13,6 +13,7 @@
     <Project Path="src/Smb.Wire/Smb.Wire.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Kerberos.CacheConsumer.Tests/Kerberos.CacheConsumer.Tests.csproj" />
     <Project Path="tests/Kerberos.Tests/Kerberos.Tests.csproj" />
     <Project Path="tests/Smb.Authentication.Tests/Smb.Authentication.Tests.csproj" />
     <Project Path="tests/Smb.Client.Tests/Smb.Client.Tests.csproj" />

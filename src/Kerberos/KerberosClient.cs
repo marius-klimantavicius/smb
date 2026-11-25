@@ -459,6 +459,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         return (new(request), key, authenticator);
     }
 
+    /// <summary>Removes the cached service ticket with the exact issued SPN.</summary>
     public void RemoveCachedTicket(string servicePrincipal)
     {
         gate.Wait();
@@ -467,6 +468,18 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (tickets.Remove(servicePrincipal, out var old))
                 CryptographicOperations.ZeroMemory(old.Ticket.SessionKey.Value);
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Clears the service ticket cache while retaining ticket-granting sessions.</summary>
+    public void ClearCachedTickets()
+    {
+        gate.Wait();
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            ClearServiceTickets();
         }
         finally { gate.Release(); }
     }
@@ -921,6 +934,13 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         tickets[spn] = new(ticket, lookupRealm, startTime);
     }
 
+    private void ClearServiceTickets()
+    {
+        foreach (var entry in tickets.Values)
+            CryptographicOperations.ZeroMemory(entry.Ticket.SessionKey.Value);
+        tickets.Clear();
+    }
+
     private static KerberosTicketTimes Describe(CachedServiceTicket entry) => Describe(entry.Ticket);
 
     private DateTimeOffset Now => options.TimeProvider.GetUtcNow();
@@ -951,10 +971,10 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 disposed = true;
                 password = null;
                 keytab = null;
-                foreach (var entry in sessions.Values.Select(session => session.Ticket).Concat(tickets.Values.Select(entry => entry.Ticket)))
-                    CryptographicOperations.ZeroMemory(entry.SessionKey.Value);
+                foreach (var session in sessions.Values)
+                    CryptographicOperations.ZeroMemory(session.Ticket.SessionKey.Value);
                 sessions.Clear();
-                tickets.Clear();
+                ClearServiceTickets();
                 preauthentication.Clear();
                 pendingRenewals.Clear();
             }

@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace Smb.Kerberos;
 
 /// <summary>Service principal and timestamps for a cached Kerberos ticket.</summary>
@@ -16,11 +18,33 @@ public sealed class KerberosServiceCacheMetadata
     public KerberosServiceCacheMetadata(IEnumerable<KeyValuePair<string, KerberosServiceCacheEntry>> entries)
         => this.entries = new(entries, StringComparer.Ordinal);
 
+    /// <summary>Returns a read-only snapshot with ordinal key lookup and enumeration in UTF-8 key order.</summary>
+    public IReadOnlyDictionary<string, KerberosServiceCacheEntry> Entries
+    {
+        get
+        {
+            lock (gate)
+            {
+                var snapshot = new OrderedDictionary<string, KerberosServiceCacheEntry>(entries.Count, StringComparer.Ordinal);
+                foreach (var pair in GoJson.OrderByKey(entries))
+                    snapshot.Add(pair.Key, pair.Value);
+                return new ReadOnlyDictionary<string, KerberosServiceCacheEntry>(snapshot);
+            }
+        }
+    }
+
     /// <summary>Removes the entry with the given lookup key from this view.</summary>
     public bool RemoveEntry(string key)
     {
         lock (gate)
             return entries.Remove(key);
+    }
+
+    /// <summary>Removes all entries from this view.</summary>
+    public void Clear()
+    {
+        lock (gate)
+            entries.Clear();
     }
 
     /// <summary>Returns gokrb5-compatible redacted JSON ordered by lookup key.</summary>
