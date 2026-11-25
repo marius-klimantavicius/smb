@@ -20,6 +20,8 @@ internal static class KdcRenewalTests
             default_tgs_enctypes = aes128-cts-hmac-sha1-96
             """);
 
+        await CheckConfiguredLifetimesAsync();
+
         foreach (bool wireRenewal in new[] { false, true })
         {
             var transport = new ReferralTransport(now, wireRenewal ? serviceEntry : tgtEntry);
@@ -46,6 +48,55 @@ internal static class KdcRenewalTests
             CheckState(exchange.Request, referralRenewal, referralRenewal);
             CompareWire(first, "home", wireRenewal);
             CompareWire(second, "referral", referralRenewal);
+        }
+
+        async Task CheckConfiguredLifetimesAsync()
+        {
+            (string Input, bool AsRenewable, TimeSpan? TgsLifetime)[] cases =
+            [
+                ("-1h", true, null),
+                ("-1ns", true, null),
+                ("0", false, null),
+                ("+1ns", true, TimeSpan.Zero),
+                ("30m", true, TimeSpan.FromMinutes(30)),
+                ("3h", true, TimeSpan.FromHours(3))
+            ];
+            var clock = new FixedClock(now);
+            foreach (var (input, asRenewable, tgsLifetime) in cases)
+            {
+                KerberosConfiguration configured = KerberosConfiguration.Parse($"""
+                    [libdefaults]
+                    default_tgs_enctypes = aes128-cts-hmac-sha1-96
+                    renew_lifetime = {input}
+                    """);
+                KdcRequest asRequest = KdcRequest.CreateAsRequest(realm, configured, cache.DefaultPrincipal.Principal, service, clock);
+                CheckBody(KdcRequest.Decode(asRequest.Encode()).Body, $"AS, {input}",
+                    new KerberosFlags(0x10).With(Renewable, asRenewable), asRenewable ? now.AddHours(48) : null);
+
+                foreach (bool renewal in new[] { false, true })
+                {
+                    var transport = new ReferralTransport(now, renewal ? serviceEntry : tgtEntry);
+                    using var client = KerberosClient.FromCredentialCache(cache, configured,
+                        new() { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
+                    KdcRequest request = client.CreateTgsRequest(service, realm, renewal);
+                    var flags = default(KerberosFlags).With(Renew, renewal).With(Renewable, renewal || tgsLifetime.HasValue);
+                    DateTimeOffset? renewUntil = tgsLifetime is TimeSpan lifetime ? now.Add(lifetime) : null;
+                    string context = $"TGS, {input}, renewal {renewal}";
+                    CheckBody(KdcRequest.Decode(request.Encode()).Body, context, flags, renewUntil);
+
+                    await client.TgsExchangeAsync(request);
+                    if (transport.Requests is not [var first, var second])
+                        throw new InvalidOperationException($"Expected one referral for {context}.");
+                    CheckBody(first.Body, context, flags, renewUntil);
+                    CheckBody(second.Body, $"{context}, referral", flags, renewUntil);
+                }
+            }
+        }
+
+        void CheckBody(KdcRequestBody body, string context, KerberosFlags flags, DateTimeOffset? renewUntil)
+        {
+            if (body.Options != flags || body.Till != now.AddDays(1) || body.RenewUntil != renewUntil)
+                throw new InvalidOperationException($"Unexpected request flags or times for {context}.");
         }
 
         void CompareWire(KdcRequest request, string step, bool wireRenewal)

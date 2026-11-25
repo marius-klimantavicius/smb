@@ -88,6 +88,9 @@ public sealed record KerberosLibraryDefaults
     internal long? TicketLifetimeNanoseconds { get; init; }
     internal int? KdcDefaultOptionByteCount { get; init; }
 
+    // Parsed durations can have a nonzero sign even when they round to zero ticks.
+    internal int RenewLifetimeSign => Math.Sign(RenewLifetimeNanoseconds ?? RenewLifetime.Ticks);
+
     public IReadOnlyList<EncryptionType> GetInitialTicketTypes() => ResolveEncryptionTypes(DefaultInitialTicketEncryptionTypes);
     public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => ResolveEncryptionTypes(DefaultServiceTicketEncryptionTypes);
     public IReadOnlyList<EncryptionType> GetPermittedTypes() => ResolveEncryptionTypes(PermittedEncryptionTypes);

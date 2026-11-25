@@ -152,7 +152,8 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
             flags = flags.With(KerberosIana.FlagIndex.Canonicalize);
         if (defaults.Proxiable)
             flags = flags.With(KerberosIana.FlagIndex.Proxiable);
-        if (defaults.RenewLifetime != TimeSpan.Zero || renewal)
+        bool hasRenewLifetime = initial ? defaults.RenewLifetimeSign != 0 : defaults.RenewLifetimeSign > 0;
+        if (hasRenewLifetime || renewal)
             flags = flags.With(KerberosIana.FlagIndex.Renewable);
         if (renewal)
             flags = flags.With(KerberosIana.FlagIndex.Renew);
@@ -163,7 +164,7 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
             Options = flags,
             Client = client,
             Service = service,
-            RenewUntil = defaults.RenewLifetime == TimeSpan.Zero ? null : now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetime),
+            RenewUntil = hasRenewLifetime ? now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetime) : null,
             Addresses = defaults.NoAddresses ? [] : [.. HostAddress.GetLocalAddresses(), .. defaults.ExtraAddresses.Select(HostAddress.FromIpAddress)]
         };
     }

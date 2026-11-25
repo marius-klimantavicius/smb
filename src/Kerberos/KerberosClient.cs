@@ -847,7 +847,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             {
                 referralOptions = referralOptions
                     .With(KerberosIana.FlagIndex.Renew, requested.Renewal)
-                    .With(KerberosIana.FlagIndex.Renewable, requested.Renewal || configuration.Defaults.RenewLifetime != TimeSpan.Zero);
+                    .With(KerberosIana.FlagIndex.Renewable, requested.Renewal || configuration.Defaults.RenewLifetimeSign > 0);
             }
             body = body with { Realm = realm, Nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue), Options = referralOptions };
         }
