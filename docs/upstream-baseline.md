@@ -36,6 +36,18 @@ For the reverse direction, the container ran the pinned Go `examples/localdisk` 
 
 These observations apply to the pinned Go implementation on Linux. Each C# parity result needs its own recorded run.
 
+### Local directory search patterns
+
+The pinned server's `LocalBackend.Open` and `Handle.Enumerate` produced the results below on Linux with Go 1.26.0. Each run used a fresh temporary directory containing only the indicated entry. During a wildcard retry, Go's `filepath.Match` advances through the UTF-8 name one byte at a time. A subsequent `?` or character class can therefore match a continuation byte as the Unicode replacement character.
+
+| Search pattern | Directory entry | Enumeration result |
+| --- | --- | --- |
+| `*??` | `日` | Returned `日` |
+| `*[�]` | `é` | Returned `é` |
+| `z*[` | `a` | Empty result |
+| `z*[` | `z` | Returned a bad-search-pattern error |
+| `[` | Empty directory | Empty result |
+
 ## C# interoperability checks
 
 The C# server passed the pinned Go client's `TestIntegration_ReferenceClient` and `TestIntegration_Encrypted` with the test endpoint directed to the C# host. The pinned server's Kerberos client fixtures also passed `TestKerberosE2E_SessionSetupAndSigning` and `TestKerberosE2E_RejectsBadToken` against the C# keytab host. The managed NTLM initiator completed SMB 3.0.2 authentication against Samba 4.22.10 and verified the signature on SESSION_SETUP with the derived key.
