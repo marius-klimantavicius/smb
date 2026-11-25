@@ -66,7 +66,7 @@ internal static partial class ResponseBufferTests
         ExpectDisposed(() => _ = stream.Position);
         ExpectDisposed(() => stream.Position = 5);
 
-        close = live.CloseAsync(token);
+        close = live.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(token);
         await close;
         await peer.ExpectNoMessageAsync();

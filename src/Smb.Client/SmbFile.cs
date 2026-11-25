@@ -313,33 +313,46 @@ public sealed partial class SmbFile : Stream
         return entries.Select(static entry => entry.Name).ToArray();
     }
 
-    public async Task CloseAsync(CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            await CloseHandleAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (SmbShare.IsOperationError(exception))
-        {
-            throw new SmbPathException("close", Name, exception);
-        }
-    }
+    /// <summary>Closes the remote handle.</summary>
+    /// <exception cref="SmbPathException">The close failed or the handle is already closed.</exception>
+    public Task CloseAsync(CancellationToken cancellationToken = default) =>
+        CloseWithPathAsync(explicitClose: true, cancellationToken);
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
-            CloseAsync().GetAwaiter().GetResult();
+            CloseWithPathAsync(explicitClose: false).GetAwaiter().GetResult();
         base.Dispose(disposing);
     }
 
     public override async ValueTask DisposeAsync()
     {
-        await CloseAsync().ConfigureAwait(false);
+        await CloseWithPathAsync(explicitClose: false).ConfigureAwait(false);
         GC.SuppressFinalize(this);
     }
 
-    internal async Task CloseHandleAsync(CancellationToken token = default)
+    private async Task CloseWithPathAsync(bool explicitClose, CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(explicitClose ? share.ContextToken : default, cancellationToken);
+        bool didClose;
+        try
+        {
+            didClose = await CloseHandleAsync(scope.Token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (SmbShare.IsOperationError(exception))
+        {
+            throw new SmbPathException("close", Name, exception);
+        }
+
+        if (!didClose && explicitClose)
+            throw new SmbPathException("close", Name, new ObjectDisposedException(nameof(SmbFile)));
+    }
+
+    internal async Task<bool> CloseHandleAsync(CancellationToken token = default)
+    {
+        if (Volatile.Read(ref closed))
+            return false;
+
         try
         {
             await sequential.WaitAsync(token).ConfigureAwait(false);
@@ -352,13 +365,14 @@ public sealed partial class SmbFile : Stream
         try
         {
             if (Volatile.Read(ref closed))
-                return;
+                return false;
 
             ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), token,
                 useShareContext: false)
                 .ConfigureAwait(false);
             _ = ClientResponseWire.DecodeClose(response.Accept(CmdClose).Span);
             Volatile.Write(ref closed, true);
+            return true;
         }
         finally
         {

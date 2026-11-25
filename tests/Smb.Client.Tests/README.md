@@ -78,6 +78,27 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" cmd/read-
 GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > "$port_root/tests/Smb.Client.Tests/Reference/read-file.tsv"
 ```
 
+## Pinned Go file close
+
+Run the close oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. It uses the read fixture's synthetic SMB peer over `net.Pipe`. [Go close oracle](Reference/file-close_test.go)
+
+```sh
+mkdir -p cmd/file-close-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" cmd/file-close-oracle/
+GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFileClose$' -v -count=1
+```
+
+| Go operation | Result observed against the scripted peer |
+| --- | --- |
+| First close | Success after one CLOSE for the open handle. |
+| Repeated close, including with a canceled context | `*os.PathError` with `Op` equal to `close`, `Path` equal to `remote.bin`, and `Err` equal to `os.ErrInvalid`. No additional CLOSE. |
+| Failed close followed by a retry | `*os.PathError` with `Err` equal to `os.ErrPermission`. The retry sends CLOSE for the same handle and succeeds. |
+| Close on an open handle with a canceled context | `*os.PathError` wrapping `*smb2.ContextError` with `Err` equal to `context.Canceled`. No CLOSE. The test disconnects the tree for cleanup. |
+| Normal `ReadFile` cleanup | One CLOSE after EOF. |
+
+The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
+
 ## Pinned Go file timestamp vectors
 
 `Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, directory enumeration, and both timestamp setters. Regenerate the vectors from the same checkout.
