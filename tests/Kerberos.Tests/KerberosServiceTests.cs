@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -68,6 +69,18 @@ internal static class KerberosServiceTests
         ticket.ValidateLifetime(start, end, flags, Skew, now);
         ExpectError(KerberosErrorCode.TicketNotYetValid, () =>
             ticket.ValidateLifetime(start, end, flags.With(KerberosIana.FlagIndex.Invalid), Skew, now));
+    }
+
+    internal static void RunBadMatch(Keytab keytab, byte[] fixture)
+    {
+        var capturedAt = DateTimeOffset.Parse("2026-11-25T15:13:55.5774278Z", CultureInfo.InvariantCulture);
+        var service = new KerberosService(keytab, new()
+        {
+            ClientAddress = IPAddress.Loopback,
+            TimeProvider = new FixedClock(capturedAt)
+        });
+        ApplicationRequest request = ApplicationRequest.Decode(fixture);
+        ExpectError(KerberosErrorCode.BadMatch, () => service.Verify(request));
     }
 
     internal static async Task RunNativeAsync(string oracle, Keytab keytab, string keytabPath, bool expectPac)

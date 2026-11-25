@@ -18,10 +18,10 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 | `krberror` | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
 | `messages` | 44 | 44 | 0 | 0 | 0 | 42 | 2 | 0 |
 | `pac` | 12 | 12 | 0 | 0 | 0 | 10 | 2 | 0 |
-| `service` | 9 | 9 | 0 | 0 | 0 | 8 | 1 | 0 |
+| `service` | 9 | 9 | 0 | 0 | 0 | 9 | 0 | 0 |
 | `spnego` | 23 | 16 | 7 | 0 | 0 | 23 | 0 | 0 |
 | `types` | 27 | 27 | 0 | 0 | 0 | 27 | 0 | 0 |
-| **Total** | 219 | 180 | 28 | 5 | 6 | 214 | 5 | 0 |
+| **Total** | 219 | 180 | 28 | 5 | 6 | 215 | 4 | 0 |
 
 ## Reading the environment gates
 
@@ -247,7 +247,7 @@ The upstream `t.Run` table contributes six additional named results. The pinned 
 | --- | --- | --- | --- |
 | [`TestVerifyAPREQ`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/APExchange_test.go#L22) | Local | Managed | The service accepts an issued ticket with the client address set and checks the authenticated identity and expiry. [Live service tests](../KerberosServiceTests.cs) [Lifetime tests](../TicketValidityTests.cs) |
 | [`TestVerifyAPREQWithPrincipalOverride`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/APExchange_test.go#L64) | Local | Managed | The service accepts the matching keytab principal override and reports NoKey for a missing override. [Live service tests](../KerberosServiceTests.cs) [Lifetime tests](../TicketValidityTests.cs) |
-| [`TestVerifyAPREQ_KRB_AP_ERR_BADMATCH`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/APExchange_test.go#L109) | Local | Partial | The verifier’s principal comparison rejects different client names with BadMatch in a direct test of the shared validation method. The Go case enters through the public service API. [Live service tests](../KerberosServiceTests.cs) [Lifetime tests](../TicketValidityTests.cs) |
+| [`TestVerifyAPREQ_KRB_AP_ERR_BADMATCH`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/APExchange_test.go#L109) | Local | Managed | The AP-REQ captured at Go verifier entry during the named test returns BadMatch (36) in both pinned Go and `KerberosService.Verify`. The managed replay uses the capture time and the upstream HTTP keytab and loopback address. [AP-REQ fixture](service-badmatch-ap-req.hex) [Managed assertion](../KerberosServiceTests.cs#L74) |
 | [`TestVerifyAPREQ_LargeClockSkew`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/APExchange_test.go#L160) | Local | Managed | An authenticator presented beyond the configured skew is rejected by the service with ClockSkew. [Live service tests](../KerberosServiceTests.cs) [Lifetime tests](../TicketValidityTests.cs) |
 | [`TestVerifyAPREQ_Replay`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/APExchange_test.go#L209) | Local | Managed | Reusing the same accepted token returns the Repeat protocol code, including across service instances. [runner L438](../Program.cs#L438) [Live record][live] |
 | [`TestVerifyAPREQ_FutureTicket`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/service/APExchange_test.go#L258) | Local | Managed | Pinned Go and the managed service both report TicketNotYetValid for an explicit future start and ClockSkew for an ordinary premature AP request with an omitted start. [Issued-ticket comparison](service-ticket-lifetime.md) |

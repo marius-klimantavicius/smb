@@ -362,7 +362,9 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
         Bytes(Convert.FromHexString(pair[1]), KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty).Value);
 }
 
-var service = new KerberosService(Keytab.Decode(Fixture("service-keytab")));
+Keytab serviceKeytab = Keytab.Decode(Fixture("service-keytab"));
+KerberosServiceTests.RunBadMatch(serviceKeytab, Fixture("service-badmatch-ap-req"));
+var service = new KerberosService(serviceKeytab);
 Fails(KerberosErrorCode.MessageType, () => service.Accept(new byte[] { 0xFF }));
 Fails(KerberosErrorCode.NoKey, () => service.Accept(Fixture("gss-ap-req")));
 var replay = new KerberosReplayCache();
