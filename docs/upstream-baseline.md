@@ -93,6 +93,12 @@ All nine Release suites passed on Linux x64 and in Windows Server 2022 and 2025 
 
 The encryption-required SMB benchmark at `a9f0f27` confirmed AES-128-CCM transforms and plaintext readback on both servers in all 20 SMB 3.0.2 wire probes. For SMB 3.1.1 the pinned go-smb2 client completed session setup with each server, then received EOF on its first encrypted tree connect. The timing report covers the working 3.0.2 dialect. [Paired results and commands](../tests/performance/README.md#encryption-required-reads-and-writes)
 
+### Integrated release verification at `06e0b88`
+
+All nine Release suites passed on Linux x64, Windows Server 2022 build 20348.587 and Windows Server 2025 build 26100.32230. Seven packages passed dependency and contents checks, and three independent applications consumed the packed client, server and Kerberos libraries. The live MIT KDC passed password and keytab authentication for all six encryption profiles, including offline AS reply verification, service ticket acquisition and service acceptance. The new Go comparisons matched all 18 ticket lifetime cases and all 32 password-salt cases. [Ticket lifetime fixtures](../tests/Kerberos.Tests/Reference/ticket-validity.txt) · [Salt fixtures](../tests/Kerberos.Tests/Reference/as-exchange-salts.txt)
+
+The pinned go-smb2 suite reproduced the 22 passes and 13 failures on each server, all 33 supplemental observations and the resulting disk contents. The pinned Go server replay passed. Against Samba 4.22.10, the standalone managed client passed the file and required-signing workflows at all five dialects from SMB 2.0.2 through 3.1.1. The public wire and transport probe checked 345 API entries and regenerated all 34 wire vectors. [Client replay](../tests/Smb.Client.Tests/Reference/run-go-reference-suite.py) · [Server replay](../tests/Smb.Server.Tests/compare-pinned-go.sh) · [Wire inventory](wire-transport-api/README.md)
+
 ### Windows native client
 
 Each guest used a fresh qcow2 overlay of the Windows image in the VM runbook. Its native client connected over a private QEMU network with TCP 445 forwarded to each server. The NTLM fixture used the same WORKGROUP user, password, share name, and server defaults on the Go and C# hosts. The Samba control used its own writable share and user. The Windows SMB policies were the guest defaults. Both guests identified their installation type as Server Core and had no explorer.exe. The native checks used the Windows SMB client from PowerShell.
