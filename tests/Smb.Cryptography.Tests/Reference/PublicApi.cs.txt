@@ -1,0 +1,103 @@
+using Smb.Cryptography;
+
+byte[] signedPacket = Hex(
+    "fe534d42400001000000000001007f00090000000000000003000000000000000000000000000000020000007bfba3f4" +
+    "041393e756a048c9092c4e52dc7037190900000048000900a1073005a0030a0100");
+const string signingSessionKeyHex = "726d4c454e63516446695457664e5042";
+byte[] signingSessionKey = Hex(signingSessionKeyHex);
+byte[] signingKey = CheckKey(() => SmbKeyDerivation.DeriveSigningKey(signingSessionKey),
+    Hex("6d151b6134d879c86ef4bff1c0b4566f"));
+Check(signingSessionKey.AsSpan().SequenceEqual(Hex(signingSessionKeyHex)), "signing KDF input");
+using var signer = new SmbSigner(signingKey);
+Array.Clear(signingKey);
+byte[] packet = (byte[])signedPacket.Clone();
+packet.AsSpan(48, 16).Clear();
+signer.Sign(packet);
+Check(packet.AsSpan().SequenceEqual(signedPacket), "sign writes the existing Go signature");
+signer.Sign(packet);
+Check(signer.Verify(packet) && packet.AsSpan().SequenceEqual(signedPacket), "re-sign and verify");
+
+packet[16] &= 0xf7;
+byte flags = packet[16];
+signer.Sign(packet);
+Check(packet[16] == flags, "server signing preserves flags");
+packet.AsSpan(48, 16).Clear();
+signer.SignClient(packet);
+Check(packet.AsSpan().SequenceEqual(signedPacket), "managed client signing sets the signed flag");
+
+const ulong sessionId = 0x0123456789abcdef;
+byte[] sessionKey = "0123456789abcdef"u8.ToArray();
+ReadOnlySpan<byte> message = "encrypted SMB message payload"u8;
+byte[] serverOut = CheckKey(() => SmbKeyDerivation.DeriveServerEncryptionKey(sessionKey),
+    Hex("50c96cc98425483ebd6666750ae700ce"));
+byte[] serverIn = CheckKey(() => SmbKeyDerivation.DeriveServerDecryptionKey(sessionKey),
+    Hex("f79b38257f299ce830a3faa8e29c4c8a"));
+Check(sessionKey.AsSpan().SequenceEqual("0123456789abcdef"u8), "transform KDF input");
+byte[] clientOut = CheckKey(() => SmbKeyDerivation.DeriveClientEncryptionKey(sessionKey), serverIn);
+byte[] clientIn = CheckKey(() => SmbKeyDerivation.DeriveClientDecryptionKey(sessionKey), serverOut);
+
+using var rawCipher = new SmbTransformCipher(sessionKey);
+Array.Clear(sessionKey);
+Check(SmbTransformCipher.TransformHeaderSize == 52 && rawCipher.NonceSize == 11, "CCM transform sizes");
+CheckOpen(rawCipher, Hex(
+    "fd534d4289590f8aceb0ce477b42f80a64a86efd303132333435363738396100000000001d00000000000100efcdab8967452301" +
+    "aeada5a837a72755277d25ce372477701bc94f772bb9e9aed1fb6cfef5"), message);
+byte[] empty = Hex(
+    "fd534d42c2ee46145c7d5796bc2f8b8b06a2c67c303132333435363738396100000000000000000000000100efcdab8967452301");
+Check(rawCipher.Open(empty).IsEmpty, "empty Go CCM transform");
+
+if (args[0] == "seal")
+{
+    using var clientCipher = new SmbTransformCipher(clientOut, SmbCipherAlgorithm.Aes128Ccm);
+    using var serverCipher = new SmbTransformCipher(serverIn);
+    byte[] source = message.ToArray();
+    byte[] transform = clientCipher.Seal(source, sessionId);
+    Check(source.AsSpan().SequenceEqual(message), "seal preserves caller plaintext");
+    Array.Clear(source);
+    CheckOpen(serverCipher, transform, message);
+    File.WriteAllBytes(Path.Combine(args[1], "client-to-server.bin"), transform);
+}
+else
+{
+    using var clientCipher = new SmbTransformCipher(clientIn);
+    byte[] transform = File.ReadAllBytes(Path.Combine(args[1], "server-to-client.bin"));
+    byte[] original = (byte[])transform.Clone();
+    byte[] plaintext = clientCipher.OpenClient(transform, sessionId);
+    Check(plaintext.AsSpan().SequenceEqual(message), "client open Go transform");
+    Array.Clear(plaintext);
+    Check(transform.AsSpan().SequenceEqual(original), "client open returns independent plaintext");
+    CheckOpen(clientCipher, transform, message);
+}
+Console.WriteLine($"Passed public SMB cryptography checks ({args[0]}).");
+
+static byte[] Hex(string value) => Convert.FromHexString(value);
+
+static byte[] CheckKey(Func<byte[]> derive, ReadOnlySpan<byte> expected)
+{
+    byte[] key = derive();
+    Check(key.Length == 16 && key.AsSpan().SequenceEqual(expected), "KDF bytes");
+    Array.Clear(key);
+    key = derive();
+    Check(key.AsSpan().SequenceEqual(expected), "KDF returns fresh storage");
+    return key;
+}
+
+static void CheckOpen(SmbTransformCipher cipher, byte[] transform, ReadOnlySpan<byte> expected)
+{
+    const int headerSize = SmbTransformCipher.TransformHeaderSize;
+    byte[] backing = new byte[transform.Length + 2];
+    backing[0] = 0x42;
+    backing[^1] = 0x43;
+    transform.CopyTo(backing, 1);
+    Memory<byte> input = backing.AsMemory(1, transform.Length);
+    Memory<byte> plaintext = cipher.Open(input);
+    Check(plaintext.Equals(input[headerSize..]) && plaintext.Span.SequenceEqual(expected), "open aliases caller payload");
+    Check(input.Span[..headerSize].SequenceEqual(transform.AsSpan(0, headerSize)), "open preserves header");
+    Check(backing[0] == 0x42 && backing[^1] == 0x43, "open stays within caller memory");
+}
+
+static void Check(bool condition, string test)
+{
+    if (!condition)
+        throw new InvalidOperationException(test);
+}
