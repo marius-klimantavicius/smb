@@ -15,7 +15,7 @@ The managed lifecycle and options are in `Smb.Server`. Established connections s
 | --- | --- |
 | `Server`, `New` | `SmbServer`, `new SmbServer(SmbServerOptions)`. At least one share is required and IPC$ is supplied when omitted. |
 | `Option` | `SmbServerOptions`, with initialization properties in place of option callbacks. |
-| `WithAddr` | `SmbServerOptions.EndPoint`, an `IPEndPoint` with a default wildcard address and port 445. |
+| `WithAddr` | `SmbServerOptions.Address` accepts a TCP listen string and takes precedence when non-null. `SmbServerOptions.EndPoint` accepts a pre-resolved `IPEndPoint` and defaults to wildcard port 445. [Listener configuration](README.md#listener-configuration) |
 | `WithAuth` | `SmbServerOptions.Authentication`, an `Smb.Authentication.AuthenticatorFactory`. |
 | `WithShares` | `SmbServerOptions.Shares`. Supply a single list containing all shares. |
 | `WithLogger` | `SmbServerOptions.Log`, an optional `Action<string>`. |
@@ -87,7 +87,8 @@ The Go `localHandle` and `pipeHandle` declare 13 methods that implement the publ
 
 ## Managed API and behavior differences
 
-- `WithAddr` takes Go's TCP address string. `EndPoint` takes an already resolved IP address. Embedders can use `IPEndPoint.Parse` for literals and `Dns.GetHostAddressesAsync` for hostnames. The runnable host accepts both forms. `WithLogger` uses Go's structured `slog.Logger` and defaults to `slog.Default()`. The managed logging callback receives a formatted message and defaults to silence. `ListenAndServeAsync` rejects a second concurrent listener on the same server instance. [Server source](SmbServer.cs) [Host address parsing](../Smb.Host/Program.cs)
+- `Address` follows the TCP listen syntax used by `WithAddr`. Named services depend on the local services file and a built-in list. Platform resolver quirks, including whitespace in numeric ports and legacy IPv4 spellings of the wildcard, may differ. `ListenAndServeAsync` rejects a concurrent start on the same server instance. [Listener configuration](README.md#listener-configuration)
+- `WithLogger` uses Go's structured `slog.Logger` and defaults to `slog.Default()`. The managed logging callback receives a formatted message and defaults to silence. [Server source](SmbServer.cs)
 - `Authentication` requires an explicit factory, with `GuestAuthentication.CreateFactory()` available for an intended guest share. Encryption-required mode rejects negotiation below SMB 3.0. The managed credit grant clamps at zero when `MaximumCredits` is below the current balance, avoiding unsigned wraparound. [Server options](SmbServer.cs) [Negotiation](ServerCommands.cs) [Credits](ServerConnection.cs)
 - `LocalBackend.Root` is read-only after construction and its path must satisfy the share policy. The port enforces the documented restrictions on links, paths, removal, and rename. An open handle retains its metadata identity, while enumeration uses the original share path. [Share containment and metadata](README.md#compatibility-decisions)
 - Go can return a byte count together with `io.EOF`. Managed local and pipe reads return a short count or zero at EOF. A local handle checks for disposal when enumerating, while the Go implementation reopens the original name for enumeration. Managed `FileInfo` dates use 100 ns resolution unless the backend supplies exact timestamps. [Local handle implementation](Vfs/LocalBackend.cs) [Pipe handle implementation](Vfs/PipeBackend.cs) [Timestamp mapping](README.md#vfs-timestamps)

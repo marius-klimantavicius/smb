@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -26,7 +24,7 @@ Modes
                 Serve a Samba or Active Directory principal using its exported keytab.
 
 Options
-  --addr ADDRESS          Listen endpoint, default :445
+  --addr ADDRESS          TCP listen address in host:port form, default :445
   --dir DIRECTORY         Share root, default /tmp/smbshare
   --share NAME            Share name, default share
   --domain DOMAIN         NTLM domain, default WORKGROUP
@@ -58,7 +56,6 @@ try
 
     string root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
     string shareName = Get("share", "share");
-    var endpoint = await ParseEndPointAsync(Get("addr", ":445")).ConfigureAwait(false);
     var shares = mode switch
     {
         "mem-backend" => new[] { new DiskShare(shareName, new MemoryBackend()) },
@@ -132,7 +129,7 @@ try
     {
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = endpoint,
+            Address = settings.GetValueOrDefault("addr"),
             Shares = shares,
             Authentication = authentication,
             MaximumDialect = settings.TryGetValue("dialect", out string? dialect)
@@ -154,26 +151,6 @@ catch (Exception error)
 {
     Console.Error.WriteLine(error.Message);
     return 1;
-}
-
-static async Task<IPEndPoint> ParseEndPointAsync(string address)
-{
-    if (address.StartsWith(':'))
-    {
-        string any = Socket.OSSupportsIPv6 ? "[::]" : "0.0.0.0";
-        return IPEndPoint.Parse(any + address);
-    }
-    if (IPEndPoint.TryParse(address, out var endpoint))
-        return endpoint;
-
-    int separator = address.LastIndexOf(':');
-    if (separator <= 0 || !ushort.TryParse(address.AsSpan(separator + 1), out ushort port))
-        throw new ArgumentException($"Invalid listen endpoint '{address}'.");
-    IPAddress[] addresses = await Dns.GetHostAddressesAsync(address[..separator]).ConfigureAwait(false);
-    if (addresses.Length == 0)
-        throw new ArgumentException($"No addresses found for '{address[..separator]}'.");
-    return new IPEndPoint(addresses.FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork)
-        ?? addresses[0], port);
 }
 
 static Dictionary<string, string?> ParseOptions(ReadOnlySpan<string> args)

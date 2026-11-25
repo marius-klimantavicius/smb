@@ -216,3 +216,9 @@ All nine Release suites at this revision passed on Linux x64 and native Windows 
 The same seven loopback cases ran against the Go and C# local-disk servers on Linux and on native Windows Server 2022 and 2025. The interim and final status, async ID relationship, credits, and final response body matched in every case. Adding a file triggered a notification even with a zero filter. A size change was ignored by the file-name filter until a second file was added. A 16-byte result fit exactly and buffers of 15 and zero bytes produced an empty successful reply. The managed Windows run used `1c92583`. [Differential fixture](../tests/Smb.Server.Tests/Reference/change_notify_test.go)
 
 On idle Linux loopback connections the first change was delivered in approximately 500–514 ms by C# and 601 ms by Go. The C# server sends at the watch poll. Delivery latency is recorded as a measurement.
+
+### TCP listen addresses
+
+Go 1.26.0 and the managed server agreed on 19 loopback listen strings on Linux and on Windows Server 2022 and 2025. The comparison checked bind success and the bound IP address. Each process chose its own ephemeral port. Both implementations rejected a bare `127.0.0.1` or `[::1]`, accepted an empty port after a colon, and bound `[::ffff:127.0.0.1]:0` to IPv4 loopback.
+
+Eight legacy IPv4 spellings, including `127.1`, `2130706433`, and `0177.0.0.1`, resolved to loopback on this Linux host and failed on both Windows guests. The Windows tests cover these spellings because the BCL IP parser normalizes them without calling the host resolver. [Listener tests](../tests/Smb.Server.Tests/ListenAddresses.cs)

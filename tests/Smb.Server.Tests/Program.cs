@@ -29,6 +29,7 @@ if (args is ["--serve-go-fixture", var directory])
 
 (string Name, Func<Task> Run)[] tests =
 [
+    ("TCP listen addresses and listener restart", ListenAddresses.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),

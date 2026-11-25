@@ -9,7 +9,15 @@ namespace Smb.Server;
 
 public sealed class SmbServerOptions
 {
+    /// <summary>The pre-resolved listener endpoint. Defaults to the wildcard address on port 445.</summary>
     public IPEndPoint EndPoint { get; init; } = new(Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any, 445);
+
+    /// <summary>
+    /// A TCP listen address in host:port form, resolved on each start. A non-null value takes
+    /// precedence over <see cref="EndPoint"/>. An empty string requests a wildcard, ephemeral listener.
+    /// </summary>
+    public string? Address { get; init; }
+
     public required IReadOnlyList<IShare> Shares { get; init; }
     public required AuthenticatorFactory Authentication { get; init; }
     public ushort MaximumDialect { get; init; } = WireConstants.DialectSMB302;
@@ -33,7 +41,8 @@ public sealed class SmbServer : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.Shares);
         ArgumentNullException.ThrowIfNull(options.Authentication);
-        ArgumentNullException.ThrowIfNull(options.EndPoint);
+        if (options.Address is null)
+            ArgumentNullException.ThrowIfNull(options.EndPoint);
         if (options.Shares.Count == 0)
             throw new ArgumentException("server: at least one share is required", nameof(options));
         this.options = options;
@@ -56,7 +65,7 @@ public sealed class SmbServer : IAsyncDisposable
     internal IReadOnlyDictionary<string, IShare> Shares { get; }
     internal WireId ServerGuid { get; }
 
-    /// <summary>The bound endpoint, including the allocated port when configured with port zero.</summary>
+    /// <summary>The bound endpoint, including the allocated port, or null while starting or stopped.</summary>
     public IPEndPoint? LocalEndPoint
     {
         get { lock (sync) return accepting?.LocalEndPoint; }
@@ -64,25 +73,38 @@ public sealed class SmbServer : IAsyncDisposable
 
     public Task ListenAndServeAsync(CancellationToken cancellationToken = default)
     {
+        Serving serving;
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (accepting is not null)
                 throw new InvalidOperationException("The server is already listening.");
 
-            var endpoint = options.EndPoint;
-            var listener = new TcpListener(endpoint);
-            if (endpoint.Address.Equals(IPAddress.IPv6Any))
-                listener.Server.DualMode = true;
-            listener.Start();
-            var serving = new Serving(listener, cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+                return Task.CompletedTask;
+
+            serving = new Serving(cancellationToken);
+            if (options.Address is null)
+            {
+                try
+                {
+                    serving.Bind(options.EndPoint);
+                }
+                catch
+                {
+                    serving.Stop.Dispose();
+                    throw;
+                }
+            }
+
             accepting = serving;
             runs.Add(serving);
-            return AcceptAsync(serving);
         }
+
+        return options.Address is { } address ? ResolveAndAcceptAsync(serving, address) : AcceptAsync(serving);
     }
 
-    /// <summary>Closes the listening socket and lets established clients continue.</summary>
+    /// <summary>Stops pending startup or closes the listening socket. Established clients can continue.</summary>
     public void Shutdown()
     {
         lock (sync)
@@ -92,11 +114,14 @@ public sealed class SmbServer : IAsyncDisposable
 
             accepting = null;
             serving.ListenerStopped = true;
-            serving.Listener.Stop();
+            if (serving.Listener is { } listener)
+                listener.Stop();
+            else
+                _ = serving.Stop.CancelAsync();
         }
     }
 
-    /// <summary>Closes the listening socket and lets established clients continue.</summary>
+    /// <summary>Stops pending startup or closes the listening socket. Established clients can continue.</summary>
     public ValueTask ShutdownAsync()
     {
         Shutdown();
@@ -121,15 +146,40 @@ public sealed class SmbServer : IAsyncDisposable
         await Task.WhenAll(drains).ConfigureAwait(false);
     }
 
+    private async Task ResolveAndAcceptAsync(Serving serving, string address)
+    {
+        try
+        {
+            var endpoint = await TcpListenAddress.ResolveAsync(address, serving.Stop.Token).ConfigureAwait(false);
+            lock (sync)
+            {
+                serving.Stop.Token.ThrowIfCancellationRequested();
+                serving.Bind(endpoint);
+            }
+        }
+        catch (OperationCanceledException) when (serving.Stop.IsCancellationRequested)
+        {
+            return;
+        }
+        finally
+        {
+            if (serving.Listener is null)
+                Complete(serving);
+        }
+
+        await AcceptAsync(serving).ConfigureAwait(false);
+    }
+
     private async Task AcceptAsync(Serving serving)
     {
+        var listener = serving.Listener!;
         var clients = new HashSet<Task>();
         try
         {
             options.Log?.Invoke($"SMB server listening on {serving.LocalEndPoint}");
             while (!serving.Stop.IsCancellationRequested)
             {
-                var socket = await serving.Listener.AcceptSocketAsync(serving.Stop.Token).ConfigureAwait(false);
+                var socket = await listener.AcceptSocketAsync(serving.Stop.Token).ConfigureAwait(false);
                 socket.NoDelay = true;
                 clients.RemoveWhere(task => task.IsCompletedSuccessfully);
                 clients.Add(Task.Run(() => ServeAsync(socket, serving.Stop.Token), CancellationToken.None));
@@ -148,7 +198,7 @@ public sealed class SmbServer : IAsyncDisposable
         {
             lock (sync)
             {
-                serving.Listener.Stop();
+                listener.Stop();
                 if (ReferenceEquals(accepting, serving))
                     accepting = null;
             }
@@ -170,12 +220,19 @@ public sealed class SmbServer : IAsyncDisposable
         }
         finally
         {
-            lock (sync)
-            {
-                runs.Remove(serving);
-                serving.Stop.Dispose();
-                serving.Drained.TrySetResult();
-            }
+            Complete(serving);
+        }
+    }
+
+    private void Complete(Serving serving)
+    {
+        lock (sync)
+        {
+            if (ReferenceEquals(accepting, serving))
+                accepting = null;
+            runs.Remove(serving);
+            serving.Stop.Dispose();
+            serving.Drained.TrySetResult();
         }
     }
 
@@ -197,12 +254,30 @@ public sealed class SmbServer : IAsyncDisposable
         }
     }
 
-    private sealed class Serving(TcpListener listener, CancellationToken cancellationToken)
+    private sealed class Serving(CancellationToken cancellationToken)
     {
-        public TcpListener Listener { get; } = listener;
-        public IPEndPoint LocalEndPoint { get; } = (IPEndPoint)listener.LocalEndpoint;
+        public TcpListener? Listener { get; private set; }
+        public IPEndPoint? LocalEndPoint { get; private set; }
         public CancellationTokenSource Stop { get; } = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public volatile bool ListenerStopped;
+
+        public void Bind(IPEndPoint endpoint)
+        {
+            var listener = new TcpListener(endpoint);
+            try
+            {
+                if (endpoint.Address.Equals(IPAddress.IPv6Any))
+                    listener.Server.DualMode = true;
+                listener.Start();
+                LocalEndPoint = (IPEndPoint)listener.LocalEndpoint;
+                Listener = listener;
+            }
+            catch
+            {
+                listener.Stop();
+                throw;
+            }
+        }
     }
 }

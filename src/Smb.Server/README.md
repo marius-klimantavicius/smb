@@ -25,6 +25,16 @@ Pass `KerberosAuthentication.CreateFactory(Keytab.Load(path), options)` for Kerb
 
 For a runnable server and upstream example configurations, see [Smb.Host](../Smb.Host/README.md).
 
+## Listener configuration
+
+Set `SmbServerOptions.Address` to a TCP listen string such as `localhost:1445`, `127.0.0.1:1445`, or `[::1]:1445`. Square brackets are required for IPv6 literals and optional for IPv4 literals and hostnames. IPv6 literals can include a numeric scope or a local interface name inside the brackets, as in `[fe80::1%eth0]:1445`. An unrecognized zone supplies scope zero. The operating system validates the resulting address when it binds.
+
+An empty host or an unspecified IP literal (`0.0.0.0` or `::`) requests a wildcard listener. Wildcard strings select dual-stack IPv6 when IPv6 is available and IPv4 otherwise. An empty port or zero requests an ephemeral port. The empty string also requests a wildcard listener on an ephemeral port. With a nonempty address, include the colon even when the port is empty. Hostnames resolve to one address, with IPv4 preferred when present. The resolver rejects wildcard results from DNS and legacy IPv4 spellings of zero.
+
+The port can be a decimal number from 0 through 65535. A leading plus sign and leading zeros are accepted. For Go compatibility, `-0` and a bare sign also select an ephemeral port. Whitespace in the port is rejected. TCP service names and aliases use the local services file (`/etc/services` on Unix and `drivers/etc/services` in the Windows system directory) plus Go's built-in TCP names such as `http` and `https`. Service names available only through other platform lookup providers may differ from Go. Use a numeric port for portability across machines with different service definitions.
+
+A non-null `Address` takes precedence over `EndPoint`. With `Address` unset, `EndPoint` supplies the pre-resolved IP and port and defaults to wildcard port 445. `ListenAndServeAsync` resolves the string on every start, including after `Shutdown`. Invalid syntax and unknown services fault the serving task with `FormatException`. DNS and socket binding failures also surface to the caller. `LocalEndPoint` becomes available after binding and contains the actual port. For a pre-resolved `EndPoint`, binding completes before `ListenAndServeAsync` returns its task. For a hostname or service name, use the listening log callback to observe when the endpoint is ready. Cancellation or shutdown can stop startup while resolution is pending.
+
 ## Behavior inherited from the pinned server
 
 - The default negotiated ceiling is SMB 3.0.2. The server recognizes SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 offers. Signed and encrypted sessions use the upstream SMB 3.0 AES-CMAC and AES-CCM derivations. Negotiation of an older or newer dialect does not imply interoperability with its dialect-specific signing or encryption.
