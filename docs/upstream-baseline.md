@@ -48,6 +48,8 @@ The pinned server's `LocalBackend.Open` and `Handle.Enumerate` produced the resu
 | `z*[` | `z` | Returned a bad-search-pattern error |
 | `[` | Empty directory | Empty result |
 
+The managed matcher agreed with Go on all 11,466 additional Linux comparisons. The run combined every one-, two- and three-token pattern made from `a`, `é`, `日`, `🌲`, `*`, `?`, `[a-é]`, `[^日]` and `[�]` with 14 names. The checked-in fixture also covers malformed patterns and OS-specific separators. [Matcher fixtures](../tests/Smb.Server.Vfs.Tests/Reference/file-pattern.json)
+
 ## C# interoperability checks
 
 The C# server passed the pinned Go client's `TestIntegration_ReferenceClient` and `TestIntegration_Encrypted` with the test endpoint directed to the C# host. The pinned server's Kerberos client fixtures also passed `TestKerberosE2E_SessionSetupAndSigning` and `TestKerberosE2E_RejectsBadToken` against the C# keytab host. The managed NTLM initiator completed SMB 3.0.2 authentication against Samba 4.22.10 and verified the signature on SESSION_SETUP with the derived key.

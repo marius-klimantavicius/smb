@@ -1,3 +1,7 @@
+// Adapted from Go's path/filepath matcher.
+// Copyright 2010 The Go Authors. All rights reserved.
+// See notices/go-filepath.LICENSE for the license.
+
 using System.Buffers;
 using System.Text;
 
@@ -7,101 +11,181 @@ internal static class FilePattern
 {
     public static Predicate<string> Compile(string pattern)
     {
-        var tokens = ReadTokens(pattern);
-        return name => Matches(tokens, name);
+        if (pattern == "*")
+            return static name => !name.Contains(Path.DirectorySeparatorChar);
+
+        byte[] utf8Pattern = Encoding.UTF8.GetBytes(pattern);
+        return name => Matches(utf8Pattern, name, pattern);
     }
 
-    private static bool Matches(List<Token> tokens, string name)
+    private static bool Matches(ReadOnlySpan<byte> pattern, string name, string originalPattern)
     {
-        // Apply the glob to whole Unicode scalars, as filepath.Match does for '?' and ranges.
-        var previous = new bool[tokens.Count + 1];
-        var current = new bool[previous.Length];
-        previous[0] = true;
-        for (int i = 0; i < tokens.Count && tokens[i].Kind == '*'; i++)
-            previous[i + 1] = true;
+        int capacity = Encoding.UTF8.GetMaxByteCount(name.Length);
+        byte[]? rented = null;
+        Span<byte> buffer = capacity <= 1024
+            ? stackalloc byte[capacity]
+            : (rented = ArrayPool<byte>.Shared.Rent(capacity));
 
-        foreach (Rune rune in name.EnumerateRunes())
+        try
         {
-            current[0] = false;
-            for (int i = 0; i < tokens.Count; i++)
-            {
-                Token token = tokens[i];
-                current[i + 1] = token.Kind == '*'
-                    ? current[i] || previous[i + 1]
-                    : previous[i] && token.Matches(rune);
-            }
-            (previous, current) = (current, previous);
+            int length = Encoding.UTF8.GetBytes(name, buffer);
+            return Matches(pattern, buffer[..length], originalPattern);
         }
-        return previous[^1];
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
-    private static List<Token> ReadTokens(string pattern)
+    private static bool Matches(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name, string originalPattern)
     {
-        var tokens = new List<Token>();
-        int index = 0;
-        while (index < pattern.Length)
+        byte separator = (byte)Path.DirectorySeparatorChar;
+        bool allowEscape = separator != '\\';
+        while (!pattern.IsEmpty)
         {
-            char current = pattern[index];
-            if (current is '*' or '?')
+            int stars = 0;
+            while (stars < pattern.Length && pattern[stars] == '*')
+                stars++;
+            bool star = stars > 0;
+            pattern = pattern[stars..];
+            if (pattern.IsEmpty)
+                return !name.Contains(separator);
+
+            int end = FindChunkEnd(pattern, allowEscape);
+            ReadOnlySpan<byte> chunk = pattern[..end];
+            pattern = pattern[end..];
+
+            // Retry after every byte until the star would cross a separator. '?' and
+            // classes may then start on a UTF-8 continuation byte.
+            for (int start = 0; ; start++)
             {
-                tokens.Add(new Token(current));
-                index++;
-            }
-            else if (current == '[')
-            {
-                index++;
-                bool negate = index < pattern.Length && pattern[index] == '^';
-                if (negate)
-                    index++;
-                var ranges = new List<(Rune Lower, Rune Upper)>();
-                while (true)
+                int consumed = MatchChunk(chunk, name[start..], separator, allowEscape, originalPattern);
+                if (consumed >= 0 && (!pattern.IsEmpty || start + consumed == name.Length))
                 {
-                    Rune lower = ReadRune(pattern, ref index, inRange: true);
-                    Rune upper = lower;
-                    if (index < pattern.Length && pattern[index] == '-')
-                    {
-                        index++;
-                        upper = ReadRune(pattern, ref index, inRange: true);
-                    }
-                    ranges.Add((lower, upper));
-                    if (index == pattern.Length)
-                        throw BadPattern(pattern);
-                    if (pattern[index] == ']')
-                        break;
+                    name = name[(start + consumed)..];
+                    break;
                 }
-                index++;
-                tokens.Add(new Token('[', Negate: negate, Ranges: ranges));
-            }
-            else
-            {
-                tokens.Add(new Token('l', ReadRune(pattern, ref index, inRange: false)));
+
+                if (!star || start == name.Length || name[start] == separator)
+                    return false;
             }
         }
-        return tokens;
+
+        return name.IsEmpty;
     }
 
-    private static Rune ReadRune(string pattern, ref int index, bool inRange)
+    private static int FindChunkEnd(ReadOnlySpan<byte> pattern, bool allowEscape)
     {
-        if (index == pattern.Length || (inRange && pattern[index] is '-' or ']'))
-            throw BadPattern(pattern);
-        if (pattern[index] == '\\' && !OperatingSystem.IsWindows())
-            index++;
-        if (Rune.DecodeFromUtf16(pattern.AsSpan(index), out Rune rune, out int count) != OperationStatus.Done)
-            throw BadPattern(pattern);
-        index += count;
-        return rune;
+        bool inClass = false;
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            switch (pattern[i])
+            {
+                case (byte)'\\' when allowEscape:
+                    i++;
+                    break;
+                case (byte)'[':
+                    inClass = true;
+                    break;
+                case (byte)']':
+                    inClass = false;
+                    break;
+                case (byte)'*' when !inClass:
+                    return i;
+            }
+        }
+        return pattern.Length;
+    }
+
+    private static int MatchChunk(ReadOnlySpan<byte> chunk, ReadOnlySpan<byte> name, byte separator,
+        bool allowEscape, string originalPattern)
+    {
+        int length = name.Length;
+        bool failed = false;
+        while (!chunk.IsEmpty)
+        {
+            failed |= name.IsEmpty;
+            byte token = chunk[0];
+            chunk = chunk[1..];
+
+            // Finish parsing this chunk even after a mismatch. Later chunks are only
+            // checked if matching reaches them.
+            switch (token)
+            {
+                case (byte)'[':
+                    int value = failed ? 0 : ReadNameRune(ref name);
+                    failed |= !MatchClass(ref chunk, value, allowEscape, originalPattern);
+                    break;
+                case (byte)'?':
+                    if (!failed)
+                    {
+                        failed = name[0] == separator;
+                        ReadNameRune(ref name);
+                    }
+                    break;
+                default:
+                    if (token == '\\' && allowEscape)
+                    {
+                        if (chunk.IsEmpty)
+                            throw BadPattern(originalPattern);
+                        token = chunk[0];
+                        chunk = chunk[1..];
+                    }
+                    if (!failed)
+                    {
+                        failed = name[0] != token;
+                        name = name[1..];
+                    }
+                    break;
+            }
+        }
+        return failed ? -1 : length - name.Length;
+    }
+
+    private static bool MatchClass(ref ReadOnlySpan<byte> chunk, int value, bool allowEscape, string originalPattern)
+    {
+        bool negated = !chunk.IsEmpty && chunk[0] == '^';
+        if (negated)
+            chunk = chunk[1..];
+
+        bool matched = false;
+        do
+        {
+            int lower = ReadClassRune(ref chunk, allowEscape, originalPattern);
+            int upper = lower;
+            if (chunk[0] == '-')
+            {
+                chunk = chunk[1..];
+                upper = ReadClassRune(ref chunk, allowEscape, originalPattern);
+            }
+            matched |= lower <= value && value <= upper;
+        } while (chunk[0] != ']');
+
+        chunk = chunk[1..];
+        return matched != negated;
+    }
+
+    private static int ReadClassRune(ref ReadOnlySpan<byte> chunk, bool allowEscape, string originalPattern)
+    {
+        if (chunk.IsEmpty || chunk[0] is (byte)'-' or (byte)']')
+            throw BadPattern(originalPattern);
+        if (chunk[0] == '\\' && allowEscape)
+            chunk = chunk[1..];
+        if (Rune.DecodeFromUtf8(chunk, out Rune rune, out int length) != OperationStatus.Done || length == chunk.Length)
+            throw BadPattern(originalPattern);
+
+        chunk = chunk[length..];
+        return rune.Value;
+    }
+
+    private static int ReadNameRune(ref ReadOnlySpan<byte> name)
+    {
+        OperationStatus status = Rune.DecodeFromUtf8(name, out Rune rune, out int length);
+        name = name[(status == OperationStatus.Done ? length : 1)..];
+        return status == OperationStatus.Done ? rune.Value : Rune.ReplacementChar.Value;
     }
 
     private static ArgumentException BadPattern(string pattern) =>
         new($"vfs: bad search pattern \"{pattern}\": syntax error in pattern", nameof(pattern));
-
-    private sealed record Token(char Kind, Rune Value = default, bool Negate = false, List<(Rune Lower, Rune Upper)>? Ranges = null)
-    {
-        public bool Matches(Rune rune) => Kind switch
-        {
-            '?' => true,
-            '[' => Negate != Ranges!.Any(range => range.Lower <= rune && rune <= range.Upper),
-            _ => Value == rune
-        };
-    }
 }

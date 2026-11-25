@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Smb.Server.Vfs;
 
 (string Name, Action Test)[] tests =
@@ -6,6 +7,7 @@ using Smb.Server.Vfs;
     ("Local disk and create dispositions", Disk),
     ("Metadata and rename", Metadata),
     ("Directory enumeration", Enumeration),
+    ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with short source", Copy),
     ("Local share link policy", ShareLinks),
@@ -124,6 +126,51 @@ static void Enumeration()
     created.Close();
     backend.Remove("listing");
     Check(!Directory.Exists(Path.Combine(root.Path, "listing")));
+}
+
+static void FilePatterns()
+{
+    string fixturePath = Path.Combine(AppContext.BaseDirectory, "Reference", "file-pattern.json");
+    using var fixtures = JsonDocument.Parse(File.ReadAllText(fixturePath));
+    string platform = OperatingSystem.IsWindows() ? "windows" : "unix";
+    foreach (var fixture in fixtures.RootElement.EnumerateArray())
+    {
+        string pattern = fixture.GetProperty("pattern").GetString()!;
+        string name = fixture.GetProperty("name").GetString()!;
+        string expected = fixture.GetProperty(platform).GetString()!;
+        Predicate<string> matches = FilePattern.Compile(pattern);
+        string result;
+        try
+        {
+            result = matches(name) ? "match" : "miss";
+        }
+        catch (ArgumentException error) when (error.ParamName == "pattern")
+        {
+            result = "bad";
+        }
+
+        if (result != expected)
+            throw new InvalidOperationException($"Pattern \"{pattern}\" with name \"{name}\" returned {result}, expected {expected}.");
+    }
+
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    IHandle directory = backend.Open(new("", CreateDisposition.Open));
+    try
+    {
+        Check(!directory.Enumerate("[").Any());
+        File.WriteAllText(Path.Combine(root.Path, "日"), "");
+        Check(directory.Enumerate("*??").Single().Name == "日");
+        Check(!directory.Enumerate("z*[").Any());
+        File.WriteAllText(Path.Combine(root.Path, "é"), "");
+        Check(directory.Enumerate("*[�]").Any(entry => entry.Name == "é"));
+        File.WriteAllText(Path.Combine(root.Path, "z"), "");
+        Throws<ArgumentException>(() => directory.Enumerate("z*[").ToArray());
+    }
+    finally
+    {
+        directory.Close();
+    }
 }
 
 static void DirectoryMetadata()

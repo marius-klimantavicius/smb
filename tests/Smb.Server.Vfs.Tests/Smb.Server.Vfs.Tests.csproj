@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Smb.Server/Smb.Server.csproj" />
+    <None Update="Reference/file-pattern.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -17,5 +17,7 @@
   <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="" />
     <None Include="../../notices/go-smb-server.LICENSE" Pack="true" PackagePath="licenses/" />
+    <None Include="../../notices/go-filepath.LICENSE" Pack="true" PackagePath="licenses/" />
+    <InternalsVisibleTo Include="Smb.Server.Vfs.Tests" />
   </ItemGroup>
 </Project>

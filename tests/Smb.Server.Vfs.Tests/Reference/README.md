@@ -11,3 +11,11 @@ The C# and Go runners verify link metadata, removal below a directory alias, and
 ```sh
 dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
 ```
+
+## Filesystem search pattern fixtures
+
+The C# VFS runner reads `file-pattern.json`. From this directory, verify its expected results against the Go standard library on the current OS.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test file_pattern_test.go
+```
