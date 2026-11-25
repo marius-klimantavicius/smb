@@ -26,6 +26,10 @@ At `5c42270`, all ten Release suites passed on Linux and on Windows Server 2022 
 
 The Kerberos symbol verifier checked 1,565 ledger entries, including 1,427 library members. Of the library members, 1,122 map directly, 262 have a different public shape, 14 are internal, four are missing and 25 are explicitly omitted at `5c42270`. [Kerberos API details](kerberos-api/README.md)
 
+The 98-case dialect matrix at `47257f2` reproduced every recorded stage, error, readback, wire summary and final share state from `3c0b36b`. Both clients completed every Samba case. Across all three hosts, 56 cases completed through logoff, eight verified file contents and cleanup before logoff failed, and 34 stopped before file I/O. On SMB 2.0.2, 2.1 and 3.1.1 against either project host, the managed client rejected the final session-setup signature. The pinned client proceeded to tree connect and failed there. [Per-dialect results and reproduction](../tests/Smb.Client.Tests/Reference/dialect-matrix.md)
+
+All ten Linux Release suites passed at `47257f2`, including the open-writer regression for both Direct TCP read paths and the host flag tests. The seven packages, three independent consumers and both host publish layouts passed at `53fb4ac`, including editable client error fields. [Transport regression](../tests/Smb.Transport.Tests/Program.cs) · [Package verification](../tests/packaging/verify.py)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.
