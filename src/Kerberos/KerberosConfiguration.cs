@@ -311,27 +311,98 @@ public sealed class KerberosConfigurationException(KerberosConfigurationError ki
 
 public sealed partial record KerberosConfiguration
 {
+    private const int MaxScanLineBytes = 64 * 1024;
+    private const string LegacyRealmWarning = "v4 configurations are not supported";
     private static readonly Regex DurationParts = new(@"\G([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)",
         RegexOptions.CultureInvariant);
     internal static JsonSerializerOptions JsonOptions { get; } = new() { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
-    public KerberosLibraryDefaults Defaults { get; init; } = new();
-    public IReadOnlyList<KerberosRealmConfiguration> Realms { get; init; } = [];
-    public IReadOnlyDictionary<string, string> DomainRealms { get; init; } =
+    private KerberosLibraryDefaults defaults = new();
+    private IReadOnlyList<KerberosRealmConfiguration> realms = [];
+    private IReadOnlyDictionary<string, string> domainRealms =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
+
+    public KerberosLibraryDefaults Defaults
+    {
+        get => Volatile.Read(ref defaults);
+        init => defaults = value;
+    }
+
+    public IReadOnlyList<KerberosRealmConfiguration> Realms
+    {
+        get => Volatile.Read(ref realms);
+        init => realms = value;
+    }
+
+    public IReadOnlyDictionary<string, string> DomainRealms
+    {
+        get => Volatile.Read(ref domainRealms);
+        init => domainRealms = value;
+    }
+
     public IReadOnlyList<KerberosEndpoint> DnsResolvers { get; init; } = [];
+
+    /// <summary>Sets the default realm on this configuration. An empty name clears it.</summary>
+    public void SetDefaultRealm(string realm)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+        Volatile.Write(ref defaults, Defaults with { DefaultRealm = realm });
+    }
+
+    /// <summary>Adds or replaces a host or domain mapping on this configuration.</summary>
+    /// <remarks>The published map is read-only and uses ordinal comparison. The supplied key is used verbatim.</remarks>
+    public void SetDomainRealm(string hostOrDomain, string realm)
+    {
+        ArgumentNullException.ThrowIfNull(hostOrDomain);
+        ArgumentNullException.ThrowIfNull(realm);
+        IReadOnlyDictionary<string, string> current;
+        IReadOnlyDictionary<string, string> updated;
+        do
+        {
+            current = DomainRealms;
+            var entries = new Dictionary<string, string>(current, StringComparer.Ordinal) { [hostOrDomain] = realm };
+            updated = new ReadOnlyDictionary<string, string>(entries);
+        }
+        while (Interlocked.CompareExchange(ref domainRealms, updated, current) != current);
+    }
+
+    /// <summary>Replaces the realm at the specified zero-based index on this configuration.</summary>
+    /// <remarks>Use a record <c>with</c> expression to edit the realm's name or settings before replacing it.</remarks>
+    public void ReplaceRealm(int index, KerberosRealmConfiguration realm)
+    {
+        ArgumentNullException.ThrowIfNull(realm);
+        IReadOnlyList<KerberosRealmConfiguration> current;
+        IReadOnlyList<KerberosRealmConfiguration> updated;
+        do
+        {
+            current = Realms;
+            ArgumentOutOfRangeException.ThrowIfNegative(index);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, current.Count);
+            KerberosRealmConfiguration[] entries = current.ToArray();
+            entries[index] = realm;
+            updated = Array.AsReadOnly(entries);
+        }
+        while (Interlocked.CompareExchange(ref realms, updated, current) != current);
+    }
 
     public static KerberosConfiguration Load(string path) => Load(path, out _);
 
+    /// <summary>Loads a configuration and reports any unsupported Kerberos 4 realm directives.</summary>
+    /// <remarks>File-open failures use standard .NET exceptions. Once open, the file uses the reader's scan rules.</remarks>
     public static KerberosConfiguration Load(string path, out KerberosConfigurationException? warning)
     {
         using var reader = new StreamReader(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         // StreamReader switches to UTF-8 with a preamble when it consumes a UTF-8 BOM.
         // Restore that character for the parser and keep automatic UTF-16/UTF-32 decoding.
-        _ = reader.Peek();
+        try { _ = reader.Peek(); }
+        catch (IOException)
+        {
+            warning = null;
+            return new();
+        }
         Encoding encoding = reader.CurrentEncoding;
         bool hasUtf8Bom = encoding.CodePage == Encoding.UTF8.CodePage && !encoding.Preamble.IsEmpty;
-        return Parse(ReadLines(reader, hasUtf8Bom), out warning);
+        return ParseTokens(ReadLines(reader, hasUtf8Bom), out warning);
     }
 
     public static KerberosConfiguration Parse(string input) => Parse(input, out _);
@@ -344,58 +415,101 @@ public sealed partial record KerberosConfiguration
 
     public static KerberosConfiguration Parse(TextReader reader) => Parse(reader, out _);
 
-    /// <summary>Parses Kerberos 5 settings and reports any skipped Kerberos 4 realm directives.</summary>
+    /// <summary>Parses Kerberos 5 settings and reports any unsupported Kerberos 4 realm directives.</summary>
+    /// <remarks>
+    /// Lines split at LF and may end in CRLF. Scanning stops when an input line fills 64 KiB of UTF-8
+    /// without an LF or when a read throws <see cref="IOException"/>. An already-read trailing line
+    /// below the byte limit is used if the reader ends or fails. A reader that supplies only
+    /// <see cref="TextReader.ReadLine()"/> supplies pre-split lines subject to the content byte limit.
+    /// </remarks>
+    /// <exception cref="KerberosConfigurationException">The scanned configuration is invalid.</exception>
     public static KerberosConfiguration Parse(TextReader reader, out KerberosConfigurationException? warning)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        return Parse(ReadLines(reader), out warning);
+        return ParseTokens(ReadLines(reader), out warning);
     }
 
-    private static KerberosConfiguration Parse(IEnumerable<string> lines, out KerberosConfigurationException? warning)
+    /// <summary>Parses tokens supplied by a caller-defined scanner.</summary>
+    public static KerberosConfiguration ParseTokens(IEnumerable<string> tokens) => ParseTokens(tokens, out _);
+
+    /// <summary>Parses tokens supplied by a caller-defined scanner and reports any unsupported Kerberos 4 realm directives.</summary>
+    /// <remarks>Each token is processed as one scanner result. The sequence controls token boundaries, size limits, and when scanning ends.</remarks>
+    /// <exception cref="KerberosConfigurationException">The supplied configuration is invalid.</exception>
+    public static KerberosConfiguration ParseTokens(IEnumerable<string> tokens, out KerberosConfigurationException? warning)
     {
-        try { return ParseCore(lines, out warning); }
-        catch (Exception exception) when (exception is FormatException or OverflowException)
-        {
-            throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, exception.Message, exception);
-        }
+        ArgumentNullException.ThrowIfNull(tokens);
+        return ParseCore(tokens, out warning);
     }
 
     private static IEnumerable<string> ReadLines(TextReader reader, bool prependBom = false)
     {
         var buffer = new char[1024];
-        int count = reader.Read(buffer);
+        int? count = Read(reader, buffer);
         if (count == 0 && !prependBom)
         {
             // Some callers supply a custom TextReader that implements only ReadLine.
-            while (reader.ReadLine() is string line)
+            while (ReadLine(reader) is string line && line.Length < MaxScanLineBytes && Encoding.UTF8.GetByteCount(line) < MaxScanLineBytes)
                 yield return line;
             yield break;
         }
 
         // Match Go's ScanLines, which splits on LF and drops one trailing CR from each token.
         var token = new StringBuilder();
+        int byteCount = 0;
+        bool previousHighSurrogate = false;
         if (prependBom)
+        {
             token.Append('\uFEFF');
+            byteCount = 3;
+        }
         while (count > 0)
         {
-            int start = 0;
-            while (start < count)
+            for (int index = 0; index < count; index++)
             {
-                int newline = Array.IndexOf(buffer, '\n', start, count - start);
-                if (newline < 0)
+                char character = buffer[index];
+                if (character == '\n')
                 {
-                    token.Append(buffer, start, count - start);
-                    break;
+                    yield return FinishToken(token);
+                    token.Clear();
+                    byteCount = 0;
+                    previousHighSurrogate = false;
+                    continue;
                 }
-                token.Append(buffer, start, newline - start);
-                yield return FinishToken(token);
-                token.Clear();
-                start = newline + 1;
+
+                // A high surrogate counts as a three-byte replacement until a low surrogate
+                // completes the four-byte scalar, including when the pair straddles two reads.
+                byteCount += character switch
+                {
+                    <= '\u007F' => 1,
+                    <= '\u07FF' => 2,
+                    _ when previousHighSurrogate && char.IsLowSurrogate(character) => 1,
+                    _ => 3
+                };
+                if (byteCount >= MaxScanLineBytes)
+                    yield break;
+                token.Append(character);
+                previousHighSurrogate = char.IsHighSurrogate(character);
             }
-            count = reader.Read(buffer);
+            count = Read(reader, buffer.AsSpan(0, Math.Min(buffer.Length, MaxScanLineBytes - byteCount)));
         }
         if (token.Length > 0)
             yield return FinishToken(token);
+
+        static int? Read(TextReader reader, Span<char> buffer)
+        {
+            int count;
+            try { count = reader.Read(buffer); }
+            catch (IOException) { return null; }
+            if ((uint)count > (uint)buffer.Length)
+                throw new InvalidOperationException("The configuration reader returned an invalid character count.");
+            return count;
+        }
+
+        static string? ReadLine(TextReader reader)
+        {
+            try { return reader.ReadLine(); }
+            catch (IOException) { return null; }
+        }
 
         static string FinishToken(StringBuilder token)
         {
@@ -408,33 +522,36 @@ public sealed partial record KerberosConfiguration
     private static KerberosConfiguration ParseCore(IEnumerable<string> lines, out KerberosConfigurationException? warning)
     {
         warning = null;
+        bool hasLegacyDirective = false;
         var defaults = new KerberosLibraryDefaults();
         var domainRealms = new Dictionary<string, string>(StringComparer.Ordinal);
         var realms = new List<KerberosRealmConfiguration>();
         string? section = null;
         string? realmName = null;
-        List<KeyValuePair<string, string>> realmValues = [];
-        int ignoredBlocks = 0;
+        List<string> realmLines = [];
+        int realmDepth = 0;
         bool pendingRealmSection = false;
         foreach (string rawLine in lines)
         {
-            string line = rawLine;
-            int comment = line.AsSpan().IndexOfAny('#', ';');
-            if (comment >= 0)
+            // Go tests the token for comment and section prefixes before parsing its body.
+            ReadOnlySpan<char> prefix = rawLine.AsSpan().TrimStart(" \t\f\r");
+            if (!prefix.IsEmpty && prefix[0] is '#' or ';' or '\n')
+                continue;
+            if (!prefix.IsEmpty && prefix[0] == '[' && prefix.IndexOfAny(']', '\n') is int close && close > 0 && prefix[close] == ']')
             {
-                if (line.AsSpan(0, comment).Trim(" \t\n\f\r").IsEmpty)
-                    continue;
-                line = line[..comment];
-            }
-            line = line.Trim();
-            if (line.StartsWith('[') && line.IndexOf(']') is int close && close > 0)
-            {
-                if (realmName is not null)
-                    throw new FormatException("Unclosed realm configuration block.");
-                section = line[1..close];
+                realmName = null;
+                realmLines.Clear();
+                realmDepth = 0;
+                section = prefix[1..close].ToString();
                 pendingRealmSection = section == "realms";
                 continue;
             }
+
+            string line = rawLine;
+            int comment = line.AsSpan().IndexOfAny('#', ';');
+            if (comment >= 0)
+                line = line[..comment];
+            line = line.Trim();
 
             // Go indexes headers by body line count, including blank lines and skipping comments.
             // Adjacent headers share an index and the last header wins.
@@ -448,40 +565,40 @@ public sealed partial record KerberosConfiguration
 
             if (section == "realms")
             {
-                if (line == "}")
+                // A realm and its warning are available only after its closing line.
+                bool startsRealm = false;
+                if (line.Contains('{'))
                 {
-                    if (ignoredBlocks > 0)
-                    {
-                        ignoredBlocks--;
-                        continue;
-                    }
-                    if (realmName is null)
-                        throw new FormatException("Unpaired realm configuration bracket.");
-                    realms.Add(ParseRealm(realmName, realmValues));
-                    realmValues.Clear();
-                    realmName = null;
-                    continue;
-                }
-
-                (string key, string value) = SplitPair(line);
-                if (realmName is not null && ignoredBlocks == 0 && key.StartsWith("v4_", StringComparison.OrdinalIgnoreCase))
-                    warning ??= new(KerberosConfigurationError.UnsupportedDirective, "Kerberos 4 realm directives are unsupported.");
-                if (value == "{")
-                {
-                    if (realmName is null)
+                    (string key, _) = SplitPair(line);
+                    startsRealm = realmDepth++ == 0;
+                    if (startsRealm)
                         realmName = key;
-                    else
-                        ignoredBlocks++;
                 }
-                else if (realmName is not null && ignoredBlocks == 0)
-                    realmValues.Add(new(key.ToLowerInvariant(), value));
+                if (line.Contains('}'))
+                {
+                    if (--realmDepth < 0)
+                        throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, "Unpaired realm configuration bracket.");
+                    if (realmDepth == 0)
+                    {
+                        realms.Add(ParseRealm(realmName!, realmLines, out bool realmHasLegacyDirective));
+                        hasLegacyDirective |= realmHasLegacyDirective;
+                        realmLines.Clear();
+                        realmName = null;
+                    }
+                }
+                if (realmDepth > 0 && !startsRealm)
+                    realmLines.Add(line);
                 continue;
             }
 
             if (section == "libdefaults")
             {
                 (string key, string value) = SplitPair(line);
-                defaults = SetDefault(defaults, key.ToLowerInvariant(), value);
+                try { defaults = SetDefault(defaults, key.ToLowerInvariant(), value); }
+                catch (Exception exception) when (exception is FormatException or OverflowException)
+                {
+                    throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, exception.Message, exception);
+                }
             }
             else if (section == "domain_realm")
             {
@@ -490,21 +607,22 @@ public sealed partial record KerberosConfiguration
             }
         }
 
-        if (realmName is not null)
-            throw new FormatException("Unclosed realm configuration block.");
         if (pendingRealmSection)
             realms.Clear();
+        if (hasLegacyDirective)
+            warning = new(KerberosConfigurationError.UnsupportedDirective, LegacyRealmWarning);
         return new() { Defaults = defaults, Realms = realms.AsReadOnly(), DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms) };
     }
 
     public string ResolveRealm(string hostname)
     {
+        var mappings = DomainRealms;
         if (hostname.EndsWith('.'))
             hostname = hostname[..^1];
-        if (DomainRealms.TryGetValue(hostname, out string? exact))
+        if (mappings.TryGetValue(hostname, out string? exact))
             return exact;
         for (int index = hostname.IndexOf('.'); index >= 0; index = hostname.IndexOf('.', index + 1))
-            if (DomainRealms.TryGetValue(hostname[index..], out string? suffix))
+            if (mappings.TryGetValue(hostname[index..], out string? suffix))
                 return suffix;
         return string.Empty;
     }
@@ -549,13 +667,35 @@ public sealed partial record KerberosConfiguration
         throw new KerberosException(KerberosErrorCode.Generic, $"No password servers defined for realm {realm}.");
     }
 
-    private static KerberosRealmConfiguration ParseRealm(string name, List<KeyValuePair<string, string>> settings)
+    private static KerberosRealmConfiguration ParseRealm(string name, List<string> lines, out bool hasLegacyDirective)
     {
+        hasLegacyDirective = false;
         Dictionary<string, List<string>> servers = new(StringComparer.Ordinal);
         HashSet<string> final = new(StringComparer.Ordinal);
         string domain = string.Empty;
-        foreach (var (key, value) in settings)
+        bool ignoreLegacyBlock = false;
+        int depth = 0;
+        foreach (string line in lines)
         {
+            bool opens = line.Contains('{');
+            bool closes = line.Contains('}');
+            if (ignoreLegacyBlock && depth > 0 && !opens && !closes)
+                continue;
+
+            if (line.Contains("v4_", StringComparison.Ordinal))
+                hasLegacyDirective = ignoreLegacyBlock = true;
+
+            if (opens)
+                depth++;
+            if (closes && --depth == 0)
+                ignoreLegacyBlock = false;
+            if (opens || closes)
+                continue;
+
+            (string key, string value) = SplitPair(line);
+            if (depth > 0)
+                continue;
+            key = key.ToLowerInvariant();
             if (key == "default_domain")
             {
                 domain = value;
@@ -604,6 +744,12 @@ public sealed partial record KerberosConfiguration
     {
         switch (key)
         {
+            case "clockskew":
+                return defaults.WithClockSkewNanoseconds(ParseDurationNanoseconds(value));
+            case "renew_lifetime":
+                return defaults.WithRenewLifetimeNanoseconds(ParseDurationNanoseconds(value));
+            case "ticket_lifetime":
+                return defaults.WithTicketLifetimeNanoseconds(ParseDurationNanoseconds(value));
             case "kdc_default_options":
                 byte[] bytes = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
                 return defaults with
@@ -618,7 +764,6 @@ public sealed partial record KerberosConfiguration
             "allow_weak_crypto" => defaults with { AllowWeakCrypto = ParseBool(value) },
             "canonicalize" => defaults with { Canonicalize = ParseBool(value) },
             "ccache_type" => defaults with { CredentialCacheType = ParseUnsigned(value, 4) },
-            "clockskew" => defaults.WithClockSkewNanoseconds(ParseDurationNanoseconds(value)),
             "default_client_keytab_name" => defaults with { DefaultClientKeytabName = value },
             "default_keytab_name" => defaults with { DefaultKeytabName = value },
             "default_realm" => defaults with { DefaultRealm = value },
@@ -639,9 +784,7 @@ public sealed partial record KerberosConfiguration
             "proxiable" => defaults with { Proxiable = ParseBool(value) },
             "rdns" => defaults with { ReverseDns = ParseBool(value) },
             "realm_try_domains" => defaults with { RealmTryDomains = ParseInt(value, -1) },
-            "renew_lifetime" => defaults.WithRenewLifetimeNanoseconds(ParseDurationNanoseconds(value)),
             "safe_checksum_type" => defaults with { SafeChecksumType = ParseInt(value, 0) },
-            "ticket_lifetime" => defaults.WithTicketLifetimeNanoseconds(ParseDurationNanoseconds(value)),
             "udp_preference_limit" => defaults with { UdpPreferenceLimit = ParseUnsigned(value, 32700) },
             "verify_ap_req_nofail" => defaults with { VerifyApplicationRequestNoFail = ParseBool(value) },
             _ => defaults
@@ -742,7 +885,7 @@ public sealed partial record KerberosConfiguration
     {
         int equals = line.IndexOf('=');
         if (equals < 0)
-            throw new FormatException($"Invalid Kerberos configuration line {line}.");
+            throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, $"Invalid Kerberos configuration line {line}.");
         ReadOnlySpan<char> value = line.AsSpan(equals + 1);
         int next = value.IndexOf('=');
         if (next >= 0)

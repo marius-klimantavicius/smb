@@ -172,6 +172,7 @@ ConfigurationInputTests.Run();
 await ConfigurationJsonTests.RunAsync();
 await ConfigurationEnctypeTests.RunAsync();
 await ConfigurationEndpointOrderTests.RunAsync();
+await ConfigurationEditTests.RunAsync();
 
 const string configurationText = """
     [libdefaults]

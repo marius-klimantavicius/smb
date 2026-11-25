@@ -21,6 +21,7 @@ public sealed partial record KerberosConfiguration
             optionBitLength = shortLength * 8;
         }
 
+        var configuredRealms = Realms;
         var configuration = new
         {
             LibDefaults = new
@@ -59,7 +60,7 @@ public sealed partial record KerberosConfiguration
                 UDPPreferenceLimit = defaults.UdpPreferenceLimit,
                 VerifyAPReqNofail = defaults.VerifyApplicationRequestNoFail
             },
-            Realms = Realms.Count == 0 ? null : Realms.Select(realm => new
+            Realms = configuredRealms.Count == 0 ? null : configuredRealms.Select(realm => new
             {
                 Realm = realm.Name,
                 AdminServer = NullIfEmpty(realm.AdminServers),
