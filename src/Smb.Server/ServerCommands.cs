@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -191,7 +192,15 @@ internal sealed partial class ServerConnection
                 try
                 {
                     session.Signer = new SmbSigner(signing);
-                    session.Encryption = new SmbTransformCipher(encryption);
+                    try
+                    {
+                        session.Encryption = new SmbTransformCipher(encryption);
+                    }
+                    catch (Exception error) when (error is CryptographicException or ArgumentException or PlatformNotSupportedException)
+                    {
+                        server.Trace(TraceEventType.Verbose, 9, "seal: new ccm", error: error);
+                        throw;
+                    }
                     session.Decryption = new SmbTransformCipher(decryption);
                 }
                 finally

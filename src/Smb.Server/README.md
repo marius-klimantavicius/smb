@@ -37,7 +37,7 @@ A non-null `Address` takes precedence over `EndPoint`. With `Address` unset, `En
 
 ## Server logging
 
-Set `SmbServerOptions.Logger` to a `System.Diagnostics.TraceSource` to receive `SmbServerLogEvent` payloads via `TraceListener.TraceData`. Use `SourceLevels.Information` for the listening event and `SourceLevels.Verbose` to include frame I/O and malformed-header diagnostics. The application controls the trace source, its listeners, and their lifetime. The legacy `Log` callback can be supplied independently. With both options unset, the managed library is silent.
+Set `SmbServerOptions.Logger` to a `System.Diagnostics.TraceSource` to receive `SmbServerLogEvent` records via `TraceListener.TraceData`. Use `SourceLevels.Information` for the listening event and `SourceLevels.Verbose` to include frame I/O, malformed headers, signing, and encryption diagnostics. The application controls the trace source, its listeners, and their lifetime. The legacy `Log` callback can be supplied independently. With both options unset, the managed library is silent.
 
 | Event ID | Level | Message | Payload property |
 | --- | --- | --- | --- |
@@ -46,6 +46,11 @@ Set `SmbServerOptions.Logger` to a `System.Diagnostics.TraceSource` to receive `
 | 3 | Verbose | `write error` | `Error` |
 | 4 | Verbose | `write async error` | `Error` |
 | 5 | Verbose | `bad header in compound` | `Error` |
+| 6 | Verbose | `decrypt error` | `Error` |
+| 7 | Verbose | `plaintext on encrypted session, dropping` | — |
+| 8 | Verbose | `sign response failed` | `Error` |
+| 9 | Verbose | `seal: new ccm` | `Error` |
+| 10 | Verbose | `seal response` | `Error` |
 
 ## Behavior inherited from the pinned server
 

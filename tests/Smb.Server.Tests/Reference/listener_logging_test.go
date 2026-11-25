@@ -66,43 +66,60 @@ func TestPortListenerLogging(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal(ctx.Err())
 			}
-			socket, err := net.DialTimeout("tcp", addr, time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer socket.Close()
-			socket.SetDeadline(time.Now().Add(time.Second))
 			malformed := make([]byte, 4+wire.HeaderSize)
 			malformed[3] = wire.HeaderSize
-			if _, err := socket.Write(malformed); err != nil {
-				t.Fatal(err)
-			}
-			if err := socket.(*net.TCPConn).CloseWrite(); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := socket.Read(make([]byte, 1)); err != io.EOF {
-				t.Fatalf("read after close-write: %v", err)
-			}
+			sendPortLoggingFrame(t, addr, malformed)
+			sendPortLoggingFrame(t, addr, []byte{0, 0, 0, 4, 0xfd, 'S', 'M', 'B'})
+			sendPortLoggingFrame(t, addr, []byte{0, 0})
 			stop()
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
 
+			messages := []string{"smb server listening"}
+			if level == slog.LevelDebug {
+				messages = append(messages, "bad header in compound", "read error", "decrypt error", "read error")
+			}
 			decoder := json.NewDecoder(&output)
-			for index, message := range []string{"smb server listening", "bad header in compound", "read error"} {
+			for index, message := range messages {
 				var entry map[string]any
 				err := decoder.Decode(&entry)
-				if index == 1 && level == slog.LevelInfo && err == io.EOF {
-					return
-				}
 				if err != nil || entry["msg"] != message {
 					t.Fatalf("record %d = %v, %v; want %q", index, entry, err, message)
 				}
-				if index == 0 && (entry["addr"] != addr || entry["level"] != "INFO") ||
-					index > 0 && (entry["err"] == nil || entry["level"] != "DEBUG") {
+				if index == 0 && (entry["addr"] != addr || entry["err"] != nil || entry["level"] != "INFO") ||
+					index > 0 && (entry["addr"] != nil || entry["err"] == nil || entry["level"] != "DEBUG") {
 					t.Fatalf("record %d has unexpected level or attributes: %v", index, entry)
 				}
+				if index == 4 && entry["err"] != "transport: read frame header: unexpected EOF" {
+					t.Fatalf("partial-frame read has unexpected error: %v", entry)
+				}
+			}
+			var extra map[string]any
+			if err := decoder.Decode(&extra); err != io.EOF {
+				t.Fatalf("unexpected extra record: %v, %v", extra, err)
 			}
 		})
+	}
+}
+
+func sendPortLoggingFrame(t *testing.T, addr string, data []byte) {
+	t.Helper()
+	socket, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	if err := socket.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := socket.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := socket.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := socket.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("read after close-write: %v", err)
 	}
 }

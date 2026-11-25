@@ -31,31 +31,43 @@ internal static class Logging
 
             Task listening = server.ListenAndServeAsync(stop.Token);
             var address = server.LocalEndPoint!;
-            using (var client = new TcpClient())
-            {
-                await client.ConnectAsync(address.Address, address.Port, stop.Token);
-                var stream = client.GetStream();
-                byte[] malformed = new byte[4 + WireConstants.HeaderSize];
-                malformed[3] = WireConstants.HeaderSize;
-                await stream.WriteAsync(malformed, stop.Token);
-                client.Client.Shutdown(SocketShutdown.Send);
-                Check(await stream.ReadAsync(new byte[1], stop.Token) == 0);
-            }
+            byte[] malformed = new byte[4 + WireConstants.HeaderSize];
+            malformed[3] = WireConstants.HeaderSize;
+            await SendAndDisconnectAsync(address, malformed, stop.Token);
+            await SendAndDisconnectAsync(address, new byte[] { 0, 0, 0, 4, 0xfd, (byte)'S', (byte)'M', (byte)'B' }, stop.Token);
+            await SendAndDisconnectAsync(address, new byte[] { 0, 0 }, stop.Token);
 
             await stop.CancelAsync();
             await listening;
-            Check(legacy.SequenceEqual([$"SMB server listening on {address}"]));
+            Check(legacy.SequenceEqual([
+                $"SMB server listening on {address}",
+                "SMB connection closed (InvalidDataException)",
+                "SMB connection closed (EndOfStreamException)"
+            ]));
             var events = collector.Events.ToArray();
-            Check(events.Length == (level == SourceLevels.Verbose ? 3 : level == SourceLevels.Information ? 1 : 0));
+            Check(events.Length == (level == SourceLevels.Verbose ? 5 : level == SourceLevels.Information ? 1 : 0));
             if (level != SourceLevels.Off)
                 Check(events[0] == (TraceEventType.Information, 1, new SmbServerLogEvent("smb server listening", address.ToString())));
             if (level == SourceLevels.Verbose)
             {
-                Check(events[1] is (TraceEventType.Verbose, 5, { Message: "bad header in compound", Error: WireFormatException }));
-                Check(events[2] is (TraceEventType.Verbose, 2, { Message: "read error", Error: EndOfStreamException }));
+                Check(events[1] is (TraceEventType.Verbose, 5, { Message: "bad header in compound", Address: null, Error: WireFormatException }));
+                Check(events[2] is (TraceEventType.Verbose, 2, { Message: "read error", Address: null, Error: EndOfStreamException }));
+                Check(events[3] is (TraceEventType.Verbose, 6, { Message: "decrypt error", Address: null, Error: InvalidDataException }));
+                Check(events[4] is (TraceEventType.Verbose, 2, { Message: "read error", Address: null, Error: EndOfStreamException error }) &&
+                    error.Message == "transport: read frame header: unexpected EOF");
             }
             logger.Close();
         }
+    }
+
+    private static async Task SendAndDisconnectAsync(IPEndPoint address, byte[] bytes, CancellationToken cancellationToken)
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(address.Address, address.Port, cancellationToken);
+        var stream = client.GetStream();
+        await stream.WriteAsync(bytes, cancellationToken);
+        client.Client.Shutdown(SocketShutdown.Send);
+        Check(await stream.ReadAsync(new byte[1], cancellationToken) == 0);
     }
 
     private static void Check(bool condition)

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Cryptography;
 using Smb.Server.Vfs;
@@ -134,12 +135,20 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
             ulong? encryptedSession = null;
             if (packetType == 0xfd)
             {
-                if (length < SmbTransformCipher.TransformHeaderSize)
-                    throw new InvalidDataException("SMB transform is shorter than its header.");
-                encryptedSession = ReadUInt64LittleEndian(message.Span[44..]);
-                if (sessions.GetValueOrDefault(encryptedSession.Value)?.Decryption is not { } decryption)
-                    throw new InvalidDataException("SMB transform refers to an unknown key.");
-                message = decryption.Open(message);
+                try
+                {
+                    if (length < SmbTransformCipher.TransformHeaderSize)
+                        throw new InvalidDataException("SMB transform is shorter than its header.");
+                    encryptedSession = ReadUInt64LittleEndian(message.Span[44..]);
+                    if (sessions.GetValueOrDefault(encryptedSession.Value)?.Decryption is not { } decryption)
+                        throw new InvalidDataException("SMB transform refers to an unknown key.");
+                    message = decryption.Open(message);
+                }
+                catch (Exception error) when (error is InvalidDataException or CryptographicException)
+                {
+                    server.Trace(TraceEventType.Verbose, 6, "decrypt error", error: error);
+                    throw;
+                }
             }
 
             return await HandleAsync(message, encryptedSession, cancellationToken).ConfigureAwait(false);
@@ -198,7 +207,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     throw new InvalidDataException("SMB transform contains a command for another session.");
                 if (session?.RequireEncryption == true && !encryptedSession.HasValue &&
                     header.Command != CmdSessionSetup)
+                {
+                    server.Trace(TraceEventType.Verbose, 7, "plaintext on encrypted session, dropping");
                     throw new InvalidDataException("Unencrypted SMB command on an encrypted session.");
+                }
                 if (((header.Flags & FlagSigned) != 0 &&
                      (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) ||
                     (session?.RequireSigning == true && !encrypting && (header.Flags & FlagSigned) == 0))
@@ -291,11 +303,31 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     part.Header.Flags |= FlagSigned;
                 part.Header.EncodeAt(bytes);
                 if ((part.Header.Flags & FlagSigned) != 0)
-                    part.Signer!.Sign(bytes);
+                {
+                    try
+                    {
+                        part.Signer!.Sign(bytes);
+                    }
+                    catch (Exception error) when (error is CryptographicException or ArgumentException)
+                    {
+                        server.Trace(TraceEventType.Verbose, 8, "sign response failed", error: error);
+                        throw;
+                    }
+                }
             }
 
             if (encryptWith?.Encryption is { } encryption)
-                packet = encryption.Seal(packet.Span, parts[0].Header.SessionId);
+            {
+                try
+                {
+                    packet = encryption.Seal(packet.Span, parts[0].Header.SessionId);
+                }
+                catch (Exception error) when (error is CryptographicException or ArgumentException)
+                {
+                    server.Trace(TraceEventType.Verbose, 10, "seal response", error: error);
+                    throw;
+                }
+            }
             return packet;
         }
         finally
