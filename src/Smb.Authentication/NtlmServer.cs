@@ -238,9 +238,19 @@ public sealed class NtlmServer : IAuthenticator
         const int fixedLength = 64;
         NtlmMessages.CheckType(token, NtlmMessageType.Authenticate, fixedLength);
         NtlmFlags flags = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(token[60..]);
-        const NtlmFlags required = NtlmFlags.Unicode | NtlmFlags.Ntlm | NtlmFlags.ExtendedSessionSecurity;
+        const NtlmFlags required = NtlmFlags.Unicode | NtlmFlags.ExtendedSessionSecurity;
         if ((flags & required) != required)
             throw new LogonFailedException();
+
+        // Some SMB clients omit NEGOTIATE_NTLM in Type 3 after offering it in Type 1.
+        if ((flags & NtlmFlags.Ntlm) == 0)
+        {
+            NtlmFlags offered = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(negotiateToken.AsSpan(12));
+            NtlmFlags selected = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(challengeToken.AsSpan(20));
+            const NtlmFlags negotiated = required | NtlmFlags.Ntlm;
+            if (standaloneProfile || (offered & selected & negotiated) != negotiated)
+                throw new LogonFailedException();
+        }
 
         int headerLength = flags.HasFlag(NtlmFlags.Version) ? 72 : fixedLength;
         if (token.Length < headerLength)

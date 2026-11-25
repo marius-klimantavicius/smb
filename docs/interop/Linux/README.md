@@ -32,7 +32,32 @@ All runs negotiated SMB 3.0.2. The Go and C# hosts advertised signing enabled (`
 
 In the Kerberos cases, each client sent one SESSION_SETUP with a Kerberos AP-REQ. The hosts use a SPNEGO accept-completed response carrying the Kerberos mechanism OID. Samba AD also returned a Kerberos AP-REP to complete the native GSS exchange. The historical `smbclient` symptom reproduced with both hosts and the independent client reached the same stage. [Go acceptor](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/kerberos/kerberos.go) · [C# acceptor](../../../src/Kerberos/KerberosService.cs) · [Observed session headers](sessions.txt)
 
-The libsmb2 NTLMv2 authentication difference is specific to the built-in NTLMSSP client in the tested version. Its AUTHENTICATE flags omit `NTLMSSP_NEGOTIATE_NTLM`. The C# server requires that flag, Unicode and Extended Session Security. The pinned Go server accepts the authenticated NTLMv2 response without that flag. Samba `smbclient` set the flag and authenticated against both hosts with the same synthetic account. [libsmb2 AUTHENTICATE encoder](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/ntlmssp.c#L619-L632) · [C# AUTHENTICATE checks](../../../src/Smb.Authentication/NtlmServer.cs#L237) · [Go AUTHENTICATE checks](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/ntlmssp/server.go#L79-L111)
+At `af5f904` the C# server required `NTLMSSP_NEGOTIATE_NTLM`, Unicode, and Extended Session Security in AUTHENTICATE. The pinned Go server validated the libsmb2 NTLMv2 proof with the capability bit omitted. Samba `smbclient` sent the bit and authenticated against both hosts with the same synthetic account. [libsmb2 AUTHENTICATE encoder](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/ntlmssp.c#L619-L632) · [Go AUTHENTICATE checks](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/ntlmssp/server.go#L79-L111)
+
+## libsmb2 NTLMv2 follow-up
+
+The loopback rerun with libsmb2 v6.0.0 and MIT Kerberos `1.20.1-6ubuntu2.10` observed the same NTLM flags on the pinned Go host and on both C# builds. The C# builds used SDK `10.0.114` and ran on .NET `10.0.14`.
+
+| Message | Flags | `NTLMSSP_NEGOTIATE_NTLM` (`0x00000200`) |
+| --- | --- | --- |
+| libsmb2 NEGOTIATE (Type 1) | `0x20080227` | Offered |
+| Go and C# CHALLENGE (Type 2) | `0x62888235` | Advertised |
+| libsmb2 AUTHENTICATE (Type 3) | `0x20088037` | Omitted |
+
+MS-NLMP §2.2.2.5 specifies the NTLM session-security capability bit in Type 1 and Type 2. §2.2.1.3 describes the connection-oriented Type 3 flags as the result of prior negotiation. §1.7 specifies that the authentication version is configured independently. The libsmb2 encoders use distinct flag masks for the first and final messages. The normal client computes the NTLMv2 proof against the server challenge and uses the session base key. [MS-NLMP flags](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-nlmp/99d90ff4-957f-4c8a-80e4-5bfe5a9a9832) · [AUTHENTICATE_MESSAGE](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-nlmp/033d32cc-88f9-4483-9bf2-b273055038ce) · [Versioning and capability negotiation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-nlmp/10691036-e7f7-46d6-8aad-cab283993bd8) · [libsmb2 NEGOTIATE encoder](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/ntlmssp.c#L248-L259) · [libsmb2 NTLMv2 proof and session key](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/ntlmssp.c#L506-L527)
+
+The managed SMB authenticator accepts the omission only if Type 1 and Type 2 both carry the capability bit, Unicode, and Extended Session Security. Type 3 still requires Unicode and Extended Session Security. The authenticator validates the SPNEGO mechanism when a wrapper is present, the NTLMv2 response structure and proof bound to the fresh server challenge, and the transcript MIC when indicated by the response. It rejects additional legs after a successful exchange. The standalone profile still requires the bit in Type 3. The SMB layer continues to enforce session identity, signing, and encryption according to host policy. [Managed NTLM authentication](../../../src/Smb.Authentication/NtlmServer.cs) · [SMB SESSION_SETUP](../../../src/Smb.Server/ServerCommands.cs) · [SMB message protection](../../../src/Smb.Server/ServerConnection.cs)
+
+| SMB 3.0.2 profile | Pinned Go host | Managed host at `af5f904` | Managed host with fix |
+| --- | --- | --- | --- |
+| Signing required by libsmb2 | Seed read, upload, readback, and disk hashes matched | `STATUS_LOGON_FAILURE` before TREE_CONNECT | Seed read, upload, readback, and disk hashes matched |
+| Encryption required by host, `sign&seal` requested by libsmb2 | Seed read, upload, readback, and disk hashes matched | `STATUS_LOGON_FAILURE` before TREE_CONNECT | Seed read, upload, readback, and disk hashes matched |
+
+The seed SHA-256 was `6a9101f073176640a7f42e34d5657f99c1b62df18feea80d5c36bb1cf93b049b`. The 2,097,152-byte upload, readback, and backend file each had SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. The observer recorded signed TREE_CONNECT, READ and WRITE traffic in both directions for the signed profile. For each encrypted host it recorded signed SESSION_SETUP success with flag `0x0004`, followed by encrypted transforms in both directions for the seed read, upload, and readback.
+
+The separate compound `stat` probe remains incomplete. On Go the signed probe returned `STATUS_ACCESS_DENIED` for CREATE, QUERY_INFO, and CLOSE, and libsmb2 reported an error response size of 8 where it expected 9. On C# the signed CREATE succeeded, QUERY_INFO and CLOSE returned `STATUS_INVALID_PARAMETER`, and the 10-second external timeout exited 124. On both encrypted hosts libsmb2 exited 1 with `Failed to decrypyt pdu`.
+
+With an incorrect fixture password, libsmb2 received `STATUS_LOGON_FAILURE` and exited 1 before TREE_CONNECT on both updated C# profiles. The Release solution build and all nine offline test projects passed, including the existing wrong-password, unknown-user, transcript-MIC, malformed-token, mechanism-selection, completed-exchange, and SMB signing and session-isolation checks. [Offline suite commands](../../../README.md#build-and-run)
 
 ## Samba AD file service as the target
 
@@ -47,7 +72,7 @@ The C# `samba-signing` profile passed its signed write, read, handle metadata, d
 | Seed `native SMB seed` plus LF | 16 | `6a9101f073176640a7f42e34d5657f99c1b62df18feea80d5c36bb1cf93b049b` |
 | Byte values 0 through 255 repeated 8,192 times | 2,097,152 | `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938` |
 
-The Kerberos file workflows reach file I/O on Samba AD. For either repository server the highest native Kerberos stage is server-side SESSION_SETUP success. Signed NTLMv2 uploads and listings succeed from `smbclient` against both hosts. Native readback against C# remains unverified in this matrix.
+The Kerberos file workflows reach file I/O on Samba AD. For either repository server the highest native Kerberos stage is server-side SESSION_SETUP success. Signed NTLMv2 uploads and listings succeed from `smbclient` against both hosts. The libsmb2 follow-up above verifies native NTLMv2 readback against C#.
 
 ## Reproduction
 
@@ -83,7 +108,7 @@ Append a `[share]` stanza with `path = /fixture/share`, `read only = no` and `va
 
 Build Go `./examples/samba-kerberos-auth`, `./examples/ntlm-auth` and `./examples/encrypted` with `GOTOOLCHAIN=go1.26.0 CGO_ENABLED=0 go build`. Build `src/Smb.Host` in Release. Supply a fresh `-dir` or `--dir` for each of the three profiles and its matching `-addr` or `--addr`. Start Go `samba-kerberos-auth` and managed `Smb.Host.dll samba-kerberos-auth` on port 445 with their matching service `-keytab` or `--keytab`. At 1445 and 2445 run the respective `ntlm-auth` and `encrypted` examples with their built-in `WORKGROUP\alice` account. Seed each profile share and the Samba control with `printf 'native SMB seed\n' > seed.txt`. Generate the upload with `python3 -c 'import sys; sys.stdout.buffer.write(bytes(range(256)) * 8192)' > payload.bin`.
 
-Run [observe.py](observe.py) in each observer container with arguments in `LISTEN:TARGET:PORT` form. The repository hosts used observer DNS aliases `go.linux.smb.test` and `cs.linux.smb.test`, and backend aliases `go-backend` and `cs-backend`. An example route is `445:go-backend:445`. The observer outputs only command and negotiation metadata, token type and the NTLM capability bit. It emits no token or file contents.
+Run [observe.py](observe.py) in each observer container with arguments in `LISTEN:TARGET:PORT` form. The repository hosts used observer DNS aliases `go.linux.smb.test` and `cs.linux.smb.test`, and backend aliases `go-backend` and `cs-backend`. An example route is `445:go-backend:445`. The observer reports command and negotiation metadata, token type, and the Type 1, 2, and 3 NTLM flag words.
 
 Build libsmb2 from its pinned Git archive with `libkrb5-dev` installed. The CMake build used `-DCMAKE_BUILD_TYPE=Debug`, `-DENABLE_EXAMPLES=ON`, and `-DCMAKE_C_STANDARD_LIBRARIES='-lgssapi_krb5 -lkrb5'`. Compile [libsmb2-client.c](libsmb2-client.c) against the installed headers and link `-lsmb2`. The wrapper applies the URL's authentication domain to the library context, reads upload data from standard input, writes downloads to standard output, and reports path `stat` metadata. Its Kerberos get reproduced the standalone upstream `smb2-cat-sync` result. Supply `NTLM_USER_FILE` with `WORKGROUP:alice:secret` only for the disposable NTLMv2 fixture.
 
@@ -99,11 +124,14 @@ smbclient //go.linux.smb.test/share -p 1445 --use-kerberos=off \
 
 base='smb://WORKGROUP;alice@go.linux.smb.test:1445/share'
 options='sec=ntlmssp&vers=3.02&sign&timeout=5'
+libsmb2-client get "$base/seed.txt?$options" >got-lib-seed.txt
 libsmb2-client put "$base/lib-payload.bin?$options" <payload.bin
 libsmb2-client get "$base/lib-payload.bin?$options" >got-lib-payload.bin
-libsmb2-client stat "$base/lib-payload.bin?$options"
+cmp payload.bin got-lib-payload.bin
+sha256sum got-lib-seed.txt payload.bin got-lib-payload.bin
+timeout 10s libsmb2-client stat "$base/lib-payload.bin?$options"
 ```
 
-Repeat with `cs.linux.smb.test`. For encrypted NTLMv2 use port 2445 and `--client-protection=encrypt` or append `&seal` to the libsmb2 options. For the Samba AD control use `dc.linux.smb.test` on 445, Kerberos required, and the same get, put and metadata requests. Check command output, wire summaries and file hashes as well as exit status. For example, a chained `smbclient -c` invocation returned zero after a failed `get` when a later listing succeeded.
+Repeat with `cs.linux.smb.test`. For encrypted NTLMv2 use port 2445 and `--client-protection=encrypt` or append `&seal` to the libsmb2 options. Hash `lib-payload.bin` in each server's share directory as well. For the Samba AD control use `dc.linux.smb.test` on 445, Kerberos required, and the same get, put and metadata requests. Check command output, wire summaries and file hashes as well as exit status. A chained `smbclient -c` invocation returned zero after a failed `get` when a later listing succeeded.
 
 Build and run the linked Go supplemental probe using `conn.signing = true`, `conn.dialect = 770`, the synthetic AD user, and `share` in both tree fields. Seed `mounted.txt` with the seed bytes, a writable `metadata.txt`, and directories `nested` and `remove-tree` each with one file. For the managed reverse check use `SMB_CLIENT_PROFILE=samba-signing`, `SMB_CLIENT_DIALECTS=Smb302`, `SMB_CLIENT_SIGNING=1`, and the same AD endpoint, user and share with the existing `interop` runner. Repeat with `SMB_CLIENT_PROFILE=default` for the longer workflow.

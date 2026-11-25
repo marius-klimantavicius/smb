@@ -20,9 +20,10 @@ def describe_token(token):
     if ntlm >= 0 and len(token) >= ntlm + 12:
         message_type, = struct.unpack_from("<I", token, ntlm + 8)
         description = f" token=NTLMSSP-{message_type}"
-        if message_type == 3 and len(token) >= ntlm + 64:
-            flags, = struct.unpack_from("<I", token, ntlm + 60)
-            description += f" ntlm-flag={bool(flags & 0x200)}"
+        flags_offset = {1: 12, 2: 20, 3: 60}.get(message_type)
+        if flags_offset is not None and len(token) >= ntlm + flags_offset + 4:
+            flags, = struct.unpack_from("<I", token, ntlm + flags_offset)
+            description += f" ntlm-flags=0x{flags:08x}"
         return description
     for oid in KERBEROS_OIDS:
         if oid + b"\x01\x00\x6e" in token:
@@ -52,9 +53,10 @@ def observe(frame, direction, counts):
             start, length = struct.unpack_from("<HH", body, 12)
             if start >= 64:
                 description += describe_token(body[start - 64:start - 64 + length])
-        if command == 1 and direction == "response" and status == 0 and len(body) >= 8:
+        if command == 1 and direction == "response" and status in (0, 0xC0000016) and len(body) >= 8:
             session_flags, start, length = struct.unpack_from("<HHH", body, 2)
-            description += f" session_flags=0x{session_flags:04x}"
+            if status == 0:
+                description += f" session_flags=0x{session_flags:04x}"
             if start >= 64:
                 description += describe_token(body[start - 64:start - 64 + length])
         counts[direction, description] += 1
