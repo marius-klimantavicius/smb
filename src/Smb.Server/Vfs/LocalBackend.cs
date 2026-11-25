@@ -19,22 +19,34 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private const UnixFileMode DirectoryPermissions = FilePermissions | UnixFileMode.UserExecute |
         UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
     private readonly object _paths = new();
+    private volatile string _root;
 
-    public LocalBackend(string root)
+    public LocalBackend(string root) => _root = NormalizeRoot(root);
+
+    /// <summary>The absolute share root for subsequent backend operations.</summary>
+    /// <remarks>Assignments follow the constructor's path policy. Open handles retain their original share paths.</remarks>
+    public string Root
     {
-        Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Length == 0 ? "." : root));
-        CheckPath(Root);
+        get => _root;
+        set => _root = NormalizeRoot(value);
     }
 
-    public string Root { get; }
+    private static string NormalizeRoot(string root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.Length == 0 ? "." : root));
+        CheckPath(fullPath);
+        return fullPath;
+    }
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
         lock (_paths)
         {
-            string originalPath = SharePath(options.Path);
-            var (entryPath, path, followedLink) = ResolveSharePath(originalPath);
+            string root = Root;
+            string originalPath = SharePath(root, options.Path);
+            var (entryPath, path, followedLink) = ResolveSharePath(root, originalPath);
             var disposition = (CreateDisposition)options.Disposition;
             FileAttributes? attributes = GetAttributes(path);
             if (followedLink && (attributes is null || options.Append ||
@@ -63,7 +75,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 if (truncating || options.Append)
                     throw new IOException("Cannot open a directory with truncation or append flags.");
-                return new LocalHandle(this, originalPath, path, name, file: null, append: false, OpenDirectory(path), linkPath);
+                return new LocalHandle(_paths, root, originalPath, path, name, file: null, append: false, OpenDirectory(path), linkPath);
             }
 
             bool append = options.Append && !truncating && disposition != CreateDisposition.Create;
@@ -99,7 +111,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     streamOptions.UnixCreateMode = null;
             }
 
-            return new LocalHandle(this, originalPath, path, name, new FileStream(path, streamOptions), append, linkPath: linkPath);
+            return new LocalHandle(_paths, root, originalPath, path, name, new FileStream(path, streamOptions), append, linkPath: linkPath);
         }
     }
 
@@ -107,15 +119,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         lock (_paths)
         {
-            string fullPath = SharePath(path);
-            if (fullPath == Root)
+            string root = Root;
+            string fullPath = SharePath(root, path);
+            if (fullPath == root)
                 throw new UnauthorizedAccessException("The share root cannot be removed.");
-            var (_, parent, _) = ResolveSharePath(Path.GetDirectoryName(fullPath)!);
+            var (_, parent, _) = ResolveSharePath(root, Path.GetDirectoryName(fullPath)!);
             string entry = Path.Combine(parent, Path.GetFileName(fullPath));
             FileAttributes? attributes = GetAttributes(entry);
             if (attributes is FileAttributes link && link.HasFlag(FileAttributes.ReparsePoint))
             {
-                if (ResolveRelativeSymbolicLink(entry) is null)
+                if (ResolveRelativeSymbolicLink(root, entry) is null)
                     throw DeniedLink();
                 if (OperatingSystem.IsWindows() && link.HasFlag(FileAttributes.Directory))
                     Directory.Delete(entry, recursive: false);
@@ -133,7 +146,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         lock (_paths)
         {
-            string fullPath = Resolve(path);
+            string fullPath = Resolve(Root, path);
             if (OperatingSystem.IsWindows())
             {
                 Directory.CreateDirectory(fullPath);
@@ -160,7 +173,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         lock (_paths)
         {
-            string path = Resolve(sourcePath);
+            string path = Resolve(Root, sourcePath);
             using var source = File.OpenHandle(path, FileMode.Open, FileAccess.Read, HandleSharing);
             using var destination = File.OpenHandle(path, FileMode.Open, FileAccess.Write, HandleSharing);
             if (length <= 0)
@@ -188,14 +201,14 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    private string Resolve(string path)
+    private static string Resolve(string root, string path)
     {
-        string fullPath = SharePath(path);
+        string fullPath = SharePath(root, path);
         CheckPath(fullPath);
         return fullPath;
     }
 
-    private string SharePath(string path)
+    private static string SharePath(string root, string path)
     {
         // Go cleans share paths against a virtual slash root, clamping parent traversal there.
         var parts = new List<string>();
@@ -214,19 +227,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             parts.Add(part);
         }
 
-        string fullPath = Root;
+        string fullPath = root;
         foreach (string part in parts)
             fullPath = Path.Combine(fullPath, part);
         return fullPath;
     }
 
-    private (string EntryPath, string TargetPath, bool FollowedLink) ResolveSharePath(string fullPath)
+    private static (string EntryPath, string TargetPath, bool FollowedLink) ResolveSharePath(string root, string fullPath)
     {
-        CheckPath(Root);
-        string entry = Root;
-        string target = Root;
+        CheckPath(root);
+        string entry = root;
+        string target = root;
         bool followedLink = false;
-        foreach (string part in fullPath[Root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        foreach (string part in fullPath[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             entry = Path.Combine(target, part);
             target = entry;
@@ -234,7 +247,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 if (followedLink)
                     throw DeniedLink();
-                target = ResolveRelativeSymbolicLink(entry) ?? throw DeniedLink();
+                target = ResolveRelativeSymbolicLink(root, entry) ?? throw DeniedLink();
                 followedLink = true;
             }
         }
@@ -254,7 +267,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return components;
     }
 
-    private string RecheckListingPath(string originalPath, System.IO.FileInfo[] components)
+    private static string RecheckListingPath(string root, string originalPath, System.IO.FileInfo[] components)
     {
         // Reuse the path objects while reading attributes from the filesystem again at each match.
         foreach (var component in components)
@@ -264,14 +277,14 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             // Missing components report -1, which also has the reparse bit set.
             if (attributes == (FileAttributes)(-1) || (attributes & FileAttributes.ReparsePoint) == 0)
                 continue;
-            if (component.FullName.Length <= Root.Length)
+            if (component.FullName.Length <= root.Length)
                 throw DeniedReparsePoint();
-            return ResolveSharePath(originalPath).TargetPath;
+            return ResolveSharePath(root, originalPath).TargetPath;
         }
         return originalPath;
     }
 
-    private string? ResolveRelativeSymbolicLink(string entry)
+    private static string? ResolveRelativeSymbolicLink(string root, string entry)
     {
         if (OperatingSystem.IsWindows() && !IsWindowsSymbolicLink(entry))
             return null;
@@ -290,7 +303,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 continue;
             if (part == "..")
             {
-                if (target == Root)
+                if (target == root)
                     return null;
                 target = Path.GetDirectoryName(target)!;
                 continue;
@@ -304,7 +317,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
         if (Path.EndsInDirectorySeparator(link) && GetAttributes(target)?.HasFlag(FileAttributes.Directory) != true)
             return null;
-        return target == Root ? null : target;
+        return target == root ? null : target;
     }
 
     private static UnauthorizedAccessException DeniedLink() =>
@@ -389,8 +402,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return read;
     }
 
-    private sealed class LocalHandle(LocalBackend backend, string originalPath, string path, string name, FileStream? file, bool append,
-        SafeFileHandle? directory = null, string? linkPath = null)
+    private sealed class LocalHandle(object paths, string root, string originalPath, string path, string name, FileStream? file,
+        bool append, SafeFileHandle? directory = null, string? linkPath = null)
         : IReadResultHandle, ISetInfoer, IRenamer
     {
         private volatile bool _closed;
@@ -426,7 +439,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public void Close(CancellationToken cancellationToken)
         {
-            lock (backend._paths)
+            lock (paths)
             {
                 CheckOpen();
                 _closed = true;
@@ -437,7 +450,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public FileInfo Stat(CancellationToken cancellationToken)
         {
-            lock (backend._paths)
+            lock (paths)
             {
                 CheckOpen();
                 if (file is not null)
@@ -453,7 +466,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         public void SetInfo(SetInfoRequest request, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(request);
-            lock (backend._paths)
+            lock (paths)
             {
                 CheckOpen();
                 if (request.EndOfFile.HasValue)
@@ -482,10 +495,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public void Rename(string newPath, bool replaceIfExists, CancellationToken cancellationToken)
         {
-            lock (backend._paths)
+            lock (paths)
             {
                 CheckOpen();
-                if (path == backend.Root)
+                if (path == root)
                     throw new UnauthorizedAccessException("The share root cannot be renamed.");
 
                 string destinationName = Path.GetFileName(newPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
@@ -497,7 +510,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 CheckPath(parent);
                 if (linkPath is null)
                     CheckPath(source);
-                else if (backend.ResolveRelativeSymbolicLink(source) != path)
+                else if (ResolveRelativeSymbolicLink(root, source) != path)
                     throw DeniedLink();
 
                 string destination = Path.Combine(parent, destinationName);
@@ -534,9 +547,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             System.IO.FileInfo[]? pathComponents = null;
             try
             {
-                lock (backend._paths)
+                lock (paths)
                 {
-                    (_, directoryPath, bool followedLink) = backend.ResolveSharePath(originalPath);
+                    (_, directoryPath, bool followedLink) = ResolveSharePath(root, originalPath);
                     var directoryEntries = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry,
                         new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
                     using var entries = directoryEntries.GetEnumerator();
@@ -570,12 +583,12 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     UnixEntry? current = null;
                     if (directoryIdentity.HasValue)
                     {
-                        lock (backend._paths)
+                        lock (paths)
                         {
                             // The original share path may have been redirected or replaced while the iterator was suspended.
                             string currentPath = pathComponents is null
-                                ? backend.ResolveSharePath(originalPath).TargetPath
-                                : backend.RecheckListingPath(originalPath, pathComponents);
+                                ? ResolveSharePath(root, originalPath).TargetPath
+                                : RecheckListingPath(root, originalPath, pathComponents);
                             if (currentPath != directoryPath || ReadUnixEntry(null, currentPath)?.Identity != directoryIdentity)
                                 yield break;
                             if (!entry.HasMetadata)
@@ -596,7 +609,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             ListingEntry? SnapshotEntry(ref FileSystemEntry entry)
             {
                 bool link = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
-                if (link && backend.ResolveRelativeSymbolicLink(entry.ToFullPath()) is null)
+                if (link && ResolveRelativeSymbolicLink(root, entry.ToFullPath()) is null)
                     return null;
 
                 // Windows stores metadata in each directory record. Preserve the existing

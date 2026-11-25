@@ -17,6 +17,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with short source", Copy),
+    ("Local backend root replacement", RootReplacement),
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
     ("Named pipe concurrent callbacks", ConcurrentPipeReads),
@@ -436,6 +437,85 @@ static void Copy()
     Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 1, 2, 3, 1, 2, 6 }));
     Throws<EndOfStreamException>(() => backend.CopyChunk("copy", 5, 0, 2));
     Check(File.ReadAllBytes(path)[0] == 6);
+}
+
+static void RootReplacement()
+{
+    using var scratch = new ScratchDirectory();
+    string first = Path.Combine(scratch.Path, "first");
+    string replacement = Path.Combine(scratch.Path, "replacement-longer");
+    foreach (string root in new[] { first, replacement })
+    {
+        Directory.CreateDirectory(Path.Combine(root, "listing"));
+        File.WriteAllText(Path.Combine(root, "remove"), "remove candidate");
+    }
+    File.WriteAllText(Path.Combine(first, "file"), "abc");
+    File.WriteAllText(Path.Combine(replacement, "file"), "UVWXYZ");
+    File.WriteAllText(Path.Combine(first, "listing", "a"), "");
+    File.WriteAllText(Path.Combine(first, "listing", "b"), "");
+    File.WriteAllText(Path.Combine(replacement, "listing", "c"), "");
+
+    var backend = new LocalBackend(first);
+    IHandle oldRoot = backend.Open(new("", CreateDisposition.Open));
+    IHandle oldFile = backend.Open(new("file", CreateDisposition.Open));
+    IHandle oldListing = backend.Open(new("listing", CreateDisposition.Open));
+    try
+    {
+        using (var entries = oldListing.Enumerate("*").GetEnumerator())
+        {
+            Check(entries.MoveNext() && entries.Current.Name == "a");
+            backend.Root = Path.Combine(first, "..", "replacement-longer") + Path.DirectorySeparatorChar;
+            Check(backend.Root == replacement);
+            Check(entries.MoveNext() && entries.Current.Name == "b" && !entries.MoveNext());
+        }
+        Check(oldListing.Enumerate("*").Select(entry => entry.Name).SequenceEqual(["a", "b"]));
+        Throws<UnauthorizedAccessException>(() => ((IRenamer)oldRoot).Rename("renamed-root", false));
+        Throws<UnauthorizedAccessException>(() => backend.Remove(".."));
+
+        if (!OperatingSystem.IsWindows())
+        {
+            string alias = Path.Combine(scratch.Path, "alias");
+            Directory.CreateSymbolicLink(alias, "replacement-longer");
+            Throws<UnauthorizedAccessException>(() => backend.Root = alias);
+            Throws<UnauthorizedAccessException>(() => backend.Root = Path.Combine(alias, "listing"));
+            Check(backend.Root == replacement);
+
+            File.CreateSymbolicLink(Path.Combine(first, "listing", "escape"),
+                Path.Combine("..", "..", "replacement-longer", "file"));
+            Check(oldListing.Enumerate("*").Select(entry => entry.Name).SequenceEqual(["a", "b"]));
+        }
+
+        IHandle newListing = backend.Open(new("listing", CreateDisposition.Open));
+        try { Check(newListing.Enumerate("*").Single().Name == "c"); }
+        finally { newListing.Close(); }
+
+        Span<byte> content = stackalloc byte[6];
+        Check(oldFile.Stat().Size == 3 && oldFile.Read(0, content) == 3 && content[..3].SequenceEqual("abc"u8));
+        IHandle newFile = backend.Open(new("file", CreateDisposition.Open));
+        try { Check(newFile.Read(0, content) == 6 && content.SequenceEqual("UVWXYZ"u8)); }
+        finally { newFile.Close(); }
+
+        Check(oldFile.Write(1, "!"u8) == 1);
+        var modified = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
+        ((ISetInfoer)oldFile).SetInfo(new() { LastWriteTime = modified });
+        Check(File.GetLastWriteTimeUtc(Path.Combine(first, "file")) == modified.UtcDateTime);
+        ((IRenamer)oldFile).Rename("renamed", false);
+
+        backend.Mkdir("../new/nested");
+        backend.CopyChunk("../file", 0, 3, 2);
+        backend.Remove("../remove");
+    }
+    finally
+    {
+        oldListing.Close();
+        oldFile.Close();
+        oldRoot.Close();
+    }
+
+    Check(File.ReadAllText(Path.Combine(first, "renamed")) == "a!c");
+    Check(!Directory.Exists(Path.Combine(first, "new")) && File.Exists(Path.Combine(first, "remove")));
+    Check(File.ReadAllText(Path.Combine(replacement, "file")) == "UVWUVZ");
+    Check(Directory.Exists(Path.Combine(replacement, "new", "nested")) && !File.Exists(Path.Combine(replacement, "remove")));
 }
 
 static void ShareLinks()
