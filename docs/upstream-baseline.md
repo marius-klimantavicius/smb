@@ -122,6 +122,8 @@ The subsequent VFS run attempted Windows link creation on both guests. Later che
 
 ### KDC and server tests
 
+At `dc9d864`, both password and client-keytab authentication passed against a fresh Samba AD domain. A separate client verified each AS reply offline. The service accepted the SPNEGO token and verified its PAC, and MIT independently verified the service ticket with its keytab. [Environment and reproduced exchanges](interop/samba-ad.md)
+
 The standalone C# Kerberos client acquired TGTs and service tickets from an MIT KDC and a Samba AD domain controller in separate disposable Podman containers. The C# keytab acceptor validated tokens both with and without an initiator subkey. Replay rejection passed. The AD service ticket used RC4 with an AES-256 session key. The PAC signature and three group SIDs were verified, including the domain users SID. Reproduce with the environment-controlled live checks in `tests/Kerberos.Tests`; provision separate fixture credentials and a matching service keytab.
 
 The MIT fixture also exercised a client keytab, an MIT-issued credential cache, and changing a disposable account's password and restoring it. Using the upstream TEST.GOKRB5 and RESDOM.GOKRB5 KDC images, the managed client followed a referral into the resource realm. Its service accepted the resulting ticket with its own keytab. The Go comparison passed with `noaddresses = true` and TCP on the same translated container network.
