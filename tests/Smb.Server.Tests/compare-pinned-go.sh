@@ -114,7 +114,8 @@ PY
 start_host() {
     local log="$fixture/$1.log"
     shift
-    dotnet "$@" > "$log" 2>&1 &
+    : > "$log"
+    dotnet "$@" >> "$log" 2>&1 &
     local child=$!
     children+=("$child")
     for ((attempt=0; attempt<100; attempt++)); do
