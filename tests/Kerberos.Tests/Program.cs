@@ -383,6 +383,7 @@ await ServiceCacheMetadataTests.RunAsync();
 await ClientDiagnosticsTests.RunAsync();
 await ClientConfigurationTests.RunAsync();
 await KdcTransportTests.RunAsync();
+await PasswordChangeRejectionTests.RunAsync();
 await DnsDiscoveryTests.RunAsync();
 await KerberosHttpTests.RunAsync();
 

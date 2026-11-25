@@ -540,6 +540,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     private static KerberosTicketTimes Describe(KerberosServiceTicket ticket) => new(ticket.Ticket.Realm, ticket.Ticket.Service.ToString(),
         ticket.AuthTime, ticket.StartTime, ticket.EndTime, ticket.RenewUntil);
 
+    /// <summary>Changes the client's password and returns the successful server result.</summary>
+    /// <exception cref="KerberosPasswordChangeException">The authenticated reply reports a nonzero password change status.</exception>
     public async Task<PasswordChangeResult> ChangePasswordAsync(string newPassword, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(newPassword);
@@ -565,11 +567,11 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 if (reply.Error is not null)
                     throw reply.Error.ToException();
                 PasswordChangeResult result = reply.ReadResult(subkey);
-                if (result.Status == PasswordChangeStatus.Success)
-                {
-                    password = newPassword;
-                    keytab = null;
-                }
+                if (result.Status != PasswordChangeStatus.Success)
+                    throw new KerberosPasswordChangeException(result);
+
+                password = newPassword;
+                keytab = null;
                 return result;
             }
             finally

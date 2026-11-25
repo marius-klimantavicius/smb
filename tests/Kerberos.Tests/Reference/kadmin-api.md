@@ -32,7 +32,7 @@ All eight exported constants are declared by Go's `client` package. The .NET enu
 
 - **Request factory inputs and subkey.** The standalone factory uses the supplied principal and realm for the authenticator and the password-change target. It draws the subkey directly at the enctype's reported key length. The pinned Go AES-256/SHA-384 profile reports 24 bytes and requires 32 bytes for encryption, so both standalone factories fail at KRB-PRIV encryption for that enctype. Both high-level clients call the same public factory with the authenticated caller’s principal and realm. [Go factory][factory-go] · [Go subkey generation][subkey-go] · [Go key size][sha384-go] · [Go encryption][sha384-encrypt-go] · [.NET factory][factory-cs] · [.NET client][client-cs] · [.NET authenticator helper][subkey-cs]
 - **Reply state and error handling.** For a KRB-ERROR with status 4 and text `policy`, Go populates the result fields during `Unmarshal` and returns the protocol error from `Decrypt`. Managed `Decode` exposes the protocol error, and `ReadResult()` returns the status and both message views without a key. The high-level client throws the protocol error. The binary fixtures contain `61 00 e9 c3 a9` in both reply paths. Go's result string and .NET's `MessageBytes` preserve all five octets. The .NET `Message` view contains a NUL, a replacement character for `e9`, and `é` for `c3 a9`. [Go reply parser and decryptor][error-go] · [.NET reply/result][reply-cs] · [.NET client][client-cs] · [Offline fixtures][reply-fixtures]
-- **Client-facing nonzero status.** On a decrypted KRB-PRIV containing a nonzero status, Go's `client.ChangePasswd` returns false and an error containing the status and result. The managed client returns the nonzero `PasswordChangeResult` normally. Both update stored credentials only on success. [Go client][client-result-go] · [.NET client][client-cs]
+- **Client-facing nonzero status.** After authenticating and decrypting the KRB-PRIV reply, Go's `client.ChangePasswd` returns false and an error containing the numeric status and result text. The managed client throws `KerberosPasswordChangeException` with the status and text in its message and the original message octets in `Result.MessageBytes`. The loopback fixture returns a policy rejection with binary text and verifies that the same client subsequently acquires a TGT for the same principal using the original password. [Go client][client-result-go] · [.NET client][client-cs] · [.NET exception][exception-cs] · [.NET rejection test][rejection-test-cs]
 
 Go 1.22.2 passed `go test -count=1 ./kadmin` from the pinned module. The managed offline runner passed with .NET SDK 10.0.114. An offline comparison matched DER with the target and realm independently present or absent. The managed reply tests verify the upstream header, nested protocol versions and enctypes, and the synthetic fixtures for encrypted codes 0–7, empty and binary text, and KRB-ERROR policy results. [Fixture provenance](README.md#kerberos-reference-fixtures) · [Go reply assertions][reply-test] · [Managed reply tests][reply-test-cs]
 
@@ -69,7 +69,9 @@ GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
 [sha384-go]: https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/aes256-cts-hmac-sha384-192.go#L31-L38
 [sha384-encrypt-go]: https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc8009/encryption.go#L31-L40
 [subkey-cs]: ../../../src/Kerberos/ApplicationMessages.cs#L124-L135
-[client-cs]: ../../../src/Kerberos/KerberosClient.cs#L543-L579
+[client-cs]: ../../../src/Kerberos/KerberosClient.cs#L543-L585
+[exception-cs]: ../../../src/Kerberos/KerberosPasswordChangeException.cs
+[rejection-test-cs]: ../PasswordChangeRejectionTests.cs
 [data-test-cs]: ../Program.cs#L75-L76
 [request-test-cs]: ../PasswordChangeRequestTests.cs
 [reply-test-cs]: ../PasswordChangeReplyTests.cs
