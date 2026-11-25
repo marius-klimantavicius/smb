@@ -62,3 +62,9 @@ The standalone C# Kerberos client acquired TGTs and service tickets from an MIT 
 The six pinned Go `TestEndToEnd_*` cases also passed against the C# server, including locking, notifications and delete-on-close. Run `tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/go-smb-server` to run these six cases and the four integration and Kerberos cases against the managed host.
 
 A separate Samba CLI attempt used a real AD-issued CIFS ticket. Both the Go and C# hosts returned the same client-visible `NT_STATUS_INTERNAL_ERROR` during GSS session setup. The standalone ticket verification and signed Go-client SMB exchange above passed independently.
+
+### Standalone SMB client against Windows servers
+
+Linux .NET 10 connected to the native file service of each disposable Windows guest with a local fixture account, a writable share and a read-only share. The C# client file workflow passed separately at SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 on both guests. A third share required encryption. Full transfers passed with AES-128-CCM for SMB 3.0 and 3.0.2, and AES-128-GCM for SMB 3.1.1. The native servers retained their default signing settings.
+
+In the reverse reference test, the pinned Go client passed 34 tests on each Windows server. One test skipped its symbolic-link branch when the fixture user could not create a remote reparse point. The test hardcodes the names `tmp` and `tmp2` for share enumeration. The fixture exported those names in addition to the configurable writable and read-only names.
