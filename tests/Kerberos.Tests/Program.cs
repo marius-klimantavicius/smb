@@ -76,6 +76,7 @@ foreach (string name in new[] { "enc-data-signed-kvno", "enc-data-large-kvno" })
     Bytes(bytes, EncryptedData.Decode(bytes).Encode());
 }
 KerberosOperationErrorTests.Run();
+KerberosIanaTests.Run();
 
 var cache = CredentialCache.Decode(Fixture("ccache"));
 CredentialCacheIdentityTests.Run();

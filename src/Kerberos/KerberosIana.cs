@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 
 namespace Smb.Kerberos;
 
@@ -232,7 +233,8 @@ public static class KerberosIana
             });
 
         public static string Lookup(int code) => Descriptions.TryGetValue(code, out string? description)
-            ? $"({code}) {description}" : $"Unknown ErrorCode {code}";
+            ? string.Create(CultureInfo.InvariantCulture, $"({code}) {description}")
+            : string.Create(CultureInfo.InvariantCulture, $"Unknown ErrorCode {code}");
     }
 
     public static class EncryptionTypeId
