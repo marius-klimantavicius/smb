@@ -28,4 +28,4 @@ mkdir -p ./share
 dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir ./share --user alice --domain WORKGROUP
 ```
 
-The [porting plan](PORTING-PLAN.md) identifies source revisions and completion criteria. The [interop results](docs/upstream-baseline.md) record which operations passed, which upstream quirks were reproduced, and which combinations failed on both implementations. Coverage and implementation differences are tracked in the component documentation. The [client interop runner](tests/Smb.Client.Tests/README.md) exercises an independent SMB server.
+The [porting plan](PORTING-PLAN.md) identifies source revisions and completion criteria. The [interop results](docs/upstream-baseline.md) record which operations passed, which upstream quirks were reproduced, and which combinations failed on both implementations. The [dependency inventory](docs/dependencies.md) records reference versions, archive hashes, licenses and their .NET equivalents. Coverage and implementation differences are tracked in the component documentation. The [client interop runner](tests/Smb.Client.Tests/README.md) exercises an independent SMB server.
