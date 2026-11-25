@@ -83,6 +83,7 @@ KerberosIanaTests.Run();
 
 var cache = CredentialCache.Decode(Fixture("ccache"));
 await KdcRenewalTests.RunAsync(cache);
+await TgsReferralTests.RunAsync(cache);
 CredentialCacheIdentityTests.Run();
 Equal((byte)4, cache.Version);
 Equal("testuser1", cache.DefaultPrincipal.Principal.ToString());

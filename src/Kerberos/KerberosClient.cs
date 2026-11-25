@@ -254,10 +254,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentException.ThrowIfNullOrWhiteSpace(realm);
-        return new(KdcRequestType.TicketGranting, CreateBody(KdcRequestType.TicketGranting, realm, service, renewal))
-        {
-            Renewal = renewal
-        };
+        return CreateTgsRequestTemplate(service, realm, renewal);
     }
 
     private KdcRequest PrepareExchangeRequest(KdcRequest request, KdcRequestType type)
@@ -793,30 +790,26 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     private async Task<AcquiredTicket> RequestServiceAsync(PrincipalName service, string realm,
         KerberosServiceTicket grantingTicket, bool renewal, CancellationToken cancellationToken, Ticket? verifyingTicket = null)
     {
-        KdcRequestBody body = CreateBody(KdcRequestType.TicketGranting, realm, service, renewal);
-        if (verifyingTicket is not null)
-            body = body with { Options = body.Options.With(KerberosIana.FlagIndex.EncTktInSkey), AdditionalTickets = [verifyingTicket] };
-        var request = new KdcRequest(KdcRequestType.TicketGranting, body) { Renewal = renewal };
+        KdcRequest request = CreateTgsRequestTemplate(service, realm, renewal, verifyingTicket);
         var (_, ticket) = await ExchangeTicketAsync(request, realm, grantingTicket, cancellationToken).ConfigureAwait(false);
         return ticket;
     }
 
-    private async Task<(KdcExchangeResult Exchange, AcquiredTicket Acquired)> ExchangeTicketAsync(KdcRequest requested,
+    private async Task<(KdcExchangeResult Exchange, AcquiredTicket Acquired)> ExchangeTicketAsync(KdcRequest template,
         string realm, KerberosServiceTicket grantingTicket, CancellationToken cancellationToken)
     {
-        KdcRequestBody body = requested.Body;
-        PrincipalName service = body.Service!;
+        PrincipalName service = template.Body.Service!;
         for (int referral = 0; referral <= MaximumReferrals; referral++)
         {
+            KdcRequestBody body = template.Body;
             KerberosAuthenticator authenticator = KerberosAuthenticator.Create(grantingTicket.Ticket.Realm, Principal, options.TimeProvider) with
             {
                 Checksum = KerberosCryptography.Checksum(body.Encode(), grantingTicket.SessionKey, 6)
             };
             var ap = ApplicationRequest.Create(grantingTicket.Ticket, grantingTicket.SessionKey, authenticator);
-            KdcRequest request = requested with
+            KdcRequest request = template with
             {
-                Body = body,
-                Preauthentication = [new(PA_TGS_REQ, ap.Encode()), .. requested.Preauthentication]
+                Preauthentication = [new(PA_TGS_REQ, ap.Encode()), .. template.Preauthentication]
             };
 
             KdcReply reply = await SendAsync(realm, request, cancellationToken).ConfigureAwait(false);
@@ -842,14 +835,10 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             grantingTicket = ticket;
             StoreSession(realm, acquired);
             options.Logger?.Invoke($"Following Kerberos ticket referral to {realm}.");
-            KerberosFlags referralOptions = body.Options;
-            if (body.AdditionalTickets.Count == 0)
-            {
-                referralOptions = referralOptions
-                    .With(KerberosIana.FlagIndex.Renew, requested.Renewal)
-                    .With(KerberosIana.FlagIndex.Renewable, requested.Renewal || configuration.Defaults.RenewLifetimeSign > 0);
-            }
-            body = body with { Realm = realm, Nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue), Options = referralOptions };
+            // User-to-user referrals carry the verifying ticket in the original template.
+            template = body.AdditionalTickets.Count == 0
+                ? CreateTgsRequestTemplate(service, realm, template.Renewal)
+                : template with { Body = body with { Realm = realm, Nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue) } };
         }
         throw new KerberosException(KerberosErrorCode.WrongRealm, "KDC service ticket referral limit reached.");
     }
@@ -863,8 +852,14 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         return reply;
     }
 
-    private KdcRequestBody CreateBody(KdcRequestType requestType, string realm, PrincipalName service, bool renewal)
-        => KdcRequestBody.Create(requestType, realm, configuration.Defaults, Principal, service, options.TimeProvider, renewal);
+    private KdcRequest CreateTgsRequestTemplate(PrincipalName service, string realm, bool renewal, Ticket? verifyingTicket = null)
+    {
+        KdcRequestBody body = KdcRequestBody.Create(KdcRequestType.TicketGranting, realm, configuration.Defaults,
+            Principal, service, options.TimeProvider, renewal);
+        if (verifyingTicket is not null)
+            body = body with { Options = body.Options.With(KerberosIana.FlagIndex.EncTktInSkey), AdditionalTickets = [verifyingTicket] };
+        return new(KdcRequestType.TicketGranting, body) { Renewal = renewal };
+    }
 
     private void VerifyReply(KdcRequest request, KdcReply reply, KdcReplyPart part)
     {
