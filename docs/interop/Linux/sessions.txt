@@ -1,0 +1,68 @@
+go / smbclient (Kerberos)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+
+go / libsmb2 (Kerberos)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+
+go / smbclient (NTLMv2)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-1
+    1 response SESSION_SETUP signed=False status=0xc0000016
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-3 ntlm-flag=True
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+    1 request  TREE_CONNECT signed=True
+    1 response TREE_CONNECT signed=True status=0x00000000
+
+go / libsmb2 (NTLMv2)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-1
+    1 response SESSION_SETUP signed=False status=0xc0000016
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-3 ntlm-flag=False
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+    1 request  TREE_CONNECT signed=True
+    1 response TREE_CONNECT signed=True status=0x00000000
+    1 response QUERY_INFO signed=True status=0xc0000022
+
+cs / smbclient (Kerberos)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+
+cs / libsmb2 (Kerberos)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+
+cs / smbclient (NTLMv2)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-1
+    1 response SESSION_SETUP signed=False status=0xc0000016
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-3 ntlm-flag=True
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+    1 request  TREE_CONNECT signed=True
+    1 response TREE_CONNECT signed=True status=0x00000000
+
+cs / libsmb2 (NTLMv2)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-1
+    1 response SESSION_SETUP signed=False status=0xc0000016
+    1 request  SESSION_SETUP signed=False token=NTLMSSP-3 ntlm-flag=False
+    1 response SESSION_SETUP signed=False status=0xc000006d
+
+ad / smbclient (Kerberos)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x0000004f
+    1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000 token=Kerberos-AP-REP
+    2 request  TREE_CONNECT signed=True
+    2 response TREE_CONNECT signed=True status=0x00000000
+
+ad / libsmb2 (Kerberos)
+    1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000047
+    1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+    1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000 token=Kerberos-AP-REP
+    1 request  TREE_CONNECT signed=True
+    1 response TREE_CONNECT signed=True status=0x00000000
