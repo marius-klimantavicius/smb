@@ -508,36 +508,60 @@ public static class KerberosCryptography
             throw new ArgumentException("Data cannot be empty.", nameof(data));
     }
 
+    /// <summary>Folds the input to the specified number of bytes using the RFC 3961 construction.</summary>
     public static byte[] NFold(ReadOnlySpan<byte> input, int outputLength)
     {
         if (input.IsEmpty)
             throw new ArgumentException("The input cannot be empty.", nameof(input));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputLength);
-        int gcd = input.Length;
-        int divisor = outputLength;
+        return NFoldCore(input, outputLength * 8L);
+    }
+
+    /// <summary>Folds the input using the specified bit count, returning only whole bytes.</summary>
+    /// <remarks>The full bit count determines the least common multiple used by gokrb5.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="input"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="outputBits"/> is zero or negative.</exception>
+    public static byte[] NFoldBits(ReadOnlySpan<byte> input, int outputBits)
+    {
+        if (input.IsEmpty)
+            throw new ArgumentException("The input cannot be empty.", nameof(input));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputBits);
+        return NFoldCore(input, outputBits);
+    }
+
+    private static byte[] NFoldCore(ReadOnlySpan<byte> input, long outputBits)
+    {
+        int outputLength = (int)(outputBits / 8);
+        if (outputLength == 0)
+            return [];
+
+        long inputBits = input.Length * 8L;
+        long gcd = inputBits;
+        long divisor = outputBits;
         while (divisor != 0)
             (gcd, divisor) = (divisor, gcd % divisor);
-        int repetitions = outputLength / gcd;
-        byte[] output = new byte[outputLength];
-        byte[] repeated = new byte[checked(repetitions * input.Length)];
-        int inputBits = checked(input.Length * 8);
-        for (int repetition = 0; repetition < repetitions; repetition++)
-        {
-            Span<byte> part = repeated.AsSpan(repetition * input.Length, input.Length);
-            for (int bit = 0; bit < inputBits; bit++)
-            {
-                int rotated = (bit + 13 * repetition) % inputBits;
-                int value = (input[bit / 8] >> (7 - bit % 8)) & 1;
-                part[rotated / 8] |= (byte)(value << (7 - rotated % 8));
-            }
-        }
 
-        for (int offset = 0; offset < repeated.Length; offset += outputLength)
+        // Go sums LCM(inputBits, outputBits) / outputBits chunks of outputLength bytes.
+        long chunkCount = inputBits / gcd;
+        byte[] output = new byte[outputLength];
+        for (long chunk = 0; chunk < chunkCount; chunk++)
         {
+            long position = (chunk + 1) * outputLength;
             int carry = 0;
             for (int index = outputLength - 1; index >= 0; index--)
             {
-                int sum = output[index] + repeated[offset + index] + carry;
+                // Read a byte directly from the concatenated right rotations.
+                (long rotation, long byteInRotation) = Math.DivRem(--position, input.Length);
+                long sourceBit = (byteInRotation * 8 - 13 * rotation) % inputBits;
+                if (sourceBit < 0)
+                    sourceBit += inputBits;
+                int source = (int)(sourceBit / 8);
+                int shift = (int)(sourceBit % 8);
+                int value = input[source] << shift;
+                if (shift != 0)
+                    value |= input[(source + 1) % input.Length] >> (8 - shift);
+
+                int sum = output[index] + (byte)value + carry;
                 output[index] = (byte)sum;
                 carry = sum >> 8;
             }

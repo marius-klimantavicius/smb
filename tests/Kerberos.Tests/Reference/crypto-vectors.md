@@ -17,7 +17,7 @@ The managed suite replays the 70 published vector cases from the 15 crypto tests
 | `crypto` | `TestDes3CbcSha1Kd_DR_DK` | 9 | DR and DK bytes for each base key and label. The labels end in `55`, end in `aa` or spell `kerberos`. [RFC 3961 tests](../PinnedRfc3961Tests.cs) |
 | `crypto` | `TestDes3CbcSha1Kd_StringToKey` | 5 | Key bytes for the three ASCII rows, the U+00DF row with a Unicode salt and the U+1D11E row. [String-to-key tests](../PinnedCryptoStringToKeyTests.cs) |
 | `crypto/rfc3961` | `TestFixWeakKey` | 16 | Four weak keys, eleven semi-weak keys and the non-weak control. Each eight-byte subkey is mapped back to its seven-byte seed and checked through `RandomToKey` in all three subkey positions. [RFC 3961 tests](../PinnedRfc3961Tests.cs) |
-| `crypto/rfc3961` | `Test_nfold` | 7 | Exact output for all published inputs and their respective lengths of 64, 56, 64, 168, 192, 168 and 168 bits. The managed API accepts lengths in bytes. [RFC 3961 tests](../PinnedRfc3961Tests.cs) |
+| `crypto/rfc3961` | `Test_nfold` | 7 | Exact output through both `NFold` and `NFoldBits` for all published inputs and their respective lengths of 64, 56, 64, 168, 192, 168 and 168 bits. [RFC 3961 tests](../PinnedRfc3961Tests.cs) |
 | `crypto/rfc4757` | `TestStringToKey` | 1 | Exact RC4-HMAC key for `foo`. [Profile tests](../PinnedCryptoTests.cs) |
 
 The managed checks also verify all six encryption profile sizes and signed checksum identifiers, including RC4-HMAC's `-138` and the AES-256-SHA384 profile's 24-byte reported size and 32-byte encryption key. Separate assertions check iteration parameter parsing with the high bit set and formatting of the maximum unsigned wire value. [Profile tests](../PinnedCryptoTests.cs)
@@ -27,6 +27,12 @@ The existing cryptographic outputs matched every published vector. The tests acc
 Six RFC 3962 appendix B vectors verify raw AES ciphertext and next IV across partial and exact block boundaries. The 24 pinned Go fixture rows verify authenticated ciphertext, checksum and next IV for all six built-ins with a deterministic confounder. The message tests also check randomized envelope encryption, tag tampering, wrong usage and truncated inputs. [RFC 3962 appendix B](https://www.rfc-editor.org/rfc/rfc3962.html#appendix-B) · [Go oracle](profile_oracle.go) · [Fixture](profiles.txt)
 
 An independent AES-GCM implementation in the test assembly exercises the public `IEncryptionType` contract with an unregistered ID. The test covers key generation, opaque string-to-key parameters, the generic derivation and hash helpers, checksums, authenticated envelope round trips and rejection of invalid tags and mismatched identifiers. [Extension tests](../PinnedCryptoExtensionTests.cs)
+
+## N-fold bit counts
+
+The pinned Go implementation uses the requested bit count for the least common multiple and adds chunks of `bits / 8` bytes. The managed suite checks a binary input at aligned and nonaligned lengths, including counts from 1 to 7 that return zero bytes. The NuGet consumer checks that folding `012345` to 64 and 65 bits yields the distinct eight-byte outputs `be072631276b1955` and `60e7e8a1c2b5f3c0`. It also checks the managed exceptions for empty input and nonpositive lengths. [Pinned Go implementation](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc3961/nfold.go) · [Managed assertions](../PinnedRfc3961Tests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+A separate comparison against the pinned module checked the packaged API on 4,096 random inputs of 1 to 24 bytes and requested lengths of 1 to 257 bits using Go's `math/rand` with seed `3961`. It also checked the seven published examples and 13 boundary cases. All 4,116 bit-count results matched Go, and both managed methods matched on the 547 byte-aligned cases.
 
 ## Streaming hash factory
 

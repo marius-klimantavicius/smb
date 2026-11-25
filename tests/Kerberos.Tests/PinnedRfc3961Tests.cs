@@ -111,7 +111,21 @@ internal static partial class PinnedCryptoTests
         {
             var test = tests[i];
             string name = $"RFC 3961 n-fold row {i + 1}, {test.OutputBits} bits";
-            Bytes(name, "folded output", test.Folded, KerberosCryptography.NFold(test.Input, test.OutputBits / 8));
+            Bytes(name, "byte-count output", test.Folded, KerberosCryptography.NFold(test.Input, test.OutputBits / 8));
+            Bytes(name, "bit-count output", test.Folded, KerberosCryptography.NFoldBits(test.Input, test.OutputBits));
         }
+
+        // Pinned gokrb5 outputs for a binary input and non-byte-aligned requests.
+        byte[] input = [0x00, 0xff, 0x80];
+        for (int bits = 1; bits < 8; bits++)
+            Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", [], KerberosCryptography.NFoldBits(input, bits));
+
+        (int OutputBits, string Folded)[] bitTests =
+        [
+            (8, "80"), (9, "c3"), (15, "c3"), (16, "8202"), (17, "4ab5"),
+            (24, "00ff80"), (25, "ffffff"), (31, "ffffff")
+        ];
+        foreach (var (bits, folded) in bitTests)
+            Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", folded, KerberosCryptography.NFoldBits(input, bits));
     }
 }

@@ -38,7 +38,7 @@ Go's `EType.StringToKey` accepts arbitrary salt bytes in a Go string. Both AES-S
 | `DES3EncryptMessage`, `DES3DecryptMessage` | Use `profile.EncryptMessage` and `profile.DecryptMessage`. Encryption returns the next IV and the authenticated ciphertext. |
 | `DES3RandomToKey`, `DES3StringToKey` | Use the DES3 profile's `RandomToKey` with a 21-byte seed and `StringToKey` with the password and salt. If the input holds extra bytes, pass the first 21 bytes to reproduce the Go seed selection. |
 | `DeriveKey`, `DeriveRandom` | Use the built-in RFC 3961 profile's derivation operations. The generic Go `DeriveKey` is the composition of `profile.DeriveRandom` and `profile.RandomToKey`. The DR construction folds the label to `profile.CipherBlockBits / 8` bytes and repeatedly calls `profile.EncryptData`, feeding back the ciphertext until it has `profile.KeySeedBits / 8` output bytes. |
-| `Nfold` | `KerberosCryptography.NFold(input, outputLength)` accepts the output length in bytes for byte-aligned RFC uses. |
+| `Nfold` | `KerberosCryptography.NFoldBits(input, outputBits)` uses the requested bit count in the least common multiple and returns `outputBits / 8` whole bytes, matching Go. Counts from 1 to 7 return an empty array. Empty input throws `ArgumentException` and nonpositive counts throw `ArgumentOutOfRangeException`. `NFold(input, outputLength)` takes a byte count. |
 | `PseudoRandom` | `KerberosCryptography.PseudoRandom(profile, key, input)` accepts the caller's profile. |
 | `RandomToKey` | Reuse the supplied bytes for Go's identity operation. Use `DES3RandomToKey`'s managed correspondence for a DES3 seed. |
 

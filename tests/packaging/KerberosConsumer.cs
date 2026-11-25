@@ -360,6 +360,18 @@ static void CheckPasswordKeys(string fixtures)
 
 static void CheckCryptoPrimitives()
 {
+    Bytes(Convert.FromHexString("be072631276b1955"), KerberosCryptography.NFold("012345"u8, 8));
+    Bytes(Convert.FromHexString("be072631276b1955"), KerberosCryptography.NFoldBits("012345"u8, 64));
+    Bytes(Convert.FromHexString("60e7e8a1c2b5f3c0"), KerberosCryptography.NFoldBits("012345"u8, 65));
+    Bytes([], KerberosCryptography.NFoldBits("012345"u8, 7));
+    Throws<ArgumentException>(() => KerberosCryptography.NFoldBits([], 8), error => error.ParamName == "input");
+    Throws<ArgumentOutOfRangeException>(() => KerberosCryptography.NFoldBits("012345"u8, 0),
+        error => error.ParamName == "outputBits");
+    Throws<ArgumentOutOfRangeException>(() => KerberosCryptography.NFoldBits("012345"u8, -1),
+        error => error.ParamName == "outputBits");
+    Throws<ArgumentOutOfRangeException>(() => KerberosCryptography.NFold("012345"u8, 0),
+        error => error.ParamName == "outputLength");
+
     IEncryptionType aes = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha256);
     byte[] aesKey = Convert.FromHexString("3705d96080c17728a0e800eab6e0d23c");
     Bytes(Convert.FromHexString("9d188616f63852fe86915bb840b4a886ff3e6bb0f819b49b893393d393854295"),
