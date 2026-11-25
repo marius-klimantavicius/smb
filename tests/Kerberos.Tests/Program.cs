@@ -87,6 +87,7 @@ KerberosOperationErrorTests.Run();
 KerberosIanaTests.Run();
 
 var cache = CredentialCache.Decode(Fixture("ccache"));
+await KerberosServiceTests.RunAuthenticatorFixtureAsync(cache);
 await KdcRenewalTests.RunAsync(cache);
 await TgsReferralTests.RunAsync(cache);
 CredentialCacheIdentityTests.Run();

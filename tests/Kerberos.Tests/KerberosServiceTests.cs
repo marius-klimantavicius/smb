@@ -1,10 +1,54 @@
 using System.Net;
 using System.Security.Cryptography;
 using Smb.Kerberos;
+using CredentialCache = Smb.Kerberos.CredentialCache;
 
 internal static class KerberosServiceTests
 {
     private static readonly TimeSpan Skew = TimeSpan.FromSeconds(1);
+
+    internal static async Task RunAuthenticatorFixtureAsync(CredentialCache cache)
+    {
+        const string service = "HTTP/host.test.gokrb5";
+        const string realm = "TEST.GOKRB5";
+        var configuration = new KerberosConfiguration { Defaults = new() { DefaultRealm = realm, DnsLookupKdc = false } };
+        var clock = new FixedClock(DateTimeOffset.FromUnixTimeSeconds(1499880399));
+        using var client = KerberosClient.FromCredentialCache(cache, configuration,
+            new() { TimeProvider = clock, AutoRenewTickets = false });
+        if (!client.TryGetCachedTicket(service, out KerberosServiceTicket? ticket) || ticket is null)
+            throw new InvalidOperationException("Expected the upstream FILE cache service ticket at the fixture time.");
+        try
+        {
+            if (ticket.SessionKey.Type != EncryptionType.Aes256CtsHmacSha1)
+                throw new InvalidOperationException("Expected the upstream AES-256 service session enctype.");
+            await CheckPositiveSequenceAsync(useSubkey: false);
+            await CheckPositiveSequenceAsync(useSubkey: true);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(ticket.SessionKey.Value);
+        }
+
+        async Task CheckPositiveSequenceAsync(bool useSubkey)
+        {
+            // Zero is a valid draw. Four zero draws have probability below 2^-119.
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                KerberosClientContext context = await client.CreateSpnegoTokenAsync(service, useSubkey: useSubkey, wrapSpnego: false);
+                try
+                {
+                    CheckContext(context, ticket, service, useSubkey);
+                    if (context.Authenticator.SequenceNumber > 0)
+                        return;
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(context.SessionKey.Value);
+                }
+            }
+            throw new InvalidOperationException($"No positive SPNEGO sequence was observed with useSubkey={useSubkey}.");
+        }
+    }
 
     internal static async Task RunLiveAsync(KerberosClient client, Keytab keytab, string spn, string username, string realm)
     {

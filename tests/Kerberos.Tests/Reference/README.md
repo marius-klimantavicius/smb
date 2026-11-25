@@ -9,6 +9,8 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `authenticator`, `ticket`, `ap-req`, `ap-rep`, `ap-reply-part` | `test/testdata/test_vectors.go`, the corresponding `MarshaledKRB5*` constants |
 | `authenticator-generation.txt` | `authenticator_generation_oracle.go` checks the pinned sequence sampling and caller-supplied subkey lengths with Go 1.22.2. It records DER with zero-filled placeholder subkeys. |
 | `as-request`, `as-reply`, `tgs-request`, `tgs-reply`, `encrypted-reply-part`, `krb-error` | Same file, `MarshaledKRB5{as_req,as_rep,tgs_req,tgs_rep,enc_kdc_rep_part,error}` |
+| `as-reply-testuser1`, `as-reply-testuser1-keytab` | `messages/KDCRep_test.go`, the public `testuser1EType18ASREP` capture and `testuser1EType18Keytab` used by the two AS reply decryption tests. |
+| `encrypted-ticket-part`, `encrypted-ticket-part-omitted` | `test/testdata/test_vectors.go`, `MarshaledKRB5enc_tkt_part` and `MarshaledKRB5enc_tkt_partOptionalsNULL`. |
 | `krb-errors.txt` | Run `krb_errors_oracle.go` from the pinned Go module and redirect standard output to this fixture. It checks `NewKRBError` against the live UTC clock before fixing the server time for the `Marshal` and `Error` vectors. |
 | `kdc-preauthentication.txt` | `kdc_preauthentication_oracle.go` records absent, present-empty and populated PA-DATA across AS and TGS requests, replies and encrypted reply parts. |
 | `preauthentication-timestamp.txt` | `preauthentication_timestamp_oracle.go` records PA-ENC-TS-ENC DER with nonzero, missing and explicit-zero microseconds, and applies the Go helper's UTC construction to fixed clock instants. |
@@ -21,6 +23,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `keytab-upstream-user.hex` | `KEYTAB_TESTUSER1_TEST_GOKRB5` from the same file. Its bytes also match `test/testdata/testuser1.testtab`. |
 | `keytab-ktutil-user.hex`, `keytab-ktutil-service.hex` | The public `ktutilb64` vectors in the pinned `keytab/keytab_test.go`. |
 | `pac`, `pac-logon-ms`, `pac-logon-trust`, `pac-claims-*` | Same file, `MarshaledPAC_AD_WIN2K_PAC` and the corresponding `MarshaledPAC_Kerb_Validation_Info_*` and `MarshaledPAC_ClientClaimsInfo*` constants |
+| `pac-authorization-data` | Same file, `MarshaledPAC_AuthorizationData_GOKRB5`, the nested authorization data used by `TestAuthorizationData_GetPACType_GOKRB5TestData`. |
 | `kpasswd-request`, `kpasswd-reply`, `kpasswd-change-data` | Same file, `MarshaledKpasswd_Req`, `MarshaledKpasswd_Rep` and `MarshaledChangePasswdData` |
 | `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
 | `gss-ap-req` | `spnego/krb5Token_test.go`, `KRB5TokenHex` |

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using Smb.Kerberos;
 
 internal static class Asn1MessageFixtureTests
@@ -38,6 +39,36 @@ internal static class Asn1MessageFixtureTests
             Ticket decodedTicket = Ticket.Decode(ticket.Input);
             CheckTicket(ticket, decodedTicket, "ticket");
             ticket.Bytes(ticket.Output, decodedTicket.Encode(), "DER");
+
+            foreach (bool populated in new[] { true, false })
+            {
+                Fixture fixture = Read(populated ? "encrypted-ticket-part" : "encrypted-ticket-part-omitted");
+                EncryptedTicketPart part = EncryptedTicketPart.Decode(fixture.Input);
+                try
+                {
+                    fixture.Equal(new KerberosFlags(0xfedcba98), part.Flags, "flags");
+                    fixture.Equal((EncryptionType)KerberosIana.EncryptionTypeId.DES_CBC_CRC, part.Key.Type, "key type");
+                    fixture.Equal(Realm, part.ClientRealm, "client realm");
+                    CheckPrincipal(fixture, part.Client, "client");
+                    fixture.Equal(KerberosIana.TransitedType.DOMAIN_X500_COMPRESS, part.Transited.Type, "transited type");
+                    fixture.Bytes("EDU,MIT.,ATHENA.,WASHINGTON.EDU,CS."u8, part.Transited.Contents, "transited contents");
+                    fixture.Equal(SampleTime, part.AuthTime, "authentication time");
+                    fixture.Equal(SampleTime, part.EndTime, "end time");
+                    fixture.Equal(populated ? SampleTime : null, part.StartTime, "start time");
+                    fixture.Equal(populated ? SampleTime : null, part.RenewUntil, "renew until");
+                    CheckAddresses(fixture, part.Addresses, populated ? 2 : 0);
+                    fixture.Equal(populated ? 2 : 0, part.AuthorizationData.Count, "authorization data count");
+                    foreach (AuthorizationData entry in part.AuthorizationData)
+                    {
+                        fixture.Equal(KerberosIana.AuthorizationDataType.ADIfRelevant, entry.Type, "authorization data type");
+                        fixture.Bytes("foobar"u8, entry.Data, "authorization data value");
+                    }
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(part.Key.Value);
+                }
+            }
 
             Fixture request = Read("ap-req");
             ApplicationRequest apRequest = ApplicationRequest.Decode(request.Input);
@@ -102,6 +133,7 @@ internal static class Asn1MessageFixtureTests
 
         void CheckReplies()
         {
+            CheckCapturedAsReply();
             foreach (bool populated in new[] { true, false })
             {
                 foreach (var (name, type) in new[]
@@ -141,6 +173,74 @@ internal static class Asn1MessageFixtureTests
                 CheckPreauthentication(part, replyPart.HasPreauthentication, replyPart.Preauthentication, populated: false);
                 part.Bytes(part.Output, replyPart.Encode(), "Go DER");
                 part.Bytes(part.Input, (replyPart with { ApplicationTag = 26 }).Encode(), "explicit tag 26 DER");
+            }
+        }
+
+        void CheckCapturedAsReply()
+        {
+            const string realm = "TEST.GOKRB5";
+            const string username = "testuser1";
+            const EncryptionType enctype = EncryptionType.Aes256CtsHmacSha1;
+            const uint nonce = 2069991465;
+            var authTime = new DateTimeOffset(2017, 2, 7, 17, 37, 2, TimeSpan.Zero);
+            Fixture fixture = Read("as-reply-testuser1");
+            KdcReply reply = KdcReply.Decode(fixture.Input);
+            fixture.Equal(5, reply.Version, "version");
+            fixture.Equal(KdcRequestType.Authentication, reply.RequestType, "request type");
+            fixture.Equal(realm, reply.ClientRealm, "client realm");
+            fixture.Equal(PrincipalNameType.Principal, reply.Client.Type, "client name type");
+            fixture.Sequence([username], reply.Client.Components, "client name components");
+            fixture.Equal(KerberosIana.PreauthenticationType.PA_ETYPE_INFO2, reply.Preauthentication[0].Type, "first PA-DATA type");
+            fixture.Equal(5, reply.Ticket.Version, "ticket version");
+            fixture.Equal(realm, reply.Ticket.Realm, "ticket realm");
+            fixture.Equal(PrincipalNameType.ServiceInstance, reply.Ticket.Service.Type, "ticket service type");
+            fixture.Sequence(["krbtgt", realm], reply.Ticket.Service.Components, "ticket service name");
+            fixture.Equal(enctype, reply.Ticket.EncryptedPart.Type, "ticket encryption type");
+            fixture.Equal(1u, reply.Ticket.EncryptedPart.KeyVersion, "ticket key version");
+            fixture.Equal(enctype, reply.EncryptedPart.Type, "reply encryption type");
+            fixture.Equal(0u, reply.EncryptedPart.KeyVersion, "reply key version");
+            fixture.Bytes(fixture.Input, reply.Encode(), "DER");
+
+            Keytab keytab = Keytab.Decode(existingFixture("as-reply-testuser1-keytab"));
+            var configuration = new KerberosConfiguration
+            {
+                Defaults = new() { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero }
+            };
+            var options = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = new FixedClock(authTime) };
+            using var withKeytab = KerberosClient.WithKeytab(username, realm, keytab, configuration, options);
+            using var withPassword = KerberosClient.WithPassword(username, realm, "passwordvalue", configuration, options);
+            KdcRequest request = withKeytab.CreateAsRequest();
+            request = request with { Body = request.Body with { Nonce = nonce } };
+            withKeytab.VerifyAsReply(request, reply);
+            withPassword.VerifyAsReply(request, reply);
+
+            // The verifier discards the decrypted part. Inspect the nonsecret fields of the same public capture.
+            (EncryptionKey key, _) = keytab.GetEncryptionKey(reply.Client, realm, reply.EncryptedPart.KeyVersion, enctype);
+            try
+            {
+                KdcReplyPart part = reply.Decrypt(key);
+                try
+                {
+                    fixture.Equal(enctype, part.Key.Type, "decrypted key type");
+                    fixture.Sequence([new(0, DateTimeOffset.UnixEpoch)], part.LastRequests, "decrypted last requests");
+                    fixture.Equal(nonce, part.Nonce, "decrypted nonce");
+                    fixture.Equal<DateTimeOffset?>(null, part.KeyExpiration, "decrypted key expiration");
+                    fixture.Equal(authTime, part.AuthTime, "decrypted authentication time");
+                    fixture.Equal<DateTimeOffset?>(null, part.StartTime, "decrypted start time");
+                    fixture.Equal(new DateTimeOffset(2017, 2, 8, 5, 37, 2, TimeSpan.Zero), part.EndTime, "decrypted end time");
+                    fixture.Equal<DateTimeOffset?>(new(2017, 2, 8, 5, 50, 2, TimeSpan.Zero), part.RenewUntil, "decrypted renew until");
+                    fixture.Equal(realm, part.ServiceRealm, "decrypted service realm");
+                    fixture.Equal(PrincipalNameType.ServiceInstance, part.Service.Type, "decrypted service type");
+                    fixture.Sequence(["krbtgt", realm], part.Service.Components, "decrypted service name");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(part.Key.Value);
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key.Value);
             }
         }
 
@@ -304,6 +404,11 @@ internal static class Asn1MessageFixtureTests
     {
         fixture.Equal<int?>(2, address?.Type, $"{field} address type");
         fixture.Bytes([0x12, 0xd0, 0x00, 0x23], address?.Address ?? [], $"{field} address");
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed record Fixture(string Name, byte[] Input, byte[] Output)

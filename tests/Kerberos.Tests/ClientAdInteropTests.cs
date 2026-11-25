@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Smb.Kerberos;
 
 internal static class ClientAdInteropTests
@@ -53,10 +54,30 @@ internal static class ClientAdInteropTests
             if (issued.Ticket.Service.ToString() != Service || issued.SessionKey.Type != EncryptionType.Aes256CtsHmacSha1)
                 throw new InvalidOperationException("AD returned the wrong SPN or AES session enctype.");
             KerberosClientContext context = await client.CreateSpnegoTokenAsync(Service, cancellationToken: token);
-            if (acceptor.Accept(context.Token).Pac?.Logon.LogonDomainName != "USER")
-                throw new InvalidOperationException("The verified service PAC did not identify the USER domain.");
+            try
+            {
+                KerberosAcceptance accepted = acceptor.Accept(context.Token);
+                try
+                {
+                    if (accepted.Credentials is not { Authenticated: true } || accepted.Username != First ||
+                        accepted.Realm != Realm || accepted.Pac is not { } pac ||
+                        pac.Logon.LogonDomainName != "USER" || pac.Logon.EffectiveName != First ||
+                        pac.Client.Name != First || !string.Equals(pac.UpnDns?.DnsDomain, Realm, StringComparison.OrdinalIgnoreCase) ||
+                        !pac.GroupSids.Contains($"{pac.Logon.LogonDomainSid}-513"))
+                        throw new InvalidOperationException("The authenticated service ticket did not yield the expected AD PAC identity.");
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(accepted.SessionKey);
+                }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(context.SessionKey.Value);
+                CryptographicOperations.ZeroMemory(issued.SessionKey.Value);
+            }
         }
-        ClientInteropTests.Passed("TestClient_GetServiceTicket_AD", "SPN, AES-256, account keytab and verified USER PAC domain");
+        ClientInteropTests.Passed("TestClient_GetServiceTicket_AD", "SPN, AES-256, account keytab and verified PAC logon, client, UPN/DNS and group data");
 
         var userDomain = configuration with
         {

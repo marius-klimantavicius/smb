@@ -18,6 +18,20 @@ internal static class PacReferenceTests
             throw new InvalidOperationException("Unexpected upstream PAC buffer directory.");
 
         VerifiedKerberosPac verified = pac.Verify(serviceKey);
+        var authorization = AuthorizationData.Decode(fixture("pac-authorization-data"));
+        AuthorizationData wrapper = authorization.Single();
+        Equal(KerberosIana.AuthorizationDataType.ADIfRelevant, wrapper.Type);
+        AuthorizationData embedded = AuthorizationData.Decode(wrapper.Data).Single();
+        Equal(KerberosIana.AuthorizationDataType.ADWin2KPAC, embedded.Type);
+        if (!embedded.Data.AsSpan().SequenceEqual(encoded))
+            throw new InvalidOperationException("The upstream authorization data did not contain the expected PAC.");
+        VerifiedKerberosPac found = KerberosPac.FindAndVerify(authorization, serviceKey, logger: null)
+            ?? throw new InvalidOperationException("PAC lookup did not find the signed upstream PAC.");
+        Equal(verified.Client, found.Client);
+        Equal(verified.UpnDns, found.UpnDns);
+        if (found.Logon.EffectiveName != verified.Logon.EffectiveName || !found.GroupSids.SequenceEqual(verified.GroupSids))
+            throw new InvalidOperationException("PAC lookup returned unexpected logon information.");
+
         CheckClientMetadata(pac, verified);
         CheckValidationInfo(fixture, verified);
         CheckReservedMetadata(pac, verified.Logon);
