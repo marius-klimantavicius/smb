@@ -37,6 +37,7 @@ Ticket ticketFixture = Ticket.Decode(bytes);
 Bytes(bytes, ticketFixture.Encode());
 TicketSequenceTests.Run(ticketFixture);
 TicketValidityTests.Run(ticketFixture);
+KerberosServiceTests.RunDecisions(ticketFixture, authenticator);
 bytes = Fixture("ap-req");
 Bytes(bytes, ApplicationRequest.Decode(bytes).Encode());
 bytes = Fixture("ap-rep");
@@ -417,6 +418,9 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     bool expectPac = Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PAC") == "1";
     Keytab acceptorKeytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
     var acceptor = new KerberosService(acceptorKeytab, new() { RequireValidPac = expectPac });
+    if (Environment.GetEnvironmentVariable("KERBEROS_TEST_SERVICE_METADATA_ORACLE") is { } oracle)
+        await KerberosServiceTests.RunNativeAsync(oracle, acceptorKeytab,
+            Setting("KERBEROS_TEST_SERVICE_KEYTAB"), expectPac);
     await client.LoginAsync();
     var first = await client.CreateSpnegoTokenAsync(spn);
     KerberosAcceptance accepted = acceptor.Accept(first.Token);

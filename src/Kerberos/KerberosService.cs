@@ -21,7 +21,28 @@ public sealed record KerberosAcceptance(string Username, string Realm, byte[] Se
 {
     public KerberosCredentials? Credentials { get; init; }
     public VerifiedKerberosPac? Pac { get; init; }
+
+    /// <summary>Metadata from the service ticket accepted by the verifier.</summary>
+    public KerberosTicketMetadata? Ticket { get; init; }
+
+    /// <summary>Metadata from the authenticator accepted by the verifier.</summary>
+    public KerberosAuthenticatorMetadata? Authenticator { get; init; }
 }
+
+/// <summary>Metadata from the envelope and decrypted body of an accepted service ticket, including top-level authorization data type IDs.</summary>
+public sealed record KerberosTicketMetadata(int Version, string Realm, PrincipalName Service,
+    string ClientRealm, PrincipalName Client, KerberosFlags Flags, TransitedEncoding Transited,
+    DateTimeOffset AuthTime, DateTimeOffset? EncodedStartTime, DateTimeOffset EndTime, DateTimeOffset? RenewUntil,
+    IReadOnlyList<HostAddress> Addresses, IReadOnlyList<int> AuthorizationDataTypes)
+{
+    /// <summary>The effective start time, using the authentication time when the ticket omits its start time.</summary>
+    public DateTimeOffset StartTime => EncodedStartTime ?? AuthTime;
+}
+
+/// <summary>Metadata from a decrypted authenticator, with checksum, subkey, and top-level authorization data represented by their type IDs.</summary>
+public sealed record KerberosAuthenticatorMetadata(int Version, string Realm, PrincipalName Client,
+    DateTimeOffset Time, int Microseconds, long SequenceNumber, int? ChecksumType, EncryptionType? SubkeyType,
+    bool HasAuthorizationData, IReadOnlyList<int> AuthorizationDataTypes);
 
 public sealed class KerberosService
 {
@@ -99,8 +120,7 @@ public sealed class KerberosService
 
             var authenticator = request.DecryptAuthenticator(ticket.Key);
             subkey = authenticator.Subkey;
-            if (!authenticator.Client.Matches(ticket.Client))
-                throw new KerberosException(KerberosErrorCode.BadMatch, "The client principal differs between the ticket and authenticator.");
+            ValidateClientPrincipal(ticket.Client, authenticator.Client);
             DateTimeOffset presented = authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
             if ((presented - now).Duration() > skew)
                 throw new KerberosException(KerberosErrorCode.ClockSkew, "Clock skew between the service and the client is too large.");
@@ -135,7 +155,18 @@ public sealed class KerberosService
             if (pac is not null)
                 credentials.ApplyActiveDirectory(pac.Logon);
             return new(authenticator.Client.ToString(), authenticator.Realm, selected.Value.ToArray(), response,
-                pac?.GroupSids ?? [], ticket.EndTime) { Credentials = credentials, Pac = pac };
+                pac?.GroupSids ?? [], ticket.EndTime)
+            {
+                Credentials = credentials,
+                Pac = pac,
+                Ticket = new(envelope.Version, envelope.Realm, envelope.Service, ticket.ClientRealm, ticket.Client,
+                    ticket.Flags, ticket.Transited, ticket.AuthTime, ticket.StartTime, ticket.EndTime, ticket.RenewUntil,
+                    ticket.Addresses, Array.AsReadOnly(ticket.AuthorizationData.Select(static entry => entry.Type).ToArray())),
+                Authenticator = new(authenticator.Version, authenticator.Realm, authenticator.Client, authenticator.Time,
+                    authenticator.Microseconds, authenticator.SequenceNumber, authenticator.Checksum?.Type, subkey?.Type,
+                    authenticator.HasAuthorizationData,
+                    Array.AsReadOnly(authenticator.AuthorizationData.Select(static entry => entry.Type).ToArray()))
+            };
         }
         catch (Exception exception) when (exception is AsnContentException or CryptographicException or FormatException or ArgumentOutOfRangeException or OverflowException)
         {
@@ -151,4 +182,9 @@ public sealed class KerberosService
         }
     }
 
+    internal static void ValidateClientPrincipal(PrincipalName ticketClient, PrincipalName authenticatorClient)
+    {
+        if (!authenticatorClient.Matches(ticketClient))
+            throw new KerberosException(KerberosErrorCode.BadMatch, "The client principal differs between the ticket and authenticator.");
+    }
 }

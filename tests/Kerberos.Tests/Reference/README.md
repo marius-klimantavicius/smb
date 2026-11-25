@@ -140,6 +140,8 @@ For the live checks, provision a disposable test realm with a synthetic password
 | `KERBEROS_TEST_SERVICE_KEYTAB` | Local service keytab path |
 | `KERBEROS_TEST_EXPECT_PAC` | Set to `1` to require an AD Domain Users group SID in the verified PAC |
 | `KERBEROS_TEST_EXPECT_PARTIAL_PAC` | Set to `1` for a fixture that sends a non-AD PAC so the runner verifies default strict rejection |
+| `KERBEROS_TEST_SERVICE_METADATA_ORACLE` | Optional path to the pinned Go comparison executable. Pipe one native MIT AP-REQ into the runner when set. |
+| `KERBEROS_TEST_SERVICE_METADATA_ADDRESS` | Optional client IP for the native comparison. Requires a ticket with client addresses when set. Defaults to loopback for addressless tickets. |
 | `KERBEROS_TEST_UDP` | Set to `1` to prefer UDP requests |
 | `KERBEROS_TEST_RENEW` | Set to `1` to check scheduled refresh with a controlled client clock |
 | `KERBEROS_TEST_U2U` | Set to `1` to request a user-to-user ticket in an isolated MIT realm |
@@ -151,6 +153,18 @@ For the live checks, provision a disposable test realm with a synthetic password
 | `KERBEROS_TEST_CCACHE` | Optional pre-provisioned MIT FILE cache path |
 
 The live checks obtain a TGT and service ticket, verify the service exchange and replay rejection, compare the session key with each side's result, and send a loopback HTTP SPNEGO request. The optional cache and keytab paths must correspond to the provided username and realm. Live credentials are environment inputs and are not fixture files.
+
+For the native metadata comparison, build these helpers and run from the repository root with the live test settings above. Set `gokrb5_v8` to the pinned Go module directory and `work` to a private temporary directory. Use a private MIT FILE cache initialized with `kinit` in the disposable realm. Use `kinit -a` and set `KERBEROS_TEST_SERVICE_METADATA_ADDRESS` to an address in the ticket to exercise address checking.
+
+```sh
+reference="$PWD/tests/Kerberos.Tests/Reference"
+go -C "$gokrb5_v8" build -mod=readonly -o "$work/service-metadata-oracle" "$reference/service_metadata_oracle.go"
+cc $(krb5-config --cflags krb5) -o "$work/service-metadata-mit" "$reference/service_metadata_mit.c" $(krb5-config --libs krb5)
+"$work/service-metadata-mit" "$KERBEROS_TEST_SERVICE@$KERBEROS_TEST_REALM" |
+  KERBEROS_TEST_SERVICE_METADATA_ORACLE="$work/service-metadata-oracle" dotnet run --project tests/Kerberos.Tests -c Release
+```
+
+The runner calls public `KerberosService.Verify` and compares the returned metadata with fields populated by Go `service.VerifyAPREQ` on the same request. It compares PAC identity and group metadata when the PAC verifies. The local `BadMatch` and `TicketNotYetValid` checks call the principal and lifetime validation methods shared by the verifier using decoded test metadata.
 
 The HTTP checks exercise header negotiation and redirects for `HTTP/host.test.gokrb5` and `HTTP/cname.test.gokrb5` when those principals are present in the service keytab for the test realm. The test transport routes their URLs to the loopback listener.
 
