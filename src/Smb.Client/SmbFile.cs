@@ -327,12 +327,12 @@ public sealed partial class SmbFile : Stream
             while (!noMoreFiles && (count <= 0 || count > directoryEntries.Count))
             {
                 CheckDirectoryCancellation(cancellation);
-                if (closed)
-                    throw new SmbPathException("readdir", Name, new ObjectDisposedException(nameof(SmbFile)));
 
                 try
                 {
-                    foreach (SmbFileStat entry in await QueryDirectoryAsync("*", cancellation).ConfigureAwait(false))
+                    // go-smb2 encodes its cleared file ID as zero after a successful close.
+                    WireId fileId = closed ? default : id;
+                    foreach (SmbFileStat entry in await QueryDirectoryPageAsync(fileId, "*", cancellation).ConfigureAwait(false))
                         directoryEntries.Enqueue(entry);
                 }
                 catch (SmbResponseException exception) when (exception.Status == StatusNoMoreFiles)
@@ -463,11 +463,17 @@ public sealed partial class SmbFile : Stream
         }
     }
 
-    internal async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryAsync(string pattern, OperationCancellation token)
+    internal Task<IReadOnlyList<SmbFileStat>> QueryDirectoryAsync(string pattern, OperationCancellation token)
     {
         EnsureOpen();
+        return QueryDirectoryPageAsync(id, pattern, token);
+    }
+
+    private async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryPageAsync(WireId fileId, string pattern,
+        OperationCancellation token)
+    {
         int size = MaxTransactSize;
-        byte[] packet = ClientRequestWire.EncodeQueryDirectory(FileDirectoryInformation, 0, 0, id,
+        byte[] packet = ClientRequestWire.EncodeQueryDirectory(FileDirectoryInformation, 0, 0, fileId,
             (uint)size, pattern);
 
         ClientResponse response = await share.ExchangeAsync(CmdQueryDirectory, packet, token, size)

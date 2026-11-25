@@ -39,7 +39,7 @@ The authenticated example workflow compares the pinned Go and packaged .NET clie
 
 | Go case | Managed exercise |
 | --- | --- |
-| `TestReaddir` | `OpenAsync` and paged `ReadDirectoryAsync` / `ReadDirectoryNamesAsync`. The fixtures cover empty, final partial and exhausted pages, and cached pages after `CloseAsync`. |
+| `TestReaddir` | `OpenAsync` and paged `ReadDirectoryAsync` / `ReadDirectoryNamesAsync`. The fixtures cover empty, final partial and exhausted pages, and both cached reads and page-fetch errors after `CloseAsync`. |
 | `TestFile` | `CreateAsync`, `Name`, sequential and positional I/O, `SeekAsync`, `StatAsync`, and truncate. The Samba runner checks a short read from the end and zero at EOF. The pinned hosts return the same short `FILE_ALL_INFORMATION` record to both clients. |
 | `TestSymlink` | `CreateSymbolicLinkAsync`, `LstatAsync`, `ReadLinkAsync`, and opening through a link. The Samba runner verifies root-relative targets and the SMB 3.1.1 context validation behavior. |
 | `TestIsXXX` | Exclusive-create collision, missing file, read-only file and share, ordinary cancellation, and expired deadline. Managed callers can inspect `SmbPathException.InnerException` and `SmbContextException.IsTimeout`. |
@@ -214,7 +214,7 @@ With `port_root` set to the absolute path of this repository, run the probe from
 GOWORK=off go run "$port_root/tests/Smb.Client.Tests/Reference/probe-go-directory-buffer.go" 127.0.0.1:1445
 ```
 
-The managed client reports the closed handle locally with an inner `ObjectDisposedException`. Its scripted loopback tests verify the absence of SMB requests on cached reads and after close, buffer retention after a server error, per-call cancellation, and reads queued during Stream disposal. [Managed directory tests](DirectoryBufferTests.cs)
+On the same authenticated managed disk host, the managed client matched the pinned Go client through both `Share.OpenAsync` and `DirFS(...).OpenAsync(".")`. Reads of three or all entries after close reported `readdir`, path `entries`, and `STATUS_INVALID_HANDLE` from the server. The two buffered entries remained readable, and reads after known EOF produced the same outcomes for populated and empty directories. The scripted tests check the zero file ID on the page request, local completion for cached reads and known EOF, per-call cancellation, and reads queued during Stream disposal. [Managed directory tests](DirectoryBufferTests.cs)
 
 ## Pinned Go context deadlines
 

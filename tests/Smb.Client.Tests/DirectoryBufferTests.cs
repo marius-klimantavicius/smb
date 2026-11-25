@@ -30,15 +30,20 @@ internal static partial class ResponseBufferTests
             }
 
             CancellationToken canceled = new(canceled: true);
-            SmbContextException perCall = await ExpectDirectoryErrorAsync<SmbContextException>(
-                directory.ReadDirectoryAsync(1, canceled), "entries");
-            if (perCall.CancellationToken != canceled)
-                throw new InvalidOperationException("A canceled cached read must report the per-call token.");
+            foreach (int count in new[] { 1, 4 })
+            {
+                SmbContextException perCall = await ExpectDirectoryErrorAsync<SmbContextException>(
+                    directory.ReadDirectoryAsync(count, canceled), "entries");
+                if (perCall.CancellationToken != canceled)
+                    throw new InvalidOperationException("A canceled directory read must report the per-call token.");
+            }
             ExpectNames(await directory.ReadDirectoryNamesAsync(1, token), "b.txt");
 
             foreach (int count in new[] { 3, 0 })
             {
-                Task pending = directory.ReadDirectoryNamesAsync(count).WaitAsync(token);
+                Task pending = count > 0
+                    ? directory.ReadDirectoryAsync(count).WaitAsync(token)
+                    : directory.ReadDirectoryNamesAsync(count).WaitAsync(token);
                 if (cancelShare)
                 {
                     SmbContextException error = await ExpectDirectoryErrorAsync<SmbContextException>(pending, "entries");
@@ -46,42 +51,58 @@ internal static partial class ResponseBufferTests
                         throw new InvalidOperationException("A directory query must report opening share cancellation.");
                 }
                 else
-                    await ExpectDirectoryErrorAsync<ObjectDisposedException>(pending, "entries");
+                {
+                    Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+                    var request = new QueryDirectoryRequest();
+                    request.Parse(query.Packet);
+                    if (request.FileId != default)
+                        throw new InvalidOperationException("A directory query after close must use a zero file ID.");
+                    await peer.RespondErrorAsync(query, StatusInvalidHandle, token);
+                    SmbResponseException error = await ExpectDirectoryErrorAsync<SmbResponseException>(pending, "entries");
+                    if (error.Status != StatusInvalidHandle)
+                        throw new InvalidOperationException("The directory query after close lost the server's status.");
+                }
             }
 
             ExpectNames((await directory.ReadDirectoryAsync(2, token)).Select(static entry => entry.Name), "c.txt", "d.txt");
             await peer.ExpectNoMessageAsync();
             await DisposeAsync(directory, closeHandle: cancelShare);
 
-            using var emptyContext = new CancellationTokenSource();
-            view = cancelShare ? share.WithContext(emptyContext.Token) : share;
-            directory = await OpenAsync(view, "empty");
-            Task<IReadOnlyList<string>> all = directory.ReadDirectoryNamesAsync(0, token);
-            Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
-            await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
-            ExpectNames(await all);
+            foreach (string path in new[] { "entries", "empty" })
+            {
+                using var eofContext = new CancellationTokenSource();
+                view = cancelShare ? share.WithContext(eofContext.Token) : share;
+                directory = await OpenAsync(view, path);
+                Task<IReadOnlyList<string>> all = directory.ReadDirectoryNamesAsync(0, token);
+                string[] names = path == "entries" ? ["a.txt", "b.txt"] : [];
+                if (names.Length != 0)
+                    await RespondPageAsync(names);
+                Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+                await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
+                ExpectNames(await all, names);
 
-            if (cancelShare)
-                emptyContext.Cancel();
-            else
-            {
-                Task close = directory.CloseAsync(token);
-                await peer.RespondCloseAsync(token);
-                await close;
-            }
+                if (cancelShare)
+                    eofContext.Cancel();
+                else
+                {
+                    Task close = directory.CloseAsync(token);
+                    await peer.RespondCloseAsync(token);
+                    await close;
+                }
 
-            try
-            {
-                await directory.ReadDirectoryAsync(1, token);
-                throw new InvalidOperationException("A positive read after known EOF must report end of directory.");
+                try
+                {
+                    await directory.ReadDirectoryAsync(1, token);
+                    throw new InvalidOperationException("A positive read after known EOF must report end of directory.");
+                }
+                catch (EndOfStreamException)
+                {
+                }
+                ExpectNames(await directory.ReadDirectoryNamesAsync(-1, token));
+                await peer.ExpectNoMessageAsync();
+                await DisposeAsync(directory, closeHandle: cancelShare);
+                await ExpectDisposedAsync(directory.ReadDirectoryAsync(0, token));
             }
-            catch (EndOfStreamException)
-            {
-            }
-            ExpectNames(await directory.ReadDirectoryNamesAsync(-1, token));
-            await peer.ExpectNoMessageAsync();
-            await DisposeAsync(directory, closeHandle: cancelShare);
-            await ExpectDisposedAsync(directory.ReadDirectoryAsync(0, token));
         }
 
         SmbFile live = await OpenAsync(share, "entries");
