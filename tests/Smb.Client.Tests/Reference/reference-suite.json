@@ -1,0 +1,1026 @@
+{
+  "revisions": {
+    "go_client": "82da9adcf15307deb147fbe4a0732d0e0b657e2c",
+    "go_server": "d07dc723a2926177b4bc20c806d95cb2c3b1c70a",
+    "managed_host": "5c411e39fc571bc8919e81a91905a2150ed05f30"
+  },
+  "toolchains": {
+    "go": "go version go1.26.0 linux/amd64",
+    "dotnet_sdk": "10.0.114"
+  },
+  "client_config": {
+    "transport": {
+      "type": "tcp",
+      "host": "127.0.0.1",
+      "port": "ephemeral"
+    },
+    "conn": {
+      "signing": false,
+      "dialect": 768
+    },
+    "session": {
+      "type": "ntlm",
+      "user": "alice",
+      "passwd": "secret",
+      "domain": "WORKGROUP"
+    },
+    "tree_conn": {
+      "share1": "documents",
+      "share2": "media"
+    }
+  },
+  "runs": {
+    "go": {
+      "suite": {
+        "exit_code": 1,
+        "before": {
+          "documents": {},
+          "media": {},
+          "scratch": {}
+        },
+        "after": {
+          "documents": {
+            "testDir-PID-TestChmod": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestChtimes": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestDirFS": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestFile": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestGlob": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestGlobFS": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestIsXXX": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestReaddir": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestRemoveAll": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestRename": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestServerSideCopy": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestSymlink": {
+              "mode": "0o755",
+              "type": "directory"
+            }
+          },
+          "media": {},
+          "scratch": {}
+        }
+      },
+      "probe": {
+        "observations": {
+          "chmod_readonly": {},
+          "close_copy_destination": {},
+          "close_copy_source": {},
+          "copy": {
+            "value": 5400000
+          },
+          "flush": {},
+          "glob_nested": {
+            "value": [
+              "nested\\seeded.txt"
+            ]
+          },
+          "list_nested": {
+            "value": [
+              "seeded.txt"
+            ]
+          },
+          "list_new_directory": {
+            "value": []
+          },
+          "list_share_root": {
+            "value": [
+              "copied.txt",
+              "metadata.txt",
+              "nested",
+              "nested\\kept.txt",
+              "new-directory",
+              "renamed.txt"
+            ]
+          },
+          "lstat_path": {
+            "value": {
+              "bytes": 5400000,
+              "mode": "-rw-rw-rw-",
+              "name": "renamed.txt"
+            }
+          },
+          "mkdir": {
+            "error": "mkdir new-directory: file already exists"
+          },
+          "read_copied_file": {
+            "value": {
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "read_nested": {
+            "value": {
+              "bytes": 16,
+              "sha256": "6fda9350e76575d01f7052aa5e803641e4fbc3a0792dd3b058d736fb7eca53f7"
+            }
+          },
+          "read_old_root_name": {
+            "error": "open caf\u00e9-\u65e5.txt: file does not exist"
+          },
+          "read_removed_nested": {
+            "error": "open nested\\transferred.txt: file does not exist"
+          },
+          "read_renamed_root_file": {
+            "value": {
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "read_truncated_copy": {
+            "value": {
+              "bytes": 4,
+              "sha256": "e870aac15c2bed22ee840d0379a553438bd360f87ecd3570957594ae954885dd"
+            }
+          },
+          "read_unicode_bulk": {
+            "value": {
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "readlink": {
+            "value": "",
+            "error": "readlink link.txt: file does not exist"
+          },
+          "remove_all_seeded_tree": {},
+          "remove_nested": {},
+          "rename_root_file": {},
+          "second_share_read": {
+            "value": {
+              "bytes": 13,
+              "sha256": "62589d44eca92b4675871fdb0a77b2dc03044ce8e8546c80e5c9ebfa906a2c9c"
+            }
+          },
+          "seek_end": {
+            "value": 5400000
+          },
+          "set_times": {},
+          "share_names": {
+            "value": []
+          },
+          "stat_handle": {
+            "error": "stat renamed.txt: invalid response error: broken query info response format"
+          },
+          "stat_path": {
+            "value": {
+              "bytes": 5400000,
+              "mode": "-rw-rw-rw-",
+              "name": "renamed.txt"
+            }
+          },
+          "symlink": {
+            "error": "symlink link.txt: response error: The request is not supported."
+          },
+          "truncate": {},
+          "write_nested": {},
+          "write_nested_kept": {},
+          "write_unicode_bulk": {}
+        },
+        "before": {
+          "documents": {
+            "metadata.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 9,
+              "sha256": "d99f5c6a7787cafbdb79e10d5eeca9777b43042cb0fcfa6c6be4f567f288913e",
+              "atime_unix_ns": 946684800000000000,
+              "mtime_unix_ns": 946684800000000000
+            },
+            "nested": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "nested/seeded.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 21,
+              "sha256": "44da98389c42fdf2ca418e4697eddb5ada5cfc6b637f0c16661aedc88e18bdd9"
+            },
+            "remove-tree": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "remove-tree/child": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "remove-tree/child/file.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 17,
+              "sha256": "c5de33a9363aba236198e49450454dfeae894ddbb5607bf3640342d0d6909a2d"
+            }
+          },
+          "media": {
+            "mounted.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 13,
+              "sha256": "62589d44eca92b4675871fdb0a77b2dc03044ce8e8546c80e5c9ebfa906a2c9c"
+            }
+          },
+          "scratch": {}
+        },
+        "after": {
+          "documents": {
+            "copied.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 4,
+              "sha256": "e870aac15c2bed22ee840d0379a553438bd360f87ecd3570957594ae954885dd"
+            },
+            "metadata.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 9,
+              "sha256": "d99f5c6a7787cafbdb79e10d5eeca9777b43042cb0fcfa6c6be4f567f288913e",
+              "atime_unix_ns": 1136214245000000000,
+              "mtime_unix_ns": 1141846325000000000
+            },
+            "nested": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "nested/seeded.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 21,
+              "sha256": "44da98389c42fdf2ca418e4697eddb5ada5cfc6b637f0c16661aedc88e18bdd9"
+            },
+            "nested\\kept.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 16,
+              "sha256": "6fda9350e76575d01f7052aa5e803641e4fbc3a0792dd3b058d736fb7eca53f7"
+            },
+            "new-directory": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "renamed.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "media": {
+            "mounted.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 13,
+              "sha256": "62589d44eca92b4675871fdb0a77b2dc03044ce8e8546c80e5c9ebfa906a2c9c"
+            }
+          },
+          "scratch": {}
+        }
+      }
+    },
+    "managed": {
+      "suite": {
+        "exit_code": 1,
+        "before": {
+          "documents": {},
+          "media": {},
+          "scratch": {}
+        },
+        "after": {
+          "documents": {
+            "testDir-PID-TestChmod": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestChtimes": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestDirFS": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestFile": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestGlob": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestGlobFS": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestIsXXX": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestReaddir": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestRemoveAll": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestRename": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestServerSideCopy": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "testDir-PID-TestSymlink": {
+              "mode": "0o755",
+              "type": "directory"
+            }
+          },
+          "media": {},
+          "scratch": {}
+        }
+      },
+      "probe": {
+        "observations": {
+          "chmod_readonly": {},
+          "close_copy_destination": {},
+          "close_copy_source": {},
+          "copy": {
+            "value": 5400000
+          },
+          "flush": {},
+          "glob_nested": {
+            "value": [
+              "nested\\seeded.txt"
+            ]
+          },
+          "list_nested": {
+            "value": [
+              "seeded.txt"
+            ]
+          },
+          "list_new_directory": {
+            "value": []
+          },
+          "list_share_root": {
+            "value": [
+              "copied.txt",
+              "metadata.txt",
+              "nested",
+              "nested\\kept.txt",
+              "new-directory",
+              "renamed.txt"
+            ]
+          },
+          "lstat_path": {
+            "value": {
+              "bytes": 5400000,
+              "mode": "-rw-rw-rw-",
+              "name": "renamed.txt"
+            }
+          },
+          "mkdir": {
+            "error": "mkdir new-directory: file already exists"
+          },
+          "read_copied_file": {
+            "value": {
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "read_nested": {
+            "value": {
+              "bytes": 16,
+              "sha256": "6fda9350e76575d01f7052aa5e803641e4fbc3a0792dd3b058d736fb7eca53f7"
+            }
+          },
+          "read_old_root_name": {
+            "error": "open caf\u00e9-\u65e5.txt: file does not exist"
+          },
+          "read_removed_nested": {
+            "error": "open nested\\transferred.txt: file does not exist"
+          },
+          "read_renamed_root_file": {
+            "value": {
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "read_truncated_copy": {
+            "value": {
+              "bytes": 4,
+              "sha256": "e870aac15c2bed22ee840d0379a553438bd360f87ecd3570957594ae954885dd"
+            }
+          },
+          "read_unicode_bulk": {
+            "value": {
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "readlink": {
+            "value": "",
+            "error": "readlink link.txt: file does not exist"
+          },
+          "remove_all_seeded_tree": {},
+          "remove_nested": {},
+          "rename_root_file": {},
+          "second_share_read": {
+            "value": {
+              "bytes": 13,
+              "sha256": "62589d44eca92b4675871fdb0a77b2dc03044ce8e8546c80e5c9ebfa906a2c9c"
+            }
+          },
+          "seek_end": {
+            "value": 5400000
+          },
+          "set_times": {},
+          "share_names": {
+            "value": []
+          },
+          "stat_handle": {
+            "error": "stat renamed.txt: invalid response error: broken query info response format"
+          },
+          "stat_path": {
+            "value": {
+              "bytes": 5400000,
+              "mode": "-rw-rw-rw-",
+              "name": "renamed.txt"
+            }
+          },
+          "symlink": {
+            "error": "symlink link.txt: response error: The request is not supported."
+          },
+          "truncate": {},
+          "write_nested": {},
+          "write_nested_kept": {},
+          "write_unicode_bulk": {}
+        },
+        "before": {
+          "documents": {
+            "metadata.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 9,
+              "sha256": "d99f5c6a7787cafbdb79e10d5eeca9777b43042cb0fcfa6c6be4f567f288913e",
+              "atime_unix_ns": 946684800000000000,
+              "mtime_unix_ns": 946684800000000000
+            },
+            "nested": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "nested/seeded.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 21,
+              "sha256": "44da98389c42fdf2ca418e4697eddb5ada5cfc6b637f0c16661aedc88e18bdd9"
+            },
+            "remove-tree": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "remove-tree/child": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "remove-tree/child/file.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 17,
+              "sha256": "c5de33a9363aba236198e49450454dfeae894ddbb5607bf3640342d0d6909a2d"
+            }
+          },
+          "media": {
+            "mounted.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 13,
+              "sha256": "62589d44eca92b4675871fdb0a77b2dc03044ce8e8546c80e5c9ebfa906a2c9c"
+            }
+          },
+          "scratch": {}
+        },
+        "after": {
+          "documents": {
+            "copied.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 4,
+              "sha256": "e870aac15c2bed22ee840d0379a553438bd360f87ecd3570957594ae954885dd"
+            },
+            "metadata.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 9,
+              "sha256": "d99f5c6a7787cafbdb79e10d5eeca9777b43042cb0fcfa6c6be4f567f288913e",
+              "atime_unix_ns": 1136214245000000000,
+              "mtime_unix_ns": 1141846325000000000
+            },
+            "nested": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "nested/seeded.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 21,
+              "sha256": "44da98389c42fdf2ca418e4697eddb5ada5cfc6b637f0c16661aedc88e18bdd9"
+            },
+            "nested\\kept.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 16,
+              "sha256": "6fda9350e76575d01f7052aa5e803641e4fbc3a0792dd3b058d736fb7eca53f7"
+            },
+            "new-directory": {
+              "mode": "0o755",
+              "type": "directory"
+            },
+            "renamed.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 5400000,
+              "sha256": "f3a24e1d8daa5d8e3f518e3ee7aebe918efc1fa3989cc3f225666b54d59deb06"
+            }
+          },
+          "media": {
+            "mounted.txt": {
+              "mode": "0o644",
+              "type": "file",
+              "bytes": 13,
+              "sha256": "62589d44eca92b4675871fdb0a77b2dc03044ce8e8546c80e5c9ebfa906a2c9c"
+            }
+          },
+          "scratch": {}
+        }
+      }
+    }
+  },
+  "tests": [
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestBase",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestChmod",
+      "go": {
+        "output": [
+          "smb2_test.go:550: mkdir testDir-PID-TestChmod: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:550: mkdir testDir-PID-TestChmod: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestChtimes",
+      "go": {
+        "output": [
+          "smb2_test.go:504: mkdir testDir-PID-TestChtimes: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:504: mkdir testDir-PID-TestChtimes: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestContextError",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestCopyBufferPartialRead",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestDir",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestDirFS",
+      "go": {
+        "output": [
+          "smb2_fs_test.go:22: mkdir testDir-PID-TestDirFS: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_fs_test.go:22: mkdir testDir-PID-TestDirFS: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestFile",
+      "go": {
+        "output": [
+          "smb2_test.go:205: mkdir testDir-PID-TestFile: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:205: mkdir testDir-PID-TestFile: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestGlob",
+      "go": {
+        "output": [
+          "smb2_test.go:814: mkdir testDir-PID-TestGlob: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:814: mkdir testDir-PID-TestGlob: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestGlobFS",
+      "go": {
+        "output": [
+          "smb2_fs_test.go:84: mkdir testDir-PID-TestGlobFS: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_fs_test.go:84: mkdir testDir-PID-TestGlobFS: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestIsXXX",
+      "go": {
+        "output": [
+          "smb2_test.go:377: mkdir testDir-PID-TestIsXXX: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:377: mkdir testDir-PID-TestIsXXX: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestKDF",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestListSharenames",
+      "go": {
+        "output": [
+          "smb2_test.go:599: couldn't find share name IPC$ in []",
+          "smb2_test.go:599: couldn't find share name tmp in []",
+          "smb2_test.go:599: couldn't find share name tmp2 in []"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:599: couldn't find share name IPC$ in []",
+          "smb2_test.go:599: couldn't find share name tmp in []",
+          "smb2_test.go:599: couldn't find share name tmp2 in []"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestMatch",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestReaddir",
+      "go": {
+        "output": [
+          "smb2_test.go:153: mkdir testDir-PID-TestReaddir: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:153: mkdir testDir-PID-TestReaddir: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestRemoveAll",
+      "go": {
+        "output": [
+          "smb2_test.go:655: mkdir testDir-PID-TestRemoveAll: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:655: mkdir testDir-PID-TestRemoveAll: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestRename",
+      "go": {
+        "output": [
+          "smb2_test.go:452: mkdir testDir-PID-TestRename: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:452: mkdir testDir-PID-TestRename: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestServerSideCopy",
+      "go": {
+        "output": [
+          "smb2_test.go:612: mkdir testDir-PID-TestServerSideCopy: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:612: mkdir testDir-PID-TestServerSideCopy: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestSign",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestSimplifyPattern",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestSymlink",
+      "go": {
+        "output": [
+          "smb2_test.go:311: mkdir testDir-PID-TestSymlink: file already exists"
+        ],
+        "result": "fail"
+      },
+      "managed": {
+        "output": [
+          "smb2_test.go:311: mkdir testDir-PID-TestSymlink: file already exists"
+        ],
+        "result": "fail"
+      }
+    },
+    {
+      "package": "github.com/hirochachacha/go-smb2",
+      "test": "TestValidateMountPath",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/crypto/ccm",
+      "test": "Test",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/crypto/cmac",
+      "test": "TestCMAC",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestClientServer",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestEncryptedSessionKey",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestNtlmv2ClientChallenge",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestNtowfv2",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestSeal",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestSealKey",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestSessionBaseKey",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/ntlm",
+      "test": "TestSignKey",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/spnego",
+      "test": "TestDecodeNegTokenResp",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/spnego",
+      "test": "TestEncodeNegTokenInit",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    },
+    {
+      "package": "internal/spnego",
+      "test": "TestEncodeNegTokenResp",
+      "go": {
+        "result": "pass"
+      },
+      "managed": {
+        "result": "pass"
+      }
+    }
+  ]
+}

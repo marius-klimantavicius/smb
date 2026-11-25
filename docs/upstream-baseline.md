@@ -69,6 +69,8 @@ The C# server passed the pinned Go client's `TestIntegration_ReferenceClient` an
 
 With Samba 4.22.10 as the client, the Go and C# NTLM hosts both passed byte-for-byte put/get at the share root and in a subdirectory on Linux. Both returned the directory-create collision with the same on-disk side effect, failed the nested wildcard listing, and returned an empty share enumeration. The Samba command exit code for the nested listing was 1 on both.
 
+The full standalone go-smb2 suite also matched across both hosts, with 22 passes, 13 failures, zero skips, and identical Linux filesystem results. A separate probe reached operations after the suite's shared directory-create failure and recorded matching results for both hosts. [Runner and findings](../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers) · [Named JSON results](../tests/Smb.Client.Tests/Reference/reference-suite.json)
+
 ### Windows native client
 
 Each guest used a fresh qcow2 overlay of the Windows image in the VM runbook. Its native client connected over a private QEMU network with TCP 445 forwarded to each server. The NTLM fixture used the same WORKGROUP user, password, share name, and server defaults on the Go and C# hosts. The Samba control used its own writable share and user. The Windows SMB policies were the guest defaults. Both guests identified their installation type as Server Core and had no explorer.exe. The native checks used the Windows SMB client from PowerShell.
