@@ -20,12 +20,12 @@ public sealed record ActiveDirectoryCredentials
     public string LogonServer { get; init; } = string.Empty;
 }
 
-public sealed class KerberosCredentials
+public sealed class KerberosCredentials : IKerberosIdentity
 {
     public const string ActiveDirectoryAttribute = "gokrb5AttributeKeyADCredentials";
-    private readonly Dictionary<string, GoCredentialAttribute> goAttributes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, JsonElement> attributes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, bool> authorization = new(StringComparer.Ordinal);
+    private Dictionary<string, GoCredentialAttribute> goAttributes = new(StringComparer.Ordinal);
+    private Dictionary<string, JsonElement> attributes = new(StringComparer.Ordinal);
+    private Dictionary<string, bool> authorization = new(StringComparer.Ordinal);
     private DateTimeOffset authTime;
     private DateTimeOffset validUntil;
     private Keytab? keytab;
@@ -79,9 +79,9 @@ public sealed class KerberosCredentials
         }
     }
     /// <summary>The session ID as a GUID, or <see cref="Guid.Empty"/> if the text cannot be parsed.</summary>
-    public Guid SessionId { get; }
+    public Guid SessionId { get; private set; }
     /// <summary>The exact session ID text stored in the identity metadata.</summary>
-    public string SessionIdText { get; }
+    public string SessionIdText { get; private set; }
     public bool HasPassword => !string.IsNullOrEmpty(password);
     public bool HasKeytab => keytab?.Entries.Count > 0;
     public IReadOnlyDictionary<string, JsonElement> Attributes => new ReadOnlyDictionary<string, JsonElement>(attributes);
@@ -194,6 +194,28 @@ public sealed class KerberosCredentials
     public byte[] EncodeGoGob() => GoCredentialGob.Encode(this);
 
     public static KerberosCredentials DecodeGoGob(ReadOnlyMemory<byte> encoded) => GoCredentialGob.Decode(encoded);
+
+    /// <inheritdoc />
+    public void LoadGoGob(ReadOnlyMemory<byte> encoded)
+    {
+        KerberosCredentials snapshot = DecodeGoGob(encoded);
+        Username = snapshot.Username;
+        DisplayName = snapshot.DisplayName;
+        Realm = snapshot.Realm;
+        Principal = snapshot.Principal;
+        Authenticated = snapshot.Authenticated;
+        Human = snapshot.Human;
+        authTime = snapshot.authTime;
+        validUntil = snapshot.validUntil;
+        SetGoTimes(snapshot.GoAuthTime, snapshot.GoValidUntil);
+        SessionId = snapshot.SessionId;
+        SessionIdText = snapshot.SessionIdText;
+        attributes = snapshot.attributes;
+        goAttributes = snapshot.goAttributes;
+        authorization = snapshot.authorization;
+        HasAttributeMap = snapshot.HasAttributeMap;
+        HasGroupMembershipMap = snapshot.HasGroupMembershipMap;
+    }
 
     // Keep the legacy GUID and timestamp fields alongside optional exact metadata.
     public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(new CredentialSnapshot(

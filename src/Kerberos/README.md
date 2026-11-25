@@ -23,6 +23,14 @@ For custom KDC requests, start with `CreateAsRequest` or `CreateTgsRequest`, the
 
 Use `client.VerifyAsReply(request, reply)` to validate a received AS reply offline with the client's configured password or keytab. Pass the request as sent, including its preauthentication data. Verification uses the configured clock and leaves the messages and client state untouched.
 
+## Credential identity
+
+`KerberosCredentials` implements `IKerberosIdentity`, the managed counterpart to `goidentity.Identity` in v6.0.1. `Realm` carries Go's `Domain`, and `SessionIdText` preserves the session identifier verbatim. `IsExpired` uses the system clock by default and accepts a `TimeProvider` for callers that supply their own clock. `AuthorizationAttributes` includes disabled entries. Authorization checks use ordinal names and return `false` for disabled or absent entries.
+
+The managed attribute view exposes read-only `JsonElement` values. Setters serialize or copy values, while Go exposes the mutable map and retains the dynamic value types. `KerberosCredentials.GoAttributes` and `SetGoAttribute` preserve explicit gob types when needed. Nil maps appear as empty views, and adding entries initializes them. The managed authorization name collection is a live view of its backing map. Go returns a fresh slice each time. The managed removal methods return whether an entry existed.
+
+`EncodeGoGob` and `LoadGoGob` map to `Marshal` and `Unmarshal`. Gob carries password and keytab presence flags only. Loading replaces the identity metadata, preserves a password or keytab already attached to the receiver, and leaves the receiver untouched on a decoding error. The managed codec throws exceptions, enforces size and nesting limits, and requires the input to contain exactly one snapshot. `AuthTime` and expiry checks use 100 ns `DateTimeOffset` precision. The decoder requires credential timestamps in the managed range, and gob round trips preserve their original Go precision until a caller assigns a new time.
+
 ## Service
 
 ```csharp
