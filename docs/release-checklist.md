@@ -20,6 +20,8 @@ At `db4c028`, all ten Linux Release suites, the package verifier, the twelve liv
 
 The post-integration performance run passed the allocation, copy and teardown checks. Under required encryption the managed 1 MiB reads and writes delivered 1.54 and 1.44 times the Go throughput respectively in the median paired trial ratio. [Workload and ranges](../tests/performance/phase5-ef4969f.md)
 
+At `40abd7a`, all ten Release suites passed on Linux and Windows Server 2022 and 2025. On Linux, the standalone client completed ordinary and signing-required file operations against Samba at all five dialects. These runs include cancellation during a backpressured READ followed by a successful CLOSE. The seven packages, three independent consumers, twelve MIT profile and credential combinations and pinned Go SMB replay also passed at this revision. At `37e1d8e`, the Samba AD login and service acceptance checks passed with both credential types and both SMB hosts drained every extra socket and share handle in four lifecycle trials. [Client cancellation regression](../tests/Smb.Client.Tests/ResponseBufferTests.cs) · [Samba AD runner](interop/run-samba-ad.sh) · [Lifecycle method](../tests/performance/README.md)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.
