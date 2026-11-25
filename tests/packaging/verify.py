@@ -13,6 +13,12 @@ SHARED = {"Smb.Authentication", "Smb.Cryptography", "Smb.Transport", "Smb.Wire"}
 DEPENDENCIES = {name: set() for name in SHARED | {"Kerberos"}}
 DEPENDENCIES["Smb.Client"] = SHARED
 DEPENDENCIES["Smb.Server"] = SHARED | {"Kerberos"}
+UPSTREAM_NOTICES = {
+    "Kerberos": ["gokrb5.LICENSE", "gokrb5.NOTICE"],
+    "Smb.Cryptography": ["go-smb2-cmac.LICENSE", "go-smb2-ccm.LICENSE"],
+    "Smb.Server": ["go-smb-server.LICENSE", "go-filepath.LICENSE"],
+    "Smb.Transport": ["go-smb-server.LICENSE", "go-smb2.LICENSE"],
+}
 
 CONSUMERS = {
     "Kerberos": '''
@@ -62,8 +68,15 @@ def inspect_package(feed, name):
             raise ValueError(f"{package.name} declares {sorted(actual)}, expected {sorted(DEPENDENCIES[name])}")
         if f"lib/net10.0/{name}.dll" not in archive.namelist():
             raise ValueError(f"No .NET 10 assembly in {package.name}")
-        if not any("license" in p.lower() or "third-party" in p.lower() for p in archive.namelist()):
-            raise ValueError(f"No license or third-party notice in {package.name}")
+        project = ROOT / "src" / name
+        licenses = [ROOT / "notices" / filename for filename in UPSTREAM_NOTICES.get(name, [])]
+        licenses.extend((project / "Licenses").glob("*.LICENSE"))
+        notices = {f"licenses/{path.name}": path for path in licenses}
+        if name != "Smb.Server":
+            notices["THIRD-PARTY-NOTICES.txt"] = project / "THIRD-PARTY-NOTICES.txt"
+        for entry, source in notices.items():
+            if entry not in archive.namelist() or archive.read(entry) != source.read_bytes():
+                raise ValueError(f"{package.name} is missing the original {entry}")
         return version
 
 
