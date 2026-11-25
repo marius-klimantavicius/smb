@@ -145,7 +145,7 @@ internal static class ClientInteropTests
 
     internal static void Passed(string name, string detail) => Console.WriteLine($"PASS {name} [{detail}]");
 
-    private static KerberosConfiguration Configuration(string endpoint, bool tcpOnly = false) => new()
+    private static KerberosConfiguration Configuration(string? endpoint, bool tcpOnly = false) => new()
     {
         Defaults = new()
         {
@@ -154,7 +154,7 @@ internal static class ClientInteropTests
             UdpPreferenceLimit = tcpOnly ? 1 : new KerberosLibraryDefaults().UdpPreferenceLimit,
             DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256]
         },
-        Realms = [new(Realm) { Kdcs = [endpoint] }]
+        Realms = endpoint is null ? [] : [new(Realm) { Kdcs = [endpoint] }]
     };
 
     private static async Task LoginAsync(KerberosClient client, CancellationToken token)
@@ -290,12 +290,25 @@ internal static class ClientInteropTests
     {
         await DnsDiscoveryTests.WithKdcRecordsAsync(Realm, tcp: false, [KerberosEndpoint.Parse(endpoint, 88)], async resolver =>
         {
-            var configuration = Configuration(endpoint) with { Realms = [], DnsResolvers = [resolver] };
+            var configuration = Configuration(null) with { DnsResolvers = [resolver] };
             configuration = configuration with { Defaults = configuration.Defaults with { DnsLookupKdc = true } };
             await using var client = KerberosClient.WithKeytab(Username, Realm, keytab, configuration);
             await LoginAsync(client, token);
         }, token);
-        Passed("TestClient_Login_DNSKDCs", "private UDP SRV resolver, no configured KDCs");
+        Passed("DNS login control", "explicit UDP SRV resolver, no configured KDCs");
+    }
+
+    internal static async Task VerifySystemDnsLoginAsync(string keytabPath)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var configuration = Configuration(null);
+        configuration = configuration with
+        {
+            Defaults = configuration.Defaults with { DnsLookupKdc = true, NoAddresses = false }
+        };
+        await using var client = KerberosClient.WithKeytab(Username, Realm, Keytab.Load(keytabPath), configuration);
+        await LoginAsync(client, deadline.Token);
+        Passed("TestClient_Login_DNSKDCs", "system resolver, no configured KDCs or explicit DNS resolvers, valid MIT realm session");
     }
 
     private static async Task ExpectAsync(Func<Task> operation, Func<KerberosException, bool> expected, string failure)

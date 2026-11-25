@@ -39,7 +39,7 @@ PASS TestGetServiceTicketFromCCacheTGT [private MIT kinit cache, repeated ticket
 PASS TestGetServiceTicketFromCCacheWithoutKDC [private MIT kvno cache, zero KDC exchanges, Apache HTTP 200]
 PASS TestClient_ChangePasswd [keytab change, password restoration and login]
 PASS TestClient_GetServiceTicket_Trusted_Resource_Domain [RESDOM.GOKRB5 SPN, AES-256 and keytab acceptance]
-PASS TestClient_Login_DNSKDCs [private UDP SRV resolver, no configured KDCs]
+PASS DNS login control [explicit UDP SRV resolver, no configured KDCs]
 des3-cbc-sha1-kd password AS exchange, offline AS verification, TGS, and service validation passed.
 des3-cbc-sha1-kd keytab AS exchange, offline AS verification, TGS, and service validation passed.
 aes128-cts-hmac-sha1-96 password AS exchange, offline AS verification, TGS, and service validation passed.
@@ -61,12 +61,46 @@ PASS TestClient_Destroy [live client reported unconfigured and stopped TGT renew
 PASS TestClient_AutoRenew_Goroutine [24 samples in 120 seconds, 8 observed refreshes, one timer, SPN and AES-256]
 Kerberos reference checks passed.
 
+System DNS and MIT KDC checks (Go 1.22.2, .NET SDK 10.0.401 in the client container)
+
+krb5-server-1.15.1-34.el7.x86_64
+nameserver 127.0.0.1
+Pinned Go client
+=== RUN   TestClient_Login_DNSKDCs
+--- PASS: TestClient_Login_DNSKDCs (0.00s)
+PASS
+Synthetic DNS listening on 127.0.0.1:53
+DNS SRV _kerberos._udp.test.gokrb5. -> kdc.test.gokrb5.:88
+DNS A kdc.test.gokrb5. -> MIT fixture address
+Managed client
+PASS TestClient_Login_DNSKDCs [system resolver, no configured KDCs or explicit DNS resolvers, valid MIT realm session]
+Kerberos reference checks passed.
+DNS SRV _kerberos._udp.test.gokrb5. -> kdc.test.gokrb5.:88
+DNS A kdc.test.gokrb5. -> MIT fixture address
+
 Single-domain Samba AD checks
 
 Version 4.19.5-Ubuntu
 userAccountControl: 4194816
 PASS TestClient_SuccessfulLogin_AD [Samba AD keytab, FAST disabled, encrypted-timestamp retry]
-PARTIAL TestClient_SuccessfulLogin_AD_Without_PreAuth [Samba issued a challenge despite the fixture account flag; keytab login passed]
 PASS TestClient_GetServiceTicket_AD [SPN, AES-256, account keytab and verified USER PAC domain]
 PASS TestClient_GetServiceTicket_AD_USER_DOMAIN [canonicalization, RC4 request, account keytab and PAC effective name]
 Kerberos reference checks passed.
+=== RUN   TestClient_SuccessfulLogin_AD_Without_PreAuth
+--- PASS: TestClient_SuccessfulLogin_AD_Without_PreAuth
+Go AS-REQ 1 PA types [] -> KRB-ERROR 25
+Go AS-REQ 2 PA types [2] -> AS-REP
+PASS TestClient_SuccessfulLogin_AD_Without_PreAuth [exempt account keytab login with FAST disabled]
+Managed AS-REQ 1 PA types [] -> KRB-ERROR 25
+Managed AS-REQ 2 PA types [2] -> AS-REP
+USER.GOKRB5: Go and managed login succeeded; both received challenge and encrypted-timestamp retry.
+
+Native Windows AD DS on a disposable overlay
+
+Native AD DS 20348.587, realm SILOLAB.TEST, userAccountControl 4194816
+=== RUN   TestClient_SuccessfulLogin_AD_Without_PreAuth
+--- PASS: TestClient_SuccessfulLogin_AD_Without_PreAuth
+Go AS-REQ 1 PA types [] -> AS-REP
+PASS TestClient_SuccessfulLogin_AD_Without_PreAuth [exempt account keytab login with FAST disabled]
+Managed AS-REQ 1 PA types [] -> AS-REP
+SILOLAB.TEST: Go and managed login succeeded; both received initial AS-REP without a challenge.

@@ -3,11 +3,12 @@ set -euo pipefail
 umask 077
 ulimit -c 0
 
-if (( $# != 1 )); then
-    echo "usage: $0 <container-image-with-samba-ad-dc-samba-ad-provision-and-ldb-tools>" >&2
+if (( $# != 2 )); then
+    echo "usage: $0 <samba-ad-image> /path/to/pinned/gokrb5/v8" >&2
     exit 2
 fi
 
+upstream=$(realpath "$2")
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d -t smb-client-ad.XXXXXXXX)
 network=${work##*/}
@@ -15,7 +16,7 @@ container=$network-dc
 cleanup() {
     docker rm -f "$container" >/dev/null 2>&1 || true
     docker network rm "$network" >/dev/null 2>&1 || true
-    rmdir "$work"
+    rm -rf "$work"
 }
 trap cleanup EXIT
 
@@ -46,6 +47,7 @@ msDS-SupportedEncryptionTypes: 28
 LDIF
 ldbsearch -H /fixture/ad/private/sam.ldb -b CN=testuser3,CN=Users,DC=user,DC=gokrb5 -s base userAccountControl |
     grep -Fx 'userAccountControl: 4194816'
+samba-tool domain exportkeytab /fixture/testuser3.keytab --principal=testuser3@USER.GOKRB5 --configfile="$conf"
 SH
 
 docker exec -d "$container" sh -c '
@@ -68,3 +70,5 @@ PY
 
 endpoint=$(docker port "$container" 88/tcp)
 KERBEROS_TEST_CLIENT_AD_TCP=$endpoint dotnet run --project tests/Kerberos.Tests --configuration Release
+docker exec "$container" cat /fixture/testuser3.keytab > "$work/testuser3.keytab"
+python3 tests/Kerberos.Tests/verify-pinned-client-ad-login.py "$upstream" "$endpoint" USER.GOKRB5 "$work/testuser3.keytab"

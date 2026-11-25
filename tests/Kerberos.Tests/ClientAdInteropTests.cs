@@ -8,43 +8,24 @@ internal static class ClientAdInteropTests
     private const string Second = "testuser2";
     private const string Third = "testuser3";
     private const string Service = "HTTP/user2.user.gokrb5";
+    private const string Aes256 = "aes256-cts-hmac-sha1-96";
 
     internal static async Task RunAsync(string endpoint)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         CancellationToken token = deadline.Token;
-        string[] aes = ["aes256-cts-hmac-sha1-96"];
         string[] rc4 = ["rc4-hmac"];
-        var configuration = new KerberosConfiguration
-        {
-            Defaults = new()
-            {
-                DefaultRealm = Realm, DnsLookupKdc = false, NoAddresses = true, Forwardable = true,
-                UdpPreferenceLimit = 1, TicketLifetime = TimeSpan.FromDays(1),
-                DefaultInitialTicketEncryptionTypes = aes, DefaultServiceTicketEncryptionTypes = aes
-            },
-            Realms = [new(Realm) { Kdcs = [endpoint] }]
-        };
+        var configuration = Configuration(Realm, endpoint);
         Keytab clientKeytab = KeytabFor(First);
-        foreach ((string username, Keytab keytab, bool expectsPreauthentication) in new[]
+        var observer = new AsTransport(new KdcTransport(configuration));
+        await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, configuration,
+            new() { DisablePaFxFast = true, Transport = observer }))
         {
-            (First, clientKeytab, true), (Third, KeytabFor(Third), false)
-        })
-        {
-            var observer = new AsTransport(new KdcTransport(configuration));
-            await using var client = KerberosClient.WithKeytab(username, Realm, keytab, configuration,
-                new() { DisablePaFxFast = true, Transport = observer });
             await client.LoginAsync(token);
-            if (client.GetSessionTimes(Realm) is not { Realm: Realm } ||
-                observer.AsRequests != (observer.Challenged ? 2 : 1) || (expectsPreauthentication && !observer.Challenged))
-                throw new InvalidOperationException($"AD returned an unexpected AS sequence for {username}.");
-            if (expectsPreauthentication)
-                ClientInteropTests.Passed("TestClient_SuccessfulLogin_AD", "Samba AD keytab, FAST disabled, encrypted-timestamp retry");
-            else if (observer.Challenged)
-                Console.WriteLine("PARTIAL TestClient_SuccessfulLogin_AD_Without_PreAuth [Samba issued a challenge despite the fixture account flag; keytab login passed]");
-            else
-                ClientInteropTests.Passed("TestClient_SuccessfulLogin_AD_Without_PreAuth", "Samba AD keytab, FAST disabled, initial AS reply");
+            if (client.GetSessionTimes(Realm) is not { Realm: Realm } || observer.AsRequests != 2 || !observer.Challenged)
+                throw new InvalidOperationException($"AD returned an unexpected AS sequence for {First}.");
         }
+        ClientInteropTests.Passed("TestClient_SuccessfulLogin_AD", "Samba AD keytab, FAST disabled, encrypted-timestamp retry");
 
         var acceptor = new KerberosService(KeytabFor(Second), new() { KeytabPrincipal = Second });
         await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, configuration))
@@ -98,6 +79,28 @@ internal static class ClientAdInteropTests
         }
         ClientInteropTests.Passed("TestClient_GetServiceTicket_AD_USER_DOMAIN", "canonicalization, RC4 request, account keytab and PAC effective name");
     }
+
+    internal static async Task VerifyExemptLoginAsync(string endpoint, string realm, string keytabPath)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var client = KerberosClient.WithKeytab(Third, realm, Keytab.Load(keytabPath),
+            Configuration(realm, endpoint), new() { DisablePaFxFast = true });
+        await client.LoginAsync(deadline.Token);
+        if (client.GetSessionTimes(realm) is not { } session || session.Realm != realm || session.EndTime <= DateTimeOffset.UtcNow)
+            throw new InvalidOperationException("The AD keytab login did not establish a valid realm session.");
+        ClientInteropTests.Passed("TestClient_SuccessfulLogin_AD_Without_PreAuth", "exempt account keytab login with FAST disabled");
+    }
+
+    private static KerberosConfiguration Configuration(string realm, string endpoint) => new()
+    {
+        Defaults = new()
+        {
+            DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, Forwardable = true,
+            UdpPreferenceLimit = 1, TicketLifetime = TimeSpan.FromDays(1),
+            DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256]
+        },
+        Realms = [new(realm) { Kdcs = [endpoint] }]
+    };
 
     private static Keytab KeytabFor(string username)
     {

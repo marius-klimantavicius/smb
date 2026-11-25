@@ -8,9 +8,12 @@ Pass the `v8` directory of the pinned Go checkout or archive. The MIT runner acq
 
 ```sh
 tests/Kerberos.Tests/verify-pinned-client.sh /path/to/pinned/gokrb5/v8
+tests/Kerberos.Tests/verify-pinned-client-dns.sh /path/to/pinned/gokrb5/v8
 ```
 
-For the single-domain checks, prepare a Samba AD image and pass its name to the runner. The Samba service uses a private temporary configuration and the managed runner derives keytabs from the fixture accounts' synthetic passwords. Each script deletes its fixture containers and network after the run.
+The DNS runner launches both clients in a container on a private internal network with the pinned default MIT KDC. The client's `/etc/resolv.conf` points to a loopback DNS server for `TEST.GOKRB5`. Both clients use the pinned keytab and discover the KDC through the SRV record and the target's A record. The runner verifies both queries for each client. [Synthetic zone](client_dns_zone.go)
+
+For the single-domain checks, prepare a Samba AD image and pass its name and the pinned Go module path to the runner. It provisions synthetic accounts in a temporary directory and verifies the exemption flag on `testuser3`. The Go test and managed client use the same exported account keytab. Each Docker runner deletes its fixture containers and network after the run.
 
 ```sh
 docker build -t smb-client-ad-fixture - <<'DOCKERFILE'
@@ -18,7 +21,16 @@ FROM ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     samba-ad-dc samba-ad-provision ldb-tools && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
-tests/Kerberos.Tests/verify-pinned-client-ad.sh smb-client-ad-fixture
+tests/Kerberos.Tests/verify-pinned-client-ad.sh smb-client-ad-fixture /path/to/pinned/gokrb5/v8
+```
+
+The pinned AD test requires successful keytab login with FAST disabled. The TCP observer also checks the initial AS reply and any encrypted-timestamp retry. In Samba 4.19.5, both clients received `KRB-ERROR 25` on the first request for the exempt account and succeeded on retry. In the Windows Server 2022 AD DS lab (build 20348.587), both received `AS-REP` on the first request with an empty preauthentication list. The native run used private QCOW2 overlays of the existing lab's domain controller and member, a loopback TCP forward to the KDC, and one synthetic account. Only that account received the preauthentication exemption.
+
+To repeat the native case, create a fresh `testuser3` with an AES-256 key in a disposable AD domain and apply `Set-ADAccountControl testuser3 -DoesNotRequirePreAuth $true`. The native run generated a keytab with `ktpass` using the account's principal, password and current `msDS-KeyVersionNumber`. The Go overlay supplies the fixture keytab, realm and TCP endpoint while preserving the test's FAST setting and login assertion. The Windows run substitutes the native realm for the hardcoded `USER.GOKRB5` in the client constructor.
+
+```sh
+python3 tests/Kerberos.Tests/verify-pinned-client-ad-login.py \
+  /path/to/pinned/gokrb5/v8 127.0.0.1:PORT SILOLAB.TEST /path/to/testuser3.keytab --require-initial-reply
 ```
 
 The four ungated pinned Go client tests also passed with Go 1.22.2. The managed offline command includes the five local assertions below, including the gated Go FILE construction case.
@@ -38,12 +50,12 @@ The runner's `PASS` lines identify successful managed assertions. The short-tick
 | --- | --- | --- |
 | `TestCache_addEntry_getEntry_remove_clear` | Pass | Concurrently obtain and read the ten cache entries. Check SPN, components, four times, enctype and key bytes per entry. Remove even entries and verify the odd entries are intact. Remove the remaining entries and check all ten misses and empty JSON. [Assertions](../ServiceCacheMetadataTests.cs#L121) |
 | `TestCache_JSON` | Pass | Compare all bytes of cache JSON for the three pinned records, including times and order. [Assertions](../ServiceCacheMetadataTests.cs#L121) · [Expected JSON](service-cache-json-pinned.json) |
-| `TestClient_SuccessfulLogin_AD` | Pass | Keytab login to Samba AD with FAST disabled issued a preauthentication challenge and then established the realm session. [Assertions](../ClientAdInteropTests.cs#L28) |
-| `TestClient_SuccessfulLogin_AD_Without_PreAuth` | Partial | Keytab login with FAST disabled worked for the synthetic account with the directory's preauthentication exemption flag. Samba 4.19.5 still issued a challenge and the client retried it. The AD login without a challenge remains open. [Assertions](../ClientAdInteropTests.cs#L28) |
-| `TestClient_GetServiceTicket_AD` | Pass | Compare the SPN and AES-256 session enctype. The service account keytab decrypts the ticket and the verified PAC identifies the `USER` logon domain. [Assertions](../ClientAdInteropTests.cs#L48) |
+| `TestClient_SuccessfulLogin_AD` | Pass | Keytab login to Samba AD with FAST disabled issued a preauthentication challenge and then established the realm session. [Assertions](../ClientAdInteropTests.cs#L19) |
+| `TestClient_SuccessfulLogin_AD_Without_PreAuth` | Pass | Go and managed keytab login with FAST disabled succeeded for the exempt account in both AD fixtures. Windows AD returned an initial `AS-REP`. Samba returned error 25 and accepted the timestamp retry. [Managed assertion](../ClientAdInteropTests.cs#L62) · [TCP observer](../verify-pinned-client-ad-login.py) |
+| `TestClient_GetServiceTicket_AD` | Pass | Compare the SPN and AES-256 session enctype. The service account keytab decrypts the ticket and the verified PAC identifies the `USER` logon domain. [Assertions](../ClientAdInteropTests.cs#L29) |
 | `TestClient_GetServiceTicket_AD_TRUST_USER_DOMAIN` | Separate work | Two-domain AD trust has its own verification. |
-| `TestClient_GetServiceTicket_AD_USER_DOMAIN` | Pass | Enable canonicalization and request RC4 with FAST disabled. Compare the SPN and verify the PAC effective name with the service account keytab. The upstream key-enctype assertion is commented out. [Assertions](../ClientAdInteropTests.cs#L61) |
-| `TestClient_Login_DNSKDCs` | Partial | Keytab login with an empty realm list succeeded via SRV lookup and a private resolver. The OS resolver selection path from the upstream fixture remains unverified. [Assertions](../ClientInteropTests.cs#L289) |
+| `TestClient_GetServiceTicket_AD_USER_DOMAIN` | Pass | Enable canonicalization and request RC4 with FAST disabled. Compare the SPN and verify the PAC effective name with the service account keytab. The upstream key-enctype assertion is commented out. [Assertions](../ClientAdInteropTests.cs#L42) |
+| `TestClient_Login_DNSKDCs` | Pass | The pinned Go test and managed keytab login discovered a real MIT KDC through the container's system resolver, with an empty realm list. The managed login established a valid realm session. [Managed assertion](../ClientInteropTests.cs#L301) · [DNS runner](../verify-pinned-client-dns.sh) |
 | `TestClient_SuccessfulLogin_Keytab` | Pass | Establish a valid `TEST.GOKRB5` session on all three pinned MIT images over UDP with the upstream keytab. [Assertions](../ClientInteropTests.cs#L27) |
 | `TestClient_SuccessfulLogin_Password` | Pass | Establish a valid `TEST.GOKRB5` session on all three pinned MIT images over UDP with the upstream fixture password. [Assertions](../ClientInteropTests.cs#L27) |
 | `TestClient_SuccessfulLogin_TCPOnly` | Pass | Keytab login and a valid session on the default KDC with UDP preference limit 1. [Assertions](../ClientInteropTests.cs#L39) |

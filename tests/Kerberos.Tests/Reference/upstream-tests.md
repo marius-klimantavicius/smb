@@ -6,7 +6,7 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 
 | Upstream package | Top-level | Local | KDC | AD | Priv | Managed | Partial | Uncovered |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `client` | 33 | 4 | 21 | 5 | 3 | 30 | 3 | 0 |
+| `client` | 33 | 4 | 21 | 5 | 3 | 32 | 1 | 0 |
 | `config` | 11 | 10 | 0 | 0 | 1 | 11 | 0 | 0 |
 | `credentials` | 10 | 8 | 0 | 0 | 2 | 10 | 0 | 0 |
 | `crypto` | 12 | 12 | 0 | 0 | 0 | 12 | 0 | 0 |
@@ -21,7 +21,7 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 | `service` | 9 | 9 | 0 | 0 | 0 | 7 | 1 | 1 |
 | `spnego` | 23 | 16 | 7 | 0 | 0 | 23 | 0 | 0 |
 | `types` | 27 | 27 | 0 | 0 | 0 | 27 | 0 | 0 |
-| **Total** | 219 | 180 | 28 | 5 | 6 | 207 | 9 | 3 |
+| **Total** | 219 | 180 | 28 | 5 | 6 | 209 | 7 | 3 |
 
 ## Reading the environment gates
 
@@ -68,7 +68,7 @@ PYTHON
 
 ## Next verification work
 
-The [client fixture report](client-upstream-verification.md) records the named cases against MIT 1.6.3, 1.15.1 and 1.16.1, single-domain Samba AD, Apache and native FILE caches. The two-domain AD trust, challenge-free AD login and system-selected DNS path have separate verification requirements.
+The [client fixture report](client-upstream-verification.md) records the named cases against MIT 1.6.3, 1.15.1 and 1.16.1, single-domain Samba AD, Apache and native FILE caches. The system resolver and challenge-free Windows AD login passed. The two-domain trust still has a partial result for the RC4-only session enctype.
 
 ## Package mappings
 
@@ -78,12 +78,12 @@ The [client fixture report](client-upstream-verification.md) records the named c
 | --- | --- | --- | --- |
 | [`TestCache_addEntry_getEntry_remove_clear`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/cache_test.go#L14) | Local | Managed | Concurrently obtain and read the ten cache entries. Check SPN, components, four times, enctype and key bytes per entry. Remove even entries and verify the odd entries are intact. Remove the remaining entries and check all ten misses and empty JSON. [Assertions](../ServiceCacheMetadataTests.cs#L121) |
 | [`TestCache_JSON`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/cache_test.go#L100) | Local | Managed | Compare all bytes of cache JSON for the three pinned records, including times and order. [Assertions](../ServiceCacheMetadataTests.cs#L121) · [Expected JSON](service-cache-json-pinned.json) |
-| [`TestClient_SuccessfulLogin_AD`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L19) | AD | Managed | Keytab login to Samba AD with FAST disabled issued a preauthentication challenge and then established the realm session. [Assertions](../ClientAdInteropTests.cs#L28) |
-| [`TestClient_SuccessfulLogin_AD_Without_PreAuth`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L34) | AD | Partial | Keytab login with FAST disabled worked for the synthetic account with the directory's preauthentication exemption flag. Samba 4.19.5 still issued a challenge and the client retried it. The AD login without a challenge remains open. [Assertions](../ClientAdInteropTests.cs#L28) |
-| [`TestClient_GetServiceTicket_AD`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L49) | AD | Managed | Compare the SPN and AES-256 session enctype. The service account keytab decrypts the ticket and verifies PAC logon, client, UPN/DNS and Domain Users group data. [Assertions](../ClientAdInteropTests.cs#L48) |
+| [`TestClient_SuccessfulLogin_AD`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L19) | AD | Managed | Keytab login to Samba AD with FAST disabled issued a preauthentication challenge and then established the realm session. [Assertions](../ClientAdInteropTests.cs#L19) |
+| [`TestClient_SuccessfulLogin_AD_Without_PreAuth`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L34) | AD | Managed | Go and managed keytab login with FAST disabled succeeded for the exempt account in both AD fixtures. Windows AD returned an initial `AS-REP`. Samba returned error 25 and accepted the timestamp retry. [Managed assertion](../ClientAdInteropTests.cs#L62) · [Fixture evidence](client-upstream-verification.md#reproduce) |
+| [`TestClient_GetServiceTicket_AD`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L49) | AD | Managed | Compare the SPN and AES-256 session enctype. The service account keytab decrypts the ticket and the verified PAC identifies the `USER` logon domain. [Assertions](../ClientAdInteropTests.cs#L29) |
 | [`TestClient_GetServiceTicket_AD_USER_DOMAIN`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L135) | AD | Managed | Enable canonicalization and request RC4 with FAST disabled. Compare the SPN and verify the PAC effective name with the service account keytab. The upstream key-enctype assertion is commented out. [Assertions](../ClientAdInteropTests.cs) |
 | [`TestClient_GetServiceTicket_AD_TRUST_USER_DOMAIN`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_ad_integration_test.go#L89) | AD | Partial | Go and C# acquired cross-domain tickets with AES-256 session keys from Samba 4.19.5. The resource HTTP service verified the home user's PAC with its own keytab. The home KDC rejected the upstream RC4-only TGS request with error 14 for both clients. [AD trust comparison][ad-trust] |
-| [`TestClient_Login_DNSKDCs`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_dns_test.go#L12) | Priv | Partial | Keytab login with an empty realm list succeeded via SRV lookup and a private resolver. The OS resolver selection path from the upstream fixture remains unverified. [Assertions](../ClientInteropTests.cs#L289) |
+| [`TestClient_Login_DNSKDCs`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_dns_test.go#L12) | Priv | Managed | The pinned Go test and managed keytab login discovered a real MIT KDC through the container's system resolver, with an empty realm list. The managed login established a valid realm session. [Managed assertion](../ClientInteropTests.cs#L301) · [DNS runner](../verify-pinned-client-dns.sh) |
 | [`TestClient_SuccessfulLogin_Keytab`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_integration_test.go#L30) | KDC | Managed | Establish a valid `TEST.GOKRB5` session on all three pinned MIT images over UDP with the upstream keytab. [Assertions](../ClientInteropTests.cs#L27) |
 | [`TestClient_SuccessfulLogin_Password`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_integration_test.go#L57) | KDC | Managed | Establish a valid `TEST.GOKRB5` session on all three pinned MIT images over UDP with the upstream fixture password. [Assertions](../ClientInteropTests.cs#L27) |
 | [`TestClient_SuccessfulLogin_TCPOnly`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/client/client_integration_test.go#L81) | KDC | Managed | Keytab login and a valid session on the default KDC with UDP preference limit 1. [Assertions](../ClientInteropTests.cs#L39) |

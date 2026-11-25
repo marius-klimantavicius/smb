@@ -544,7 +544,21 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_EXCHANGE_METADATA") is { }
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_FIXTURES") is { } clientFixtureDirectory)
     await ClientInteropTests.RunAsync(clientFixtureDirectory);
 
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_DNS_KEYTAB") is { } clientDnsKeytab)
+    await ClientInteropTests.VerifySystemDnsLoginAsync(clientDnsKeytab);
+
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_TCP") is { } clientAdEndpoint)
-    await ClientAdInteropTests.RunAsync(clientAdEndpoint);
+{
+    if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_KEYTAB") is { } clientAdKeytab)
+    {
+        string realm = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_REALM")
+            ?? throw new InvalidOperationException("Missing AD fixture realm.");
+        await ClientAdInteropTests.VerifyExemptLoginAsync(clientAdEndpoint, realm, clientAdKeytab);
+    }
+    else
+    {
+        await ClientAdInteropTests.RunAsync(clientAdEndpoint);
+    }
+}
 
 Console.WriteLine("Kerberos reference checks passed.");
