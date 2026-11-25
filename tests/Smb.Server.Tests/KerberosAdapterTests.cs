@@ -22,6 +22,7 @@ internal static class KerberosAdapterTests
             var clock = new TestClock(fixture.Now);
             var options = new KerberosServiceOptions { TimeProvider = clock };
             AuthenticatorFactory adapter = KerberosAuthentication.CreateFactory(keytab, options);
+            await CheckAdapterRejectionsAsync(adapter(), new KerberosService(keytab, options), fixture);
             using var scratch = new Scratch();
             await using var server = new SmbServer(new SmbServerOptions
             {
@@ -42,7 +43,7 @@ internal static class KerberosAdapterTests
 
                 await CheckSessionRejectionAsync(server, fixture.Exchanges[0].Token);
                 clock.Advance(fixture.End - clock.GetUtcNow() + TimeSpan.FromHours(1));
-                CheckTicketExpiry(keytab, options, fixture.ExpiryToken);
+                CheckServiceRejection(new KerberosService(keytab, options), fixture.ExpiryToken, KerberosErrorCode.TicketExpired);
                 await CheckSessionRejectionAsync(server, fixture.ExpiryToken);
                 Console.WriteLine("PASS Kerberos replay and ticket expiry");
             }
@@ -107,18 +108,18 @@ internal static class KerberosAdapterTests
         await peer.TreeConnectAsync("share", StatusUserSessionDeleted);
     }
 
-    private static void CheckTicketExpiry(Keytab keytab, KerberosServiceOptions options, byte[] token)
+    private static void CheckServiceRejection(KerberosService service, byte[] token, KerberosErrorCode error)
     {
         try
         {
-            KerberosAcceptance accepted = new KerberosService(keytab, options).Accept(token);
+            KerberosAcceptance accepted = service.Accept(token);
             CryptographicOperations.ZeroMemory(accepted.SessionKey);
         }
-        catch (KerberosException ex) when (ex.Code == KerberosErrorCode.TicketExpired)
+        catch (KerberosException ex) when (ex.Code == error)
         {
             return;
         }
-        throw new InvalidOperationException("Kerberos service accepted an expired ticket.");
+        throw new InvalidOperationException($"Kerberos service accepted a token expected to fail with {error}.");
     }
 
     private static void CheckResponse(ReadOnlyMemory<byte> token, GoExchange exchange)
@@ -135,7 +136,7 @@ internal static class KerberosAdapterTests
             throw new InvalidOperationException($"Kerberos {name} assertion failed ({expression}).");
     }
 
-    private sealed record GoFixture(byte[] Keytab, byte[] ExpiryToken, DateTimeOffset Now, DateTimeOffset End,
+    private sealed record GoFixture(byte[] Keytab, byte[] ExpiryToken, byte[] NtlmToken, DateTimeOffset Now, DateTimeOffset End,
         GoExchange[] Exchanges);
 
     private sealed record GoExchange(string Name, string Username, string Realm, byte[] Token, byte[] Response, byte[] SessionKey);
@@ -189,5 +190,34 @@ internal static class KerberosAdapterTests
         {
         }
         finally { CryptographicOperations.ZeroMemory(second.SessionKey.Value); }
+    }
+
+    private static async Task CheckAdapterRejectionsAsync(IAuthenticator adapter, KerberosService service, GoFixture fixture)
+    {
+        await CheckAdapterRejectionAsync(adapter, [0xde, 0xad, 0xbe, 0xef], "garbage token");
+        await CheckAdapterRejectionAsync(adapter, [], "empty token");
+        await CheckAdapterRejectionAsync(adapter, fixture.NtlmToken, "NTLM SPNEGO token");
+
+        // Match the upstream integrity test's change to a wrapped synthetic AP request.
+        byte[] tampered = fixture.Exchanges[0].Token.ToArray();
+        tampered[^1] ^= 0xff;
+        CheckServiceRejection(service, tampered, KerberosErrorCode.BadIntegrity);
+        await CheckAdapterRejectionAsync(adapter, tampered, "tampered token");
+        Console.WriteLine("PASS Kerberos SMB adapter rejection cases");
+    }
+
+    private static async Task CheckAdapterRejectionAsync(IAuthenticator adapter, byte[] token, string name)
+    {
+        try
+        {
+            AcceptResult accepted = await adapter.AcceptAsync(token);
+            if (accepted.SessionKey is not null)
+                CryptographicOperations.ZeroMemory(accepted.SessionKey);
+        }
+        catch (LogonFailedException)
+        {
+            return;
+        }
+        throw new InvalidOperationException($"Kerberos SMB adapter accepted the {name}.");
     }
 }

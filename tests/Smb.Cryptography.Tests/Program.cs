@@ -2,9 +2,11 @@ using System.Security.Cryptography;
 using Smb.Cryptography;
 
 TestCmac();
+TestCmacSubkeys();
 TestSignatures();
 TestKeyDerivation();
 TestCcm();
+TestCcmRfc3610Vector1();
 TestTransforms();
 Console.WriteLine("Passed SMB cryptography vectors.");
 
@@ -295,4 +297,48 @@ static void Throws<T>(Action operation) where T : Exception
     }
 
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+static void TestCmacSubkeys()
+{
+    byte[] key = Hex("2b7e151628aed2a6abf7158809cf4f3c");
+    byte[] zeroBlock = new byte[AesCmac.TagSize];
+    Span<byte> tag = stackalloc byte[AesCmac.TagSize];
+    Span<byte> subkey = stackalloc byte[AesCmac.TagSize];
+    using var aes = Aes.Create();
+    aes.Key = key;
+
+    // Invert the final AES block to recover the RFC 4493 subkey used by CMAC.
+    AesCmac.HashData(key, zeroBlock, tag);
+    aes.DecryptEcb(tag, subkey, PaddingMode.None);
+    Equal("fbeed618357133667c85e08f7236a8de", subkey, "RFC 4493 CMAC K1");
+
+    AesCmac.HashData(key, [], tag);
+    aes.DecryptEcb(tag, subkey, PaddingMode.None);
+    subkey[0] ^= 0x80; // Remove the first bit of the padded empty block.
+    Equal("f7ddac306ae266ccf90bc11ee46d513b", subkey, "RFC 4493 CMAC K2");
+}
+
+static void TestCcmRfc3610Vector1()
+{
+    byte[] key = Hex("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf");
+    byte[] nonce = Hex("00000003020100a0a1a2a3a4a5");
+    byte[] aad = Hex("0001020304050607");
+    byte[] plaintext = Hex("08090a0b0c0d0e0f101112131415161718191a1b1c1d1e");
+    const string ciphertext = "588c979a61c663d2f066d0c2c0f989806d5f6b61dac384";
+    const string expectedTag = "17e8d12cfdf926e0";
+    const int tagSize = 8;
+    Span<byte> tag = stackalloc byte[tagSize];
+
+    foreach (bool useFallback in new[] { false, true })
+    {
+        using var mode = useFallback ? CreateFallbackCcm(key, nonce.Length, tagSize) : new Ccm(key, nonce.Length, tagSize);
+        string test = useFallback ? "RFC 3610 CCM fallback" : "RFC 3610 CCM preferred provider";
+        Span<byte> buffer = plaintext.ToArray();
+        mode.Encrypt(nonce, buffer, buffer, tag, aad);
+        Equal(ciphertext, buffer, $"{test} ciphertext");
+        Equal(expectedTag, tag, $"{test} tag");
+        mode.Decrypt(nonce, buffer, Hex(expectedTag), buffer, aad);
+        Check(buffer.SequenceEqual(plaintext), $"{test} in-place decryption");
+    }
 }

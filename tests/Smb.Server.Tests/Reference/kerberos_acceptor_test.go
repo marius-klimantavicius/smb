@@ -117,6 +117,16 @@ func TestPortKerberosAcceptor(t *testing.T) {
 		return
 	}
 
+	// Match the SPNEGO input in TestAuthenticator_RejectsNTLMMech.
+	ntlm := spnego.SPNEGOToken{Init: true, NegTokenInit: spnego.NegTokenInit{
+		MechTypes:      []asn1.ObjectIdentifier{{1, 3, 6, 1, 4, 1, 311, 2, 2, 10}},
+		MechTokenBytes: []byte("NTLMSSP\x00"),
+	}}
+	ntlmToken, err := ntlm.Marshal()
+	if err != nil {
+		t.Fatal("marshal synthetic NTLM mechanism token:", err)
+	}
+
 	// Present a fresh authenticator at the managed clock's expired-ticket check.
 	expiryAuthenticator, err := types.NewAuthenticator(testRealm, client)
 	if err != nil {
@@ -127,10 +137,10 @@ func TestPortKerberosAcceptor(t *testing.T) {
 
 	// The synthetic keytab and selected keys travel only through the child's stdin.
 	payload, err := json.Marshal(struct {
-		Keytab, ExpiryToken []byte
-		Now, End            time.Time
-		Exchanges           []portKerberosExchange
-	}{keytabBytes, expiryToken, now, end, exchanges})
+		Keytab, ExpiryToken, NtlmToken []byte
+		Now, End                       time.Time
+		Exchanges                      []portKerberosExchange
+	}{keytabBytes, expiryToken, ntlmToken, now, end, exchanges})
 	if err != nil {
 		t.Fatal("encode synthetic fixture:", err)
 	}
