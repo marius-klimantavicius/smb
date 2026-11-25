@@ -66,6 +66,8 @@ The session and file-operation request parsers take the full SMB message. On reu
 | `FramedConn.Underlying` | `UnderlyingStream` for stream construction. Socket construction exposes the socket and its network stream through `UnderlyingSocket` and `UnderlyingStream`. Pipe construction leaves both properties null. Use `leaveOpen: true` to retain ownership, as with Go's wrapper. |
 | `ErrFrameTooLarge` | Server writes exceeding `ServerMaximumMessageLength` throw `FrameTooLargeException`. Callers can also catch its base type `ArgumentOutOfRangeException` and read the payload size from `ActualValue`. |
 
+After you dispose a frame, a complete frame already buffered in the pipe is available to the next read while the writer is idle and open. This applies whether the previous payload was borrowed from the pipe or assembled across multiple reads.
+
 ## Ordinary-use differences and priority
 
 - The pinned Go probe and the public managed consumer parse a valid SMB 3.1.1 request, replace the ordered dialect and context collections, and observe a salt edit through the context's data. In C#, construct each context with its type and borrowed payload. Callers that own the payload can edit it through their writable memory.

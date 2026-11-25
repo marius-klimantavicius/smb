@@ -13,6 +13,8 @@ if (args is ["--measure-copies"])
 (string Name, Func<Task> Run)[] cases =
 [
     ("Coalesced and empty frames", CoalescedFrames),
+    ("Buffered frame after a borrowed body with the writer open", () => BufferedNextFrame(splitBody: false)),
+    ("Buffered frame after an assembled body with the writer open", () => BufferedNextFrame(splitBody: true)),
     ("Fragmented frame with slow consumer and a small pipe threshold", FragmentedFrame),
     ("Large frame round trip with pipe backpressure", LargeRoundTrip),
     ("Pipe buffers stay leased until the frame is disposed", FrameLease),
@@ -49,6 +51,51 @@ static async Task CoalescedFrames()
     using (var frame = (await connection.ReadMessageAsync())!)
         Equal(frame.Payload, 3);
     Check(await connection.ReadMessageAsync() is null);
+}
+
+static async Task BufferedNextFrame(bool splitBody)
+{
+    const int prefixLength = DirectTcpConnection.HeaderLength + 3;
+    // The partial frame pauses the writer, and the next frame alone is below the resume threshold.
+    var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: prefixLength, resumeWriterThreshold: prefixLength));
+    await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    byte[] frames = [0, 0, 0, 5, 1, 2, 3, 4, 5, 0, 0, 0, 2, 6, 7];
+
+    try
+    {
+        ValueTask<DirectTcpFrame> firstRead;
+        if (splitBody)
+        {
+            var prefixWrite = pipe.Writer.WriteAsync(frames.AsMemory(0, prefixLength));
+            Check(!prefixWrite.IsCompleted);
+            firstRead = receiver.ReadRequiredMessageAsync();
+            await prefixWrite;
+            Check(!firstRead.IsCompleted);
+        }
+        else
+        {
+            firstRead = receiver.ReadRequiredMessageAsync();
+        }
+
+        var finalWrite = pipe.Writer.WriteAsync(frames.AsMemory(splitBody ? prefixLength : 0));
+        using (var first = await firstRead)
+        {
+            Equal(first.Payload, 1, 2, 3, 4, 5);
+            Check(finalWrite.IsCompleted == splitBody);
+        }
+        Check(finalWrite.IsCompleted);
+        await finalWrite;
+
+        // Examining the next frame would make this read wait for more input.
+        var secondRead = receiver.ReadRequiredMessageAsync();
+        Check(secondRead.IsCompleted);
+        using var second = await secondRead;
+        Equal(second.Payload, 6, 7);
+    }
+    finally
+    {
+        await pipe.Writer.CompleteAsync();
+    }
 }
 
 static async Task FragmentedFrame()
