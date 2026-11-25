@@ -4,12 +4,12 @@ asn1tools	library	1	0	4	2	2	0	0	0	0
 client	library	8	6	50	34	13	3	0	0	0
 config	library	3	2	61	49	12	0	0	0	0
 credentials	library	2	3	87	80	5	2	0	0	0
-crypto	library	7	5	138	59	73	6	0	0	0
-crypto/common	library	1	0	11	7	4	0	0	0	0
-crypto/etype	library	1	0	22	9	12	1	0	0	0
-crypto/rfc3961	library	3	2	12	1	11	0	0	0	0
+crypto	library	7	5	138	119	18	1	0	0	0
+crypto/common	library	1	0	11	10	1	0	0	0	0
+crypto/etype	library	1	0	22	19	3	0	0	0	0
+crypto/rfc3961	library	3	2	12	2	10	0	0	0	0
 crypto/rfc3962	library	2	0	8	0	8	0	0	0	0
-crypto/rfc4757	library	4	1	9	0	9	0	0	0	0
+crypto/rfc4757	library	4	1	9	2	7	0	0	0	0
 crypto/rfc8009	library	2	0	15	4	11	0	0	0	0
 examples/example-AD.go	example	1	0	4	0	4	0	0	0	0
 examples/example.go	example	1	0	0	0	0	0	0	0	0
@@ -33,7 +33,7 @@ iana/trtype	library	1	0	1	1	0	0	0	0	0
 kadmin	library	3	2	22	17	5	0	0	0	0
 keytab	library	1	1	22	16	4	0	0	2	0
 krberror	library	1	1	16	16	0	0	0	0	0
-messages	library	9	9	204	136	24	19	25	0	0
+messages	library	9	9	204	144	49	8	3	0	0
 pac	library	11	6	139	82	29	2	3	23	0
 service	library	4	2	33	17	16	0	0	0	0
 spnego	library	4	4	74	55	19	0	0	0	0
