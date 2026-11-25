@@ -52,7 +52,7 @@ The bias fixture measures 100,000 fresh snapshots at both nine and fifteen entri
 
 ## Directory pages and compound query offsets
 
-Copy `directory_pages_test.go` into `smb/server` at the pinned revision. Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -v -run '^TestPortDirectoryPages$' ./smb/server` to exercise Go. The repository's `compare-pinned-go.sh` sends the same queries to the managed server.
+Copy `directory_pages_test.go` into `smb/server` at the pinned revision. Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -v -run '^TestPortDirectoryPages$' ./smb/server` to exercise Go. The repository's `compare-pinned-go.sh` sends the same queries to the managed server. The filesystem-information subtest checks all 256 information-class values in standalone and compound requests. For the three supported classes it checks every truncation boundary, the reported offsets and lengths, and the returned volume, size, and attribute bytes.
 
 The fixture opens one directory with three files. It checks the record chain, names, lengths, and end-of-enumeration status across retry, restart, and reopen. A 73-byte budget yields no entries. A retry with 74 bytes returns one padded 80-byte record. The multibyte name `é.txt` requires a budget of 76 bytes for the same 80-byte record. Successful enumeration marks the handle finished, even if only the first entry fit.
 

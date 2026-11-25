@@ -157,6 +157,64 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Errorf("QUERY_INFO: offset %d, pinned Go offset %d", offset, base+72)
 		}
 	}
+	t.Run("filesystem information", func(t *testing.T) {
+		checkFilesystemInformation(t, fc, session, tree, id)
+	})
+}
+
+func checkFilesystemInformation(t *testing.T, fc *transport.FramedConn, session uint64, tree uint32, id [16]byte) {
+	t.Helper()
+	endian := binary.LittleEndian
+	checked := 0
+	for class := 0; class <= 255; class++ {
+		var want []byte
+		switch byte(class) {
+		case wire.FileFsSizeInformation:
+			want = make([]byte, 24)
+			endian.PutUint64(want, 1<<40)
+			endian.PutUint64(want[8:], 1<<39)
+			endian.PutUint32(want[16:], 65537)
+		case wire.FileFsAttributeInformation:
+			want = append([]byte{5, 0, 2, 0, 6, 0, 0, 0, 6, 0, 0, 0}, wire.UTF16ToBytes("SMB")...)
+		case wire.FileFsVolumeInformation:
+			want = append([]byte{0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16, 0, 0, 0}, wire.UTF16ToBytes("SMBShare")...)
+		}
+		budgets := []int{128}
+		if want != nil {
+			for n := 0; n <= len(want)+1; n++ {
+				budgets = append(budgets, n)
+			}
+		}
+		for _, n := range budgets {
+			for _, compound := range []bool{false, true} {
+				req := buildQueryInfo(session, tree, id, byte(class))
+				req[66] = wire.InfoFilesystem
+				endian.PutUint32(req[68:], uint32(n))
+				endian.PutUint64(req[24:], uint64(50+2*checked))
+				hdr, msg, base := sendQuery(t, fc, session, tree, req, compound)
+				checked++
+				if want == nil {
+					if hdr.Status != wire.StatusInvalidParameter {
+						t.Fatalf("class %d: %x", class, hdr.Status)
+					}
+					continue
+				}
+				if hdr.Status != wire.StatusSuccess {
+					t.Fatalf("class %d length %d: %x", class, n, hdr.Status)
+				}
+				payloadSize := min(n, len(want))
+				if len(msg) != base+72+payloadSize {
+					t.Fatalf("class %d budget %d compound %v: got length %d, want %d", class, n, compound, len(msg), base+72+payloadSize)
+				}
+				body := msg[base+64:]
+				if endian.Uint16(body[2:]) != uint16(base+72) || endian.Uint32(body[4:]) != uint32(payloadSize) ||
+					!bytes.Equal(body[8:], want[:payloadSize]) {
+					t.Fatalf("class %d length %d compound %v: %x", class, n, compound, msg[base+64:])
+				}
+			}
+		}
+	}
+	t.Logf("matched %d replies across 256 classes", checked)
 }
 
 func sendQuery(t *testing.T, fc *transport.FramedConn, session uint64, tree uint32, request []byte, compound bool) (wire.Header, []byte, int) {
