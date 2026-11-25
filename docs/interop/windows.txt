@@ -1,0 +1,93 @@
+Windows Server 2022 | Native Windows to pinned Go
+Version     : 10.0.20348
+BuildNumber : 20348
+RequireSecuritySignature : False
+System error 121 has occurred.
+The semaphore timeout period has expired.
+
+Windows Server 2022 | Native Windows to managed server
+Version     : 10.0.20348
+BuildNumber : 20348
+RequireSecuritySignature : False
+System error 121 has occurred.
+The semaphore timeout period has expired.
+
+Windows Server 2022 | Managed SMB client on Windows to native Windows
+SMB dialect=Smb202 signing-required=False encrypted=False cipher=
+SMB Smb202 interop passed
+SMB dialect=Smb210 signing-required=False encrypted=False cipher=
+SMB Smb210 interop passed
+SMB dialect=Smb300 signing-required=False encrypted=False cipher=Aes128Ccm
+SMB Smb300 interop passed
+SMB dialect=Smb302 signing-required=False encrypted=False cipher=Aes128Ccm
+SMB Smb302 interop passed
+SMB dialect=Smb311 signing-required=False encrypted=False cipher=Aes128Gcm
+SMB Smb311 interop passed
+SMB dialect=Smb300 signing-required=False encrypted=True cipher=Aes128Ccm
+SMB Smb300 interop passed
+SMB dialect=Smb302 signing-required=False encrypted=True cipher=Aes128Ccm
+SMB Smb302 interop passed
+SMB dialect=Smb311 signing-required=False encrypted=True cipher=Aes128Gcm
+SMB Smb311 interop passed
+
+Windows Server 2022 | Managed Kerberos on Windows to MIT KDC
+des3-cbc-sha1-kd password AS, TGS, and service validation passed.
+des3-cbc-sha1-kd keytab AS, TGS, and service validation passed.
+aes128-cts-hmac-sha1-96 password AS, TGS, and service validation passed.
+aes128-cts-hmac-sha1-96 keytab AS, TGS, and service validation passed.
+aes256-cts-hmac-sha1-96 password AS, TGS, and service validation passed.
+aes256-cts-hmac-sha1-96 keytab AS, TGS, and service validation passed.
+aes128-cts-hmac-sha256-128 password AS, TGS, and service validation passed.
+aes128-cts-hmac-sha256-128 keytab AS, TGS, and service validation passed.
+aes256-cts-hmac-sha384-192 password AS, TGS, and service validation passed.
+aes256-cts-hmac-sha384-192 keytab AS, TGS, and service validation passed.
+rc4-hmac password AS, TGS, and service validation passed.
+rc4-hmac keytab AS, TGS, and service validation passed.
+Kerberos reference checks passed.
+
+Windows Server 2025 | Native Windows to pinned Go
+Version     : 10.0.26100
+BuildNumber : 26100
+RequireSecuritySignature : True
+System error 64 has occurred.
+The specified network name is no longer available.
+
+Windows Server 2025 | Native Windows to managed server
+Version     : 10.0.26100
+BuildNumber : 26100
+RequireSecuritySignature : True
+System error 64 has occurred.
+The specified network name is no longer available.
+
+Windows Server 2025 | Managed SMB client on Windows to native Windows
+SMB dialect=Smb202 signing-required=False encrypted=False cipher=
+SMB Smb202 interop passed
+SMB dialect=Smb210 signing-required=False encrypted=False cipher=
+SMB Smb210 interop passed
+SMB dialect=Smb300 signing-required=False encrypted=False cipher=Aes128Ccm
+SMB Smb300 interop passed
+SMB dialect=Smb302 signing-required=False encrypted=False cipher=Aes128Ccm
+SMB Smb302 interop passed
+SMB dialect=Smb311 signing-required=False encrypted=False cipher=Aes128Gcm
+SMB Smb311 interop passed
+SMB dialect=Smb300 signing-required=False encrypted=True cipher=Aes128Ccm
+SMB Smb300 interop passed
+SMB dialect=Smb302 signing-required=False encrypted=True cipher=Aes128Ccm
+SMB Smb302 interop passed
+SMB dialect=Smb311 signing-required=False encrypted=True cipher=Aes128Gcm
+SMB Smb311 interop passed
+
+Windows Server 2025 | Managed Kerberos on Windows to MIT KDC
+des3-cbc-sha1-kd password AS, TGS, and service validation passed.
+des3-cbc-sha1-kd keytab AS, TGS, and service validation passed.
+aes128-cts-hmac-sha1-96 password AS, TGS, and service validation passed.
+aes128-cts-hmac-sha1-96 keytab AS, TGS, and service validation passed.
+aes256-cts-hmac-sha1-96 password AS, TGS, and service validation passed.
+aes256-cts-hmac-sha1-96 keytab AS, TGS, and service validation passed.
+aes128-cts-hmac-sha256-128 password AS, TGS, and service validation passed.
+aes128-cts-hmac-sha256-128 keytab AS, TGS, and service validation passed.
+aes256-cts-hmac-sha384-192 password AS, TGS, and service validation passed.
+aes256-cts-hmac-sha384-192 keytab AS, TGS, and service validation passed.
+rc4-hmac password AS, TGS, and service validation passed.
+rc4-hmac keytab AS, TGS, and service validation passed.
+Kerberos reference checks passed.

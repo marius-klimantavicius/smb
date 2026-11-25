@@ -78,3 +78,18 @@ Linux .NET 10 connected to the native file service of each disposable Windows gu
 The self-contained .NET client also ran inside both Windows guests. Each guest passed the same five dialect workflows and three encryption-required transfer workflows against its native SMB service.
 
 In the reverse reference test, the pinned Go client passed 34 tests on each Windows server. One test skipped its symbolic-link branch when the fixture user could not create a remote reparse point. The test hardcodes the names `tmp` and `tmp2` for share enumeration. The fixture exported those names in addition to the configurable writable and read-only names.
+
+### Fixture identifiers and logs
+
+The official gokrb5 fixtures below are the Linux/amd64 images used for the profile, referral, timer and HTTP checks. The loopback fixture configuration selected TCP and set `noaddresses = true` to account for address translation. Published ports and disposable user credentials are supplied to the runners through environment variables. The Windows excerpts retain the OS build, status, dialect, cipher and KDC profile results. [Windows verification output](interop/windows.txt)
+
+| Image tag under `docker.io/jcmturner/gokrb5` | Manifest digest |
+| --- | --- |
+| `kdc-centos-default` | `sha256:efffbbc8f0a4255b63df7ce38dcdaceda25944108ff617a1d8386529fefba6df` |
+| `kdc-older` | `sha256:470174918c627caa279c2e2b3baadaf1a7c9ba4ec61e71c74d60b2136b72cc45` |
+| `kdc-latest` | `sha256:0df1171d24e0bf4ac6add6ca6f4a604f69e5d8c0891f01e158d7ad870cde95a7` |
+| `kdc-resdom` | `sha256:31bd0837cf3a77ab1d3ede7548d6cd168a5afbee7a6a01f970cd4a841d42cefa` |
+| `kdc-shorttickets` | `sha256:caafd05390d6e52ba1ef88580b124f3073e6d332037d75dcd67ffd7f4d5b817e` |
+| `http` | `sha256:372dfb026206560ac7be571e2b1b176eb2acc7996267024a22a7977a089d0a4e` |
+
+The pinned Go client and SPNEGO packages passed 21 selected KDC tests across these fixtures. They cover password and keytab login, six encryption types, failed login, next-KDC retry, invalid SPNs, cross-realm referrals, service acceptance, file upload, and client teardown. An additional run passed multi-threaded HTTP client use, and the short-ticket test passed its two-minute renewal loop. The two Go tests requiring a privileged native credential cache skipped in this run. The managed cache workflow used an MIT-issued FILE cache.
