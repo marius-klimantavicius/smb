@@ -469,7 +469,8 @@ internal sealed partial class ServerConnection
 
         if (previous == -1)
             return Error(output, StatusNoMoreFiles);
-        AppendInfoBuffer(output, entries.WrittenSpan);
+        // The pinned Go server writes the directory buffer offset from the start of the compound response.
+        QueryInfoResponseAppend(output, entries.WrittenSpan);
         open.EnumerationDone = true;
         return StatusSuccess;
     }
@@ -566,7 +567,8 @@ internal sealed partial class ServerConnection
             return Error(output, StatusNotSupported);
         }
 
-        AppendInfoBuffer(output, info.WrittenSpan[..(int)Math.Min(request.OutputBufferLength, (uint)info.WrittenCount)]);
+        QueryInfoResponseAppend(output,
+            info.WrittenSpan[..(int)Math.Min(request.OutputBufferLength, (uint)info.WrittenCount)]);
         return StatusSuccess;
     }
 
@@ -720,13 +722,6 @@ internal sealed partial class ServerConnection
 
     private static ulong AsFiletime(FiletimeTimestamp? exact, DateTimeOffset time) =>
         exact is { } timestamp ? TimeToFiletime(timestamp) : TimeToFiletime(time);
-
-    private static void AppendInfoBuffer(ArrayBufferWriter<byte> output, ReadOnlySpan<byte> data)
-    {
-        int start = output.WrittenCount;
-        QueryInfoResponseAppend(output, data);
-        WriteUInt16LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(start + 2)..], HeaderSize + 8);
-    }
 
     private static uint Attributes(BackendFileInfo info) => info.IsDir ? 0x10u : 0x20u;
 }
