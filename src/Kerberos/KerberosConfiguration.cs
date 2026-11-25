@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Security.Principal;
@@ -82,7 +83,18 @@ public sealed record KerberosLibraryDefaults
     public bool DnsCanonicalizeHostname { get; init; } = true;
     public bool DnsLookupKdc { get; init; }
     public bool DnsLookupRealm { get; init; }
-    public IReadOnlyList<IPAddress> ExtraAddresses { get; init; } = [];
+
+    /// <summary>Gets the configured extra addresses, or an empty list when unspecified.</summary>
+    /// <remarks>Assign null for a null JSON value, or an empty list for an empty JSON array.</remarks>
+    [AllowNull]
+    public IReadOnlyList<IPAddress> ExtraAddresses
+    {
+        get => ExtraAddressesForJson ?? [];
+        init => ExtraAddressesForJson = value;
+    }
+
+    internal IReadOnlyList<IPAddress>? ExtraAddressesForJson { get; private init; }
+
     public bool Forwardable { get; init; }
     public bool IgnoreAcceptorHostname { get; init; }
     public bool K5LoginAuthoritative { get; init; }
@@ -223,33 +235,56 @@ public sealed record KerberosLibraryDefaults
 
 public sealed record KerberosRealmConfiguration(string Name)
 {
-    private EndpointOrder kdcs = EndpointOrder.Empty;
-    private EndpointOrder passwordServers = EndpointOrder.Empty;
+    private EndpointOrder kdcs = EndpointOrder.Unspecified;
+    private EndpointOrder passwordServers = EndpointOrder.Unspecified;
 
+    /// <summary>Gets the configured KDCs, or an empty list when unspecified.</summary>
+    /// <remarks>Assign null for a null JSON value, or an empty list for an empty JSON array.</remarks>
+    [AllowNull]
     public IReadOnlyList<string> Kdcs
     {
         get => Volatile.Read(ref kdcs).Hosts;
-        init => kdcs = new(value);
+        init => kdcs = value is null ? EndpointOrder.Unspecified : new(value);
     }
-    public IReadOnlyList<string> AdminServers { get; init; } = [];
+
+    /// <summary>Gets the configured admin servers, or an empty list when unspecified.</summary>
+    /// <remarks>Assign null for a null JSON value, or an empty list for an empty JSON array.</remarks>
+    [AllowNull]
+    public IReadOnlyList<string> AdminServers
+    {
+        get => AdminServersForJson ?? [];
+        init => AdminServersForJson = value;
+    }
+
+    /// <summary>Gets the configured password servers, or an empty list when unspecified.</summary>
+    /// <remarks>Assign null for a null JSON value, or an empty list for an empty JSON array.</remarks>
+    [AllowNull]
     public IReadOnlyList<string> PasswordServers
     {
         get => Volatile.Read(ref passwordServers).Hosts;
-        init => passwordServers = new(value);
+        init => passwordServers = value is null ? EndpointOrder.Unspecified : new(value);
     }
-    public IReadOnlyList<string> MasterKdcs { get; init; } = [];
+
+    /// <summary>Gets the configured master KDCs, or an empty list when unspecified.</summary>
+    /// <remarks>Assign null for a null JSON value, or an empty list for an empty JSON array.</remarks>
+    [AllowNull]
+    public IReadOnlyList<string> MasterKdcs
+    {
+        get => MasterKdcsForJson ?? [];
+        init => MasterKdcsForJson = value;
+    }
+
     public string DefaultDomain { get; init; } = string.Empty;
+
+    internal IReadOnlyList<string>? KdcsForJson => Volatile.Read(ref kdcs).HostsForJson;
+    internal IReadOnlyList<string>? AdminServersForJson { get; private init; }
+    internal IReadOnlyList<string>? PasswordServersForJson => Volatile.Read(ref passwordServers).HostsForJson;
+    internal IReadOnlyList<string>? MasterKdcsForJson { get; private init; }
 
     // The Go parser's fallback splits the admin server at its first colon, even for IPv6.
     internal IReadOnlyList<string>? DefaultPasswordServerJsonValues
     {
         init => passwordServers = passwordServers with { JsonHosts = value };
-    }
-
-    internal IReadOnlyList<string> GetPasswordServersForJson()
-    {
-        EndpointOrder order = Volatile.Read(ref passwordServers);
-        return order.JsonHosts ?? order.Hosts;
     }
 
     internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref kdcs, static host => KerberosEndpoint.Parse(host.TrimEnd(), 88));
@@ -287,17 +322,18 @@ public sealed record KerberosRealmConfiguration(string Name)
         return endpoints;
     }
 
-    private sealed record EndpointOrder(IReadOnlyList<string> Source)
+    private sealed record EndpointOrder(IReadOnlyList<string>? Source)
     {
-        internal static readonly EndpointOrder Empty = new([]);
-        internal IReadOnlyList<string> Hosts { get; init; } = Array.AsReadOnly(Source.ToArray());
+        internal static readonly EndpointOrder Unspecified = new(Source: null);
+        internal IReadOnlyList<string> Hosts { get; init; } = Source is null ? [] : Array.AsReadOnly(Source.ToArray());
         internal IReadOnlyList<string>? JsonHosts { get; init; }
+        internal IReadOnlyList<string>? HostsForJson => Source is null ? null : JsonHosts ?? Hosts;
 
         // Lookups change the preference order while a realm may be in a hash collection.
         public bool Equals(EndpointOrder? other) => other is not null &&
             EqualityComparer<IReadOnlyList<string>>.Default.Equals(Source, other.Source);
 
-        public override int GetHashCode() => EqualityComparer<IReadOnlyList<string>>.Default.GetHashCode(Source);
+        public override int GetHashCode() => Source?.GetHashCode() ?? 0;
     }
 }
 
@@ -798,18 +834,22 @@ public sealed partial record KerberosConfiguration
             values.Add(host);
         }
 
-        IReadOnlyList<string> admin = Get("admin_server");
-        IReadOnlyList<string> passwords = Get("kpasswd_server");
-        bool useAdmin = passwords.Count == 0 && admin.Count != 0;
+        IReadOnlyList<string>? admin = Get("admin_server");
+        IReadOnlyList<string>? passwords = Get("kpasswd_server");
+        IReadOnlyList<string>? passwordJson = null;
+        if (passwords is null && admin is not null)
+        {
+            passwords = admin.Select(AdminPasswordEndpoint).ToArray();
+            passwordJson = admin.Select(host => host.Split(':', 2)[0] + ":464").ToArray();
+        }
         return new(name)
         {
             Kdcs = Get("kdc"), AdminServers = admin,
-            PasswordServers = useAdmin ? admin.Select(AdminPasswordEndpoint).ToArray() : passwords,
-            DefaultPasswordServerJsonValues = useAdmin ? admin.Select(host => host.Split(':', 2)[0] + ":464").ToArray() : null,
+            PasswordServers = passwords, DefaultPasswordServerJsonValues = passwordJson,
             MasterKdcs = Get("master_kdc"), DefaultDomain = domain
         };
 
-        IReadOnlyList<string> Get(string key) => servers.TryGetValue(key, out var values) ? values.AsReadOnly() : [];
+        IReadOnlyList<string>? Get(string key) => servers.TryGetValue(key, out var values) ? values.AsReadOnly() : null;
     }
 
     private static string AdminPasswordEndpoint(string server)
@@ -828,6 +868,9 @@ public sealed partial record KerberosConfiguration
     {
         switch (key)
         {
+            case "extra_addresses":
+                IPAddress[] addresses = value.Split(',').Select(static text => HostAddress.ParseIpLiteral(text)).OfType<IPAddress>().ToArray();
+                return addresses.Length == 0 ? defaults : defaults with { ExtraAddresses = [..defaults.ExtraAddresses, ..addresses] };
             case "clockskew":
                 return defaults.WithClockSkewNanoseconds(ParseDurationNanoseconds(value));
             case "renew_lifetime":
@@ -856,7 +899,6 @@ public sealed partial record KerberosConfiguration
             "dns_canonicalize_hostname" => defaults with { DnsCanonicalizeHostname = ParseBool(value) },
             "dns_lookup_kdc" => defaults with { DnsLookupKdc = ParseBool(value) },
             "dns_lookup_realm" => defaults with { DnsLookupRealm = ParseBool(value) },
-            "extra_addresses" => defaults with { ExtraAddresses = [..defaults.ExtraAddresses, ..value.Split(',').Select(static text => HostAddress.ParseIpLiteral(text)).OfType<IPAddress>()] },
             "forwardable" => defaults with { Forwardable = ParseBool(value) },
             "ignore_acceptor_hostname" => defaults with { IgnoreAcceptorHostname = ParseBool(value) },
             "k5login_authoritative" => defaults with { K5LoginAuthoritative = ParseBool(value) },

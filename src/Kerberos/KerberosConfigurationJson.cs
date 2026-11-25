@@ -41,7 +41,7 @@ public sealed partial record KerberosConfiguration
                 DNSCanonicalizeHostname = defaults.DnsCanonicalizeHostname,
                 DNSLookupKDC = defaults.DnsLookupKdc,
                 DNSLookupRealm = defaults.DnsLookupRealm,
-                ExtraAddresses = defaults.ExtraAddresses.Count == 0 ? null : defaults.ExtraAddresses.Select(FormatAddress),
+                ExtraAddresses = defaults.ExtraAddressesForJson?.Select(FormatAddress),
                 defaults.Forwardable,
                 defaults.IgnoreAcceptorHostname,
                 defaults.K5LoginAuthoritative,
@@ -64,11 +64,11 @@ public sealed partial record KerberosConfiguration
             Realms = configuredRealms?.Select(realm => new
             {
                 Realm = realm.Name,
-                AdminServer = NullIfEmpty(realm.AdminServers),
+                AdminServer = realm.AdminServersForJson,
                 realm.DefaultDomain,
-                KDC = NullIfEmpty(realm.Kdcs),
-                KPasswdServer = NullIfEmpty(realm.GetPasswordServersForJson()),
-                MasterKDC = NullIfEmpty(realm.MasterKdcs)
+                KDC = realm.KdcsForJson,
+                KPasswdServer = realm.PasswordServersForJson,
+                MasterKDC = realm.MasterKdcsForJson
             }),
             DomainRealm = configuredDomainRealms is null ? null :
                 GoJson.OrderByKey(configuredDomainRealms).ToDictionary(entry => entry.Key, entry => entry.Value)
@@ -76,8 +76,6 @@ public sealed partial record KerberosConfiguration
 
         return GoJson.SerializeIndented(configuration);
     }
-
-    private static IReadOnlyList<string>? NullIfEmpty(IReadOnlyList<string> values) => values.Count == 0 ? null : values;
 
     private static string FormatAddress(IPAddress address)
     {

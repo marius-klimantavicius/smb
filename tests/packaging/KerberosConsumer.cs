@@ -10,6 +10,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Smb.Kerberos;
@@ -78,8 +79,60 @@ CheckKeyGeneration(args[0]);
 CheckPasswordKeys(args[0]);
 CheckProfileSalts(args[0]);
 CheckProfileHashFactory();
+await CheckConfigurationListsAsync(args[0]);
 await CheckClientConfigAsync(args[0]);
 return await CheckMetadataAndLogging(args[0]);
+
+static async Task CheckConfigurationListsAsync(string fixtures)
+{
+    string[] expected = File.ReadAllLines(Path.Combine(fixtures, "configuration-empty-lists.txt"));
+    if (expected.Length != 32)
+        throw new InvalidOperationException("Expected 32 combinations from the Go list oracle.");
+
+    var config = new KerberosConfiguration { Realms = [new("X")] };
+    for (int mask = 0; mask < expected.Length; mask++)
+    {
+        var defaults = new KerberosLibraryDefaults();
+        var realm = new KerberosRealmConfiguration("X");
+        if ((mask & 1) != 0)
+            defaults = defaults with { ExtraAddresses = [] };
+        if ((mask & 2) != 0)
+            realm = realm with { AdminServers = [] };
+        if ((mask & 4) != 0)
+            realm = realm with { Kdcs = [] };
+        if ((mask & 8) != 0)
+            realm = realm with { PasswordServers = [] };
+        if ((mask & 16) != 0)
+            realm = realm with { MasterKdcs = [] };
+
+        config.SetDefaults(defaults with { });
+        config.ReplaceRealm(0, realm with { });
+        var copy = config with { };
+        if (copy.Defaults.ExtraAddresses is not { Count: 0 } || copy.Realms[0] is not
+            { AdminServers.Count: 0, Kdcs.Count: 0, PasswordServers.Count: 0, MasterKdcs.Count: 0 })
+            throw new InvalidOperationException($"Expected non-null empty configuration lists for combination {mask}.");
+
+        using var json = JsonDocument.Parse(copy.ToJson());
+        JsonElement entry = json.RootElement.GetProperty("Realms")[0];
+        string actual = string.Join(' ', mask.ToString(CultureInfo.InvariantCulture),
+            json.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses").GetRawText(),
+            entry.GetProperty("AdminServer").GetRawText(), entry.GetProperty("KDC").GetRawText(),
+            entry.GetProperty("KPasswdServer").GetRawText(), entry.GetProperty("MasterKDC").GetRawText());
+        if (actual != expected[mask])
+            throw new InvalidOperationException($"Expected <{expected[mask]}>, received <{actual}>.");
+    }
+
+    config.ReplaceRealm(0, config.Realms[0] with { AdminServers = ["admin.test:749"] });
+    string before = config.ToJson();
+    if ((await config.GetPasswordEndpointsAsync("X", tcp: true)).Single() != new KerberosEndpoint("admin.test", 464) ||
+        config.ToJson() != before)
+        throw new InvalidOperationException("The programmatic admin fallback changed the configured password list.");
+    config.ReplaceRealm(0, config.Realms[0] with { PasswordServers = null });
+    using var resetJson = JsonDocument.Parse(config.ToJson());
+    if (config.Realms[0].PasswordServers.Count != 0 ||
+        resetJson.RootElement.GetProperty("Realms")[0].GetProperty("KPasswdServer").ValueKind != JsonValueKind.Null)
+        throw new InvalidOperationException("Resetting the password list lost its empty lookup view or null JSON value.");
+}
 
 static async Task CheckClientConfigAsync(string fixtures)
 {

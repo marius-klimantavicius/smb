@@ -158,7 +158,9 @@ The [Go oracle](configuration_errors_oracle.go) compares `NewFromString` with `N
 
 ### Empty address and endpoint lists
 
-For a programmatically constructed configuration, pinned Go serializes an untouched `ExtraAddresses`, `AdminServer`, `KDC`, `KPasswdServer` or `MasterKDC` as JSON `null`. Assigning an empty slice to any one field changes that field to `[]`. A comparison of all 32 combinations against the managed package at `77a0389` matched only the all-untouched case. The package emitted `null` for all five fields in every case. The oracle prints the five members in the order listed here. [Go comparison](configuration_empty_lists_oracle.go)
+Pinned Go and the managed package serialize an unspecified `ExtraAddresses`, `AdminServer`, `KDC`, `KPasswdServer` or `MasterKDC` as JSON `null` and an explicitly empty list as `[]`. The managed properties return non-null empty lists in either case. Assign `null` in an initializer or `with` expression to restore the unspecified state. The NuGet consumer compares all 32 combinations with the pinned oracle through record copies and edits to a reusable configuration. [Go oracle](configuration_empty_lists_oracle.go) [Oracle output](configuration-empty-lists.txt) [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+Parsing leaves the lists unspecified when there are no corresponding realm directives or no valid extra IP addresses. A blank realm endpoint directive contributes one entry, and parsed admin servers still supply password endpoints when the password directive is absent. Programmatic admin fallback supplies lookup results without changing the password list in JSON. [Managed JSON tests](../ConfigurationJsonTests.cs) [Endpoint ordering tests](../ConfigurationEndpointOrderTests.cs)
 
 ## Replay the baseline
 
@@ -173,7 +175,8 @@ go run "$probe_dir/inventory.go" "$gokrb5"
 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_endpoint_order_oracle.go" \
   "$reference/configuration-endpoint-order.conf"
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_enctypes_oracle.go"
-GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_empty_lists_oracle.go"
+GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_empty_lists_oracle.go" \
+  | diff -u "$reference/configuration-empty-lists.txt" -
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_errors_oracle.go" \
   | diff -u "$reference/configuration-errors.txt" -
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_replacements_oracle.go" \

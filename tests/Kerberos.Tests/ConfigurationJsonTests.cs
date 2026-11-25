@@ -19,6 +19,7 @@ internal static class ConfigurationJsonTests
         };
         AssertJson("default", ReadJsonFixture("configuration-default.json"), portableDefaults.ToJson());
         CheckExactDurations(defaults);
+        CheckParsedAddressAndEndpointLists();
 
         var populated = KerberosConfiguration.Load(Reference("configuration-populated.conf"), out var warning);
         if (warning?.Kind != KerberosConfigurationError.UnsupportedDirective)
@@ -68,6 +69,56 @@ internal static class ConfigurationJsonTests
             throw new InvalidOperationException("Configuration overrides did not replace the parsed JSON values.");
 
         await CheckSectionsAsync();
+    }
+
+    private static void CheckParsedAddressAndEndpointLists()
+    {
+        const string input = """
+            [libdefaults]
+            extra_addresses =
+            extra_addresses = invalid
+            [realms]
+            MISSING.TEST = {
+                default_domain = missing.test
+            }
+            BLANK.TEST = {
+                admin_server =
+                kdc =
+                kpasswd_server =
+                master_kdc =
+            }
+            """;
+        var parsed = KerberosConfiguration.Parse(input);
+        using var empty = JsonDocument.Parse(parsed.ToJson());
+        JsonElement realms = empty.RootElement.GetProperty("Realms");
+        if (parsed.Defaults.ExtraAddresses.Count != 0 ||
+            empty.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses").ValueKind != JsonValueKind.Null)
+            throw new InvalidOperationException("A directive with no valid IP addresses changed the address list.");
+
+        CheckEndpoint("AdminServer", "");
+        CheckEndpoint("KDC", ":88");
+        CheckEndpoint("KPasswdServer", "");
+        CheckEndpoint("MasterKDC", "");
+
+        var populated = KerberosConfiguration.Parse("""
+            [libdefaults]
+            extra_addresses = 192.0.2.1,invalid,2001:db8::8
+            extra_addresses = invalid
+            extra_addresses = 192.0.2.1
+            """);
+        string[] addresses = ["192.0.2.1", "2001:db8::8", "192.0.2.1"];
+        using var json = JsonDocument.Parse(populated.ToJson());
+        if (!addresses.SequenceEqual(populated.Defaults.ExtraAddresses.Select(address => address.ToString())) ||
+            !addresses.SequenceEqual(json.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses")
+                .EnumerateArray().Select(address => address.GetString())))
+            throw new InvalidOperationException("Parsed extra addresses did not retain their values and order.");
+
+        void CheckEndpoint(string field, string blankValue)
+        {
+            if (realms[0].GetProperty(field).ValueKind != JsonValueKind.Null ||
+                realms[1].GetProperty(field).GetArrayLength() != 1 || realms[1].GetProperty(field)[0].GetString() != blankValue)
+                throw new InvalidOperationException($"Parsing did not distinguish an omitted {field} from a blank directive.");
+        }
     }
 
     private static void CheckExactDurations(KerberosConfiguration configuration)
