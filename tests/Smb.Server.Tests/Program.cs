@@ -31,6 +31,7 @@ if (args is ["--serve-go-fixture", var directory])
 [
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
+    ("Delete on close through a contained directory link", AliasDeleteOnClose),
     ("Custom backend failures preserve the connection", BackendFailures),
     ("Lock ranges and oplock breaks", Locks),
     ("Change notifications, cancel and tree teardown", Notifications),
@@ -180,6 +181,33 @@ static async Task Locks()
     await client.LockAsync(secondId, LockFlagSharedLock);
     await client.CloseAsync(firstId);
     await client.CloseAsync(secondId);
+}
+
+static async Task AliasDeleteOnClose()
+{
+    using var fixture = new Scratch();
+    string tree = Directory.CreateDirectory(Path.Combine(fixture.Path, "tree")).FullName;
+    string childPath = Path.Combine(tree, "child.txt");
+    File.WriteAllBytes(childPath, [3]);
+    try
+    {
+        Directory.CreateSymbolicLink(Path.Combine(fixture.Path, "alias"), "tree");
+    }
+    catch (Exception error) when (OperatingSystem.IsWindows() && error.HResult == unchecked((int)0x80070522))
+    {
+        Console.WriteLine("SKIP Operating system denied the privilege to create symlinks.");
+        return;
+    }
+
+    await using var server = Start(new LocalBackend(fixture.Path));
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+    var file = await client.CreateAsync("alias/child.txt", FileOpen, FileDeleteOnClose);
+    var fileId = new WireId(file.Body[64..80]);
+    Check((await client.ReadAsync(fileId, 1)).Body[16..].SequenceEqual(new byte[] { 3 }));
+    await client.CloseAsync(fileId);
+    Check(!File.Exists(childPath) && Directory.Exists(tree));
+    Check(new DirectoryInfo(Path.Combine(fixture.Path, "alias")).LinkTarget == "tree");
 }
 
 static async Task BackendFailures()

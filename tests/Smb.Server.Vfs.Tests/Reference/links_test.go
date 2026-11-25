@@ -2,6 +2,7 @@ package vfs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,7 +39,8 @@ func TestPortInShareLinkMetadata(t *testing.T) {
 	if info, err := open("alias.txt").Stat(ctx); err != nil || info.Name != "alias.txt" || info.Size != 3 || info.IsDir {
 		t.Fatalf("file alias stat: %+v, %v", info, err)
 	}
-	if info, err := open("alias-tree").Stat(ctx); err != nil || info.Name != "alias-tree" || !info.IsDir {
+	aliasDirectory := open("alias-tree")
+	if info, err := aliasDirectory.Stat(ctx); err != nil || info.Name != "alias-tree" || !info.IsDir {
 		t.Fatalf("directory alias stat: %+v, %v", info, err)
 	}
 	entries := make(map[string]FileInfo)
@@ -53,5 +55,28 @@ func TestPortInShareLinkMetadata(t *testing.T) {
 		if !exists || entry.IsDir || (runtime.GOOS == "linux" && entry.Size != int64(len(target))) {
 			t.Fatalf("link directory entry: %+v", entry)
 		}
+	}
+	child := filepath.Join(root, "tree", "child.txt")
+	if err := os.WriteFile(child, []byte{4}, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Remove(ctx, "alias-tree/child.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(child); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("child after remove: %v", err)
+	}
+	if err := aliasDirectory.(Renamer).Rename(ctx, "renamed-tree", false); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := aliasDirectory.Stat(ctx); err != nil || info.Name != "alias-tree" || !info.IsDir {
+		t.Fatalf("directory alias stat after rename: %+v, %v", info, err)
+	}
+	var listErr error
+	for _, err := range aliasDirectory.Enumerate(ctx, "*") {
+		listErr = err
+	}
+	if !errors.Is(listErr, os.ErrNotExist) {
+		t.Fatalf("directory alias listing after rename: %v", listErr)
 	}
 }

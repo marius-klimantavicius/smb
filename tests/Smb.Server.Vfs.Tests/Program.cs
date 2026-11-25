@@ -226,6 +226,12 @@ static void ShareLinks()
     IHandle back = backend.Open(new("tree/back.txt", CreateDisposition.Open));
     Check(back.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
     back.Close();
+    string removable = Path.Combine(directoryPath, "remove.txt");
+    File.WriteAllText(removable, "temporary file");
+    backend.Remove("alias-tree/remove.txt");
+    Check(!File.Exists(removable));
+    backend.Remove("alias-tree/back.txt");
+    Check(new System.IO.FileInfo(Path.Combine(directoryPath, "back.txt")).LinkTarget is null && File.Exists(target));
 
     var directory = backend.Open(new("", CreateDisposition.Open));
     var entries = directory.Enumerate("*").ToArray();
@@ -241,9 +247,20 @@ static void ShareLinks()
     Throws<UnauthorizedAccessException>(() => new LocalBackend(Path.Combine(root.Path, "alias-tree")));
 
     ((IRenamer)alias).Rename("renamed-alias.txt", false);
+    var originalDirectory = aliasTree.Stat();
     ((IRenamer)aliasTree).Rename("renamed-tree", false);
     Check(new System.IO.FileInfo(Path.Combine(root.Path, "renamed-alias.txt")).LinkTarget == "regular.txt");
     Check(new DirectoryInfo(Path.Combine(root.Path, "renamed-tree")).LinkTarget == "tree");
+    Check(aliasTree.Stat().Name == "alias-tree" && aliasTree.Stat().LastWrite == originalDirectory.LastWrite);
+    Throws<DirectoryNotFoundException>(() => aliasTree.Enumerate("*").ToArray());
+
+    string replacement = Path.Combine(root.Path, "replacement");
+    Directory.CreateDirectory(replacement);
+    File.CreateSymbolicLink(Path.Combine(replacement, "new-alias.txt"), Path.Combine("..", "regular.txt"));
+    Directory.CreateSymbolicLink(Path.Combine(root.Path, "alias-tree"), "replacement");
+    Check(aliasTree.Enumerate("*").Single().Name == "new-alias.txt");
+    Check(aliasTree.Stat().Name == "alias-tree" && aliasTree.Stat().LastWrite == originalDirectory.LastWrite);
+    backend.Remove("alias-tree");
     alias.Close();
     aliasTree.Close();
     backend.Remove("renamed-alias.txt");

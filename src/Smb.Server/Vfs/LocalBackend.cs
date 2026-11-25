@@ -33,7 +33,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         ArgumentNullException.ThrowIfNull(options);
         lock (_paths)
         {
-            var (entryPath, path, followedLink) = ResolveForOpen(options.Path);
+            string originalPath = SharePath(options.Path);
+            var (entryPath, path, followedLink) = ResolveSharePath(originalPath);
             var disposition = (CreateDisposition)options.Disposition;
             FileAttributes? attributes = GetAttributes(path);
             if (followedLink && (attributes is null || options.Append ||
@@ -62,7 +63,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 if (truncating || options.Append)
                     throw new IOException("Cannot open a directory with truncation or append flags.");
-                return new LocalHandle(this, path, name, file: null, append: false, OpenDirectory(path), linkPath);
+                return new LocalHandle(this, originalPath, path, name, file: null, append: false, OpenDirectory(path), linkPath);
             }
 
             bool append = options.Append && !truncating && disposition != CreateDisposition.Create;
@@ -98,7 +99,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     streamOptions.UnixCreateMode = null;
             }
 
-            return new LocalHandle(this, path, name, new FileStream(path, streamOptions), append, linkPath: linkPath);
+            return new LocalHandle(this, originalPath, path, name, new FileStream(path, streamOptions), append, linkPath: linkPath);
         }
     }
 
@@ -109,21 +110,22 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             string fullPath = SharePath(path);
             if (fullPath == Root)
                 throw new UnauthorizedAccessException("The share root cannot be removed.");
-            CheckPath(Path.GetDirectoryName(fullPath)!);
-            FileAttributes? attributes = GetAttributes(fullPath);
+            var (_, parent, _) = ResolveSharePath(Path.GetDirectoryName(fullPath)!);
+            string entry = Path.Combine(parent, Path.GetFileName(fullPath));
+            FileAttributes? attributes = GetAttributes(entry);
             if (attributes is FileAttributes link && link.HasFlag(FileAttributes.ReparsePoint))
             {
-                if (ResolveRelativeSymbolicLink(fullPath) is null)
+                if (ResolveRelativeSymbolicLink(entry) is null)
                     throw DeniedLink();
                 if (OperatingSystem.IsWindows() && link.HasFlag(FileAttributes.Directory))
-                    Directory.Delete(fullPath, recursive: false);
+                    Directory.Delete(entry, recursive: false);
                 else
-                    File.Delete(fullPath);
+                    File.Delete(entry);
             }
             else if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.Directory))
-                Directory.Delete(fullPath, recursive: true);
+                Directory.Delete(entry, recursive: true);
             else if (attributes.HasValue)
-                File.Delete(fullPath);
+                File.Delete(entry);
         }
     }
 
@@ -198,9 +200,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return fullPath;
     }
 
-    private (string EntryPath, string TargetPath, bool FollowedLink) ResolveForOpen(string path)
+    private (string EntryPath, string TargetPath, bool FollowedLink) ResolveSharePath(string fullPath)
     {
-        string fullPath = SharePath(path);
         CheckPath(Root);
         string entry = Root;
         string target = Root;
@@ -332,7 +333,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return read;
     }
 
-    private sealed class LocalHandle(LocalBackend backend, string path, string name, FileStream? file, bool append,
+    private sealed class LocalHandle(LocalBackend backend, string originalPath, string path, string name, FileStream? file, bool append,
         SafeFileHandle? directory = null, string? linkPath = null)
         : IHandle, ISetInfoer, IRenamer
     {
@@ -465,8 +466,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             lock (backend._paths)
             {
                 CheckOpen();
-                CheckPath(path);
-                var directory = new FileSystemEnumerable<FileInfo?>(path, DescribeEntry,
+                var (_, directoryPath, _) = backend.ResolveSharePath(originalPath);
+                var directory = new FileSystemEnumerable<FileInfo?>(directoryPath, DescribeEntry,
                     new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
                 entries = directory.OfType<FileInfo>().ToArray();
             }
@@ -486,7 +487,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             string name = entry.FileName.ToString();
             bool link = entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
-            if (link && backend.ResolveRelativeSymbolicLink(Path.Combine(path, name)) is null)
+            if (link && backend.ResolveRelativeSymbolicLink(entry.ToFullPath()) is null)
                 return null;
             // Go's directory enumeration reports the link entry. Stat on an open handle
             // reports the target because the backend already opened it for that handle.
