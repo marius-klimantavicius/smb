@@ -32,6 +32,8 @@ All ten Linux Release suites passed at `47257f2`, including the open-writer regr
 
 All ten Release suites at `8ed467e` passed on Windows Server 2022 and 2025, including both open-writer transport cases and the host flag tests. The same revision passed the pinned Go server replay on Linux. [Transport cases](../tests/Smb.Transport.Tests/Program.cs) · [Pinned replay](../tests/Smb.Server.Tests/compare-pinned-go.sh)
 
+At `c08a2d4`, all ten offline executables passed in Debug and Release on Linux. In separate clean archives, both configurations produced seven packages whose assemblies matched their build outputs byte for byte. Three consumers restored from each fresh local feed. Both host layouts ran and contained all 22 expected notices in each configuration. [Packaging commands](dependencies.md) · [Package and host checks](../tests/packaging/verify.py)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.

@@ -97,4 +97,6 @@ The repository keeps upstream license and notice files under `notices/` and `src
 
 Run `python3 tests/packaging/verify.py` with the .NET 10 SDK. The verifier restores from a fresh local feed, checks the seven library packages and runs three independent consumers. It also checks the two published host layouts byte for byte and runs each published host with `--help`. The single-file check uses the SDK's native apphost in a framework-dependent bundle so it can run offline. [Package verifier](../tests/packaging/verify.py)
 
+The default configuration is Release. Repeat with `python3 tests/packaging/verify.py --configuration Debug` to verify the Debug dependency graph, host and consumers. Each run compares the DLL in each package byte for byte with that configuration’s build output.
+
 The repository owner has deferred the license choice for the original C# contributions. The repository and NuGet packages leave that declaration open. Third-party files retain their recorded licenses and notices.

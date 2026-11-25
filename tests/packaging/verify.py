@@ -1,6 +1,7 @@
 """Verify the host distribution and NuGet consumers using only a fresh local feed."""
 
 from pathlib import Path
+import argparse
 import json
 import os
 import subprocess
@@ -163,7 +164,7 @@ def license_sources(name):
     return sources
 
 
-def inspect_package(feed, name):
+def inspect_package(feed, name, configuration):
     [package] = list(feed.glob(f"{name}.*.nupkg"))
     with zipfile.ZipFile(package) as archive:
         [nuspec] = [path for path in archive.namelist() if path.endswith(".nuspec")]
@@ -172,9 +173,13 @@ def inspect_package(feed, name):
         actual = {d.get("id") for d in metadata.findall(".//{*}dependency")}
         if metadata.findtext("{*}id") != name or actual != DEPENDENCIES[name]:
             raise ValueError(f"{package.name} declares {sorted(actual)}, expected {sorted(DEPENDENCIES[name])}")
-        if f"lib/net10.0/{name}.dll" not in archive.namelist():
+        assembly = f"lib/net10.0/{name}.dll"
+        if assembly not in archive.namelist():
             raise ValueError(f"No .NET 10 assembly in {package.name}")
         project = ROOT / "src" / name
+        built = project / "bin" / configuration / "net10.0" / f"{name}.dll"
+        if archive.read(assembly) != built.read_bytes():
+            raise ValueError(f"{package.name} does not contain the {configuration} build of {name}")
         notices = {f"licenses/{path.name}": path for path in license_sources(name)}
         if name != "Smb.Server":
             notices["THIRD-PARTY-NOTICES.txt"] = project / "THIRD-PARTY-NOTICES.txt"
@@ -211,10 +216,10 @@ def inspect_host(publish, command, env):
     print(f"{publish.name} passed with {len(expected)} original license and notice files.", flush=True)
 
 
-def verify_host(scratch, feed, env):
+def verify_host(scratch, feed, env, configuration):
     project = ROOT / "src" / "Smb.Host" / "Smb.Host.csproj"
     publish = scratch / "host-publish"
-    dotnet(ROOT, "publish", project, "-c", "Release", "--no-build", "-o", publish, env=env)
+    dotnet(ROOT, "publish", project, "-c", configuration, "--no-build", "-o", publish, env=env)
     deps = json.loads((publish / "Smb.Host.deps.json").read_text(encoding="utf-8"))
     actual = {key.split("/")[0]: entry["type"] for key, entry in deps["libraries"].items()}
     expected = dict.fromkeys(HOST_LIBRARIES | {"Smb.Host"}, "project")
@@ -231,27 +236,27 @@ def verify_host(scratch, feed, env):
         "-p:IncludeAllContentForSelfExtract=true", "-p:EnableSingleFileAnalyzer=false",
         f"-p:ArtifactsPath={scratch / 'single-file-artifacts'}",
     )
-    dotnet(ROOT, "restore", project, "--source", feed, *options,
+    dotnet(ROOT, "restore", project, "--source", feed, f"-p:Configuration={configuration}", *options,
            "-p:RestorePackagesWithLockFile=false", f"-p:NuGetLockFilePath={scratch / 'unused.lock.json'}", env=env)
     publish = scratch / "host-single-file"
-    dotnet(ROOT, "publish", project, "-c", "Release", "--no-restore", *options, "-o", publish, env=env)
+    dotnet(ROOT, "publish", project, "-c", configuration, "--no-restore", *options, "-o", publish, env=env)
     if (publish / "Smb.Host.dll").exists():
         raise ValueError("Single-file publish left Smb.Host.dll outside the bundle")
     apphost = publish / ("Smb.Host.exe" if os.name == "nt" else "Smb.Host")
     inspect_host(publish, [apphost], {**env, "DOTNET_BUNDLE_EXTRACT_BASE_DIR": str(scratch / "bundle")})
 
 
-def verify(scratch):
+def verify(scratch, configuration):
     feed = scratch / "feed"
     feed.mkdir()
     env = {**os.environ, "NUGET_PACKAGES": str(scratch / "package-cache")}
-    dotnet(ROOT, "restore", "Smb.slnx", "--locked-mode", "--source", feed, env=env)
-    dotnet(ROOT, "build", "Smb.slnx", "-c", "Release", "--no-restore", env=env)
-    verify_host(scratch, feed, env)
+    dotnet(ROOT, "restore", "Smb.slnx", "--locked-mode", "--source", feed, f"-p:Configuration={configuration}", env=env)
+    dotnet(ROOT, "build", "Smb.slnx", "-c", configuration, "--no-restore", env=env)
+    verify_host(scratch, feed, env, configuration)
     versions = {}
     for name in sorted(DEPENDENCIES):
-        dotnet(ROOT, "pack", ROOT / "src" / name, "-c", "Release", "--no-build", "-o", feed, env=env)
-        versions[name] = inspect_package(feed, name)
+        dotnet(ROOT, "pack", ROOT / "src" / name, "-c", configuration, "--no-build", "-o", feed, env=env)
+        versions[name] = inspect_package(feed, name, configuration)
 
     for name, program in CONSUMERS.items():
         consumer = scratch / name
@@ -262,12 +267,15 @@ def verify(scratch):
   <ItemGroup><PackageReference Include="{name}" Version="{versions[name]}" /></ItemGroup>
 </Project>
 ''')
-        dotnet(consumer, "restore", "--source", feed, env=env)
+        dotnet(consumer, "restore", "--source", feed, f"-p:Configuration={configuration}", env=env)
         arguments = ["--", ROOT / "tests" / "Kerberos.Tests" / "Reference"] if name == "Kerberos" else []
-        dotnet(consumer, "run", "-c", "Release", "--no-restore", *arguments, env=env)
+        dotnet(consumer, "run", "-c", configuration, "--no-restore", *arguments, env=env)
         print(f"{name} package consumer passed.", flush=True)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--configuration", choices=("Debug", "Release"), default="Release")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="smb-packages-") as directory:
-        verify(Path(directory))
+        verify(Path(directory), args.configuration)
