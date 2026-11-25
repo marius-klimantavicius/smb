@@ -8,7 +8,7 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `client` | 33 | 4 | 21 | 5 | 3 | 30 | 3 | 0 |
 | `config` | 11 | 10 | 0 | 0 | 1 | 11 | 0 | 0 |
-| `credentials` | 10 | 8 | 0 | 0 | 2 | 9 | 0 | 1 |
+| `credentials` | 10 | 8 | 0 | 0 | 2 | 10 | 0 | 0 |
 | `crypto` | 12 | 12 | 0 | 0 | 0 | 12 | 0 | 0 |
 | `crypto/rfc3961` | 2 | 2 | 0 | 0 | 0 | 2 | 0 | 0 |
 | `crypto/rfc4757` | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
@@ -21,7 +21,7 @@ The phase 0 upstream baseline and phase 2 Kerberos mapping cover **219 top-level
 | `service` | 9 | 9 | 0 | 0 | 0 | 7 | 1 | 1 |
 | `spnego` | 23 | 16 | 7 | 0 | 0 | 21 | 2 | 0 |
 | `types` | 27 | 27 | 0 | 0 | 0 | 27 | 0 | 0 |
-| **Total** | 219 | 180 | 28 | 5 | 6 | 201 | 12 | 6 |
+| **Total** | 219 | 180 | 28 | 5 | 6 | 202 | 12 | 5 |
 
 ## Reading the environment gates
 
@@ -143,7 +143,7 @@ The only upstream `t.Run` table contributes these six additional named results. 
 | [`TestCCache_GetClientCredentials`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/credentials/ccache_test.go#L61) | Local | Managed | The FILE-cache identity assertions cover username, realm and principal components in the derived credentials. [CredentialCacheIdentity](../CredentialCacheIdentityTests.cs) |
 | [`TestCCache_GetClientRealm`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/credentials/ccache_test.go#L82)<br>[`TestCCache_GetEntries`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/credentials/ccache_test.go#L118) | Local | Managed | The pinned CCACHE_TEST fixture yields TEST.GOKRB5 and two filtered entries. [runner L89](../Program.cs#L89) |
 | [`TestCCache_GetEntry`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/credentials/ccache_test.go#L96) | Local | Managed | The pinned FILE cache checks its header fields, principal types and components, filtered entries and service lookups. [FILE checks](../CredentialFileCacheTests.cs) |
-| [`TestImplementsInterface`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/credentials/credentials_test.go#L10) | Local | Uncovered | Go runtime conformance to goidentity.Identity has no corresponding managed interface assertion here. |
+| [`TestImplementsInterface`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/credentials/credentials_test.go#L10) | Local | Managed | The standalone credentials implement IKerberosIdentity. The public consumer checks metadata, authorization, attributes, expiration and redacted snapshots through that interface. [Interface checks](../CredentialIdentityTests.cs) |
 | [`TestCredentials_Marshal`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/credentials/credentials_test.go#L17) | Local | Managed | The zero-value gob round-trips between Go and .NET with the original identity metadata. [FILE and gob assertions](../CredentialFileCacheTests.cs) |
 
 ### `crypto`
