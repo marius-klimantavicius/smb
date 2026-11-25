@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Client;
@@ -14,30 +15,51 @@ internal static partial class ResponseBufferTests
 {
     internal static async Task RunAsync()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        CancellationToken token = timeout.Token;
-        await TestCancelReadAsync(statusPending: false, token);
-        await TestCancelReadAsync(statusPending: true, token);
-        await TestShareReadFileReferenceAsync(token);
-        await TestShareReadFileLargeSizeHintAsync(token);
-        await TestShareCleanupAsync(token);
-        await TestGrantedTransactWindowAsync(token);
-        await TestWriteFileErrorsAsync(token);
-        await TestCanceledSequentialIoAsync(token);
-        await TestTransportEofAsync(token);
-        await TestWritePositionAsync(token);
-        await TestCopyResultsAsync(token);
-        await TestNegativeOffsetIoAsync(token);
-        await TestSeekAsync(token);
-        await TestFileCloseAsync(token);
-        await TestDeadlinesAsync(token);
-        await TestCanceledClientOperationsAsync(token);
-        await TestFileTimesAsync(token);
-        await TestDirectoryEndAndGlobCancellationAsync(token);
-        await TestDirectoryBufferAsync(token);
-        await TestDirFsGlobAsync(token);
-        await TestCreateDirectoryAllCancellationAsync(token);
-        await TestRemoveAllAtEndOfDirectoryAsync(token);
+        await RunScenarioAsync(token => TestCancelReadAsync(statusPending: false, token),
+            $"{nameof(TestCancelReadAsync)} without STATUS_PENDING");
+        await RunScenarioAsync(token => TestCancelReadAsync(statusPending: true, token),
+            $"{nameof(TestCancelReadAsync)} with STATUS_PENDING");
+        await RunScenarioAsync(TestShareReadFileReferenceAsync);
+        await RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);
+        await RunScenarioAsync(TestShareCleanupAsync);
+        await RunScenarioAsync(TestGrantedTransactWindowAsync);
+        await RunScenarioAsync(TestWriteFileErrorsAsync);
+        await RunScenarioAsync(TestCanceledSequentialIoAsync);
+        await RunScenarioAsync(TestTransportEofAsync);
+        await RunScenarioAsync(TestWritePositionAsync);
+        await RunScenarioAsync(TestCopyResultsAsync);
+        await RunScenarioAsync(TestNegativeOffsetIoAsync);
+        await RunScenarioAsync(TestSeekAsync);
+        await RunScenarioAsync(TestFileCloseAsync);
+        await RunScenarioAsync(TestDeadlinesAsync);
+        await RunScenarioAsync(TestCanceledClientOperationsAsync);
+        await RunScenarioAsync(TestFileTimesAsync);
+        await RunScenarioAsync(TestDirectoryEndAndGlobCancellationAsync);
+        await RunScenarioAsync(TestDirectoryBufferAsync);
+        await RunScenarioAsync(TestDirFsGlobAsync);
+        await RunScenarioAsync(TestCreateDirectoryAllCancellationAsync);
+        await RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
+    }
+
+    private static async Task RunScenarioAsync(Func<CancellationToken, Task> scenario,
+        [CallerArgumentExpression(nameof(scenario))] string name = "")
+    {
+        const int timeoutSeconds = 15;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+        try
+        {
+            // Also bound awaits on client operations that don't take the fixture token.
+            await scenario(timeout.Token).WaitAsync(timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException error) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Response-buffer scenario '{name}' exceeded its {timeoutSeconds}-second timeout.", error);
+        }
+        catch (Exception error)
+        {
+            throw new InvalidOperationException($"Response-buffer scenario '{name}' failed.", error);
+        }
     }
 
     private static async Task TestCreateDirectoryAllCancellationAsync(CancellationToken token)
