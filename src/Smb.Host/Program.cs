@@ -89,9 +89,7 @@ try
     else if (mode == "custom-auth" || settings.ContainsKey("users"))
     {
         string json = await File.ReadAllTextAsync(Get("users", "users.json")).ConfigureAwait(false);
-        var users = JsonSerializer.Deserialize<UserEntry[]>(json) ??
-            throw new InvalidDataException("Expected an array of user credentials.");
-        authentication = NtlmServer.CreateFactory(new FileCredentials(users), serverName);
+        authentication = NtlmServer.CreateFactory(FileCredentials.Parse(json), serverName);
     }
     else
     {
@@ -200,21 +198,37 @@ static Dictionary<string, string?> ParseOptions(ReadOnlySpan<string> args)
 }
 
 internal sealed record UserEntry(
-    [property: JsonPropertyName("domain")] string Domain,
-    [property: JsonPropertyName("username")] string Username,
-    [property: JsonPropertyName("password")] string Password);
+    [property: JsonPropertyName("domain")] string? Domain,
+    [property: JsonPropertyName("username")] string? Username,
+    [property: JsonPropertyName("password")] string? Password);
 
-internal sealed class FileCredentials(IEnumerable<UserEntry> users) : ICredentialLookup
+internal sealed class FileCredentials : ICredentialLookup
 {
-    private readonly Dictionary<(string Domain, string User), byte[]> keys = users
-        .ToDictionary(user => (user.Domain.ToUpperInvariant(), user.Username.ToUpperInvariant()),
-            user => NtlmServer.ComputeResponseKey(user.Password, user.Username, user.Domain));
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private readonly Dictionary<(string Domain, string User), byte[]> keys = [];
+
+    private FileCredentials(IEnumerable<UserEntry?> users)
+    {
+        foreach (var entry in users)
+        {
+            string domain = entry?.Domain ?? string.Empty;
+            string username = entry?.Username ?? string.Empty;
+            var identity = CaseFold(domain, username);
+            if (!keys.ContainsKey(identity))
+                keys.Add(identity, NtlmServer.ComputeResponseKey(entry?.Password ?? string.Empty, username, domain));
+        }
+    }
+
+    public static FileCredentials Parse(string json) => new(JsonSerializer.Deserialize<UserEntry?[]>(json, JsonOptions) ?? []);
 
     public ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(string domain, string user, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!keys.TryGetValue((domain.ToUpperInvariant(), user.ToUpperInvariant()), out var bytes))
+        if (!keys.TryGetValue(CaseFold(domain, user), out var bytes))
             return ValueTask.FromResult<ReadOnlyMemory<byte>?>(null);
         return ValueTask.FromResult<ReadOnlyMemory<byte>?>(new ReadOnlyMemory<byte>(bytes.ToArray()));
     }
+
+    private static (string Domain, string User) CaseFold(string domain, string user) =>
+        (domain.ToLowerInvariant().ToUpperInvariant(), user.ToLowerInvariant().ToUpperInvariant());
 }

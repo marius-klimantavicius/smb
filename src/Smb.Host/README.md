@@ -19,6 +19,8 @@ dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir /path
 
 The upstream example password for `alice` is `secret`. The upstream example password for `bob` is `password123`. Use `--user NAME --domain DOMAIN` with the `SMB_PASSWORD` environment variable to replace the example accounts with one account, or use `--users` to configure multiple accounts.
 
+Credential JSON property names are case-insensitive. An omitted domain represents the empty domain. The first listed entry for a case-insensitive domain and username supplies the credentials.
+
 ```json
 [
   {"domain": "WORKGROUP", "username": "files", "password": "example-password"}

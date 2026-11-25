@@ -1,10 +1,12 @@
+using Smb.Authentication;
 using Smb.Host;
 using Smb.Server.Vfs;
 
 TestSparseFiles();
 TestNestedRename();
 TestBytePatterns();
-Console.WriteLine("Passed in-memory SMB host example tests.");
+await TestFileCredentialsAsync();
+Console.WriteLine("Passed SMB host example tests.");
 
 static void TestSparseFiles()
 {
@@ -84,6 +86,33 @@ static void TestBytePatterns()
     Check(root.Enumerate("?").Select(entry => entry.Name).SequenceEqual(["A", "a"]), "question mark consumes one byte");
     Check(root.Enumerate("??").Select(entry => entry.Name).SequenceEqual(["ab", "é"]), "two-byte names");
     Check(root.Enumerate("a*").Select(entry => entry.Name).SequenceEqual(["a", "ab"]), "case-sensitive wildcard");
+}
+
+static async Task TestFileCredentialsAsync()
+{
+    var credentials = FileCredentials.Parse("""
+        [
+          {"USERNAME":"guest", "PassWord":"first"},
+          {"Domain":"", "UserName":"GUEST", "password":"later"},
+          {"DoMaIn":"WORKGROUP", "UsErNaMe":"alice", "PaSsWoRd":"example"},
+          {"doMAIN":"workgroup", "username":"ALICE", "password":"override"},
+          {"domain":null, "username":"Kelly"}
+        ]
+        """);
+
+    await CheckKeyAsync("", "GUEST", "first", "guest", "");
+    await CheckKeyAsync("workgroup", "ALICE", "example", "alice", "WORKGROUP");
+    await CheckKeyAsync("", "KELLY", "", "Kelly", "");
+    Check(await credentials.LookupNtOwfV2Async("WORKGROUP", "guest", default) is null, "unconfigured identity");
+    Check(await FileCredentials.Parse("null").LookupNtOwfV2Async("", "guest", default) is null,
+        "empty credential file");
+
+    async Task CheckKeyAsync(string domain, string user, string password, string configuredUser, string configuredDomain)
+    {
+        ReadOnlyMemory<byte>? key = await credentials.LookupNtOwfV2Async(domain, user, default);
+        Check(key is { } actual && actual.Span.SequenceEqual(NtlmServer.ComputeResponseKey(password, configuredUser, configuredDomain)),
+            $"first credential for {domain}/{user}");
+    }
 }
 
 static IHandle Open(MemoryBackend backend, string path, CreateDisposition disposition, bool createDir = false) =>
