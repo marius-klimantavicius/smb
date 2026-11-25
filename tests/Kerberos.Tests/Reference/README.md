@@ -246,3 +246,5 @@ GOTOOLCHAIN=go1.22.2 go run "$reference/configuration_key_lowercase_oracle.go" -
 ```
 
 The Release runner passed on .NET 10.0.14 with Linux x64 ICU 74.2 and invariant globalization, and Windows x86 NLS and invariant globalization on Windows Server 2022 build 20348.587. The invariant runs used `DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0` for formatting tests that construct a named culture. A comparison through the two public parsers also matched stored domain keys and realm resolution in all four modes for 1,112,060 scalars placed inside `PROBE-<hex>-<scalar>.Example` keys. Config delimiters (`LF`, `#`, `;`, and `=`) were covered by the scalar digest.
+
+At `06ffe52`, the x64 Kerberos suite and cache consumer also passed on Windows Server 2022 and 2025 with both NLS and invariant globalization. The Linux integration run regenerated all 186 non-ASCII range rows and the scalar digest using Go 1.22.2, matched the source-table hash in the package notice, and passed the seven-package distribution check.
