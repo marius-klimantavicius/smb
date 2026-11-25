@@ -1,5 +1,14 @@
 // Run as a standalone console project referencing src/Kerberos/Kerberos.csproj.
 using Smb.Kerberos;
+using static Smb.Kerberos.KerberosIana.KeyUsage;
+
+if (args is ["--live-tgs", var configurationPath, var clientCachePath, var recipientCachePath, var serviceName])
+{
+    await CheckLiveTgsAsync(KerberosConfiguration.Load(configurationPath), CredentialCache.Load(clientCachePath),
+        CredentialCache.Load(recipientCachePath), serviceName);
+    Console.WriteLine("MIT KDC accepted both standalone TGS requests.");
+    return;
+}
 
 var reference = File.ReadLines(args[0]).Select(line => line.Split('\t', 2))
     .ToDictionary(fields => fields[0], fields => fields[1]);
@@ -18,6 +27,7 @@ void CheckFactoryDer(string name, KdcRequest request)
 
 var stamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
 CheckApplicationRequests(CredentialCache.Load(args[1]));
+CheckTgsFactories();
 
 void CheckApplicationRequests(CredentialCache cache)
 {
@@ -78,6 +88,108 @@ void CheckApplicationRequests(CredentialCache cache)
                     throw new InvalidDataException("The service did not accept the live AP-REQ for the cache client.");
             }
         }
+    }
+}
+
+void CheckTgsFactories()
+{
+    const string realm = "KDC.TEST";
+    var client = new PrincipalName(PrincipalNameType.Principal, "alice/admin");
+    var service = new PrincipalName(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
+    var recipient = new PrincipalName(PrincipalNameType.Principal, "bob");
+    var tgs = new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{realm}");
+    var tgt = new Ticket(5, "AUDIT.TEST", tgs, new(EncryptionType.Aes256CtsHmacSha1, 7, [1, 2, 3]));
+    var verifyingTgt = new Ticket(5, realm, tgs, new(EncryptionType.Aes256CtsHmacSha1, 9, [4, 5, 6]));
+    var key = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
+    DateTimeOffset timestamp = stamp.AddTicks(123456 * TimeSpan.TicksPerMicrosecond);
+    var clock = new FixedClock(timestamp);
+    const string configured = """
+        forwardable = true
+        canonicalize = true
+        proxiable = true
+        ticket_lifetime = 8h
+        renew_lifetime = 3h
+        kdc_default_options = 0x04000010
+        default_tgs_enctypes = aes128-cts-hmac-sha256-128 unsupported aes128-cts-hmac-sha1-96
+        """;
+
+    foreach (var (name, config, renewal) in new[]
+    {
+        ("default", "", false),
+        ("configured", configured, true),
+        ("empty-types", "default_tgs_enctypes = unsupported", true)
+    })
+    {
+        var configuration = KerberosConfiguration.Parse($"[libdefaults]\nnoaddresses = true\n{config}\n");
+        var ordinary = KdcRequest.CreateTgsRequest(realm, configuration, client, tgt, key, service, renewal, clock);
+        var u2u = KdcRequest.CreateUserToUserTgsRequest(realm, configuration, client, tgt, key, recipient, verifyingTgt, renewal, clock);
+        CheckRequest($"tgs-factory-{name}", ordinary, renewal);
+        CheckRequest($"u2u-tgs-factory-{name}", u2u, renewal);
+    }
+
+    void CheckRequest(string name, KdcRequest request, bool renewal)
+    {
+        byte[] wire = request.Encode();
+        KdcRequest decoded = KdcRequest.Decode(wire);
+        if (!wire.AsSpan().SequenceEqual(decoded.Encode()) || request.Renewal != renewal || decoded.Renewal ||
+            !decoded.HasPreauthentication || decoded.Body.Nonce >= int.MaxValue ||
+            decoded.Preauthentication is not [var pa] || pa.Type != KerberosIana.PreauthenticationType.PA_TGS_REQ)
+            throw new InvalidDataException($"Unexpected TGS request metadata for {name}.");
+
+        var ap = ApplicationRequest.Decode(pa.Value);
+        var auth = KerberosAuthenticator.Decode(KerberosCryptography.Decrypt(ap.Authenticator, key,
+            TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR));
+        const int checksumUsage = TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM;
+        if (auth.Time != stamp || auth.Microseconds != 123456 || auth.SequenceNumber is < 0 or > 0x3fffffff ||
+            auth.Checksum is not { } checksum ||
+            !KerberosCryptography.VerifyChecksum(decoded.Body.Encode(), key, checksumUsage, checksum))
+            throw new InvalidDataException($"Unexpected TGS authenticator for {name}.");
+
+        var body = request.Body with { Nonce = 42 };
+        var normalizedAp = ap with { Authenticator = ap.Authenticator with { Cipher = [] } };
+        var normalized = request with { Body = body, Preauthentication = [pa with { Value = normalizedAp.Encode() }] };
+        CheckDer(name, normalized.Encode());
+        var normalizedAuth = auth with
+        {
+            SequenceNumber = 42,
+            Checksum = checksum with { Value = KerberosCryptography.Checksum(body.Encode(), key, checksumUsage).Value }
+        };
+        CheckDer($"{name}-authenticator", normalizedAuth.Encode());
+    }
+}
+
+static async Task CheckLiveTgsAsync(KerberosConfiguration configuration, CredentialCache clientCache,
+    CredentialCache recipientCache, string serviceName)
+{
+    static CredentialCacheEntry GetTgt(CredentialCache cache) => cache.GetEntry(
+        new(PrincipalNameType.ServiceInstance, $"krbtgt/{cache.DefaultPrincipal.Realm}"))
+        ?? throw new InvalidDataException("Expected a TGT in the credential cache.");
+
+    CredentialCacheEntry client = GetTgt(clientCache);
+    CredentialCacheEntry recipient = GetTgt(recipientCache);
+    string realm = client.Client.Realm;
+    Ticket tgt = Ticket.Decode(client.Ticket);
+    var transport = new KdcTransport(configuration);
+    var service = new PrincipalName(PrincipalNameType.ServiceHost, serviceName);
+    var ordinary = KdcRequest.CreateTgsRequest(realm, configuration, client.Client.Principal, tgt, client.SessionKey, service);
+    await ExchangeAsync(ordinary, service);
+
+    var u2u = KdcRequest.CreateUserToUserTgsRequest(realm, configuration, client.Client.Principal, tgt, client.SessionKey,
+        recipient.Client.Principal, Ticket.Decode(recipient.Ticket));
+    KdcReply reply = await ExchangeAsync(u2u, recipient.Client.Principal);
+    byte[] ticket = KerberosCryptography.Decrypt(reply.Ticket.EncryptedPart, recipient.SessionKey, KDC_REP_TICKET);
+    if (ticket.Length == 0 || ticket[0] != 0x63)
+        throw new InvalidDataException("The recipient's TGT session key did not decrypt the user-to-user ticket.");
+
+    async Task<KdcReply> ExchangeAsync(KdcRequest request, PrincipalName expectedService)
+    {
+        KdcReply reply = KdcReply.Decode(await transport.ExchangeAsync(realm, request.Encode()));
+        KdcReplyPart part = KdcReplyPart.Decode(KerberosCryptography.Decrypt(reply.EncryptedPart, client.SessionKey,
+            TGS_REP_ENCPART_SESSION_KEY));
+        reply.VerifyTgsReply(request, part, configuration);
+        if (!reply.Ticket.Service.Matches(expectedService) || reply.Ticket.Realm != realm)
+            throw new InvalidDataException("The KDC returned a ticket for an unexpected service.");
+        return reply;
     }
 }
 

@@ -37,33 +37,56 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | --- | --- |
 | `NewAPReq` | `ApplicationRequest.Create(ticket, sessionKey, authenticator, flags)` presents an issued ticket and encrypts the authenticator with the ticket's session key. The encrypted authenticator carries the ticket's KVNO. Omitting `flags` gives the same 32 clear bits as Go. Callers can supply a `KerberosFlags` value directly. The managed client uses the same factory. |
 | `NewASReq`, `NewASReqForTGT`, `NewASReqForChgPasswd` | `KdcRequest.CreateAsRequest`, `CreateAsRequestForTgt`, and `CreateAsRequestForPasswordChange`. Each accepts the realm, configuration, client principal, and optional clock. The generic factory also accepts the service principal. The managed client uses the same factories. |
-| `NewTGSReq` | `KerberosClient.CreateTgsRequest` constructs the draft. `TgsExchangeAsync` and `GenerateAndExchangeTgsAsync` attach PA-TGS-REQ with the body checksum and encrypted authenticator. The offline factory taking the caller's TGT and session key is missing. |
-| `NewUser2UserTGSReq` | `KerberosClient.GetUserToUserTicketAsync` sends the request with the verifier TGT and `EncTktInSkey`. The offline factory taking both caller-supplied tickets and the session key, with the renewal argument, is missing. |
+| `NewTGSReq` | `KdcRequest.CreateTgsRequest(realm, configuration, client, tgt, sessionKey, service, renewal, clock)` returns an authenticated request using the caller's issued TGT and session key. The client exchange shares body construction and PA-TGS-REQ generation with this factory. |
+| `NewUser2UserTGSReq` | `KdcRequest.CreateUserToUserTgsRequest(realm, configuration, client, tgt, sessionKey, service, verifyingTgt, renewal, clock)` also includes the recipient's verifying TGT as the sole additional ticket and sets `EncTktInSkey` before checksumming the body. `KerberosClient.GetUserToUserTicketAsync` uses the same construction. |
 | `NewKRBError` | `KerberosErrorMessage.Create` uses UTC and supplies the current microsecond component. Its clock argument allows deterministic construction. |
 | `NewKRBPriv` | `new ProtectedMessageBody(...)` followed by `KerberosPrivateMessage.Encrypt(body, key)` covers the ordinary two-step Go result. The C# encrypted envelope and plaintext body are separate objects. |
 | `NewTicket` | Missing. Go issues a ticket for caller-supplied principals, validity times and a service keytab, generating and returning its session key. C# has `EncryptionKey.Generate`, `Keytab.GetEncryptionKey` and `KerberosCryptography.Encrypt` but lacks a ticket-part encoder and issuance helper for this operation. |
 | `MarshalTicketSequence` | `KdcRequestBody.AdditionalTickets` and `KerberosCredentialMessage.Tickets` expose embedded sequence encoding via their enclosing codecs. Internal `KdcRequestBody.WriteTickets` writes a universal sequence. `Ticket.EncodeSequence` returns the standalone retaggable `Asn1RawValue`. |
 
+Send the encoded authenticated request directly to the trusted KDC with `KdcTransport.ExchangeAsync`. `KerberosClient.TgsExchangeAsync` accepts the client request template and adds its own PA-TGS-REQ.
+
 ## Deterministic comparisons
 
-The Go oracle runs from the checkout at the pin and uses existing MIT vectors plus fixed synthetic data. The managed probe uses public APIs from a standalone project. The oracle normalizes the generated AS request's time and nonce and compares the authenticated plaintext for KRB-PRIV.
+The Go oracle runs from the checkout at the pin and uses existing MIT vectors plus fixed synthetic data. The managed probe uses public APIs from a standalone project. The comparisons normalize generated times and nonces and compare the authenticated plaintext for TGS-REQ and KRB-PRIV.
 
 | Case | Observation |
 | --- | --- |
 | Standalone AP request factory | The Go and managed factories produce KRB_AP_REQ version 5 with 32 clear option bits by default and preserve the supplied ticket. Decryption with the ticket session key yields the same authenticator DER with usage 7 for the TGT and 11 for the service ticket. The other usage fails in each case. The managed factory also round trips explicitly supplied option bits, including extension bits. |
 | Standalone AS request factories | Normalizing the nonce and clock gives identical DER for the default TGT, a configured service, and password change. A fourth case matches for an address-bearing request after omitting machine-specific interface addresses. Six more fixtures cover all three factories with empty and unknown-only enctype configurations. Each produces an empty enctype sequence. The managed client separately checks for a supported enctype before starting an exchange. Managed tests also verify local address inclusion and preservation of extended option bits. |
 | Password-change AS request, 8-hour ticket lifetime and configured 3-hour renew lifetime | Both constructors initialize empty PA-DATA and emit `a3 02 30 00`. Both use a 48-hour renewal interval for this request. C# preserves absent, empty and populated PA-DATA when reading and writing KDC messages. |
+| Standalone TGS request factories | Ordinary and user-to-user requests match for defaults, configured flags and lifetimes with renewal, and an unknown-only enctype configuration with renewal. Both include one PA-TGS-REQ with AP options clear. The AP-REQ presents the caller TGT and the authenticator carries its realm. Both implementations decrypt with usage 7 and verify the original body checksum with usage 6 before comparing the normalized request and authenticator DER. Only the user-to-user request emits additional tickets with the supplied recipient TGT. An unknown-only configuration emits the required empty enctype sequence. |
 | Ordinary TGS renewal and referrals | With no configured renew lifetime, both factories set the `Renew` and `Renewable` flags when renewal is requested. Changing `Renewal` leaves the encoded initial request byte-for-byte identical. A fresh decoder defaults the metadata to false. An ordinary referral generates the renewal flags from the metadata even when the initial wire flags differ. The normalized request DER matches the vectors from `kdc_renewal_oracle.go`. |
+| Managed user-to-user referral | The client preserves the verifying TGT and user-to-user options after a referral. The referral fixture decrypts each request with the corresponding session key and verifies the checksum over the transmitted body. |
+| Live standalone TGS requests | A disposable MIT KDC issued both a service ticket and a user-to-user ticket. The managed probe verified both replies using the requesting client's issued TGT session key. The separate recipient's issued TGT session key decrypted the user-to-user ticket. |
 | Two tickets in the request body | C# reproduces the Go body DER including context tag 11. The standalone ticket sequence also matches the complete universal SEQUENCE bytes and the constructed context-specific tag 0. |
 | Encrypted KDC reply part with application tag 26 | Both decode tag 26 and re-encode it as tag 25. The managed property reports the input tag. Explicitly setting it to 26 writes tag 26. |
 | KRB-PRIV body with optional microseconds and sequence number | Both implementations omit the optional integers when assigned zero and emit identical DER when both equal 7. |
 | Well-formed KRB-ERROR passed to the AP-REP decoder | Both return the decoded protocol error, including code 60 in the MIT fixture. The managed exception exposes the original error message via `ProtocolError`. |
 | KRB-CRED with the pinned MIT credential-part vector encrypted under a synthetic AES key | Go decrypts and exposes two ticket-info entries and nonce 42. The managed public API stops at the opaque encrypted-part model or raw decrypted bytes. |
 
+### Standalone TGS reply verification
+
+Call `reply.VerifyTgsReply(request, decryptedPart, configuration)` with the request as sent and the authenticated plaintext decoded from that reply. When the request omits its client name, pass the authenticated client principal as `client`. `configuration.Defaults.ClockSkew` determines the time tolerance. The optional `clock` defaults to `TimeProvider.System`.
+
+The fixtures use synthetic names, documentation-range IP addresses, nonce 42 and times relative to the verifier's clock. Each Go failure returns `false` with root cause `KRBMessage_Handling_Error`. Managed verification throws `KerberosException` with the listed code on a binding failure. [Pinned Go verifier](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/messages/KDCRep.go#L319-L359), [Go results](tgs-reply-verify.txt)
+
+| Case | Go result | Managed result |
+| --- | --- | --- |
+| Valid reply, reordered addresses, or client name type changed | `true`, `nil` | Returns normally |
+| Canonical service alias in the ticket and decrypted part | `true`, `nil` | Returns normally |
+| Client name, ticket realm, decrypted service realm, or nonce differs | `false`, with an error identifying the field | `BadMatch` |
+| Reply addresses differ in count or value, or the reply includes unsolicited addresses | `false`, with an address error | `BadAddress` |
+| Reply omits addresses | `true`, `nil` | Returns normally |
+| Authentication time or start time is within the configured tolerance | `true`, `nil` | Returns normally |
+| Both times fall outside the tolerance, or start time is omitted and authentication time falls outside the tolerance | `false`, with a clock skew error | `ClockSkew` |
+| Request omits the client name | `false`, with a client name error | Returns normally with the matching `client`, throws `BadMatch` for a mismatched `client`, or throws `ArgumentException` if it is absent |
+| Request or reply is an AS message | `TGSReq` and `TGSRep` are distinct types | `MessageType` |
+
 ## Follow-up scope
 
 - Expose the decrypted ticket model, direct and keytab-based ticket decryption, validity, PAC extraction and keytab-backed ticket issuance. Share the existing ticket checks with service acceptance.
-- Add standalone AP request authenticator decryption, AS reply verification, AS and TGS reply decryption, and offline factories for TGS and user-to-user TGS requests with PA-TGS-REQ attached. Make the decrypted KDC reply part available with the successful exchange result. Keep the long-term key lifetime explicit if an AS decryption helper returns it.
+- Add standalone AP request authenticator decryption, AS reply verification, and AS and TGS reply decryption. Make the decrypted KDC reply part available with the successful exchange result. Keep the long-term key lifetime explicit if an AS decryption helper returns it.
 - Add KRB-CRED credential-part decoding, its per-ticket metadata and caller-key decryption.
 
 ## Reproduce
@@ -84,6 +107,8 @@ git -C "$gokrb5" archive 47cd2e7744531465a983bf457bac38e6ad8f4684 | tar -x -C "$
 (cd "$probe_dir/gokrb5/v8" && go run -mod=readonly "$reference/messages_wire_oracle.go") > "$probe_dir/wire.tsv"
 grep '^as-factory-' "$probe_dir/wire.tsv" > "$probe_dir/as-request-factories.txt"
 cmp "$probe_dir/as-request-factories.txt" "$reference/as-request-factories.txt"
+(cd "$probe_dir/gokrb5/v8" && go run -mod=readonly "$reference/tgs_reply_verify_oracle.go") > "$probe_dir/tgs-reply-verify.txt"
+cmp "$probe_dir/tgs-reply-verify.txt" "$reference/tgs-reply-verify.txt"
 dotnet new console --output "$probe_dir/managed" --framework net10.0 --no-restore
 cp "$reference/messages_wire_probe.cs.txt" "$probe_dir/managed/Program.cs"
 dotnet add "$probe_dir/managed" reference "$repo/src/Kerberos/Kerberos.csproj"
@@ -92,5 +117,12 @@ dotnet run --project "$probe_dir/managed" --configuration Release -- "$probe_dir
 ```
 
 For the live AP-REQ comparison, use a FILE cache with a fresh TGT and one service ticket from the disposable MIT KDC. Pass the cache path to the Go oracle and use that oracle's output and the same cache as the managed probe's first two arguments. Pass the service keytab as the third argument to verify a fresh AP-REQ for the cache client with `KerberosService.Verify`.
+
+For the live TGS factory check, obtain a fresh TGT in each of two FILE caches for distinct principals in a disposable MIT realm. Supply the fixture's `krb5.conf`, both cache paths and the registered service principal to the managed probe.
+
+```sh
+dotnet run --project "$probe_dir/managed" --configuration Release -- \
+  --live-tgs "$krb5_conf" "$client_cache" "$recipient_cache" "$service_principal"
+```
 
 The pinned `go test ./messages`, the offline `Kerberos.Tests` Release runner, and both probes ran with Go 1.22.2 and .NET SDK 10.0.114 on Linux. The coverage table reflects the source audit plus these selected comparisons.

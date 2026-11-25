@@ -311,6 +311,59 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
 
     internal static PrincipalName CreatePasswordChangeService() => new(PrincipalNameType.Principal, ["kadmin", "changepw"]);
 
+    /// <summary>Creates a TGS request authenticated with the caller's issued TGT and its session key.</summary>
+    /// <remarks>The encryption type sequence is empty when the configuration resolves to no service ticket types.</remarks>
+    public static KdcRequest CreateTgsRequest(string realm, KerberosConfiguration configuration,
+        PrincipalName client, Ticket tgt, EncryptionKey sessionKey, PrincipalName service, bool renewal = false,
+        TimeProvider? clock = null)
+        => CreateTgsRequestTemplate(realm, configuration, client, service, renewal, clock, allowEmptyEncryptionTypes: true)
+            .WithTgsPreauthentication(client, tgt, sessionKey, clock);
+
+    /// <summary>Creates a TGS request for user-to-user authentication using the recipient's verifying TGT.</summary>
+    /// <remarks>Use the caller's TGT and its session key for authentication to the KDC.</remarks>
+    public static KdcRequest CreateUserToUserTgsRequest(string realm, KerberosConfiguration configuration,
+        PrincipalName client, Ticket tgt, EncryptionKey sessionKey, PrincipalName service, Ticket verifyingTgt,
+        bool renewal = false, TimeProvider? clock = null)
+    {
+        ArgumentNullException.ThrowIfNull(verifyingTgt);
+        return CreateTgsRequestTemplate(realm, configuration, client, service, renewal, clock, verifyingTgt,
+            allowEmptyEncryptionTypes: true).WithTgsPreauthentication(client, tgt, sessionKey, clock);
+    }
+
+    internal static KdcRequest CreateTgsRequestTemplate(string realm, KerberosConfiguration configuration,
+        PrincipalName client, PrincipalName service, bool renewal, TimeProvider? clock, Ticket? verifyingTgt = null,
+        bool allowEmptyEncryptionTypes = false)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentException.ThrowIfNullOrWhiteSpace(realm);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(client);
+
+        KdcRequestBody body = KdcRequestBody.Create(KdcRequestType.TicketGranting, realm, configuration.Defaults,
+            client, service, clock, renewal, allowEmptyEncryptionTypes);
+        if (verifyingTgt is not null)
+            body = body with { Options = body.Options.With(KerberosIana.FlagIndex.EncTktInSkey), AdditionalTickets = [verifyingTgt] };
+        return new(KdcRequestType.TicketGranting, body) { Renewal = renewal };
+    }
+
+    internal KdcRequest WithTgsPreauthentication(PrincipalName client, Ticket ticket, EncryptionKey sessionKey,
+        TimeProvider? clock)
+    {
+        ArgumentNullException.ThrowIfNull(ticket);
+        ArgumentNullException.ThrowIfNull(sessionKey);
+
+        KerberosAuthenticator authenticator = KerberosAuthenticator.Create(ticket.Realm, client, clock) with
+        {
+            Checksum = KerberosCryptography.Checksum(Body.Encode(), sessionKey,
+                KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM)
+        };
+        var ap = ApplicationRequest.Create(ticket, sessionKey, authenticator);
+        return this with
+        {
+            Preauthentication = [new(KerberosIana.PreauthenticationType.PA_TGS_REQ, ap.Encode()), .. Preauthentication]
+        };
+    }
+
     public static KdcRequest Decode(ReadOnlyMemory<byte> encoded)
     {
         int type = new AsnReader(encoded, AsnEncodingRules.DER).PeekTag().TagValue;

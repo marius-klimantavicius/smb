@@ -250,11 +250,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     /// <summary>Creates a TGS request template. The TGS exchange adds the AP-REQ to PA-DATA.</summary>
     public KdcRequest CreateTgsRequest(PrincipalName service, string realm, bool renewal = false)
-    {
-        ArgumentNullException.ThrowIfNull(service);
-        ArgumentException.ThrowIfNullOrWhiteSpace(realm);
-        return CreateTgsRequestTemplate(service, realm, renewal);
-    }
+        => CreateTgsRequestTemplate(service, realm, renewal);
 
     private KdcRequest PrepareExchangeRequest(KdcRequest request, KdcRequestType type)
     {
@@ -801,15 +797,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         for (int referral = 0; referral <= MaximumReferrals; referral++)
         {
             KdcRequestBody body = template.Body;
-            KerberosAuthenticator authenticator = KerberosAuthenticator.Create(grantingTicket.Ticket.Realm, Principal, options.TimeProvider) with
-            {
-                Checksum = KerberosCryptography.Checksum(body.Encode(), grantingTicket.SessionKey, 6)
-            };
-            var ap = ApplicationRequest.Create(grantingTicket.Ticket, grantingTicket.SessionKey, authenticator);
-            KdcRequest request = template with
-            {
-                Preauthentication = [new(PA_TGS_REQ, ap.Encode()), .. template.Preauthentication]
-            };
+            KdcRequest request = template.WithTgsPreauthentication(Principal, grantingTicket.Ticket,
+                grantingTicket.SessionKey, options.TimeProvider);
 
             KdcReply reply = await SendAsync(realm, request, cancellationToken).ConfigureAwait(false);
             KdcReplyPart part = reply.Decrypt(grantingTicket.SessionKey);
@@ -852,13 +841,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     }
 
     private KdcRequest CreateTgsRequestTemplate(PrincipalName service, string realm, bool renewal, Ticket? verifyingTicket = null)
-    {
-        KdcRequestBody body = KdcRequestBody.Create(KdcRequestType.TicketGranting, realm, configuration.Defaults,
-            Principal, service, options.TimeProvider, renewal);
-        if (verifyingTicket is not null)
-            body = body with { Options = body.Options.With(KerberosIana.FlagIndex.EncTktInSkey), AdditionalTickets = [verifyingTicket] };
-        return new(KdcRequestType.TicketGranting, body) { Renewal = renewal };
-    }
+        => KdcRequest.CreateTgsRequestTemplate(realm, configuration, Principal, service, renewal,
+            options.TimeProvider, verifyingTicket);
 
     private void VerifyReply(KdcRequest request, KdcReply reply, KdcReplyPart part)
         => reply.VerifyRequestBindings(request, part, Principal, configuration.Defaults.ClockSkew, options.TimeProvider);

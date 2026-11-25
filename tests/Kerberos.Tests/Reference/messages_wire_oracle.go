@@ -15,6 +15,7 @@ import (
 	"github.com/jcmturner/gokrb5/v8/credentials"
 	"github.com/jcmturner/gokrb5/v8/crypto"
 	"github.com/jcmturner/gokrb5/v8/iana/keyusage"
+	"github.com/jcmturner/gokrb5/v8/iana/patype"
 	"github.com/jcmturner/gokrb5/v8/messages"
 	"github.com/jcmturner/gokrb5/v8/test/testdata"
 	"github.com/jcmturner/gokrb5/v8/types"
@@ -24,6 +25,7 @@ func main() {
 	stamp := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 	emitASFactories(stamp)
 	emitAPRequests(stamp)
+	emitTGSFactories(stamp)
 	cfg := config.New()
 	cfg.LibDefaults.NoAddresses = true
 	cfg.LibDefaults.TicketLifetime = 8 * time.Hour
@@ -204,6 +206,86 @@ func emitASFactories(stamp time.Time) {
 		req, err = messages.NewASReqForChgPasswd(realm, cfg, client)
 		check(err)
 		emitRequest(test.name+"-password-change", req, cfg)
+	}
+}
+
+func emitTGSFactories(stamp time.Time) {
+	const realm = "KDC.TEST"
+	client := types.NewPrincipalName(1, "alice/admin")
+	tgt := messages.Ticket{
+		TktVNO: 5, Realm: "AUDIT.TEST", SName: types.NewPrincipalName(2, "krbtgt/"+realm),
+		EncPart: types.EncryptedData{EType: 18, KVNO: 7, Cipher: []byte{1, 2, 3}},
+	}
+	verifyingTGT := messages.Ticket{
+		TktVNO: 5, Realm: realm, SName: types.NewPrincipalName(2, "krbtgt/"+realm),
+		EncPart: types.EncryptedData{EType: 18, KVNO: 9, Cipher: []byte{4, 5, 6}},
+	}
+	key := types.EncryptionKey{KeyType: 17, KeyValue: []byte("0123456789abcdef")}
+	etype, err := crypto.GetEtype(key.KeyType)
+	check(err)
+	const checksumUsage = keyusage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM
+	const authUsage = keyusage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR
+	emitRequest := func(label string, req messages.TGSReq, cfg *config.Config, renewal bool) {
+		if req.Renewal != renewal || req.ReqBody.Nonce < 0 || req.ReqBody.Nonce >= 1<<31-1 ||
+			len(req.PAData) != 1 || req.PAData[0].PADataType != patype.PA_TGS_REQ {
+			panic("unexpected request metadata for " + label)
+		}
+		var ap messages.APReq
+		check(ap.Unmarshal(req.PAData[0].PADataValue))
+		plain, err := crypto.DecryptEncPart(ap.EncryptedAuthenticator, key, authUsage)
+		check(err)
+		var auth types.Authenticator
+		check(auth.Unmarshal(plain))
+		body, err := req.ReqBody.Marshal()
+		check(err)
+		if auth.Cksum.CksumType != etype.GetHashID() ||
+			!etype.VerifyChecksum(key.KeyValue, body, auth.Cksum.Checksum, checksumUsage) ||
+			auth.SeqNumber < 0 || auth.SeqNumber > 0x3fffffff || auth.Cusec < 0 || auth.Cusec >= 1000000 {
+			panic("unexpected authenticator for " + label)
+		}
+
+		// Normalize generated values after checking the original authenticator and body checksum.
+		generatedAt := req.ReqBody.Till.Add(-cfg.LibDefaults.TicketLifetime)
+		if !req.ReqBody.RTime.IsZero() {
+			req.ReqBody.RTime = stamp.Add(req.ReqBody.RTime.Sub(generatedAt))
+		}
+		req.ReqBody.Till, req.ReqBody.Nonce = stamp.Add(cfg.LibDefaults.TicketLifetime), 42
+		ap.EncryptedAuthenticator.Cipher = nil
+		req.PAData[0].PADataValue, err = ap.Marshal()
+		check(err)
+		emit(label, req.Marshal)
+		body, err = req.ReqBody.Marshal()
+		check(err)
+		auth.CTime, auth.Cusec, auth.SeqNumber = stamp, 123456, 42
+		auth.Cksum.Checksum, err = etype.GetChecksumHash(key.KeyValue, body, checksumUsage)
+		check(err)
+		emit(label+"-authenticator", auth.Marshal)
+	}
+
+	const configured = `forwardable = true
+canonicalize = true
+proxiable = true
+ticket_lifetime = 8h
+renew_lifetime = 3h
+kdc_default_options = 0x04000010
+default_tgs_enctypes = aes128-cts-hmac-sha256-128 unsupported aes128-cts-hmac-sha1-96
+`
+	for _, test := range []struct {
+		name, config string
+		renewal      bool
+	}{
+		{"default", "", false},
+		{"configured", configured, true},
+		{"empty-types", "default_tgs_enctypes = unsupported\n", true},
+	} {
+		cfg, err := config.NewFromString("[libdefaults]\nnoaddresses = true\n" + test.config)
+		check(err)
+		ordinary, err := messages.NewTGSReq(client, realm, cfg, tgt, key, types.NewPrincipalName(3, "HTTP/host.audit.test"), test.renewal)
+		check(err)
+		u2u, err := messages.NewUser2UserTGSReq(client, realm, cfg, tgt, key, types.NewPrincipalName(1, "bob"), test.renewal, verifyingTGT)
+		check(err)
+		emitRequest("tgs-factory-"+test.name, ordinary, cfg, test.renewal)
+		emitRequest("u2u-tgs-factory-"+test.name, u2u, cfg, test.renewal)
 	}
 }
 
