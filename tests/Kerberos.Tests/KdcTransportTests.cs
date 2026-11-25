@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Formats.Asn1;
 using System.Net;
 using System.Net.Sockets;
 using Smb.Kerberos;
@@ -38,6 +39,42 @@ internal static class KdcTransportTests
         {
         }
         await fixture;
+
+        using UdpClient udp = new(new IPEndPoint(IPAddress.Loopback, port));
+        var udpTransport = new KdcTransport(configuration with { Defaults = new() { UdpPreferenceLimit = 1465 } });
+        byte[] datagram = response[..4096];
+        fixture = ReplyUdpAsync(udp, request, datagram, deadline.Token);
+        result = await udpTransport.ExchangeAsync("FIXTURE", request, deadline.Token);
+        if (!result.AsSpan().SequenceEqual(datagram))
+            throw new InvalidOperationException("The 4096-byte KDC datagram was altered.");
+        await fixture;
+
+        if (OperatingSystem.IsLinux())
+        {
+            byte[] oversized = new KerberosErrorMessage(KerberosErrorCode.Generic, DateTimeOffset.UtcNow, 0, "FIXTURE",
+                new(PrincipalNameType.ServiceInstance, "krbtgt/FIXTURE")) { Data = new byte[4096] }.Encode();
+            fixture = ReplyUdpAsync(udp, request, oversized, deadline.Token);
+            result = await udpTransport.ExchangeAsync("FIXTURE", request, deadline.Token);
+            if (!result.AsSpan().SequenceEqual(oversized.AsSpan(0, 4096)))
+                throw new InvalidOperationException("The oversized KDC datagram did not match the pinned 4096-byte UDP result.");
+            try
+            {
+                KdcReply.Decode(result);
+                throw new InvalidOperationException("The truncated KDC packet decoded successfully.");
+            }
+            catch (AsnContentException)
+            {
+            }
+            await fixture;
+        }
+    }
+
+    private static async Task ReplyUdpAsync(UdpClient listener, byte[] expectedRequest, byte[] response, CancellationToken token)
+    {
+        UdpReceiveResult request = await listener.ReceiveAsync(token);
+        if (!request.Buffer.AsSpan().SequenceEqual(expectedRequest))
+            throw new InvalidOperationException("The UDP request was altered.");
+        await listener.SendAsync(response, request.RemoteEndPoint, token);
     }
 
     private static async Task ReplyAsync(TcpListener listener, byte[] expectedRequest, byte[] response, CancellationToken token, bool truncate = false)

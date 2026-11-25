@@ -39,6 +39,14 @@ public static class KerberosAsn
         return ((int)length, 1 + count);
     }
 
+    /// <summary>Returns the reference helper's length field size for a one-byte ASN.1 tag.</summary>
+    public static int GetLengthHeaderSize(ReadOnlySpan<byte> encoded)
+    {
+        if (encoded.Length < 2)
+            throw new AsnContentException("Truncated ASN.1 header.");
+        return encoded[1] < 128 ? 1 : 1 + (encoded[1] & 0x7F);
+    }
+
     public static byte[] AddApplicationTag(ReadOnlySpan<byte> contents, int tagNumber)
     {
         Asn1Tag tag = Application(tagNumber);

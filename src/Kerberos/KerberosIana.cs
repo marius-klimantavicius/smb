@@ -336,6 +336,7 @@ public static class KerberosIana
         public const int RequestAnonymous = 12;
         public const int TransitedPolicyChecked = 12;
         public const int OKAsDelegate = 13;
+        public const int CNameInAdditionalTicket = 14;
         public const int EncPARep = 15;
         public const int Canonicalize = 15;
         public const int DisableTransitedCheck = 26;

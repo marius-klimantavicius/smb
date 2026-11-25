@@ -1,6 +1,8 @@
 using System.Formats.Asn1;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace Smb.Kerberos;
@@ -216,6 +218,25 @@ public sealed record HostAddress(int Type, byte[] Address)
         byte[] bytes = address.GetAddressBytes();
         return new(bytes.Length == 4 ? 2 : 24, bytes);
     }
+
+    public IPAddress ToIpAddress() => (Type, Address.Length) switch
+    {
+        (2, 4) or (24, 16) => new(Address),
+        _ => throw new FormatException("The Kerberos host address is not a valid IPv4 or IPv6 address.")
+    };
+
+    /// <summary>Decodes an address value stored as a legacy ASN.1 OCTET STRING.</summary>
+    public string GetAddress()
+    {
+        var reader = new AsnReader(Address, AsnEncodingRules.DER);
+        return Encoding.UTF8.GetString(reader.ReadOctetString());
+    }
+
+    public static IReadOnlyList<HostAddress> GetLocalAddresses()
+        => NetworkInterface.GetAllNetworkInterfaces()
+            .Where(network => network.NetworkInterfaceType != NetworkInterfaceType.Loopback && network.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(network => network.GetIPProperties().UnicastAddresses)
+            .Select(address => FromIpAddress(address.Address)).ToArray();
 
     public bool Matches(HostAddress other) => Type == other.Type && Address.AsSpan().SequenceEqual(other.Address);
 

@@ -98,6 +98,14 @@ public sealed record KerberosRealmConfiguration(string Name)
     public string DefaultDomain { get; init; } = string.Empty;
 }
 
+public enum KerberosConfigurationError { Invalid, UnsupportedDirective }
+
+public sealed class KerberosConfigurationException(KerberosConfigurationError kind, string message, Exception? innerException = null)
+    : FormatException(message, innerException)
+{
+    public KerberosConfigurationError Kind { get; } = kind;
+}
+
 public sealed record KerberosConfiguration
 {
     private static readonly Regex DurationParts = new(@"\G(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|μs|ms|s|m|h)",
@@ -112,20 +120,38 @@ public sealed record KerberosConfiguration
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
-    public static KerberosConfiguration Load(string path)
+    public static KerberosConfiguration Load(string path) => Load(path, out _);
+
+    public static KerberosConfiguration Load(string path, out KerberosConfigurationException? warning)
     {
         using StreamReader reader = File.OpenText(path);
-        return Parse(reader);
+        return Parse(reader, out warning);
     }
 
-    public static KerberosConfiguration Parse(string input)
+    public static KerberosConfiguration Parse(string input) => Parse(input, out _);
+
+    public static KerberosConfiguration Parse(string input, out KerberosConfigurationException? warning)
     {
         using StringReader reader = new(input);
-        return Parse(reader);
+        return Parse(reader, out warning);
     }
 
-    public static KerberosConfiguration Parse(TextReader reader)
+    public static KerberosConfiguration Parse(TextReader reader) => Parse(reader, out _);
+
+    /// <summary>Parses Kerberos 5 settings and reports any skipped Kerberos 4 realm directives.</summary>
+    public static KerberosConfiguration Parse(TextReader reader, out KerberosConfigurationException? warning)
     {
+        ArgumentNullException.ThrowIfNull(reader);
+        try { return ParseCore(reader, out warning); }
+        catch (Exception exception) when (exception is FormatException or OverflowException)
+        {
+            throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, exception.Message, exception);
+        }
+    }
+
+    private static KerberosConfiguration ParseCore(TextReader reader, out KerberosConfigurationException? warning)
+    {
+        warning = null;
         var defaults = new KerberosLibraryDefaults();
         var domainRealms = new Dictionary<string, string>(StringComparer.Ordinal);
         var realms = new List<KerberosRealmConfiguration>();
@@ -168,6 +194,8 @@ public sealed record KerberosConfiguration
                 }
 
                 (string key, string value) = SplitPair(line);
+                if (realmName is not null && ignoredBlocks == 0 && key.StartsWith("v4_", StringComparison.OrdinalIgnoreCase))
+                    warning ??= new(KerberosConfigurationError.UnsupportedDirective, "Kerberos 4 realm directives are unsupported.");
                 if (value == "{")
                 {
                     if (realmName is null)
@@ -235,13 +263,25 @@ public sealed record KerberosConfiguration
         }
         else
         {
-            IReadOnlyList<string> hosts = Realms.FirstOrDefault(entry => entry.Name == realm)?.PasswordServers ?? [];
-            if (hosts.Count > 0)
-                return Shuffle(hosts, 464);
+            KerberosRealmConfiguration? configured = Realms.FirstOrDefault(entry => entry.Name == realm);
+            if (configured is { PasswordServers.Count: > 0 })
+                return Shuffle(configured.PasswordServers, 464);
+            if (configured is { AdminServers.Count: > 0 })
+            {
+                KerberosEndpoint[] endpoints = configured.AdminServers.Select(host => KerberosEndpoint.Parse(host, 0))
+                    .Where(host => host.Port != 0).Select(host => host with { Port = 464 }).ToArray();
+                if (endpoints.Length > 0)
+                {
+                    Random.Shared.Shuffle(endpoints);
+                    return endpoints;
+                }
+            }
         }
 
         throw new KerberosException(KerberosErrorCode.Generic, $"No password servers defined for realm {realm}.");
     }
+
+    private static KerberosEndpoint AdminPasswordEndpoint(string host) => new(KerberosEndpoint.Parse(host, 464).Host, 464);
 
     private static KerberosEndpoint[] Shuffle(IReadOnlyList<string> hosts, int defaultPort)
     {
@@ -277,7 +317,7 @@ public sealed record KerberosConfiguration
         IReadOnlyList<string> admin = Get("admin_server");
         IReadOnlyList<string> passwords = Get("kpasswd_server");
         if (passwords.Count == 0)
-            passwords = admin.Select(host => new KerberosEndpoint(KerberosEndpoint.Parse(host, 464).Host, 464).ToString()).ToArray();
+            passwords = admin.Select(host => AdminPasswordEndpoint(host).ToString()).ToArray();
         return new(name)
         {
             Kdcs = Get("kdc"), AdminServers = admin, PasswordServers = passwords,

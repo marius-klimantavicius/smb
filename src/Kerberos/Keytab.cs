@@ -11,6 +11,7 @@ public sealed record KeytabEntry(
 public sealed class Keytab
 {
     private readonly List<KeytabEntry> entries = [];
+    private int decodedEntryCount;
 
     public Keytab() : this(2) { }
 
@@ -79,6 +80,7 @@ public sealed class Keytab
         }
         while (records.Remaining >= 4);
 
+        result.decodedEntryCount = result.entries.Count;
         return result;
     }
 
@@ -120,10 +122,13 @@ public sealed class Keytab
     {
         stream.WriteByte(5);
         stream.WriteByte(Version);
-        foreach (KeytabEntry entry in entries)
+        for (int index = 0; index < entries.Count; index++)
         {
+            KeytabEntry entry = entries[index];
             using MemoryStream record = new();
-            WriteInt16(record, checked((short)(entry.Principal.Components.Count + (Version == 1 ? 1 : 0))));
+            // gokrb5 v8.4.4 preserves the normalized component count from v1 records it has read.
+            int count = entry.Principal.Components.Count + (Version == 1 && index >= decodedEntryCount ? 1 : 0);
+            WriteInt16(record, checked((short)count));
             WriteString(record, entry.Realm);
             foreach (string component in entry.Principal.Components)
                 WriteString(record, component);

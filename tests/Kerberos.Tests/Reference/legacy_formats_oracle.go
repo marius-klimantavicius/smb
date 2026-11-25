@@ -54,6 +54,14 @@ func main() {
 		panic("incorrect keytab reference fixture")
 	}
 	fmt.Printf("keytab-v1 %x\n", tab.Bytes())
+	encoded, err := keys.Marshal()
+	if err != nil || binary.LittleEndian.Uint16(encoded[6:8]) != 2 {
+		panic("unexpected gokrb5 version 1 keytab re-encoding")
+	}
+	if err := keytab.New().Unmarshal(encoded); err == nil {
+		panic("gokrb5 unexpectedly accepted its own version 1 keytab re-encoding")
+	}
+	fmt.Printf("keytab-v1-go-reencoded %x\n", encoded)
 }
 
 func writeCache(version byte) []byte {

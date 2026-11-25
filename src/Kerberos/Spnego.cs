@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Formats.Asn1;
+using System.Net;
 
 namespace Smb.Kerberos;
 
@@ -25,18 +26,37 @@ public enum GssContextFlags : uint
     Transferable = 256
 }
 
-public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]? MechanismToken)
+public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]? MechanismToken) : IGssContextToken
 {
     public byte[]? RequestFlags { get; init; }
     public int UnusedRequestFlagBits { get; init; }
     public byte[]? MechanismListMic { get; init; }
+
+    public static SpnegoInitialToken FromKerberos(KerberosMechanismToken token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        if (token.Request is null)
+            throw new ArgumentException("SPNEGO initiation requires a Kerberos application request.", nameof(token));
+        return new([Spnego.KerberosOid], token.Encode());
+    }
 
     public static SpnegoInitialToken Decode(ReadOnlyMemory<byte> encoding)
     {
         var reader = new AsnReader(encoding, AsnEncodingRules.DER);
         if (reader.PeekTag().HasSameClassAndValue(KerberosAsn.Application(0)))
             return Spnego.Decode(encoding).Initial ?? throw new AsnContentException("Expected SPNEGO initial token.");
-        return Read(reader);
+        SpnegoInitialToken token = Read(reader);
+        reader.ThrowIfNotEmpty();
+        return token;
+    }
+
+    byte[] IGssContextToken.Encode() => Encode();
+
+    public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
+    {
+        if (!Mechanisms.Any(Spnego.IsKerberosMechanism))
+            return new(GssStatus.BadMechanism, "No supported mechanism was offered.");
+        return Spnego.VerifyMechanismToken(MechanismToken, service, clientAddress);
     }
 
     public byte[] Encode(bool includeGssHeader = true)
@@ -63,7 +83,9 @@ public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]
 
     internal static SpnegoInitialToken Read(AsnReader body)
     {
-        AsnReader reader = KerberosAsn.ReadField(body, 0).ReadSequence();
+        AsnReader choice = KerberosAsn.ReadField(body, 0);
+        AsnReader reader = choice.ReadSequence();
+        choice.ThrowIfNotEmpty();
         var mechanisms = KerberosAsn.Read(reader, 0, field =>
         {
             var result = new List<string>();
@@ -82,12 +104,19 @@ public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]
     }
 }
 
-public sealed record SpnegoResponseToken(SpnegoState State, string? SupportedMechanism = null, byte[]? ResponseToken = null)
+public sealed record SpnegoResponseToken(SpnegoState State, string? SupportedMechanism = null, byte[]? ResponseToken = null) : IGssContextToken
 {
     public byte[]? MechanismListMic { get; init; }
 
     public static SpnegoResponseToken Decode(ReadOnlyMemory<byte> encoding)
         => Spnego.Decode(encoding).Response ?? throw new AsnContentException("Expected SPNEGO response token.");
+
+    public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
+    {
+        if (!Spnego.IsKerberosMechanism(SupportedMechanism))
+            return new(GssStatus.BadMechanism, "No supported mechanism was specified.");
+        return Spnego.VerifyMechanismToken(ResponseToken, State == SpnegoState.Reject ? null : service, clientAddress);
+    }
 
     public byte[] Encode()
     {
@@ -108,7 +137,9 @@ public sealed record SpnegoResponseToken(SpnegoState State, string? SupportedMec
 
     internal static SpnegoResponseToken Read(AsnReader body)
     {
-        AsnReader reader = KerberosAsn.ReadField(body, 1).ReadSequence();
+        AsnReader choice = KerberosAsn.ReadField(body, 1);
+        AsnReader reader = choice.ReadSequence();
+        choice.ThrowIfNotEmpty();
         var state = KerberosAsn.Read(reader, 0, static field => field.ReadEnumeratedValue<SpnegoState>());
         string? mechanism = KerberosAsn.HasField(reader, 1)
             ? KerberosAsn.Read(reader, 1, static field => field.ReadObjectIdentifier()) : null;
@@ -131,18 +162,48 @@ public static class Spnego
         AsnReader reader = new(encoding, AsnEncodingRules.DER);
         if (reader.PeekTag().HasSameClassAndValue(KerberosAsn.Application(0)))
         {
-            reader = reader.ReadSequence(KerberosAsn.Application(0));
-            if (reader.ReadObjectIdentifier() != SpnegoOid)
+            AsnReader outer = reader.ReadSequence(KerberosAsn.Application(0));
+            reader.ThrowIfNotEmpty();
+            if (outer.ReadObjectIdentifier() != SpnegoOid)
                 throw new AsnContentException("Unexpected SPNEGO mechanism identifier.");
+            return ReadNegotiationToken(outer);
         }
-        else if (!KerberosAsn.HasField(reader, 1))
+        if (!KerberosAsn.HasField(reader, 1))
             throw new AsnContentException("Expected a SPNEGO negotiation token.");
+        return ReadNegotiationToken(reader);
+    }
 
+    public static (SpnegoInitialToken? Initial, SpnegoResponseToken? Response) DecodeNegotiationToken(ReadOnlyMemory<byte> encoding)
+        => ReadNegotiationToken(new(encoding, AsnEncodingRules.DER));
+
+    private static (SpnegoInitialToken? Initial, SpnegoResponseToken? Response) ReadNegotiationToken(AsnReader reader)
+    {
         if (KerberosAsn.HasField(reader, 0))
-            return (SpnegoInitialToken.Read(reader), null);
+        {
+            SpnegoInitialToken initial = SpnegoInitialToken.Read(reader);
+            reader.ThrowIfNotEmpty();
+            return (initial, null);
+        }
         if (KerberosAsn.HasField(reader, 1))
-            return (null, SpnegoResponseToken.Read(reader));
+        {
+            SpnegoResponseToken response = SpnegoResponseToken.Read(reader);
+            reader.ThrowIfNotEmpty();
+            return (null, response);
+        }
         throw new AsnContentException("Unknown SPNEGO negotiation token type.");
+    }
+
+    internal static bool IsKerberosMechanism(string? oid) => oid is KerberosOid or MicrosoftKerberosOid;
+
+    internal static GssContextResult VerifyMechanismToken(byte[]? token, KerberosService? service, IPAddress? clientAddress)
+    {
+        if (token is not { Length: > 0 })
+            return new(GssStatus.ContinueNeeded);
+        try { return KerberosMechanismToken.Decode(token).Verify(service, clientAddress); }
+        catch (Exception exception) when (exception is AsnContentException or KerberosException or OverflowException)
+        {
+            return new(GssStatus.DefectiveToken, exception.Message);
+        }
     }
 
     public static ApplicationRequest DecodeKerberosRequest(ReadOnlyMemory<byte> encoding)
@@ -171,20 +232,45 @@ public static class Spnego
     }
 }
 
-public sealed class KerberosMechanismToken
+public sealed class SpnegoToken : IGssContextToken
 {
+    public SpnegoInitialToken? Initial { get; }
+    public SpnegoResponseToken? Response { get; }
+
+    public SpnegoToken(SpnegoInitialToken initial)
+        => Initial = initial ?? throw new ArgumentNullException(nameof(initial));
+
+    public SpnegoToken(SpnegoResponseToken response)
+        => Response = response ?? throw new ArgumentNullException(nameof(response));
+
+    public static SpnegoToken Decode(ReadOnlyMemory<byte> encoding)
+    {
+        var (initial, response) = Spnego.Decode(encoding);
+        return initial is not null ? new(initial) : new(response!);
+    }
+
+    public byte[] Encode() => Initial?.Encode() ?? Response!.Encode();
+
+    public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
+        => Initial?.Verify(service, clientAddress) ?? Response!.Verify(service, clientAddress);
+}
+
+public sealed class KerberosMechanismToken : IGssContextToken
+{
+    public string Oid => Spnego.KerberosOid;
     public ApplicationRequest? Request { get; }
     public ApplicationReply? Reply { get; }
     public KerberosErrorMessage? Error { get; }
 
-    public KerberosMechanismToken(ApplicationRequest request) => Request = request;
-    public KerberosMechanismToken(ApplicationReply reply) => Reply = reply;
-    public KerberosMechanismToken(KerberosErrorMessage error) => Error = error;
+    public KerberosMechanismToken(ApplicationRequest request) => Request = request ?? throw new ArgumentNullException(nameof(request));
+    public KerberosMechanismToken(ApplicationReply reply) => Reply = reply ?? throw new ArgumentNullException(nameof(reply));
+    public KerberosMechanismToken(KerberosErrorMessage error) => Error = error ?? throw new ArgumentNullException(nameof(error));
 
     public static KerberosMechanismToken Decode(ReadOnlyMemory<byte> encoding)
     {
         AsnReader reader = new(encoding, AsnEncodingRules.DER);
         AsnReader outer = reader.ReadSequence(KerberosAsn.Application(0));
+        reader.ThrowIfNotEmpty();
         if (outer.ReadObjectIdentifier() != Spnego.KerberosOid)
             throw new AsnContentException("Unexpected Kerberos GSS mechanism identifier.");
         ReadOnlySpan<byte> id = outer.ReadEncodedValue().Span;
@@ -192,6 +278,7 @@ public sealed class KerberosMechanismToken
             throw new AsnContentException("Invalid Kerberos GSS token identifier.");
 
         ReadOnlyMemory<byte> data = outer.ReadEncodedValue();
+        outer.ThrowIfNotEmpty();
         return id[0] switch
         {
             1 => new(ApplicationRequest.Decode(data)),
@@ -208,5 +295,20 @@ public sealed class KerberosMechanismToken
         if (Reply is not null)
             return Spnego.Wrap(Spnego.KerberosOid, [2, 0, .. Reply.Encode()]);
         return Spnego.Wrap(Spnego.KerberosOid, [3, 0, .. Error!.Encode()]);
+    }
+
+    public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
+    {
+        if (Error is not null)
+            return new(GssStatus.Unavailable) { ProtocolError = Error };
+        if (Reply is not null)
+            return new(GssStatus.Failure, "Kerberos AP-REP verification is unavailable.");
+        if (service is null)
+            return new(GssStatus.NoCredentials, "A Kerberos acceptor is required to verify the application request.");
+        try { return new(GssStatus.Complete) { Context = service.Verify(Request!, clientAddress) }; }
+        catch (KerberosException exception)
+        {
+            return new(GssStatus.DefectiveToken, exception.Message) { ProtocolError = exception.ProtocolError };
+        }
     }
 }

@@ -86,19 +86,34 @@ Equal(3, cache.Entries.Count);
 Equal(2, cache.GetEntries().Count());
 using (var cachedClient = KerberosClient.FromCredentialCache(cache, new()))
     Equal("testuser1", cachedClient.Principal.ToString());
+byte[]? reencodedVersionOne = null;
 foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "legacy-formats.txt")))
 {
     string[] pair = line.Split(' ', 2);
-    if (!BitConverter.IsLittleEndian && pair[0] is "keytab-v1" or "ccache-v1" or "ccache-v2")
+    bool keytabVersionOne = pair[0].StartsWith("keytab-v1", StringComparison.Ordinal);
+    if (!BitConverter.IsLittleEndian && (keytabVersionOne || pair[0] is "ccache-v1" or "ccache-v2"))
         continue;
     byte[] encoding = Convert.FromHexString(pair[1]);
-    if (pair[0] == "keytab-v1")
+    if (pair[0] == "keytab-v1-go-reencoded")
+    {
+        Bytes(encoding, reencodedVersionOne!);
+        try
+        {
+            Keytab.Decode(encoding);
+            throw new InvalidOperationException("The Go version 1 re-encoding unexpectedly decoded.");
+        }
+        catch (FormatException)
+        {
+        }
+        continue;
+    }
+    if (keytabVersionOne)
     {
         Keytab legacy = Keytab.Decode(encoding);
         Equal((byte)1, legacy.Version);
         Equal("cifs/fixture.example", legacy.Entries[0].Principal.ToString());
         Equal(257u, legacy.Entries[0].KeyVersion);
-        Equal((byte)1, Keytab.Decode(legacy.Encode()).Version);
+        reencodedVersionOne = legacy.Encode();
     }
     else
     {
@@ -164,6 +179,25 @@ Equal(TimeSpan.FromHours(26), parsedConfig.Defaults.RenewLifetime);
 Equal("Aes256CtsHmacSha384,Aes128CtsHmacSha1", string.Join(',', parsedConfig.Defaults.GetServiceTicketTypes()));
 Equal(new KerberosEndpoint("localhost", 88), (await parsedConfig.GetKdcEndpointsAsync(null, true)).Single());
 Equal(new KerberosEndpoint("localhost", 464), (await parsedConfig.GetPasswordEndpointsAsync("EXAMPLE.TEST", true)).Single());
+var adminOnly = new KerberosConfiguration { Realms = [new("EXAMPLE.TEST") { AdminServers = ["admin.example:749"] }] };
+Equal(new KerberosEndpoint("admin.example", 464), (await adminOnly.GetPasswordEndpointsAsync("EXAMPLE.TEST", true)).Single());
+string legacyConfig = configurationText.Replace("admin_server = localhost:750", "admin_server = localhost:750\n        v4_instance_convert = {\n            foo = bar\n        }");
+var parsedLegacy = KerberosConfiguration.Parse(legacyConfig, out var configWarning);
+Equal(KerberosConfigurationError.UnsupportedDirective, configWarning!.Kind);
+Equal(new KerberosEndpoint("localhost", 88), (await parsedLegacy.GetKdcEndpointsAsync(null, true)).Single());
+try
+{
+    KerberosConfiguration.Parse("[libdefaults]\nnoaddresses = broken");
+    throw new InvalidOperationException("An invalid Kerberos configuration was accepted.");
+}
+catch (KerberosConfigurationException exception) when (exception.Kind == KerberosConfigurationError.Invalid)
+{
+}
+byte[] largeApplicationValue = KerberosAsn.AddApplicationTag(new byte[130], 31);
+Equal((130, 2), KerberosAsn.ReadLength(largeApplicationValue));
+Equal(2, KerberosAsn.GetLengthHeaderSize(KerberosAsn.AddApplicationTag(new byte[130], 1)));
+Equal(IPAddress.IPv6Loopback, HostAddress.FromIpAddress(IPAddress.IPv6Loopback).ToIpAddress());
+Equal("abc", new HostAddress(0, [4, 3, 97, 98, 99]).GetAddress());
 
 var gssKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, Convert.FromHexString("14f9bde6b50ec508201a97f74c4e5bd3"));
 byte[] micPayload = Convert.FromHexString("deadbeef");
@@ -192,6 +226,23 @@ Bytes(bytes, decoded.MechanismToken);
 var complete = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid);
 Bytes(Convert.FromHexString("A1143012A0030A0100A10B06092A864886F712010202"), complete.Encode());
 Equal(complete, Spnego.Decode(complete.Encode()).Response!);
+Equal(GssStatus.ContinueNeeded, complete.Verify().Status);
+Equal(GssStatus.ContinueNeeded, new SpnegoInitialToken([Spnego.KerberosOid], null).Verify().Status);
+Equal(GssStatus.BadMechanism, new SpnegoInitialToken([Spnego.IakerbOid], null).Verify().Status);
+Equal(GssStatus.DefectiveToken, new SpnegoInitialToken([Spnego.KerberosOid], [0x60]).Verify().Status);
+var initialContext = SpnegoToken.Decode(negotiate.Encode());
+Bytes(negotiate.Encode(), initialContext.Encode());
+Bytes(negotiate.Encode(false), Spnego.DecodeNegotiationToken(negotiate.Encode(false)).Initial!.Encode(false));
+Equal(GssStatus.NoCredentials, initialContext.Verify().Status);
+Equal(GssStatus.Failure, KerberosMechanismToken.Decode(new KerberosMechanismToken(ApplicationReply.Decode(Fixture("ap-rep"))).Encode()).Verify().Status);
+var errorToken = new KerberosMechanismToken(KerberosErrorMessage.Decode(Fixture("krb-error")));
+GssContextResult errorContext = KerberosMechanismToken.Decode(errorToken.Encode()).Verify();
+Equal(GssStatus.Unavailable, errorContext.Status);
+Equal(errorToken.Error!.Code, errorContext.ProtocolError!.Code);
+Equal(false, errorContext.IsAuthenticated);
+Equal("defective token detected: malformed", new GssContextResult(GssStatus.DefectiveToken, "malformed").ToString());
+foreach (GssMechanismName mechanism in Enum.GetValues<GssMechanismName>())
+    Equal(mechanism, GssMechanismIdentifiers.FromOid(mechanism.ToOid())!.Value);
 Bytes(Convert.FromHexString("100000000000000000000000000000000000000030000000"),
     Spnego.AuthenticatorChecksum(GssContextFlags.Integrity | GssContextFlags.Confidentiality).Value);
 
@@ -220,6 +271,17 @@ Equal("str4", (string)KerberosPac.DecodeClaims(Fixture("pac-claims-multi-string"
 Equal(PacClaimType.Int64, KerberosPac.DecodeClaims(Fixture("pac-claims-int64")).Sources[0].Claims[0].Type);
 Equal(PacClaimType.String, KerberosPac.DecodeClaims(Fixture("pac-claims-string")).Sources[0].Claims[0].Type);
 var compressedClaims = KerberosPac.DecodeClaims(Fixture("pac-claims-hpack"));
+PacDelegationInfo delegation = KerberosPac.DecodeDelegationInfo(Fixture("pac-delegation"));
+Equal("HTTP/app.example", delegation.ProxyTarget);
+Equal("HTTP/a.example@SMB.TEST,HOST/b.example@SMB.TEST", string.Join(',', delegation.Services));
+PacDeviceInfo device = KerberosPac.DecodeDeviceInfo(Fixture("pac-device"));
+Equal(1000u, device.UserId);
+Equal(513u, device.PrimaryGroupId);
+Equal("S-1-5-21-1-2-3", device.AccountDomainSid);
+Equal("513,515", string.Join(',', device.AccountGroups.Select(group => group.RelativeId)));
+Equal(new PacExtraSid("S-1-5-32-545", 7), device.ExtraSids.Single());
+Equal("S-1-5-21-4-5-6", device.DomainGroups.Single().DomainSid);
+Equal("543,544", string.Join(',', device.DomainGroups.Single().Groups.Select(group => group.RelativeId)));
 Equal(PacClaimsCompression.XpressHuffman, compressedClaims.Compression);
 var uncompressedClaim = KerberosPac.DecodeClaims(Fixture("pac-claims-string")).Sources[0].Claims[0];
 Equal(uncompressedClaim.Id, compressedClaims.Sources[0].Claims[0].Id);

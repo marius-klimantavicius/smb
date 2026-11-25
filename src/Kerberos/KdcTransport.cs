@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Net;
 using System.Net.Sockets;
 
@@ -11,6 +12,7 @@ public interface IKdcTransport
 public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTransport
 {
     private const int MaximumMessageSize = 16 * 1024 * 1024;
+    private const int MaximumUdpReplySize = 4 * 1024;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
 
     public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken = default)
@@ -83,17 +85,24 @@ public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTran
             using var udp = new UdpClient(address.AddressFamily);
             udp.Connect(address, endpoint.Port);
             await udp.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            var reply = await udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
-            if (reply.Buffer.Length > 0)
-                return reply.Buffer;
+            var reply = new byte[MaximumUdpReplySize];
+            int received = await udp.Client.ReceiveAsync(reply, SocketFlags.None, cancellationToken).ConfigureAwait(false);
+            if (received > 0)
+                return received == reply.Length ? reply : reply[..received];
         }
         throw new IOException("No reply data from the Kerberos server.");
     }
 
     private static byte[] CheckKdcError(byte[] message)
     {
-        if (message.AsSpan().StartsWith(new byte[] { 0x7E }))
-            throw KerberosErrorMessage.Decode(message).ToException();
-        return message;
+        if (!message.AsSpan().StartsWith(new byte[] { 0x7E }))
+            return message;
+        KerberosErrorMessage error;
+        try { error = KerberosErrorMessage.Decode(message); }
+        catch (Exception exception) when (exception is AsnContentException or KerberosException or OverflowException)
+        {
+            return message;
+        }
+        throw error.ToException();
     }
 }

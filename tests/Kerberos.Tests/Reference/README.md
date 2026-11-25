@@ -16,8 +16,9 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `profiles.txt`, `profile-operations.txt` | `profile_oracle.go` run against the pinned Go module, with the `operations` argument for the second file |
 | `rc4-unicode.txt` | `profile_oracle.go rc4-unicode`, including the upstream behavior for supplementary code points |
 | `pac-claims-hpack` | `pac_claims_oracle.go` encodes an upstream uncompressed claims vector using the HPACK path selected by the pinned RPC dependency |
+| `pac-device`, `pac-delegation` | `pac_metadata_oracle.py` emits synthetic metadata with Samba's NDR encoder. The pinned Go `pac.DeviceInfo` and `pac.S4UDelegationInfo` decoders also accepted the packets. |
 | `credentials-gob` | `credentials_oracle.go` emits a Go credential snapshot and can independently decode a managed snapshot |
-| `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers |
+| `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers. It captures Go's noncanonical v1 keytab re-encoding separately. |
 | `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
 
 To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.22.2, where the reference runner can supply deterministic fixture randomness.
@@ -59,4 +60,4 @@ The live checks obtain a TGT and service ticket, verify the service exchange and
 
 The upstream trust scenario accepts `KERBEROS_TEST_TRUSTED_KDC`, `KERBEROS_TEST_TRUSTED_RESOURCE_KDC`, and the corresponding `KERBEROS_TEST_TRUSTED_CLIENT_KEYTAB` and `KERBEROS_TEST_TRUSTED_SERVICE_KEYTAB` paths. It uses TEST.GOKRB5 and RESDOM.GOKRB5. The upstream short-ticket scenario accepts `KERBEROS_TEST_SHORT_KDC`, `KERBEROS_TEST_SHORT_CLIENT_KEYTAB`, and `KERBEROS_TEST_SHORT_SERVICE_KEYTAB`.
 
-The six-profile interoperability scenario accepts `KERBEROS_TEST_PROFILE_KDC`, `KERBEROS_TEST_PROFILE_REALM`, `KERBEROS_TEST_PROFILE_USERNAME`, `KERBEROS_TEST_PROFILE_PASSWORD`, `KERBEROS_TEST_PROFILE_CLIENT_KEYTAB`, `KERBEROS_TEST_PROFILE_SERVICE_KEYTAB`, and `KERBEROS_TEST_PROFILE_SERVICE`. It tests password and keytab acquisition with each profile enabled individually.
+The six-profile interoperability scenario accepts `KERBEROS_TEST_PROFILE_KDC`, `KERBEROS_TEST_PROFILE_REALM`, `KERBEROS_TEST_PROFILE_USERNAME`, `KERBEROS_TEST_PROFILE_PASSWORD`, `KERBEROS_TEST_PROFILE_CLIENT_KEYTAB`, `KERBEROS_TEST_PROFILE_SERVICE_KEYTAB`, and `KERBEROS_TEST_PROFILE_SERVICE`. It verifies caller-configured and generated exchanges and standalone SPNEGO establishment with each profile enabled individually. It also reproduces the pinned Go client's cache behavior when the test KDC rejects renewal of an expired service ticket.

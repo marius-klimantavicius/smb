@@ -32,14 +32,38 @@ internal static class KdcProfileTests
                 await using var client = usingKeytab
                     ? KerberosClient.WithKeytab(username, realm, clientKeytab, configuration)
                     : KerberosClient.WithPassword(username, realm, password, configuration);
-                await client.LoginAsync(deadline.Token);
-                KerberosClientContext context = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
-                KerberosAcceptance acceptance = acceptor.Accept(context.Token);
+                KdcRequest asRequest = client.CreateAsRequest();
+                asRequest = asRequest with { Body = asRequest.Body with { Nonce = 42 } };
+                KdcExchangeResult asExchange = await client.AsExchangeAsync(asRequest, cancellationToken: deadline.Token);
+                if (asExchange.Request.Body.Nonce != 42 || asExchange.Reply.RequestType != KdcRequestType.Authentication)
+                    throw new InvalidOperationException("The supplied AS request did not reach the KDC.");
+                asExchange.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
+
+                var (principal, _) = PrincipalName.Parse(service);
+                KdcRequest tgsRequest = client.CreateTgsRequest(principal, realm);
+                tgsRequest = tgsRequest with { Body = tgsRequest.Body with { Nonce = 43, Client = null } };
+                var tgsExchange = await client.TgsExchangeAsync(tgsRequest, cancellationToken: deadline.Token);
+                if (tgsExchange.Request.Body.Nonce != 43 || !tgsExchange.Reply.Ticket.Service.Matches(principal))
+                    throw new InvalidOperationException("The supplied TGS request did not reach the KDC.");
+                var generated = await client.GenerateAndExchangeTgsAsync(principal, realm, cancellationToken: deadline.Token);
+                if (!generated.Reply.Ticket.Service.Matches(principal))
+                    throw new InvalidOperationException("The generated TGS request returned a different service.");
+
+                IGssMechanism initiator = new SpnegoMechanism(client, service);
+                await initiator.AcquireCredentialsAsync(deadline.Token);
+                GssInitiatorContext context = await initiator.InitSecurityContextAsync(deadline.Token);
+                var acceptMechanism = new SpnegoMechanism(acceptor);
+                byte[] encoded = context.Token.Encode();
+                GssContextResult result = acceptMechanism.AcceptSecurityContext(encoded);
+                if (!result.IsAuthenticated || result.Context is not { } acceptance)
+                    throw new InvalidOperationException($"SPNEGO verification failed. {result}");
                 try
                 {
                     if (context.SessionKey.Type != id || acceptance.Username != username || acceptance.Realm != realm ||
                         !CryptographicOperations.FixedTimeEquals(context.SessionKey.Value, acceptance.SessionKey))
                         throw new InvalidOperationException($"Unexpected {profile.Name} Kerberos exchange result.");
+                    if (acceptMechanism.AcceptSecurityContext(encoded).Status != GssStatus.DefectiveToken)
+                        throw new InvalidOperationException("The standalone mechanism accepted a replayed token.");
                 }
                 finally
                 {
@@ -49,5 +73,32 @@ internal static class KdcProfileTests
                 Console.WriteLine($"{profile.Name} {(usingKeytab ? "keytab" : "password")} AS, TGS, and service validation passed.");
             }
         }
+
+        var renewalConfiguration = new KerberosConfiguration
+        {
+            Defaults = new()
+            {
+                DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
+                TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1)
+            },
+            Realms = [new(realm) { Kdcs = [endpoint] }]
+        };
+        var renewalLog = new List<string>();
+        await using var renewingClient = KerberosClient.WithPassword(username, realm, password, renewalConfiguration,
+            new() { AutoRenewTickets = false, Logger = renewalLog.Add });
+        if (await renewingClient.GetCachedTicketAsync(service, deadline.Token) is not null || renewingClient.GetSessionTimes(realm) is not null)
+            throw new InvalidOperationException("A cache miss started ticket acquisition.");
+        var cached = await renewingClient.GetServiceTicketAsync(service, deadline.Token);
+        TimeSpan remaining = cached.EndTime - DateTimeOffset.UtcNow;
+        if (cached.RenewUntil is null || cached.RenewUntil <= cached.EndTime)
+            throw new InvalidOperationException("The test KDC did not issue a renewable service ticket.");
+        if (remaining > TimeSpan.Zero)
+            await Task.Delay(remaining + TimeSpan.FromMilliseconds(50), deadline.Token);
+        if (renewingClient.TryGetCachedTicket(service, out _))
+            throw new InvalidOperationException("The synchronous cache lookup accepted an expired ticket.");
+        var renewed = await renewingClient.GetCachedTicketAsync(service, deadline.Token);
+        if (renewed is not null || !renewalLog.Any(message => message.Contains("KRB_AP_ERR_BAD_INTEGRITY", StringComparison.Ordinal)))
+            throw new InvalidOperationException($"Service ticket renewal did not match the pinned Go result. {string.Join(' ', renewalLog)}");
+        Console.WriteLine("Kerberos cached service-ticket renewal reproduced the pinned KDC rejection.");
     }
 }

@@ -19,6 +19,8 @@ KerberosClientContext context = await client.CreateSpnegoTokenAsync(
 
 For HTTP, wrap the client with `KerberosHttpClient` to respond to an HTTP Negotiate challenge, or use `KerberosHttp.SetAuthorizationAsync` on an existing request.
 
+For custom KDC requests, start with `CreateAsRequest` or `CreateTgsRequest`, then pass the updated request to `AsExchangeAsync` or `TgsExchangeAsync`. The client adds its authentication data, verifies the reply and returns the final request and the encrypted KDC reply. `GenerateAndExchangeTgsAsync` combines TGS request generation and exchange. `GetCachedTicketAsync` attempts renewal on an expired renewable entry and returns `null` on a miss or after the KDC rejects its renewal request.
+
 ## Service
 
 ```csharp
@@ -27,6 +29,19 @@ KerberosAcceptance acceptance = service.Accept(receivedToken);
 ```
 
 The result includes the established principal, the selected session key, and group SIDs from a verified PAC when present. Service instances using the system clock share a replay cache. Set `RequireValidPac = false` to accept a ticket if its presented PAC fails verification. `KerberosHttp.AuthenticateAsync` supports application-owned HTTP sessions or the built-in `KerberosCookieSessions` store. The runnable HTTP example includes the Go-compatible cookie format.
+
+Applications with their own transport can use `SpnegoMechanism` on both ends. The initiator creates a typed context token and the acceptor reports the GSS status and established context.
+
+```csharp
+IGssMechanism initiator = new SpnegoMechanism(client, servicePrincipal);
+await initiator.AcquireCredentialsAsync();
+GssInitiatorContext initiation = await initiator.InitSecurityContextAsync();
+
+var acceptor = new SpnegoMechanism(service);
+GssContextResult result = acceptor.AcceptSecurityContext(initiation.Token.Encode());
+if (result.IsAuthenticated)
+    Console.WriteLine(result.Context!.Username);
+```
 
 ## Compatibility
 
