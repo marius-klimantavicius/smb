@@ -250,9 +250,9 @@ void VerifyNegotiateRequest()
     var parsedDialects = string.Join(",", request.Dialects.Select(dialect => $"{dialect:X4}"));
     var parsedContexts = string.Join(",", request.Contexts.Select(context => $"{context.Type:X4}-{Convert.ToHexString(context.Data.Span)}"));
     Equal(vectors["negotiate-request-fields"], $"{request.SecurityMode:X4}:{request.Capabilities:X8}:{parsedId}:{parsedDialects}:{parsedContexts}");
-    Equal(DialectSMB311, dialects[0], "parse preserves supplied dialects");
-    Equal(2, contexts.Count, "parse preserves supplied context list");
-    Equal(true, contexts[0].Data.Equals(body.AsMemory(48, 38)), "parse preserves supplied context entries");
+    Equal(DialectSMB302, dialects[0], "parse overwrites supplied dialects");
+    Equal(2, contexts.Count, "parse refills supplied context list");
+    Equal(true, contexts[0].Data.Equals(packetBody.Slice(48, 38)), "parse overwrites supplied context entries");
 
     ushort[] reusedDialects = request.Dialects;
     IReadOnlyList<NegotiateContext> reusedContexts = request.Contexts;
@@ -264,6 +264,7 @@ void VerifyNegotiateRequest()
 
     var editedContexts = new List<NegotiateContext> { request.Contexts[1], request.Contexts[0] };
     editedContexts[0] = editedContexts[0] with { Data = new byte[] { 1, 0, 2, 0 } };
+    (dialects[0], dialects[1]) = (DialectSMB311, DialectSMB302);
     request.Dialects = dialects;
     request.Contexts = editedContexts;
     input[3 + 54] = 0xCD;
@@ -273,9 +274,10 @@ void VerifyNegotiateRequest()
     Equal((byte)0xCD, request.Contexts[1].Data.Span[6], "retain borrowed data in replacement context");
 
     request.Parse(body);
-    Equal(DialectSMB311, dialects[0], "reparse preserves replacement dialects");
-    Equal((2, CtxSigning, (byte)0xCD), (editedContexts.Count, editedContexts[0].Type, editedContexts[1].Data.Span[6]),
-        "reparse preserves replacement contexts");
+    Equal(DialectSMB302, dialects[0], "reparse overwrites replacement dialects");
+    Equal((2, CtxPreauthIntegrity, (byte)0), (editedContexts.Count, editedContexts[0].Type, editedContexts[0].Data.Span[6]),
+        "reparse refills replacement contexts");
+    Equal(true, ReferenceEquals(editedContexts, request.Contexts), "reparse keeps replacement list");
     Equal((CtxPreauthIntegrity, (byte)0), (request.Contexts[0].Type, request.Contexts[0].Data.Span[6]), "reparse replaces offers");
 
     var legacyBody = new byte[42];
@@ -288,10 +290,87 @@ void VerifyNegotiateRequest()
     request.Parse(legacyBody);
     Equal(true, request.Dialects.AsSpan().SequenceEqual<ushort>([DialectSMB202, DialectSMB21, DialectSMB302]));
     Equal(0, request.Contexts.Count, "legacy negotiate clears contexts");
+    Equal(0, editedContexts.Count, "cleared count is visible through the caller's list");
 
     Fails("wire: negotiate declares 2 dialects but body is 39 bytes", () => request.Parse(body.AsMemory(0, 39)));
     Fails("wire: negotiate context header truncated", () => request.Parse(body.AsMemory(0, 95)));
     Fails("wire: negotiate context data truncated", () => request.Parse(body.AsMemory(0, 99)));
+
+    VerifyNegotiateReuse(body);
+}
+
+static void VerifyNegotiateReuse(byte[] body)
+{
+    var dialects = new ushort[] { DialectSMB202, DialectSMB311 };
+    var contexts = new NegotiateContext[]
+    {
+        new(CtxPreauthIntegrity, body.AsMemory(48, 38)),
+        new(CtxSigning, body.AsMemory(96, 4))
+    };
+    var request = new NegotiateRequest { Dialects = dialects, Contexts = contexts };
+    var sameLength = body.ToArray();
+    U16(sameLength, 36, DialectSMB30);
+    U16(sameLength, 88, CtxEncryption);
+    sameLength[54] = 0xAA;
+    request.Parse(sameLength);
+    Equal(true, ReferenceEquals(dialects, request.Dialects), "reuse supplied dialect array");
+    Equal(true, ReferenceEquals(contexts, request.Contexts), "reuse supplied context array");
+    Equal((DialectSMB30, DialectSMB311), (dialects[0], dialects[1]), "same-size dialect alias");
+    Equal((CtxPreauthIntegrity, CtxEncryption, (byte)0xAA), (contexts[0].Type, contexts[1].Type, contexts[0].Data.Span[6]), "same-size context alias");
+
+    var shorter = body[..88];
+    U16(shorter, 2, 1);
+    U16(shorter, 32, 1);
+    U16(shorter, 36, DialectSMB311);
+    shorter[54] = 0xBB;
+    request.Parse(shorter);
+    Equal((1, 1), (request.Dialects.Length, request.Contexts.Count), "shrunken offers");
+    Equal((DialectSMB311, DialectSMB311), (dialects[0], dialects[1]), "shrinking updates the dialect prefix");
+    Equal((CtxEncryption, (byte)0xBB), (contexts[1].Type, contexts[0].Data.Span[6]), "shrinking updates the context prefix");
+
+    request.Parse(body);
+    Equal(true, ReferenceEquals(dialects, request.Dialects), "regrowth restores the supplied dialect array");
+    Equal(true, ReferenceEquals(contexts, request.Contexts), "regrowing within the context array restores the full view");
+    Equal(CtxSigning, contexts[1].Type, "regrowth updates the context alias");
+
+    var longer = new byte[128];
+    body.AsSpan(0, 40).CopyTo(longer);
+    body.AsSpan(40).CopyTo(longer.AsSpan(48));
+    U32(longer, 28, HeaderSize + 48);
+    U16(longer, 2, 3);
+    U16(longer, 32, 3);
+    U16(longer, 36, DialectSMB21);
+    U16(longer, 38, DialectSMB30);
+    U16(longer, 40, DialectSMB311);
+    longer[62] = 0xCC;
+    U16(longer, 112, CtxEncryption);
+    U16(longer, 114, 4);
+    U16(longer, 120, 1);
+    U16(longer, 122, 1);
+    var previousDialects = request.Dialects;
+    request.Parse(longer);
+    Equal((DialectSMB21, DialectSMB30), (previousDialects[0], previousDialects[1]), "growth updates the dialect prefix");
+    Equal((3, 3, CtxEncryption), (request.Dialects.Length, request.Contexts.Count, request.Contexts[2].Type), "grown offers");
+    Equal((byte)0xCC, contexts[0].Data.Span[6], "growth updates the context prefix");
+    longer[62] = 0xDD;
+    Equal(((byte)0xDD, (byte)0xDD), (request.Contexts[0].Data.Span[6], contexts[0].Data.Span[6]), "new and old contexts borrow the input");
+
+    var list = new List<NegotiateContext>(contexts);
+    request.Contexts = list;
+    request.Parse(longer);
+    Equal(true, ReferenceEquals(list, request.Contexts), "growth reuses the supplied list");
+    Equal((3, CtxEncryption), (list.Count, list[2].Type), "the caller's list sees the grown offers");
+
+    var readOnly = Array.AsReadOnly(contexts);
+    request.Contexts = readOnly;
+    request.Parse(body);
+    Equal((byte)0xDD, readOnly[0].Data.Span[6], "read-only context alias is untouched");
+    Equal((byte)0, request.Contexts[0].Data.Span[6], "parse replaces read-only collection");
+
+    request.Contexts = contexts;
+    Fails("wire: negotiate context data truncated", () => request.Parse(body.AsMemory(0, 99)));
+    Equal(1, request.Contexts.Count, "a truncated parse exposes only completed contexts");
+    Equal(CtxSigning, contexts[1].Type, "a truncated parse leaves the unwritten context unchanged");
 }
 
 void Vector(string name, Action<ArrayBufferWriter<byte>> append)

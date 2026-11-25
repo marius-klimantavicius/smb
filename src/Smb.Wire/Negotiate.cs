@@ -8,16 +8,10 @@ public readonly record struct NegotiateContext(ushort Type, ReadOnlyMemory<byte>
 
 public sealed class NegotiateRequest
 {
-    private ushort[] _dialects;
-    private IReadOnlyList<NegotiateContext> _contexts;
-    private ushort[]? _parsedDialects;
-    private List<NegotiateContext>? _parsedContexts;
-
-    public NegotiateRequest()
-    {
-        _dialects = _parsedDialects = [];
-        _contexts = _parsedContexts = [];
-    }
+    private ushort[] _dialects = [];
+    private ushort[]? _longerDialectArray;
+    private IReadOnlyList<NegotiateContext> _contexts = new List<NegotiateContext>();
+    private NegotiateContext[]? _contextArray;
 
     public ushort SecurityMode { get; set; }
     public uint Capabilities { get; set; }
@@ -29,7 +23,7 @@ public sealed class NegotiateRequest
         set
         {
             _dialects = value ?? throw new ArgumentNullException(nameof(value));
-            _parsedDialects = null;
+            _longerDialectArray = null;
         }
     }
 
@@ -39,7 +33,7 @@ public sealed class NegotiateRequest
         set
         {
             _contexts = value ?? throw new ArgumentNullException(nameof(value));
-            _parsedContexts = null;
+            _contextArray = value as NegotiateContext[];
         }
     }
 
@@ -61,11 +55,13 @@ public sealed class NegotiateRequest
         if (36 + dialectCount * 2 > bytes.Length)
             throw new WireFormatException($"wire: negotiate declares {dialectCount} dialects but body is {bytes.Length} bytes");
 
-        // Reuse parser-owned storage. An assigned collection may be shared with the caller.
-        if (_parsedDialects?.Length != dialectCount)
-            _parsedDialects = new ushort[dialectCount];
-        _dialects = _parsedDialects;
-
+        var previousDialects = _dialects;
+        var backing = _longerDialectArray ?? previousDialects;
+        if (_dialects.Length != dialectCount)
+        {
+            _dialects = backing.Length == dialectCount ? backing : new ushort[dialectCount];
+            _longerDialectArray = backing.Length > dialectCount ? backing : null;
+        }
         var dialectOffset = 36;
         for (var i = 0; i < _dialects.Length; i++)
         {
@@ -73,29 +69,77 @@ public sealed class NegotiateRequest
             dialectOffset += 2;
         }
 
-        var contexts = _parsedContexts ??= [];
-        _contexts = contexts;
-        contexts.Clear();
-        if (!_dialects.AsSpan().Contains(DialectSMB311))
-            return;
+        // A shorter managed array exposes the new length while the Go slice still aliases its backing array.
+        if (!ReferenceEquals(backing, _dialects))
+            _dialects.AsSpan(0, Math.Min(backing.Length, dialectCount)).CopyTo(backing);
+        if (!ReferenceEquals(previousDialects, backing) && !ReferenceEquals(previousDialects, _dialects))
+            _dialects.AsSpan(0, Math.Min(previousDialects.Length, dialectCount)).CopyTo(previousDialects);
 
         long offset = (long)U32(bytes[28..32]) - HeaderSize;
-        var count = U16(bytes[32..34]);
-        for (var i = 0; i < count; i++)
+        var count = _dialects.AsSpan().Contains(DialectSMB311) ? U16(bytes[32..34]) : 0;
+        ParseContexts(body, bytes, offset, count);
+    }
+
+    private void ParseContexts(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, long offset, int count)
+    {
+        var parsed = 0;
+        IList<NegotiateContext> contexts;
+        if (_contextArray is { } array)
         {
-            if (offset < 0 || offset + 8 > bytes.Length)
-                throw new WireFormatException("wire: negotiate context header truncated");
+            var limit = Math.Min(array.Length, count);
+            try
+            {
+                for (; parsed < limit; parsed++)
+                    array[parsed] = ReadContext(body, bytes, ref offset);
+            }
+            finally
+            {
+                if (parsed == array.Length)
+                    _contexts = array;
+                else if (_contexts.Count != parsed)
+                    _contexts = new ArraySegment<NegotiateContext>(array, 0, parsed);
+            }
 
-            var type = U16(bytes[(int)offset..]);
-            var length = U16(bytes[((int)offset + 2)..]);
-            var dataStart = offset + 8;
-            var end = dataStart + length;
-            if (end > bytes.Length)
-                throw new WireFormatException("wire: negotiate context data truncated");
+            if (parsed == count)
+                return;
 
-            contexts.Add(new(type, body.Slice((int)dataStart, length)));
-            offset = (end + 7) & ~7L;
+            var next = ReadContext(body, bytes, ref offset);
+            var grown = new List<NegotiateContext>(array) { next };
+            parsed++;
+            _contextArray = null;
+            _contexts = grown;
+            contexts = grown;
         }
+        else if (_contexts is IList<NegotiateContext> { IsReadOnly: false } writable)
+        {
+            writable.Clear();
+            contexts = writable;
+        }
+        else
+        {
+            var replacement = new List<NegotiateContext>();
+            _contexts = replacement;
+            contexts = replacement;
+        }
+
+        for (; parsed < count; parsed++)
+            contexts.Add(ReadContext(body, bytes, ref offset));
+    }
+
+    private static NegotiateContext ReadContext(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, ref long offset)
+    {
+        if (offset < 0 || offset + 8 > bytes.Length)
+            throw new WireFormatException("wire: negotiate context header truncated");
+
+        var type = U16(bytes[(int)offset..]);
+        var length = U16(bytes[((int)offset + 2)..]);
+        var dataStart = offset + 8;
+        var end = dataStart + length;
+        if (end > bytes.Length)
+            throw new WireFormatException("wire: negotiate context data truncated");
+
+        offset = (end + 7) & ~7L;
+        return new(type, body.Slice((int)dataStart, length));
     }
 }
 
