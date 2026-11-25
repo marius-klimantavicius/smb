@@ -1,0 +1,22 @@
+# .NET build, test, and coverage output
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+/artifacts/
+/BenchmarkDotNet.Artifacts/
+*.coverage
+*.coveragexml
+
+# NuGet packages produced by dotnet pack
+*.nupkg
+*.snupkg
+
+# Local IDE state
+.vs/
+.idea/
+*.rsuser
+*.suo
+*.user
+*.sln.docstates
+*.userprefs
+*.DotSettings.user
