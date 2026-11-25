@@ -1,0 +1,108 @@
+using Smb.Kerberos;
+using static Smb.Kerberos.KerberosIana.FlagIndex;
+
+internal static class KdcRenewalTests
+{
+    private const string ReferralRealm = "REFERRAL.TEST";
+
+    internal static async Task RunAsync(CredentialCache cache)
+    {
+        var reference = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "kdc-renewal.txt"))
+            .Select(line => line.Split(' ', 2))
+            .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
+        string realm = cache.DefaultPrincipal.Realm;
+        var service = new PrincipalName(PrincipalNameType.Principal, "HTTP/host.test.gokrb5");
+        CredentialCacheEntry serviceEntry = cache.GetEntry(service)!;
+        CredentialCacheEntry tgtEntry = cache.GetEntry(new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{realm}"))!;
+        DateTimeOffset now = serviceEntry.StartTime.AddMinutes(1);
+        var config = KerberosConfiguration.Parse("""
+            [libdefaults]
+            default_tgs_enctypes = aes128-cts-hmac-sha1-96
+            """);
+
+        foreach (bool wireRenewal in new[] { false, true })
+        {
+            var transport = new ReferralTransport(now, wireRenewal ? serviceEntry : tgtEntry);
+            using var client = KerberosClient.FromCredentialCache(cache, config,
+                new() { AutoRenewTickets = false, TimeProvider = new FixedClock(now), Transport = transport });
+            KdcRequest original = client.CreateTgsRequest(service, realm, renewal: wireRenewal);
+            CheckState(original, wireRenewal, wireRenewal);
+            CompareWire(original, "home", wireRenewal);
+
+            byte[] encoded = original.Encode();
+            KdcRequest decoded = KdcRequest.Decode(encoded);
+            CheckState(decoded, metadata: false, wireRenewal);
+            bool referralRenewal = !wireRenewal;
+            KdcRequest copied = original with { Renewal = referralRenewal };
+            CheckState(copied with { Body = copied.Body with { Nonce = 42 } }, referralRenewal, wireRenewal);
+            if (original.Renewal != wireRenewal || !encoded.AsSpan().SequenceEqual(copied.Encode()))
+                throw new InvalidOperationException("Copying TGS renewal metadata changed the original request or its DER.");
+
+            KdcExchangeResult exchange = await client.TgsExchangeAsync(wireRenewal ? decoded : copied);
+            if (transport.Requests is not [var first, var second])
+                throw new InvalidOperationException("Expected one TGS referral.");
+            CheckState(first, metadata: false, wireRenewal);
+            CheckState(second, metadata: false, referralRenewal);
+            CheckState(exchange.Request, referralRenewal, referralRenewal);
+            CompareWire(first, "home", wireRenewal);
+            CompareWire(second, "referral", referralRenewal);
+        }
+
+        void CompareWire(KdcRequest request, string step, bool wireRenewal)
+        {
+            var normalized = request with
+            {
+                Body = request.Body with { Till = new(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), Nonce = 42 },
+                Preauthentication = null
+            };
+            string name = $"{step}-{(wireRenewal ? "true" : "false")}";
+            if (!reference[name].AsSpan().SequenceEqual(normalized.Encode()))
+                throw new InvalidOperationException($"TGS request DER differs from gokrb5 for {name}.");
+        }
+    }
+
+    private static void CheckState(KdcRequest request, bool metadata, bool wireRenewal)
+    {
+        if (request.Renewal != metadata || request.Body.Options.IsSet(Renew) != wireRenewal ||
+            request.Body.Options.IsSet(Renewable) != wireRenewal)
+            throw new InvalidOperationException($"Expected TGS renewal metadata {metadata} and wire flags {wireRenewal}.");
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class ReferralTransport(DateTimeOffset now, CredentialCacheEntry initialEntry) : IKdcTransport
+    {
+        private static readonly EncryptionKey ReferralKey = new(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
+        private static readonly EncryptionKey ServiceKey = new(EncryptionType.Aes128CtsHmacSha1, "fedcba9876543210"u8.ToArray());
+        internal List<KdcRequest> Requests { get; } = [];
+
+        public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
+        {
+            KdcRequest request = KdcRequest.Decode(encoded);
+            bool first = Requests.Count == 0;
+            Requests.Add(request);
+            if (request.Type != KdcRequestType.TicketGranting || realm != (first ? initialEntry.Client.Realm : ReferralRealm) ||
+                request.Preauthentication is not [var pa] || pa.Type != KerberosIana.PreauthenticationType.PA_TGS_REQ)
+                throw new InvalidOperationException("Unexpected request to the TGS referral fixture.");
+
+            EncryptionKey replyKey = first ? initialEntry.SessionKey : ReferralKey;
+            ApplicationRequest ap = ApplicationRequest.Decode(pa.Value);
+            uint authenticatorUsage = ap.Ticket.Service.Components[0] == "krbtgt" ? 7u : 11u;
+            KerberosAuthenticator authenticator = KerberosAuthenticator.Decode(
+                KerberosCryptography.Decrypt(ap.Authenticator, replyKey, authenticatorUsage));
+            if (authenticator.Checksum is not { } checksum || !KerberosCryptography.VerifyChecksum(request.Body.Encode(), replyKey, 6, checksum))
+                throw new InvalidOperationException("The TGS authenticator checksum must cover the transmitted request body.");
+
+            PrincipalName service = first ? new(PrincipalNameType.ServiceInstance, $"krbtgt/{ReferralRealm}") : request.Body.Service!;
+            var part = new KdcReplyPart(first ? ReferralKey : ServiceKey, request.Body.Nonce, default, now,
+                now.AddHours(1), realm, service) { ApplicationTag = 26, RenewUntil = now.AddHours(2) };
+            var ticket = new Ticket(5, realm, service, new(ReferralKey.Type, 1, [1, 2, 3]));
+            var reply = new KdcReply(request.Type, initialEntry.Client.Realm, request.Body.Client!, ticket,
+                KerberosCryptography.Encrypt(part.Encode(), replyKey, 8));
+            return ValueTask.FromResult(reply.Encode());
+        }
+    }
+}

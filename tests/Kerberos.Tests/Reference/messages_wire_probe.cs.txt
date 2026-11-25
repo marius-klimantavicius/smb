@@ -21,13 +21,9 @@ var config = new KerberosConfiguration
         DefaultInitialTicketEncryptionTypes = ["aes128-cts-hmac-sha1-96"]
     }
 };
-using var client = KerberosClient.WithPassword("alice", "AUDIT.TEST", "fixture", config,
-    new() { AutoRenewTickets = false });
-var request = client.CreateAsRequest(new(PrincipalNameType.Principal, "kadmin/changepw"));
-var body = request.Body with
-{
-    Till = stamp, Nonce = 42, RenewUntil = stamp + (request.Body.RenewUntil - request.Body.Till)
-};
+var request = KdcRequest.CreateAsRequestForPasswordChange("AUDIT.TEST", config,
+    new(PrincipalNameType.Principal, "alice"), new FixedClock(stamp - config.Defaults.TicketLifetime));
+var body = request.Body with { Nonce = 42 };
 request = request with { Body = body };
 CheckDer("as-password-empty-pa", request.Encode());
 foreach (string name in new[] { "as-password-empty-pa", "as-password-absent-pa" })
@@ -67,3 +63,8 @@ catch (KerberosException exception) when (
 {
 }
 Console.WriteLine("Pinned Go message comparisons passed.");
+
+sealed class FixedClock(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/jcmturner/gokrb5/v8/config"
@@ -18,6 +19,7 @@ import (
 
 func main() {
 	stamp := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	emitASFactories(stamp)
 	cfg := config.New()
 	cfg.LibDefaults.NoAddresses = true
 	cfg.LibDefaults.TicketLifetime = 8 * time.Hour
@@ -79,6 +81,53 @@ func main() {
 	check(err)
 	check(cred.DecryptEncPart(key))
 	fmt.Printf("cred-decrypted\t%d entries, nonce %d\n", len(cred.DecryptedEncPart.TicketInfo), cred.DecryptedEncPart.Nouce)
+}
+
+func emitASFactories(stamp time.Time) {
+	const realm = "AUDIT.TEST"
+	client := types.NewPrincipalName(1, "alice/admin")
+	emitRequest := func(name string, req messages.ASReq, cfg *config.Config) {
+		body := &req.ReqBody
+		generatedAt := body.Till.Add(-cfg.LibDefaults.TicketLifetime)
+		body.Till = stamp.Add(body.Till.Sub(generatedAt))
+		if !body.RTime.IsZero() {
+			body.RTime = stamp.Add(body.RTime.Sub(generatedAt))
+		}
+		body.Nonce = 42
+		if !cfg.LibDefaults.NoAddresses {
+			// Keep the configured addresses and omit this host's interface addresses.
+			body.Addresses = body.Addresses[len(body.Addresses)-len(cfg.LibDefaults.ExtraAddresses):]
+		}
+		emit("as-factory-"+name, req.Marshal)
+	}
+	cfg := config.New()
+	req, err := messages.NewASReqForTGT(realm, cfg, client)
+	check(err)
+	emitRequest("default-tgt", req, cfg)
+
+	cfg.LibDefaults.KDCDefaultOptions.Bytes = []byte{0x04, 0, 0, 0x10}
+	cfg.LibDefaults.Forwardable = true
+	cfg.LibDefaults.Canonicalize = true
+	cfg.LibDefaults.Proxiable = true
+	cfg.LibDefaults.TicketLifetime = 8 * time.Hour
+	cfg.LibDefaults.DefaultTktEnctypeIDs = []int32{19, 17}
+	service := types.NewPrincipalName(3, "HTTP/host.audit.test")
+	req, err = messages.NewASReq(realm, cfg, client, service)
+	check(err)
+	emitRequest("explicit-service", req, cfg)
+
+	cfg.LibDefaults.RenewLifetime = 3 * time.Hour
+	cfg.LibDefaults.ExtraAddresses = []net.IP{net.ParseIP("::ffff:198.51.100.7"), net.ParseIP("2001:db8::1")}
+	req, err = messages.NewASReqForChgPasswd(realm, cfg, client)
+	check(err)
+	emitRequest("password-change", req, cfg)
+
+	cfg.LibDefaults.NoAddresses = false
+	cfg.LibDefaults.TicketLifetime = 0
+	cfg.LibDefaults.RenewLifetime = -time.Hour
+	req, err = messages.NewASReq(realm, cfg, client, service)
+	check(err)
+	emitRequest("with-addresses", req, cfg)
 }
 
 func emit(label string, marshal func() ([]byte, error)) {

@@ -136,6 +136,38 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
     public EncryptedData? EncryptedAuthorizationData { get; init; }
     public IReadOnlyList<Ticket> AdditionalTickets { get; init; } = [];
 
+    internal static KdcRequestBody Create(KdcRequestType requestType, string realm, KerberosLibraryDefaults defaults,
+        PrincipalName client, PrincipalName service, TimeProvider? clock, bool renewal = false)
+    {
+        bool initial = requestType == KdcRequestType.Authentication;
+        IReadOnlyList<EncryptionType> types = initial ? defaults.GetInitialTicketTypes() : defaults.GetServiceTicketTypes();
+        if (types.Count == 0)
+            throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The configuration has no supported ticket encryption types.");
+
+        DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow();
+        KerberosFlags flags = initial ? defaults.KdcDefaultOptions : default;
+        if (defaults.Forwardable)
+            flags = flags.With(KerberosIana.FlagIndex.Forwardable);
+        if (defaults.Canonicalize)
+            flags = flags.With(KerberosIana.FlagIndex.Canonicalize);
+        if (defaults.Proxiable)
+            flags = flags.With(KerberosIana.FlagIndex.Proxiable);
+        if (defaults.RenewLifetime != TimeSpan.Zero || renewal)
+            flags = flags.With(KerberosIana.FlagIndex.Renewable);
+        if (renewal)
+            flags = flags.With(KerberosIana.FlagIndex.Renew);
+
+        // The pinned AS request constructor uses 48 hours whenever renewal is configured.
+        return new(realm, now.Add(defaults.TicketLifetime), (uint)RandomNumberGenerator.GetInt32(int.MaxValue), types)
+        {
+            Options = flags,
+            Client = client,
+            Service = service,
+            RenewUntil = defaults.RenewLifetime == TimeSpan.Zero ? null : now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetime),
+            Addresses = defaults.NoAddresses ? [] : [.. HostAddress.GetLocalAddresses(), .. defaults.ExtraAddresses.Select(HostAddress.FromIpAddress)]
+        };
+    }
+
     public byte[] Encode()
     {
         var writer = new AsnWriter(AsnEncodingRules.DER);
@@ -239,6 +271,9 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
 
     public int Version { get; init; } = 5;
 
+    /// <summary>Whether to request renewal when building a TGS referral. This metadata is omitted from the DER encoding.</summary>
+    public bool Renewal { get; init; }
+
     /// <summary>Gets the PA-DATA entries. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
     [AllowNull]
     public IReadOnlyList<PreauthenticationData> Preauthentication
@@ -249,6 +284,25 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
 
     /// <summary>Whether the PA-DATA field is present, including an empty sequence.</summary>
     public bool HasPreauthentication => preauthentication is not null;
+
+    /// <summary>Creates an AS request for the supplied service with an empty PA-DATA sequence.</summary>
+    public static KdcRequest CreateAsRequest(string realm, KerberosConfiguration configuration,
+        PrincipalName client, PrincipalName service, TimeProvider? clock = null)
+        => new(KdcRequestType.Authentication,
+            KdcRequestBody.Create(KdcRequestType.Authentication, realm, configuration.Defaults, client, service, clock))
+        {
+            Preauthentication = []
+        };
+
+    /// <summary>Creates an AS request for the realm's ticket-granting service.</summary>
+    public static KdcRequest CreateAsRequestForTgt(string realm, KerberosConfiguration configuration,
+        PrincipalName client, TimeProvider? clock = null)
+        => CreateAsRequest(realm, configuration, client, new(PrincipalNameType.ServiceInstance, ["krbtgt", realm]), clock);
+
+    /// <summary>Creates an AS request for the password-change service.</summary>
+    public static KdcRequest CreateAsRequestForPasswordChange(string realm, KerberosConfiguration configuration,
+        PrincipalName client, TimeProvider? clock = null)
+        => CreateAsRequest(realm, configuration, client, new(PrincipalNameType.Principal, ["kadmin", "changepw"]), clock);
 
     public static KdcRequest Decode(ReadOnlyMemory<byte> encoded)
     {

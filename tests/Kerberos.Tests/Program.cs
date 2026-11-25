@@ -51,6 +51,7 @@ foreach (string name in new[] { "as-reply", "tgs-reply" })
 }
 KdcReplyPartTests.Run(Fixture("encrypted-reply-part"));
 await KdcPreauthenticationTests.RunAsync();
+AsRequestFactoryTests.Run();
 KerberosFlagTests.Run();
 bytes = Fixture("krb-error");
 Bytes(bytes, KerberosErrorMessage.Decode(bytes).Encode());
@@ -81,6 +82,7 @@ KerberosOperationErrorTests.Run();
 KerberosIanaTests.Run();
 
 var cache = CredentialCache.Decode(Fixture("ccache"));
+await KdcRenewalTests.RunAsync(cache);
 CredentialCacheIdentityTests.Run();
 Equal((byte)4, cache.Version);
 Equal("testuser1", cache.DefaultPrincipal.Principal.ToString());

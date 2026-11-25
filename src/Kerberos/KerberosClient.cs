@@ -165,7 +165,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 return;
             }
 
-            AcquiredTicket session = await AuthenticateAsync(Realm, TgtPrincipal(Realm), cancellationToken).ConfigureAwait(false);
+            AcquiredTicket session = await AuthenticateAsync(CreateAsRequest(), cancellationToken).ConfigureAwait(false);
             StoreSession(Realm, session);
         }
         finally { gate.Release(); }
@@ -245,20 +245,19 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     /// <summary>Creates an AS request with an empty PA-DATA sequence.</summary>
     public KdcRequest CreateAsRequest(PrincipalName? service = null)
-        => CreateAsRequest(Realm, service ?? TgtPrincipal(Realm));
-
-    private KdcRequest CreateAsRequest(string realm, PrincipalName service)
-        => new(KdcRequestType.Authentication, CreateBody(KdcRequestType.Authentication, realm, service, renewal: false))
-        {
-            Preauthentication = []
-        };
+        => service is null
+            ? KdcRequest.CreateAsRequestForTgt(Realm, configuration, Principal, options.TimeProvider)
+            : KdcRequest.CreateAsRequest(Realm, configuration, Principal, service, options.TimeProvider);
 
     /// <summary>Creates a TGS request template. The TGS exchange adds the AP-REQ to PA-DATA.</summary>
     public KdcRequest CreateTgsRequest(PrincipalName service, string realm, bool renewal = false)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentException.ThrowIfNullOrWhiteSpace(realm);
-        return new(KdcRequestType.TicketGranting, CreateBody(KdcRequestType.TicketGranting, realm, service, renewal));
+        return new(KdcRequestType.TicketGranting, CreateBody(KdcRequestType.TicketGranting, realm, service, renewal))
+        {
+            Renewal = renewal
+        };
     }
 
     private KdcRequest PrepareExchangeRequest(KdcRequest request, KdcRequestType type)
@@ -266,7 +265,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(request);
         if (request.Type != type || request.Version != 5)
             throw new ArgumentException("Expected a Kerberos 5 request for this exchange type.", nameof(request));
-        request = KdcRequest.Decode(request.Encode());
+        request = KdcRequest.Decode(request.Encode()) with { Renewal = request.Renewal };
         KdcRequestBody body = request.Body;
         if (string.IsNullOrWhiteSpace(body.Realm) || body.Service is null ||
             (body.Client is not null ? !body.Client.Matches(Principal) : type == KdcRequestType.Authentication))
@@ -534,8 +533,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            var principal = new PrincipalName(PrincipalNameType.Principal, "kadmin/changepw");
-            var acquired = await AuthenticateAsync(Realm, principal, cancellationToken).ConfigureAwait(false);
+            KdcRequest asRequest = KdcRequest.CreateAsRequestForPasswordChange(Realm, configuration, Principal, options.TimeProvider);
+            var acquired = await AuthenticateAsync(asRequest, cancellationToken).ConfigureAwait(false);
             KerberosServiceTicket service = acquired.Ticket;
             EncryptionKey subkey = EncryptionKey.Generate(service.SessionKey.Type);
             try
@@ -606,7 +605,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             EnsureExchangeConfiguration();
             if (!HasLongTermCredentials)
                 throw new KerberosException(KerberosErrorCode.NoKey, "No active ticket-granting session is available.");
-            newSession = await AuthenticateAsync(realm, TgtPrincipal(realm), cancellationToken).ConfigureAwait(false);
+            newSession = await AuthenticateAsync(CreateAsRequest(), cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -701,10 +700,9 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             options.Logger?.Invoke(message);
     }
 
-    private async Task<AcquiredTicket> AuthenticateAsync(string realm, PrincipalName service, CancellationToken cancellationToken)
+    private async Task<AcquiredTicket> AuthenticateAsync(KdcRequest request, CancellationToken cancellationToken)
     {
-        KdcRequest request = CreateAsRequest(realm, service);
-        var (_, ticket) = await ExchangeAuthenticationAsync(request, realm, cancellationToken).ConfigureAwait(false);
+        var (_, ticket) = await ExchangeAuthenticationAsync(request, request.Body.Realm, cancellationToken).ConfigureAwait(false);
         return ticket;
     }
 
@@ -798,7 +796,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         KdcRequestBody body = CreateBody(KdcRequestType.TicketGranting, realm, service, renewal);
         if (verifyingTicket is not null)
             body = body with { Options = body.Options.With(KerberosIana.FlagIndex.EncTktInSkey), AdditionalTickets = [verifyingTicket] };
-        var request = new KdcRequest(KdcRequestType.TicketGranting, body);
+        var request = new KdcRequest(KdcRequestType.TicketGranting, body) { Renewal = renewal };
         var (_, ticket) = await ExchangeTicketAsync(request, realm, grantingTicket, cancellationToken).ConfigureAwait(false);
         return ticket;
     }
@@ -844,7 +842,14 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             grantingTicket = ticket;
             StoreSession(realm, acquired);
             options.Logger?.Invoke($"Following Kerberos ticket referral to {realm}.");
-            body = body with { Realm = realm, Nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue) };
+            KerberosFlags referralOptions = body.Options;
+            if (body.AdditionalTickets.Count == 0)
+            {
+                referralOptions = referralOptions
+                    .With(KerberosIana.FlagIndex.Renew, requested.Renewal)
+                    .With(KerberosIana.FlagIndex.Renewable, requested.Renewal || configuration.Defaults.RenewLifetime != TimeSpan.Zero);
+            }
+            body = body with { Realm = realm, Nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue), Options = referralOptions };
         }
         throw new KerberosException(KerberosErrorCode.WrongRealm, "KDC service ticket referral limit reached.");
     }
@@ -859,35 +864,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     }
 
     private KdcRequestBody CreateBody(KdcRequestType requestType, string realm, PrincipalName service, bool renewal)
-    {
-        KerberosLibraryDefaults defaults = configuration.Defaults;
-        bool initial = requestType == KdcRequestType.Authentication;
-        IReadOnlyList<EncryptionType> types = initial ? defaults.GetInitialTicketTypes() : defaults.GetServiceTicketTypes();
-        if (types.Count == 0)
-            throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The configuration has no supported ticket encryption types.");
-
-        DateTimeOffset now = Now;
-        KerberosFlags flags = initial ? defaults.KdcDefaultOptions : default;
-        if (defaults.Forwardable)
-            flags = flags.With(1);
-        if (defaults.Canonicalize)
-            flags = flags.With(15);
-        if (defaults.Proxiable)
-            flags = flags.With(3);
-        if (defaults.RenewLifetime != TimeSpan.Zero || renewal)
-            flags = flags.With(8);
-        if (renewal)
-            flags = flags.With(30);
-
-        return new(realm, now.Add(defaults.TicketLifetime), (uint)RandomNumberGenerator.GetInt32(int.MaxValue), types)
-        {
-            Options = flags,
-            Client = Principal,
-            Service = service,
-            RenewUntil = defaults.RenewLifetime == TimeSpan.Zero ? null : now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetime),
-            Addresses = defaults.NoAddresses ? [] : GetLocalAddresses(defaults)
-        };
-    }
+        => KdcRequestBody.Create(requestType, realm, configuration.Defaults, Principal, service, options.TimeProvider, renewal);
 
     private void VerifyReply(KdcRequest request, KdcReply reply, KdcReplyPart part)
     {
@@ -956,9 +933,6 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         byte[]? salt = data.FirstOrDefault(item => item.Type == 3)?.Value;
         return salt is not null && desiredType.HasValue ? new(desiredType.Value, Encoding.UTF8.GetString(salt), null) : null;
     }
-
-    private static HostAddress[] GetLocalAddresses(KerberosLibraryDefaults defaults)
-        => [.. HostAddress.GetLocalAddresses(), .. defaults.ExtraAddresses.Select(HostAddress.FromIpAddress)];
 
     private static PrincipalName TgtPrincipal(string realm) => new(PrincipalNameType.ServiceInstance, new[] { "krbtgt", realm });
 
