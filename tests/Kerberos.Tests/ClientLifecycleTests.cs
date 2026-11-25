@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Smb.Kerberos;
 
 internal static class ClientLifecycleTests
@@ -166,6 +168,33 @@ internal static class ClientLifecycleTests
             throw new InvalidOperationException("The disposed client still reported a configured identity.");
     }
 
+    internal static async Task CompareLiveLogsAsync(string username, string realm, string password, string spn,
+        KerberosConfiguration configuration, KerberosService acceptor, string oracle)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var messages = new List<string>();
+        await using var client = KerberosClient.WithPassword(username, realm, password, configuration,
+            new() { AutoRenewTickets = false, Logger = messages.Add });
+        await client.LoginAsync(deadline.Token);
+        await client.AffirmLoginAsync(deadline.Token);
+        if (await client.GetCachedTicketAsync(spn, deadline.Token) is not null)
+            throw new InvalidOperationException("Unexpected cache entry before service ticket exchange.");
+        var context = await client.CreateSpnegoTokenAsync(spn, cancellationToken: deadline.Token);
+        if (acceptor.Accept(context.Token).Username != username)
+            throw new InvalidOperationException("The service rejected the client logging fixture identity.");
+        var reused = await client.GetServiceTicketAsync(spn, deadline.Token);
+        var endTimes = new Queue<DateTimeOffset>([client.GetSessionTimes(realm)!.EndTime, reused.EndTime]);
+        await client.DisposeAsync();
+
+        string reference = await File.ReadAllTextAsync(oracle, deadline.Token);
+        string expected = Regex.Replace(reference,
+            @"(?<=\(EndTime: )[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}(?= \+0000 UTC\))",
+            _ => endTimes.Dequeue().UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+        if (endTimes.Count != 0 || string.Concat(messages) != expected)
+            throw new InvalidOperationException($"Live client log differs from pinned gokrb5.\n{string.Concat(messages)}");
+        Console.WriteLine("Kerberos live client logs matched pinned gokrb5.");
+    }
+
     internal static async Task RenewAsync(string username, string realm, string password, KerberosConfiguration configuration)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -259,9 +288,9 @@ internal static class ClientLifecycleTests
         }
     }
 
-    private sealed class ManualClock : TimeProvider
+    internal sealed class ManualClock(DateTimeOffset? initialTime = null) : TimeProvider
     {
-        private DateTimeOffset time = DateTimeOffset.UtcNow;
+        private DateTimeOffset time = initialTime ?? DateTimeOffset.UtcNow;
         private ManualTimer? timer;
 
         public TimeSpan NextDue => timer?.Due ?? Timeout.InfiniteTimeSpan;

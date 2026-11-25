@@ -421,6 +421,8 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     bool expectPac = Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PAC") == "1";
     Keytab acceptorKeytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
     var acceptor = new KerberosService(acceptorKeytab, new() { RequireValidPac = expectPac });
+    if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_LOG_ORACLE") is { } clientLogOracle)
+        await ClientLifecycleTests.CompareLiveLogsAsync(username, realm, password, spn, configuration, acceptor, clientLogOracle);
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_SERVICE_METADATA_ORACLE") is { } oracle)
         await KerberosServiceTests.RunNativeAsync(oracle, acceptorKeytab,
             Setting("KERBEROS_TEST_SERVICE_KEYTAB"), expectPac);

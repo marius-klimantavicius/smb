@@ -187,6 +187,7 @@ For the live checks, provision a disposable test realm with a synthetic password
 | `KERBEROS_TEST_PASSWORD` | Synthetic password |
 | `KERBEROS_TEST_SERVICE` | Service principal without realm |
 | `KERBEROS_TEST_SERVICE_KEYTAB` | Local service keytab path |
+| `KERBEROS_TEST_CLIENT_LOG_ORACLE` | Optional transcript from `client_logging_oracle.go` against the same disposable MIT KDC |
 | `KERBEROS_TEST_EXPECT_PAC` | Set to `1` to require an AD Domain Users group SID in the verified PAC |
 | `KERBEROS_TEST_EXPECT_PARTIAL_PAC` | Set to `1` for a fixture that sends a non-AD PAC so the runner verifies default strict rejection |
 | `KERBEROS_TEST_SERVICE_METADATA_ORACLE` | Optional path to the pinned Go comparison executable. Pipe one native MIT AP-REQ into the runner when set. |
@@ -202,6 +203,16 @@ For the live checks, provision a disposable test realm with a synthetic password
 | `KERBEROS_TEST_CCACHE` | Optional pre-provisioned MIT FILE cache path |
 
 The live checks obtain a TGT and service ticket, verify the service exchange and replay rejection, compare the session key with each side's result, and send a loopback HTTP SPNEGO request. The optional cache and keytab paths must correspond to the provided username and realm. Live credentials are environment inputs and are not fixture files.
+
+With the live settings exported for the disposable MIT KDC, run these commands from the repository root. Set `gokrb5_v8` to the pinned Go module directory and `work` to a private temporary directory.
+
+```sh
+reference="$PWD/tests/Kerberos.Tests/Reference"
+go -C "$gokrb5_v8" run -mod=readonly "$reference/client_logging_oracle.go" > "$work/client.log"
+KERBEROS_TEST_CLIENT_LOG_ORACLE="$work/client.log" dotnet run --project tests/Kerberos.Tests -c Release
+```
+
+The live comparison checks the login, service-ticket insert, cache hit, and destroy lines in order, including the line feeds and UTC time format. The two exchanges may receive different expiration times, so the managed comparison takes its expected times from the issued tickets. The offline checks also cover successful and rejected renewals and metadata reads from the logger.
 
 For the native metadata comparison, build these helpers and run from the repository root with the live test settings above. Set `gokrb5_v8` to the pinned Go module directory and `work` to a private temporary directory. Use a private MIT FILE cache initialized with `kinit` in the disposable realm. Use `kinit -a` and set `KERBEROS_TEST_SERVICE_METADATA_ADDRESS` to an address in the ticket to exercise address checking.
 

@@ -15,9 +15,50 @@ internal static class ServiceCacheMetadataTests
     {
         CheckStandaloneJson();
         CheckFileImport();
-        await CheckClientLifecycleAsync();
+        await Task.Run(CheckClientLifecycleAsync).WaitAsync(TimeSpan.FromSeconds(10));
+        await CheckTgtRenewalLogsAsync();
         await CheckExchangePreauthenticationAsync();
         await CheckPinnedEntriesAsync();
+    }
+
+    private static async Task CheckTgtRenewalLogsAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var clock = new ClientLifecycleTests.ManualClock(new DateTimeOffset(2026, 11, 25, 9, 8, 7, TimeSpan.Zero));
+        var transport = new FixtureKdc(clock) { RenewableTgt = true };
+        var messages = new List<string>();
+        var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new(), new()
+        {
+            TimeProvider = clock, Transport = transport,
+            Logger = message =>
+            {
+                messages.Add(message);
+                if (message.StartsWith("TGT session renewed", StringComparison.Ordinal))
+                    renewed.TrySetResult();
+                if (message.StartsWith("error refreshing session", StringComparison.Ordinal))
+                    failed.TrySetResult();
+            }
+        });
+        await client.LoginAsync(deadline.Token);
+        clock.FireScheduledTimer();
+        await renewed.Task.WaitAsync(deadline.Token);
+        transport.RejectRenewal = true;
+        clock.FireScheduledTimer();
+        await failed.Task.WaitAsync(deadline.Token);
+        await client.DisposeAsync();
+
+        if (messages is not
+            [
+                $"TGT session added for {Realm} (EndTime: 2026-11-25 10:08:07 +0000 UTC)\n",
+                $"refreshing TGT session for {Realm}\n",
+                $"TGT session renewed for {Realm} (EndTime: 2026-11-25 10:58:07 +0000 UTC)\n",
+                $"refreshing TGT session for {Realm}\n",
+                var error,
+                "client destroyed\n"
+            ] || !error.StartsWith("error refreshing session: ", StringComparison.Ordinal) || !error.EndsWith('\n'))
+            throw new InvalidOperationException($"Unexpected TGT refresh log lines.\n{string.Concat(messages)}");
     }
 
     private static async Task CheckExchangePreauthenticationAsync()
@@ -91,10 +132,16 @@ internal static class ServiceCacheMetadataTests
         var cache = CredentialCache.Decode(fileBytes);
         const string service = "HTTP/host.test.gokrb5";
         var clock = new ManualClock(cache.GetEntry(PrincipalName.Parse(service).Name)!.StartTime.AddMinutes(1));
-        using var client = KerberosClient.FromCredentialCache(cache, new(), new() { AutoRenewTickets = false, TimeProvider = clock });
+        var messages = new List<string>();
+        using var client = KerberosClient.FromCredentialCache(cache, new(),
+            new() { AutoRenewTickets = false, TimeProvider = clock, Logger = messages.Add });
         AssertFixture("file", client.GetServiceCacheMetadata().ToJson());
+        if (messages.Count != 0)
+            throw new InvalidOperationException("Importing a FILE cache generated client log lines.");
         if (!client.TryGetCachedTicket(service, out _))
             throw new InvalidOperationException("The imported service ticket was unavailable in its validity interval.");
+        if (!messages.SequenceEqual([$"ticket received from cache for {service}\n"]))
+            throw new InvalidOperationException("The imported service ticket did not log a normal cache hit.");
 
         client.RemoveCachedTicket(service);
         client.RemoveCachedTicket($"krbtgt/{client.Realm}");
@@ -107,10 +154,34 @@ internal static class ServiceCacheMetadataTests
     {
         var clock = new ManualClock(new(2026, 11, 25, 9, 8, 7, TimeSpan.Zero));
         var transport = new FixtureKdc(clock);
-        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new(),
-            new() { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
+        var messages = new List<string>();
+        int metadataReads = 0;
+        bool destroyed = false;
+        KerberosClient client = null!;
+        client = KerberosClient.WithPassword(Username, Realm, Password, new(), new()
+        {
+            AutoRenewTickets = false, TimeProvider = clock, Transport = transport,
+            Logger = message =>
+            {
+                messages.Add(message);
+                if (message == "client destroyed\n")
+                {
+                    destroyed = !client.TryValidateConfiguration(out _);
+                    return;
+                }
+                if (client.GetSessionTimes(Realm) is not null)
+                {
+                    _ = client.GetServiceCacheMetadata();
+                    metadataReads++;
+                }
+                if (message.StartsWith("ticket received from cache", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Fixture logger failed.");
+            }
+        });
+        await using var ownedClient = client;
         AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
         await client.LoginAsync();
+        await client.AffirmLoginAsync();
         AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
 
         KerberosServiceTicket ticket = await client.GetServiceTicketAsync(Service);
@@ -129,6 +200,8 @@ internal static class ServiceCacheMetadataTests
         if (!client.TryGetCachedTicket(Service, out _) || client.TryGetCachedTicket(QualifiedService, out _) ||
             client.GetServiceCacheMetadata().ToJson() != originalJson)
             throw new InvalidOperationException("Removing snapshot metadata affected the client cache.");
+        if (await client.GetCachedTicketAsync(Service) is null)
+            throw new InvalidOperationException("The original ticket was unavailable through the asynchronous cache lookup.");
 
         await ExpectUnknownServiceAsync(client.GetServiceTicketAsync(QualifiedService), QualifiedService);
         await ExpectUnknownServiceAsync(client.GetServiceTicketForRealmAsync(Service, ForeignRealm), $"krbtgt/{ForeignRealm}");
@@ -157,6 +230,28 @@ internal static class ServiceCacheMetadataTests
         if (canonical.Ticket.Service.ToString() != Service || client.TryGetCachedTicket(CanonicalAlias, out _) ||
             !client.TryGetCachedTicket(Service, out _))
             throw new InvalidOperationException("A canonicalized ticket was not cached under the KDC's service name.");
+
+        clock.UtcNow = canonical.EndTime;
+        transport.RejectRenewal = true;
+        if (await client.GetCachedTicketAsync(Service) is not null)
+            throw new InvalidOperationException("The failed renewal returned a cached service ticket.");
+        await client.DisposeAsync();
+        await client.DisposeAsync();
+        string[] expected =
+        [
+            $"TGT session added for {Realm} (EndTime: 2026-11-25 10:08:07 +0000 UTC)\n",
+            $"ticket added to cache for {Service} (EndTime: 2026-11-25 09:10:07 +0000 UTC)\n",
+            $"ticket received from cache for {Service}\n",
+            $"ticket received from cache for {Service}\n",
+            $"ticket received from cache for {Service}\n",
+            $"ticket added to cache for {Service} (EndTime: 2026-11-25 09:12:07 +0000 UTC)\n",
+            $"ticket renewed for {Service} (EndTime: 2026-11-25 09:12:07 +0000 UTC)\n",
+            $"ticket added to cache for {Service} (EndTime: 2026-11-25 09:12:07 +0000 UTC)\n",
+            $"ticket received from cache for {Service}\n",
+            "client destroyed\n"
+        ];
+        if (!messages.SequenceEqual(expected) || metadataReads != expected.Length - 1 || !destroyed)
+            throw new InvalidOperationException($"Unexpected client lifecycle log lines.\n{string.Concat(messages)}");
     }
 
     private static async Task CheckPinnedEntriesAsync()
@@ -251,27 +346,33 @@ internal static class ServiceCacheMetadataTests
         public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
-    private sealed class FixtureKdc(ManualClock clock, bool usePinnedEntries = false) : IKdcTransport
+    private sealed class FixtureKdc(TimeProvider clock, bool usePinnedEntries = false) : IKdcTransport
     {
         private static readonly EncryptionKey TicketGrantingKey = new(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
         private static readonly EncryptionKey ServiceKey = new(EncryptionType.Aes128CtsHmacSha1, Enumerable.Repeat((byte)1, 16).ToArray());
 
         public int ServiceRequests { get; private set; }
         internal IReadOnlyList<PreauthenticationData>? ReplyPreauthentication { get; init; }
+        public bool RejectRenewal { get; set; }
+        public bool RenewableTgt { get; init; }
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
             KdcRequest request = KdcRequest.Decode(encoded);
             bool initial = request.Type == KdcRequestType.Authentication;
             bool renewal = request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
+            bool renewTgt = RenewableTgt && renewal && request.Body.Service!.ToString() == $"krbtgt/{Realm}";
+            DateTimeOffset now = clock.GetUtcNow();
             if (!initial)
                 ServiceRequests++;
-            if (realm != Realm || (!initial && !usePinnedEntries && (ServiceRequests == 4) != renewal))
+            if (renewal && RejectRenewal)
+                return ValueTask.FromResult(new KerberosErrorMessage(KerberosErrorCode.BadIntegrity,
+                    now, 0, realm, request.Body.Service!).Encode());
+            if (realm != Realm || (!initial && !usePinnedEntries && !renewTgt && (ServiceRequests == 4) != renewal))
                 throw new InvalidOperationException("Unexpected request in the service cache lifecycle.");
 
             PrincipalName principal = request.Body.Client!;
             PrincipalName service = request.Body.Service!;
-            DateTimeOffset now = clock.UtcNow;
             if (!initial)
             {
                 switch (service.ToString())
@@ -284,6 +385,7 @@ internal static class ServiceCacheMetadataTests
                         service = new(PrincipalNameType.Principal, Service);
                         break;
                     case Service:
+                    case $"krbtgt/{Realm}" when renewTgt:
                         break;
                     case var name when usePinnedEntries && name.EndsWith("/test.cache", StringComparison.Ordinal):
                         break;
@@ -293,12 +395,13 @@ internal static class ServiceCacheMetadataTests
             }
             EncryptionKey encryptionKey = initial
                 ? KerberosCryptography.StringToKey(TicketGrantingKey.Type, Password, principal.GetSalt(realm))
-                : renewal ? ServiceKey : TicketGrantingKey;
-            var part = new KdcReplyPart(initial ? TicketGrantingKey : ServiceKey, request.Body.Nonce, default, now.AddSeconds(-1),
-                now.AddMinutes(initial ? 60 : 2), realm, service)
+                : renewal && !renewTgt ? ServiceKey : TicketGrantingKey;
+            bool tgt = initial || renewTgt;
+            var part = new KdcReplyPart(tgt ? TicketGrantingKey : ServiceKey, request.Body.Nonce, default, now.AddSeconds(-1),
+                now.AddMinutes(tgt ? 60 : 2), realm, service)
             {
                 StartTime = renewal ? now.AddSeconds(-1) : null,
-                RenewUntil = initial || renewal ? null : now.AddMinutes(15),
+                RenewUntil = tgt && RenewableTgt ? now.AddHours(2) : tgt || renewal ? null : now.AddMinutes(15),
                 ApplicationTag = initial ? 25 : 26,
                 Preauthentication = ReplyPreauthentication
             };
