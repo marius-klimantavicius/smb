@@ -125,6 +125,17 @@ Two additional five-trial runs used tiered compilation, with CPU 4 available in 
 
 Both header operations allocated zero managed or Go heap bytes per operation in both runs. The difference across runtime configurations limits what single-CPU timings predict about a running server. Reproduce the four-CPU measurements with `DOTNET_TieredCompilation=1 taskset -c 12-15 tests/performance/run-components.sh /path/to/go-smb-server 8c05e61`.
 
+### Filename conversion
+
+At `ad91b3c` the wire decoder fills the final string directly. The little-endian encoder copies the input characters into the returned array when the name contains no surrogate code units. Both implementations produced identical bytes across all 65,536 input code units for decoding and every Unicode scalar value for encoding.
+
+The table gives medians from five Release trials on CPUs 4–7 for `hello-world-test.txt` (40 wire bytes). The baseline was `186a92f` and the reference was Go `d07dc723`. Both .NET runs used `DOTNET_TieredCompilation=0`. [Per-trial results](Results/filenames-ad91b3c.txt)
+
+| Operation | C# baseline ns/op | C# optimized ns/op | C# baseline B/op | C# optimized B/op | Go ns/op | Go B/op |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Decode | 32.96 | 21.71 | 176 | 64 | 56.51 | 24 |
+| Encode | 61.48 | 7.54 | 64 | 64 | 23.96 | 48 |
+
 ## Framing and connection lifecycle
 
 Run the managed measurements from this repository.

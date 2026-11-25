@@ -1,0 +1,67 @@
+Managed optimized ad91b3c
+Managed baseline 186a92f61a2b91f27d04dcf0e277ef5214f2c153
+Go reference d07dc723a2926177b4bc20c806d95cb2c3b1c70a
+Cpus_allowed_list:	4-7
+go version go1.26.0 linux/amd64
+10.0.114
+DOTNET_TieredCompilation=0
+
+Trial 1 baseline
+BenchmarkUTF16FromBytes	7813588	33.03 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	4821535	62.22 ns/op	64.00 B/op
+
+Trial 1 optimized
+BenchmarkUTF16FromBytes	14276562	21.29 ns/op	64.00 B/op
+BenchmarkUTF16ToBytes	39787110	7.50 ns/op	64.00 B/op
+
+Trial 1 go
+BenchmarkUTF16FromBytes 	 6345634	        56.51 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes   	14934408	        23.97 ns/op	      48 B/op	       1 allocs/op
+
+Trial 2 go
+BenchmarkUTF16FromBytes 	 6440638	        55.42 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes   	15541155	        23.38 ns/op	      48 B/op	       1 allocs/op
+
+Trial 2 optimized
+BenchmarkUTF16FromBytes	13391067	22.34 ns/op	64.00 B/op
+BenchmarkUTF16ToBytes	40394792	7.45 ns/op	64.00 B/op
+
+Trial 2 baseline
+BenchmarkUTF16FromBytes	8988507	32.96 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	4921242	61.48 ns/op	64.00 B/op
+
+Trial 3 baseline
+BenchmarkUTF16FromBytes	9295489	32.38 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	4932025	60.98 ns/op	64.00 B/op
+
+Trial 3 optimized
+BenchmarkUTF16FromBytes	13930604	21.63 ns/op	64.00 B/op
+BenchmarkUTF16ToBytes	38774247	7.69 ns/op	64.00 B/op
+
+Trial 3 go
+BenchmarkUTF16FromBytes 	 6056515	        56.62 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes   	14963545	        23.38 ns/op	      48 B/op	       1 allocs/op
+
+Trial 4 go
+BenchmarkUTF16FromBytes 	 6487038	        55.02 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes   	15134238	        23.96 ns/op	      48 B/op	       1 allocs/op
+
+Trial 4 optimized
+BenchmarkUTF16FromBytes	13388203	21.71 ns/op	64.00 B/op
+BenchmarkUTF16ToBytes	40016799	7.54 ns/op	64.00 B/op
+
+Trial 4 baseline
+BenchmarkUTF16FromBytes	9001033	33.36 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	4870938	61.28 ns/op	64.00 B/op
+
+Trial 5 baseline
+BenchmarkUTF16FromBytes	9117653	32.92 ns/op	176.00 B/op
+BenchmarkUTF16ToBytes	4869603	61.69 ns/op	64.00 B/op
+
+Trial 5 optimized
+BenchmarkUTF16FromBytes	13145181	21.95 ns/op	64.00 B/op
+BenchmarkUTF16ToBytes	38314046	7.56 ns/op	64.00 B/op
+
+Trial 5 go
+BenchmarkUTF16FromBytes 	 6197211	        64.77 ns/op	      24 B/op	       1 allocs/op
+BenchmarkUTF16ToBytes   	12370372	        28.51 ns/op	      48 B/op	       1 allocs/op
