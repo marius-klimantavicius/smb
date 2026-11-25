@@ -22,6 +22,7 @@ internal static partial class ResponseBufferTests
         await TestShareReadFileLargeSizeHintAsync(token);
         await TestShareCleanupAsync(token);
         await TestWritePositionAsync(token);
+        await TestNegativeOffsetIoAsync(token);
         await TestFileTimesAsync(token);
     }
 

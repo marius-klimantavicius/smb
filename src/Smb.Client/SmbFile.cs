@@ -64,8 +64,14 @@ public sealed partial class SmbFile : Stream
         try
         {
             int count = await ReadAtAsync(buffer, position, scope.Token).ConfigureAwait(false);
-            position += count;
+            position = unchecked(position + count);
             return count;
+        }
+        catch (ArgumentOutOfRangeException error) when (position < 0)
+        {
+            // The reference read returns -1 for a negative starting offset.
+            position = unchecked(position - 1);
+            throw new SmbPathException("read", Name, error);
         }
         finally
         {
@@ -92,12 +98,12 @@ public sealed partial class SmbFile : Stream
         try
         {
             int count = await WriteAtAsync(buffer, position, scope.Token).ConfigureAwait(false);
-            position += count;
+            position = unchecked(position + count);
         }
         catch (SmbPathException)
         {
             // go-smb2 applies the write's -1 result to the sequential position on error.
-            position--;
+            position = unchecked(position - 1);
             throw;
         }
         finally
@@ -109,9 +115,12 @@ public sealed partial class SmbFile : Stream
     public async ValueTask<int> WriteAtAsync(ReadOnlyMemory<byte> buffer, long offset,
         CancellationToken cancellationToken = default)
     {
+        if (offset < 0)
+            throw new SmbPathException("write", Name,
+                new ArgumentOutOfRangeException(nameof(offset), offset, "The file offset must be non-negative."));
+
         try
         {
-            ArgumentOutOfRangeException.ThrowIfNegative(offset);
             EnsureOpen();
             int sent = 0;
             while (sent < buffer.Length)

@@ -30,7 +30,11 @@ The 273 named constants and protocol signatures from `const.go` and `fscc.go` ar
 
 The Go packet implementations operate on raw bytes and can expose individual header fields independently. .NET groups these fields in typed records and composes a typed packet body with the shared header. `ClientConnection` owns the message ID, credits, routing, signing and encryption flags.
 
-## Sequential writes
+## File offsets
+
+The pinned client's sequential `Read`, `Write` and `WriteString` return a path error and move the position back one byte when the starting offset is negative, including with empty input. The .NET APIs apply the same position change and throw `SmbPathException` with an `ArgumentOutOfRangeException` as its inner exception. Positional `ReadAtAsync` throws `ArgumentOutOfRangeException` directly. `WriteAtAsync` wraps it in `SmbPathException`. Positional calls leave the current position in place, and negative starting offsets produce no SMB request.
+
+Moving back one byte from the minimum signed offset wraps to the maximum signed offset. The managed client checks that each outbound file offset fits its signed 64-bit stream API. Go casts a chunk offset to an unsigned wire value when a transfer crosses this boundary.
 
 The pinned client's `Write` and `WriteString` add their `-1` result to the starting position on transport or server errors, even after the server accepts part of the write. The .NET sequential write APIs apply the same one-byte decrement and report the failure with `SmbPathException`.
 
