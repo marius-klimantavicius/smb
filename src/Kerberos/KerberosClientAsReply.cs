@@ -24,14 +24,14 @@ public sealed partial class KerberosClient
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             preauthentication.TryGetValue(request.Body.Realm, out EncryptionTypeInfo? hint);
-            AcquiredTicket verified = VerifyAuthenticationReply(request, reply, hint, captureMetadata: false, out _);
+            AcquiredTicket verified = VerifyAuthenticationReply(Config, request, reply, hint, captureMetadata: false, out _);
             CryptographicOperations.ZeroMemory(verified.Ticket.SessionKey.Value);
         }
         finally { gate.Release(); }
     }
 
-    private AcquiredTicket VerifyAuthenticationReply(KdcRequest request, KdcReply reply, EncryptionTypeInfo? hint,
-        bool captureMetadata, out KdcReplyMetadata? metadata)
+    private AcquiredTicket VerifyAuthenticationReply(KerberosConfiguration configuration, KdcRequest request, KdcReply reply,
+        EncryptionTypeInfo? hint, bool captureMetadata, out KdcReplyMetadata? metadata)
     {
         if (reply.RequestType != KdcRequestType.Authentication)
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected an AS reply.");
@@ -50,7 +50,7 @@ public sealed partial class KerberosClient
             KdcReplyPart part = reply.Decrypt(key);
             try
             {
-                VerifyReply(request, reply, part);
+                VerifyReply(configuration, request, reply, part);
                 VerifyFast(request, part, key);
                 metadata = captureMetadata ? new(part) : null;
                 return ToAcquiredTicket(reply, part);

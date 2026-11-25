@@ -18,7 +18,7 @@ public sealed partial class KerberosClient
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            sections = FormatClientDetailSections();
+            sections = FormatClientDetailSections(Config);
         }
         finally { gate.Release(); }
 
@@ -38,26 +38,28 @@ public sealed partial class KerberosClient
         using var operation = BeginOperation(cancellationToken);
         CancellationToken token = operation.Token;
         string[] sections;
+        KerberosConfiguration configuration;
         var errors = new List<string>();
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            sections = FormatClientDetailSections();
-            CheckKeytabEnctypes(errors);
+            configuration = Config;
+            sections = FormatClientDetailSections(configuration);
+            CheckKeytabEnctypes(configuration.Defaults, errors);
         }
         finally { gate.Release(); }
 
         foreach (string section in sections)
             await WriteDiagnosticSectionAsync(writer, section, token).ConfigureAwait(false);
-        await WriteDiagnosticKdcHostsAsync(writer, "UDP", errors, token).ConfigureAwait(false);
-        await WriteDiagnosticKdcHostsAsync(writer, "TCP", errors, token).ConfigureAwait(false);
+        await WriteDiagnosticKdcHostsAsync(configuration, writer, "UDP", errors, token).ConfigureAwait(false);
+        await WriteDiagnosticKdcHostsAsync(configuration, writer, "TCP", errors, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (errors.Count > 0)
             throw new KerberosException(KerberosErrorCode.Generic, string.Join('\n', errors));
     }
 
-    private string[] FormatClientDetailSections()
+    private string[] FormatClientDetailSections(KerberosConfiguration configuration)
     {
         string credentials = diagnosticIdentity.ToJson(keytab?.Entries.Count > 0, !string.IsNullOrEmpty(password));
         string tgtSessions = GoJson.SerializeIndented(sessions.Count == 0 ? null : GoJson.OrderByKey(sessions).Select(pair => new
@@ -81,13 +83,12 @@ public sealed partial class KerberosClient
         ];
     }
 
-    private void CheckKeytabEnctypes(List<string> errors)
+    private void CheckKeytabEnctypes(KerberosLibraryDefaults defaults, List<string> errors)
     {
         if (keytab is not { Entries.Count: > 0 })
             return;
 
         var available = keytab.Entries.Where(entry => entry.Realm == Realm).Select(entry => (int)entry.Key.Type).ToHashSet();
-        KerberosLibraryDefaults defaults = configuration.Defaults;
         foreach (EncryptionType type in defaults.GetInitialTicketTypes())
             if (!available.Contains((int)type))
                 errors.Add(FormattableString.Invariant($"default_tkt_enctypes specifies {(int)type} but this enctype is not available in the client's keytab"));
@@ -96,11 +97,12 @@ public sealed partial class KerberosClient
                 errors.Add(FormattableString.Invariant($"preferred_preauth_types specifies {type} but this enctype is not available in the client's keytab"));
     }
 
-    private async Task WriteDiagnosticKdcHostsAsync(TextWriter writer, string label, List<string> errors, CancellationToken token)
+    private async Task WriteDiagnosticKdcHostsAsync(KerberosConfiguration configuration, TextWriter writer, string label,
+        List<string> errors, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         IReadOnlyList<string> hosts;
-        try { hosts = await GetDiagnosticKdcHostsAsync(token).ConfigureAwait(false); }
+        try { hosts = await GetDiagnosticKdcHostsAsync(configuration, token).ConfigureAwait(false); }
         catch (Exception exception) when (exception is KerberosException or FormatException)
         {
             errors.Add($"error when resolving KDCs for {label} communication: {exception.Message}");
@@ -125,7 +127,8 @@ public sealed partial class KerberosClient
         catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
     }
 
-    private async ValueTask<IReadOnlyList<string>> GetDiagnosticKdcHostsAsync(CancellationToken token)
+    private async ValueTask<IReadOnlyList<string>> GetDiagnosticKdcHostsAsync(KerberosConfiguration configuration,
+        CancellationToken token)
     {
         string realm = Realm.Length == 0 ? configuration.Defaults.DefaultRealm : Realm;
         // Configured hosts are printed verbatim, including their original port spelling.

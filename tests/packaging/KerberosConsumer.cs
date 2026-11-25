@@ -7,6 +7,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Smb.Kerberos;
@@ -59,7 +60,118 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
     throw new InvalidOperationException("Unexpected Kerberos mechanism token identifiers.");
 
 CheckCryptoPrimitives();
+await CheckClientConfigAsync(args[0]);
 return await CheckMetadataAndLogging(args[0]);
+
+static async Task CheckClientConfigAsync(string fixtures)
+{
+    const string realm = "TEST.GOKRB5";
+    const string referral = "REFERRAL.TEST";
+    const string host = "host.port.test";
+    const string service = "HTTP/" + host;
+    using var originalKdc = new TcpListener(IPAddress.Loopback, 0);
+    using var replacementKdc = new TcpListener(IPAddress.Loopback, 0);
+    originalKdc.Start();
+    replacementKdc.Start();
+    string originalEndpoint = originalKdc.LocalEndpoint.ToString()!;
+    string replacementEndpoint = replacementKdc.LocalEndpoint.ToString()!;
+
+    var original = new KerberosConfiguration
+    {
+        Defaults = new() { UdpPreferenceLimit = 1, Forwardable = true },
+        Realms = [new(realm), new(referral) { Kdcs = [originalEndpoint] }]
+    };
+    using var client = KerberosClient.WithPassword("user", realm, "fixture", original, new() { AutoRenewTickets = false });
+    if (!ReferenceEquals(client.Config, original) || client.TryValidateConfiguration(out _))
+        throw new InvalidOperationException("The client did not expose its original configuration or detect the empty realm.");
+
+    var copy = original with { };
+    client.Config.SetDefaultRealm("EDITED.TEST");
+    client.Config.ReplaceRealm(0, original.Realms[0] with { Kdcs = [originalEndpoint] });
+    original.SetDomainRealm(host, referral);
+    if (!client.TryValidateConfiguration(out _) || original.Defaults.DefaultRealm != "EDITED.TEST" ||
+        client.Config.ResolveRealm(host) != referral || copy.Realms[0].Kdcs.Count != 0)
+        throw new InvalidOperationException("Live configuration edits were lost or affected a record copy.");
+
+    var replacement = new KerberosConfiguration
+    {
+        Defaults = new() { DefaultRealm = "REPLACEMENT.TEST", UdpPreferenceLimit = 1 },
+        Realms = [new(realm) { Kdcs = [replacementEndpoint] }]
+    };
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    CancellationToken token = deadline.Token;
+    Task firstLogin = client.LoginAsync(token);
+    await ReplyToRequestAsync(originalKdc, KdcRequestType.Authentication, $"krbtgt/{realm}", forwardable: true,
+        redirect: referral, onRequest: () => client.Config = replacement);
+    await ReplyToRequestAsync(originalKdc, KdcRequestType.Authentication, $"krbtgt/{realm}", forwardable: true);
+    await ExpectKdcRejectionAsync(firstLogin);
+
+    if (!ReferenceEquals(client.Config, replacement) || client.Realm != realm)
+        throw new InvalidOperationException("Configuration replacement lost reference identity or changed the client realm.");
+    Throws<ArgumentNullException>(() => client.Config = null!);
+    Task secondLogin = client.LoginAsync(token);
+    await ReplyToRequestAsync(replacementKdc, KdcRequestType.Authentication, $"krbtgt/{realm}", forwardable: false);
+    await ExpectKdcRejectionAsync(secondLogin);
+
+    byte[] cacheBytes = Convert.FromHexString(File.ReadAllText(Path.Combine(fixtures, "ccache.hex")).Trim());
+    var cache = Smb.Kerberos.CredentialCache.Decode(cacheBytes);
+    var tgt = cache.GetEntry(new(PrincipalNameType.ServiceInstance, $"krbtgt/{realm}"))!;
+    using var cachedClient = KerberosClient.FromCredentialCache(cache, original,
+        new() { AutoRenewTickets = false, TimeProvider = new FixedClock(tgt.StartTime.AddMinutes(1)) });
+    Task firstServiceRequest = cachedClient.GetServiceTicketAsync(service, token);
+    await ReplyToRequestAsync(originalKdc, KdcRequestType.TicketGranting, $"krbtgt/{referral}", forwardable: true);
+    await ExpectKdcRejectionAsync(firstServiceRequest);
+    cachedClient.Config = replacement;
+    Task secondServiceRequest = cachedClient.GetServiceTicketAsync(service, token);
+    await ReplyToRequestAsync(replacementKdc, KdcRequestType.TicketGranting, service, forwardable: false);
+    await ExpectKdcRejectionAsync(secondServiceRequest);
+
+    client.Config = original;
+    using var originalReport = new ConfigSwitchingWriter(() => client.Config = replacement);
+    await client.DiagnosticsAsync(originalReport, token);
+    using var replacementReport = new StringWriter();
+    await client.DiagnosticsAsync(replacementReport, token);
+    CheckReport(originalReport.ToString(), original, originalEndpoint);
+    CheckReport(replacementReport.ToString(), replacement, replacementEndpoint);
+
+    async Task ReplyToRequestAsync(TcpListener listener, KdcRequestType requestType, string requestedService, bool forwardable,
+        string? redirect = null, Action? onRequest = null)
+    {
+        using var connection = await listener.AcceptTcpClientAsync(token);
+        using NetworkStream stream = connection.GetStream();
+        byte[] header = new byte[4];
+        await stream.ReadExactlyAsync(header, token);
+        byte[] body = new byte[BinaryPrimitives.ReadInt32BigEndian(header)];
+        await stream.ReadExactlyAsync(body, token);
+        KdcRequest request = KdcRequest.Decode(body);
+        if (request.Type != requestType || request.Body.Realm != realm || request.Body.Service?.ToString() != requestedService ||
+            request.Body.Options.IsSet(KerberosIana.FlagIndex.Forwardable) != forwardable)
+            throw new InvalidOperationException("The request did not use the expected configuration defaults and realm mapping.");
+
+        onRequest?.Invoke();
+        var code = redirect is null ? KerberosErrorCode.ClientPrincipalUnknown : KerberosErrorCode.WrongRealm;
+        var error = KerberosErrorMessage.Create(request.Body.Service!, realm, code) with { ClientRealm = redirect };
+        byte[] reply = error.Encode();
+        BinaryPrimitives.WriteInt32BigEndian(header, reply.Length);
+        await stream.WriteAsync(header, token);
+        await stream.WriteAsync(reply, token);
+    }
+
+    static async Task ExpectKdcRejectionAsync(Task exchange)
+    {
+        try { await exchange; }
+        catch (KerberosException error) when (error.Code == KerberosErrorCode.ClientPrincipalUnknown) { return; }
+        throw new InvalidOperationException("The client did not receive the expected response from the loopback KDC.");
+    }
+
+    static void CheckReport(string report, KerberosConfiguration config, string endpoint)
+    {
+        string hosts = $"{{\n  \"1\": \"{endpoint}\"\n}}";
+        if (!report.Contains($"Krb5 config:\n{config.ToJson()}\n", StringComparison.Ordinal) ||
+            !report.EndsWith($"UDP KDCs: {hosts}\nTCP KDCs: {hosts}\n", StringComparison.Ordinal))
+            throw new InvalidOperationException("The report did not use one configuration for its settings and endpoints.");
+    }
+}
 
 static void CheckCryptoPrimitives()
 {
@@ -170,6 +282,26 @@ static void Throws<T>(Action operation, Func<T, bool>? matches = null) where T :
     try { operation(); }
     catch (T error) when (matches is null || matches(error)) { return; }
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+sealed class ConfigSwitchingWriter(Action replaceConfig) : StringWriter
+{
+    private bool switched;
+
+    public override Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+    {
+        if (!switched)
+        {
+            switched = true;
+            replaceConfig();
+        }
+        return base.WriteAsync(buffer, cancellationToken);
+    }
+}
+
+sealed class FixedClock(DateTimeOffset now) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => now;
 }
 
 class ContextOnlyMechanism : IGssMechanism
