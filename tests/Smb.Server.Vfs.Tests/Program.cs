@@ -1,0 +1,267 @@
+using Smb.Server.Vfs;
+
+(string Name, Action Test)[] tests =
+[
+    ("Local disk and create dispositions", Disk),
+    ("Metadata and rename", Metadata),
+    ("Directory enumeration", Enumeration),
+    ("Directory handle across rename and removal", DirectoryMetadata),
+    ("Same-file copy with short source", Copy),
+    ("Local share link policy", ShareLinks),
+    ("Named pipe requests and responses", Pipes),
+    ("SRVSVC Go fixtures", SrvsvcFixtures)
+];
+
+foreach (var test in tests)
+{
+    test.Test();
+    Console.WriteLine($"PASS {test.Name}");
+}
+
+static void Disk()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    IShare share = new DiskShare("data", backend);
+    Check(share.Name == "data" && ReferenceEquals(share.Backend, backend));
+    IHandle dir = backend.Open(new("", CreateDisposition.Open));
+    Check(dir.Stat().IsDir);
+    dir.Close();
+
+    Throws<FileNotFoundException>(() => backend.Open(new("test.txt", CreateDisposition.OpenIf)));
+    IHandle created = backend.Open(new("test.txt", CreateDisposition.Create));
+    Check(created.Stat().Size == 0);
+    Throws<UnauthorizedAccessException>(() => created.Write(0, [5]));
+    created.Close();
+    Throws<ObjectNameCollisionException>(() => backend.Open(new("test.txt", CreateDisposition.Create)));
+
+    IHandle file = backend.Open(new("test.txt", CreateDisposition.OpenIf));
+    Check(file.Write(0, [1, 2, 3]) == 3);
+    Span<byte> storage = stackalloc byte[8];
+    Check(file.Read(1, storage) == 2 && storage[..2].SequenceEqual(new byte[] { 2, 3 }));
+    Check(file.Read(3, storage) == 0);
+    file.Close();
+    Throws<ObjectDisposedException>(() => file.Stat());
+
+    IHandle append = backend.Open(new("test.txt", CreateDisposition.Open, append: true));
+    Throws<IOException>(() => append.Write(0, [5]));
+    append.Close();
+
+    IHandle superseded = backend.Open(new("test.txt", CreateDisposition.Supersede));
+    Check(superseded.Stat().Size == 0);
+    Throws<UnauthorizedAccessException>(() => superseded.Write(0, [5]));
+    superseded.Close();
+
+    IHandle overwrite = backend.Open(new("other.txt", CreateDisposition.Overwrite));
+    Check(overwrite.Write(0, [7]) == 1);
+    overwrite.Close();
+    backend.Remove("test.txt");
+    backend.Remove("test.txt");
+    Check(!File.Exists(Path.Combine(root.Path, "test.txt")));
+}
+
+static void Metadata()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    backend.Mkdir("parent");
+    IHandle file = backend.Open(new("parent/original", CreateDisposition.OverwriteIf));
+    file.Write(0, [4, 3, 2, 1]);
+    var access = new DateTimeOffset(2018, 4, 5, 6, 7, 8, TimeSpan.Zero);
+    var write = access.AddDays(2);
+    var before = DateTimeOffset.UtcNow;
+    ((ISetInfoer)file).SetInfo(new()
+    {
+        EndOfFile = 2,
+        LastAccessTime = access,
+        LastWriteTime = write,
+        CreationTime = write.AddYears(-2),
+        ChangeTime = write.AddYears(2),
+        Attributes = 0
+    });
+    var info = file.Stat();
+    Check(info.Name == "original" && info.Size == 2 && !info.IsDir && info.Attributes == 0);
+    Check(info.LastWrite == write && info.LastAccess == write && info.CreationTime == write);
+    Check(info.ChangeTime >= before && info.ChangeTime <= DateTimeOffset.UtcNow);
+    Check(File.GetLastAccessTimeUtc(Path.Combine(root.Path, "parent", "original")) == access.UtcDateTime);
+
+    var conflicting = backend.Open(new("parent/other", CreateDisposition.OverwriteIf));
+    conflicting.Close();
+    Throws<ObjectNameCollisionException>(() => ((IRenamer)file).Rename("ignored/other", false));
+    ((IRenamer)file).Rename("ignored/other", true);
+    Check(!File.Exists(Path.Combine(root.Path, "parent", "original")));
+    using (var renamed = new FileStream(Path.Combine(root.Path, "parent", "other"), FileMode.Open,
+        FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+    {
+        Span<byte> content = stackalloc byte[2];
+        renamed.ReadExactly(content);
+        Check(content.SequenceEqual(new byte[] { 4, 3 }));
+    }
+    Check(file.Stat().Name == "original" && file.Stat().Size == 2);
+    file.Close();
+}
+
+static void Enumeration()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    backend.Mkdir("listing/nested");
+    File.WriteAllText(Path.Combine(root.Path, "listing", "z.txt"), "");
+    File.WriteAllText(Path.Combine(root.Path, "listing", "a.txt"), "");
+    File.WriteAllText(Path.Combine(root.Path, "listing", "𝄞.txt"), "");
+
+    IHandle directory = backend.Open(new("listing", CreateDisposition.Open, createDir: true));
+    Check(directory.Enumerate("").Select(info => info.Name).SequenceEqual(["a.txt", "nested", "z.txt", "𝄞.txt"]));
+    Check(directory.Enumerate("[^a-z].txt").Single().Name == "𝄞.txt");
+    Check(directory.Enumerate("?.txt").Count() == 3);
+    Check(directory.Enumerate("nest*").Single().IsDir);
+    Throws<ArgumentException>(() => directory.Enumerate("[").ToArray());
+    directory.Close();
+
+    IHandle created = backend.Open(new("new", CreateDisposition.Open, createDir: true));
+    Check(created.Stat().IsDir);
+    created.Close();
+    backend.Remove("listing");
+    Check(!Directory.Exists(Path.Combine(root.Path, "listing")));
+}
+
+static void DirectoryMetadata()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    backend.Mkdir("parent");
+    string openPath = OperatingSystem.IsWindows() ? @"parent\original" : "parent/original";
+    IHandle original = backend.Open(new(openPath, CreateDisposition.Open, createDir: true));
+    try
+    {
+        var stat = original.Stat();
+        Check(stat.IsDir && stat.Name == "original");
+        string targetPath = Path.Combine(root.Path, "parent", "target");
+        if (OperatingSystem.IsWindows())
+        {
+            ((IRenamer)original).Rename("target", true);
+        }
+        else
+        {
+            Directory.CreateDirectory(targetPath);
+            string marker = Path.Combine(targetPath, "marker");
+            File.WriteAllText(marker, "present");
+            Throws<ObjectNameCollisionException>(() => ((IRenamer)original).Rename("target", true));
+            Check(File.Exists(marker) && Directory.Exists(Path.Combine(root.Path, "parent", "original")));
+            File.Delete(marker);
+            ((IRenamer)original).Rename("target", true);
+        }
+
+        Check(Directory.Exists(targetPath) && !Directory.Exists(Path.Combine(root.Path, "parent", "original")));
+        Check(original.Stat().IsDir && original.Stat().Name == "original");
+        backend.Remove("parent/target");
+        Check(original.Stat().IsDir && original.Stat().Name == "original");
+    }
+    finally
+    {
+        original.Close();
+    }
+
+    Throws<UnauthorizedAccessException>(() => backend.Remove(""));
+}
+
+static void Copy()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    string path = Path.Combine(root.Path, "copy");
+    File.WriteAllBytes(path, [1, 2, 3, 4, 5, 6]);
+    backend.CopyChunk("copy", 0, 3, 2);
+    Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 1, 2, 3, 1, 2, 6 }));
+    Throws<EndOfStreamException>(() => backend.CopyChunk("copy", 5, 0, 2));
+    Check(File.ReadAllBytes(path)[0] == 6);
+}
+
+static void ShareLinks()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    File.WriteAllText(Path.Combine(root.Path, "regular.txt"), "ordinary file");
+    try
+    {
+        File.CreateSymbolicLink(Path.Combine(root.Path, "alias.txt"), "regular.txt");
+    }
+    catch (Exception error) when (OperatingSystem.IsWindows() && error.HResult == unchecked((int)0x80070522))
+    {
+        Console.WriteLine("SKIP Operating system denied the privilege to create symlinks.");
+        return;
+    }
+    Throws<UnauthorizedAccessException>(() => backend.Open(new("alias.txt", CreateDisposition.Open)));
+
+    var directory = backend.Open(new("", CreateDisposition.Open));
+    Check(directory.Enumerate("*").Single().Name == "regular.txt");
+    directory.Close();
+}
+
+static void Pipes()
+{
+    var backend = new PipeBackend();
+    backend.Register("echo", input => input.Reverse().ToArray());
+    var pipe = backend.Open(new("\\PIPE\\echo", CreateDisposition.Open));
+    Throws<IOException>(() => backend.Open(new("\\PIPE\\Echo", CreateDisposition.Open)));
+    Check(pipe.Stat().Name == "echo" && !pipe.Stat().IsDir && pipe.Stat().Size == 0);
+    Check(!pipe.Enumerate("*").Any());
+
+    Span<byte> output = stackalloc byte[2];
+    Check(pipe.Read(900, output) == 0);
+    Check(pipe.Write(700, [1]) == 1);
+    Check(pipe.Write(600, [8, 9, 10]) == 3);
+    Check(pipe.Read(123, output) == 2 && output.SequenceEqual(new byte[] { 10, 9 }));
+    Check(pipe.Read(0, output) == 1 && output[0] == 8);
+    Check(pipe.Read(0, output) == 0);
+    Check(((IPipeProcessor)pipe).ProcessPipe([1, 2]).SequenceEqual(new byte[] { 2, 1 }));
+
+    backend.Register("empty", input => null);
+    var empty = backend.Open(new("empty", CreateDisposition.Open));
+    empty.Write(0, []);
+    Check(empty.Read(0, output) == 0);
+
+    pipe.Close();
+    pipe.Write(0, [5]);
+    Check(pipe.Read(0, output) == 0);
+    Check(((IPipeProcessor)pipe).ProcessPipe([1]).SequenceEqual(new byte[] { 1 }));
+}
+
+static void SrvsvcFixtures()
+{
+    var handler = Srvsvc.CreateHandler([("DATA", "Files"), ("𝄞", "")]);
+    byte[] bind = Convert.FromHexString("05000b03100000001000000078654321");
+    byte[] enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
+
+    // Generated by the pinned Go SrvsvcHandler on the same synthetic inputs.
+    string bindAck = "05000c03100000003800000078654321d016d016b6530000000028000100000000000000045d888aeb1cc9119fe808002b10486002000000";
+    string enumeration = "0500020310000000a4000000786543218c00000000000000010000000100000000000200000000000000000002000000040002000200000008000200000000000c000200100002000000000014000200050000000000000005000000440041005400410000000000060000000000000006000000460069006c006500730000000200000000000000020000001ed100000100000000000000010000000000000002000000";
+    Check(handler(bind)!.SequenceEqual(Convert.FromHexString(bindAck)));
+    Check(handler(enumerate)!.SequenceEqual(Convert.FromHexString(enumeration)));
+}
+
+static void Check(bool condition)
+{
+    if (!condition)
+        throw new InvalidOperationException("Assertion failed.");
+}
+
+static void Throws<T>(Action action) where T : Exception
+{
+    try
+    {
+        action();
+    }
+    catch (T)
+    {
+        return;
+    }
+    throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+sealed class ScratchDirectory : IDisposable
+{
+    public string Path { get; } = Directory.CreateTempSubdirectory("smb-vfs-").FullName;
+
+    public void Dispose() => Directory.Delete(Path, recursive: true);
+}

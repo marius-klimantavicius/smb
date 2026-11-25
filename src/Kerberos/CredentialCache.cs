@@ -1,0 +1,143 @@
+using System.Buffers.Binary;
+using System.Text;
+
+namespace Smb.Kerberos;
+
+public sealed record RealmPrincipal(PrincipalName Principal, string Realm);
+public sealed record CredentialCacheHeader(ushort Type, byte[] Value);
+public sealed record CredentialCacheEntry(RealmPrincipal Client, RealmPrincipal Service, EncryptionKey SessionKey,
+    DateTimeOffset AuthTime, DateTimeOffset StartTime, DateTimeOffset EndTime, DateTimeOffset RenewUntil,
+    bool IsSessionKey, KerberosFlags Flags, IReadOnlyList<HostAddress> Addresses,
+    IReadOnlyList<AuthorizationData> AuthorizationData, byte[] Ticket, byte[] SecondTicket);
+
+public sealed class CredentialCache
+{
+    private CredentialCache(byte version, RealmPrincipal principal, IReadOnlyList<CredentialCacheHeader> header,
+        IReadOnlyList<CredentialCacheEntry> entries)
+    {
+        Version = version;
+        DefaultPrincipal = principal;
+        Header = header;
+        Entries = entries;
+    }
+
+    public byte Version { get; }
+    public RealmPrincipal DefaultPrincipal { get; }
+    public IReadOnlyList<CredentialCacheHeader> Header { get; }
+    public IReadOnlyList<CredentialCacheEntry> Entries { get; }
+
+    public static CredentialCache Load(string path) => Decode(File.ReadAllBytes(path));
+
+    public static CredentialCache Decode(ReadOnlyMemory<byte> encoded)
+    {
+        if (encoded.Length < 2 || encoded.Span[0] != 5 || encoded.Span[1] is < 1 or > 4)
+            throw new FormatException("Invalid Kerberos credential cache version.");
+
+        byte version = encoded.Span[1];
+        bool littleEndian = version <= 2 && BitConverter.IsLittleEndian;
+        var reader = new CacheReader(encoded.Span[2..], littleEndian);
+        List<CredentialCacheHeader> headers = [];
+        if (version == 4)
+        {
+            var header = new CacheReader(reader.Take(reader.ReadUInt16()), littleEndian);
+            while (header.Remaining > 0)
+            {
+                ushort type = header.ReadUInt16();
+                byte[] value = header.Take(header.ReadUInt16()).ToArray();
+                if (type != 1 || value.Length != 8)
+                    throw new FormatException("Invalid Kerberos credential cache header.");
+                headers.Add(new(type, value));
+            }
+        }
+
+        RealmPrincipal principal = reader.ReadPrincipal(version);
+        List<CredentialCacheEntry> entries = [];
+        while (reader.Remaining > 0)
+            entries.Add(reader.ReadCredential(version));
+        return new(version, principal, headers.AsReadOnly(), entries.AsReadOnly());
+    }
+
+    public bool Contains(PrincipalName service) => GetEntry(service) is not null;
+
+    public CredentialCacheEntry? GetEntry(PrincipalName service)
+        => Entries.FirstOrDefault(entry => entry.Service.Principal.Matches(service));
+
+    public IEnumerable<CredentialCacheEntry> GetEntries()
+        => Entries.Where(entry => !entry.Service.Realm.StartsWith("X-CACHECONF", StringComparison.Ordinal));
+
+    private ref struct CacheReader
+    {
+        private ReadOnlySpan<byte> input;
+        private readonly bool littleEndian;
+
+        public CacheReader(ReadOnlySpan<byte> input, bool littleEndian)
+        {
+            this.input = input;
+            this.littleEndian = littleEndian;
+        }
+
+        public readonly int Remaining => input.Length;
+
+        public ReadOnlySpan<byte> Take(int count)
+        {
+            if ((uint)count > (uint)input.Length)
+                throw new FormatException("Truncated Kerberos credential cache.");
+            var current = input[..count];
+            input = input[count..];
+            return current;
+        }
+
+        public ushort ReadUInt16() => littleEndian
+            ? BinaryPrimitives.ReadUInt16LittleEndian(Take(2)) : BinaryPrimitives.ReadUInt16BigEndian(Take(2));
+
+        private int ReadInt32() => littleEndian
+            ? BinaryPrimitives.ReadInt32LittleEndian(Take(4)) : BinaryPrimitives.ReadInt32BigEndian(Take(4));
+
+        private DateTimeOffset ReadTime() => DateTimeOffset.FromUnixTimeSeconds(ReadInt32());
+
+        private int ReadCount(int entryMinimumSize, int adjustment = 0)
+        {
+            int count = ReadInt32();
+            if (count < adjustment || count - adjustment > Remaining / entryMinimumSize)
+                throw new FormatException("Invalid count in a Kerberos credential cache.");
+            return count - adjustment;
+        }
+
+        private byte[] ReadData() => Take(ReadInt32()).ToArray();
+
+        internal RealmPrincipal ReadPrincipal(int version)
+        {
+            PrincipalNameType type = version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)ReadInt32();
+            int length = ReadCount(4, version == 1 ? 1 : 0);
+            string realm = Encoding.UTF8.GetString(Take(ReadInt32()));
+            string[] names = new string[length];
+            for (int index = 0; index < names.Length; index++)
+                names[index] = Encoding.UTF8.GetString(Take(ReadInt32()));
+            return new(new(type, Array.AsReadOnly(names)), realm);
+        }
+
+        internal CredentialCacheEntry ReadCredential(int version)
+        {
+            RealmPrincipal client = ReadPrincipal(version);
+            RealmPrincipal server = ReadPrincipal(version);
+            var type = (EncryptionType)ReadUInt16();
+            if (version == 3)
+                type = (EncryptionType)ReadUInt16();
+            EncryptionKey key = new(type, ReadData());
+            DateTimeOffset auth = ReadTime();
+            DateTimeOffset start = ReadTime();
+            DateTimeOffset end = ReadTime();
+            DateTimeOffset renew = ReadTime();
+            bool session = Take(1)[0] != 0;
+            KerberosFlags flags = new(BinaryPrimitives.ReadUInt32BigEndian(Take(4)));
+            HostAddress[] addresses = new HostAddress[ReadCount(6)];
+            for (int index = 0; index < addresses.Length; index++)
+                addresses[index] = new((short)ReadUInt16(), ReadData());
+            AuthorizationData[] data = new AuthorizationData[ReadCount(6)];
+            for (int index = 0; index < data.Length; index++)
+                data[index] = new((short)ReadUInt16(), ReadData());
+            return new(client, server, key, auth, start, end, renew, session, flags, Array.AsReadOnly(addresses),
+                Array.AsReadOnly(data), ReadData(), ReadData());
+        }
+    }
+}

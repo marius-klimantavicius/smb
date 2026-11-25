@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Smb.Kerberos</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Managed Kerberos protocol, GSS-API, and SPNEGO library.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="" />
+    <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Include="../../notices/gokrb5.LICENSE" Pack="true" PackagePath="licenses/" />
+    <None Include="../../notices/gokrb5.NOTICE" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+</Project>

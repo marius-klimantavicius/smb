@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+if [[ $# != 1 ]]; then
+    echo "Usage: $0 /path/to/pinned/go-smb-server" >&2
+    exit 2
+fi
+upstream=$(cd "$1" && pwd)
+revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
+if [[ $(git -C "$upstream" rev-parse HEAD) != "$revision" ]]; then
+    echo "Expected go-smb-server revision $revision." >&2
+    exit 2
+fi
+
+fixture=$(mktemp -d)
+declare -a children=()
+cleanup() {
+    for child in "${children[@]}"; do
+        kill "$child" 2>/dev/null || true
+        wait "$child" 2>/dev/null || true
+    done
+    rm -rf "$fixture"
+}
+trap cleanup EXIT
+mkdir "$fixture/raw" "$fixture/plain" "$fixture/encrypted" "$fixture/kerberos"
+
+dotnet build "$repo/src/Smb.Host/Smb.Host.csproj" -c Release --nologo
+dotnet build "$repo/tests/Smb.Server.Tests/Smb.Server.Tests.csproj" -c Release --nologo
+host="$repo/src/Smb.Host/bin/Release/net10.0/Smb.Host.dll"
+test_host="$repo/tests/Smb.Server.Tests/bin/Release/net10.0/Smb.Server.Tests.dll"
+
+python3 - "$fixture" "$upstream" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+fixture, upstream = map(Path, sys.argv[1:])
+replacements = {}
+
+
+def source(name):
+    return (upstream / "smb/server" / name).read_text()
+
+
+def overlay(name, data):
+    modified = fixture / name
+    modified.write_text(data)
+    replacements[str(upstream / "smb/server" / name)] = str(modified)
+
+
+def replace_block(data, start, end, replacement):
+    begin = data.index(start)
+    finish = data.index(end, begin)
+    return data[:begin] + replacement + data[finish:]
+
+
+data = source("e2e_test.go").replace('"net"', '"net"\n "os"\n "path/filepath"')
+data = replace_block(data, "func newPipeConns", "func discardLogger", '''func newPipeConns() (client, server net.Conn) {
+    conn, err := net.Dial("tcp", os.Getenv("SMB_FIXTURE_ENDPOINT"))
+    if err != nil { panic(err) }
+    if err := conn.SetDeadline(time.Now().Add(10*time.Second)); err != nil { panic(err) }
+    return conn, nil
+}
+func serveOn(srv *Server, c net.Conn) context.CancelFunc { return func() {} }
+''')
+data = data.replace(
+    '_, _ = backend.Open(context.Background(), vfs.OpenOptions{Path: "new.txt", Disposition: vfs.DispositionCreate})',
+    '_ = os.WriteFile(filepath.Join(os.Getenv("SMB_FIXTURE_ROOT"), "new.txt"), []byte("new"), 0600)',
+)
+overlay("e2e_test.go", data)
+
+data = source("integration_test.go").replace('"context"', '"os"')
+for name in ("auth", "ntlmssp", "vfs"):
+    data = data.replace(f'"github.com/sonroyaalmerol/go-smb-server/smb/{name}"', "")
+data = replace_block(data, "func startNTLMServerOpt", "func TestIntegration_ReferenceClient", '''func startNTLMServerOpt(t *testing.T, srvOpts ...Option) (addr string, backend *memBackend, stop func()) {
+    t.Helper()
+    if len(srvOpts) != 0 {
+        return os.Getenv("SMB_FIXTURE_ENCRYPTED"), nil, func() {}
+    }
+    return os.Getenv("SMB_FIXTURE_PLAIN"), nil, func() {}
+}
+''')
+overlay("integration_test.go", data)
+
+data = source("kerberos_e2e_test.go").replace('"encoding/binary"', '"encoding/binary"\n "os"\n "net"')
+for name in ("kerberos", "vfs"):
+    data = data.replace(f'"github.com/sonroyaalmerol/go-smb-server/smb/{name}"', "")
+data = replace_block(data, "func newKerbTestServer", "func signedTreeConnect", '''func TestWriteSmbHostFixtureKeytab(t *testing.T) {
+    kt := newKerbTestKeytab(t)
+    f, err := os.OpenFile(os.Getenv("SMB_FIXTURE_KEYTAB"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+    if err != nil { t.Fatal(err) }
+    defer f.Close()
+    if _, err := kt.Write(f); err != nil { t.Fatal(err) }
+}
+func remoteKerbServer(t *testing.T) net.Conn {
+    conn, err := net.Dial("tcp", os.Getenv("SMB_FIXTURE_ENDPOINT"))
+    if err != nil { t.Fatal(err) }
+    if err := conn.SetDeadline(time.Now().Add(10*time.Second)); err != nil { t.Fatal(err) }
+    return conn
+}
+''')
+data = data.replace("client, srvConn := newPipeConns()", "client := remoteKerbServer(t)")
+data = data.replace("defer serveOn(newKerbTestServer(t, newMemBackend(), kt), srvConn)()", "")
+data = data.replace("kt := newKerbTestKeytab(t)\n\tclient := remoteKerbServer(t)", "client := remoteKerbServer(t)")
+overlay("kerberos_e2e_test.go", data)
+(fixture / "overlay.json").write_text(json.dumps({"Replace": replacements}))
+PY
+
+start_host() {
+    local log="$fixture/$1.log"
+    shift
+    dotnet "$@" > "$log" 2>&1 &
+    local child=$!
+    children+=("$child")
+    for ((attempt=0; attempt<100; attempt++)); do
+        endpoint=$(sed -n 's/^SMB server listening on //p' "$log" | head -n1)
+        if [[ -n $endpoint ]]; then
+            return
+        fi
+        if ! kill -0 "$child" 2>/dev/null; then
+            break
+        fi
+        sleep 0.1
+    done
+    cat "$log" >&2
+    return 1
+}
+
+cd "$upstream"
+export GOTOOLCHAIN=go1.26.0
+go_test() {
+    go test -count=1 -timeout=30s -v -overlay "$fixture/overlay.json" "$@" ./smb/server
+}
+
+start_host raw "$test_host" --serve-go-fixture "$fixture/raw"
+export SMB_FIXTURE_ENDPOINT="$endpoint" SMB_FIXTURE_ROOT="$fixture/raw"
+for name in Negotiate FullConversation QueryDirectory QueryInfoAndDeleteOnClose LockConflict ChangeNotify; do
+    find "$fixture/raw" -mindepth 1 -maxdepth 1 -type f -delete
+    case "$name" in
+        FullConversation) touch "$fixture/raw/test.txt" ;;
+        QueryDirectory) touch "$fixture/raw/a.txt" "$fixture/raw/b.txt" ;;
+        QueryInfoAndDeleteOnClose) touch "$fixture/raw/qinfo.txt" ;;
+        LockConflict) touch "$fixture/raw/locktest.txt" ;;
+        ChangeNotify) touch "$fixture/raw/existing.txt" ;;
+    esac
+    go_test -run "^TestEndToEnd_${name}$"
+done
+
+SMB_PASSWORD=secret start_host plain "$host" ntlm-auth --addr 127.0.0.1:0 --dir "$fixture/plain" --domain TEST --user alice
+export SMB_FIXTURE_PLAIN="$endpoint"
+SMB_PASSWORD=secret start_host encrypted "$host" encrypted --addr 127.0.0.1:0 --dir "$fixture/encrypted" --domain TEST --user alice
+export SMB_FIXTURE_ENCRYPTED="$endpoint"
+go_test -tags integration -run '^TestIntegration_'
+
+export SMB_FIXTURE_KEYTAB="$fixture/service.keytab"
+go_test -run '^TestWriteSmbHostFixtureKeytab$'
+start_host kerberos "$host" kerberos-auth --addr 127.0.0.1:0 --dir "$fixture/kerberos" --keytab "$SMB_FIXTURE_KEYTAB"
+export SMB_FIXTURE_ENDPOINT="$endpoint"
+go_test -run '^TestKerberosE2E_'

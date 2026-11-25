@@ -1,0 +1,125 @@
+using System.Buffers.Binary;
+using System.Text;
+
+namespace Smb.Server.Vfs;
+
+/// <summary>The pinned server's SRVSVC binding and level-one share enumeration.</summary>
+public static class Srvsvc
+{
+    public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)> shares)
+    {
+        ArgumentNullException.ThrowIfNull(shares);
+        return request => Handle(request, shares);
+    }
+
+    private static byte[] Handle(ReadOnlySpan<byte> request, IReadOnlyList<(string Name, string Remark)> shares)
+    {
+        if (request.Length < 16)
+            return BuildFault(0);
+
+        uint callId = BinaryPrimitives.ReadUInt32LittleEndian(request[12..]);
+        return request[2] switch
+        {
+            0x0B => BuildBindAck(callId),
+            0x00 when request.Length >= 24 && BinaryPrimitives.ReadUInt16LittleEndian(request[22..]) == 15
+                => BuildResponse(callId, BuildShareEnumeration(shares)),
+            _ => BuildFault(callId)
+        };
+    }
+
+    private static byte[] BuildBindAck(uint callId)
+    {
+        byte[] pdu = BuildPdu(56, 0x0C, callId);
+        BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(16), 5840);
+        BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(18), 5840);
+        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(20), 0x53B6);
+        BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(26), 40);
+        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(28), 1);
+        ReadOnlySpan<byte> transferSyntax =
+            [0x04, 0x5D, 0x88, 0x8A, 0xEB, 0x1C, 0xC9, 0x11, 0x9F, 0xE8, 0x08, 0x00, 0x2B, 0x10, 0x48, 0x60];
+        transferSyntax.CopyTo(pdu.AsSpan(36));
+        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(52), 2);
+        return pdu;
+    }
+
+    private static byte[] BuildResponse(uint callId, byte[] stub)
+    {
+        int padding = (4 - stub.Length) & 3;
+        byte[] pdu = BuildPdu(24 + stub.Length + padding, 0x02, callId);
+        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(16), (uint)stub.Length);
+        stub.CopyTo(pdu, 24);
+        return pdu;
+    }
+
+    private static byte[] BuildFault(uint callId)
+    {
+        byte[] pdu = BuildPdu(32, 0x03, callId);
+        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(16), 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(24), 0x06E4);
+        return pdu;
+    }
+
+    private static byte[] BuildPdu(int length, byte type, uint callId)
+    {
+        byte[] pdu = new byte[length];
+        pdu[0] = 5;
+        pdu[2] = type;
+        pdu[3] = 0x03;
+        pdu[4] = 0x10;
+        BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(8), (ushort)length);
+        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(12), callId);
+        return pdu;
+    }
+
+    private static byte[] BuildShareEnumeration(IReadOnlyList<(string Name, string Remark)> shares)
+    {
+        using var ndr = new MemoryStream();
+        using var writer = new BinaryWriter(ndr);
+        uint reference = 0x00020000;
+        uint count = (uint)shares.Count;
+
+        writer.Write(1u);
+        writer.Write(1u);
+        WriteReference();
+        writer.Write(0u);
+        writer.Write(0u);
+        writer.Write(count);
+        WriteReference();
+        writer.Write(count);
+        foreach (var _ in shares)
+        {
+            WriteReference();
+            writer.Write(0u);
+            WriteReference();
+        }
+        foreach (var (name, remark) in shares)
+        {
+            WriteString(name);
+            WriteString(remark);
+        }
+        writer.Write(count);
+        return ndr.ToArray();
+
+        void WriteReference()
+        {
+            writer.Write(reference);
+            reference += 4;
+        }
+
+        void WriteString(string value)
+        {
+            uint units = 1;
+            foreach (var _ in value.EnumerateRunes())
+                units++;
+            writer.Write(units);
+            writer.Write(0u);
+            writer.Write(units);
+            // The upstream encoder narrows each rune directly, including supplementary characters.
+            foreach (var rune in value.EnumerateRunes())
+                writer.Write((ushort)rune.Value);
+            writer.Write((ushort)0);
+            while ((ndr.Length & 3) != 0)
+                writer.Write((byte)0);
+        }
+    }
+}

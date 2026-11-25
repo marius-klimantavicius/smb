@@ -1,0 +1,4 @@
+This C# implementation is based on jcmturner/gokrb5/v8 v8.4.4
+(commit 47cd2e7744531465a983bf457bac38e6ad8f4684).
+The port adapts upstream behavior and APIs for .NET and C#.
+The upstream license and notice are included in the licenses directory.

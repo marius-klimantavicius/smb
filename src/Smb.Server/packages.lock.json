@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "kerberos": {
+        "type": "Project"
+      },
+      "smb.authentication": {
+        "type": "Project"
+      },
+      "smb.cryptography": {
+        "type": "Project"
+      },
+      "smb.transport": {
+        "type": "Project"
+      },
+      "smb.wire": {
+        "type": "Project"
+      }
+    }
+  }
+}

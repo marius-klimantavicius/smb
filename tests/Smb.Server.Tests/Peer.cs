@@ -1,0 +1,296 @@
+using System.Buffers;
+using System.Net.Sockets;
+using Smb.Cryptography;
+using Smb.Server;
+using Smb.Transport;
+using Smb.Wire;
+using static System.Buffers.Binary.BinaryPrimitives;
+using static Smb.Wire.FileSystemInformation;
+using static Smb.Wire.WireConstants;
+
+internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
+{
+    private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(8));
+    private ulong messageId;
+
+    public ulong SessionId { get; set; }
+    public uint TreeId { get; set; }
+    public SmbSigner? Signer { get; set; }
+
+    public static async Task<Peer> ConnectAsync(SmbServer server)
+    {
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."));
+            return new Peer(new DirectTcpConnection(socket, DirectTcpRole.Client));
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    public static async Task<Peer> ConnectGuestAsync(SmbServer server)
+    {
+        var client = await ConnectAsync(server);
+        try
+        {
+            await client.NegotiateAsync(DialectSMB302);
+            await client.SetupAsync([], StatusSuccess);
+            return client;
+        }
+        catch
+        {
+            await client.DisposeAsync();
+            throw;
+        }
+    }
+
+    public Task<Reply> NegotiateAsync(params ushort[] dialects)
+    {
+        byte[] body = new byte[36 + 2 * dialects.Length];
+        WriteUInt16LittleEndian(body, 36);
+        WriteUInt16LittleEndian(body.AsSpan(2), (ushort)dialects.Length);
+        for (int index = 0; index < dialects.Length; index++)
+            WriteUInt16LittleEndian(body.AsSpan(36 + 2 * index), dialects[index]);
+        return SendAsync(CmdNegotiate, body);
+    }
+
+    public async Task<Reply> SetupAsync(byte[] token, uint expectedStatus)
+    {
+        byte[] body = new byte[24 + token.Length];
+        WriteUInt16LittleEndian(body, 25);
+        WriteUInt16LittleEndian(body.AsSpan(12), HeaderSize + 24);
+        WriteUInt16LittleEndian(body.AsSpan(14), (ushort)token.Length);
+        token.CopyTo(body, 24);
+        var reply = await SendAsync(CmdSessionSetup, body, signed: false, expectedStatus: expectedStatus);
+        SessionId = reply.Header.SessionId;
+        return reply;
+    }
+
+    public async Task<Reply> TreeConnectAsync(string share, uint expectedStatus = StatusSuccess)
+    {
+        byte[] path = Utf16ToBytes($@"\\server\{share}");
+        byte[] body = new byte[8 + path.Length];
+        WriteUInt16LittleEndian(body, 9);
+        WriteUInt16LittleEndian(body.AsSpan(4), HeaderSize + 8);
+        WriteUInt16LittleEndian(body.AsSpan(6), (ushort)path.Length);
+        path.CopyTo(body, 8);
+        var reply = await SendAsync(CmdTreeConnect, body, expectedStatus: expectedStatus);
+        TreeId = reply.Header.TreeId;
+        return reply;
+    }
+
+    public static byte[] CreateBody(string path, uint disposition, uint options = 0, byte requestedOplock = 0)
+    {
+        byte[] name = Utf16ToBytes(path);
+        byte[] body = new byte[Math.Max(57, 56 + name.Length)];
+        WriteUInt16LittleEndian(body, 57);
+        body[3] = requestedOplock;
+        WriteUInt32LittleEndian(body.AsSpan(36), disposition);
+        WriteUInt32LittleEndian(body.AsSpan(40), options);
+        WriteUInt16LittleEndian(body.AsSpan(44), HeaderSize + 56);
+        WriteUInt16LittleEndian(body.AsSpan(46), (ushort)name.Length);
+        name.CopyTo(body, 56);
+        return body;
+    }
+
+    public Task<Reply> CreateAsync(string path, uint disposition, uint options = 0, byte requestedOplock = 0) =>
+        SendAsync(CmdCreate, CreateBody(path, disposition, options, requestedOplock));
+
+    public Task<Reply> ReadAsync(WireId fileId, uint length, ulong offset = 0, uint expectedStatus = StatusSuccess)
+    {
+        byte[] body = new byte[49];
+        WriteUInt16LittleEndian(body, 49);
+        WriteUInt32LittleEndian(body.AsSpan(4), length);
+        WriteUInt64LittleEndian(body.AsSpan(8), offset);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(16));
+        return SendAsync(CmdRead, body, expectedStatus: expectedStatus);
+    }
+
+    public Task<Reply> WriteAsync(WireId fileId, byte[] data, ulong offset = 0)
+    {
+        byte[] body = new byte[48 + data.Length];
+        WriteUInt16LittleEndian(body, 49);
+        WriteUInt16LittleEndian(body.AsSpan(2), HeaderSize + 48);
+        WriteUInt32LittleEndian(body.AsSpan(4), (uint)data.Length);
+        WriteUInt64LittleEndian(body.AsSpan(8), offset);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(16));
+        data.CopyTo(body, 48);
+        return SendAsync(CmdWrite, body);
+    }
+
+    public static byte[] CloseBody(WireId fileId)
+    {
+        byte[] body = new byte[24];
+        WriteUInt16LittleEndian(body, 24);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
+        return body;
+    }
+
+    public Task<Reply> CloseAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
+        SendAsync(CmdClose, CloseBody(fileId), expectedStatus: expectedStatus);
+
+    public Task<Reply> DirectoryAsync(WireId fileId, string pattern, uint expectedStatus = StatusSuccess, byte flags = 0)
+    {
+        byte[] name = Utf16ToBytes(pattern);
+        byte[] body = new byte[32 + name.Length];
+        WriteUInt16LittleEndian(body, 33);
+        body[2] = FileDirectoryInformation;
+        body[3] = flags;
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
+        WriteUInt16LittleEndian(body.AsSpan(24), HeaderSize + 32);
+        WriteUInt16LittleEndian(body.AsSpan(26), (ushort)name.Length);
+        WriteUInt32LittleEndian(body.AsSpan(28), 4096);
+        name.CopyTo(body, 32);
+        return SendAsync(CmdQueryDirectory, body, expectedStatus: expectedStatus);
+    }
+
+    public Task<Reply> QueryInfoAsync(WireId fileId, byte infoType, byte infoClass, uint outputLength,
+        uint expectedStatus = StatusSuccess)
+    {
+        byte[] body = new byte[41];
+        WriteUInt16LittleEndian(body, 41);
+        body[2] = infoType;
+        body[3] = infoClass;
+        WriteUInt32LittleEndian(body.AsSpan(4), outputLength);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(24));
+        return SendAsync(CmdQueryInfo, body, expectedStatus: expectedStatus);
+    }
+
+    public Task<Reply> SetInfoAsync(WireId fileId, byte infoClass, byte[] data)
+    {
+        byte[] body = new byte[32 + data.Length];
+        WriteUInt16LittleEndian(body, 33);
+        body[2] = InfoFile;
+        body[3] = infoClass;
+        WriteUInt32LittleEndian(body.AsSpan(4), (uint)data.Length);
+        WriteUInt16LittleEndian(body.AsSpan(8), HeaderSize + 32);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(16));
+        data.CopyTo(body, 32);
+        return SendAsync(CmdSetInfo, body);
+    }
+
+    public Task<Reply> LockAsync(WireId fileId, uint flags, uint expectedStatus = StatusSuccess)
+    {
+        byte[] body = new byte[72];
+        WriteUInt16LittleEndian(body, 48);
+        WriteUInt16LittleEndian(body.AsSpan(2), 1);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
+        WriteUInt64LittleEndian(body.AsSpan(56), 100);
+        WriteUInt32LittleEndian(body.AsSpan(64), flags);
+        return SendAsync(CmdLock, body, expectedStatus: expectedStatus);
+    }
+
+    public Task<Reply> NotifyAsync(WireId fileId)
+    {
+        byte[] body = new byte[32];
+        WriteUInt16LittleEndian(body, 32);
+        WriteUInt32LittleEndian(body.AsSpan(4), 4096);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
+        WriteUInt32LittleEndian(body.AsSpan(24), (uint)ChangeNotifyFilter.FileName);
+        return SendAsync(CmdChangeNotify, body, expectedStatus: StatusPending);
+    }
+
+    public async Task CancelAsync(ulong asyncId)
+    {
+        byte[] command = Build(CmdCancel, [4, 0, 0, 0], FlagAsyncCommand);
+        WriteUInt64LittleEndian(command.AsSpan(32), asyncId);
+        if (Signer is not null)
+            Signer.SignClient(command);
+        await WritePacketAsync(command);
+        await ReceiveExpectedAsync(CmdCancel, StatusSuccess);
+    }
+
+    public Task<Reply> IoctlAsync(uint code, WireId fileId = default, byte[]? data = null,
+        uint expectedStatus = StatusSuccess)
+    {
+        data ??= [];
+        byte[] body = new byte[Math.Max(57, 56 + data.Length)];
+        WriteUInt16LittleEndian(body, 57);
+        WriteUInt32LittleEndian(body.AsSpan(4), code);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
+        if (data.Length > 0)
+        {
+            WriteUInt32LittleEndian(body.AsSpan(24), HeaderSize + 56);
+            WriteUInt32LittleEndian(body.AsSpan(28), (uint)data.Length);
+            data.CopyTo(body, 56);
+        }
+        WriteUInt32LittleEndian(body.AsSpan(40), 4096);
+        WriteUInt32LittleEndian(body.AsSpan(44), 1);
+        return SendAsync(CmdIoctl, body, expectedStatus: expectedStatus);
+    }
+
+    public static byte[] Compound(byte[] first, byte[] second)
+    {
+        int aligned = (first.Length + 7) & ~7;
+        WriteUInt32LittleEndian(first.AsSpan(20), (uint)aligned);
+        byte[] packet = new byte[aligned + second.Length];
+        first.CopyTo(packet, 0);
+        second.CopyTo(packet, aligned);
+        return packet;
+    }
+
+    public byte[] Build(ushort command, ReadOnlySpan<byte> body, uint flags = 0)
+    {
+        var header = Header.Create(command);
+        header.Flags = flags;
+        header.MessageId = messageId++;
+        header.SessionId = SessionId;
+        header.TreeId = TreeId;
+        header.Credit = 1;
+        byte[] packet = new byte[HeaderSize + body.Length];
+        header.EncodeAt(packet);
+        body.CopyTo(packet.AsSpan(HeaderSize));
+        return packet;
+    }
+
+    public async Task<Reply> SendAsync(ushort command, byte[] body, bool signed = true, uint expectedStatus = StatusSuccess)
+    {
+        byte[] packet = Build(command, body);
+        if (signed && Signer is not null)
+            Signer.SignClient(packet);
+        await WritePacketAsync(packet);
+        return await ReceiveExpectedAsync(command, expectedStatus);
+    }
+
+    public async Task WritePacketAsync(byte[] packet)
+    {
+        await transport.WriteMessageAsync(packet, timeout.Token);
+    }
+
+    public async Task<Reply> ReceiveAsync()
+    {
+        using var frame = await transport.ReadMessageAsync(timeout.Token)
+            ?? throw new EndOfStreamException("The server closed the connection.");
+        var packet = frame.Payload.ToArray();
+        var header = new Header();
+        header.Parse(packet);
+        if (!header.IsResponse)
+            throw new InvalidDataException("Expected a response from the server.");
+        return new Reply(header, packet);
+    }
+
+    private async Task<Reply> ReceiveExpectedAsync(ushort command, uint expectedStatus)
+    {
+        var reply = await ReceiveAsync();
+        if (reply.Header.Command != command || reply.Header.Status != expectedStatus)
+            throw new InvalidDataException($"SMB command 0x{reply.Header.Command:X4} returned {reply.Header.Status:X8}. " +
+                $"Expected command 0x{command:X4} and status {expectedStatus:X8}.");
+        return reply;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Signer?.Dispose();
+        await transport.DisposeAsync();
+        timeout.Dispose();
+    }
+
+    public sealed record Reply(Header Header, byte[] Packet)
+    {
+        public ReadOnlySpan<byte> Body => Packet.AsSpan(HeaderSize);
+    }
+}

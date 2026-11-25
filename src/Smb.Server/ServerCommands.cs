@@ -1,0 +1,666 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using Smb.Authentication;
+using Smb.Cryptography;
+using Smb.Server.Vfs;
+using Smb.Wire;
+using static System.Buffers.Binary.BinaryPrimitives;
+using static Smb.Wire.FileSystemInformation;
+using static Smb.Wire.Filetime;
+using static Smb.Wire.WireConstants;
+using static Smb.Wire.WireResponses;
+using BackendFileInfo = Smb.Server.Vfs.FileInfo;
+
+namespace Smb.Server;
+
+internal sealed partial class ServerConnection
+{
+    private uint Dispatch(ReadOnlyMemory<byte> message, Header header, Session? session, ArrayBufferWriter<byte> output,
+        ref WireId lastFileId, ulong cancelId, bool encrypted, List<Session> retired, CancellationToken cancellationToken)
+    {
+        if (header.Command == CmdNegotiate)
+            return Negotiate(message, output);
+        if (header.Command == CmdCancel)
+            return Cancel(header, cancelId, output);
+        if (session?.Identity is null)
+            return Error(output, StatusUserSessionDeleted);
+
+        if (header.Command == CmdLogoff)
+        {
+            foreach (var tree in session.Trees.Values)
+            {
+                CancelTreeNotifications(tree);
+                CloseTree(tree, cancellationToken);
+            }
+            session.Trees.Clear();
+            sessions.Remove(header.SessionId);
+            retired.Add(session);
+            new LogoffResponse().Append(output);
+            return StatusSuccess;
+        }
+
+        if (header.Command == CmdEcho)
+        {
+            FlushResponseAppend(output);
+            return StatusSuccess;
+        }
+
+        if (header.Command == CmdTreeConnect)
+            return ConnectTree(message, header, session, output);
+
+        if (!session.Trees.TryGetValue(header.TreeId, out var connected))
+            return Error(output, StatusNetworkNameDeleted);
+
+        switch (header.Command)
+        {
+            case CmdTreeDisconnect:
+                CancelTreeNotifications(connected);
+                CloseTree(connected, cancellationToken);
+                session.Trees.Remove(header.TreeId);
+                new TreeDisconnectResponse().Append(output);
+                return StatusSuccess;
+            case CmdCreate:
+                return Create(message, header, connected, output, ref lastFileId, encrypted, cancellationToken);
+            case CmdClose:
+                return Close(message, connected, output, cancellationToken);
+            case CmdRead:
+                return Read(message, connected, output, cancellationToken);
+            case CmdWrite:
+                return Write(message, connected, output, cancellationToken);
+            case CmdQueryDirectory:
+                return QueryDirectory(message, connected, output, cancellationToken);
+            case CmdQueryInfo:
+                return QueryInfo(message, connected, output, cancellationToken);
+            case CmdSetInfo:
+                return SetInfo(message, connected, output, cancellationToken);
+            case CmdFlush:
+                FlushResponseAppend(output);
+                return StatusSuccess;
+            case CmdLock:
+                return Lock(message, connected, output);
+            case CmdIoctl:
+                return Ioctl(message, connected, output, cancellationToken);
+            case CmdChangeNotify:
+                return ChangeNotify(message, header, connected, output, encrypted, cancellationToken);
+            case CmdOplockBreak:
+                return OplockBreak(message, output);
+            default:
+                return Error(output, StatusNotImplemented);
+        }
+    }
+
+    private uint Negotiate(ReadOnlyMemory<byte> message, ArrayBufferWriter<byte> output)
+    {
+        var request = new NegotiateRequest();
+        request.Parse(message[HeaderSize..]);
+        ushort dialect = 0;
+        foreach (ushort offer in request.Dialects)
+        {
+            if (offer > dialect && offer <= options.MaximumDialect &&
+                offer is DialectSMB202 or DialectSMB21 or DialectSMB30 or DialectSMB302 or DialectSMB311)
+                dialect = offer;
+        }
+        if (dialect == 0 || (options.RequireEncryption && dialect < DialectSMB30))
+            return Error(output, StatusNotSupported);
+
+        var contexts = new List<NegotiateContext>();
+        if (options.RequireEncryption)
+            contexts.Add(new NegotiateContext(CtxEncryption, new byte[] { 1, 0, 1, 0 }));
+        if (dialect == DialectSMB311)
+            contexts.Add(new NegotiateContext(CtxPreauthIntegrity, new byte[] { 1, 0, 0, 0, 1, 0 }));
+
+        new NegotiateResponse
+        {
+            SecurityMode = options.RequireSigning ? (ushort)(SigningEnabled | SigningRequired) : SigningEnabled,
+            DialectRevision = dialect,
+            ServerGuid = server.ServerGuid,
+            Capabilities = CapLargeMTU | (options.RequireEncryption ? CapEncryption : 0),
+            MaxTransactSize = MaximumTransactSize,
+            MaxReadSize = MaximumReadSize,
+            MaxWriteSize = MaximumWriteSize,
+            Contexts = contexts
+        }.Append(output);
+        return StatusSuccess;
+    }
+
+    private async ValueTask<uint> SessionSetupAsync(ReadOnlyMemory<byte> message, Header header,
+        ArrayBufferWriter<byte> output, CancellationToken cancellationToken)
+    {
+        var request = new SessionSetupRequest();
+        try
+        {
+            request.Parse(message);
+        }
+        catch (WireFormatException)
+        {
+            return Error(output, StatusInvalidParameter);
+        }
+
+        if ((request.Flags & 1) != 0)
+            return Error(output, StatusNotSupported);
+
+        if (!sessions.TryGetValue(header.SessionId, out var session))
+        {
+            if (sessions.Count >= 1024)
+                return Error(output, StatusInsufficientResources);
+            session = new Session(options.Authentication());
+            header.SessionId = ++nextSession;
+            sessions.Add(header.SessionId, session);
+        }
+        else if (session.Identity is not null)
+        {
+            return Error(output, StatusAccessDenied);
+        }
+
+        AcceptResult result;
+        try
+        {
+            result = await session.Authenticator.AcceptAsync(request.SecurityBuffer, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            sessions.Remove(header.SessionId);
+            session.Dispose();
+            return Error(output, error is LogonFailedException ? StatusLogonFailure : StatusAccessDenied);
+        }
+
+        if (result.OutputToken?.Length > ushort.MaxValue)
+        {
+            sessions.Remove(header.SessionId);
+            session.Dispose();
+            return Error(output, StatusInvalidParameter);
+        }
+
+        if (result.Identity is not null)
+        {
+            if ((options.RequireEncryption || options.RequireSigning) && result.SessionKey is not { Length: > 0 })
+            {
+                sessions.Remove(header.SessionId);
+                session.Dispose();
+                return Error(output, StatusAccessDenied);
+            }
+
+            session.Identity = result.Identity;
+            if (result.SessionKey is { Length: > 0 } key)
+            {
+                byte[] signing = SmbKeyDerivation.DeriveSigningKey(key);
+                byte[] encryption = SmbKeyDerivation.DeriveServerEncryptionKey(key);
+                byte[] decryption = SmbKeyDerivation.DeriveServerDecryptionKey(key);
+                try
+                {
+                    session.Signer = new SmbSigner(signing);
+                    session.Encryption = new SmbTransformCipher(encryption);
+                    session.Decryption = new SmbTransformCipher(decryption);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(signing);
+                    CryptographicOperations.ZeroMemory(encryption);
+                    CryptographicOperations.ZeroMemory(decryption);
+                }
+            }
+            session.RequireEncryption = options.RequireEncryption;
+            session.RequireSigning = options.RequireSigning;
+        }
+
+        int responseStart = output.WrittenCount;
+        new SessionSetupResponse
+        {
+            SessionFlags = options.RequireEncryption ? SessionFlagEncryptData : (ushort)0,
+            SecurityBuffer = result.OutputToken
+        }.Append(output);
+        WriteUInt16LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(responseStart + 4)..], HeaderSize + 8);
+        return session.Identity is null ? StatusMoreProcessingRequired : StatusSuccess;
+    }
+
+    private uint ConnectTree(ReadOnlyMemory<byte> message, Header header, Session session, ArrayBufferWriter<byte> output)
+    {
+        var request = new TreeConnectRequest();
+        request.Parse(message);
+        string name = Utf16FromBytes(request.Path.Span).TrimStart('\\');
+        int separator = name.IndexOf('\\');
+        if (separator >= 0)
+            name = name[(separator + 1)..];
+        separator = name.IndexOf('\\');
+        if (separator >= 0)
+            name = name[..separator];
+
+        if (!server.Shares.TryGetValue(name, out var share))
+            return Error(output, StatusBadNetworkName);
+
+        header.TreeId = session.NextTree++;
+        session.Trees.Add(header.TreeId, new Tree(share));
+        new TreeConnectResponse
+        {
+            ShareType = ShareTypeDisk,
+            ShareFlags = 0x30,
+            MaximalAccess = 0x001f01ff
+        }.Append(output);
+        return StatusSuccess;
+    }
+
+    private uint Create(ReadOnlyMemory<byte> message, Header header, Tree tree, ArrayBufferWriter<byte> output,
+        ref WireId lastFileId, bool encrypted, CancellationToken cancellationToken)
+    {
+        var request = new CreateRequest();
+        request.Parse(message);
+        string name = Utf16FromBytes(request.Name.Span);
+        var backend = tree.Share.Backend;
+        var handle = backend.Open(new OpenOptions(name, request.CreateDisposition,
+            (request.CreateOptions & FileDirectoryFile) != 0), cancellationToken);
+        BackendFileInfo info;
+        try
+        {
+            info = handle.Stat(cancellationToken);
+        }
+        catch
+        {
+            try { handle.Close(CancellationToken.None); }
+            catch (Exception error) when (IsBackendError(error)) { }
+            throw;
+        }
+
+        Span<byte> idBytes = stackalloc byte[16];
+        WriteUInt64LittleEndian(idBytes, header.SessionId);
+        WriteUInt32LittleEndian(idBytes[8..], header.TreeId);
+        WriteUInt32LittleEndian(idBytes[12..], (uint)++tree.NextOpen);
+        var fileId = new WireId(idBytes);
+        var open = new Open(handle, name, (request.CreateOptions & FileDeleteOnClose) != 0);
+        tree.Opens.Add(fileId, open);
+        lastFileId = fileId;
+
+        byte oplockLevel = 0;
+        if (request.RequestedOplockLevel != 0)
+        {
+            if (tree.Oplocks.Remove(name, out var broken))
+                QueueOplockBreak(broken);
+            else
+            {
+                tree.Oplocks.Add(name, new Oplock(fileId, header.SessionId, header.TreeId, encrypted));
+                oplockLevel = request.RequestedOplockLevel;
+            }
+        }
+
+        new CreateResponse
+        {
+            OplockLevel = oplockLevel,
+            CreateAction = request.CreateDisposition switch
+            {
+                FileCreate => FileCreated,
+                FileSupersede or FileOverwriteIf => FileOverwritten,
+                _ => FileOpened
+            },
+            CreationTime = TimeToFiletime(info.CreationTime),
+            LastAccessTime = TimeToFiletime(info.LastAccess),
+            LastWriteTime = TimeToFiletime(info.LastWrite),
+            ChangeTime = TimeToFiletime(info.ChangeTime),
+            AllocationSize = (ulong)info.Size,
+            EndOfFile = (ulong)info.Size,
+            FileAttributes = Attributes(info),
+            FileId = fileId
+        }.Append(output);
+        return StatusSuccess;
+    }
+
+    private uint Close(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var request = new CloseRequest();
+        request.Parse(message);
+        if (!tree.Opens.TryGetValue(request.FileId, out var open))
+            return Error(output, StatusInvalidHandle);
+
+        BackendFileInfo? info = null;
+        try { info = open.Handle.Stat(cancellationToken); }
+        catch (Exception error) when (IsBackendError(error)) { }
+
+        try { open.Handle.Close(cancellationToken); }
+        catch (Exception error) when (info is null && IsBackendError(error)) { }
+
+        tree.Opens.Remove(request.FileId);
+        tree.Oplocks.Remove(open.Path);
+        CancelOpenNotifications(open);
+        if (open.DeletePending && tree.Share.Backend is IRemover remover)
+            remover.Remove(open.Path, cancellationToken);
+
+        var response = new CloseResponse { Flags = (ushort)(request.Flags & CloseFlagPostQueryAttrib) };
+        if (info is not null)
+        {
+            response.CreationTime = TimeToFiletime(info.CreationTime);
+            response.LastAccessTime = TimeToFiletime(info.LastAccess);
+            response.LastWriteTime = TimeToFiletime(info.LastWrite);
+            response.ChangeTime = TimeToFiletime(info.ChangeTime);
+            response.AllocationSize = (ulong)info.Size;
+            response.EndOfFile = (ulong)info.Size;
+            response.FileAttributes = Attributes(info);
+        }
+        response.Append(output);
+        return StatusSuccess;
+    }
+
+    private static uint Read(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var request = new ReadRequest();
+        request.Parse(message);
+        if (!tree.Opens.TryGetValue(request.FileId, out var open))
+            return Error(output, StatusInvalidHandle);
+        if (request.Length > MaximumReadSize || request.Offset > long.MaxValue ||
+            output.WrittenCount + 16 + (long)request.Length > MaximumFrameSize)
+            return Error(output, StatusInvalidParameter);
+
+        var response = ReadResponseAlloc(output, (int)request.Length);
+        int length = open.Handle.Read((long)request.Offset, ReadResponseData(response.Span), cancellationToken);
+        if (length == 0)
+            return Error(output, StatusEndOfFile);
+        WriteUInt16LittleEndian(response.Span[2..], HeaderSize + 16);
+        ReadResponseSetCount(output, response.Span, length);
+        return StatusSuccess;
+    }
+
+    private static uint Write(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var request = new WriteRequest();
+        request.Parse(message);
+        if (!tree.Opens.TryGetValue(request.FileId, out var open))
+            return Error(output, StatusInvalidHandle);
+        if (request.Length > MaximumWriteSize || request.Offset > long.MaxValue)
+            return Error(output, StatusInvalidParameter);
+
+        int count = open.Handle.Write((long)request.Offset, request.Data.Span, cancellationToken);
+        WriteResponseAppend(output, (uint)count);
+        return StatusSuccess;
+    }
+
+    private static uint QueryDirectory(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var request = new QueryDirectoryRequest();
+        request.Parse(message);
+        if (!tree.Opens.TryGetValue(request.FileId, out var open))
+            return Error(output, StatusInvalidHandle);
+        if ((request.Flags & (QueryDirRestartScans | QueryDirReopen)) != 0)
+            open.EnumerationDone = false;
+        if (open.EnumerationDone)
+            return Error(output, StatusNoMoreFiles);
+
+        string pattern = Utf16FromBytes(request.FileName.Span);
+        if (pattern.Length == 0)
+            pattern = "*";
+        var entries = new ArrayBufferWriter<byte>();
+        bool idBoth = request.FileInformationClass == FileIdBothDirectoryInformation;
+        int fixedSize = idBoth ? FileIdBothDirInfoMinSize : FileDirInfoMinSize;
+        int previous = -1;
+        try
+        {
+            foreach (var info in open.Handle.Enumerate(pattern, cancellationToken))
+            {
+                if (entries.WrittenCount + fixedSize + (long)Encoding.UTF8.GetByteCount(info.Name) * 2 >
+                    Math.Min(request.OutputBufferLength, MaximumTransactSize))
+                    break;
+
+                var entry = new Wire.FileInfo
+                {
+                    Name = info.Name,
+                    EndOfFile = (ulong)info.Size,
+                    AllocationSize = (ulong)info.Size,
+                    FileAttributes = Attributes(info),
+                    CreationTime = TimeToFiletime(info.CreationTime),
+                    LastAccessTime = TimeToFiletime(info.LastAccess),
+                    LastWriteTime = TimeToFiletime(info.LastWrite),
+                    ChangeTime = TimeToFiletime(info.ChangeTime)
+                };
+                int offset = idBoth ? AppendFileIdBothDirInfo(entries, entry) : AppendFileDirInfo(entries, entry);
+                if (previous != -1)
+                    SetNextEntryOffset(entries, previous, offset);
+                previous = offset;
+            }
+        }
+        catch (Exception error) when (previous != -1 && IsBackendError(error))
+        {
+        }
+
+        if (previous == -1)
+            return Error(output, StatusNoMoreFiles);
+        AppendInfoBuffer(output, entries.WrittenSpan);
+        open.EnumerationDone = true;
+        return StatusSuccess;
+    }
+
+    private static uint QueryInfo(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var request = new QueryInfoRequest();
+        request.Parse(message);
+        if (!tree.Opens.TryGetValue(request.FileId, out var open))
+            return Error(output, StatusInvalidHandle);
+
+        var info = new ArrayBufferWriter<byte>(128);
+        if (request.InfoType == InfoFile)
+        {
+            var stat = open.Handle.Stat(cancellationToken);
+            var basic = new FileBasicInformation
+            {
+                CreationTime = TimeToFiletime(stat.CreationTime),
+                LastAccessTime = TimeToFiletime(stat.LastAccess),
+                LastWriteTime = TimeToFiletime(stat.LastWrite),
+                ChangeTime = TimeToFiletime(stat.ChangeTime),
+                FileAttributes = Attributes(stat)
+            };
+            var standard = new FileStandardInformation
+            {
+                AllocationSize = (ulong)stat.Size,
+                EndOfFile = (ulong)stat.Size,
+                NumberOfLinks = 1,
+                DeletePending = open.DeletePending ? (byte)1 : (byte)0,
+                Directory = stat.IsDir ? (byte)1 : (byte)0
+            };
+            switch (request.FileInfoClass)
+            {
+                case FileBasicInfoClass:
+                    basic.Append(info);
+                    break;
+                case FileStandardInfoClass:
+                    standard.Append(info);
+                    break;
+                case FileAllInformation:
+                    FileAllInformationAppend(info, basic, standard);
+                    break;
+                case FileNetworkOpenInformation:
+                    Span<byte> networkOpen = info.GetSpan(56)[..56];
+                    networkOpen.Clear();
+                    WriteUInt64LittleEndian(networkOpen, basic.CreationTime);
+                    WriteUInt64LittleEndian(networkOpen[8..], basic.LastAccessTime);
+                    WriteUInt64LittleEndian(networkOpen[16..], basic.LastWriteTime);
+                    WriteUInt64LittleEndian(networkOpen[24..], basic.ChangeTime);
+                    WriteUInt64LittleEndian(networkOpen[32..], (ulong)stat.Size);
+                    WriteUInt64LittleEndian(networkOpen[40..], (ulong)stat.Size);
+                    WriteUInt32LittleEndian(networkOpen[48..], basic.FileAttributes);
+                    info.Advance(56);
+                    break;
+                default:
+                    return Error(output, StatusInvalidParameter);
+            }
+        }
+        else if (request.InfoType == InfoFilesystem)
+        {
+            switch (request.FileInfoClass)
+            {
+                case FileFsAttributeInformation:
+                    byte[] name = Utf16ToBytes("SMB");
+                    info.Write<byte>([5, 0, 2, 0, (byte)name.Length, 0, 0, 0, (byte)name.Length, 0, 0, 0]);
+                    info.Write(name);
+                    break;
+                case FileFsSizeInformation:
+                    Span<byte> size = info.GetSpan(24)[..24];
+                    size.Clear();
+                    WriteUInt64LittleEndian(size, 1UL << 40);
+                    WriteUInt64LittleEndian(size[8..], 1UL << 39);
+                    size[16] = 1;
+                    size[18] = 1;
+                    info.Advance(24);
+                    break;
+                case FileFsVolumeInformation:
+                    byte[] label = Utf16ToBytes("SMBShare");
+                    info.Write<byte>([0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, (byte)label.Length, 0, 0, 0]);
+                    info.Write(label);
+                    break;
+                default:
+                    return Error(output, StatusInvalidParameter);
+            }
+        }
+        else
+        {
+            return Error(output, StatusNotSupported);
+        }
+
+        AppendInfoBuffer(output, info.WrittenSpan[..(int)Math.Min(request.OutputBufferLength, (uint)info.WrittenCount)]);
+        return StatusSuccess;
+    }
+
+    private static uint SetInfo(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var request = new Wire.SetInfoRequest();
+        request.Parse(message);
+        if (!tree.Opens.TryGetValue(request.FileId, out var open))
+            return Error(output, StatusInvalidHandle);
+        if (request.InfoType != InfoFile)
+            return Error(output, StatusNotSupported);
+
+        var buffer = request.Buffer.Span;
+        switch (request.FileInfoClass)
+        {
+            case FileDispositionInformation:
+                if (buffer.Length == 0)
+                    return Error(output, StatusInvalidParameter);
+                open.DeletePending = buffer[0] != 0;
+                break;
+            case FileBasicInfoClass:
+                var basic = new FileBasicInformation();
+                basic.Parse(buffer);
+                if (open.Handle is ISetInfoer setBasic)
+                {
+                    setBasic.SetInfo(new Vfs.SetInfoRequest
+                    {
+                        CreationTime = AsTime(basic.CreationTime),
+                        LastAccessTime = AsTime(basic.LastAccessTime),
+                        LastWriteTime = AsTime(basic.LastWriteTime),
+                        ChangeTime = AsTime(basic.ChangeTime),
+                        Attributes = basic.FileAttributes == 0 ? null : basic.FileAttributes
+                    }, cancellationToken);
+                }
+                break;
+            case FileEndOfFileInformation:
+                if (buffer.Length < 8)
+                    return Error(output, StatusInvalidParameter);
+                if (open.Handle is ISetInfoer setLength)
+                    setLength.SetInfo(new Vfs.SetInfoRequest { EndOfFile = ReadInt64LittleEndian(buffer) }, cancellationToken);
+                break;
+            case FileRenameInformation:
+                if (buffer.Length < 20)
+                    return Error(output, StatusInvalidParameter);
+                uint nameLength = ReadUInt32LittleEndian(buffer[16..]);
+                if (nameLength > buffer.Length - 20)
+                    return Error(output, StatusInvalidParameter);
+                if (open.Handle is not IRenamer renamer)
+                    return Error(output, StatusNotSupported);
+
+                string name = Utf16FromBytes(buffer.Slice(20, (int)nameLength));
+                renamer.Rename(name, buffer[0] != 0, cancellationToken);
+                break;
+            default:
+                return Error(output, StatusNotSupported);
+        }
+
+        SetInfoResponseAppend(output);
+        return StatusSuccess;
+    }
+
+    private static uint Lock(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output)
+    {
+        var request = new LockRequest();
+        request.Parse(message);
+        if (!tree.Opens.TryGetValue(request.FileId, out var open))
+            return Error(output, StatusInvalidHandle);
+        if (!tree.Locks.TryGetValue(open.Path, out var ranges))
+            tree.Locks.Add(open.Path, ranges = []);
+        foreach (var element in request.Locks)
+        {
+            ulong end = element.Offset + element.Length;
+            if ((element.Flags & LockFlagUnlock) != 0)
+            {
+                int index = ranges.FindIndex(range => range.Start == element.Offset && range.End == end);
+                if (index >= 0)
+                    ranges.RemoveAt(index);
+                continue;
+            }
+
+            bool exclusive = (element.Flags & LockFlagExclusiveLock) != 0;
+            if (!exclusive && (element.Flags & LockFlagSharedLock) == 0)
+                return Error(output, StatusInvalidParameter);
+            if (ranges.Exists(range => element.Offset < range.End && range.Start < end && (range.Exclusive || exclusive)))
+                return Error(output, StatusLockConflict);
+            ranges.Add(new LockRange(element.Offset, end, exclusive));
+        }
+
+        LockResponseAppend(output);
+        return StatusSuccess;
+    }
+
+    private uint Ioctl(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        var request = new IoctlRequest();
+        request.Parse(message);
+        ReadOnlySpan<byte> result = [];
+        switch (request.CtlCode)
+        {
+            case FSCTLValidateNegotiateInfo:
+                byte[] validation = new byte[24];
+                WriteUInt32LittleEndian(validation, CapLargeMTU);
+                var guid = server.ServerGuid;
+                ((ReadOnlySpan<byte>)guid).CopyTo(validation.AsSpan(4));
+                WriteUInt16LittleEndian(validation.AsSpan(20), SigningEnabled);
+                WriteUInt16LittleEndian(validation.AsSpan(22), options.MaximumDialect);
+                result = validation;
+                break;
+            case FSCTLQueryNetworkInterfaceInfo:
+            case FSCTLPipeWait:
+                break;
+            case FSCTLPipeTransceive:
+                if (!tree.Opens.TryGetValue(request.FileId, out var open) || open.Handle is not IPipeProcessor pipe)
+                    return Error(output, StatusNotSupported);
+                result = pipe.ProcessPipe(request.Input.Span, cancellationToken);
+                if (result.Length + (long)output.WrittenCount + 48 > MaximumFrameSize)
+                    return Error(output, StatusInsufficientResources);
+                break;
+            default:
+                return Error(output, tree.Opens.ContainsKey(request.FileId) ? StatusNotSupported : StatusInvalidHandle);
+        }
+
+        IoctlResponseAppend(output, request.CtlCode, request.FileId, [], result, request.Flags);
+        return StatusSuccess;
+    }
+
+    private static DateTimeOffset? AsTime(ulong value)
+    {
+        if (value == 0)
+            return null;
+        if (value <= (ulong)DateTimeOffset.MaxValue.ToFileTime())
+            return DateTimeOffset.FromFileTime((long)value).ToUniversalTime();
+        throw new WireFormatException("wire: FILETIME is outside the supported range");
+    }
+
+    private static void AppendInfoBuffer(ArrayBufferWriter<byte> output, ReadOnlySpan<byte> data)
+    {
+        int start = output.WrittenCount;
+        QueryInfoResponseAppend(output, data);
+        WriteUInt16LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(start + 2)..], HeaderSize + 8);
+    }
+
+    private static uint Attributes(BackendFileInfo info) => info.IsDir ? 0x10u : 0x20u;
+}

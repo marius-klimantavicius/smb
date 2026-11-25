@@ -1,0 +1,417 @@
+using System.Buffers;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using Smb.Authentication;
+using Smb.Cryptography;
+using Smb.Server.Vfs;
+using Smb.Transport;
+using Smb.Wire;
+using static System.Buffers.Binary.BinaryPrimitives;
+using static Smb.Wire.WireConstants;
+
+namespace Smb.Server;
+
+internal sealed partial class ServerConnection(SmbServer server, SmbServerOptions options, Socket socket)
+{
+    private const uint MaximumTransactSize = 65_536;
+    private const uint MaximumReadSize = 1 << 20;
+    private const uint MaximumWriteSize = 1 << 20;
+    private const int MaximumFrameSize = DirectTcpConnection.MaximumWirePayloadLength - SmbTransformCipher.TransformHeaderSize;
+    private readonly Dictionary<ulong, Session> sessions = [];
+    private readonly Queue<ReadOnlyMemory<byte>> deferred = [];
+    private readonly byte[] preauthentication = SmbPreauthentication.CreateServerHash();
+    private readonly List<ResponsePart> parts = [];
+    private readonly List<Session> retired = [];
+    private ArrayBufferWriter<byte> output = new();
+    private ulong nextSession;
+    private uint creditBalance = 1;
+
+    internal async Task RunAsync(CancellationToken cancellationToken)
+    {
+        await using var transport = new DirectTcpConnection(socket, DirectTcpRole.Server);
+        using var closing = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task<DirectTcpFrame?>? read = null;
+        Task? notificationTick = null;
+        try
+        {
+            while (!closing.IsCancellationRequested)
+            {
+                PollNotifications(closing.Token);
+                while (deferred.TryDequeue(out var deferredResponse))
+                    await transport.WriteMessageAsync(deferredResponse, closing.Token).ConfigureAwait(false);
+                read ??= transport.ReadMessageAsync(closing.Token).AsTask();
+                if (pending.Count > 0 && !read.IsCompleted)
+                {
+                    notificationTick ??= Task.Delay(GetPollDelay(), closing.Token);
+                    await Task.WhenAny(read, notificationTick).ConfigureAwait(false);
+                    if (notificationTick.IsCompleted)
+                        notificationTick = null;
+                    if (!read.IsCompleted)
+                        continue;
+                }
+
+                var frame = await read.ConfigureAwait(false);
+                read = null;
+                if (frame is null)
+                    break;
+
+                ReadOnlyMemory<byte> response;
+                using (frame)
+                    response = await ProcessFrameAsync(frame.Payload, closing.Token).ConfigureAwait(false);
+                if (!response.IsEmpty)
+                    await transport.WriteMessageAsync(response, closing.Token).ConfigureAwait(false);
+                if (output.Capacity > MaximumReadSize * 2)
+                    output = new ArrayBufferWriter<byte>();
+            }
+        }
+        finally
+        {
+            await closing.CancelAsync().ConfigureAwait(false);
+            if (read is not null)
+            {
+                try
+                {
+                    (await read.ConfigureAwait(false))?.Dispose();
+                }
+                catch (Exception error) when (error is OperationCanceledException or IOException or InvalidDataException or ObjectDisposedException)
+                {
+                }
+            }
+
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            foreach (var session in sessions.Values)
+                CloseSession(session, cleanup.Token);
+            sessions.Clear();
+            pending.Clear();
+        }
+    }
+
+    private async ValueTask<ReadOnlyMemory<byte>> ProcessFrameAsync(ReadOnlySequence<byte> frame,
+        CancellationToken cancellationToken)
+    {
+        if (frame.IsEmpty)
+            return ReadOnlyMemory<byte>.Empty;
+
+        byte packetType = PeekPacketType(frame);
+        if (frame.IsSingleSegment && packetType != 0xfd)
+            return await HandleAsync(frame.First, null, cancellationToken).ConfigureAwait(false);
+
+        int length = checked((int)frame.Length);
+        byte[] scratch = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            Memory<byte> message = scratch.AsMemory(0, length);
+            frame.CopyTo(message.Span);
+
+            ulong? encryptedSession = null;
+            if (packetType == 0xfd)
+            {
+                if (length < SmbTransformCipher.TransformHeaderSize)
+                    throw new InvalidDataException("SMB transform is shorter than its header.");
+                encryptedSession = ReadUInt64LittleEndian(message.Span[44..]);
+                if (sessions.GetValueOrDefault(encryptedSession.Value)?.Decryption is not { } decryption)
+                    throw new InvalidDataException("SMB transform refers to an unknown key.");
+                message = decryption.Open(message);
+            }
+
+            return await HandleAsync(message, encryptedSession, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(scratch, clearArray: true);
+        }
+    }
+
+    private static byte PeekPacketType(ReadOnlySequence<byte> frame)
+    {
+        var reader = new SequenceReader<byte>(frame);
+        reader.TryPeek(out byte packetType);
+        return packetType;
+    }
+
+    private async ValueTask<ReadOnlyMemory<byte>> HandleAsync(ReadOnlyMemory<byte> message, ulong? encryptedSession,
+        CancellationToken cancellationToken)
+    {
+        output.ResetWrittenCount();
+        var status = StatusSuccess;
+        WireId lastFileId = default;
+        ulong previousSessionId = 0;
+        uint previousTreeId = 0;
+        Session? encryptWith = null;
+        try
+        {
+            int offset = 0;
+            while (offset <= message.Length - HeaderSize)
+            {
+                var header = Header.Create(0);
+                try
+                {
+                    header.Parse(message.Span[offset..]);
+                }
+                catch (WireFormatException)
+                {
+                    break;
+                }
+
+                uint next = header.NextCommand;
+                if (next != 0 && (next < HeaderSize || (next & 7) != 0 || next > message.Length - offset - HeaderSize))
+                    break;
+                var command = next == 0 ? message[offset..] : message.Slice(offset, (int)next);
+                bool related = offset != 0 && (header.Flags & FlagRelatedOps) != 0;
+                if (related && header.SessionId == ulong.MaxValue)
+                    header.SessionId = previousSessionId;
+                if (related && header.TreeId == uint.MaxValue)
+                    header.TreeId = previousTreeId;
+
+                var session = sessions.GetValueOrDefault(header.SessionId);
+                bool encrypting = encryptedSession.HasValue || session?.RequireEncryption == true;
+                if (encryptedSession is ulong encryptedId && header.SessionId != encryptedId)
+                    throw new InvalidDataException("SMB transform contains a command for another session.");
+                if (session?.RequireEncryption == true && !encryptedSession.HasValue &&
+                    header.Command != CmdSessionSetup)
+                    throw new InvalidDataException("Unencrypted SMB command on an encrypted session.");
+                if (((header.Flags & FlagSigned) != 0 &&
+                     (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) ||
+                    (session?.RequireSigning == true && !encrypting && (header.Flags & FlagSigned) == 0))
+                    status = StatusAccessDenied;
+
+                if (header.Command is CmdNegotiate or CmdSessionSetup)
+                    SmbPreauthentication.Update(preauthentication, command.Span);
+                if (related && FileIdOffset(header.Command) is >= 0 and var fileIdOffset &&
+                    command.Length >= fileIdOffset + 16)
+                {
+                    byte[] substituted = command.ToArray();
+                    ((ReadOnlySpan<byte>)lastFileId).CopyTo(substituted.AsSpan(fileIdOffset));
+                    command = substituted;
+                }
+
+                if (parts.Count > 0)
+                {
+                    int padding = (-output.WrittenCount) & 7;
+                    output.GetSpan(padding)[..padding].Clear();
+                    output.Advance(padding);
+                }
+
+                int start = output.WrittenCount;
+                header.NextCommand = 0;
+                header.Flags |= FlagServerToRedir;
+                if (parts.Count > 0)
+                    header.Flags |= FlagRelatedOps;
+                ulong cancelId = header.AsyncId;
+                header.Flags &= ~(FlagAsyncCommand | FlagSigned);
+                header.Signature = default;
+                header.Append(output);
+
+                creditBalance -= Math.Min(creditBalance, header.CreditCharge);
+                uint grant = options.MaximumCredits > creditBalance ? options.MaximumCredits - creditBalance : 0;
+                creditBalance += grant;
+                if (status is StatusSuccess or StatusMoreProcessingRequired)
+                {
+                    if (header.Command == CmdSessionSetup)
+                    {
+                        status = await SessionSetupAsync(command, header, output, cancellationToken).ConfigureAwait(false);
+                        session = sessions.GetValueOrDefault(header.SessionId);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            status = Dispatch(command, header, session, output, ref lastFileId, cancelId,
+                                encrypting, retired, cancellationToken);
+                        }
+                        catch (WireFormatException)
+                        {
+                            status = Error(output, StatusInvalidParameter);
+                        }
+                        catch (Exception error) when (IsBackendError(error))
+                        {
+                            status = Error(output, ToStatus(error));
+                        }
+                    }
+                }
+
+                if (output.WrittenCount > MaximumFrameSize)
+                    throw new InvalidDataException("The SMB reply exceeds the Direct-TCP frame limit.");
+                header.Status = status;
+                header.Credit = status == StatusPending ? (ushort)0 : (ushort)Math.Min(grant, ushort.MaxValue);
+                var responseSigner = !encrypting || header.Command is CmdNegotiate or CmdSessionSetup ? session?.Signer : null;
+                parts.Add(new ResponsePart(header, start, responseSigner));
+                if (parts.Count == 1 && encrypting && header.Command is not (CmdNegotiate or CmdSessionSetup))
+                    encryptWith = session;
+                if (header.Command is CmdNegotiate or CmdSessionSetup)
+                {
+                    header.EncodeAt(MemoryMarshal.AsMemory(output.WrittenMemory).Span[start..]);
+                    SmbPreauthentication.Update(preauthentication, output.WrittenSpan[start..]);
+                }
+
+                previousSessionId = header.SessionId;
+                previousTreeId = header.TreeId;
+                if (next == 0)
+                    break;
+                offset += (int)next;
+                if (status == StatusPending)
+                    status = StatusSuccess;
+            }
+
+            if (parts.Count == 0)
+                return ReadOnlyMemory<byte>.Empty;
+            Memory<byte> packet = MemoryMarshal.AsMemory(output.WrittenMemory);
+            for (int index = 0; index < parts.Count; index++)
+            {
+                var part = parts[index];
+                int end = index + 1 < parts.Count ? parts[index + 1].Offset : packet.Length;
+                var bytes = packet.Span[part.Offset..end];
+                part.Header.NextCommand = index + 1 < parts.Count ? (uint)bytes.Length : 0;
+                if (part.Signer is not null && part.Header.Status != StatusPending)
+                    part.Header.Flags |= FlagSigned;
+                part.Header.EncodeAt(bytes);
+                if ((part.Header.Flags & FlagSigned) != 0)
+                    part.Signer!.Sign(bytes);
+            }
+
+            if (encryptWith?.Encryption is { } encryption)
+                packet = encryption.Seal(packet.Span, parts[0].Header.SessionId);
+            return packet;
+        }
+        finally
+        {
+            parts.Clear();
+            if (parts.Capacity > 1024)
+                parts.TrimExcess();
+            foreach (var session in retired)
+                session.Dispose();
+            retired.Clear();
+        }
+    }
+
+    private static bool VerifySignature(ReadOnlySpan<byte> command, SmbSigner signer)
+    {
+        byte[] scratch = ArrayPool<byte>.Shared.Rent(command.Length);
+        try
+        {
+            Span<byte> copy = scratch.AsSpan(0, command.Length);
+            command.CopyTo(copy);
+            return signer.Verify(copy);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(scratch, clearArray: true);
+        }
+    }
+
+    private void QueueResponse(Header header, byte[] packet, bool encrypted)
+    {
+        if (sessions.GetValueOrDefault(header.SessionId) is { } session)
+        {
+            if (encrypted && session.Encryption is { } cipher)
+            {
+                deferred.Enqueue(cipher.Seal(packet, header.SessionId));
+                return;
+            }
+            if (session.RequireSigning && session.Signer is { } signer)
+            {
+                header.Flags |= FlagSigned;
+                header.EncodeAt(packet);
+                signer.Sign(packet);
+            }
+        }
+        deferred.Enqueue(packet);
+    }
+
+    private static int FileIdOffset(ushort command) => command switch
+    {
+        CmdClose or CmdFlush or CmdLock or CmdIoctl or CmdQueryDirectory or CmdChangeNotify => HeaderSize + 8,
+        CmdRead or CmdWrite or CmdSetInfo => HeaderSize + 16,
+        CmdQueryInfo => HeaderSize + 24,
+        _ => -1
+    };
+
+    private static uint Error(ArrayBufferWriter<byte> output, uint status)
+    {
+        new ErrorResponse().Append(output);
+        return status;
+    }
+
+    private static bool IsBackendError(Exception error) =>
+        error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
+            or ObjectDisposedException;
+
+    private static uint ToStatus(Exception error) => error switch
+    {
+        FileNotFoundException or DirectoryNotFoundException => StatusObjectNameNotFound,
+        ObjectNameCollisionException => StatusObjectNameCollision,
+        ObjectDisposedException => StatusInvalidHandle,
+        EndOfStreamException => StatusEndOfFile,
+        _ => StatusAccessDenied
+    };
+
+    private void CloseSession(Session session, CancellationToken cancellationToken)
+    {
+        foreach (var tree in session.Trees.Values)
+            CloseTree(tree, cancellationToken);
+        session.Trees.Clear();
+        session.Dispose();
+    }
+
+    private void CloseTree(Tree tree, CancellationToken cancellationToken)
+    {
+        foreach (var open in tree.Opens.Values)
+        {
+            try { open.Handle.Close(cancellationToken); }
+            catch (Exception)
+            {
+                // Continue closing the remaining handles if a backend reports a close failure.
+            }
+        }
+        tree.Opens.Clear();
+    }
+
+    private sealed class Session(IAuthenticator authenticator) : IDisposable
+    {
+        public IAuthenticator Authenticator { get; } = authenticator;
+        public Identity? Identity { get; set; }
+        public Dictionary<uint, Tree> Trees { get; } = [];
+        public uint NextTree { get; set; }
+        public SmbSigner? Signer { get; set; }
+        public SmbTransformCipher? Encryption { get; set; }
+        public SmbTransformCipher? Decryption { get; set; }
+        public bool RequireSigning { get; set; }
+        public bool RequireEncryption { get; set; }
+
+        public void Dispose()
+        {
+            Signer?.Dispose();
+            Encryption?.Dispose();
+            Decryption?.Dispose();
+            if (Authenticator is IDisposable disposable)
+            {
+                try { disposable.Dispose(); }
+                catch (Exception)
+                {
+                    // The authentication implementation owns its own cleanup.
+                }
+            }
+        }
+    }
+
+    private sealed class Tree(IShare share)
+    {
+        public IShare Share { get; } = share;
+        public Dictionary<WireId, Open> Opens { get; } = [];
+        public Dictionary<string, List<LockRange>> Locks { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, Oplock> Oplocks { get; } = new(StringComparer.Ordinal);
+        public ulong NextOpen { get; set; }
+    }
+
+    private sealed class Open(IHandle handle, string path, bool deletePending)
+    {
+        public IHandle Handle { get; } = handle;
+        public string Path { get; } = path;
+        public bool DeletePending { get; set; } = deletePending;
+        public bool EnumerationDone { get; set; }
+    }
+
+    private readonly record struct ResponsePart(Header Header, int Offset, SmbSigner? Signer);
+    private readonly record struct LockRange(ulong Start, ulong End, bool Exclusive);
+    private readonly record struct Oplock(WireId FileId, ulong SessionId, uint TreeId, bool Encrypted);
+}

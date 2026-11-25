@@ -1,13 +1,19 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Kerberos/Kerberos.csproj" />
     <Project Path="src/Smb.Authentication/Smb.Authentication.csproj" />
     <Project Path="src/Smb.Cryptography/Smb.Cryptography.csproj" />
+    <Project Path="src/Smb.Host/Smb.Host.csproj" />
+    <Project Path="src/Smb.Server/Smb.Server.csproj" />
     <Project Path="src/Smb.Transport/Smb.Transport.csproj" />
     <Project Path="src/Smb.Wire/Smb.Wire.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Kerberos.Tests/Kerberos.Tests.csproj" />
     <Project Path="tests/Smb.Authentication.Tests/Smb.Authentication.Tests.csproj" />
     <Project Path="tests/Smb.Cryptography.Tests/Smb.Cryptography.Tests.csproj" />
+    <Project Path="tests/Smb.Server.Tests/Smb.Server.Tests.csproj" />
+    <Project Path="tests/Smb.Server.Vfs.Tests/Smb.Server.Vfs.Tests.csproj" />
     <Project Path="tests/Smb.Transport.Tests/Smb.Transport.Tests.csproj" />
     <Project Path="tests/Smb.Wire.Tests/Smb.Wire.Tests.csproj" />
   </Folder>

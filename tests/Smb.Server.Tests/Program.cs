@@ -1,0 +1,337 @@
+using System.Net;
+using Smb.Authentication;
+using Smb.Cryptography;
+using Smb.Server;
+using Smb.Server.Vfs;
+using Smb.Wire;
+using static System.Buffers.Binary.BinaryPrimitives;
+using static Smb.Wire.FileSystemInformation;
+using static Smb.Wire.WireConstants;
+
+if (args is ["--serve-go-fixture", var directory])
+{
+    await using var fixtureServer = new SmbServer(new SmbServerOptions
+    {
+        EndPoint = new(IPAddress.Loopback, 0),
+        Shares = [new DiskShare("share", new LocalBackend(directory))],
+        Authentication = GuestAuthentication.CreateFactory(),
+        Log = Console.WriteLine
+    });
+    await fixtureServer.ListenAndServeAsync();
+    return;
+}
+
+(string Name, Func<Task> Run)[] tests =
+[
+    ("Authentication continuation, signing and session isolation", Authentication),
+    ("File, directory, metadata and related compound operations", Files),
+    ("Lock ranges and oplock breaks", Locks),
+    ("Change notifications, cancel and tree teardown", Notifications),
+    ("IPC, SRVSVC and FSCTL validation", Pipes),
+    ("Handle cleanup on disconnect and shutdown", Cleanup),
+    ("Listener-only shutdown preserves open sessions", ListenerShutdown),
+];
+foreach (var (name, run) in tests)
+{
+    await run().WaitAsync(TimeSpan.FromSeconds(12));
+    Console.WriteLine($"PASS {name}");
+}
+
+static async Task Authentication()
+{
+    using var scratch = new Scratch();
+    byte[] key = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    int exchanges = 0;
+    await using var server = new SmbServer(new SmbServerOptions
+    {
+        EndPoint = new(IPAddress.Loopback, 0),
+        Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+        Authentication = () => { Interlocked.Increment(ref exchanges); return new TwoStepAuthentication(key); },
+        RequireSigning = true,
+        MaximumCredits = 24
+    });
+    _ = server.ListenAndServeAsync();
+    try
+    {
+        await using var client = await Peer.ConnectAsync(server);
+        var first = await client.NegotiateAsync(DialectSMB202, DialectSMB302, DialectSMB311);
+        Check(ReadUInt16LittleEndian(first.Body[4..]) == DialectSMB302 && first.Header.Credit == 23);
+        Check(ReadUInt16LittleEndian(first.Body[2..]) == (SigningEnabled | SigningRequired));
+        await client.TreeConnectAsync("share", StatusUserSessionDeleted);
+
+        var challenge = await client.SetupAsync([1], StatusMoreProcessingRequired);
+        Check(challenge.Header.SessionId != 0 && challenge.Body[8..].SequenceEqual(new byte[] { 2 }));
+        await client.TreeConnectAsync("share", StatusUserSessionDeleted);
+        var completed = await client.SetupAsync([3], StatusSuccess);
+        client.Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(key));
+        Check(completed.Header.SessionId == challenge.Header.SessionId && completed.Body[8..].SequenceEqual(new byte[] { 4 }));
+        Check(client.Signer.Verify(completed.Packet));
+        var mounted = await client.TreeConnectAsync("share");
+        Check(mounted.Header.TreeId == 0 && client.Signer.Verify(mounted.Packet));
+        var echo = await client.SendAsync(CmdEcho, [4, 0, 0, 0], signed: false, expectedStatus: StatusAccessDenied);
+        Check(echo.Header.SessionId == client.SessionId);
+
+        await using var other = await Peer.ConnectAsync(server);
+        await other.NegotiateAsync(DialectSMB302);
+        other.SessionId = client.SessionId;
+        await other.TreeConnectAsync("share", StatusUserSessionDeleted);
+        await other.SetupAsync([1], StatusMoreProcessingRequired);
+        await other.SetupAsync([99], StatusLogonFailure);
+        await other.TreeConnectAsync("share", StatusUserSessionDeleted);
+        Check(exchanges == 2);
+
+        await client.SendAsync(CmdLogoff, [4, 0, 0, 0]);
+        await client.SendAsync(CmdEcho, [4, 0, 0, 0], signed: false, expectedStatus: StatusUserSessionDeleted);
+    }
+    finally
+    {
+        await server.DisposeAsync();
+    }
+}
+
+static async Task Files()
+{
+    using var fixture = new Scratch();
+    await using var server = Start(new LocalBackend(fixture.Path));
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+    var created = await client.CreateAsync("fixture.txt", FileOverwriteIf);
+    Check(ReadUInt32LittleEndian(created.Body[4..]) == FileOverwritten);
+    var fileId = new WireId(created.Body[64..80]);
+    Check(ReadUInt32LittleEndian((await client.WriteAsync(fileId, [1, 2, 3, 4])).Body[4..]) == 4);
+    Check((await client.ReadAsync(fileId, 2, offset: 1)).Body[16..].SequenceEqual(new byte[] { 2, 3 }));
+    await client.SendAsync(CmdFlush, []);
+    await client.ReadAsync(fileId, 3, offset: 4, expectedStatus: StatusEndOfFile);
+    await client.QueryInfoAsync(fileId, InfoFile, FileBasicInfoClass, 40);
+    var standard = await client.QueryInfoAsync(fileId, InfoFile, FileStandardInfoClass, 24);
+    Check(ReadUInt64LittleEndian(standard.Body[16..]) == 4);
+    var filesystem = await client.QueryInfoAsync(fileId, InfoFilesystem, FileFsSizeInformation, 10);
+    Check(ReadUInt32LittleEndian(filesystem.Body[4..]) == 10);
+    await client.QueryInfoAsync(fileId, InfoSecurity, 0, 100, StatusNotSupported);
+
+    byte[] length = new byte[8];
+    WriteInt64LittleEndian(length, 2);
+    await client.SetInfoAsync(fileId, FileEndOfFileInformation, length);
+    Check((await client.ReadAsync(fileId, 5)).Body[16..].SequenceEqual(new byte[] { 1, 2 }));
+    await client.SetInfoAsync(fileId, FileDispositionInformation, [1]);
+    await client.CloseAsync(fileId);
+    Check(!File.Exists(Path.Combine(fixture.Path, "fixture.txt")));
+    await client.CloseAsync(fileId, StatusInvalidHandle);
+
+    File.WriteAllText(Path.Combine(fixture.Path, "document.txt"), "data");
+    var root = await client.CreateAsync("", FileOpen);
+    var rootId = new WireId(root.Body[64..80]);
+    var listing = await client.DirectoryAsync(rootId, "*.txt");
+    Check(Utf16FromBytes(listing.Body[72..96]) == "document.txt");
+    await client.DirectoryAsync(rootId, "*.txt", StatusNoMoreFiles);
+    await client.DirectoryAsync(rootId, "*.txt", flags: QueryDirRestartScans);
+    await client.CloseAsync(rootId);
+
+    byte[] first = client.Build(CmdCreate, Peer.CreateBody("document.txt", FileOpen));
+    byte[] second = client.Build(CmdClose, Peer.CloseBody(default), FlagRelatedOps);
+    WriteUInt32LittleEndian(second.AsSpan(36), uint.MaxValue);
+    WriteUInt64LittleEndian(second.AsSpan(40), ulong.MaxValue);
+    byte[] request = Peer.Compound(first, second);
+    await client.WritePacketAsync(request);
+    var reply = await client.ReceiveAsync();
+    Check(reply.Header.Status == StatusSuccess && reply.Header.NextCommand > 0);
+    var related = new Header();
+    related.Parse(reply.Packet.AsSpan((int)reply.Header.NextCommand));
+    Check(related.Status == StatusSuccess && (related.Flags & FlagRelatedOps) != 0);
+    await client.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
+    await client.SendAsync(CmdFlush, [], expectedStatus: StatusNetworkNameDeleted);
+    await client.SendAsync(CmdEcho, [4, 0, 0, 0]);
+}
+
+static async Task Locks()
+{
+    using var fixture = new Scratch();
+    await using var server = Start(new LocalBackend(fixture.Path));
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+    var first = await client.CreateAsync("lock.txt", FileOverwriteIf, requestedOplock: 1);
+    Check(first.Body[2] == 1);
+    var firstId = new WireId(first.Body[64..80]);
+    var second = await client.CreateAsync("lock.txt", FileOpen, requestedOplock: 1);
+    Check(second.Body[2] == 0);
+    var secondId = new WireId(second.Body[64..80]);
+    var broken = await client.ReceiveAsync();
+    Check(broken.Header.Command == CmdOplockBreak && new WireId(broken.Body[8..24]) == firstId);
+    await client.SendAsync(CmdOplockBreak, new byte[24]);
+    await client.LockAsync(firstId, LockFlagExclusiveLock);
+    await client.LockAsync(secondId, LockFlagExclusiveLock | LockFlagFailImmediately, StatusLockConflict);
+    await client.LockAsync(firstId, LockFlagUnlock);
+    await client.LockAsync(secondId, LockFlagSharedLock);
+    await client.CloseAsync(firstId);
+    await client.CloseAsync(secondId);
+}
+
+static async Task Notifications()
+{
+    using var fixture = new Scratch();
+    await using var server = Start(new LocalBackend(fixture.Path));
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+    var root = await client.CreateAsync("", FileOpen);
+    var fileId = new WireId(root.Body[64..80]);
+    var interim = await client.NotifyAsync(fileId);
+    Check((interim.Header.Flags & FlagAsyncCommand) != 0 && interim.Header.AsyncId != 0 && interim.Header.Credit == 0);
+
+    File.WriteAllText(Path.Combine(fixture.Path, "new.txt"), "content");
+    var complete = await client.ReceiveAsync();
+    Check(complete.Header.Status == StatusSuccess && complete.Header.AsyncId == interim.Header.AsyncId);
+    Check(ReadUInt32LittleEndian(complete.Body[4..]) == 1 && Utf16FromBytes(complete.Body[12..]) == "new.txt");
+
+    interim = await client.NotifyAsync(fileId);
+    await client.CancelAsync(interim.Header.AsyncId);
+    complete = await client.ReceiveAsync();
+    Check(complete.Header.Status == StatusCancelled && complete.Header.AsyncId == interim.Header.AsyncId);
+
+    interim = await client.NotifyAsync(fileId);
+    await client.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
+    complete = await client.ReceiveAsync();
+    Check(complete.Header.Status == StatusCancelled && complete.Header.AsyncId == interim.Header.AsyncId);
+}
+
+static async Task Pipes()
+{
+    using var fixture = new Scratch();
+    await using var server = Start(new LocalBackend(fixture.Path));
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("IPC$");
+    var validation = await client.IoctlAsync(FSCTLValidateNegotiateInfo);
+    Check(ReadUInt16LittleEndian(validation.Body[70..]) == DialectSMB302);
+    Check((await client.IoctlAsync(FSCTLQueryNetworkInterfaceInfo)).Body.Length == 48);
+    await client.IoctlAsync(FSCTLPipeWait);
+    await client.IoctlAsync(FSCTLSrvCopychunk, expectedStatus: StatusInvalidHandle);
+    var created = await client.CreateAsync(@"\PIPE\srvsvc", FileOpen);
+    var pipe = new WireId(created.Body[64..80]);
+
+    byte[] bind = new byte[28];
+    bind[0] = 5;
+    bind[2] = 11;
+    WriteUInt16LittleEndian(bind.AsSpan(8), (ushort)bind.Length);
+    var ack = await client.IoctlAsync(FSCTLPipeTransceive, pipe, bind);
+    Check(ack.Body[50] == 12);
+    await client.CloseAsync(pipe);
+}
+
+static async Task Cleanup()
+{
+    var backend = new TrackingBackend();
+    await using var server = Start(backend);
+    await using (var client = await Peer.ConnectGuestAsync(server))
+    {
+        await client.TreeConnectAsync("share");
+        var opened = await client.CreateAsync("kept", FileOpen);
+        await client.NotifyAsync(new WireId(opened.Body[64..80]));
+    }
+    await backend.FirstClose.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(backend.OpenCount == 0);
+
+    await using (var client = await Peer.ConnectGuestAsync(server))
+    {
+        await client.TreeConnectAsync("share");
+        await client.CreateAsync("kept", FileOpen);
+        Check(backend.OpenCount == 1);
+        await server.DisposeAsync();
+        Check(backend.OpenCount == 0 && server.LocalEndPoint is null);
+    }
+}
+
+static async Task ListenerShutdown()
+{
+    var backend = new TrackingBackend();
+    await using var server = new SmbServer(new SmbServerOptions
+    {
+        EndPoint = new(IPAddress.Loopback, 0),
+        Shares = [new DiskShare("share", backend)],
+        Authentication = GuestAuthentication.CreateFactory()
+    });
+    var accepting = server.ListenAndServeAsync();
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+    await client.CreateAsync("kept", FileOpen);
+    server.Shutdown();
+    try
+    {
+        await accepting;
+        throw new InvalidOperationException("Expected the listener accept error.");
+    }
+    catch (IOException)
+    {
+    }
+    Check(server.LocalEndPoint is null && backend.OpenCount == 1);
+    await client.SendAsync(CmdEcho, [4, 0, 0, 0]);
+
+    await server.DisposeAsync();
+    Check(backend.OpenCount == 0);
+}
+
+static SmbServer Start(IBackend backend)
+{
+    var server = new SmbServer(new SmbServerOptions
+    {
+        EndPoint = new(IPAddress.Loopback, 0),
+        Shares = [new DiskShare("share", backend)],
+        Authentication = GuestAuthentication.CreateFactory()
+    });
+    _ = server.ListenAndServeAsync();
+    return server;
+}
+
+static void Check(bool ok, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(ok))] string? condition = null)
+{
+    if (!ok)
+        throw new InvalidOperationException($"Assertion failed ({condition}).");
+}
+
+internal sealed class Scratch : IDisposable
+{
+    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory();
+    public string Path => directory.FullName;
+    public void Dispose() => directory.Delete(recursive: true);
+}
+
+internal sealed class TwoStepAuthentication(byte[] key) : IAuthenticator
+{
+    private int calls;
+
+    public ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        int step = ++calls;
+        return token.Span switch
+        {
+            [1] when step == 1 => ValueTask.FromResult(new AcceptResult(OutputToken: [2])),
+            [3] when step == 2 => ValueTask.FromResult(new AcceptResult([4], new Identity("fixture"), key)),
+            _ => throw new LogonFailedException()
+        };
+    }
+}
+
+internal sealed class TrackingBackend : IBackend
+{
+    public int OpenCount;
+    public TaskCompletionSource FirstClose { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref OpenCount);
+        return new TrackingHandle(this, options.Path);
+    }
+
+    private sealed class TrackingHandle(TrackingBackend backend, string path) : IHandle
+    {
+        public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => 0;
+        public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
+        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) =>
+            new(path, 0, true, 0, default, default, default, default);
+        public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => [];
+        public void Close(CancellationToken cancellationToken)
+        {
+            Interlocked.Decrement(ref backend.OpenCount);
+            backend.FirstClose.TrySetResult();
+        }
+    }
+}

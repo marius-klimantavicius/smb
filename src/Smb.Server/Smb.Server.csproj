@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Description>Managed SMB server with pluggable authentication and filesystems.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Kerberos/Kerberos.csproj" />
+    <ProjectReference Include="../Smb.Authentication/Smb.Authentication.csproj" />
+    <ProjectReference Include="../Smb.Cryptography/Smb.Cryptography.csproj" />
+    <ProjectReference Include="../Smb.Transport/Smb.Transport.csproj" />
+    <ProjectReference Include="../Smb.Wire/Smb.Wire.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="README.md" Pack="true" PackagePath="" />
+    <None Include="../../notices/go-smb-server.LICENSE" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+</Project>
