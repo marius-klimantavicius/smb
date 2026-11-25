@@ -184,3 +184,7 @@ All nine Release suites passed again at `a68e359` on Linux x64 and the same Wind
 The Go and C# clients each opened a directory containing a single file named `a.txt` on both the Go and C# local-disk servers. All four pairings returned one name for a two-entry request, reported EOF on the next one-entry request, and returned an empty successful result when asked for all remaining entries. The managed client's positive-count EOF is `EndOfStreamException`. A previously canceled share context produced zero matches for both `docs/a.txt` and `docs/*.txt` on all four pairings. The managed binaries came from `7af3884`.
 
 The adapter still treats its configured root as a literal path. In a directory named `notes[1]` containing only `a.txt`, the managed adapter found the file with `*.txt`; pinned go-smb2 treated the root as part of the glob and returned no matches. [Client API behavior](../src/Smb.Client/README.md)
+
+### Partial stream copies
+
+On Linux, go-smb2 `82da9ad` and the managed client at `4d272dd` each created a file on both the pinned Go server and the managed local-disk server. A source stream supplied the three bytes `abc`, then failed on the next read. Each of the four pairings returned a count of three and the original source error, left the destination position at three, and returned `abc` after close and reopen. The managed comparison used `ReadFromWithResultAsync`. The client suite also checks a destination failure during `WriteToWithResultAsync`. [Stream-copy regression tests](../tests/Smb.Client.Tests/CopyResultTests.cs)
