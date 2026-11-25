@@ -17,6 +17,12 @@ internal static class GoJson
     internal static string SerializeIndented<T>(T value)
         => JsonEscapes.Replace(JsonSerializer.Serialize(value, IndentedOptions), FormatJsonEscape);
 
+    internal static string FormatTime(DateTimeOffset time)
+    {
+        const string timestamp = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF";
+        return time.ToString(time.Offset == TimeSpan.Zero ? timestamp + "'Z'" : timestamp + "zzz", CultureInfo.InvariantCulture);
+    }
+
     private static string FormatJsonEscape(Match match)
     {
         if (match.Groups[1].Success)

@@ -1,0 +1,51 @@
+{
+  "Entries": [
+    {
+      "Principal": {
+        "Realm": "RÉALM\u003c\u0026\u003e",
+        "Components": [
+          "svc",
+          "É\u003c\u0026\u003e😀"
+        ],
+        "NameType": 1
+      },
+      "Timestamp": "2026-11-25T09:08:07.1234567+05:45",
+      "KVNO8": 7,
+      "Key": {
+        "KeyType": 17
+      },
+      "KVNO": 7
+    },
+    {
+      "Principal": {
+        "Realm": "TEST\tREALM\\\"",
+        "Components": [
+          "fixture",
+          "\"node\\u003c\n\u2028\u2029"
+        ],
+        "NameType": 1
+      },
+      "Timestamp": "2026-11-26T18:17:16.12-03:30",
+      "KVNO8": 255,
+      "Key": {
+        "KeyType": 18
+      },
+      "KVNO": 255
+    },
+    {
+      "Principal": {
+        "Realm": "SMB.TEST",
+        "Components": [
+          "alice"
+        ],
+        "NameType": 1
+      },
+      "Timestamp": "2026-11-25T09:08:07Z",
+      "KVNO8": 0,
+      "Key": {
+        "KeyType": 17
+      },
+      "KVNO": 0
+    }
+  ]
+}

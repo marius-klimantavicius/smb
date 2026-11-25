@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Text;
-using System.Text.Json;
 
 namespace Smb.Kerberos;
 
@@ -26,15 +25,24 @@ public sealed class Keytab
 
     public IReadOnlyList<KeytabEntry> Entries => entries.AsReadOnly();
 
-    public string ToJson() => JsonSerializer.Serialize(new
+    /// <summary>Returns the redacted keytab metadata as gokrb5-compatible JSON.</summary>
+    public string ToJson() => GoJson.SerializeIndented(new
     {
-        Entries = entries.Select(entry => new
+        Entries = entries.Count == 0 ? null : entries.Select((entry, index) => new
         {
-            Principal = new { entry.Realm, entry.Principal.Components, entry.Principal.Type },
-            entry.Timestamp, KVNO8 = entry.ShortKeyVersion, KVNO = entry.KeyVersion,
-            Key = new { KeyType = entry.Key.Type }
+            Principal = new
+            {
+                entry.Realm,
+                Components = entry.Principal.Components.Count == 0 ? null : entry.Principal.Components,
+                NameType = entry.Principal.Type
+            },
+            // Go decodes Unix seconds in the local zone and keeps the caller's offset for added entries.
+            Timestamp = GoJson.FormatTime(index < decodedEntryCount ? entry.Timestamp.ToLocalTime() : entry.Timestamp),
+            KVNO8 = entry.ShortKeyVersion,
+            Key = new { KeyType = entry.Key.Type },
+            KVNO = entry.KeyVersion
         })
-    }, KerberosConfiguration.JsonOptions);
+    });
 
     public static Keytab Load(string path) => Decode(File.ReadAllBytes(path));
 

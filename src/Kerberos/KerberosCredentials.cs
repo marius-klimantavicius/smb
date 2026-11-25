@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -203,16 +202,10 @@ public sealed class KerberosCredentials
     public string ToJson() => GoJson.SerializeIndented(new
     {
         Username, DisplayName, Realm, Keytab = HasKeytab, Password = HasPassword,
-        ValidUntil = FormatJsonTime(ValidUntil), Authenticated, Human, AuthTime = FormatJsonTime(AuthTime), SessionID = SessionIdText
+        ValidUntil = GoJson.FormatTime(ValidUntil), Authenticated, Human, AuthTime = GoJson.FormatTime(AuthTime), SessionID = SessionIdText
     });
 
     internal (string? Password, Keytab? Keytab) Secret => (HasPassword ? password : null, HasKeytab ? keytab : null);
-
-    private static string FormatJsonTime(DateTimeOffset time)
-    {
-        const string timestamp = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF";
-        return time.ToString(time.Offset == TimeSpan.Zero ? timestamp + "'Z'" : timestamp + "zzz", CultureInfo.InvariantCulture);
-    }
 
     private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");
 
