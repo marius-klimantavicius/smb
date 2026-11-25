@@ -50,6 +50,10 @@ The pinned server's `LocalBackend.Open` and `Handle.Enumerate` produced the resu
 
 The managed matcher agreed with Go on all 11,466 additional Linux comparisons. The run combined every one-, two- and three-token pattern made from `a`, `é`, `日`, `🌲`, `*`, `?`, `[a-é]`, `[^日]` and `[�]` with 14 names. The checked-in fixture also covers malformed patterns and OS-specific separators. [Matcher fixtures](../tests/Smb.Server.Vfs.Tests/Reference/file-pattern.json)
 
+### Directory listing ends after one successful server response
+
+On a Linux disk share containing 3,100 files with 400-byte directory records, both go-smb2 and the standalone .NET client listed only the first 163 files against either project server. Both servers returned `STATUS_NO_MORE_FILES` on the second query. Samba returned all 3,100 entries to both clients across two successful responses per listing. Whole-directory reads and 113-entry reads agreed on membership and metadata. [Reproduction and results](../tests/Smb.Client.Tests/README.md#large-directory-enumeration)
+
 ### Modification times supplied to a backend
 
 The Go server's basic-information handler uses `wire.FiletimeToTime` for nonzero fields. Its unsigned subtraction wraps for dates before 1970. A custom backend receives that full timestamp. The Go disk backend passes it to `os.Chtimes`, which converts through signed 64-bit Unix nanoseconds. The table records both values from the pinned Go wire and disk packages on the Linux test host. Filesystem timestamp ranges and precision can vary.

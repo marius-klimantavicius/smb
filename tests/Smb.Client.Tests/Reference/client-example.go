@@ -29,6 +29,10 @@ func run() error {
 	dialer := smb2.Dialer{Initiator: &smb2.NTLMInitiator{
 		User: "alice", Password: "secret", Domain: "WORKGROUP",
 	}}
+	pages := len(os.Args) == 3 && os.Args[2] == "directory-pages"
+	if pages {
+		dialer.Negotiator.SpecifiedDialect = 0x0302
+	}
 	matrix := len(os.Args) == 4
 	stage := func(name string) {
 		if matrix {
@@ -64,6 +68,13 @@ func run() error {
 		return err
 	}
 	share = share.WithContext(ctx)
+
+	if pages {
+		if err := directoryPages(share); err != nil {
+			return err
+		}
+		return share.Umount()
+	}
 
 	stage("create")
 	file, err := share.Create("hello.txt")
@@ -127,4 +138,31 @@ func run() error {
 	}
 	stage("complete")
 	return nil
+}
+
+func directoryPages(share *smb2.Share) error {
+	whole, err := share.ReadDir("listing")
+	if err != nil {
+		return err
+	}
+	for _, entry := range whole {
+		fmt.Printf("whole %s %d\n", entry.Name(), entry.Size())
+	}
+	file, err := share.Open("listing")
+	if err != nil {
+		return err
+	}
+	for {
+		entries, err := file.Readdir(113)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			fmt.Printf("paged %s %d\n", entry.Name(), entry.Size())
+		}
+	}
+	return file.Close()
 }

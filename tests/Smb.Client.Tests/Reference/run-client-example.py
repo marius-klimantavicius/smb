@@ -385,6 +385,55 @@ async def trace_client(command, target, arguments, proxy):
     return result, wire
 
 
+def run_directory_pages(scratch, clients, hosts):
+    proxy = runpy.run_path(str(REPO / "docs/interop/Linux/observe.py"))["proxy"]
+    # Fixed-length names produce 400-byte FILE_DIRECTORY_INFORMATION records.
+    files = [(f"{i:04d}-{'x' * 154}-é.txt", i % 17) for i in range(3100)]
+    for host in (*hosts, "samba"):
+        fixture = scratch / f"pages-{host}"
+        log = scratch / f"pages-{host}.log"
+        if host == "samba":
+            instance = samba(fixture, "server-signing", log)
+        else:
+            fixture.mkdir()
+            instance = listen([*hosts[host], "-addr", "127.0.0.1:0", "-dir", str(fixture / "share")], log)
+        root = fixture / "share"
+        if host != "samba":
+            root.mkdir()
+        with instance as port:
+            listing = root / "listing"
+            listing.mkdir(parents=True)
+            for name, size in reversed(files):
+                (listing / name).write_bytes(bytes(size))
+            previous = None
+            for client, command in clients.items():
+                result, wire = asyncio.run(trace_client(command, port, ["directory-pages"], proxy))
+                if result.returncode:
+                    raise RuntimeError(f"{client} on {host}: {result.stderr}")
+                rows = result.stdout.splitlines()
+                whole = [r.removeprefix("whole ") for r in rows if r.startswith("whole ")]
+                paged = [r.removeprefix("paged ") for r in rows if r.startswith("paged ")]
+                # The project hosts consume a directory handle after the first successful response.
+                expected_count = len(files) if host == "samba" else 65536 // 400
+                expected = [f"{name} {size}" for name, size in files[:expected_count]]
+                if whole != expected or sorted(paged) != expected or len(rows) != 2 * expected_count:
+                    raise RuntimeError(f"{client} on {host}: expected {expected_count} entries per listing, "
+                                       f"received {len(whole)} whole and {len(paged)} paged")
+                if previous is not None and paged != previous:
+                    raise RuntimeError(f"Clients received different directory entry order on {host}")
+                previous = paged
+                queries = sum(count for (direction, event), count in wire.items()
+                              if direction == "request" and event.startswith("QUERY_DIRECTORY "))
+                eof = sum(count for (direction, event), count in wire.items()
+                          if direction == "response" and event.startswith("QUERY_DIRECTORY ")
+                          and "status=0x80000006" in event)
+                expected_queries = 6 if host == "samba" else 4
+                if eof != 2 or queries != expected_queries:
+                    raise RuntimeError(f"{client} on {host}: unexpected QUERY_DIRECTORY counts {queries}, EOF {eof}")
+                print(f"{client} on {host}: {expected_count}/{len(files)} names and sizes in each listing, "
+                      f"{queries} queries, {eof} end-of-directory responses", flush=True)
+
+
 def record_case(host, client, command, target, root, dialect, policy, proxy):
     signing = "required" if policy == "client-signing" else "optional"
     result, counts = asyncio.run(trace_client(command, target, [dialect, signing], proxy))
@@ -459,6 +508,7 @@ def version(command, **options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     matrix = parser.add_mutually_exclusive_group()
+    matrix.add_argument("--directory-pages", action="store_true", help="verify large listings against both servers and Samba")
     matrix.add_argument("--matrix", type=Path, help="write the per-dialect results and server logs to a new directory")
     matrix.add_argument("--verify-capture", type=Path, metavar="JSON", help="verify a saved dialect matrix")
     parser.add_argument("--verify", action="store_true", help="verify the new capture from --matrix")
@@ -504,6 +554,8 @@ def main():
             report = run_matrix(scratch, args.matrix, clients, hosts, revision)
             if args.verify:
                 return verify_matrix(report)
+        elif args.directory_pages:
+            run_directory_pages(scratch, clients, hosts)
         else:
             run_default(scratch, clients, hosts)
     return 0

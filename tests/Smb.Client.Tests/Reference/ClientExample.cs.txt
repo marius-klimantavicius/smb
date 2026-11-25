@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Client;
 
+bool pages = args is [_, "directory-pages"];
 bool matrix = args.Length == 3;
 try
 {
@@ -13,7 +14,12 @@ try
         Initiator = initiator,
         Negotiator = new Negotiator
         {
-            SpecifiedDialect = matrix ? (SmbDialect)Convert.ToUInt16(args[1], 16) : SmbDialect.Default,
+            SpecifiedDialect = args switch
+            {
+                [_, var dialect, _] => (SmbDialect)Convert.ToUInt16(dialect, 16),
+                [_, "directory-pages"] => SmbDialect.Smb302,
+                _ => SmbDialect.Default
+            },
             RequireMessageSigning = matrix && args[2] == "required"
         }
     };
@@ -25,6 +31,12 @@ try
 
     Stage("mount");
     SmbShare share = await session.MountAsync(@"\\127.0.0.1\share", token);
+    if (pages)
+    {
+        await DirectoryPagesAsync(share, token);
+        await share.UnmountAsync(token);
+        return 0;
+    }
     Stage("create");
     SmbFile file = await share.CreateAsync("hello.txt", token);
     byte[] payload = "Hello world!"u8.ToArray();
@@ -79,4 +91,20 @@ void Stage(string name)
 {
     if (matrix)
         Console.WriteLine(name);
+}
+
+static async Task DirectoryPagesAsync(SmbShare share, CancellationToken token)
+{
+    foreach (SmbFileStat entry in await share.ReadDirectoryAsync("listing", token))
+        Console.WriteLine($"whole {entry.Name} {entry.Size}");
+
+    await using SmbFile file = await share.OpenAsync("listing", token);
+    while (true)
+    {
+        IReadOnlyList<SmbFileStat> entries;
+        try { entries = await file.ReadDirectoryAsync(113, token); }
+        catch (EndOfStreamException) { break; }
+        foreach (SmbFileStat entry in entries)
+            Console.WriteLine($"paged {entry.Name} {entry.Size}");
+    }
 }

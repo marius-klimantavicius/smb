@@ -369,3 +369,17 @@ done
 ```
 
 Run either probe with `TZ=Asia/Kolkata` and `historical.txt` to inspect the historical offset. Each timestamp column contains the signed Unix nanoseconds, local clock reading and offset in seconds. Go reports `19270` seconds and .NET reports `19320` seconds for that instant, with a 50-second difference in the displayed clock. [Go probe](Reference/probe-go-file-times.go) · [.NET probe](Reference/FileTimes.cs.txt) · [Client timestamp representation](../../src/Smb.Client/README.md#file-timestamps)
+
+## Large directory enumeration
+
+Run `python3 tests/Smb.Client.Tests/Reference/run-client-example.py --directory-pages` on Linux with Podman. The runner builds the pinned Go client and server from their verified module archives, packs the standalone .NET client, and seeds three disposable shares with 3,100 files in reverse name order. Both clients use SMB 3.0.2. Each performs a sorted whole-directory read, then opens the directory again and asks for 113 entries at a time through EOF. The runner checks every name and size against the disk fixture, compares the order seen by the clients, and counts wire requests and end-of-directory replies.
+
+| Server | Entries returned by each client, per listing | Successful QUERY_DIRECTORY replies per listing | Final status |
+| --- | ---: | ---: | --- |
+| Pinned Go `d07dc723` | 163 | 1 | `STATUS_NO_MORE_FILES` |
+| Managed `f2ff3c5` | 163 | 1 | `STATUS_NO_MORE_FILES` |
+| Samba 4.22.10, signing required | 3,100 | 2 | `STATUS_NO_MORE_FILES` |
+
+Both project servers mark the handle's enumeration finished after the first successful response. The 65,536-byte transaction buffer holds 163 of the fixture's 400-byte directory records. The remaining 2,937 names exist on disk and are absent from both clients' results. This reproduces the pinned server's listing limit through the public client APIs. [Server pagination fixture](../Smb.Server.Tests/Reference/README.md#directory-pages-and-compound-query-offsets)
+
+For the page-error comparison, copy `Reference/generate-read-file.go` and `Reference/directory-page-error_test.go` into `cmd/pages` in the pinned go-smb2 module and run `go test ./cmd/pages`. The scripted peer returns two entries, then rejects the following query with `STATUS_ACCESS_DENIED`. Go reports an error on the original read of three names. Both cached names remain available in order. The managed offline suite checks the corresponding `readdir` path error, the retained first entry, and a concurrent disposal during the remaining buffered read. [Managed regression](DirectoryBufferTests.cs)
