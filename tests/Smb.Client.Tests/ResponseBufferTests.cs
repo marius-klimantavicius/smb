@@ -27,6 +27,30 @@ internal static partial class ResponseBufferTests
         await TestSeekAsync(token);
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
+        await TestRemoveAllAtEndOfDirectoryAsync(token);
+    }
+
+    private static async Task TestRemoveAllAtEndOfDirectoryAsync(CancellationToken token)
+    {
+        const uint directoryNotEmpty = 0xC0000101;
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        Task remove = share.RemoveAllAsync("directory", token);
+        await peer.RespondCreateAsync(token);
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdSetInfo, token), directoryNotEmpty, token);
+        await peer.RespondCloseAsync(token);
+
+        // Lstat still sees the directory after its last child disappears.
+        await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory);
+        await peer.RespondCloseAsync(token);
+        await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory);
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusNoMoreFiles, token);
+        await peer.RespondCloseAsync(token);
+
+        await peer.RespondCreateAsync(token);
+        await peer.RespondAsync(await peer.ReceiveAsync(CmdSetInfo, token), ClientResponseWire.EncodeEmpty(CmdSetInfo), token);
+        await peer.RespondCloseAsync(token);
+        await remove;
     }
 
     private static async Task TestDirectoryEndAndGlobCancellationAsync(CancellationToken token)
@@ -471,10 +495,10 @@ internal static partial class ResponseBufferTests
         }
 
         internal async Task RespondCreateAsync(CancellationToken token, ulong size = 3, ushort creditGrant = 1,
-            ReadOnlyMemory<byte> timestamps = default)
+            ReadOnlyMemory<byte> timestamps = default, FileAttributes attributes = default)
         {
             Message request = await ReceiveAsync(CmdCreate, token);
-            var response = new CreateResponse { FileId = FileId, EndOfFile = size };
+            var response = new CreateResponse { FileId = FileId, EndOfFile = size, FileAttributes = (uint)attributes };
             byte[] packet = EncodeBody(response.Append);
             timestamps.Span.CopyTo(packet.Body()[8..40]);
             await RespondAsync(request, packet, token, creditGrant: creditGrant);

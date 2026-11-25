@@ -194,3 +194,9 @@ All nine Release suites passed at `4d272dd` on Linux x64, Windows Server 2022 (2
 ### Local file seek
 
 On Linux, go-smb2 `82da9ad` and the updated managed client each opened a 12-byte file on the pinned Go and managed local-disk servers. All four pairings returned `5` for a seek from the beginning, `3` after seeking back two bytes from the current position, and `10` for a seek two bytes back from the end. After closing the handle, the first two seeks still returned `5` and `3`. They also worked with a canceled share context on an open handle and a closed handle. An invalid origin preserved the offset and produced `os.ErrInvalid` inside `os.PathError` in Go and `ArgumentOutOfRangeException` for `origin` in .NET. The managed client at `4d272dd` threw `ObjectDisposedException` on the first seek after close on both servers. [Seek regression tests](../tests/Smb.Client.Tests/SeekTests.cs)
+
+### Recursive deletion on Samba
+
+The managed client at `6e01b30` and go-smb2 `82da9ad` each recursively removed four Samba directory trees with 99, 100, 101, and 205 files in a nested directory. Inspection on the server confirmed that all eight trees were gone. These counts exercise both sides of the client's 100-name enumeration page. At `4d272dd` the managed client propagated the end of enumeration and left the directory in place. The offline regression covers an empty listing after the first delete attempt reports a nonempty directory. [Client regression tests](../tests/Smb.Client.Tests/ResponseBufferTests.cs)
+
+Samba 4.22.10 on the pinned Alpine image also passed the managed client's normal and signing-required profiles for each of SMB 2.0.2, 2.1, 3.0, 3.0.2 and 3.1.1 at `6e01b30`. The normal profile used a writable and a read-only share and included server-side copy, Unicode names, and symbolic links. [Interop runner](../tests/Smb.Client.Tests/README.md)
