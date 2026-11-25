@@ -8,6 +8,16 @@ Run `dotnet run --project src/Smb.Host -- --help` from the repository root. The 
 dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir /path/to/files
 ```
 
+## Flags
+
+Flags after the mode follow Go's command-line syntax. Use one or two dashes. String options take a separate value or a value after the first `=`, as in `-dir /path/to/files` or `--dir=/path/to/files`. A string value can be empty, contain `=`, or start with a dash. The last occurrence of a flag wins. [Go flag syntax](https://pkg.go.dev/flag@go1.26.0#hdr-Command_line_flag_syntax)
+
+A bare boolean flag sets it to true. Attach explicit values with `=`. Go accepts `1`, `t`, `T`, `true`, `True`, and `TRUE` for true, and `0`, `f`, `F`, `false`, `False`, and `FALSE` for false. The `encrypted` mode always requires SMB 3 encryption.
+
+Parsing stops at `--` or the first positional argument, including a lone `-` or a separate word after a boolean flag. The host ignores the remaining arguments. A help flag (`-h`, `--h`, `-help`, or `--help`) reached while parsing prints usage to stderr and exits with status 0. A flag error prints a diagnostic and usage to stderr and exits with status 2.
+
+## Modes
+
 | Mode | Configuration |
 | --- | --- |
 | `localdisk` | Local disk with the upstream NTLM `guest` account and empty password. |
@@ -17,7 +27,7 @@ dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir /path
 | `mem-backend` | Sparse in-memory files with the upstream NTLM `guest` account and empty password. |
 | `custom-auth` | Local disk with NTLM accounts loaded from `--users users.json`. |
 | `kerberos-auth` | Local disk requiring a Kerberos service ticket. Pass `--keytab` for the service keytab. |
-| `samba-kerberos-auth` | Same Kerberos backend with defaults for a Samba/AD keytab. `--spn` overrides keytab principal selection and `--no-pac` disables PAC decoding. |
+| `samba-kerberos-auth` | Same Kerberos backend with defaults for a Samba/AD keytab. A nonempty `--spn` overrides keytab principal selection and `--no-pac` disables PAC decoding. |
 
 The upstream example password for `alice` is `secret`. The upstream example password for `bob` is `password123`. Use `--user NAME --domain DOMAIN` with the `SMB_PASSWORD` environment variable to replace the example accounts with one account, or use `--users` to configure multiple accounts.
 

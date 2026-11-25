@@ -42,17 +42,41 @@ Options
   --scratch DIRECTORY     Scratch root for multi-share
 """;
 
-if (args.Contains("--help") || args.Contains("-h") || args.Length == 0)
+if (args.Length == 0 || args[0].Split('=', 2)[0] is "-h" or "--h" or "-help" or "--help")
 {
     Console.WriteLine(help);
     return 0;
 }
 
+string mode = args[0];
+if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or
+    "custom-auth" or "kerberos-auth" or "samba-kerberos-auth"))
+{
+    Console.Error.WriteLine($"Unknown mode '{mode}'.");
+    return 1;
+}
+
+HostOptions? settings;
 try
 {
-    string mode = args[0];
-    var settings = ParseOptions(args.AsSpan(1));
-    string Get(string key, string fallback) => settings.GetValueOrDefault(key) ?? fallback;
+    settings = HostOptions.Parse(args.AsSpan(1));
+}
+catch (ArgumentException error)
+{
+    Console.Error.WriteLine(error.Message);
+    Console.Error.WriteLine(help);
+    return 2;
+}
+
+if (settings is null)
+{
+    Console.Error.WriteLine(help);
+    return 0;
+}
+
+try
+{
+    string Get(string key, string fallback) => settings.GetValue(key) ?? fallback;
 
     string root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
     string shareName = Get("share", "share");
@@ -65,9 +89,7 @@ try
             new DiskShare("media", new LocalBackend(Get("media", "/tmp/smb-media"))),
             new DiskShare("scratch", new LocalBackend(Get("scratch", "/tmp/smb-scratch")))
         },
-        "localdisk" or "ntlm-auth" or "encrypted" or "custom-auth" or "kerberos-auth" or "samba-kerberos-auth" =>
-            new[] { new DiskShare(shareName, new LocalBackend(root)) },
-        _ => throw new ArgumentException($"Unknown mode '{mode}'.")
+        _ => new[] { new DiskShare(shareName, new LocalBackend(root)) }
     };
 
     string serverName = Get("server-name", "FILESRV");
@@ -75,15 +97,16 @@ try
     if (mode is "kerberos-auth" or "samba-kerberos-auth")
     {
         string defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
+        string? spn = settings.GetValue("spn");
         authentication = KerberosAuthentication.CreateFactory(Keytab.Load(Get("keytab", defaultKeytab)),
             new KerberosServiceOptions
             {
-                KeytabPrincipal = settings.GetValueOrDefault("spn"),
-                DecodePac = !settings.ContainsKey("no-pac"),
+                KeytabPrincipal = spn is "" ? null : spn,
+                DecodePac = !settings.IsEnabled("no-pac"),
                 RequireValidPac = false
             });
     }
-    else if (mode == "custom-auth" || settings.ContainsKey("users"))
+    else if (mode == "custom-auth" || settings.GetValue("users") is not null)
     {
         string json = await File.ReadAllTextAsync(Get("users", "users.json")).ConfigureAwait(false);
         authentication = NtlmServer.CreateFactory(FileCredentials.Parse(json), serverName);
@@ -91,11 +114,11 @@ try
     else
     {
         var credentials = new MemoryCredentials();
-        if (settings.TryGetValue("user", out string? user))
+        if (settings.GetValue("user") is { } user)
         {
             var password = Environment.GetEnvironmentVariable("SMB_PASSWORD") ??
                 throw new ArgumentException("Set SMB_PASSWORD when using --user.");
-            credentials.Add(Get("domain", "WORKGROUP"), user!, password);
+            credentials.Add(Get("domain", "WORKGROUP"), user, password);
         }
         else if (mode is "localdisk" or "mem-backend")
         {
@@ -129,14 +152,14 @@ try
     {
         await using var server = new SmbServer(new SmbServerOptions
         {
-            Address = settings.GetValueOrDefault("addr"),
+            Address = settings.GetValue("addr"),
             Shares = shares,
             Authentication = authentication,
-            MaximumDialect = settings.TryGetValue("dialect", out string? dialect)
+            MaximumDialect = settings.GetValue("dialect") is { } dialect
                 ? Convert.ToUInt16(dialect, 16)
                 : WireConstants.DialectSMB302,
-            RequireEncryption = mode == "encrypted" || settings.ContainsKey("require-encryption"),
-            RequireSigning = settings.ContainsKey("require-signing"),
+            RequireEncryption = mode == "encrypted" || settings.IsEnabled("require-encryption"),
+            RequireSigning = settings.IsEnabled("require-signing"),
             Log = Console.Error.WriteLine
         });
         await server.ListenAndServeAsync(stopping.Token).ConfigureAwait(false);
@@ -151,27 +174,6 @@ catch (Exception error)
 {
     Console.Error.WriteLine(error.Message);
     return 1;
-}
-
-static Dictionary<string, string?> ParseOptions(ReadOnlySpan<string> args)
-{
-    var settings = new Dictionary<string, string?>(StringComparer.Ordinal);
-    for (int index = 0; index < args.Length; index++)
-    {
-        string key = args[index].TrimStart('-');
-        if (key is "require-encryption" or "require-signing" or "no-pac")
-        {
-            settings.Add(key, null);
-            continue;
-        }
-        if (key is not ("addr" or "dir" or "share" or "domain" or "server-name" or "user" or
-            "users" or "dialect" or "keytab" or "spn" or "docs" or "media" or "scratch"))
-            throw new ArgumentException($"Unknown option '{args[index]}'.");
-        if (index + 1 == args.Length)
-            throw new ArgumentException($"Option '{args[index]}' requires a value.");
-        settings.Add(key, args[++index]);
-    }
-    return settings;
 }
 
 internal sealed record UserEntry(

@@ -2,6 +2,7 @@ using Smb.Authentication;
 using Smb.Host;
 using Smb.Server.Vfs;
 
+TestFlags();
 TestSparseFiles();
 TestNestedRename();
 TestBytePatterns();
@@ -11,6 +12,60 @@ await TestPausedEnumerationAsync();
 await MemoryTimestamps.RunAsync();
 await TestFileCredentialsAsync();
 Console.WriteLine("Passed SMB host example tests.");
+
+static void TestFlags()
+{
+    var settings = Parse("-addr", "unused", "--addr=127.0.0.1:0", "-dir=files=2026", "--share", "reports=2026",
+        "-domain", "WORKGROUP", "--domain=", "--spn", "", "--server-name", "--help", "-user", "--");
+    Check(settings.GetValue("addr") == "127.0.0.1:0", "last address flag wins");
+    Check(settings.GetValue("dir") == "files=2026" && settings.GetValue("share") == "reports=2026",
+        "equals signs in attached and separate string values");
+    Check(settings.GetValue("domain") == "" && settings.GetValue("spn") == "", "empty string values");
+    Check(settings.GetValue("server-name") == "--help" && settings.GetValue("user") == "--",
+        "string flags consume a following help flag or terminator as their value");
+
+    foreach (string value in new[] { "1", "t", "T", "true", "True", "TRUE" })
+        Check(Parse($"--no-pac={value}").IsEnabled("no-pac"), $"accept boolean true spelling {value}");
+    foreach (string value in new[] { "0", "f", "F", "false", "False", "FALSE" })
+        Check(!Parse("-no-pac", $"--no-pac={value}").IsEnabled("no-pac"), $"last boolean flag wins with {value}");
+    Check(Parse("--require-signing=false", "-require-signing").IsEnabled("require-signing"), "bare boolean sets true");
+    Check(!Parse().IsEnabled("require-encryption"), "omitted boolean defaults to false");
+
+    foreach (string terminator in new[] { "--", "-", "", "addr" })
+    {
+        settings = Parse("-share=before", terminator, "--help", "--unknown", "--share=after");
+        Check(settings.GetValue("share") == "before", "ignore leftovers after a terminator or positional argument");
+    }
+    settings = Parse("--require-signing", "false", "--require-encryption");
+    Check(settings.IsEnabled("require-signing") && !settings.IsEnabled("require-encryption"),
+        "a separate boolean value stops parsing as a positional argument");
+
+    foreach (string help in new[] { "-h", "--h", "-help", "--help", "--help=ignored" })
+        Check(HostOptions.Parse(["-share=before", help, "--unknown"]) is null, $"recognize {help} while parsing");
+
+    FlagError("bad flag syntax: ---help", "---help");
+    FlagError("bad flag syntax: --=addr", "--=addr");
+    FlagError("flag provided but not defined: -unknown", "--unknown=value", "--help");
+    FlagError("flag needs an argument: -addr", "-addr");
+    FlagError("invalid boolean value \"tRuE\" for -no-pac: parse error", "--no-pac=tRuE", "--help");
+    FlagError("invalid boolean value \"\" for -require-encryption: parse error", "--require-encryption=");
+
+    static HostOptions Parse(params string[] args) =>
+        HostOptions.Parse(args) ?? throw new InvalidOperationException("Unexpected help while parsing flags.");
+
+    static void FlagError(string message, params string[] args)
+    {
+        try
+        {
+            HostOptions.Parse(args);
+        }
+        catch (ArgumentException error) when (error.Message == message)
+        {
+            return;
+        }
+        throw new InvalidOperationException($"Expected flag error: {message}");
+    }
+}
 
 static void TestSparseFiles()
 {

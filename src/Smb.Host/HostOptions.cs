@@ -1,0 +1,58 @@
+using System.Text.Json;
+
+namespace Smb.Host;
+
+internal sealed class HostOptions
+{
+    private readonly Dictionary<string, string> strings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> booleans = new(StringComparer.Ordinal);
+
+    public string? GetValue(string name) => strings.GetValueOrDefault(name);
+
+    public bool IsEnabled(string name) => booleans.GetValueOrDefault(name);
+
+    public static HostOptions? Parse(ReadOnlySpan<string> args)
+    {
+        var options = new HostOptions();
+        for (int index = 0; index < args.Length; index++)
+        {
+            string arg = args[index];
+            if (arg.Length < 2 || arg[0] != '-' || arg == "--")
+                break;
+
+            string flag = arg[(arg[1] == '-' ? 2 : 1)..];
+            if (flag[0] is '-' or '=')
+                throw new ArgumentException($"bad flag syntax: {arg}");
+
+            int equals = flag.IndexOf('=');
+            string name = equals < 0 ? flag : flag[..equals];
+            string? value = equals < 0 ? null : flag[(equals + 1)..];
+            switch (name)
+            {
+                case "help" or "h":
+                    return null;
+                case "require-encryption" or "require-signing" or "no-pac":
+                    options.booleans[name] = value switch
+                    {
+                        null or "1" or "t" or "T" or "true" or "True" or "TRUE" => true,
+                        "0" or "f" or "F" or "false" or "False" or "FALSE" => false,
+                        _ => throw new ArgumentException($"invalid boolean value {JsonSerializer.Serialize(value)} for -{name}: parse error")
+                    };
+                    break;
+                case "addr" or "dir" or "share" or "domain" or "server-name" or "user" or "users" or
+                    "dialect" or "keytab" or "spn" or "docs" or "media" or "scratch":
+                    if (value is null)
+                    {
+                        if (++index == args.Length)
+                            throw new ArgumentException($"flag needs an argument: -{name}");
+                        value = args[index];
+                    }
+                    options.strings[name] = value;
+                    break;
+                default:
+                    throw new ArgumentException($"flag provided but not defined: -{name}");
+            }
+        }
+        return options;
+    }
+}
