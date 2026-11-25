@@ -215,7 +215,8 @@ public sealed partial class SmbFile : Stream
             };
             return position;
         }
-        catch (Exception exception) when (SmbShare.IsOperationError(exception))
+        catch (Exception exception) when (SmbShare.IsOperationError(exception) ||
+            (!requireOpen && exception is ArgumentOutOfRangeException { ParamName: nameof(origin) }))
         {
             throw new SmbPathException("seek", Name, exception);
         }

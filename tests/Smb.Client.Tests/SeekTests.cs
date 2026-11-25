@@ -26,6 +26,12 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("Expected SeekOrigin.End to use the queried length.");
 
         await ExpectInvalidOriginAsync(file, token);
+        try
+        {
+            stream.Seek(50, (SeekOrigin)3);
+            throw new InvalidOperationException("Stream.Seek accepted an invalid origin.");
+        }
+        catch (ArgumentOutOfRangeException error) when (error.ParamName == "origin") { }
         if (stream.Position != 10)
             throw new InvalidOperationException("An invalid seek origin changed the open file position.");
 
@@ -74,8 +80,9 @@ internal static partial class ResponseBufferTests
         static async Task ExpectInvalidOriginAsync(SmbFile file, CancellationToken token)
         {
             try { await file.SeekAsync(50, (SeekOrigin)3, token); }
-            catch (ArgumentOutOfRangeException error) when (error.ParamName == "origin") { return; }
-            throw new InvalidOperationException("Expected an argument error for an invalid seek origin.");
+            catch (SmbPathException error) when (error.Operation == "seek" && error.Path == file.Name &&
+                error.InnerException is ArgumentOutOfRangeException { ParamName: "origin" }) { return; }
+            throw new InvalidOperationException("Expected a seek path error for an invalid origin.");
         }
 
         static void ExpectDisposed(Action action)
