@@ -88,10 +88,29 @@ public sealed record PasswordChangeRequest(ApplicationRequest Application, Kerbe
     }
 }
 
-public sealed record PasswordChangeResult(PasswordChangeStatus Status, string Message);
+public sealed record PasswordChangeResult(PasswordChangeStatus Status, string Message)
+{
+    /// <summary>The original result message octets, excluding the status. Empty for a manually constructed result.</summary>
+    public ReadOnlyMemory<byte> MessageBytes { get; }
+
+    internal PasswordChangeResult(PasswordChangeStatus status, ReadOnlySpan<byte> messageBytes)
+        : this(status, Encoding.UTF8.GetString(messageBytes))
+    {
+        MessageBytes = messageBytes.ToArray();
+    }
+
+    public bool Equals(PasswordChangeResult? other) => other is not null &&
+        Status == other.Status && Message == other.Message;
+
+    public override int GetHashCode() => HashCode.Combine(Status, Message);
+}
 
 public sealed record PasswordChangeReply(ApplicationReply? Application, KerberosPrivateMessage? PrivateMessage, KerberosErrorMessage? Error)
 {
+    public int MessageLength { get; private init; }
+    public int Version { get; private init; }
+    public int APREPLength { get; private init; }
+
     public static PasswordChangeReply Decode(ReadOnlyMemory<byte> encoded)
     {
         if (encoded.Length < 6)
@@ -101,18 +120,33 @@ public sealed record PasswordChangeReply(ApplicationReply? Application, Kerberos
         int appLength = BinaryPrimitives.ReadUInt16BigEndian(encoded.Span[4..]);
         if (version != 1 || size < 6 || size > encoded.Length || appLength > size - 6)
             throw new FormatException("Invalid Kerberos password reply header.");
+
+        ApplicationReply? application = null;
+        KerberosPrivateMessage? privateMessage = null;
+        KerberosErrorMessage? error = null;
         if (appLength == 0)
-            return new(null, null, KerberosErrorMessage.Decode(encoded[6..size]));
-        return new(ApplicationReply.Decode(encoded.Slice(6, appLength)),
-            KerberosPrivateMessage.Decode(encoded[(6 + appLength)..size]), null);
+            error = KerberosErrorMessage.Decode(encoded[6..size]);
+        else
+        {
+            application = ApplicationReply.Decode(encoded.Slice(6, appLength));
+            privateMessage = KerberosPrivateMessage.Decode(encoded[(6 + appLength)..size]);
+        }
+
+        return new(application, privateMessage, error)
+        {
+            MessageLength = size,
+            Version = version,
+            APREPLength = appLength
+        };
     }
 
-    public PasswordChangeResult ReadResult(EncryptionKey key)
+    /// <summary>Reads the reply result. A reply subkey is required for an encrypted reply.</summary>
+    public PasswordChangeResult ReadResult(EncryptionKey? key = null)
     {
-        byte[] data = PrivateMessage?.Decrypt(key).Data
+        byte[] data = PrivateMessage?.Decrypt(key ?? throw new ArgumentNullException(nameof(key))).Data
             ?? Error?.Data ?? throw new FormatException("Missing Kerberos password reply data.");
         if (data.Length < 2)
             throw new FormatException("Truncated Kerberos password status.");
-        return new((PasswordChangeStatus)BinaryPrimitives.ReadUInt16BigEndian(data), Encoding.UTF8.GetString(data.AsSpan(2)));
+        return new((PasswordChangeStatus)BinaryPrimitives.ReadUInt16BigEndian(data), data.AsSpan(2));
     }
 }

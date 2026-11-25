@@ -76,8 +76,7 @@ Bytes(Fixture("kpasswd-change-data"), new PasswordChangeData("newpassword"u8.ToA
     new(PrincipalNameType.Principal, "testuser1"), "TEST.GOKRB5").Encode());
 bytes = Fixture("kpasswd-request");
 Bytes(bytes, PasswordChangeRequest.Decode(bytes).Encode());
-if (PasswordChangeReply.Decode(Fixture("kpasswd-reply")).PrivateMessage is null)
-    throw new InvalidOperationException("Failed to decode kpasswd reply.");
+PasswordChangeReplyTests.Run(Fixture("kpasswd-reply"));
 foreach (string name in new[] { "enc-data-signed-kvno", "enc-data-large-kvno" })
 {
     bytes = Fixture(name);

@@ -9,9 +9,9 @@ At commit `47cd2e7744531465a983bf457bac38e6ad8f4684`, the three production files
 | `ChangePasswdData` · `NewPasswd`, `TargName`, `TargRealm` · `Marshal()` | `PasswordChangeData` · `NewPassword`, `Target`, `Realm` · `Encode()` | Required password octets and independently optional target principal and realm. The managed fixture compares all bytes. [Go][data-go] · [.NET][data-cs] · [Go test][data-test] · [.NET test][data-test-cs] |
 | `Request` · `APREQ`, `KRBPriv` · `Marshal()` | `PasswordChangeRequest` · `Application`, `PrivateMessage` · `Encode()` | The managed test decodes and re-encodes the complete Go request byte for byte. Both writers use unsigned 16-bit big-endian total length, version, and AP-REQ length. Go reports distinct AP-REQ and total-size errors and can return partial bytes with the error. Managed checked conversion throws `OverflowException`. [Go][framing] · [.NET][request-cs] · [.NET test][request-test-cs] |
 | `ChangePasswdMsg(cname, realm, password, tkt, sessionKey)` | Internal `PasswordChangeRequest.Create`, called by `KerberosClient.ChangePasswordAsync` | **Public factory missing.** Go lets an offline caller supply a ticket and session key and returns both the assembled request and fresh reply subkey. The managed client acquires the ticket, sends the request, and clears the subkey. Its optional live test covers changing and restoring a password. [Go][factory-go] · [.NET helper][factory-cs] · [.NET client][client-cs] · [Go integration test][client-test-go] · [.NET integration test][live-test] |
-| `Reply` · `MessageLength`, `Version`, `APREPLength` · `Unmarshal(b)` | `PasswordChangeReply.Decode(encoded)` | **Header fields missing.** Decode reads all three into locals. Go exposes the received values and asserts `236`, `1`, and `140` on its reply fixture. [Go][reply-go] · [.NET][reply-cs] · [Go test][reply-test] |
-| `Reply.APREP`, `KRBPriv`, `KRBError`, `IsKRBError` | `Application`, `PrivateMessage`, `Error`, and the predicate `Error is not null` | A nonzero AP-REP length selects AP-REP plus KRB-PRIV. Zero selects KRB-ERROR. The managed fixture test checks for a decoded private message. [Go][reply-go] · [.NET][reply-cs] · [.NET test][reply-test-cs] |
-| `Reply.ResultCode`, `Result` · `Decrypt(key)` | `PasswordChangeResult.Status` (ushort-backed), `Message` · `PasswordChangeReply.ReadResult(key)` | **Partial.** On an encrypted reply Go sets fields on the receiver and retains the decrypted private body. .NET returns a result value. Error-reply and result-text differences are described below. [Go][decrypt-go] · [.NET result][result-cs] · [.NET decryption][decrypt-cs] |
+| `Reply` · `MessageLength`, `Version`, `APREPLength` · `Unmarshal(b)` | `PasswordChangeReply` · `MessageLength`, `Version`, `APREPLength` · `Decode(encoded)` | Both expose the three received header values. The upstream reply fixture yields `236`, `1`, and `140`. [Go][reply-go] · [.NET][reply-cs] · [Go test][reply-test] · [.NET test][reply-test-cs] |
+| `Reply.APREP`, `KRBPriv`, `KRBError`, `IsKRBError` | `Application`, `PrivateMessage`, `Error`, and the predicate `Error is not null` | A nonzero AP-REP length selects AP-REP plus KRB-PRIV. Zero selects KRB-ERROR. The managed fixtures cover both paths. [Go][reply-go] · [.NET][reply-cs] · [.NET test][reply-test-cs] |
+| `Reply.ResultCode`, `Result` · `Decrypt(key)` | `PasswordChangeResult.Status` (ushort-backed), `MessageBytes`, `Message` · `PasswordChangeReply.ReadResult(key)` | Go sets fields on the receiver and retains the decrypted private body. .NET returns a result value with the original message octets and a UTF-8 text view after authenticated KRB-PRIV decryption. [Go][decrypt-go] · [.NET result][result-cs] · [.NET decryption][decrypt-cs] |
 
 ## Password-status constants
 
@@ -31,10 +31,18 @@ All eight exported constants are declared by Go's `client` package. The .NET enu
 ## Implementation gaps and offline evidence
 
 - **Request factory inputs and subkey.** The public equivalent should use the supplied principal and realm for both the target and authenticator. The current helper takes the target from the acquired service ticket and the client constructs the authenticator from its own principal and realm. Go draws the subkey bytes directly at the enctype's key length. The managed client calls `EncryptionKey.Generate`, which applies random-to-key, including DES3 parity processing. The managed authenticator already exposes the raw-byte sequence-and-subkey helper used by the Go factory. [Go factory][factory-go] · [Go subkey generation][subkey-go] · [.NET factory][factory-cs] · [.NET client][client-cs] · [.NET key generation][key-cs] · [.NET authenticator helper][subkey-cs]
-- **Reply state and error handling.** Expose the received header and the decoded error status without requiring a key. For a valid KRB-ERROR with status 4 and text `policy`, Go populated both result fields during `Unmarshal`, then `Decrypt` returned the protocol error. Managed `Decode` retained the error and its raw data. `ReadResult` returned the status and text while ignoring the key. The high-level client throws the protocol error itself. Also preserve the original result octets alongside the text view. With a single result-text byte `0xe9`, Go preserved the byte, while managed UTF-8 decoding produced a replacement character. [Go reply parser and decryptor][error-go] · [.NET reply/result][reply-cs] · [.NET client][client-cs]
+- **Reply state and error handling.** For a KRB-ERROR with status 4 and text `policy`, Go populates the result fields during `Unmarshal` and returns the protocol error from `Decrypt`. Managed `Decode` exposes the protocol error, and `ReadResult()` returns the status and both message views without a key. The high-level client throws the protocol error. The binary fixtures contain `61 00 e9 c3 a9` in both reply paths. Go's result string and .NET's `MessageBytes` preserve all five octets. The .NET `Message` view contains a NUL, a replacement character for `e9`, and `é` for `c3 a9`. [Go reply parser and decryptor][error-go] · [.NET reply/result][reply-cs] · [.NET client][client-cs] · [Offline fixtures][reply-fixtures]
 - **Client-facing nonzero status.** On a decrypted KRB-PRIV containing a nonzero status, Go's `client.ChangePasswd` returns false and an error containing the status and result. The managed client returns the nonzero `PasswordChangeResult` normally. Both update stored credentials only on success. [Go client][client-result-go] · [.NET client][client-cs]
 
-Go 1.22.2 passed `go test -count=1 ./kadmin` from the pinned module. The managed offline runner passed with .NET SDK 10.0.114. An additional offline comparison matched DER with the target and realm independently present or absent, confirmed the upstream reply's three header values and both nested protocol versions and enctypes, and recovered codes 0–7 with text `ok` from encrypted replies on each implementation. The error-reply comparisons above used the same encoded messages on both sides. The live tests are cited for coverage and were outside this run. [Fixture provenance](README.md#kerberos-reference-fixtures) · [Go reply assertions][reply-test] · [Managed fixture checks][data-test-cs]
+Go 1.22.2 passed `go test -count=1 ./kadmin` from the pinned module. The managed offline runner passed with .NET SDK 10.0.114. An offline comparison matched DER with the target and realm independently present or absent. The managed reply tests verify the upstream header, nested protocol versions and enctypes, and the synthetic fixtures for encrypted codes 0–7, empty and binary text, and KRB-ERROR policy results. [Fixture provenance](README.md#kerberos-reference-fixtures) · [Go reply assertions][reply-test] · [Managed reply tests][reply-test-cs]
+
+Regenerate the reply fixtures from the pinned Go module with Go 1.22.2. Each row records the case, three header values, status, result octets in hex, and complete reply in hex. [Go oracle][reply-oracle] · [Offline fixtures][reply-fixtures]
+
+```sh
+GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
+  /path/to/smb/tests/Kerberos.Tests/Reference/kpasswd_replies_oracle.go \
+  > tests/Kerberos.Tests/Reference/kpasswd-replies.txt
+```
 
 [package]: https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/kadmin
 [data-go]: https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/kadmin/changepasswddata.go#L9-L23
@@ -53,13 +61,15 @@ Go 1.22.2 passed `go test -count=1 ./kadmin` from the pinned module. The managed
 [data-cs]: ../../../src/Kerberos/KerberosPasswordChange.cs#L20-L34
 [request-cs]: ../../../src/Kerberos/KerberosPasswordChange.cs#L37-L64
 [factory-cs]: ../../../src/Kerberos/KerberosPasswordChange.cs#L66-L88
-[reply-cs]: ../../../src/Kerberos/KerberosPasswordChange.cs#L93-L117
-[result-cs]: ../../../src/Kerberos/KerberosPasswordChange.cs#L91-L93
+[reply-cs]: ../../../src/Kerberos/KerberosPasswordChange.cs#L108-L152
+[result-cs]: ../../../src/Kerberos/KerberosPasswordChange.cs#L91-L106
 [decrypt-cs]: ../../../src/Kerberos/ProtectedMessages.cs#L82-L87
 [key-cs]: ../../../src/Kerberos/KerberosCryptography.cs#L70-L110
 [subkey-cs]: ../../../src/Kerberos/ApplicationMessages.cs#L124-L135
 [client-cs]: ../../../src/Kerberos/KerberosClient.cs#L543-L579
 [data-test-cs]: ../Program.cs#L75-L76
 [request-test-cs]: ../Program.cs#L77-L78
-[reply-test-cs]: ../Program.cs#L79-L80
-[live-test]: ../Program.cs#L489-L504
+[reply-test-cs]: ../PasswordChangeReplyTests.cs
+[reply-oracle]: kpasswd_replies_oracle.go
+[reply-fixtures]: kpasswd-replies.txt
+[live-test]: ../Program.cs#L488-L507
