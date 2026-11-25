@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Smb.Transport;
 using Smb.Wire;
 using static Smb.Wire.WireConstants;
@@ -43,16 +42,12 @@ negotiate.Parse(body);
 body[54] = 0xAB;
 var context = negotiate.Contexts.Single();
 Expect("negotiate-parsed", negotiate.Dialects.Single().ToString("x4"), context.Type.ToString("x4"), Hex(context.Data.Span));
-Expect("negotiate-edited", "2", "1", "cd"); // The Go oracle directly replaces and edits its public fields.
-Equal(false, typeof(NegotiateRequest).GetProperty(nameof(negotiate.Dialects))!.SetMethod!.IsPublic, "replace dialects");
-Equal(null, typeof(NegotiateRequest).GetProperty(nameof(negotiate.Contexts))!.SetMethod, "replace contexts");
-Equal(true, typeof(NegotiateContext).GetProperty(nameof(context.Data))!.SetMethod!.ReturnParameter
-    .GetRequiredCustomModifiers().Contains(typeof(IsExternalInit)), "context data is init-only");
-var detached = negotiate.Contexts.ToArray();
-detached[0] = context with { Data = context.Data.ToArray() };
-negotiate.Dialects[0] = DialectSMB302;
-Equal(DialectSMB302, negotiate.Dialects[0], "edit a dialect in place");
-Equal(Hex(context.Data.Span), Hex(detached[0].Data.Span), "copy context data");
+negotiate.Dialects = [DialectSMB302, DialectSMB311];
+var saltContext = body.AsMemory(48, 38);
+negotiate.Contexts = [new(CtxPreauthIntegrity, saltContext)];
+saltContext.Span[6] = 0xCD;
+Expect("negotiate-edited", negotiate.Dialects.Length.ToString(), negotiate.Contexts.Count.ToString(),
+    negotiate.Contexts[0].Data.Span[6].ToString("x2"));
 
 var directory = new ArrayBufferWriter<byte>();
 var first = new Smb.Wire.FileInfo { Name = "notes.txt", EndOfFile = 72 };

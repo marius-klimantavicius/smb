@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 	"time"
 
@@ -25,6 +26,7 @@ func main() {
 	neg.DialectRevision = wire.DialectSMB311
 	neg.Contexts = []wire.NegotiateContext{{Type: wire.CtxPreauthIntegrity, Data: data}, {Type: wire.CtxSigning, Data: []byte{1, 0, 2, 0}}}
 	show("negotiate-311", neg.Append(prefix()))
+	showNegotiateRequest(id)
 
 	session := wire.SessionSetupResponse{SessionFlags: wire.SessionFlagEncryptData, SecurityBuffer: data}
 	tree := wire.TreeConnectResponse{ShareType: wire.ShareTypeDisk, ShareFlags: 1, Capabilities: 2, MaximalAccess: 3}
@@ -69,4 +71,40 @@ func main() {
 	fmt.Printf("utf16-isolated-surrogates %X\n", wire.UTF16FromBytes([]byte{0x00, 0xD8, 0x00, 0x00, 0xFF, 0xDF, 0xE5, 0x65}))
 	fmt.Printf("filetime-wrap %d:%d\n", wire.FiletimeToTime(1).Unix(), wire.FiletimeToTime(1).Nanosecond())
 	fmt.Printf("filetime-nanos %d\n", wire.TimeToFiletime(time.Unix(1, 567).UTC()))
+}
+
+func showNegotiateRequest(id [16]byte) {
+	body := make([]byte, 104)
+	put16 := binary.LittleEndian.PutUint16
+	put32 := binary.LittleEndian.PutUint32
+	put16(body[0:], 36)
+	put16(body[2:], 2)
+	put16(body[4:], wire.SigningEnabled)
+	put32(body[8:], wire.CapLargeMTU)
+	copy(body[12:28], id[:])
+	put32(body[28:], wire.HeaderSize+40)
+	put16(body[32:], 2)
+	put16(body[36:], wire.DialectSMB302)
+	put16(body[38:], wire.DialectSMB311)
+	put16(body[40:], wire.CtxPreauthIntegrity)
+	put16(body[42:], 38)
+	put16(body[48:], 1) // Hash algorithm count.
+	put16(body[50:], 32)
+	put16(body[52:], 1) // SHA-512.
+	for i := range 32 {
+		body[54+i] = byte(i)
+	}
+	put16(body[88:], wire.CtxSigning)
+	put16(body[90:], 4)
+	put16(body[96:], 1) // Signing algorithm count.
+	put16(body[98:], 1) // AES-CMAC.
+
+	var request wire.NegotiateRequest
+	if err := request.Parse(body); err != nil {
+		panic(err)
+	}
+	show("negotiate-request-311", body)
+	fmt.Printf("negotiate-request-fields %04X:%08X:%X:%04X,%04X:%04X-%X,%04X-%X\n",
+		request.SecurityMode, request.Capabilities, request.ClientGuid, request.Dialects[0], request.Dialects[1],
+		request.Contexts[0].Type, request.Contexts[0].Data, request.Contexts[1].Type, request.Contexts[1].Data)
 }

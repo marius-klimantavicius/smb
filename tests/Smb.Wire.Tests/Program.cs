@@ -50,28 +50,7 @@ negotiate.DialectRevision = DialectSMB311;
 negotiate.Contexts = [new(CtxPreauthIntegrity, data), new(CtxSigning, new byte[] { 1, 0, 2, 0 })];
 Vector("negotiate-311", negotiate.Append);
 
-var negotiateRequest = new NegotiateRequest();
-var negotiateBody = new byte[42];
-U16(negotiateBody, 0, 36);
-U16(negotiateBody, 2, 3);
-U16(negotiateBody, 4, SigningEnabled);
-U16(negotiateBody, 36, DialectSMB202);
-U16(negotiateBody, 38, DialectSMB21);
-U16(negotiateBody, 40, DialectSMB302);
-negotiateRequest.Parse(negotiateBody);
-Equal(true, negotiateRequest.Dialects.AsSpan().SequenceEqual<ushort>([DialectSMB202, DialectSMB21, DialectSMB302]));
-Array.Resize(ref negotiateBody, 64);
-U16(negotiateBody, 40, DialectSMB311);
-U32(negotiateBody, 28, 112);
-U16(negotiateBody, 32, 1);
-U16(negotiateBody, 48, CtxSigning);
-U16(negotiateBody, 50, 1);
-negotiateBody[56] = 2;
-negotiateRequest.Parse(negotiateBody);
-Equal((CtxSigning, (byte)2), (negotiateRequest.Contexts[0].Type, negotiateRequest.Contexts[0].Data.Span[0]));
-negotiateBody[56] = 3;
-Equal((byte)3, negotiateRequest.Contexts[0].Data.Span[0]);
-Fails("wire: negotiate context data truncated", () => negotiateRequest.Parse(negotiateBody.AsMemory(0, 56)));
+VerifyNegotiateRequest();
 
 Vector("session", new SessionSetupResponse { SessionFlags = SessionFlagEncryptData, SecurityBuffer = data }.Append);
 Vector("tree", new TreeConnectResponse { ShareType = ShareTypeDisk, ShareFlags = 1, Capabilities = 2, MaximalAccess = 3 }.Append);
@@ -244,6 +223,76 @@ Equal(1UL, Filetime.TimeToFiletime(wrapped));
 Equal(ulong.MaxValue, Filetime.TimeToFiletime(Filetime.FiletimeToTime(ulong.MaxValue)));
 Equal(vectors["filetime-nanos"], Filetime.TimeToFiletime(new FiletimeTimestamp(1, 567)).ToString());
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+
+void VerifyNegotiateRequest()
+{
+    var body = Bin("negotiate-request-311");
+    var dialects = new ushort[] { DialectSMB311, DialectSMB302 };
+    var contexts = new List<NegotiateContext>
+    {
+        new(CtxPreauthIntegrity, body.AsMemory(48, 38)),
+        new(CtxSigning, new byte[] { 1, 0, 1, 0 })
+    };
+    var request = new NegotiateRequest
+    {
+        SecurityMode = SigningEnabled, Capabilities = CapLargeMTU, ClientGuid = id,
+        Dialects = dialects, Contexts = contexts
+    };
+    Equal(true, ReferenceEquals(dialects, request.Dialects), "constructed dialects");
+    Equal(true, ReferenceEquals(contexts, request.Contexts), "constructed contexts");
+
+    var input = new byte[3 + body.Length];
+    body.CopyTo(input, 3);
+    var packetBody = input.AsMemory(3);
+    request.Parse(packetBody);
+    var guid = request.ClientGuid;
+    var parsedId = Convert.ToHexString((ReadOnlySpan<byte>)guid);
+    var parsedDialects = string.Join(",", request.Dialects.Select(dialect => $"{dialect:X4}"));
+    var parsedContexts = string.Join(",", request.Contexts.Select(context => $"{context.Type:X4}-{Convert.ToHexString(context.Data.Span)}"));
+    Equal(vectors["negotiate-request-fields"], $"{request.SecurityMode:X4}:{request.Capabilities:X8}:{parsedId}:{parsedDialects}:{parsedContexts}");
+    Equal(DialectSMB311, dialects[0], "parse preserves supplied dialects");
+    Equal(2, contexts.Count, "parse preserves supplied context list");
+    Equal(true, contexts[0].Data.Equals(body.AsMemory(48, 38)), "parse preserves supplied context entries");
+
+    ushort[] reusedDialects = request.Dialects;
+    IReadOnlyList<NegotiateContext> reusedContexts = request.Contexts;
+    request.Parse(packetBody);
+    Equal(true, ReferenceEquals(reusedDialects, request.Dialects), "reuse parsed dialect array");
+    Equal(true, ReferenceEquals(reusedContexts, request.Contexts), "reuse parsed context list");
+    input[3 + 54] = 0xAB;
+    Equal((byte)0xAB, request.Contexts[0].Data.Span[6], "borrow preauth salt from input");
+
+    var editedContexts = new List<NegotiateContext> { request.Contexts[1], request.Contexts[0] };
+    editedContexts[0] = editedContexts[0] with { Data = new byte[] { 1, 0, 2, 0 } };
+    request.Dialects = dialects;
+    request.Contexts = editedContexts;
+    input[3 + 54] = 0xCD;
+    Equal((DialectSMB311, DialectSMB302), (request.Dialects[0], request.Dialects[1]), "replace dialect order");
+    Equal((CtxSigning, CtxPreauthIntegrity), (request.Contexts[0].Type, request.Contexts[1].Type), "replace context order");
+    Equal((byte)2, request.Contexts[0].Data.Span[2], "replace context data");
+    Equal((byte)0xCD, request.Contexts[1].Data.Span[6], "retain borrowed data in replacement context");
+
+    request.Parse(body);
+    Equal(DialectSMB311, dialects[0], "reparse preserves replacement dialects");
+    Equal((2, CtxSigning, (byte)0xCD), (editedContexts.Count, editedContexts[0].Type, editedContexts[1].Data.Span[6]),
+        "reparse preserves replacement contexts");
+    Equal((CtxPreauthIntegrity, (byte)0), (request.Contexts[0].Type, request.Contexts[0].Data.Span[6]), "reparse replaces offers");
+
+    var legacyBody = new byte[42];
+    U16(legacyBody, 0, 36);
+    U16(legacyBody, 2, 3);
+    U16(legacyBody, 4, SigningEnabled);
+    U16(legacyBody, 36, DialectSMB202);
+    U16(legacyBody, 38, DialectSMB21);
+    U16(legacyBody, 40, DialectSMB302);
+    request.Parse(legacyBody);
+    Equal(true, request.Dialects.AsSpan().SequenceEqual<ushort>([DialectSMB202, DialectSMB21, DialectSMB302]));
+    Equal(0, request.Contexts.Count, "legacy negotiate clears contexts");
+
+    Fails("wire: negotiate declares 2 dialects but body is 39 bytes", () => request.Parse(body.AsMemory(0, 39)));
+    Fails("wire: negotiate context header truncated", () => request.Parse(body.AsMemory(0, 95)));
+    Fails("wire: negotiate context data truncated", () => request.Parse(body.AsMemory(0, 99)));
+}
 
 void Vector(string name, Action<ArrayBufferWriter<byte>> append)
 {

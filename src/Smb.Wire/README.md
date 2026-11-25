@@ -17,6 +17,8 @@ This project ports the `smb/wire` package of `sonroyaalmerol/go-smb-server` at `
 
 Variable-length request fields and negotiate context data borrow the supplied message through `ReadOnlyMemory<byte>`. Keep that memory available through the last use of a parsed field. The SMB 3.1.1 negotiate request receives the body alone. Session and file request parsers receive the entire SMB message.
 
+Set `NegotiateRequest.Dialects` and `Contexts` to construct a request model or replace its ordered offers after parsing. Use a `NegotiateContext` constructor or a `with` expression to supply a new context value. Assigning a collection keeps the supplied instance and any borrowed payloads. Parsing uses parser-owned collection storage, which it reuses across parses. If you own a mutable input buffer, changes to its context bytes are visible through the parsed `Data` views.
+
 The reference emits only a single 16-bit unit per Unicode scalar and replaces isolated surrogate units individually during decode. FILETIME decoding performs unsigned subtraction, which yields timestamps beyond the .NET calendar before the Unix epoch. QUERY_INFO reads `AdditionalInfo` and `Flags` from the first eight file-ID bytes. LOCK starts its element array at body offset 48.
 
 Run the C# verification with `dotnet run -c Release --project tests/Smb.Wire.Tests/Smb.Wire.Tests.csproj` from the repository root. To regenerate the vectors, save that repository's absolute path as `port_root`, change to the pinned Go checkout, and run the following commands.
