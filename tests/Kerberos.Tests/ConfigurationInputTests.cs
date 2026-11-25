@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Smb.Kerberos;
 
 internal static class ConfigurationInputTests
@@ -70,6 +72,7 @@ internal static class ConfigurationInputTests
             File.WriteAllText(path, invalid, utf8);
             Throws<KerberosConfigurationException>(() => KerberosConfiguration.Load(path), IsInvalid);
             Throws<FileNotFoundException>(() => KerberosConfiguration.Load(path + ".missing"));
+            VerifyInvalidInputs(path, utf8);
 
             Encoding[] unicodeEncodings =
             [Encoding.Unicode, Encoding.BigEndianUnicode, Encoding.UTF32, new UTF32Encoding(bigEndian: true, byteOrderMark: true)];
@@ -151,6 +154,69 @@ internal static class ConfigurationInputTests
             File.WriteAllText(path, input, utf8);
             Check(KerberosConfiguration.Load(path, out var fileWarning), fileWarning, "file", realm, realmCount, keytab, mappedRealm, legacyWarning, kdc);
         }
+    }
+
+    private static void VerifyInvalidInputs(string path, Encoding encoding)
+    {
+        string fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-errors.txt");
+        foreach (string row in File.ReadLines(fixture))
+        {
+            using var json = JsonDocument.Parse(row);
+            string name = json.RootElement[0].GetString()!;
+            string input = json.RootElement[1].GetString()!;
+            string expected = json.RootElement[2].GetString()!;
+            if (name == "factory")
+            {
+                CultureInfo previousCulture = CultureInfo.CurrentCulture;
+                try
+                {
+                    CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+                    var formatted = KerberosConfigurationException.CreateInvalid("{0}: {1:F2}", "é", 1.25);
+                    var literal = KerberosConfigurationException.CreateInvalid("literal {braces}");
+                    if (!IsInvalid(formatted) || formatted.Message != expected || formatted.InnerException is not null ||
+                        !IsInvalid(literal) || literal.Message != "invalid krb5 config literal {braces}")
+                        throw new InvalidOperationException("The invalid configuration factory did not preserve invariant formatting.");
+                }
+                finally
+                {
+                    CultureInfo.CurrentCulture = previousCulture;
+                }
+                continue;
+            }
+
+            Type? expectedCause = name switch
+            {
+                "libdefaults-line" or "adjacent-header-precedence" or "incomplete-realm-before-domain" or "domain-line" => null,
+                "duration-day-overflow" or "duration-nanoseconds-overflow" => typeof(OverflowException),
+                _ when name.StartsWith("realm-", StringComparison.Ordinal) && name != "realm-try-domains" => null,
+                _ => typeof(FormatException)
+            };
+            using var reader = new StringReader(input);
+            File.WriteAllText(path, input, encoding);
+            // These scanner tokens use the same boundaries as the Go default scanner.
+            string[] tokens = input.TrimEnd('\n').Split('\n').Select(line => line.EndsWith('\r') ? line[..^1] : line).ToArray();
+            Check("string", () => KerberosConfiguration.Parse(input, out _));
+            Check("reader", () => KerberosConfiguration.Parse(reader, out _));
+            Check("file", () => KerberosConfiguration.Load(path, out _));
+            Check("tokens", () => KerberosConfiguration.ParseTokens(tokens, out _));
+
+            void Check(string parser, Action parse)
+            {
+                try { parse(); }
+                catch (KerberosConfigurationException exception)
+                {
+                    if (!IsInvalid(exception) || exception.Message != expected || exception.InnerException?.GetType() != expectedCause)
+                        throw new InvalidOperationException($"Unexpected {parser} diagnostic for {name}. Expected: {expected}", exception);
+                    return;
+                }
+                throw new InvalidOperationException($"The {parser} parser accepted invalid configuration in {name}.");
+            }
+        }
+
+        Throws<FormatException>(() => KerberosConfiguration.ParseDuration("1:2:3:4"),
+            exception => exception.GetType() == typeof(FormatException));
+        Throws<OverflowException>(() => KerberosConfiguration.ParseDuration("4294967296d"));
+        Throws<OverflowException>(() => KerberosConfiguration.ParseDuration("9223372036854775808ns"));
     }
 
     private static void Check(KerberosConfiguration config, KerberosConfigurationException? warning, string input,

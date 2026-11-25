@@ -53,18 +53,18 @@ client	Settings.AssumePreAuthentication	method	v8/client/settings.go:56	exact	Ke
 client	Settings.DisablePAFXFAST	method	v8/client/settings.go:42	exact	KerberosClientOptions.DisablePaFxFast	src/Kerberos/KerberosClient.cs:10	—
 client	Settings.JSON	method	v8/client/settings.go:82	exact	KerberosClientOptions.ToJson	src/Kerberos/KerberosClient.cs:18	—
 client	Settings.Logger	method	v8/client/settings.go:70	exact	KerberosClientOptions.Logger	src/Kerberos/KerberosClient.cs:15	—
-config	Config	type	v8/config/krb5conf.go:24	exact	KerberosConfiguration	src/Kerberos/KerberosConfiguration.cs:312	—
-config	Config.DomainRealm	field	v8/config/krb5conf.go:27	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:337	Use the read-only view and SetDomainRealm to publish an edit.
-config	Config.GetKDCs	method	v8/config/hosts.go:14	exact	KerberosConfiguration.GetKdcEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:630	—
-config	Config.GetKpasswdServers	method	v8/config/hosts.go:62	exact	KerberosConfiguration.GetPasswordEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:643	—
+config	Config	type	v8/config/krb5conf.go:24	exact	KerberosConfiguration	src/Kerberos/KerberosConfiguration.cs:319	—
+config	Config.DomainRealm	field	v8/config/krb5conf.go:27	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:344	Use the read-only view and SetDomainRealm to publish an edit.
+config	Config.GetKDCs	method	v8/config/hosts.go:14	exact	KerberosConfiguration.GetKdcEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:668	—
+config	Config.GetKpasswdServers	method	v8/config/hosts.go:62	exact	KerberosConfiguration.GetPasswordEndpointsAsync	src/Kerberos/KerberosConfiguration.cs:681	—
 config	Config.JSON	method	v8/config/krb5conf.go:726	exact	KerberosConfiguration.ToJson	src/Kerberos/KerberosConfigurationJson.cs:12	—
-config	Config.LibDefaults	field	v8/config/krb5conf.go:25	exact	KerberosConfiguration.Defaults	src/Kerberos/KerberosConfiguration.cs:325	—
-config	Config.Realms	field	v8/config/krb5conf.go:26	surface	KerberosConfiguration.Realms	src/Kerberos/KerberosConfiguration.cs:331	Use ReplaceRealm to publish a replacement record.
-config	Config.ResolveRealm	method	v8/config/krb5conf.go:498	exact	KerberosConfiguration.ResolveRealm	src/Kerberos/KerberosConfiguration.cs:617	—
-config	DomainRealm	type	v8/config/krb5conf.go:463	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:337	Read-only view. SetDomainRealm publishes an edit.
+config	Config.LibDefaults	field	v8/config/krb5conf.go:25	exact	KerberosConfiguration.Defaults	src/Kerberos/KerberosConfiguration.cs:332	—
+config	Config.Realms	field	v8/config/krb5conf.go:26	surface	KerberosConfiguration.Realms	src/Kerberos/KerberosConfiguration.cs:338	Use ReplaceRealm to publish a replacement record.
+config	Config.ResolveRealm	method	v8/config/krb5conf.go:498	exact	KerberosConfiguration.ResolveRealm	src/Kerberos/KerberosConfiguration.cs:655	—
+config	DomainRealm	type	v8/config/krb5conf.go:463	surface	KerberosConfiguration.DomainRealms	src/Kerberos/KerberosConfiguration.cs:344	Read-only view. SetDomainRealm publishes an edit.
 config	Invalid	type	v8/config/error.go:16	surface	KerberosConfigurationError.Invalid	src/Kerberos/KerberosConfiguration.cs:304	Discriminant on KerberosConfigurationException.Kind.
 config	Invalid.Error	method	v8/config/error.go:21	surface	System.Exception.Message	System.Private.CoreLib::System.Exception.Message	Readable message on KerberosConfigurationException.
-config	InvalidErrorf	func	v8/config/error.go:26	surface	KerberosConfigurationException.ctor	src/Kerberos/KerberosConfiguration.cs:306	Choose Invalid and format the message at the call site.
+config	InvalidErrorf	func	v8/config/error.go:26	surface	KerberosConfigurationException.CreateInvalid	src/Kerberos/KerberosConfiguration.cs:314	Uses invariant .NET composite formatting and the Go message prefix.
 config	LibDefaults	type	v8/config/krb5conf.go:46	exact	KerberosLibraryDefaults	src/Kerberos/KerberosConfiguration.cs:12	—
 config	LibDefaults.AllowWeakCrypto	field	v8/config/krb5conf.go:47	exact	KerberosLibraryDefaults.AllowWeakCrypto	src/Kerberos/KerberosConfiguration.cs:23	—
 config	LibDefaults.CCacheType	field	v8/config/krb5conf.go:50	exact	KerberosLibraryDefaults.CredentialCacheType	src/Kerberos/KerberosConfiguration.cs:25	—
@@ -99,11 +99,11 @@ config	LibDefaults.SafeChecksumType	field	v8/config/krb5conf.go:80	exact	Kerbero
 config	LibDefaults.TicketLifetime	field	v8/config/krb5conf.go:81	surface	KerberosLibraryDefaults.GetTicketLifetimeNanoseconds	src/Kerberos/KerberosConfiguration.cs:153	WithTicketLifetimeNanoseconds edits the exact count. TicketLifetime projects to TimeSpan.
 config	LibDefaults.UDPPreferenceLimit	field	v8/config/krb5conf.go:82	exact	KerberosLibraryDefaults.UdpPreferenceLimit	src/Kerberos/KerberosConfiguration.cs:124	—
 config	LibDefaults.VerifyAPReqNofail	field	v8/config/krb5conf.go:83	exact	KerberosLibraryDefaults.VerifyApplicationRequestNoFail	src/Kerberos/KerberosConfiguration.cs:125	—
-config	Load	func	v8/config/krb5conf.go:518	exact	KerberosConfiguration.Load	src/Kerberos/KerberosConfiguration.cs:388	—
-config	New	func	v8/config/krb5conf.go:37	exact	KerberosConfiguration.ctor	src/Kerberos/KerberosConfiguration.cs:312	—
-config	NewFromReader	func	v8/config/krb5conf.go:535	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:416	—
-config	NewFromScanner	func	v8/config/krb5conf.go:541	surface	KerberosConfiguration.ParseTokens	src/Kerberos/KerberosConfiguration.cs:433	Caller supplies a sequence of scanned tokens.
-config	NewFromString	func	v8/config/krb5conf.go:529	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:408	—
+config	Load	func	v8/config/krb5conf.go:518	exact	KerberosConfiguration.Load	src/Kerberos/KerberosConfiguration.cs:395	—
+config	New	func	v8/config/krb5conf.go:37	exact	KerberosConfiguration.ctor	src/Kerberos/KerberosConfiguration.cs:319	—
+config	NewFromReader	func	v8/config/krb5conf.go:535	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:433	—
+config	NewFromScanner	func	v8/config/krb5conf.go:541	surface	KerberosConfiguration.ParseTokens	src/Kerberos/KerberosConfiguration.cs:445	Caller supplies a sequence of scanned tokens.
+config	NewFromString	func	v8/config/krb5conf.go:529	exact	KerberosConfiguration.Parse	src/Kerberos/KerberosConfiguration.cs:415	—
 config	Realm	type	v8/config/krb5conf.go:318	exact	KerberosRealmConfiguration	src/Kerberos/KerberosConfiguration.cs:224	—
 config	Realm.AdminServer	field	v8/config/krb5conf.go:320	exact	KerberosRealmConfiguration.AdminServers	src/Kerberos/KerberosConfiguration.cs:234	—
 config	Realm.DefaultDomain	field	v8/config/krb5conf.go:323	exact	KerberosRealmConfiguration.DefaultDomain	src/Kerberos/KerberosConfiguration.cs:241	—
@@ -833,27 +833,27 @@ kadmin	Request	type	v8/kadmin/message.go:19	exact	PasswordChangeRequest	src/Kerb
 kadmin	Request.APREQ	field	v8/kadmin/message.go:20	exact	PasswordChangeRequest.Application	src/Kerberos/KerberosPasswordChange.cs:41	—
 kadmin	Request.KRBPriv	field	v8/kadmin/message.go:21	exact	PasswordChangeRequest.PrivateMessage	src/Kerberos/KerberosPasswordChange.cs:41	—
 kadmin	Request.Marshal	method	v8/kadmin/message.go:38	surface	PasswordChangeRequest.TryEncode	src/Kerberos/KerberosPasswordChange.cs:73	Includes partial bytes and the overflow reason. Encode is the throwing convenience method.
-keytab	Keytab	type	v8/keytab/keytab.go:25	exact	Keytab	src/Kerberos/Keytab.cs:11	—
-keytab	Keytab.AddEntry	method	v8/keytab/keytab.go:128	exact	Keytab.AddEntry	src/Kerberos/Keytab.cs:120	—
-keytab	Keytab.Entries	field	v8/keytab/keytab.go:27	surface	Keytab.Entries	src/Kerberos/Keytab.cs:27	Live read-only entry view populated by AddEntry, Decode, Load or Unmarshal.
-keytab	Keytab.GetEncryptionKey	method	v8/keytab/keytab.go:72	exact	Keytab.GetEncryptionKey	src/Kerberos/Keytab.cs:100	Returns a separate managed key buffer.
-keytab	Keytab.JSON	method	v8/keytab/keytab.go:524	exact	Keytab.ToJson	src/Kerberos/Keytab.cs:30	—
-keytab	Keytab.Marshal	method	v8/keytab/keytab.go:182	exact	Keytab.Encode	src/Kerberos/Keytab.cs:130	—
-keytab	Keytab.String	method	v8/keytab/keytab.go:116	omitted	-	src/Kerberos/Keytab.cs:30	The managed reference explicitly excludes the upstream key-dumping text format.
-keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	exact	Keytab.Unmarshal	src/Kerberos/Keytab.cs:58	Appends complete records to the existing keytab. Static Decode creates a fresh keytab.
-keytab	Keytab.Write	method	v8/keytab/keytab.go:196	surface	Keytab.WriteCounted	src/Kerberos/Keytab.cs:173	Encodes first, then returns the callback's exact count and error. WriteTo returns the successful Stream byte count.
-keytab	Load	func	v8/keytab/keytab.go:171	exact	Keytab.Load	src/Kerberos/Keytab.cs:47	—
-keytab	New	func	v8/keytab/keytab.go:62	exact	Keytab.ctor	src/Kerberos/Keytab.cs:16	—
-keytab	entry.KVNO	field	v8/keytab/keytab.go:36	exact	KeytabEntry.KeyVersion	src/Kerberos/Keytab.cs:9	—
-keytab	entry.KVNO8	field	v8/keytab/keytab.go:34	exact	KeytabEntry.ShortKeyVersion	src/Kerberos/Keytab.cs:9	—
-keytab	entry.Key	field	v8/keytab/keytab.go:35	exact	KeytabEntry.Key	src/Kerberos/Keytab.cs:9	—
-keytab	entry.Principal	field	v8/keytab/keytab.go:32	exact	KeytabEntry.Principal	src/Kerberos/Keytab.cs:8	—
-keytab	entry.String	method	v8/keytab/keytab.go:39	omitted	-	src/Kerberos/Keytab.cs:30	The managed reference explicitly excludes the upstream key-dumping text format.
-keytab	entry.Timestamp	field	v8/keytab/keytab.go:33	exact	KeytabEntry.Timestamp	src/Kerberos/Keytab.cs:8	—
+keytab	Keytab	type	v8/keytab/keytab.go:25	exact	Keytab	src/Kerberos/Keytab.cs:10	—
+keytab	Keytab.AddEntry	method	v8/keytab/keytab.go:128	exact	Keytab.AddEntry	src/Kerberos/Keytab.cs:119	—
+keytab	Keytab.Entries	field	v8/keytab/keytab.go:27	surface	Keytab.Entries	src/Kerberos/Keytab.cs:26	Live read-only entry view populated by AddEntry, Decode, Load or Unmarshal.
+keytab	Keytab.GetEncryptionKey	method	v8/keytab/keytab.go:72	exact	Keytab.GetEncryptionKey	src/Kerberos/Keytab.cs:99	Returns a separate managed key buffer.
+keytab	Keytab.JSON	method	v8/keytab/keytab.go:524	exact	Keytab.ToJson	src/Kerberos/Keytab.cs:29	—
+keytab	Keytab.Marshal	method	v8/keytab/keytab.go:182	exact	Keytab.Encode	src/Kerberos/Keytab.cs:129	—
+keytab	Keytab.String	method	v8/keytab/keytab.go:116	omitted	-	src/Kerberos/Keytab.cs:29	The managed reference explicitly excludes the upstream key-dumping text format.
+keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	exact	Keytab.Unmarshal	src/Kerberos/Keytab.cs:57	Appends complete records to the existing keytab. Static Decode creates a fresh keytab.
+keytab	Keytab.Write	method	v8/keytab/keytab.go:196	surface	Keytab.WriteCounted	src/Kerberos/Keytab.cs:172	Encodes first, then returns the callback's exact count and error. WriteTo returns the successful Stream byte count.
+keytab	Load	func	v8/keytab/keytab.go:171	exact	Keytab.Load	src/Kerberos/Keytab.cs:46	—
+keytab	New	func	v8/keytab/keytab.go:62	exact	Keytab.ctor	src/Kerberos/Keytab.cs:15	—
+keytab	entry.KVNO	field	v8/keytab/keytab.go:36	exact	KeytabEntry.KeyVersion	src/Kerberos/Keytab.cs:8	—
+keytab	entry.KVNO8	field	v8/keytab/keytab.go:34	exact	KeytabEntry.ShortKeyVersion	src/Kerberos/Keytab.cs:8	—
+keytab	entry.Key	field	v8/keytab/keytab.go:35	exact	KeytabEntry.Key	src/Kerberos/Keytab.cs:8	—
+keytab	entry.Principal	field	v8/keytab/keytab.go:32	exact	KeytabEntry.Principal	src/Kerberos/Keytab.cs:7	—
+keytab	entry.String	method	v8/keytab/keytab.go:39	omitted	-	src/Kerberos/Keytab.cs:29	The managed reference explicitly excludes the upstream key-dumping text format.
+keytab	entry.Timestamp	field	v8/keytab/keytab.go:33	exact	KeytabEntry.Timestamp	src/Kerberos/Keytab.cs:7	—
 keytab	principal.Components	field	v8/keytab/keytab.go:53	exact	PrincipalName.Components	src/Kerberos/ProtocolTypes.cs:69	—
 keytab	principal.NameType	field	v8/keytab/keytab.go:54	exact	PrincipalName.Type	src/Kerberos/ProtocolTypes.cs:69	—
 keytab	principal.NumComponents	field	v8/keytab/keytab.go:51	surface	PrincipalName.Components	src/Kerberos/ProtocolTypes.cs:69	Use Components.Count. The file version controls realm inclusion in the encoded count.
-keytab	principal.Realm	field	v8/keytab/keytab.go:52	exact	KeytabEntry.Realm	src/Kerberos/Keytab.cs:8	—
+keytab	principal.Realm	field	v8/keytab/keytab.go:52	exact	KeytabEntry.Realm	src/Kerberos/Keytab.cs:7	—
 keytab	principal.String	method	v8/keytab/keytab.go:57	surface	PrincipalName.ToString	src/Kerberos/ProtocolTypes.cs:86	Append @ and KeytabEntry.Realm to the slash-separated principal.
 krberror	ChksumError	const	v8/krberror/error.go:16	exact	KerberosOperationError.ChecksumError	src/Kerberos/KerberosOperationError.cs:11	—
 krberror	ConfigError	const	v8/krberror/error.go:18	exact	KerberosOperationError.ConfigurationError	src/Kerberos/KerberosOperationError.cs:13	—

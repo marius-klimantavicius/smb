@@ -27,7 +27,7 @@ An arrow maps a Go symbol to its managed counterpart. Unqualified managed member
 | `New` | `new KerberosConfiguration()` |
 | `Load`, `NewFromString`, `NewFromReader` | `Load(path)`, `Parse(string)`, `Parse(TextReader)`, each with an overload exposing `out warning`. |
 | `NewFromScanner` | `ParseTokens(IEnumerable<string>)`, with an overload exposing `out warning`. The caller's sequence controls splitting and token size. |
-| `InvalidErrorf` | Construct `KerberosConfigurationException(Invalid, message)`. Go formats and prefixes the message in its factory. |
+| `InvalidErrorf` | `KerberosConfigurationException.CreateInvalid(format, params object?[] arguments)`. Uses invariant .NET composite formatting and prefixes the message with `invalid krb5 config `. A call without arguments treats the format as literal text. |
 | `WeakETypeList` | `KerberosLibraryDefaults.WeakEncryptionTypes` |
 
 The standalone API map lists the entry points and the warning overloads. The managed configuration uses init-only properties and read-only interfaces for parsed collections. The standalone README uses `Load(path)`, which discards the warning. The coverage notes cite loopback SRV fallback, which the empty-answer comparison below qualifies. [API mapping](../../../src/Kerberos/REFERENCE-API.md) [Standalone README](../../../src/Kerberos/README.md) [Coverage notes](../../../src/Kerberos/PORT-COVERAGE.md)
@@ -144,6 +144,12 @@ An `IOException` during reading ends the default scan and lets the parser consum
 
 The warning uses Go's case-sensitive lowercase `v4_` substring check on realm body lines after comments are removed. It reports `v4 configurations are not supported` through `out warning` when parsing succeeds. An incomplete realm yields no realm or warning. A warning from a complete realm persists if a later section replaces the realm list. [Pinned configuration source](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf.go) [Managed input tests](../ConfigurationInputTests.cs)
 
+## Invalid configuration diagnostics
+
+The public parsers report the first fatal error with the pinned Go section wrapper, including the spelling `domaain_realm`. A malformed domain mapping includes the uncommented line with its surrounding whitespace. The libdefaults and realm diagnostics use the trimmed line. Realm openers and unmatched closing braces have their own diagnostics, and a realm body is validated when the outer block closes. [Pinned configuration source](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf.go)
+
+The [Go oracle](configuration_errors_oracle.go) compares `NewFromString` with `NewFromReader` for the [diagnostic fixtures](configuration-errors.txt). Managed checks compare both `Parse` overloads, `Load`, and `ParseTokens` with those messages. The cases cover boolean failures, integer syntax and range precedence, UTF-8 hex errors, and both duration error forms. The managed parser retains `FormatException` or `OverflowException` as the inner exception when a setting's value fails to parse. The standalone `ParseDuration` retains its .NET exception types. [Managed checks](../ConfigurationInputTests.cs)
+
 ## Replay the baseline
 
 Run from the repository root with a pinned Go checkout at `gokrb5`. The existing AST inventory can target `config` by substituting the package directory. The fixture README has the Go JSON commands and the managed suite command. [Fixture instructions](README.md)
@@ -157,4 +163,6 @@ go run "$probe_dir/inventory.go" "$gokrb5"
 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_endpoint_order_oracle.go" \
   "$reference/configuration-endpoint-order.conf"
 GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_enctypes_oracle.go"
+GOTOOLCHAIN=go1.22.2 go -C "$gokrb5/v8" run -mod=readonly "$reference/configuration_errors_oracle.go" \
+  | diff -u "$reference/configuration-errors.txt" -
 ```

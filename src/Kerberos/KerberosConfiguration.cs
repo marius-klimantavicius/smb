@@ -306,7 +306,14 @@ public enum KerberosConfigurationError { Invalid, UnsupportedDirective }
 public sealed class KerberosConfigurationException(KerberosConfigurationError kind, string message, Exception? innerException = null)
     : FormatException(message, innerException)
 {
+    internal const string InvalidPrefix = "invalid krb5 config ";
+
     public KerberosConfigurationError Kind { get; } = kind;
+
+    /// <summary>Creates an invalid configuration exception with the given message or invariant composite format.</summary>
+    public static KerberosConfigurationException CreateInvalid(string format, params object?[] arguments)
+        => new(KerberosConfigurationError.Invalid, InvalidPrefix +
+            (arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments)));
 }
 
 public sealed partial record KerberosConfiguration
@@ -528,7 +535,7 @@ public sealed partial record KerberosConfiguration
         var realms = new List<KerberosRealmConfiguration>();
         string? section = null;
         string? realmName = null;
-        List<string> realmLines = [];
+        List<(string Raw, string Trimmed)> realmLines = [];
         int realmDepth = 0;
         bool pendingRealmSection = false;
         foreach (string rawLine in lines)
@@ -547,11 +554,9 @@ public sealed partial record KerberosConfiguration
                 continue;
             }
 
-            string line = rawLine;
-            int comment = line.AsSpan().IndexOfAny('#', ';');
-            if (comment >= 0)
-                line = line[..comment];
-            line = line.Trim();
+            int comment = rawLine.AsSpan().IndexOfAny('#', ';');
+            string uncommented = comment < 0 ? rawLine : rawLine[..comment];
+            string line = uncommented.Trim();
 
             // Go indexes headers by body line count, including blank lines and skipping comments.
             // Adjacent headers share an index and the last header wins.
@@ -569,15 +574,17 @@ public sealed partial record KerberosConfiguration
                 bool startsRealm = false;
                 if (line.Contains('{'))
                 {
-                    (string key, _) = SplitPair(line);
+                    int equals = line.IndexOf('=');
+                    if (equals < 0)
+                        throw SectionError(section, $"realm configuration line invalid: {line}");
                     startsRealm = realmDepth++ == 0;
                     if (startsRealm)
-                        realmName = key;
+                        realmName = line[..equals].Trim();
                 }
                 if (line.Contains('}'))
                 {
                     if (--realmDepth < 0)
-                        throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, "Unpaired realm configuration bracket.");
+                        throw SectionError(section, "invalid Realms section in configuration");
                     if (realmDepth == 0)
                     {
                         realms.Add(ParseRealm(realmName!, realmLines, out bool realmHasLegacyDirective));
@@ -587,22 +594,37 @@ public sealed partial record KerberosConfiguration
                     }
                 }
                 if (realmDepth > 0 && !startsRealm)
-                    realmLines.Add(line);
+                    realmLines.Add((rawLine, line));
                 continue;
             }
 
             if (section == "libdefaults")
             {
-                (string key, string value) = SplitPair(line);
-                try { defaults = SetDefault(defaults, key.ToLowerInvariant(), value); }
+                int equals = line.IndexOf('=');
+                if (equals < 0)
+                    throw InvalidSectionLine(section, line);
+                (string key, string value) = SplitPair(line, equals);
+                key = key.Replace('\u0130', 'i').ToLowerInvariant(); // Go lowercases U+0130 to ASCII i.
+                try { defaults = SetDefault(defaults, key, value); }
                 catch (Exception exception) when (exception is FormatException or OverflowException)
                 {
-                    throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, exception.Message, exception);
+                    string? detail = key switch
+                    {
+                        "ccache_type" or "kdc_timesync" or "realm_try_domains" or "safe_checksum_type" or "udp_preference_limit" => null,
+                        "clockskew" or "renew_lifetime" or "ticket_lifetime" =>
+                            value.Contains('d') ? "invalid time duration" : "invalid time duration value",
+                        "kdc_default_options" => DescribeInvalidHex(value),
+                        _ => exception.Message
+                    };
+                    throw InvalidSectionLine(section, line, detail, exception);
                 }
             }
             else if (section == "domain_realm")
             {
-                (string host, string realm) = SplitPair(line);
+                int equals = line.IndexOf('=');
+                if (equals < 0)
+                    throw InvalidSectionLine(section, uncommented);
+                (string host, string realm) = SplitPair(line, equals);
                 domainRealms[host.ToLowerInvariant()] = realm;
             }
         }
@@ -612,6 +634,22 @@ public sealed partial record KerberosConfiguration
         if (hasLegacyDirective)
             warning = new(KerberosConfigurationError.UnsupportedDirective, LegacyRealmWarning);
         return new() { Defaults = defaults, Realms = realms.AsReadOnly(), DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms) };
+    }
+
+    private static KerberosConfigurationException InvalidSectionLine(string section, string line, string? detail = null, Exception? cause = null)
+    {
+        string label = section == "domain_realm" ? "realm" : $"{section} section";
+        string message = KerberosConfigurationException.InvalidPrefix + $"{label} line ({line})";
+        if (detail is not null)
+            message += $": {detail}";
+        return SectionError(section, message, cause);
+    }
+
+    private static KerberosConfigurationException SectionError(string section, string message, Exception? cause = null)
+    {
+        // The upstream domain_realm wrapper includes this spelling.
+        string label = section == "domain_realm" ? "domaain_realm" : section;
+        return new(KerberosConfigurationError.Invalid, $"error processing {label} section: {message}", cause);
     }
 
     public string ResolveRealm(string hostname)
@@ -667,7 +705,7 @@ public sealed partial record KerberosConfiguration
         throw new KerberosException(KerberosErrorCode.Generic, $"No password servers defined for realm {realm}.");
     }
 
-    private static KerberosRealmConfiguration ParseRealm(string name, List<string> lines, out bool hasLegacyDirective)
+    private static KerberosRealmConfiguration ParseRealm(string name, List<(string Raw, string Trimmed)> lines, out bool hasLegacyDirective)
     {
         hasLegacyDirective = false;
         Dictionary<string, List<string>> servers = new(StringComparer.Ordinal);
@@ -675,12 +713,16 @@ public sealed partial record KerberosConfiguration
         string domain = string.Empty;
         bool ignoreLegacyBlock = false;
         int depth = 0;
-        foreach (string line in lines)
+        foreach (var (raw, line) in lines)
         {
             bool opens = line.Contains('{');
             bool closes = line.Contains('}');
-            if (ignoreLegacyBlock && depth > 0 && !opens && !closes)
+            if (ignoreLegacyBlock && depth > 0 && raw.AsSpan().IndexOfAny('{', '}') < 0)
                 continue;
+
+            int equals = line.IndexOf('=');
+            if (equals < 0 && !closes)
+                throw InvalidSectionLine("realms", line);
 
             if (line.Contains("v4_", StringComparison.Ordinal))
                 hasLegacyDirective = ignoreLegacyBlock = true;
@@ -692,7 +734,7 @@ public sealed partial record KerberosConfiguration
             if (opens || closes)
                 continue;
 
-            (string key, string value) = SplitPair(line);
+            (string key, string value) = SplitPair(line, equals);
             if (depth > 0)
                 continue;
             key = key.ToLowerInvariant();
@@ -780,7 +822,7 @@ public sealed partial record KerberosConfiguration
             "kdc_timesync" => defaults with { KdcTimeSync = ParseInt(value, 0) },
             "noaddresses" => defaults with { NoAddresses = ParseBool(value) },
             "permitted_enctypes" => defaults with { PermittedEncryptionTypes = SplitFields(value) },
-            "preferred_preauth_types" => defaults with { PreferredPreauthenticationTypes = value.Split(',').Select(part => ParseInt(part)).ToArray() },
+            "preferred_preauth_types" => defaults with { PreferredPreauthenticationTypes = value.Split(',').Select(ParsePreauthenticationType).ToArray() },
             "proxiable" => defaults with { Proxiable = ParseBool(value) },
             "rdns" => defaults with { ReverseDns = ParseBool(value) },
             "realm_try_domains" => defaults with { RealmTryDomains = ParseInt(value, -1) },
@@ -789,6 +831,18 @@ public sealed partial record KerberosConfiguration
             "verify_ap_req_nofail" => defaults with { VerifyApplicationRequestNoFail = ParseBool(value) },
             _ => defaults
         };
+    }
+
+    private static string DescribeInvalidHex(string value)
+    {
+        byte[] utf8 = Encoding.UTF8.GetBytes(value.Replace("0x", string.Empty, StringComparison.Ordinal));
+        int invalid = utf8.AsSpan().IndexOfAnyExcept("0123456789abcdefABCDEF"u8);
+        if (invalid < 0)
+            return "encoding/hex: odd length hex string";
+
+        byte code = utf8[invalid];
+        string message = FormattableString.Invariant($"encoding/hex: invalid byte: U+{code:X4}");
+        return GoText.IsPrintable(new Rune(code)) ? message + $" '{(char)code}'" : message;
     }
 
     public static TimeSpan ParseDuration(string value) => KerberosLibraryDefaults.FromNanoseconds(ParseDurationNanoseconds(value));
@@ -803,13 +857,16 @@ public sealed partial record KerberosConfiguration
         int day = value.IndexOf('d');
         if (day >= 0)
         {
-            uint days = uint.Parse(value.AsSpan(0, day), NumberStyles.None, CultureInfo.InvariantCulture);
+            ReadOnlySpan<char> dayCount = value.AsSpan(0, day);
+            if (dayCount.Contains('\0'))
+                throw new FormatException($"Invalid Kerberos duration {value}.");
+            uint days = uint.Parse(dayCount, NumberStyles.None, CultureInfo.InvariantCulture);
             string remaining = value[(day + 1)..];
             long remainder = remaining.Length == 0 ? 0 : ParseUnitDuration(remaining);
             return unchecked(days * (24 * nanosecondsPerHour) + remainder);
         }
 
-        if (uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint seconds) && seconds > 0)
+        if (!value.Contains('\0') && uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint seconds) && seconds > 0)
             return seconds * nanosecondsPerSecond;
         if (value.Contains(':'))
         {
@@ -881,11 +938,8 @@ public sealed partial record KerberosConfiguration
         return (ulong)(fraction * (unit / scale));
     }
 
-    private static (string Key, string Value) SplitPair(string line)
+    private static (string Key, string Value) SplitPair(string line, int equals)
     {
-        int equals = line.IndexOf('=');
-        if (equals < 0)
-            throw new KerberosConfigurationException(KerberosConfigurationError.Invalid, $"Invalid Kerberos configuration line {line}.");
         ReadOnlySpan<char> value = line.AsSpan(equals + 1);
         int next = value.IndexOf('=');
         if (next >= 0)
@@ -901,19 +955,47 @@ public sealed partial record KerberosConfiguration
         "false" or "FALSE" or "False" or "0" or "f" or "F" => false,
         _ when input.Equals("yes", StringComparison.OrdinalIgnoreCase) || input.Equals("y", StringComparison.OrdinalIgnoreCase) => true,
         _ when input.Equals("no", StringComparison.OrdinalIgnoreCase) || input.Equals("n", StringComparison.OrdinalIgnoreCase) => false,
-        _ => throw new FormatException($"Invalid Kerberos boolean value {input}.")
+        _ => throw new FormatException("invalid boolean value")
     };
+
+    private static int ParsePreauthenticationType(string input)
+    {
+        bool negative = input.StartsWith('-');
+        ReadOnlySpan<char> digits = input.AsSpan();
+        if (negative || input.StartsWith('+'))
+            digits = digits[1..];
+        if (digits.IsEmpty)
+            throw InvalidNumber("invalid syntax");
+
+        // Go checks the unsigned magnitude while reading digits and the signed range after reading them.
+        ulong magnitude = 0;
+        foreach (char digit in digits)
+        {
+            if (!char.IsAsciiDigit(digit))
+                throw InvalidNumber("invalid syntax");
+            magnitude = magnitude * 10 + (uint)(digit - '0');
+            if (magnitude > uint.MaxValue)
+                throw InvalidNumber("value out of range");
+        }
+        long value = negative ? -(long)magnitude : (long)magnitude;
+        if (value is < int.MinValue or > int.MaxValue)
+            throw InvalidNumber("value out of range");
+        return (int)value;
+
+        FormatException InvalidNumber(string reason) => new($"strconv.ParseInt: parsing {GoText.Quote(input)}: {reason}");
+    }
 
     private static int ParseInt(string input, int min = int.MinValue, int max = int.MaxValue)
     {
-        if (!int.TryParse(input, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value) || value < min || value > max)
+        if (input.Contains('\0') || !int.TryParse(input, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)
+            || value < min || value > max)
             throw new FormatException($"Invalid Kerberos number {input}.");
         return value;
     }
 
     private static int ParseUnsigned(string input, int max)
     {
-        if (!int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value > max)
+        if (input.Contains('\0') || !int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value > max)
             throw new FormatException($"Invalid Kerberos number {input}.");
         return value;
     }
