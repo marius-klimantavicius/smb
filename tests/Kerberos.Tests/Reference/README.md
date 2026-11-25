@@ -2,6 +2,8 @@
 
 The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf457bac38e6ad8f4684. The upstream license and attribution are in the repository's notices directory. Go's `test/testdata/test_vectors.go` attributes its Kerberos ASN.1 vectors to MIT Kerberos' `src/tests/asn.1/reference_encode.out`. Keytabs and FILE cache are upstream integration-test fixtures for synthetic principals.
 
+The [messages API audit](messages-api.md) maps the public Go message surface and includes commands for regenerating its AST inventory and replaying the wire comparisons.
+
 | Fixture | Upstream source |
 | --- | --- |
 | `authenticator`, `ticket`, `ap-req`, `ap-rep`, `ap-reply-part` | `test/testdata/test_vectors.go`, the corresponding `MarshaledKRB5*` constants |
@@ -16,6 +18,7 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
 | `gss-ap-req` | `spnego/krb5Token_test.go`, `KRB5TokenHex` |
 | `gss-mic-*`, `gss-wrap-*` | `gssapi/MICToken_test.go` and `gssapi/wrapToken_test.go`, challenge and reply constants |
+| `gss-helpers.txt` | Run `gss_helpers_oracle.go` from the pinned Go module and redirect standard output to this fixture. It records exact mechanism names, empty OID results, legacy bit strings and their DER encodings, and the context flag masks. |
 | `profiles.txt`, `profile-operations.txt` | `profile_oracle.go` run against the pinned Go module, with the `operations` argument for the second file |
 | `rc4-unicode.txt` | `profile_oracle.go rc4-unicode`, including the upstream behavior for supplementary code points |
 | `pac-claims-hpack` | `pac_claims_oracle.go` encodes an upstream uncompressed claims vector using the HPACK path selected by the pinned RPC dependency |

@@ -10,6 +10,33 @@ public enum GssMechanismName
     Iakerb
 }
 
+/// <summary>A case-sensitive GSS-API mechanism name.</summary>
+public readonly record struct GssOidName
+{
+    public const string OIDKRB5 = "KRB5";
+    public const string OIDMSLegacyKRB5 = "MSLegacyKRB5";
+    public const string OIDSPNEGO = "SPNEGO";
+    public const string OIDGSSIAKerb = "GSSIAKerb";
+
+    private readonly string? value;
+
+    public GssOidName(string? value) => this.value = value is "" ? null : value;
+
+    public string Value => value ?? string.Empty;
+
+    /// <summary>Returns the dotted OID, or an empty string for an unrecognized name.</summary>
+    public string ToOid() => value switch
+    {
+        OIDKRB5 => Spnego.KerberosOid,
+        OIDMSLegacyKRB5 => Spnego.MicrosoftKerberosOid,
+        OIDSPNEGO => Spnego.SpnegoOid,
+        OIDGSSIAKerb => Spnego.IakerbOid,
+        _ => string.Empty
+    };
+
+    public override string ToString() => Value;
+}
+
 public static class GssMechanismIdentifiers
 {
     public static string ToOid(this GssMechanismName mechanism) => mechanism switch
@@ -29,6 +56,18 @@ public static class GssMechanismIdentifiers
         Spnego.IakerbOid => GssMechanismName.Iakerb,
         _ => null
     };
+}
+
+/// <summary>The legacy mutable ASN.1 bit string for GSS-API context flags.</summary>
+[Obsolete("Use GssContextFlags for GSS context flag masks.")]
+public struct GssLegacyContextFlags
+{
+    public byte[]? Bytes { get; set; }
+
+    public int BitLength { get; set; }
+
+    /// <summary>Creates a 32-bit value with four clear bytes.</summary>
+    public static GssLegacyContextFlags Create() => new() { Bytes = new byte[4], BitLength = 32 };
 }
 
 public interface IGssContextToken

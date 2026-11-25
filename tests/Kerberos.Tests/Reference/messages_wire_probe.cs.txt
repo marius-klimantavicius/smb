@@ -1,0 +1,63 @@
+// Run as a standalone console project referencing src/Kerberos/Kerberos.csproj.
+using System.Formats.Asn1;
+using Smb.Kerberos;
+
+var reference = File.ReadLines(args[0]).Select(line => line.Split('\t', 2))
+    .ToDictionary(fields => fields[0], fields => fields[1]);
+byte[] Der(string name) => Convert.FromHexString(reference[name]);
+bool Same(byte[] value, string name) => value.AsSpan().SequenceEqual(Der(name));
+
+var stamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+var config = new KerberosConfiguration
+{
+    Defaults = new()
+    {
+        NoAddresses = true,
+        TicketLifetime = TimeSpan.FromHours(8),
+        RenewLifetime = TimeSpan.FromHours(3),
+        DefaultInitialTicketEncryptionTypes = ["aes128-cts-hmac-sha1-96"]
+    }
+};
+using var client = KerberosClient.WithPassword("alice", "AUDIT.TEST", "fixture", config,
+    new() { AutoRenewTickets = false });
+var request = client.CreateAsRequest(new(PrincipalNameType.Principal, "kadmin/changepw"));
+var body = request.Body with
+{
+    Till = stamp, Nonce = 42, RenewUntil = stamp + (request.Body.RenewUntil - request.Body.Till)
+};
+request = request with { Body = body };
+var emptyPa = KdcRequest.Decode(Der("as-password-empty-pa"));
+Console.WriteLine($"AS request matches Go absent PA-DATA: {Same(request.Encode(), "as-password-absent-pa")}");
+Console.WriteLine($"AS request retains Go present empty PA-DATA: {Same(emptyPa.Encode(), "as-password-empty-pa")}");
+
+var tickets = KdcRequestBody.Decode(Der("request-body-with-tickets"));
+Console.WriteLine($"Request with {tickets.AdditionalTickets.Count} tickets matches Go DER: {Same(tickets.Encode(), "request-body-with-tickets")}");
+
+var reply = KdcReplyPart.Decode(Der("reply-part-input"));
+Console.WriteLine($"Reply part tag after C# re-encoding: {reply.Encode()[0] & 0x1f}; Go: {Der("reply-part-reencoded")[0] & 0x1f}");
+
+var key = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
+foreach (int number in new[] { 0, 7 })
+{
+    var part = new ProtectedMessageBody("hello"u8.ToArray(), new HostAddress(2, [192, 0, 2, 1]))
+    {
+        Timestamp = stamp, Microseconds = number, SequenceNumber = number
+    };
+    var message = KerberosPrivateMessage.Encrypt(part, key);
+    byte[] plain = KerberosCryptography.Decrypt(message.EncryptedPart, key, 13);
+    Console.WriteLine($"KRB-PRIV optional integers {number} match Go DER: {Same(plain, $"priv-part-{number}")}");
+}
+
+try
+{
+    _ = ApplicationReply.Decode(Der("ap-reply-error-input"));
+    Console.WriteLine("AP reply decoder accepted a KRB-ERROR as an AP-REP");
+}
+catch (KerberosException exception) when (exception.ProtocolError is { } error)
+{
+    Console.WriteLine($"AP reply decoder returned protocol error {(int)error.Code}");
+}
+catch (AsnContentException exception)
+{
+    Console.WriteLine($"AP reply decoder returned {exception.GetType().Name}; Go protocol error: {reference["ap-reply-error-code"]}");
+}

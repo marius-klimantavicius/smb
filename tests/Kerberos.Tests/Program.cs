@@ -250,6 +250,7 @@ Equal(GssStatus.Unavailable, errorContext.Status);
 Equal(errorToken.Error!.Code, errorContext.ProtocolError!.Code);
 Equal(false, errorContext.IsAuthenticated);
 Equal("defective token detected: malformed", new GssContextResult(GssStatus.DefectiveToken, "malformed").ToString());
+GssHelperTests.Run();
 foreach (GssMechanismName mechanism in Enum.GetValues<GssMechanismName>())
     Equal(mechanism, GssMechanismIdentifiers.FromOid(mechanism.ToOid())!.Value);
 Bytes(Convert.FromHexString("100000000000000000000000000000000000000030000000"),
