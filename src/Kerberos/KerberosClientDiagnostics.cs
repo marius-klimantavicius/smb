@@ -9,40 +9,47 @@ public sealed partial class KerberosClient
     private readonly bool fromCredentialCache;
 
     /// <summary>Writes the six redacted gokrb5 client detail sections without resolving KDCs.</summary>
+    /// <remarks>Each section is written separately. Writer I/O failures are ignored, matching gokrb5.</remarks>
     public void Print(TextWriter writer)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        string details;
+        string[] sections;
         gate.Wait();
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            details = FormatClientDetails();
+            sections = FormatClientDetailSections();
         }
         finally { gate.Release(); }
-        writer.Write(details);
+
+        foreach (string section in sections)
+        {
+            try { writer.Write(section); }
+            catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
+        }
     }
 
     /// <summary>Prints the gokrb5 client details and resolves KDCs for its UDP and TCP report sections.</summary>
-    /// <remarks>Both lookups use UDP service discovery, matching gokrb5.</remarks>
+    /// <remarks>Both lookups use UDP service discovery. Each section is written separately and writer I/O failures are ignored.</remarks>
     /// <exception cref="KerberosException">The keytab or KDC checks reported errors.</exception>
     public async Task DiagnosticsAsync(TextWriter writer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(writer);
         using var operation = BeginOperation(cancellationToken);
         CancellationToken token = operation.Token;
-        string details;
+        string[] sections;
         var errors = new List<string>();
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            details = FormatClientDetails();
+            sections = FormatClientDetailSections();
             CheckKeytabEnctypes(errors);
         }
         finally { gate.Release(); }
 
-        await writer.WriteAsync(details.AsMemory(), token).ConfigureAwait(false);
+        foreach (string section in sections)
+            await WriteDiagnosticSectionAsync(writer, section, token).ConfigureAwait(false);
         await WriteDiagnosticKdcHostsAsync(writer, "UDP", errors, token).ConfigureAwait(false);
         await WriteDiagnosticKdcHostsAsync(writer, "TCP", errors, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
@@ -50,7 +57,7 @@ public sealed partial class KerberosClient
             throw new KerberosException(KerberosErrorCode.Generic, string.Join('\n', errors));
     }
 
-    private string FormatClientDetails()
+    private string[] FormatClientDetailSections()
     {
         string credentials = diagnosticIdentity.ToJson(keytab?.Entries.Count > 0, !string.IsNullOrEmpty(password));
         string tgtSessions = GoJson.SerializeIndented(sessions.Count == 0 ? null : GoJson.OrderByKey(sessions).Select(pair => new
@@ -63,9 +70,15 @@ public sealed partial class KerberosClient
         }));
         string keytabJson = keytab?.ToJson() ?? (fromCredentialCache ? "null" : EmptyKeytabJson);
 
-        return $"Credentials:\n{credentials}\nTGT Sessions:\n{tgtSessions}\n" +
-            $"Service ticket cache:\n{CopyServiceCacheMetadata().ToJson()}\nSettings:\n{options.ToJson()}\n" +
-            $"Krb5 config:\n{configuration.ToJson()}\nKeytab:\n{keytabJson}\n";
+        return
+        [
+            $"Credentials:\n{credentials}\n",
+            $"TGT Sessions:\n{tgtSessions}\n",
+            $"Service ticket cache:\n{CopyServiceCacheMetadata().ToJson()}\n",
+            $"Settings:\n{options.ToJson()}\n",
+            $"Krb5 config:\n{configuration.ToJson()}\n",
+            $"Keytab:\n{keytabJson}\n"
+        ];
     }
 
     private void CheckKeytabEnctypes(List<string> errors)
@@ -103,7 +116,14 @@ public sealed partial class KerberosClient
 
         var orderedHosts = hosts.Select((host, index) => KeyValuePair.Create((index + 1).ToString(CultureInfo.InvariantCulture), host));
         string json = GoJson.SerializeIndented(GoJson.OrderByKey(orderedHosts).ToDictionary());
-        await writer.WriteAsync($"{label} KDCs: {json}\n".AsMemory(), token).ConfigureAwait(false);
+        await WriteDiagnosticSectionAsync(writer, $"{label} KDCs: {json}\n", token).ConfigureAwait(false);
+    }
+
+    private static async Task WriteDiagnosticSectionAsync(TextWriter writer, string section, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        try { await writer.WriteAsync(section.AsMemory(), token).ConfigureAwait(false); }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
     }
 
     private async ValueTask<IReadOnlyList<string>> GetDiagnosticKdcHostsAsync(CancellationToken token)

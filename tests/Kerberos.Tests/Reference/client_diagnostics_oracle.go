@@ -28,6 +28,8 @@ import (
 const realm = "SMB.TEST"
 const secret = "synthetic-diagnostics-password"
 
+var printHeadings = []string{"Credentials:\n", "TGT Sessions:\n", "Service ticket cache:\n", "Settings:\n", "Krb5 config:\n", "Keytab:\n"}
+
 func main() {
 	time.Local = time.UTC
 	reference := os.Args[1]
@@ -46,6 +48,11 @@ func main() {
 	output.Reset()
 	err = passwordClient.Diagnostics(&output)
 	write(destination, "diagnostics-no-endpoints-error", []byte(err.Error()))
+	noEndpoints := recordingWriter{failedWrite: 3}
+	if writeErr := passwordClient.Diagnostics(&noEndpoints); writeErr == nil || writeErr.Error() != err.Error() {
+		panic("failed write changed diagnostics errors")
+	}
+	noEndpoints.check("Diagnostics without endpoints", output.Bytes(), printHeadings)
 	passwordClient.Destroy()
 
 	kt := keytab.New()
@@ -66,6 +73,16 @@ func main() {
 	output.Reset()
 	must(fileClient.Diagnostics(&output))
 	write(destination, "diagnostics-file", output.Bytes())
+	printReport, _, found := bytes.Cut(output.Bytes(), []byte("UDP KDCs: "))
+	if !found {
+		panic("missing UDP KDC section")
+	}
+	print := recordingWriter{failedWrite: 3}
+	fileClient.Print(&print)
+	print.check("Print", printReport, printHeadings)
+	diagnostics := recordingWriter{failedWrite: 7}
+	must(fileClient.Diagnostics(&diagnostics))
+	diagnostics.check("Diagnostics", output.Bytes(), append(printHeadings, "UDP KDCs: ", "TCP KDCs: "))
 	fileClient.Destroy()
 	write(destination, "print-session", printedSession(cfg))
 
@@ -96,6 +113,43 @@ func main() {
 		panic("expected exactly two UDP service queries")
 	}
 	seededClient.Destroy()
+}
+
+type recordingWriter struct {
+	failedWrite int
+	attempts    []string
+	written     bytes.Buffer
+}
+
+func (w *recordingWriter) Write(p []byte) (int, error) {
+	if len(w.attempts) == 8 || len(p) > 8192 {
+		panic("unexpected diagnostic write")
+	}
+	w.attempts = append(w.attempts, string(p))
+	if len(w.attempts) == w.failedWrite {
+		return 0, io.ErrShortWrite
+	}
+	return w.written.Write(p)
+}
+
+func (w *recordingWriter) check(name string, report []byte, headings []string) {
+	if len(w.attempts) != len(headings) {
+		panic(fmt.Sprintf("%s made %d writes, expected %d", name, len(w.attempts), len(headings)))
+	}
+	var expected strings.Builder
+	for i, section := range w.attempts {
+		if !strings.HasPrefix(section, headings[i]) || !strings.HasSuffix(section, "\n") || !bytes.HasPrefix(report, []byte(section)) {
+			panic(fmt.Sprintf("%s changed the boundary or contents of write %d", name, i+1))
+		}
+		report = report[len(section):]
+		if i+1 != w.failedWrite {
+			expected.WriteString(section)
+		}
+	}
+	if len(report) != 0 || w.written.String() != expected.String() {
+		panic("remaining diagnostic output differed")
+	}
+	fmt.Printf("%s made %d writes and preserved %d bytes after write %d failed\n", name, len(w.attempts), w.written.Len(), w.failedWrite)
 }
 
 func normalizeSessionID(output *bytes.Buffer, cl *client.Client) []byte {

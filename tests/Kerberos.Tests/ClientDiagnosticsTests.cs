@@ -19,10 +19,9 @@ internal static class ClientDiagnosticsTests
             new() { DisablePaFxFast = true, AutoRenewTickets = false });
         string passwordDetails = Print(passwordClient);
         AssertFixture("print-password", NormalizeSessionId(passwordDetails));
-        using var output = new StringWriter { NewLine = "\r\n" };
-        await ExpectDiagnosticsErrorAsync(passwordClient, output, "diagnostics-no-endpoints-error");
-        if (passwordDetails != output.ToString())
-            throw new InvalidOperationException("Failed KDC discovery changed the print output.");
+        using var noEndpoints = new RecordingWriter(failedWrite: 3);
+        await ExpectDiagnosticsErrorAsync(passwordClient, noEndpoints, "diagnostics-no-endpoints-error");
+        AssertWrites(noEndpoints, ReportSections(passwordDetails));
 
         using var legacyOutput = new StringWriter();
         passwordClient.WriteDiagnostics(legacyOutput);
@@ -38,13 +37,68 @@ internal static class ClientDiagnosticsTests
 
         var cache = CredentialCache.Decode(Convert.FromHexString(File.ReadAllText(Reference("ccache.hex")).Trim()));
         using var fileClient = KerberosClient.FromCredentialCache(cache, configuration, new() { AutoRenewTickets = false });
-        output.GetStringBuilder().Clear();
+        using var output = new StringWriter { NewLine = "\r\n" };
         await fileClient.DiagnosticsAsync(output);
         AssertFixture("diagnostics-file", output.ToString());
+        await CheckReportWritesAsync(fileClient, output.ToString());
 
         await CheckDnsAndEnctypesAsync(configuration, keytab);
         await CheckSessionLifecycleAsync(configuration);
         await CheckDisposalAsync(configuration);
+    }
+
+    private static async Task CheckReportWritesAsync(KerberosClient client, string report)
+    {
+        string[] sections = ReportSections(report, includesKdcs: true);
+
+        // Reenter a gate-protected client method from the writer with a bounded wait.
+        void ReadCache() => Task.Run(client.GetServiceCacheMetadata).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+
+        using var print = new RecordingWriter(failedWrite: 3, ReadCache);
+        client.Print(print);
+        AssertWrites(print, sections[..6]);
+
+        using var diagnostics = new RecordingWriter(failedWrite: 7, ReadCache);
+        await client.DiagnosticsAsync(diagnostics);
+        AssertWrites(diagnostics, sections);
+
+        using var cancellation = new CancellationTokenSource();
+        using var cancelledWrite = new RecordingWriter(failedWrite: 1, cancellation.Cancel);
+        await ExpectCancellationAsync(client.DiagnosticsAsync(cancelledWrite, cancellation.Token));
+        AssertWrites(cancelledWrite, sections[..1]);
+
+        using var closed = new StreamWriter(Stream.Null);
+        closed.Close();
+        client.Print(closed);
+        await client.DiagnosticsAsync(closed);
+    }
+
+    private static string[] ReportSections(string report, bool includesKdcs = false)
+    {
+        string[] headings = ["Credentials:\n", "\nTGT Sessions:\n", "\nService ticket cache:\n",
+            "\nSettings:\n", "\nKrb5 config:\n", "\nKeytab:\n", "\nUDP KDCs: ", "\nTCP KDCs: "];
+        var sections = new string[includesKdcs ? 8 : 6];
+        int start = 0;
+        for (int index = 0; index < sections.Length; index++)
+        {
+            int end = index + 1 == sections.Length
+                ? report.Length
+                : report.IndexOf(headings[index + 1], start, StringComparison.Ordinal) + 1;
+            if (end <= start)
+                throw new InvalidOperationException("Missing diagnostic report section.");
+            sections[index] = report[start..end];
+            start = end;
+        }
+        return sections;
+    }
+
+    private static void AssertWrites(RecordingWriter writer, string[] sections)
+    {
+        if (!writer.Attempts.SequenceEqual(sections))
+            throw new InvalidOperationException($"Expected {sections.Length} separate report writes, received {writer.Attempts.Count}.");
+        string expected = string.Concat(sections.Where((_, index) => index + 1 != writer.FailedWrite));
+        if (writer.Written.ToString() != expected)
+            throw new InvalidOperationException("The writer did not receive the expected report after its failed write.");
     }
 
     private static async Task CheckDnsAndEnctypesAsync(KerberosConfiguration configuration, Keytab keytab)
@@ -218,6 +272,32 @@ internal static class ClientDiagnosticsTests
     {
         public DateTimeOffset UtcNow { get; set; } = now;
         public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
+    private sealed class RecordingWriter(int failedWrite, Action? onFirstWrite = null) : TextWriter
+    {
+        public override Encoding Encoding => Encoding.UTF8;
+        public int FailedWrite { get; } = failedWrite;
+        public List<string> Attempts { get; } = [];
+        public StringBuilder Written { get; } = new();
+
+        public override void Write(string? value)
+        {
+            if (Attempts.Count == 8 || value is null || value.Length > 8192)
+                throw new InvalidOperationException("Unexpected diagnostic write.");
+            Attempts.Add(value);
+            if (Attempts.Count == 1)
+                onFirstWrite?.Invoke();
+            if (Attempts.Count == FailedWrite)
+                throw new IOException("Synthetic writer failure.");
+            Written.Append(value);
+        }
+
+        public override async Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Yield();
+            Write(buffer.ToString());
+        }
     }
 
     private sealed class FixtureKdc(ManualClock clock) : IKdcTransport
