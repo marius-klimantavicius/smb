@@ -757,31 +757,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
         if (reply is null)
             throw new KerberosException(KerberosErrorCode.WrongRealm, "KDC authentication referral limit reached.");
-        if (!reply.Client.Matches(Principal) || reply.ClientRealm != realm)
-            throw new KerberosException(KerberosErrorCode.BadMatch, "Client principal or realm differs from the AS request.");
-
-        EncryptionTypeInfo parameters = SelectEncryptionInfo(reply.Preauthentication, reply.EncryptedPart.Type)
-            ?? (hint?.Type == reply.EncryptedPart.Type ? hint : new(reply.EncryptedPart.Type, null, null));
-        (EncryptionKey key, _) = GetLongTermKey(reply.Client, reply.ClientRealm, reply.EncryptedPart.KeyVersion, parameters);
-        try
-        {
-            KdcReplyPart part = reply.Decrypt(key);
-            try
-            {
-                VerifyReply(request, reply, part);
-                VerifyFast(request, part, key);
-                return (new(request, reply), ToAcquiredTicket(reply, part));
-            }
-            catch
-            {
-                CryptographicOperations.ZeroMemory(part.Key.Value);
-                throw;
-            }
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(key.Value);
-        }
+        return (new(request, reply), VerifyAuthenticationReply(request, reply, hint));
     }
 
     private async Task<AcquiredTicket> RequestServiceAsync(PrincipalName service, string realm,
@@ -849,26 +825,10 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     private void VerifyReply(KdcRequest request, KdcReply reply, KdcReplyPart part)
         => reply.VerifyRequestBindings(request, part, Principal, configuration.Defaults.ClockSkew, options.TimeProvider);
 
-    private static void VerifyFast(KdcRequest request, KdcReplyPart part, EncryptionKey key)
-    {
-        if (!request.Preauthentication.Any(element => element.Type == 149) || !part.Flags.IsSet(15))
-            return;
-        if (part.Preauthentication.Count < 2 || !part.Preauthentication.Any(element => element.Type == 136))
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The KDC reply lacks FAST negotiation data.");
-        foreach (PreauthenticationData item in part.Preauthentication.Where(element => element.Type == 149))
-        {
-            AsnReader reader = new(item.Value, AsnEncodingRules.DER);
-            KerberosChecksum checksum = KerberosChecksum.Read(reader);
-            reader.ThrowIfNotEmpty();
-            if (!KerberosCryptography.VerifyChecksum(request.Encode(), key, 56, checksum))
-                throw new KerberosException(KerberosErrorCode.BadIntegrity, "The KDC reply FAST checksum failed verification.");
-        }
-    }
-
     private PreauthenticationData CreateTimestamp(string realm, EncryptionTypeInfo hint)
     {
         (EncryptionKey key, uint version) = GetLongTermKey(Principal, realm, 0, hint);
-        try { return PreauthenticationData.EncryptedTimestamp(Now, key, version); }
+        try { return PreauthenticationData.EncryptedTimestamp(PreauthenticationTimestamp.Create(options.TimeProvider), key, version); }
         finally { CryptographicOperations.ZeroMemory(key.Value); }
     }
 

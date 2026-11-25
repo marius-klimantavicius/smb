@@ -1,8 +1,7 @@
-using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
-using System.Text;
+using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
 namespace Smb.Kerberos;
 
@@ -70,57 +69,31 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
     }
 
     public IReadOnlyList<EncryptionTypeInfo> DecodeEncryptionTypes()
-    {
-        if (Type is not (11 or 19))
-            throw new InvalidOperationException("This is not PA-ETYPE-INFO or PA-ETYPE-INFO2 data.");
-
-        var result = new List<EncryptionTypeInfo>();
-        var reader = new AsnReader(Value, AsnEncodingRules.DER);
-        AsnReader sequence = reader.ReadSequence();
-        while (sequence.HasData)
+        => Type switch
         {
-            AsnReader entry = sequence.ReadSequence();
-            var type = (EncryptionType)KerberosAsn.ReadInt(entry, 0);
-            string? salt = null;
-            if (KerberosAsn.HasField(entry, 1))
-                salt = Type == 19 ? KerberosAsn.ReadString(entry, 1) : Encoding.UTF8.GetString(KerberosAsn.ReadOctets(entry, 1));
-            byte[]? parameters = Type == 19 && KerberosAsn.HasField(entry, 2) ? KerberosAsn.ReadOctets(entry, 2) : null;
-            result.Add(new(type, salt, parameters));
-            entry.ThrowIfNotEmpty();
-        }
-        reader.ThrowIfNotEmpty();
-        return result.AsReadOnly();
-    }
+            PA_ETYPE_INFO => EncryptionTypeInfoEntry.DecodeSequence(Value).Select(static entry =>
+                new EncryptionTypeInfo(entry.Type, entry.SaltText, null)
+                {
+                    SaltBytes = entry.Salt is { } salt ? new ReadOnlyMemory<byte>(salt) : (ReadOnlyMemory<byte>?)null
+                }).ToList().AsReadOnly(),
+            PA_ETYPE_INFO2 => EncryptionTypeInfo2Entry.DecodeSequence(Value).Select(static entry =>
+                new EncryptionTypeInfo(entry.Type, entry.Salt, entry.Parameters) { SaltBytes = entry.SaltBytes }).ToList().AsReadOnly(),
+            _ => throw new InvalidOperationException("This is not PA-ETYPE-INFO or PA-ETYPE-INFO2 data.")
+        };
 
-    internal static PreauthenticationData EncryptedTimestamp(DateTimeOffset time, EncryptionKey key, uint version)
+    internal static PreauthenticationData EncryptedTimestamp(PreauthenticationTimestamp timestamp, EncryptionKey key, uint version)
     {
-        var writer = new AsnWriter(AsnEncodingRules.DER);
-        using (writer.PushSequence())
-        {
-            KerberosAsn.WriteTime(writer, 0, time);
-            long microseconds = time.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond;
-            if (microseconds != 0)
-                KerberosAsn.WriteInt(writer, 1, microseconds);
-        }
-
-        byte[] bytes = writer.Encode();
+        byte[] bytes = timestamp.Encode();
         try
         {
             EncryptedData encrypted = KerberosCryptography.Encrypt(bytes, key, 1, version);
-            writer.Reset();
-            encrypted.Write(writer);
-            return new(2, writer.Encode());
+            return new(2, encrypted.Encode());
         }
         finally
         {
             CryptographicOperations.ZeroMemory(bytes);
         }
     }
-}
-
-public sealed record EncryptionTypeInfo(EncryptionType Type, string? Salt, byte[]? Parameters)
-{
-    public uint? Iterations => Parameters is { Length: 4 } ? BinaryPrimitives.ReadUInt32BigEndian(Parameters) : null;
 }
 
 public enum KdcRequestType { Authentication = 10, TicketGranting = 12 }
@@ -574,7 +547,7 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
         if (tag is not (25 or 26))
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected the encrypted KDC reply part.");
         AsnReader sequence = KerberosAsn.ReadApplication(encoded, tag, allowPadding: true);
-        EncryptionKey key = KerberosAsn.Read(sequence, 0, EncryptionKey.Read);
+        ReadOnlyMemory<byte> encodedKey = KerberosAsn.Read(sequence, 0, static field => field.ReadEncodedValue());
         IReadOnlyList<KdcLastRequest> last = KerberosAsn.Read(sequence, 1, static reader =>
         {
             var result = new List<KdcLastRequest>();
@@ -600,6 +573,8 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
             ? KerberosAsn.Read(sequence, 11, HostAddress.ReadSequence) : [];
         var data = PreauthenticationData.ReadOptionalSequence(sequence, 12);
         sequence.ThrowIfNotEmpty();
+        // Copy the session key only after validating the rest of the decrypted reply.
+        EncryptionKey key = EncryptionKey.Decode(encodedKey);
         return new(key, nonce, flags, auth, end, realm, service)
         {
             LastRequests = last, KeyExpiration = keyExpiration, StartTime = start, RenewUntil = renew,

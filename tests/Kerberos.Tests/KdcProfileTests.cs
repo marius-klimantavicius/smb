@@ -37,6 +37,14 @@ internal static class KdcProfileTests
                 KdcExchangeResult asExchange = await client.AsExchangeAsync(asRequest, cancellationToken: deadline.Token);
                 if (asExchange.Request.Body.Nonce != 42 || asExchange.Reply.RequestType != KdcRequestType.Authentication)
                     throw new InvalidOperationException("The supplied AS request did not reach the KDC.");
+
+                var offlineConfiguration = new KerberosConfiguration { Defaults = configuration.Defaults with { DnsLookupKdc = false } };
+                var clock = new VerificationClock(DateTimeOffset.UtcNow);
+                var offlineOptions = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock };
+                using var verifier = usingKeytab
+                    ? KerberosClient.WithKeytab(username, realm, clientKeytab, offlineConfiguration, offlineOptions)
+                    : KerberosClient.WithPassword(username, realm, password, offlineConfiguration, offlineOptions);
+                VerifyAsReply(verifier, clock, asExchange, checkMismatches: id == EncryptionType.Aes128CtsHmacSha1);
                 asExchange.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
 
                 var (principal, _) = PrincipalName.Parse(service);
@@ -70,7 +78,7 @@ internal static class KdcProfileTests
                     CryptographicOperations.ZeroMemory(context.SessionKey.Value);
                     CryptographicOperations.ZeroMemory(acceptance.SessionKey);
                 }
-                Console.WriteLine($"{profile.Name} {(usingKeytab ? "keytab" : "password")} AS, TGS, and service validation passed.");
+                Console.WriteLine($"{profile.Name} {(usingKeytab ? "keytab" : "password")} AS exchange, offline AS verification, TGS, and service validation passed.");
             }
         }
 
@@ -112,5 +120,70 @@ internal static class KdcProfileTests
         if (renewed is not null || !renewalLog.Any(message => message.Contains("KRB_AP_ERR_BAD_INTEGRITY", StringComparison.Ordinal)))
             throw new InvalidOperationException($"Service ticket renewal did not match the pinned Go result. {string.Join(' ', renewalLog)}");
         Console.WriteLine("Kerberos cached service-ticket renewal reproduced the pinned KDC rejection.");
+    }
+
+    private static void VerifyAsReply(KerberosClient verifier, VerificationClock clock, KdcExchangeResult exchange, bool checkMismatches)
+    {
+        byte[] requestBytes = exchange.Request.Encode();
+        byte[] replyBytes = exchange.Reply.Encode();
+        KdcRequest request = KdcRequest.Decode(requestBytes);
+        KdcRequestBody body = request.Body;
+        KdcReply reply = KdcReply.Decode(replyBytes);
+        verifier.VerifyAsReply(request, reply);
+
+        if (checkMismatches)
+        {
+            var otherClient = new PrincipalName(PrincipalNameType.Principal, "different-client");
+            var otherService = new PrincipalName(PrincipalNameType.ServiceInstance, "krbtgt/OTHER.TEST");
+            const string otherRealm = "OTHER.TEST";
+            RejectRequest(request with { Body = body with { Client = otherClient } });
+            RejectRequest(request with { Body = body with { Realm = otherRealm } });
+            Reject(KerberosErrorCode.MessageType, request, reply with { RequestType = KdcRequestType.TicketGranting });
+            Reject(KerberosErrorCode.BadVersion, request, reply with { Version = 4 });
+            Reject(KerberosErrorCode.BadVersion, request, reply with { Ticket = reply.Ticket with { Version = 4 } });
+            Reject(KerberosErrorCode.BadMatch, request, reply with { Client = otherClient });
+            Reject(KerberosErrorCode.BadMatch, request, reply with { ClientRealm = otherRealm });
+            Reject(KerberosErrorCode.BadMatch, request, reply with { Ticket = reply.Ticket with { Realm = otherRealm } });
+            Reject(KerberosErrorCode.BadMatch, request, reply with { Ticket = reply.Ticket with { Service = otherService } });
+            Reject(KerberosErrorCode.BadMatch, request with { Body = body with { Nonce = body.Nonce + 1 } }, reply);
+            Reject(KerberosErrorCode.BadAddress, request with { Body = body with { Addresses = [new(2, [192, 0, 2, 1])] } }, reply);
+            Reject(KerberosErrorCode.BadIntegrity, request with { Body = body with { Till = body.Till.AddMinutes(1) } }, reply);
+
+            byte[] cipher = reply.EncryptedPart.Cipher.ToArray();
+            cipher[^1] ^= 1;
+            Reject(KerberosErrorCode.BadIntegrity, request, reply with { EncryptedPart = reply.EncryptedPart with { Cipher = cipher } });
+
+            clock.UtcNow = clock.UtcNow.AddHours(1);
+            Reject(KerberosErrorCode.ClockSkew, request, reply);
+            clock.UtcNow = clock.UtcNow.AddHours(-2);
+            Reject(KerberosErrorCode.ClockSkew, request, reply);
+            clock.UtcNow = clock.UtcNow.AddHours(1);
+            verifier.VerifyAsReply(request, reply);
+        }
+
+        if (verifier.GetSessionTimes(body.Realm) is not null || verifier.GetServiceCacheMetadata().ToJson() != "null" ||
+            !requestBytes.AsSpan().SequenceEqual(request.Encode()) || !replyBytes.AsSpan().SequenceEqual(reply.Encode()))
+            throw new InvalidOperationException("Offline AS verification modified its inputs or cached a ticket.");
+
+        void Reject(KerberosErrorCode expected, KdcRequest sent, KdcReply response)
+        {
+            try { verifier.VerifyAsReply(sent, response); }
+            catch (KerberosException error) when (error.Code == expected) { return; }
+            throw new InvalidOperationException($"Offline AS verification should have rejected the mismatch with {expected}.");
+        }
+
+        void RejectRequest(KdcRequest sent)
+        {
+            try { verifier.VerifyAsReply(sent, reply); }
+            catch (ArgumentException error) when (error.ParamName == "request") { return; }
+            throw new InvalidOperationException("Offline AS verification accepted a request for a different client or realm.");
+        }
+    }
+
+    private sealed class VerificationClock(DateTimeOffset now) : TimeProvider
+    {
+        internal DateTimeOffset UtcNow { get; set; } = now;
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 }

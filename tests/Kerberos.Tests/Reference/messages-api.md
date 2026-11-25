@@ -15,7 +15,7 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | `TGSReq` | `KdcRequest` with `Type = KdcRequestType.TicketGranting`. Embedded `KDCReqFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `Type`. |
 | `KDCReqFields` | `KdcRequest`. `PVNO → Version`, `MsgType → (int)Type`, `PAData → Preauthentication`, `ReqBody → Body`, `Renewal`. `Body.Options.IsSet(KerberosIana.FlagIndex.Renew)` represents renewal on the wire. The `Renewal` metadata defaults to false when decoded and controls the renewal options used when constructing an ordinary TGS referral. | |
 | `KDCReqBody` | `KdcRequestBody`. `KDCOptions → Options`, `CName → Client`, `Realm`, `SName → Service`, `From`, `Till`, `RTime → RenewUntil`, `Nonce` as `uint`, `EType → EncryptionTypes`, `Addresses`, `EncAuthData → EncryptedAuthorizationData`, `AdditionalTickets`. | `Marshal → Encode`, `Unmarshal → Decode`. |
-| `ASRep` | `KdcReply` with `RequestType = KdcRequestType.Authentication`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `DecryptEncPart` and `Verify` are implemented inside `KerberosClient.AsExchangeAsync`. Gaps for offline password or keytab decryption with the selected long-term key result, and for verifying a caller-supplied reply against an AS request. |
+| `ASRep` | `KdcReply` with `RequestType = KdcRequestType.Authentication`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `Verify → KerberosClient.VerifyAsReply` for the configured client's own ordinary AS reply. `DecryptEncPart` is internal to client verification. |
 | `TGSRep` | `KdcReply` with `RequestType = KdcRequestType.TicketGranting`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `DecryptEncPart` is internal as `KdcReply.Decrypt`. Public composition uses `KerberosCryptography.Decrypt` with usage 8 and `KdcReplyPart.Decode`. `Verify → KdcReply.VerifyTgsReply` checks a caller-supplied request and decrypted reply part. When the request omits the client, callers supply the already authenticated client principal. The regular TGS exchange uses the same binding checks. |
 | `KDCRepFields` | `KdcReply`. `PVNO → Version`, `MsgType → (int)RequestType + 1`, `PAData → Preauthentication`, `CRealm → ClientRealm`, `CName → Client`, `Ticket`, `EncPart → EncryptedPart`. Gap for `DecryptedEncPart` on exchange results. `KdcReplyPart` is public, and `KdcExchangeResult` carries the encrypted reply. | |
 | `EncKDCRepPart` | `KdcReplyPart`. `Key`, `LastReqs → LastRequests`, `Nonce` as `uint`, `KeyExpiration`, `Flags`, `AuthTime`, `StartTime`, `EndTime`, `RenewTill → RenewUntil`, `SRealm → ServiceRealm`, `SName → Service`, `CAddr → Addresses`, `EncPAData → Preauthentication`. | `Marshal → Encode`, `Unmarshal → Decode`. Re-encoding a decoded reply writes tag 25. An explicit `ApplicationTag` assignment selects the output tag. |
@@ -65,6 +65,16 @@ The Go oracle runs from the checkout at the pin and uses existing MIT vectors pl
 | Well-formed KRB-ERROR passed to the AP-REP decoder | Both return the decoded protocol error, including code 60 in the MIT fixture. The managed exception exposes the original error message via `ProtocolError`. |
 | KRB-CRED with the pinned MIT credential-part vector encrypted under a synthetic AES key | Go decrypts and exposes two ticket-info entries and nonce 42. The managed public API stops at the opaque encrypted-part model or raw decrypted bytes. |
 
+### Standalone AS reply verification
+
+Call `client.VerifyAsReply(request, reply)` with the original request as sent, including its PA-DATA. A negotiated FAST checksum verifies the bytes produced by `request.Encode()`. After an exchange, `KdcExchangeResult.Request` is the effective request. The client uses its configured password or keytab, the clock in `KerberosClientOptions`, and `configuration.Defaults.ClockSkew`. Password validation uses reply-supplied parameters when available, followed by any matching enctype parameters learned by this client and then the default salt and parameters.
+
+The pinned Go signature is `Verify(cfg *config.Config, creds *credentials.Credentials, asReq ASReq) (bool, error)`. Go stores `DecryptedEncPart` on the receiver after decryption. Managed verification returns normally on success and throws on failure. It leaves the request, encrypted reply, and client state untouched. It performs no network I/O and clears its temporary key material. [Pinned Go verifier](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/messages/KDCRep.go#L216-L302)
+
+The managed AS exchange and offline verifier share the checks for client and service identity, realms, nonce, requested addresses, authentication time, and the negotiated FAST checksum. Both also require the outer ticket service and realm to match the request. When the request asks for a FAST negotiation checksum and the reply sets `EncPARep`, the checksum must be present and valid for the reply key. [RFC 6806, section 11](https://www.rfc-editor.org/rfc/rfc6806.html#section-11)
+
+The live MIT six-profile test re-verifies each KDC reply with a fresh offline client using the corresponding password or keytab. It exercises rejection of changes to the client, realms, ticket service, reply type and version, nonce, addresses, ciphertext, checksum-bound request bytes, and clock. It also checks that the inputs and both ticket caches stay untouched. [Managed MIT fixture](../KdcProfileTests.cs)
+
 ### Standalone TGS reply verification
 
 Call `reply.VerifyTgsReply(request, decryptedPart, configuration)` with the request as sent and the authenticated plaintext decoded from that reply. When the request omits its client name, pass the authenticated client principal as `client`. `configuration.Defaults.ClockSkew` determines the time tolerance. The optional `clock` defaults to `TimeProvider.System`.
@@ -86,7 +96,7 @@ The fixtures use synthetic names, documentation-range IP addresses, nonce 42 and
 ## Follow-up scope
 
 - Expose the decrypted ticket model, direct and keytab-based ticket decryption, validity, PAC extraction and keytab-backed ticket issuance. Share the existing ticket checks with service acceptance.
-- Add standalone AP request authenticator decryption, AS reply verification, and AS and TGS reply decryption. Make the decrypted KDC reply part available with the successful exchange result. Keep the long-term key lifetime explicit if an AS decryption helper returns it.
+- Add standalone AP request authenticator decryption and AS and TGS reply decryption. Make the decrypted KDC reply part available with the successful exchange result.
 - Add KRB-CRED credential-part decoding, its per-ticket metadata and caller-key decryption.
 
 ## Reproduce

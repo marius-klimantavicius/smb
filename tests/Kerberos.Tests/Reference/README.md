@@ -11,6 +11,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `as-request`, `as-reply`, `tgs-request`, `tgs-reply`, `encrypted-reply-part`, `krb-error` | Same file, `MarshaledKRB5{as_req,as_rep,tgs_req,tgs_rep,enc_kdc_rep_part,error}` |
 | `krb-errors.txt` | Run `krb_errors_oracle.go` from the pinned Go module and redirect standard output to this fixture. It checks `NewKRBError` against the live UTC clock before fixing the server time for the `Marshal` and `Error` vectors. |
 | `kdc-preauthentication.txt` | `kdc_preauthentication_oracle.go` records absent, present-empty and populated PA-DATA across AS and TGS requests, replies and encrypted reply parts. |
+| `preauthentication-timestamp.txt` | `preauthentication_timestamp_oracle.go` records PA-ENC-TS-ENC DER with nonzero, missing and explicit-zero microseconds, and applies the Go helper's UTC construction to fixed clock instants. |
 | `ticket-sequence.txt` | `ticket_sequence_oracle.go` records the standalone ASN.1 value and additional tickets embedded in KDC requests, including DER length boundaries. |
 | `protected-message-bodies.txt` | `protected_messages_oracle.go` emits the private and safe message vectors, including explicit-zero input for both decoders. |
 | `operation-errors.txt` | `operation_error_oracle.go` records pinned Go `krberror` messages before and after repeated `Add` and `Errorf` calls, including the original and wrapped chains. |

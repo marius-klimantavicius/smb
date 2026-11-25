@@ -53,6 +53,7 @@ foreach (string name in new[] { "as-reply", "tgs-reply" })
 KdcReplyPartTests.Run(Fixture("encrypted-reply-part"));
 TgsReplyVerificationTests.Run();
 await KdcPreauthenticationTests.RunAsync();
+PreauthenticationTimestampTests.Run();
 AsRequestFactoryTests.Run();
 KerberosFlagTests.Run();
 bytes = Fixture("krb-error");

@@ -1,0 +1,45 @@
+using Smb.Kerberos;
+
+internal static class PreauthenticationTimestampTests
+{
+    internal static void Run()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "preauthentication-timestamp.txt");
+        var fixtures = File.ReadLines(path).Select(line => line.Split('\t'))
+            .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
+        var stamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+
+        VerifyWire("nonzero", new(stamp, 123456));
+        VerifyWire("missing", new(stamp));
+        VerifyWire("explicit-zero", new(stamp, 0));
+        VerifyCreate("missing", stamp, null);
+        VerifyCreate("fractional-offset", stamp.AddTicks(1_234_567).ToOffset(TimeSpan.FromMinutes(150)), 123456);
+        VerifyCreate("submicrosecond", stamp.AddTicks(9), null);
+        VerifyCreate("before-unix-epoch", DateTimeOffset.UnixEpoch.AddSeconds(-1).AddTicks(1_234_567), 123457);
+
+        void VerifyWire(string name, PreauthenticationTimestamp expected)
+        {
+            byte[] wire = fixtures[name];
+            PreauthenticationTimestamp decoded = PreauthenticationTimestamp.Decode(wire);
+            if (!decoded.Time.EqualsExact(expected.Time) || decoded.Microseconds != expected.Microseconds ||
+                !expected.Encode().AsSpan().SequenceEqual(wire) || !decoded.Encode().AsSpan().SequenceEqual(wire))
+                throw new InvalidOperationException($"Unexpected PA-ENC-TS-ENC fields or DER for {name}.");
+        }
+
+        void VerifyCreate(string name, DateTimeOffset instant, int? microseconds)
+        {
+            PreauthenticationTimestamp created = PreauthenticationTimestamp.Create(new FixedClock(instant));
+            if (!created.Time.EqualsExact(instant.ToUniversalTime()) || created.Microseconds != microseconds ||
+                !created.Encode().AsSpan().SequenceEqual(fixtures[name]))
+                throw new InvalidOperationException($"Unexpected PA-ENC-TS-ENC construction for {name}.");
+
+            long wholeSecondTicks = instant.UtcTicks - instant.UtcTicks % TimeSpan.TicksPerSecond;
+            VerifyWire(name, new(new DateTimeOffset(wholeSecondTicks, TimeSpan.Zero), microseconds));
+        }
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

@@ -127,9 +127,13 @@ public sealed record EncryptionKey(EncryptionType Type, [property: JsonIgnore] b
     internal static EncryptionKey Read(AsnReader parent)
     {
         AsnReader sequence = parent.ReadSequence();
-        var key = new EncryptionKey((EncryptionType)KerberosAsn.ReadInt(sequence, 0), KerberosAsn.ReadOctets(sequence, 1));
+        var type = (EncryptionType)KerberosAsn.ReadInt(sequence, 0);
+        AsnReader value = KerberosAsn.ReadField(sequence, 1);
         sequence.ThrowIfNotEmpty();
-        return key;
+        if (!value.TryReadPrimitiveOctetString(out ReadOnlyMemory<byte> bytes))
+            throw new AsnContentException("Expected the encryption key as a primitive octet string.");
+        value.ThrowIfNotEmpty();
+        return new(type, bytes.ToArray());
     }
 
     internal void Write(AsnWriter writer)

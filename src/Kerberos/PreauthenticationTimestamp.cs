@@ -1,0 +1,39 @@
+using System.Formats.Asn1;
+
+namespace Smb.Kerberos;
+
+/// <summary>The plaintext timestamp and optional microseconds in PA-ENC-TS-ENC.</summary>
+public sealed record PreauthenticationTimestamp(DateTimeOffset Time, int? Microseconds = null)
+{
+    /// <summary>Samples the UTC clock and omits the optional integer when the computed microseconds are zero.</summary>
+    public static PreauthenticationTimestamp Create(TimeProvider? clock = null)
+    {
+        DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
+        // Go truncates Unix microseconds toward zero before subtracting the whole Unix seconds.
+        long unixTicks = now.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
+        int microseconds = (int)(unixTicks / TimeSpan.TicksPerMicrosecond - now.ToUnixTimeSeconds() * 1_000_000);
+        return new(now, microseconds == 0 ? null : microseconds);
+    }
+
+    /// <summary>Decodes the timestamp, retaining the distinction between an absent integer and an explicit zero.</summary>
+    public static PreauthenticationTimestamp Decode(ReadOnlyMemory<byte> encoding)
+        => KerberosAsn.Decode(encoding, static reader =>
+        {
+            AsnReader sequence = reader.ReadSequence();
+            DateTimeOffset time = KerberosAsn.ReadTime(sequence, 0);
+            int? microseconds = KerberosAsn.HasField(sequence, 1) ? KerberosAsn.ReadInt(sequence, 1) : null;
+            sequence.ThrowIfNotEmpty();
+            return new PreauthenticationTimestamp(time, microseconds);
+        });
+
+    /// <summary>Encodes the UTC time at whole-second precision and writes the microsecond field when it is present.</summary>
+    public byte[] Encode() => KerberosAsn.Encode(writer =>
+    {
+        using (writer.PushSequence())
+        {
+            KerberosAsn.WriteTime(writer, 0, Time);
+            if (Microseconds is int microseconds)
+                KerberosAsn.WriteInt(writer, 1, microseconds);
+        }
+    });
+}

@@ -98,14 +98,14 @@ public static class KerberosAsn
         => Read(reader, tag, ReadString);
 
     internal static string ReadString(AsnReader reader)
+        => Encoding.UTF8.GetString(ReadStringBytes(reader).Span);
+
+    internal static ReadOnlyMemory<byte> ReadStringBytes(AsnReader reader)
     {
         var tag = new Asn1Tag(UniversalTagNumber.GeneralString);
-        if (reader.PeekTag() != tag)
+        if (!reader.TryReadPrimitiveCharacterStringBytes(tag, out ReadOnlyMemory<byte> value))
             throw new AsnContentException("Expected a Kerberos GeneralString.");
-        ReadOnlySpan<byte> value = reader.ReadEncodedValue().Span;
-        int lengthByte = value[1];
-        int offset = lengthByte < 128 ? 2 : 2 + (lengthByte & 0x7F);
-        return Encoding.UTF8.GetString(value[offset..]);
+        return value;
     }
 
     internal static KerberosFlags ReadFlags(AsnReader reader, int tag) => Read(reader, tag, static field =>
@@ -170,7 +170,10 @@ public static class KerberosAsn
         => Write(writer, tag, field => WriteString(field, value));
 
     internal static void WriteString(AsnWriter writer, string value)
-        => writer.WriteEncodedValue(Wrap(0x1B, Encoding.UTF8.GetBytes(value)));
+        => WriteStringBytes(writer, Encoding.UTF8.GetBytes(value));
+
+    internal static void WriteStringBytes(AsnWriter writer, ReadOnlySpan<byte> value)
+        => writer.WriteEncodedValue(Wrap((byte)UniversalTagNumber.GeneralString, value));
 
     internal static void WriteFlags(AsnWriter writer, int tag, KerberosFlags value)
     {
