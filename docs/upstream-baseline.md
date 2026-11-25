@@ -188,3 +188,5 @@ The adapter still treats its configured root as a literal path. In a directory n
 ### Partial stream copies
 
 On Linux, go-smb2 `82da9ad` and the managed client at `4d272dd` each created a file on both the pinned Go server and the managed local-disk server. A source stream supplied the three bytes `abc`, then failed on the next read. Each of the four pairings returned a count of three and the original source error, left the destination position at three, and returned `abc` after close and reopen. The managed comparison used `ReadFromWithResultAsync`. The client suite also checks a destination failure during `WriteToWithResultAsync`. [Stream-copy regression tests](../tests/Smb.Client.Tests/CopyResultTests.cs)
+
+All nine Release suites passed at `4d272dd` on Linux x64, Windows Server 2022 (20348.587), and Windows Server 2025 (26100.32230). The same commit passed the Linux packaging checks for all seven packages and three independent consumers. The Kerberos tests include the public local offsets on decoded keytab and FILE cache entries.
