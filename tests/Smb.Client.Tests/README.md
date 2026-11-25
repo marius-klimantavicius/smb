@@ -28,6 +28,27 @@ The Samba profile adds directory and filesystem metadata, Unicode, globbing, ser
 
 Samba 4.22.10 can create and read reparse data for symbolic links. The Samba profile checks the pinned Go client’s SMB 3.1.1 behavior for two root-level relative links. Samba sends aligned error context data for the odd-length target and unpadded data for the even-length target. The client follows the first link and rejects the second context.
 
+## Pinned Go public API inventory
+
+From this repository root, set `go_checkout` to an unmodified checkout of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. With Go 1.22 or later, the AST tool prints the root package declarations, including alias targets. Run this Bash command to check the [client API table](../../src/Smb.Client/README.md#reference-api) against the inventory.
+
+```bash
+set -o pipefail
+inventory=$(go run tests/Smb.Client.Tests/Reference/list-public-api.go "$go_checkout")
+diff -u \
+    <(printf '%s\n' "$inventory" | cut -f2 | sed 's/ = .*//' | LC_ALL=C sort) \
+    <(awk -F '|' '
+        /^\| go-smb2 v1.1.0 \|/ { table = 1; next }
+        table && !NF { exit }
+        table {
+            n = split($2, names, "`")
+            for (i = 2; i <= n; i += 2) print names[i]
+        }
+    ' src/Smb.Client/README.md | LC_ALL=C sort)
+```
+
+Run the AST tool with `-go115` before the checkout argument to apply the Go 1.15 release tags. The resulting inventory omits `Share.DirFS`.
+
 ## Pinned Go packet vectors
 
 The offline runner compares encoded bytes and decoded field values against `Reference/client-packets.tsv`. Regenerate it from a disposable checkout of go-smb2 v1.1.0 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. Assign the absolute path of this repository to `port_root` before running these commands from the Go checkout.
