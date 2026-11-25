@@ -32,6 +32,11 @@ internal static class KdcProfileTests
                 await using var client = usingKeytab
                     ? KerberosClient.WithKeytab(username, realm, clientKeytab, configuration)
                     : KerberosClient.WithPassword(username, realm, password, configuration);
+                await client.LoginAsync(deadline.Token);
+                KerberosServiceTicket issued = await client.GetServiceTicketAsync(service, deadline.Token);
+                if (issued.Ticket.Realm != realm || issued.SessionKey.Type != id)
+                    throw new InvalidOperationException($"Login and service lookup did not negotiate {profile.Name}.");
+
                 KdcRequest asRequest = client.CreateAsRequest();
                 asRequest = asRequest with { Body = asRequest.Body with { Nonce = 42 } };
                 KdcExchangeResult asExchange = await client.AsExchangeAsync(asRequest, cancellationToken: deadline.Token);

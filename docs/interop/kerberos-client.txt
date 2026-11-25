@@ -1,0 +1,72 @@
+MIT and managed Release checks
+
+default efffbbc8f0a4255b63df7ce38dcdaceda25944108ff617a1d8386529fefba6df
+older 470174918c627caa279c2e2b3baadaf1a7c9ba4ec61e71c74d60b2136b72cc45
+latest 0df1171d24e0bf4ac6add6ca6f4a604f69e5d8c0891f01e158d7ad870cde95a7
+short caafd05390d6e52ba1ef88580b124f3073e6d332037d75dcd67ffd7f4d5b817e
+resource 31bd0837cf3a77ab1d3ede7548d6cd168a5afbee7a6a01f970cd4a841d42cefa
+password efffbbc8f0a4255b63df7ce38dcdaceda25944108ff617a1d8386529fefba6df
+http 372dfb026206560ac7be571e2b1b176eb2acc7996267024a22a7977a089d0a4e
+krb5-server-1.15.1-34.el7.x86_64
+Kerberos 5 release 1.6.3
+Kerberos 5 release 1.16.1
+HTTP/host.test.gokrb5@TEST.GOKRB5: kvno = 1
+PASS TestCache_JSON [exact upstream three-entry JSON]
+PASS TestCache_addEntry_getEntry_remove_clear [ten concurrent entries, exact fields, even removal and empty result]
+PASS TestSessions_JSON [exact upstream three-realm JSON via Client.Print]
+PASS TestAssumePreauthentication [true and false client options and exact settings JSON]
+PASS TestNewFromCCache [upstream FILE fixture construction and configured session]
+PASS TestClient_SuccessfulLogin_Keytab [default UDP]
+PASS TestClient_SuccessfulLogin_Password [default UDP]
+PASS TestClient_SuccessfulLogin_Keytab [older UDP]
+PASS TestClient_SuccessfulLogin_Password [older UDP]
+PASS TestClient_SuccessfulLogin_Keytab [latest UDP]
+PASS TestClient_SuccessfulLogin_Password [latest UDP]
+PASS TestClient_SuccessfulLogin_TCPOnly [default TCP]
+PASS TestClient_FailedLogin [upstream wrong keytab rejected]
+PASS TestClient_SuccessfulLogin_UserRequiringPreAuth [default UDP]
+PASS TestClient_NetworkTimeout [UDP with TCP fallback]
+PASS TestClient_NetworkTryNextKDC [UDP two configured logins and forced SRV failover]
+PASS TestClient_SuccessfulLogin_UserRequiringPreAuth_TCPOnly [default TCP]
+PASS TestClient_NetworkTimeout [TCP]
+PASS TestClient_NetworkTryNextKDC [TCP two configured logins and forced SRV failover]
+PASS TestClient_GetServiceTicket [SPN, AES-256, repeated cipher and key bytes]
+PASS TestClient_GetServiceTicket_CanonicalizeTrue [SPN, AES-256, repeated cipher and key bytes]
+PASS TestClient_GetServiceTicket_InvalidSPN [host.test.gokrb5, KDC_ERR_S_PRINCIPAL_UNKNOWN]
+PASS TestClient_GetServiceTicket_OlderKDC [older UDP, SPN and AES-256]
+PASS TestMultiThreadedClientUse [five shared-client logins and five Apache HTTP 401/200 pairs]
+PASS TestGetServiceTicketFromCCacheTGT [private MIT kinit cache, repeated ticket and Apache HTTP 200]
+PASS TestGetServiceTicketFromCCacheWithoutKDC [private MIT kvno cache, zero KDC exchanges, Apache HTTP 200]
+PASS TestClient_ChangePasswd [keytab change, password restoration and login]
+PASS TestClient_GetServiceTicket_Trusted_Resource_Domain [RESDOM.GOKRB5 SPN, AES-256 and keytab acceptance]
+PASS TestClient_Login_DNSKDCs [private UDP SRV resolver, no configured KDCs]
+des3-cbc-sha1-kd password AS exchange, offline AS verification, TGS, and service validation passed.
+des3-cbc-sha1-kd keytab AS exchange, offline AS verification, TGS, and service validation passed.
+aes128-cts-hmac-sha1-96 password AS exchange, offline AS verification, TGS, and service validation passed.
+aes128-cts-hmac-sha1-96 keytab AS exchange, offline AS verification, TGS, and service validation passed.
+aes256-cts-hmac-sha1-96 password AS exchange, offline AS verification, TGS, and service validation passed.
+aes256-cts-hmac-sha1-96 keytab AS exchange, offline AS verification, TGS, and service validation passed.
+aes128-cts-hmac-sha256-128 password AS exchange, offline AS verification, TGS, and service validation passed.
+aes128-cts-hmac-sha256-128 keytab AS exchange, offline AS verification, TGS, and service validation passed.
+aes256-cts-hmac-sha384-192 password AS exchange, offline AS verification, TGS, and service validation passed.
+aes256-cts-hmac-sha384-192 keytab AS exchange, offline AS verification, TGS, and service validation passed.
+rc4-hmac password AS exchange, offline AS verification, TGS, and service validation passed.
+rc4-hmac keytab AS exchange, offline AS verification, TGS, and service validation passed.
+Kerberos literal SPN lookup reproduced the pinned KDC rejection.
+Kerberos cached service-ticket renewal reproduced the pinned KDC rejection.
+PASS TestClient_ASExchange_TGSExchange_EncTypes_Keytab [latest: six profiles]
+PASS TestClient_ASExchange_TGSExchange_EncTypes_Password [latest: six profiles]
+PASS TestMultiThreadedClientSession [ten shared read pairs with a live TGS renewal in progress]
+PASS TestClient_Destroy [live client reported unconfigured and stopped TGT renewal after disposal]
+PASS TestClient_AutoRenew_Goroutine [24 samples in 120 seconds, 8 observed refreshes, one timer, SPN and AES-256]
+Kerberos reference checks passed.
+
+Single-domain Samba AD checks
+
+Version 4.19.5-Ubuntu
+userAccountControl: 4194816
+PASS TestClient_SuccessfulLogin_AD [Samba AD keytab, FAST disabled, encrypted-timestamp retry]
+PARTIAL TestClient_SuccessfulLogin_AD_Without_PreAuth [Samba issued a challenge despite the fixture account flag; keytab login passed]
+PASS TestClient_GetServiceTicket_AD [SPN, AES-256, account keytab and verified USER PAC domain]
+PASS TestClient_GetServiceTicket_AD_USER_DOMAIN [canonicalization, RC4 request, account keytab and PAC effective name]
+Kerberos reference checks passed.

@@ -143,6 +143,39 @@ internal static class DnsDiscoveryTests
         await stream.WriteAsync(reply, cancellationToken);
     }
 
+    internal static async Task WithKdcRecordsAsync(string realm, bool tcp, KerberosEndpoint[] endpoints,
+        Func<KerberosEndpoint, Task> test, CancellationToken token)
+    {
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var local = (IPEndPoint)udp.Client.LocalEndPoint!;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task responder = RespondAsync();
+        try { await test(new(local.Address.ToString(), local.Port)); }
+        finally
+        {
+            await stop.CancelAsync();
+            await responder;
+        }
+
+        async Task RespondAsync()
+        {
+            byte[] question = WireName($"_kerberos._{(tcp ? "tcp" : "udp")}.{realm}");
+            byte[][] answers = endpoints.Select((endpoint, index) => Answer(endpoint.Host, (ushort)endpoint.Port, (ushort)index))
+                .ToArray();
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    UdpReceiveResult query = await udp.ReceiveAsync(stop.Token);
+                    if (!query.Buffer.AsSpan(12).StartsWith(question))
+                        throw new InvalidOperationException("The client used an unexpected KDC SRV query.");
+                    await udp.SendAsync(Reply(query.Buffer, 0, answers), query.RemoteEndPoint, stop.Token);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+    }
+
     private static byte[] Reply(byte[] query, byte responseCode, byte[][] answers)
     {
         byte[] reply = [.. query, .. answers.SelectMany(answer => answer)];

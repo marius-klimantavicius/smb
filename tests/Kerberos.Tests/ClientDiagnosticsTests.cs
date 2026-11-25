@@ -44,6 +44,7 @@ internal static class ClientDiagnosticsTests
 
         await CheckDnsAndEnctypesAsync(configuration, keytab);
         await CheckSessionLifecycleAsync(configuration);
+        await CheckPinnedSessionJsonAsync();
         await CheckDisposalAsync(configuration);
     }
 
@@ -152,6 +153,20 @@ internal static class ClientDiagnosticsTests
         if (session.GetProperty("Realm").GetString() != Realm || session.GetProperty("EndTime").GetString() != endTime ||
             session.GetProperty("SessionKeyExpiration").GetString() != keyExpiration)
             throw new InvalidOperationException("TGT session metadata did not follow session replacement and renewal.");
+    }
+
+    private static async Task CheckPinnedSessionJsonAsync()
+    {
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddSeconds(5));
+        using var client = KerberosClient.WithPassword("fixture", "test0", Password, new(),
+            new() { TimeProvider = clock, Transport = new MultiSessionKdc(), AutoRenewTickets = false });
+        await client.LoginAsync();
+        await client.GetServiceTicketForRealmAsync("HTTP/test2.fixture", "test2");
+        await client.GetServiceTicketForRealmAsync("HTTP/test1.fixture", "test1");
+        string expected = File.ReadAllText(Reference("client-sessions-pinned.txt")).TrimEnd('\r', '\n');
+        if (PrintedSessions(client) != expected)
+            throw new InvalidOperationException("The three-session JSON differs from the pinned Go output.");
+        ClientInteropTests.Passed("TestSessions_JSON", "exact upstream three-realm JSON via Client.Print");
     }
 
     private static string PrintedSessions(KerberosClient client)
@@ -325,6 +340,32 @@ internal static class ClientDiagnosticsTests
             };
             var ticket = new Ticket(5, realm, service, new(SessionKey.Type, 1, [1, 2, 3]));
             var reply = new KdcReply(request.Type, realm, principal, ticket,
+                KerberosCryptography.Encrypt(part.Encode(), key, initial ? 3u : 8u));
+            return ValueTask.FromResult(reply.Encode());
+        }
+    }
+
+    private sealed class MultiSessionKdc : IKdcTransport
+    {
+        private static readonly EncryptionKey SessionKey = new(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
+
+        public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
+        {
+            KdcRequest request = KdcRequest.Decode(encoded);
+            PrincipalName principal = request.Body.Client ?? new(PrincipalNameType.Principal, "fixture");
+            PrincipalName service = request.Body.Service!;
+            bool initial = request.Type == KdcRequestType.Authentication;
+            int index = service.Components[0] == "krbtgt" ? service.Components[1][^1] - '0' : realm[^1] - '0';
+            DateTimeOffset auth = DateTimeOffset.UnixEpoch.AddSeconds(index);
+            EncryptionKey key = initial ? KerberosCryptography.StringToKey(SessionKey.Type, Password, principal.GetSalt(realm)) : SessionKey;
+            var part = new KdcReplyPart(SessionKey, request.Body.Nonce, default, auth, auth.AddSeconds(10), realm, service)
+            {
+                RenewUntil = auth.AddSeconds(20),
+                KeyExpiration = auth.AddSeconds(30),
+                ApplicationTag = initial ? 25 : 26
+            };
+            var ticket = new Ticket(5, realm, service, new(SessionKey.Type, 1, [1, 2, 3]));
+            var reply = new KdcReply(request.Type, "test0", principal, ticket,
                 KerberosCryptography.Encrypt(part.Encode(), key, initial ? 3u : 8u));
             return ValueTask.FromResult(reply.Encode());
         }

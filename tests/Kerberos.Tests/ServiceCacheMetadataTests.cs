@@ -16,6 +16,7 @@ internal static class ServiceCacheMetadataTests
         CheckStandaloneJson();
         CheckFileImport();
         await CheckClientLifecycleAsync();
+        await CheckPinnedEntriesAsync();
     }
 
     private static void CheckStandaloneJson()
@@ -117,6 +118,59 @@ internal static class ServiceCacheMetadataTests
             throw new InvalidOperationException("A canonicalized ticket was not cached under the KDC's service name.");
     }
 
+    private static async Task CheckPinnedEntriesAsync()
+    {
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddSeconds(19.5));
+        var transport = new FixtureKdc(clock, usePinnedEntries: true);
+        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new(),
+            new() { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
+        await AcquireAsync(0, 3);
+        AssertFixture("pinned", client.GetServiceCacheMetadata().ToJson());
+        ClientInteropTests.Passed("TestCache_JSON", "exact upstream three-entry JSON");
+
+        await AcquireAsync(3, 7);
+        await VerifyEntriesAsync(evensRemoved: false);
+        await RemoveAsync(Enumerable.Range(0, 10).Where(i => i % 2 == 0));
+        await VerifyEntriesAsync(evensRemoved: true);
+        await RemoveAsync(Enumerable.Range(0, 10).Where(i => i % 2 != 0));
+        if (Enumerable.Range(0, 10).Any(i => client.TryGetCachedTicket(PinnedService(i), out _)) ||
+            client.TryGetCachedTicket(PinnedService(11), out _) || transport.ServiceRequests != 10)
+            throw new InvalidOperationException("The client cache still contained a ticket after removing all entries.");
+        AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
+        ClientInteropTests.Passed("TestCache_addEntry_getEntry_remove_clear", "ten concurrent entries, exact fields, even removal and empty result");
+
+        Task AcquireAsync(int start, int count) => Task.WhenAll(Enumerable.Range(start, count).Select(i => Task.Run(async () =>
+        {
+            KerberosServiceTicket ticket = await client.GetServiceTicketAsync(PinnedService(i));
+            AssertEntry(i, ticket);
+        })));
+
+        Task VerifyEntriesAsync(bool evensRemoved) => Task.WhenAll(Enumerable.Range(0, 10).Select(i => Task.Run(() =>
+        {
+            bool found = client.TryGetCachedTicket(PinnedService(i), out var ticket);
+            if (found != (!evensRemoved || i % 2 != 0))
+                throw new InvalidOperationException($"Unexpected cache membership for {PinnedService(i)}.");
+            if (ticket is not null)
+                AssertEntry(i, ticket);
+        })));
+
+        Task RemoveAsync(IEnumerable<int> entries)
+            => Task.WhenAll(entries.Select(i => Task.Run(() => client.RemoveCachedTicket(PinnedService(i)))));
+
+        static void AssertEntry(int i, KerberosServiceTicket ticket)
+        {
+            DateTimeOffset auth = DateTimeOffset.UnixEpoch.AddSeconds(i);
+            if (ticket.Ticket.Service.ToString() != PinnedService(i) ||
+                !ticket.Ticket.Service.Components.SequenceEqual([i.ToString(System.Globalization.CultureInfo.InvariantCulture), "test.cache"]) ||
+                ticket.AuthTime != auth || ticket.StartTime != auth.AddSeconds(10) || ticket.EndTime != auth.AddSeconds(20) ||
+                ticket.RenewUntil != auth.AddSeconds(30) || (int)ticket.SessionKey.Type != 1 ||
+                ticket.SessionKey.Value is not [var value] || value != i)
+                throw new InvalidOperationException($"The cached ticket fields differ for {PinnedService(i)}.");
+        }
+    }
+
+    private static string PinnedService(int index) => FormattableString.Invariant($"{index}/test.cache");
+
     private static async Task ExpectUnknownServiceAsync(Task<KerberosServiceTicket> lookup, string expectedService)
     {
         try { await lookup; }
@@ -156,7 +210,7 @@ internal static class ServiceCacheMetadataTests
         public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
-    private sealed class FixtureKdc(ManualClock clock) : IKdcTransport
+    private sealed class FixtureKdc(ManualClock clock, bool usePinnedEntries = false) : IKdcTransport
     {
         private static readonly EncryptionKey TicketGrantingKey = new(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
         private static readonly EncryptionKey ServiceKey = new(EncryptionType.Aes128CtsHmacSha1, Enumerable.Repeat((byte)1, 16).ToArray());
@@ -170,7 +224,7 @@ internal static class ServiceCacheMetadataTests
             bool renewal = request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
             if (!initial)
                 ServiceRequests++;
-            if (realm != Realm || (!initial && (ServiceRequests == 4) != renewal))
+            if (realm != Realm || (!initial && !usePinnedEntries && (ServiceRequests == 4) != renewal))
                 throw new InvalidOperationException("Unexpected request in the service cache lifecycle.");
 
             PrincipalName principal = request.Body.Client!;
@@ -189,6 +243,8 @@ internal static class ServiceCacheMetadataTests
                         break;
                     case Service:
                         break;
+                    case var name when usePinnedEntries && name.EndsWith("/test.cache", StringComparison.Ordinal):
+                        break;
                     default:
                         throw new InvalidOperationException($"Unexpected service principal {service}.");
                 }
@@ -203,6 +259,16 @@ internal static class ServiceCacheMetadataTests
                 RenewUntil = initial || renewal ? null : now.AddMinutes(15),
                 ApplicationTag = initial ? 25 : 26
             };
+            if (usePinnedEntries && !initial)
+            {
+                byte index = byte.Parse(service.Components[0], System.Globalization.CultureInfo.InvariantCulture);
+                DateTimeOffset auth = DateTimeOffset.UnixEpoch.AddSeconds(index);
+                part = part with
+                {
+                    Key = new((EncryptionType)1, [index]), AuthTime = auth, StartTime = auth.AddSeconds(10),
+                    EndTime = auth.AddSeconds(20), RenewUntil = auth.AddSeconds(30)
+                };
+            }
             var ticket = new Ticket(5, realm, service, new(TicketGrantingKey.Type, 1, [1, 2, 3]));
             var reply = new KdcReply(request.Type, realm, principal, ticket,
                 KerberosCryptography.Encrypt(part.Encode(), encryptionKey, initial ? 3u : 8u));

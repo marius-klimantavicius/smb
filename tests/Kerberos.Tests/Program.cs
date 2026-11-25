@@ -528,4 +528,10 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_PROFILE_KDC") is { } profi
         Setting("KERBEROS_TEST_PROFILE_SERVICE"));
 }
 
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_FIXTURES") is { } clientFixtureDirectory)
+    await ClientInteropTests.RunAsync(clientFixtureDirectory);
+
+if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_TCP") is { } clientAdEndpoint)
+    await ClientAdInteropTests.RunAsync(clientAdEndpoint);
+
 Console.WriteLine("Kerberos reference checks passed.");

@@ -11,6 +11,7 @@ internal static class ClientConfigurationTests
     internal static async Task RunAsync()
     {
         CheckSettingsJson();
+        ClientInteropTests.Passed("TestAssumePreauthentication", "true and false client options and exact settings JSON");
         var emptyRealm = new KerberosRealmConfiguration(Realm);
         var populatedRealm = emptyRealm with { Kdcs = ["kdc.fixture:88"] };
         var configured = new KerberosConfiguration { Defaults = new() { DefaultRealm = Realm }, Realms = [populatedRealm] };
@@ -50,6 +51,8 @@ internal static class ClientConfigurationTests
             };
 
             CheckConfiguration(client, name, expectedError);
+            if (name == "cached-session")
+                ClientInteropTests.Passed("TestNewFromCCache", "upstream FILE fixture construction and configured session");
             if (expectedError is not null)
                 await ExpectKerberosErrorAsync(() => client.LoginAsync(), KerberosErrorCode.Generic, expectedError);
         }

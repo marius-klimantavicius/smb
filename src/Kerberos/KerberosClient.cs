@@ -137,12 +137,13 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         return client;
     }
 
+    /// <summary>Checks whether the client has sufficient configuration and credentials to log in.</summary>
+    /// <remarks>A disposed client reports a configuration error because its credentials and sessions have been cleared.</remarks>
     public bool TryValidateConfiguration(out string? error)
     {
         gate.Wait();
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
             error = ConfigurationError(checkKdcEndpoints: true);
             return error is null;
         }
