@@ -1,0 +1,384 @@
+Windows native SMB interoperability | 2026-11-25
+Go d07dc723a2926177b4bc20c806d95cb2c3b1c70a | C# 4618261525ba369d753761e13ead70d87f880bc8
+Go 1.26.0 | .NET SDK 10.0.114 | QEMU 8.2.2 | Samba 4.22.10-r0
+Selected console output and SMB metadata. TCP flow numbers are local to each case.
+Failed fresh mappings show the first TCP attempt. Samba excerpts include authentication and file operations.
+
+Windows Server 2022
+
+Fresh endpoints and guest defaults
+
+Go, default maximum SMB 3.0.2
+  Windows build=20348.587 installation=Server Core explorer=False
+  Windows require_signing=False enable_signing=True insecure_guest=True require_encryption_property_absent=True
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, default maximum SMB 3.0.2
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Go, maximum SMB 2.1
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 3.0.2, server signing required
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 2.1, server signing required
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Samba 4.22.10, maximum SMB 3.0.2, server signing required
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x02ff security=0x0003
+  TCP 1 C>S id=1 NEGOTIATE signed=0 offered=0x0202,0x0210,0x0300,0x0302,0x0311 security=0x0001
+  TCP 1 S>C id=1 NEGOTIATE signed=0 status=0x00000000 dialect=0x0302 security=0x0003
+  TCP 1 C>S id=2 SESSION_SETUP signed=0 ntlm_message=1
+  TCP 1 S>C id=2 SESSION_SETUP signed=0 status=0xc0000016 ntlm_message=2
+  TCP 1 C>S id=3 SESSION_SETUP signed=0 ntlm_message=3
+  TCP 1 S>C id=3 SESSION_SETUP signed=1 status=0x00000000 session_flags=0x0000
+  TCP 1 C>S id=4 TREE_CONNECT signed=1
+  TCP 1 S>C id=4 TREE_CONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=8 TREE_CONNECT signed=1
+  TCP 1 S>C id=8 TREE_CONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=12 READ signed=1
+  TCP 1 S>C id=12 READ signed=1 status=0x00000000
+  TCP 1 C>S id=16 WRITE signed=1
+  TCP 1 S>C id=16 WRITE signed=0 status=0x00000103
+  TCP 1 S>C id=16 WRITE signed=1 status=0x00000000
+  TCP 1 C>S id=17 FLUSH signed=1
+  TCP 1 S>C id=17 FLUSH signed=1 status=0x00000000
+  TCP 1 C>S id=21 READ signed=1
+  TCP 1 S>C id=21 READ signed=1 status=0x00000000
+  TCP 1 C>S id=25 SET_INFO signed=1
+  TCP 1 S>C id=25 SET_INFO signed=1 status=0x00000000
+  TCP 1 C>S id=30 TREE_DISCONNECT signed=1
+  TCP 1 S>C id=30 TREE_DISCONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=31 TREE_DISCONNECT signed=1
+  TCP 1 S>C id=31 TREE_DISCONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=32 LOGOFF signed=1
+  TCP 1 S>C id=32 LOGOFF signed=1 status=0x00000000
+
+Client minimum SMB 2.1 and signing required
+
+Go, default maximum SMB 3.0.2
+  Windows require_signing=True enable_signing=True insecure_guest=True require_encryption_property_absent=True
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Go, maximum SMB 2.1
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 3.0.2, server signing required
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 2.1, server signing required
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Samba 4.22.10, maximum SMB 3.0.2, server signing required
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x02ff security=0x0003
+  TCP 1 C>S id=1 NEGOTIATE signed=0 offered=0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 S>C id=1 NEGOTIATE signed=0 status=0x00000000 dialect=0x0302 security=0x0003
+  TCP 1 C>S id=2 SESSION_SETUP signed=0 ntlm_message=1
+  TCP 1 S>C id=2 SESSION_SETUP signed=0 status=0xc0000016 ntlm_message=2
+  TCP 1 C>S id=3 SESSION_SETUP signed=0 ntlm_message=3
+  TCP 1 S>C id=3 SESSION_SETUP signed=1 status=0x00000000 session_flags=0x0000
+
+Previously used endpoints after signed Samba was stopped
+
+Go, maximum SMB 2.1
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S id=0 NEGOTIATE signed=0 offered=0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x0210 security=0x0001
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+  TCP 2 TCP connected
+  TCP 2 C>S SMB1 wrapper command=0x72
+  TCP 2 C>S EOF
+  TCP 2 S>C EOF
+
+C#, maximum SMB 3.0.2, server signing required
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S id=0 NEGOTIATE signed=0 offered=0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x0302 security=0x0003
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+  TCP 2 TCP connected
+  TCP 2 C>S SMB1 wrapper command=0x72
+  TCP 2 C>S EOF
+  TCP 2 S>C EOF
+
+Signed Samba checks on the two endpoints before switching backends
+
+Endpoint later serving Go SMB 2.1
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+
+Endpoint later serving C# SMB 3.0.2
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+
+Windows Server 2025
+
+Fresh endpoints and guest defaults
+
+Go, default maximum SMB 3.0.2
+  Windows build=26100.32230 installation=Server Core explorer=False
+  Windows require_signing=True enable_signing=True insecure_guest=False require_encryption=False
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, default maximum SMB 3.0.2
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Go, maximum SMB 2.1
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 3.0.2, server signing required
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 2.1, server signing required
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Samba 4.22.10, maximum SMB 3.0.2, server signing required
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x02ff security=0x0003
+  TCP 1 C>S id=1 NEGOTIATE signed=0 offered=0x0202,0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 S>C id=1 NEGOTIATE signed=0 status=0x00000000 dialect=0x0302 security=0x0003
+  TCP 1 C>S id=2 SESSION_SETUP signed=0 ntlm_message=1
+  TCP 1 S>C id=2 SESSION_SETUP signed=0 status=0xc0000016 ntlm_message=2
+  TCP 1 C>S id=3 SESSION_SETUP signed=0 ntlm_message=3
+  TCP 1 S>C id=3 SESSION_SETUP signed=1 status=0x00000000 session_flags=0x0000
+  TCP 1 C>S id=4 TREE_CONNECT signed=1
+  TCP 1 S>C id=4 TREE_CONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=8 TREE_CONNECT signed=1
+  TCP 1 S>C id=8 TREE_CONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=12 READ signed=1
+  TCP 1 S>C id=12 READ signed=1 status=0x00000000
+  TCP 1 C>S id=16 WRITE signed=1
+  TCP 1 S>C id=16 WRITE signed=0 status=0x00000103
+  TCP 1 S>C id=16 WRITE signed=1 status=0x00000000
+  TCP 1 C>S id=17 FLUSH signed=1
+  TCP 1 S>C id=17 FLUSH signed=1 status=0x00000000
+  TCP 1 C>S id=21 READ signed=1
+  TCP 1 S>C id=21 READ signed=1 status=0x00000000
+  TCP 1 C>S id=26 SET_INFO signed=1
+  TCP 1 S>C id=26 SET_INFO signed=1 status=0x00000000
+  TCP 1 C>S id=30 TREE_DISCONNECT signed=1
+  TCP 1 S>C id=30 TREE_DISCONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=31 TREE_DISCONNECT signed=1
+  TCP 1 S>C id=31 TREE_DISCONNECT signed=1 status=0x00000000
+  TCP 1 C>S id=32 LOGOFF signed=1
+  TCP 1 S>C id=32 LOGOFF signed=1 status=0x00000000
+
+Client minimum SMB 2.1 and signing required
+
+Go, default maximum SMB 3.0.2
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Go, maximum SMB 2.1
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 3.0.2, server signing required
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+C#, maximum SMB 2.1, server signing required
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S SMB1 wrapper command=0x72
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+
+Samba 4.22.10, maximum SMB 3.0.2, server signing required
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x02ff security=0x0003
+  TCP 1 C>S id=1 NEGOTIATE signed=0 offered=0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 S>C id=1 NEGOTIATE signed=0 status=0x00000000 dialect=0x0302 security=0x0003
+  TCP 1 C>S id=2 SESSION_SETUP signed=0 ntlm_message=1
+  TCP 1 S>C id=2 SESSION_SETUP signed=0 status=0xc0000016 ntlm_message=2
+  TCP 1 C>S id=3 SESSION_SETUP signed=0 ntlm_message=3
+  TCP 1 S>C id=3 SESSION_SETUP signed=1 status=0x00000000 session_flags=0x0000
+
+Previously used endpoints after signed Samba was stopped
+
+Go, maximum SMB 2.1
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S id=0 NEGOTIATE signed=0 offered=0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x0210 security=0x0001
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+  TCP 2 TCP connected
+  TCP 2 C>S SMB1 wrapper command=0x72
+  TCP 2 C>S EOF
+  TCP 2 S>C EOF
+
+C#, maximum SMB 3.0.2, server signing required
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP connected
+  TCP 1 C>S id=0 NEGOTIATE signed=0 offered=0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 S>C id=0 NEGOTIATE signed=0 status=0x00000000 dialect=0x0302 security=0x0003
+  TCP 1 C>S EOF
+  TCP 1 S>C EOF
+  TCP 2 TCP connected
+  TCP 2 C>S SMB1 wrapper command=0x72
+  TCP 2 C>S EOF
+  TCP 2 S>C EOF
+
+Signed Samba checks on the two endpoints before switching backends
+
+Endpoint later serving Go SMB 2.1
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+
+Endpoint later serving C# SMB 3.0.2
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS

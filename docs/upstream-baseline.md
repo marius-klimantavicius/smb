@@ -116,6 +116,8 @@ Each guest used a fresh qcow2 overlay of the Windows image in the VM runbook. It
 
 Matching Windows error codes establish the result of this access attempt. Successful native Windows file serving remains unverified.
 
+The retest at C# `4618261` and Go `d07dc723` reproduced those errors on both guests. Neither server answered the first multi-protocol negotiation. After a successful signed Samba mapping at each test address, the native clients reached direct SMB2 negotiation with Go at SMB 2.1 and C# at SMB 3.0.2, then disconnected before session setup. Both signed Samba controls passed byte-verified I/O and cleanup. [Windows native client retest](interop/windows-native.md)
+
 The Release C# transport tests, 30 Go-generated wire vectors, signing and encryption fixtures, NTLMv2 and SPNEGO fixtures, and initial Kerberos reference checks passed on both Windows builds. VFS checks covered metadata, rename, directory handle lifetime, copying, and IPC. The first VFS retest skipped Windows link creation. Each result applies to the tested component revision.
 
 The subsequent VFS run attempted Windows link creation on both guests. Later checks on Linux and both guests opened an administrator-created relative link within the share and verified its listing metadata. Through SMB on Linux, the pinned Go client read identical target bytes via such a link from both the Go and C# hosts. Both passed the link policy, directory-handle lifetime, same-file copy, and SRVSVC tests. Six server test groups also passed on both guests, covering session isolation and signing, compound and file operations, locks and oplocks, change notifications, IPC and FSCTLs, and handle cleanup.
