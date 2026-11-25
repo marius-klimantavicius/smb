@@ -244,6 +244,20 @@ GOWORK=off go test ./cmd/file-system-info-oracle -run '^TestFileSystemInfo$' -v 
 
 From the managed repository root, run `dotnet run --project tests/Smb.Client.Tests -c Release` for the managed loopback case and `python3 tests/packaging/verify.py` for the separately compiled package consumer.
 
+## Pinned Go symlink target encoding
+
+`Share.Symlink` and `CreateSymbolicLinkAsync` send CREATE, `FSCTL_SET_REPARSE_POINT` and CLOSE for each target in the shared fixture. The scripted peers check the CREATE path and options, the handle in IOCTL and CLOSE, and the substitute name, print name and flags in the symbolic link reparse record. The peers handle the entire exchange in memory. [Pinned Go implementation](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L538-L610) · [Shared fixture](Reference/symlink-targets.tsv) · [Managed checks](SymbolicLinkTests.cs)
+
+The pinned Go implementation checks UTF-8 byte index 1 for the colon. Both clients write `é:notes`, `é:`, `漢:\notes`, `😀:notes` and `😀:` with matching substitute and print names and flag `1`. `C:notes` and `1:notes` get a `\??\` substitute prefix and flag `1`, while `C:\notes` gets the prefix and flag `0`. The root-relative `\notes` has flag `0` and uses the target in both names. For `C:`, Go returns `os.ErrInvalid` and .NET throws `ArgumentException` for `target`. The next request is TREE_DISCONNECT in both fixtures.
+
+Run the Go oracle from a disposable copy of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, with `port_root` set to the managed repository's absolute path. The managed check runs with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Go oracle](Reference/symlink-targets_test.go)
+
+```bash
+mkdir -p cmd/symlink-targets-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,symlink-targets_test.go,symlink-targets.tsv} cmd/symlink-targets-oracle/
+GOWORK=off go test ./cmd/symlink-targets-oracle -run '^TestSymlinkTargets$' -v -count=1 -timeout=20s
+```
+
 ## Pinned Go file timestamp vectors
 
 `Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, DirFS stat and directory enumeration, and both timestamp setters. On Linux and macOS they also compare the local offsets from the Go vectors using the named zones. The New York vector covers 4 ns before and exactly at the April 1969 spring-forward and November 2024 fall-back transitions. The pre-epoch value truncates to the transition tick, but carries the earlier offset. The Kolkata vector includes signed sub-tick values around the Unix epoch. The tests also verify that constructing or copying a record preserves supplied offsets and that copies preserve sub-tick nanoseconds on untouched properties. Regenerate the vectors from the same checkout.

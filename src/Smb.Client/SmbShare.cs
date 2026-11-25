@@ -411,7 +411,8 @@ public sealed partial class SmbShare : IAsyncDisposable
         target = ValidatePath("symlink target", target, true);
         linkPath = ValidatePath("symlink linkpath", linkPath);
         ArgumentException.ThrowIfNullOrEmpty(target);
-        bool drive = target.Length >= 2 && target[1] == ':';
+        // A colon at UTF-8 byte index 1 can only follow an ASCII character.
+        bool drive = target.Length >= 2 && char.IsAscii(target[0]) && target[1] == ':';
         if (drive && target.Length == 2)
             throw new ArgumentException("A drive letter needs a link target.", nameof(target));
         bool relative = drive ? target[2] != '\\' : target[0] != '\\';

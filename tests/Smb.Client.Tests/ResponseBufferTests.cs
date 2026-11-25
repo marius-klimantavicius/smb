@@ -40,6 +40,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestCanceledClientOperationsAsync);
         await RunScenarioAsync(TestFileTimesAsync);
         await RunScenarioAsync(TestFileSystemInfoAsync);
+        await RunScenarioAsync(TestCreateSymbolicLinkAsync);
         await RunScenarioAsync(TestDirectoryEndAndGlobCancellationAsync);
         await RunScenarioAsync(TestDirectoryBufferAsync);
         await RunScenarioAsync(TestDirFsGlobAsync);
@@ -780,7 +781,7 @@ internal static partial class ResponseBufferTests
         internal const uint MaxPayload = 1024 * 1024;
         private const ulong SessionId = 13;
         private const uint TreeId = 17;
-        private static readonly WireId FileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        internal static readonly WireId FileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
 
         internal ClientConnection Client { get; } = client;
 
@@ -884,6 +885,12 @@ internal static partial class ResponseBufferTests
             Message request = await ReceiveAsync(CmdCreate, token);
             if (expectedPath is not null && ClientRequestWire.DecodeCreate(request.Body).Name != expectedPath)
                 throw new InvalidOperationException($"Expected a CREATE for {expectedPath}.");
+            await RespondCreateAsync(request, token, size, creditGrant, timestamps, attributes);
+        }
+
+        internal async Task RespondCreateAsync(Message request, CancellationToken token, ulong size = 3,
+            ushort creditGrant = 1, ReadOnlyMemory<byte> timestamps = default, FileAttributes attributes = default)
+        {
             var response = new CreateResponse { FileId = FileId, EndOfFile = size, FileAttributes = (uint)attributes };
             byte[] packet = EncodeBody(response.Append);
             timestamps.Span.CopyTo(packet.Body()[8..40]);

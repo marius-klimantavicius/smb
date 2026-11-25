@@ -1,0 +1,11 @@
+# target	substitute name	print name	flags
+é:notes	é:notes	é:notes	1
+é:	é:	é:	1
+漢:\notes	漢:\notes	漢:\notes	1
+😀:notes	😀:notes	😀:notes	1
+😀:	😀:	😀:	1
+notes	notes	notes	1
+\notes	\notes	\notes	0
+C:notes	\??\C:notes	C:notes	1
+C:\notes	\??\C:\notes	C:\notes	0
+1:notes	\??\1:notes	1:notes	1

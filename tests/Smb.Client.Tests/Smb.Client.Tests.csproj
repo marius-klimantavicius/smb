@@ -12,6 +12,7 @@
     <None Update="Reference/read-file.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Reference/file-times.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Reference/file-system-info.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Reference/symlink-targets.tsv" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Smb.Client/Smb.Client.csproj" />
   </ItemGroup>
 </Project>
