@@ -221,11 +221,22 @@ foreach (var timestamp in new[]
     new DateTimeOffset(2035, 6, 7, 8, 9, 10, TimeSpan.Zero).AddTicks(5),
     DateTimeOffset.UnixEpoch
 })
-    Equal(timestamp, Filetime.FiletimeToTime(Filetime.TimeToFiletime(timestamp)).ToDateTimeOffset());
+{
+    var decoded = Filetime.FiletimeToTime(Filetime.TimeToFiletime(timestamp));
+    Equal(timestamp, decoded.ToDateTimeOffset());
+    Equal(true, decoded.TryToDateTimeOffset(out var projected));
+    Equal(timestamp, projected);
+}
 Equal(0UL, Filetime.TimeToFiletime(DateTimeOffset.MinValue));
-Equal(true, Filetime.FiletimeToTime(0).IsZero);
+var zeroTime = Filetime.FiletimeToTime(0);
+Equal(true, zeroTime.IsZero);
+Equal(true, zeroTime.TryToDateTimeOffset(out var projectedZero));
+Equal(default, projectedZero);
 var wrapped = Filetime.FiletimeToTime(1);
 Equal(vectors["filetime-wrap"], $"{wrapped.UnixSeconds}:{wrapped.Nanoseconds}");
+Equal(false, wrapped.TryToDateTimeOffset(out _));
+Equal(1UL, Filetime.TimeToFiletime(wrapped));
+Equal(ulong.MaxValue, Filetime.TimeToFiletime(Filetime.FiletimeToTime(ulong.MaxValue)));
 Equal(vectors["filetime-nanos"], Filetime.TimeToFiletime(new FiletimeTimestamp(1, 567)).ToString());
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
 

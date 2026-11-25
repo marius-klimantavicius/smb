@@ -6,6 +6,20 @@ public readonly record struct FiletimeTimestamp(long UnixSeconds, int Nanosecond
 {
     public DateTimeOffset ToDateTimeOffset() =>
         IsZero ? default : DateTimeOffset.FromUnixTimeSeconds(UnixSeconds).AddTicks(Nanoseconds / 100);
+
+    public bool TryToDateTimeOffset(out DateTimeOffset value)
+    {
+        value = default;
+        if (IsZero)
+            return true;
+
+        var ticks = (Int128)UnixSeconds * TimeSpan.TicksPerSecond + Nanoseconds / 100 + DateTimeOffset.UnixEpoch.Ticks;
+        if (ticks < 0 || ticks > DateTimeOffset.MaxValue.Ticks)
+            return false;
+
+        value = new DateTimeOffset((long)ticks, TimeSpan.Zero);
+        return true;
+    }
 }
 
 public static class Filetime

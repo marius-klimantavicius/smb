@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Smb.Host/Smb.Host.csproj" />
+    <Compile Include="../Smb.Server.Tests/Peer.cs" Link="Peer.cs" />
+    <None Include="../Smb.Server.Tests/Reference/set-info-timestamps.txt" Link="Reference/set-info-timestamps.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

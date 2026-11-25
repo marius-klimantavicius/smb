@@ -1,6 +1,7 @@
 using System.Text;
 using Smb.Server.Vfs;
 using FileInfo = Smb.Server.Vfs.FileInfo;
+using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
 
 namespace Smb.Host;
 
@@ -79,7 +80,15 @@ internal sealed class MemoryBackend : IBackend, IRemover
         public Dictionary<string, Node> Children { get; } = new(StringComparer.Ordinal);
         public SparseFile Data { get; } = new();
         public DateTimeOffset Time { get; set; } = DateTimeOffset.UtcNow;
-        public FileInfo Stat() => new(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time);
+        public FiletimeTimestamp? Timestamp { get; set; }
+
+        public FileInfo Stat() => new(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time)
+        {
+            CreationTimestamp = Timestamp,
+            LastAccessTimestamp = Timestamp,
+            LastWriteTimestamp = Timestamp,
+            ChangeTimestamp = Timestamp
+        };
     }
 
     private sealed class SparseFile
@@ -180,6 +189,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
             {
                 node.Data.Write(offset, buffer);
                 node.Time = DateTimeOffset.UtcNow;
+                node.Timestamp = null;
                 return buffer.Length;
             }
         }
@@ -219,8 +229,11 @@ internal sealed class MemoryBackend : IBackend, IRemover
             {
                 if (request.EndOfFile is { } size)
                     node.Data.Truncate(size);
-                if (request.LastWriteTime is { } writeTime)
-                    node.Time = writeTime;
+                if (request.LastWriteTimestamp.HasValue || request.LastWriteTime.HasValue)
+                {
+                    node.Time = request.LastWriteTime.GetValueOrDefault();
+                    node.Timestamp = request.LastWriteTimestamp;
+                }
             }
         }
 

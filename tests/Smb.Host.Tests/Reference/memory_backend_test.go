@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
+	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
 )
 
 func TestMemoryBackendPortOracle(t *testing.T) {
@@ -77,4 +78,33 @@ func TestMemoryBackendPortOracle(t *testing.T) {
 	write(alias, 0, []byte{2})
 	read(open("second/after", vfs.DispositionOpen, false), 0, []byte{2, 8})
 	list(first, "before", []string{"after"})
+}
+
+func TestMemoryBackendTimestampOracle(t *testing.T) {
+	ctx := context.Background()
+	handle, err := newMemBackend().Open(ctx, vfs.OpenOptions{Path: "timestamps", Disposition: vfs.DispositionCreate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setter := handle.(vfs.SetInfoer)
+	var expected uint64
+	for _, ft := range []uint64{133486382451234567, 0, 94354848000000000, 116444735999999999, 1, ^uint64(0), 3805793549730810323} {
+		request := &vfs.SetInfoRequest{}
+		if ft != 0 {
+			value := wire.FiletimeToTime(ft)
+			request.LastWriteTime = &value
+			expected = ft
+		}
+		if err := setter.SetInfo(ctx, request); err != nil {
+			t.Fatal(err)
+		}
+		stat, err := handle.Stat(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stat.LastWrite != wire.FiletimeToTime(expected) || wire.TimeToFiletime(stat.LastWrite) != expected ||
+			stat.CreationTime != stat.LastWrite || stat.LastAccess != stat.LastWrite || stat.ChangeTime != stat.LastWrite {
+			t.Fatalf("FILETIME %d produced %#v", ft, stat)
+		}
+	}
 }

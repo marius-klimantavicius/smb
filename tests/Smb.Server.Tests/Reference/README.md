@@ -7,3 +7,13 @@ GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortBackendErrorContinues$' -v 
 ```
 
 The client observes `STATUS_ACCESS_DENIED` for an application-specific open failure, then successfully opens another file on the same connection. The managed server test also checks a backend read timeout, lazy enumeration failure, and custom pipe exception followed by successful operations. The C# pipe callback can throw an exception, while the Go interface returns only the result bytes.
+
+## SET_INFO timestamps
+
+Copy `set_info_timestamps_test.go` into `smb/server` in the same pinned Go checkout and run:
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortSetInfoTimestamps$' -v ./smb/server
+```
+
+The `PORT_TIMESTAMP` rows contain the case name, input FILETIME, callback Unix seconds and nanoseconds, disk Unix seconds and nanoseconds, and the FILETIME sent back by QUERY_INFO. The Linux fixture was recorded on ext4, which clamped January 1900 to Unix second −2147483648. The Windows fixture produced identical results on Server 2022 and Server 2025. The VFS tests verify the Linux nanosecond values on a filesystem with matching precision. The SMB tests compare the wire values at the local test filesystem's precision and range.

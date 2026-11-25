@@ -104,6 +104,8 @@ Linux .NET 10 connected to the native file service of each disposable Windows gu
 
 The self-contained .NET client also ran inside both Windows guests. Each guest passed the same five dialect workflows and three encryption-required transfer workflows against its native SMB service.
 
+The whole-file read changes in `557f433` passed all eight transfer workflows again on both native servers, including a byte comparison after downloading the uploaded file. The same client assemblies passed the offline tests for ten Go-derived READ transcripts. On fresh overlays of builds 20348.587 and 26100.32230, the Kerberos configuration and host-address tests and all server directory-pattern tests passed. The server tests also exercised timestamp updates through Direct TCP and the VFS. The seven Go SET_INFO cases gave identical Windows results on both guests, including the stored 1900 date and the negative sub-tick rounding case. [Windows timestamp vectors](../tests/Smb.Server.Tests/Reference/set-info-timestamps-windows.txt)
+
 In the reverse reference test, the pinned Go client passed 34 tests on each Windows server. One test skipped its symbolic-link branch when the fixture user could not create a remote reparse point. The test hardcodes the names `tmp` and `tmp2` for share enumeration. The fixture exported those names in addition to the configurable writable and read-only names.
 
 ### Fixture identifiers and logs

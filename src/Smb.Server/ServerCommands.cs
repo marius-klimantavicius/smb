@@ -299,10 +299,10 @@ internal sealed partial class ServerConnection
                 FileSupersede or FileOverwriteIf => FileOverwritten,
                 _ => FileOpened
             },
-            CreationTime = TimeToFiletime(info.CreationTime),
-            LastAccessTime = TimeToFiletime(info.LastAccess),
-            LastWriteTime = TimeToFiletime(info.LastWrite),
-            ChangeTime = TimeToFiletime(info.ChangeTime),
+            CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
+            LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
+            LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
+            ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime),
             AllocationSize = (ulong)info.Size,
             EndOfFile = (ulong)info.Size,
             FileAttributes = Attributes(info),
@@ -349,10 +349,10 @@ internal sealed partial class ServerConnection
         var response = new CloseResponse { Flags = (ushort)(request.Flags & CloseFlagPostQueryAttrib) };
         if (info is not null)
         {
-            response.CreationTime = TimeToFiletime(info.CreationTime);
-            response.LastAccessTime = TimeToFiletime(info.LastAccess);
-            response.LastWriteTime = TimeToFiletime(info.LastWrite);
-            response.ChangeTime = TimeToFiletime(info.ChangeTime);
+            response.CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime);
+            response.LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess);
+            response.LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite);
+            response.ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime);
             response.AllocationSize = (ulong)info.Size;
             response.EndOfFile = (ulong)info.Size;
             response.FileAttributes = Attributes(info);
@@ -441,10 +441,10 @@ internal sealed partial class ServerConnection
                     EndOfFile = (ulong)info.Size,
                     AllocationSize = (ulong)info.Size,
                     FileAttributes = Attributes(info),
-                    CreationTime = TimeToFiletime(info.CreationTime),
-                    LastAccessTime = TimeToFiletime(info.LastAccess),
-                    LastWriteTime = TimeToFiletime(info.LastWrite),
-                    ChangeTime = TimeToFiletime(info.ChangeTime)
+                    CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
+                    LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
+                    LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
+                    ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
                 };
                 int offset = idBoth ? AppendFileIdBothDirInfo(entries, entry) : AppendFileDirInfo(entries, entry);
                 if (previous != -1)
@@ -484,10 +484,10 @@ internal sealed partial class ServerConnection
             }
             var basic = new FileBasicInformation
             {
-                CreationTime = TimeToFiletime(stat.CreationTime),
-                LastAccessTime = TimeToFiletime(stat.LastAccess),
-                LastWriteTime = TimeToFiletime(stat.LastWrite),
-                ChangeTime = TimeToFiletime(stat.ChangeTime),
+                CreationTime = AsFiletime(stat.CreationTimestamp, stat.CreationTime),
+                LastAccessTime = AsFiletime(stat.LastAccessTimestamp, stat.LastAccess),
+                LastWriteTime = AsFiletime(stat.LastWriteTimestamp, stat.LastWrite),
+                ChangeTime = AsFiletime(stat.ChangeTimestamp, stat.ChangeTime),
                 FileAttributes = Attributes(stat)
             };
             var standard = new FileStandardInformation
@@ -588,10 +588,10 @@ internal sealed partial class ServerConnection
                 {
                     update = new Vfs.SetInfoRequest
                     {
-                        CreationTime = AsTime(basic.CreationTime),
-                        LastAccessTime = AsTime(basic.LastAccessTime),
-                        LastWriteTime = AsTime(basic.LastWriteTime),
-                        ChangeTime = AsTime(basic.ChangeTime),
+                        CreationTimestamp = AsTime(basic.CreationTime),
+                        LastAccessTimestamp = AsTime(basic.LastAccessTime),
+                        LastWriteTimestamp = AsTime(basic.LastWriteTime),
+                        ChangeTimestamp = AsTime(basic.ChangeTime),
                         Attributes = basic.FileAttributes == 0 ? null : basic.FileAttributes
                     };
                 }
@@ -707,14 +707,10 @@ internal sealed partial class ServerConnection
         return StatusSuccess;
     }
 
-    private static DateTimeOffset? AsTime(ulong value)
-    {
-        if (value == 0)
-            return null;
-        if (value <= (ulong)DateTimeOffset.MaxValue.ToFileTime())
-            return new DateTimeOffset(DateTime.FromFileTimeUtc((long)value));
-        throw new WireFormatException("wire: FILETIME is outside the supported range");
-    }
+    private static FiletimeTimestamp? AsTime(ulong value) => value == 0 ? null : FiletimeToTime(value);
+
+    private static ulong AsFiletime(FiletimeTimestamp? exact, DateTimeOffset time) =>
+        exact is { } timestamp ? TimeToFiletime(timestamp) : TimeToFiletime(time);
 
     private static void AppendInfoBuffer(ArrayBufferWriter<byte> output, ReadOnlySpan<byte> data)
     {

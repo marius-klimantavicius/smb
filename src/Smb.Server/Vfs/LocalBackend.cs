@@ -397,12 +397,12 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                         throw new UnauthorizedAccessException("The handle is read-only.");
                     RandomAccess.SetLength(file.SafeFileHandle, request.EndOfFile.Value);
                 }
-                if (request.CreationTime.HasValue || request.LastAccessTime.HasValue || request.LastWriteTime.HasValue)
+                if (request.CreationTimestamp.HasValue || request.LastAccessTimestamp.HasValue ||
+                    request.LastWriteTimestamp.HasValue || request.CreationTime.HasValue ||
+                    request.LastAccessTime.HasValue || request.LastWriteTime.HasValue)
                 {
                     CheckPath(path);
-                    DateTimeOffset modified = Stat(cancellationToken).LastWrite;
-                    File.SetLastAccessTimeUtc(path, (request.LastAccessTime ?? modified).UtcDateTime);
-                    File.SetLastWriteTimeUtc(path, (request.LastWriteTime ?? modified).UtcDateTime);
+                    LocalFileTimes.Set(path, file?.SafeFileHandle ?? directory!, request);
                 }
                 if ((request.Attributes.GetValueOrDefault() & 0x02) != 0)
                 {

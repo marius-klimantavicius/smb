@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Smb.Server/Smb.Server.csproj" />
+    <None Update="Reference/set-info-timestamps.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Reference/set-info-timestamps-windows.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

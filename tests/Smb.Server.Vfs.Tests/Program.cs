@@ -1,11 +1,14 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Smb.Server.Vfs;
+using Filetime = Smb.Wire.Filetime;
+using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
 
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),
     ("Metadata and rename", Metadata),
+    ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Directory enumeration", Enumeration),
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
@@ -102,6 +105,48 @@ static void Metadata()
     }
     Check(file.Stat().Name == "original" && file.Stat().Size == 2);
     file.Close();
+}
+
+static void TimestampPrecision()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    var handle = backend.Open(new("timestamps", CreateDisposition.OverwriteIf));
+    var setter = (ISetInfoer)handle;
+    string path = Path.Combine(root.Path, "timestamps");
+
+    var time = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero);
+    setter.SetInfo(new() { LastAccessTime = time, LastWriteTime = time.AddHours(1) });
+    setter.SetInfo(new() { ChangeTimestamp = Filetime.FiletimeToTime(1) });
+    setter.SetInfo(new());
+    Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime && handle.Stat().LastWrite == time.AddHours(1));
+
+    if (OperatingSystem.IsLinux() && Environment.Is64BitProcess)
+    {
+        using var diskHandle = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
+        string vectors = Path.Combine(AppContext.BaseDirectory, "Reference", "set-info-timestamps.txt");
+        foreach (string line in File.ReadLines(vectors))
+        {
+            string[] values = line.Split(' ');
+            int diskNanoseconds = int.Parse(values[5]);
+            if (diskNanoseconds % 100 == 0)
+                continue;
+
+            var expected = new FiletimeTimestamp(long.Parse(values[4]), diskNanoseconds);
+            setter.SetInfo(new() { LastWriteTimestamp = Filetime.FiletimeToTime(ulong.Parse(values[1])) });
+            Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
+            Check(handle.Stat().LastWrite == expected.ToDateTimeOffset());
+
+            setter.SetInfo(new() { LastAccessTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(time)) });
+            Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
+            Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime);
+
+            setter.SetInfo(new() { CreationTimestamp = Filetime.FiletimeToTime(1) });
+            Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
+            Check(File.GetLastAccessTimeUtc(path) == expected.ToDateTimeOffset().UtcDateTime);
+        }
+    }
+    handle.Close();
 }
 
 static void Enumeration()
@@ -256,6 +301,10 @@ static void ShareLinks()
     Span<byte> read = stackalloc byte[3];
     Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
     Throws<UnauthorizedAccessException>(() => backend.Open(new("alias.txt", CreateDisposition.Overwrite)));
+    var modified = DateTimeOffset.UnixEpoch.AddDays(20_000);
+    ((ISetInfoer)alias).SetInfo(new() { LastWriteTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(modified)) });
+    Check(File.GetLastWriteTimeUtc(target) == modified.UtcDateTime);
+    Check(new System.IO.FileInfo(Path.Combine(root.Path, "alias.txt")).LinkTarget == "regular.txt");
 
     IHandle aliasTree = backend.Open(new("alias-tree", CreateDisposition.Open));
     Check(aliasTree.Stat().Name == "alias-tree" && aliasTree.Stat().IsDir);

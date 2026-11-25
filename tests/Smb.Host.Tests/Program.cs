@@ -5,6 +5,7 @@ using Smb.Server.Vfs;
 TestSparseFiles();
 TestNestedRename();
 TestBytePatterns();
+await MemoryTimestamps.RunAsync();
 await TestFileCredentialsAsync();
 Console.WriteLine("Passed SMB host example tests.");
 

@@ -1,0 +1,92 @@
+using System.Buffers;
+using System.Net;
+using Smb.Authentication;
+using Smb.Host;
+using Smb.Server;
+using Smb.Server.Vfs;
+using Smb.Wire;
+using static System.Buffers.Binary.BinaryPrimitives;
+using static Smb.Wire.FileSystemInformation;
+using static Smb.Wire.WireConstants;
+using SetInfoRequest = Smb.Server.Vfs.SetInfoRequest;
+
+internal static class MemoryTimestamps
+{
+    public static async Task RunAsync()
+    {
+        const string name = "timestamps";
+        var backend = new MemoryBackend();
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", backend)],
+            Authentication = GuestAuthentication.CreateFactory()
+        });
+        _ = server.ListenAndServeAsync();
+        await using var client = await Peer.ConnectGuestAsync(server);
+        await client.TreeConnectAsync("share");
+        var id = new WireId((await client.CreateAsync(name, FileOpenIf)).Body[64..80]);
+
+        var handle = backend.Open(new OpenOptions(name, CreateDisposition.Open));
+        ulong expectedFiletime = 0;
+        FiletimeTimestamp expectedTimestamp = default;
+        string vectors = Path.Combine(AppContext.BaseDirectory, "Reference", "set-info-timestamps.txt");
+        foreach (string line in File.ReadLines(vectors))
+        {
+            string[] fields = line.Split(' ');
+            ulong filetime = ulong.Parse(fields[1]);
+            if (filetime != 0)
+            {
+                expectedFiletime = filetime;
+                expectedTimestamp = new(long.Parse(fields[2]), int.Parse(fields[3]));
+            }
+
+            var basic = new ArrayBufferWriter<byte>();
+            new FileBasicInformation { LastWriteTime = filetime }.Append(basic);
+            await client.SetInfoAsync(id, FileBasicInfoClass, basic.WrittenSpan.ToArray());
+            var metadata = handle.Stat();
+            Verify(metadata.LastWriteTimestamp == expectedTimestamp, $"{fields[0]} stored timestamp");
+            VerifyTimes((await client.QueryInfoAsync(id, InfoFile, FileBasicInfoClass, 40)).Body[8..], expectedFiletime);
+        }
+
+        // The memory example ignores the other SET_INFO timestamp fields.
+        var ignored = new ArrayBufferWriter<byte>();
+        new FileBasicInformation { CreationTime = 1, LastAccessTime = 1, ChangeTime = 1 }.Append(ignored);
+        await client.SetInfoAsync(id, FileBasicInfoClass, ignored.WrittenSpan.ToArray());
+        VerifyTimes((await client.CloseAsync(id)).Body[8..], expectedFiletime);
+        var reopened = await client.CreateAsync(name, FileOpen);
+        VerifyTimes(reopened.Body[8..], expectedFiletime);
+        var directoryId = new WireId((await client.CreateAsync("", FileOpen)).Body[64..80]);
+        VerifyTimes((await client.DirectoryAsync(directoryId, name)).Body[16..], expectedFiletime);
+
+        var legacy = new DateTimeOffset(1969, 1, 2, 3, 4, 5, TimeSpan.FromHours(2));
+        ((ISetInfoer)handle).SetInfo(new SetInfoRequest { LastWriteTime = legacy });
+        var stat = handle.Stat();
+        Verify(stat.LastWrite.EqualsExact(legacy) && stat.LastWriteTimestamp is null, "legacy direct SET_INFO");
+        VerifyTimes((await client.QueryInfoAsync(new WireId(reopened.Body[64..80]), InfoFile, FileBasicInfoClass, 40)).Body[8..],
+            Filetime.TimeToFiletime(legacy));
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        try
+        {
+            ((ISetInfoer)handle).SetInfo(new SetInfoRequest { LastWriteTimestamp = expectedTimestamp }, canceled.Token);
+            throw new InvalidOperationException("Memory SET_INFO accepted cancellation");
+        }
+        catch (OperationCanceledException) { }
+        Verify(handle.Stat().LastWrite.EqualsExact(legacy), "canceled SET_INFO preserved stored timestamp");
+        handle.Close();
+    }
+
+    private static void VerifyTimes(ReadOnlySpan<byte> timestamps, ulong expected)
+    {
+        for (int offset = 0; offset < 32; offset += 8)
+            Verify(ReadUInt64LittleEndian(timestamps[offset..]) == expected, $"FILETIME {expected} at offset {offset}");
+    }
+
+    private static void Verify(bool condition, string description)
+    {
+        if (!condition)
+            throw new InvalidOperationException($"Memory SET_INFO: {description}");
+    }
+}

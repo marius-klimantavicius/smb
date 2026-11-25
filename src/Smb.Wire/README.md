@@ -12,7 +12,7 @@ This project ports the `smb/wire` package of `sonroyaalmerol/go-smb-server` at `
 | `ReadResponseAppend`, `ReadResponseAlloc`, `ReadResponseData`, `ReadResponseSetCount` | Same names on `WireResponses`. Reserve writable storage, fill the data span, and commit the actual count before writing anything else to the same writer. |
 | `WriteResponseAppend`, `QueryInfoResponseAppend`, `SetInfoResponseAppend`, `FlushResponseAppend`, `FileAllInformationAppend`, `LockResponseAppend`, `IoctlResponseAppend` | Same names on `WireResponses`. |
 | `FileInfo`, `UTF16FromBytes`, `UTF16ToBytes`, `AppendFileDirInfo`, `AppendFileIdBothDirInfo`, `SetNextEntryOffset` | `FileInfo` and static methods on `FileSystemInformation` with .NET-style `Utf16` casing. Directory append methods return the offset into the passed writer. |
-| `TimeToFiletime`, `FiletimeToTime` | Methods on `Filetime`. The inverse returns `FiletimeTimestamp`, which preserves the full Unix timestamp and has a `ToDateTimeOffset` conversion for representable dates. |
+| `TimeToFiletime`, `FiletimeToTime` | Methods on `Filetime`. The inverse returns `FiletimeTimestamp`, which preserves the full Unix timestamp. Use `ToDateTimeOffset` or `TryToDateTimeOffset` for representable dates. |
 | `NTError`, `NewNTError`, `Error` | `NtStatusException`, its public constructor, and its `Message` property. |
 
 Variable-length request fields and negotiate context data borrow the supplied message through `ReadOnlyMemory<byte>`. Keep that memory available through the last use of a parsed field. The SMB 3.1.1 negotiate request receives the body alone. Session and file request parsers receive the entire SMB message.
