@@ -82,6 +82,13 @@ internal static class ConfigurationEndpointOrderTests
             endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal), "programmatic admin endpoints");
         if (adminOnly.ToJson() != before)
             throw new InvalidOperationException("The programmatic admin fallback changed the stored configuration.");
+
+        var original = realm with { };
+        var realms = new HashSet<KerberosRealmConfiguration> { realm };
+        await config.GetKdcEndpointsAsync(realm.Name, tcp: true);
+        await config.GetPasswordEndpointsAsync(realm.Name, tcp: true);
+        if (realm != original || !realms.Contains(realm) || !realms.Contains(original))
+            throw new InvalidOperationException("Endpoint lookup changed realm equality or its hash code.");
     }
 
     private static void CheckConcurrentReads(KerberosConfiguration config)

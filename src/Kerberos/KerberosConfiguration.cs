@@ -146,13 +146,13 @@ public sealed record KerberosRealmConfiguration(string Name)
     public IReadOnlyList<string> Kdcs
     {
         get => Volatile.Read(ref kdcs).Hosts;
-        init => kdcs = new(Array.AsReadOnly(value.ToArray()));
+        init => kdcs = new(value);
     }
     public IReadOnlyList<string> AdminServers { get; init; } = [];
     public IReadOnlyList<string> PasswordServers
     {
         get => Volatile.Read(ref passwordServers).Hosts;
-        init => passwordServers = new(Array.AsReadOnly(value.ToArray()));
+        init => passwordServers = new(value);
     }
     public IReadOnlyList<string> MasterKdcs { get; init; } = [];
     public string DefaultDomain { get; init; } = string.Empty;
@@ -198,13 +198,21 @@ public sealed record KerberosRealmConfiguration(string Name)
         }
 
         // Publish a complete reverse preference order for readers and record copies.
-        Volatile.Write(ref current, new(Array.AsReadOnly(hosts), jsonHosts));
+        Volatile.Write(ref current, order with { Hosts = Array.AsReadOnly(hosts), JsonHosts = jsonHosts });
         return endpoints;
     }
 
-    private sealed record EndpointOrder(IReadOnlyList<string> Hosts, IReadOnlyList<string>? JsonHosts = null)
+    private sealed record EndpointOrder(IReadOnlyList<string> Source)
     {
         internal static readonly EndpointOrder Empty = new([]);
+        internal IReadOnlyList<string> Hosts { get; init; } = Array.AsReadOnly(Source.ToArray());
+        internal IReadOnlyList<string>? JsonHosts { get; init; }
+
+        // Lookups change the preference order while a realm may be in a hash collection.
+        public bool Equals(EndpointOrder? other) => other is not null &&
+            EqualityComparer<IReadOnlyList<string>>.Default.Equals(Source, other.Source);
+
+        public override int GetHashCode() => EqualityComparer<IReadOnlyList<string>>.Default.GetHashCode(Source);
     }
 }
 
