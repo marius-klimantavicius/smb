@@ -68,6 +68,23 @@ internal static class AsExchangeSaltTests
                 }
                 if (transport.RequestCount != 2 || verifier.GetSessionTimes(Realm) is not null)
                     throw new InvalidOperationException("Offline verification exchanged a message or stored a session.");
+
+                if (type == EncryptionType.Aes256CtsHmacSha384 && saltCase == "absent")
+                {
+                    var passwordKdc = new FixtureKdc(hint, key);
+                    using var changing = KerberosClient.WithPassword(Username, Realm, Password,
+                        configuration, options with { Transport = passwordKdc });
+                    try
+                    {
+                        await changing.ChangePasswordAsync("fixture-replacement");
+                        throw new InvalidOperationException("Expected the pinned password-change subkey size failure.");
+                    }
+                    catch (KerberosException error) when (passwordKdc.RequestCount == 2 &&
+                        error.Code == KerberosErrorCode.BadIntegrity && error.Message.Contains("24 bytes", StringComparison.Ordinal))
+                    {
+                        // The AS exchange succeeded. The pinned factory fails before contacting the password server.
+                    }
+                }
             }
             catch (Exception error)
             {

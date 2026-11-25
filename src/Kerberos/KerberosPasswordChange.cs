@@ -114,12 +114,6 @@ public sealed record PasswordChangeRequest(ApplicationRequest Application, Kerbe
     {
         ArgumentNullException.ThrowIfNull(sessionKey);
         int subkeySize = KerberosCryptography.GetProfile(sessionKey.Type).ReportedKeySize;
-        return Create(client, realm, newPassword, ticket, sessionKey, clock, subkeySize);
-    }
-
-    internal static (PasswordChangeRequest Request, EncryptionKey ReplySubkey) Create(PrincipalName client,
-        string realm, string newPassword, Ticket ticket, EncryptionKey sessionKey, TimeProvider? clock, int subkeySize)
-    {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(realm);
         ArgumentNullException.ThrowIfNull(ticket);

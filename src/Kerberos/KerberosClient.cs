@@ -555,10 +555,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             EncryptionKey? subkey = null;
             try
             {
-                // The managed client uses the actual key size, including 32 bytes for AES-256/SHA-384.
-                int subkeySize = KerberosCryptography.GetProfile(service.SessionKey.Type).KeySize;
-                (var request, subkey) = PasswordChangeRequest.Create(service.Client, service.ClientRealm,
-                    newPassword, service.Ticket, service.SessionKey, options.TimeProvider, subkeySize);
+                (var request, subkey) = PasswordChangeRequest.Create(Principal, Realm,
+                    newPassword, service.Ticket, service.SessionKey, options.TimeProvider);
                 byte[] encoded = request.Encode();
                 bool tcp = configuration.Defaults.UdpPreferenceLimit == 1 || encoded.Length > configuration.Defaults.UdpPreferenceLimit;
                 KdcTransport passwordTransport = transport as KdcTransport ?? new(configuration);
