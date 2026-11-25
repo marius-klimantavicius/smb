@@ -38,18 +38,26 @@ Each cell lists the **pinned Go client / packaged .NET client**. Both clients of
 
 Unencrypted file workflows returned signed `STATUS_SUCCESS` for CREATE, WRITE, CLOSE, deletion and TREE_DISCONNECT. READ returned success for the data and `STATUS_END_OF_FILE` (`0xc0000011`) at EOF. The seek is a client API result. In required-encryption runs, the final SESSION_SETUP flags were `0x0004` and the successful file exchanges used SMB transforms in both directions. The pinned Go server's successful encrypted runs ended with a plaintext, unsigned LOGOFF success. The managed host and Samba completed LOGOFF in the encrypted exchange.
 
-## Settings and reproduction
+## Settings and verification
 
 All runs used Direct TCP over IPv4 loopback, NTLMv2 as the fixture user `WORKGROUP\alice`, and a fresh writable local-disk `share`. The Go and managed hosts used an SMB 3.1.1 ceiling. Samba allowed SMB2_02 through SMB3_11. Ordinary and encryption runs exchanged signing-enabled mode (`0x0001`). The client-signing runs set `RequireMessageSigning` and sent `0x0002`, and the server-signing runs used the client default and received `0x0003`. Only the required-encryption profile enabled session encryption on the servers. It used AES-128-CCM for every SMB 3 dialect, with cipher ID `0x0001` in all encrypted SMB 3.1.1 NEGOTIATE replies. Separate combined signing-and-encryption settings and other SMB 3.1.1 ciphers were outside this comparison.
 
 - Go client `hirochachacha/go-smb2 v1.1.0` at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, built with Go 1.22.2. Go server `sonroyaalmerol/go-smb-server v0.2.1-0.20260715123731-d07dc723a292` at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, built with Go 1.26.0. The launcher uses the public server options for dialect and encryption. [Module ZIP hashes](../../../docs/upstream-baseline.md#source-integrity) · [Go launcher](dialect-server.go)
-- Managed host and packages built in Release from `3c0b36b0bf2105ae26c4c6359777a25697a87b70`, .NET SDK 10.0.114 and runtime 10.0.14. The consumer restored `Smb.Client` and its four dependencies from a fresh local NuGet feed.
+- Managed host and packages built in Release from `3c0b36b0bf2105ae26c4c6359777a25697a87b70`, .NET SDK 10.0.114 and runtime 10.0.14. The consumer restored `Smb.Client` and its four dependencies from a fresh local NuGet feed. A second run at `47257f2` reproduced the table and is the verification baseline.
 - Samba `samba-server` and `samba-common-tools` at `4.22.10-r0` on `docker.io/library/alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2`, with Podman 3.4.2. The harness ran on Linux x86-64 and ext4 with Python 3.12.3.
 
 ```sh
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
-  --matrix /tmp/smb-dialect-matrix \
-  --managed-revision 3c0b36b0bf2105ae26c4c6359777a25697a87b70
+  --matrix /tmp/smb-dialect-matrix --verify --managed-revision 47257f2
 ```
 
-The output directory must be new. The JSON records completed stages, the first client error, validated readback digests, share residue and Direct TCP metadata for each case. The observer reports SMB command status and the signed bit for unencrypted frames and counts encrypted transforms. The runner exits successfully when it collects the matrix, including the recorded interoperability failures. [Runner](run-client-example.py)
+The output directory must be new. Verification requires all 98 case identities and compares completed stages, the first client error, readback byte count and SHA-256, on-disk share residue, and observed SMB exchanges. The clients check the write count before completing the `write` stage. In the JSON, a `dial` failure with a signed final SESSION_SETUP success identifies **Setup**, and a `mount` failure identifies **Tree** or **EOF** depending on the exchange and client error. Completed encrypted logoff is checked through the client result and encrypted transform counts. A mismatch exits nonzero and reports the affected cases and fields, with the capture and server logs available for review. [Runner and baseline](run-client-example.py)
+
+Use `--verify-capture` to verify a saved capture offline.
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+  --verify-capture /tmp/smb-dialect-matrix/dialect-matrix.json
+```
+
+For an exploratory run, use `--matrix` on its own. `--managed-revision` defaults to `HEAD` and selects a committed revision. The recorder exits successfully when it collects all cases. Run `--verify-capture` on its JSON to review per-case differences from the baseline, including changes that fix inherited failures.

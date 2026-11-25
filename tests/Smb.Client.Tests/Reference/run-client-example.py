@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Compare the pinned Go example workflow with a NuGet-only .NET consumer."""
+"""Record or verify authenticated SMB workflows from pinned Go and packaged .NET clients."""
 
 import argparse
 import asyncio
+from collections import Counter
 from contextlib import contextmanager
 import hashlib
 import json
@@ -14,6 +15,7 @@ import runpy
 import shutil
 import socket
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -33,6 +35,185 @@ PAYLOAD = b"Hello world!"
 READBACK = f"{len(PAYLOAD)}:{hashlib.sha256(PAYLOAD).hexdigest()}"
 ALPINE = "docker.io/library/alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2"
 SAMBA_PACKAGE = "4.22.10-r0"
+PINNED_REVISIONS = {"go_client": CLIENT_REVISION, "go_server": SERVER_REVISION,
+                    "samba_image": ALPINE, "samba_packages": SAMBA_PACKAGE}
+
+BASELINE_REVISION = "47257f2"
+# Each pair is Go client / packaged .NET client.
+BASELINE = """\
+# policy         dialect  Go host        managed host   Samba
+ordinary         0202     tree/setup     tree/setup     pass/pass
+ordinary         0210     tree/setup     tree/setup     pass/pass
+ordinary         0300     logoff/logoff  pass/pass      pass/pass
+ordinary         0302     logoff/logoff  pass/pass      pass/pass
+ordinary         0311     tree/setup     tree/setup     pass/pass
+client-signing   0202     tree/setup     tree/setup     pass/pass
+client-signing   0210     tree/setup     tree/setup     pass/pass
+client-signing   0300     logoff/logoff  pass/pass      pass/pass
+client-signing   0302     logoff/logoff  pass/pass      pass/pass
+client-signing   0311     tree/setup     tree/setup     pass/pass
+server-signing   0202     -              tree/setup     pass/pass
+server-signing   0210     -              tree/setup     pass/pass
+server-signing   0300     -              pass/pass      pass/pass
+server-signing   0302     -              pass/pass      pass/pass
+server-signing   0311     -              tree/setup     pass/pass
+encryption       0300     pass/pass      pass/pass      pass/pass
+encryption       0302     pass/pass      pass/pass      pass/pass
+encryption       0311     eof/setup      eof/setup      pass/pass
+"""
+IDENTITY = ("host", "client", "dialect", "policy")
+UNVERIFIED = "invalid response error: unverified packet returned"
+FAILURES = {
+    "setup": {"stage": "dial", "error": UNVERIFIED},
+    "tree": {"stage": "mount", "error": UNVERIFIED},
+    "eof": {"stage": "mount", "error": "connection error: EOF"},
+    "logoff": {"stage": "logoff", "error": UNVERIFIED},
+}
+
+
+def baseline_cases():
+    for line in BASELINE.splitlines():
+        if line.startswith("#"):
+            continue
+        policy, dialect, *pairs = line.split()
+        for host, pair in zip(("go", "managed", "samba"), pairs, strict=True):
+            if pair == "-":
+                continue
+            for client, outcome in zip(("go", "managed"), pair.split("/"), strict=True):
+                yield (host, client, dialect, policy), outcome
+
+
+def expected_wire(host, client, dialect, policy, outcome):
+    encrypted = policy == "encryption"
+    client_mode = "0002" if policy == "client-signing" else "0001"
+    server_mode = "0003" if policy == "server-signing" else "0001"
+    session_flags = "0004" if encrypted else "0000"
+    capabilities = 0x04
+    if host == "samba":
+        capabilities = 0x01 if dialect == "0202" else 0x07
+    # Samba uses the negotiate cipher context for SMB 3.1.1 encryption.
+    if encrypted and (dialect != "0311" or host != "samba"):
+        capabilities |= 0x40
+    cipher = " cipher=0x0001" if encrypted and dialect == "0311" else ""
+    challenge_flags = "e28a8215" if host == "samba" else "62888235"
+    authenticate_flags = "e2888215" if host == "samba" else "62888215"
+
+    wire = Counter({
+        ("request", f"NEGOTIATE signed=False offers=0x{dialect} security=0x{client_mode}"): 1,
+        ("response", f"NEGOTIATE signed=False status=0x00000000 dialect=0x{dialect} "
+                     f"security=0x{server_mode} caps=0x{capabilities:08x}{cipher}"): 1,
+        ("request", "SESSION_SETUP signed=False token=NTLMSSP-1 ntlm-flags=0xe2888215"): 1,
+        ("response", "SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 "
+                     f"ntlm-flags=0x{challenge_flags}"): 1,
+        ("request", f"SESSION_SETUP signed=False token=NTLMSSP-3 ntlm-flags=0x{authenticate_flags}"): 1,
+        ("response", f"SESSION_SETUP signed=True status=0x00000000 session_flags=0x{session_flags}"): 1,
+    })
+    if outcome == "tree":
+        wire["request", "TREE_CONNECT signed=True"] = 1
+        wire["response", "TREE_CONNECT signed=True status=0xc0000022"] = 1
+    if outcome == "eof":
+        wire["request", "ENCRYPTED_TRANSFORM"] = 1
+    if outcome in ("pass", "logoff"):
+        commands = {"TREE_CONNECT": 1, "CREATE": 2, "WRITE": 1, "READ": 2, "CLOSE": 2,
+                    "SET_INFO": 1, "TREE_DISCONNECT": 1, "LOGOFF": 1}
+        if client == "managed":
+            commands["QUERY_INFO"] = 1
+        if encrypted:
+            transforms = sum(commands.values())
+            wire["request", "ENCRYPTED_TRANSFORM"] = transforms
+            wire["response", "ENCRYPTED_TRANSFORM"] = transforms
+            if host == "go":
+                wire["response", "ENCRYPTED_TRANSFORM"] -= 1
+                wire["response", "LOGOFF signed=False status=0x00000000"] = 1
+        else:
+            for command, count in commands.items():
+                wire["request", f"{command} signed=True"] = count
+                wire["response", f"{command} signed=True status=0x00000000"] = count
+            wire["response", "READ signed=True status=0x00000000"] = 1
+            wire["response", "READ signed=True status=0xc0000011"] = 1
+    return wire
+
+
+def wire_counts(entries):
+    counts = Counter()
+    if not isinstance(entries, list):
+        raise ValueError("expected a list of wire entries")
+    for entry in entries:
+        if (not isinstance(entry, list) or len(entry) != 3 or entry[0] not in ("request", "response") or
+                not isinstance(entry[1], str) or type(entry[2]) is not int or entry[2] <= 0):
+            raise ValueError(f"invalid wire entry {entry!r}")
+        direction, description, count = entry
+        if (direction, description) in counts:
+            raise ValueError(f"duplicate wire entry {direction} {description}")
+        counts[direction, description] = count
+    return counts
+
+
+def verify_matrix(report):
+    if not isinstance(report, dict) or not isinstance(report.get("cases"), list):
+        raise ValueError("expected a matrix report with a cases list")
+    expected = dict(baseline_cases())
+    differences = []
+
+    def compare(label, wanted, observed):
+        if wanted != observed:
+            differences.append(f"{label}: expected {wanted!r}, observed {observed!r}")
+
+    revisions = report.get("revisions")
+    if not isinstance(revisions, dict):
+        raise ValueError("expected matrix revision metadata")
+    for key, revision in PINNED_REVISIONS.items():
+        compare(f"revisions.{key}", revision, revisions.get(key))
+    compare("payload_sha256", READBACK.split(":")[1], report.get("payload_sha256"))
+
+    seen = set()
+    for index, case in enumerate(report["cases"], 1):
+        if not isinstance(case, dict) or any(not isinstance(case.get(key), str) for key in IDENTITY):
+            differences.append(f"case {index}: expected string fields {', '.join(IDENTITY)}")
+            continue
+        identity = tuple(case[key] for key in IDENTITY)
+        label = "/".join(identity)
+        if identity in seen:
+            differences.append(f"{label}: duplicate case")
+            continue
+        seen.add(identity)
+        if identity not in expected:
+            differences.append(f"{label}: unexpected case")
+            continue
+
+        outcome = expected[identity]
+        failure = None if outcome == "pass" else FAILURES[outcome]
+        stop = failure["stage"] if failure else "complete"
+        compare(f"{label} completed", list(STAGES[:STAGES.index(stop)]), case.get("completed"))
+        compare(f"{label} failure", failure, case.get("failure", "<missing>"))
+        readback = READBACK if outcome in ("pass", "logoff") else None
+        compare(f"{label} readback", readback, case.get("readback", "<missing>"))
+        compare(f"{label} share residue", [], case.get("share_residue"))
+        try:
+            observed_wire = wire_counts(case.get("wire"))
+        except ValueError as error:
+            differences.append(f"{label} wire: {error}")
+            continue
+        wanted_wire = expected_wire(*identity, outcome)
+        for direction, description in sorted(wanted_wire.keys() | observed_wire.keys()):
+            key = direction, description
+            compare(f"{label} wire {direction} {description}", wanted_wire[key], observed_wire[key])
+
+    for identity in sorted(expected.keys() - seen):
+        differences.append(f"{'/'.join(identity)}: missing case")
+    if differences:
+        print(f"Matrix differs from the {BASELINE_REVISION} baseline ({len(differences)} differences).",
+              file=sys.stderr)
+        for difference in differences:
+            print(f"  {difference}", file=sys.stderr)
+        return 1
+
+    outcomes = Counter(expected.values())
+    print(f"All {len(expected)} cases match the {BASELINE_REVISION} baseline. "
+          f"{outcomes['pass']} completed through logoff. Reproduced {outcomes['setup']} expected failures at "
+          f"session setup, {outcomes['tree']} signature errors and {outcomes['eof']} EOFs at tree connect, "
+          f"and {outcomes['logoff']} failures at logoff.")
+    return 0
 
 
 def go_env(version):
@@ -106,7 +287,7 @@ def build_consumer(scratch, repo):
 def run_default(scratch, clients, hosts):
     for host, command in hosts.items():
         option = "-" if host == "go" else "--"
-        logoff = "invalid response error: unverified packet returned" if host == "go" else ""
+        logoff = UNVERIFIED if host == "go" else ""
         for client, client_command in clients.items():
             root = Path(tempfile.mkdtemp(dir=scratch))
             flags = [option + "addr", "127.0.0.1:0", option + "dir", str(root)]
@@ -202,24 +383,8 @@ def record_case(host, client, command, target, root, dialect, policy, proxy):
     complete = result.returncode == 0
     if (not stages or tuple(stages) != STAGES[:len(stages)] or
             complete != (stages[-1] == "complete") or complete == bool(result.stderr.strip()) or
-            readback != ([READBACK] if "close" in stages else [])):
+            len(readback) != (1 if "close" in stages else 0)):
         raise RuntimeError(f"Invalid stage output for {host}/{client}/{dialect}/{policy}: {result}")
-    requests = [entry for direction, entry in counts if direction == "request"]
-    responses = [entry for direction, entry in counts if direction == "response"]
-    mode = "0002" if signing == "required" else "0001"
-    if not any(f"offers=0x{dialect} security=0x{mode}" in entry for entry in requests):
-        raise RuntimeError(f"Missing pinned dialect or signing request: {requests}")
-    negotiated = [entry for entry in responses if entry.startswith("NEGOTIATE") and "status=0x00000000" in entry]
-    expected_server_mode = "0003" if policy == "server-signing" else "0001"
-    if negotiated and not any(f"dialect=0x{dialect} security=0x{expected_server_mode}" in entry
-                              for entry in negotiated):
-        raise RuntimeError(f"Unexpected server dialect or signing policy: {responses}")
-    expected_session_flags = "0004" if policy == "encryption" else "0000"
-    if "mount" in stages and (
-            not negotiated or not any("token=NTLMSSP-3" in entry for entry in requests) or
-            not any(f"session_flags=0x{expected_session_flags}" in entry
-                    and "status=0x00000000" in entry for entry in responses)):
-        raise RuntimeError(f"Missing authenticated session or expected encryption policy: {counts}")
     return {"host": host, "client": client, "dialect": dialect, "policy": policy,
             "completed": stages[:-1], "readback": readback[0] if readback else None,
             "failure": None if complete else {"stage": stages[-1], "error": result.stderr.strip()},
@@ -262,8 +427,7 @@ def run_matrix(scratch, output, clients, hosts, revision):
                     root.rename(fixture / f"{dialect}-{client}")
 
     report = {
-        "revisions": {"go_client": CLIENT_REVISION, "go_server": SERVER_REVISION, "managed": revision,
-                      "samba_image": ALPINE, "samba_packages": SAMBA_PACKAGE},
+        "revisions": {**PINNED_REVISIONS, "managed": revision},
         "toolchains": {"platform": platform.platform(), "python": platform.python_version(),
                        "go_client": version(["go", "version"], env=go_env("go1.22.2"), cwd=scratch),
                        "go_server": version(["go", "version"], env=go_env("go1.26.0"), cwd=scratch),
@@ -274,6 +438,7 @@ def run_matrix(scratch, output, clients, hosts, revision):
         "cases": cases,
     }
     (output / "dialect-matrix.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
 
 
 def version(command, **options):
@@ -282,9 +447,20 @@ def version(command, **options):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--matrix", type=Path, help="write the per-dialect results and server logs to a new directory")
+    matrix = parser.add_mutually_exclusive_group()
+    matrix.add_argument("--matrix", type=Path, help="write the per-dialect results and server logs to a new directory")
+    matrix.add_argument("--verify-capture", type=Path, metavar="JSON", help="verify a saved dialect matrix")
+    parser.add_argument("--verify", action="store_true", help="verify the new capture from --matrix")
     parser.add_argument("--managed-revision", default="HEAD", help="managed source revision for the matrix")
     args = parser.parse_args()
+    if args.verify and not args.matrix:
+        parser.error("--verify requires --matrix")
+    if args.verify_capture:
+        try:
+            return verify_matrix(json.loads(args.verify_capture.read_text()))
+        except (OSError, ValueError) as error:
+            print(f"{args.verify_capture}: {error}", file=sys.stderr)
+            return 1
     with tempfile.TemporaryDirectory(prefix="smb-client-example-") as tmp:
         scratch = Path(tmp)
         repo = REPO
@@ -314,10 +490,13 @@ def main():
         clients = {"go": [str(go_client)], "managed": ["dotnet", str(consumer)]}
         hosts = {"go": [str(go_server)], "managed": ["dotnet", str(host_dll), "ntlm-auth"]}
         if args.matrix:
-            run_matrix(scratch, args.matrix, clients, hosts, revision)
+            report = run_matrix(scratch, args.matrix, clients, hosts, revision)
+            if args.verify:
+                return verify_matrix(report)
         else:
             run_default(scratch, clients, hosts)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
