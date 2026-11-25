@@ -300,6 +300,7 @@ var uncompressedClaim = KerberosPac.DecodeClaims(Fixture("pac-claims-string")).S
 Equal(uncompressedClaim.Id, compressedClaims.Sources[0].Claims[0].Id);
 Equal(uncompressedClaim.Values[0], compressedClaims.Sources[0].Claims[0].Values[0]);
 
+PinnedCryptoTests.Run();
 foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profiles.txt")))
 {
     string[] fields = line.Split(' ');

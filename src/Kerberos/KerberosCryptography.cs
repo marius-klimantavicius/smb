@@ -155,14 +155,7 @@ public static class KerberosCryptography
         }
 
         if (IsSha2(profile))
-        {
-            string prefix = Sha2Salt(profile, string.Empty);
-            int prefixSize = Encoding.UTF8.GetByteCount(prefix);
-            byte[] prefixedSalt = new byte[checked(prefixSize + salt.Length)];
-            Encoding.UTF8.GetBytes(prefix, prefixedSalt);
-            salt.CopyTo(prefixedSalt.AsSpan(prefixSize));
-            salt = prefixedSalt;
-        }
+            salt = Sha2Salt(profile, salt);
 
         byte[] initial = DerivePbkdf2(profile, password, salt, iterations ?? (uint)profile.DefaultIterations);
         try { return new(type, DeriveKey(type, initial, "kerberos"u8)); }
@@ -196,6 +189,16 @@ public static class KerberosCryptography
         => iterations.ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
 
     public static string Sha2Salt(EncryptionProfile profile, string salt) => profile.Name + "\0" + salt;
+
+    internal static byte[] Sha2Salt(EncryptionProfile profile, ReadOnlySpan<byte> salt)
+    {
+        string prefix = Sha2Salt(profile, string.Empty);
+        int prefixSize = Encoding.UTF8.GetByteCount(prefix);
+        byte[] prefixedSalt = new byte[checked(prefixSize + salt.Length)];
+        Encoding.UTF8.GetBytes(prefix, prefixedSalt);
+        salt.CopyTo(prefixedSalt.AsSpan(prefixSize));
+        return prefixedSalt;
+    }
 
     public static byte[] ChecksumUsage(uint usage) => Usage(usage, 0x99);
 
@@ -479,10 +482,12 @@ public static class KerberosCryptography
         }
     }
 
-    private static byte[] EncryptMessage(EncryptionProfile profile, ReadOnlySpan<byte> message,
+    internal static byte[] EncryptMessage(EncryptionProfile profile, ReadOnlySpan<byte> message,
         byte[] key, uint usage, ReadOnlySpan<byte> confounder)
     {
         ValidateKey(profile, key);
+        if (confounder.Length != profile.ConfounderSize)
+            throw new ArgumentException("The confounder must match the profile's confounder size.", nameof(confounder));
         int length = checked(confounder.Length + message.Length);
         if (profile == Des3)
             length = checked((length + 7) / 8 * 8);

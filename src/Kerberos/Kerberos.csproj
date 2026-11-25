@@ -9,6 +9,9 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Kerberos.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <None Update="README.md" Pack="true" PackagePath="" />
     <None Update="PORT-COVERAGE.md" Pack="true" PackagePath="" />
     <None Update="REFERENCE-API.md" Pack="true" PackagePath="" />

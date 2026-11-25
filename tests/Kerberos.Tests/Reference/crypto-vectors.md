@@ -1,0 +1,40 @@
+# Pinned gokrb5 crypto vectors
+
+The managed suite replays the 70 published vector cases from the 15 crypto tests listed below at gokrb5 v8.4.4, commit `47cd2e7744531465a983bf457bac38e6ad8f4684`. Each vector table retains upstream row order and reports the row number on failure. The inputs are published RFC and Go test fixtures. [Pinned crypto source](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto)
+
+| Package | Go test | Rows | Managed assertions |
+| --- | --- | ---: | --- |
+| `crypto` | `TestAes128CtsHmacSha196_StringToKey` | 7 | PBKDF2 and final key for 1, 2 and 1200 iterations with `ATHENA.MIT.EDUraeburn`, 5 with the eight-byte salt, 1200 with 64-byte and 65-byte passphrases, and 50 with U+1D11E. [String-to-key tests](../PinnedCryptoStringToKeyTests.cs) |
+| `crypto` | `TestAes256CtsHmacSha196_StringToKey` | 7 | PBKDF2 and final key for the same seven inputs with the AES-256 profile. [String-to-key tests](../PinnedCryptoStringToKeyTests.cs) |
+| `crypto` | `TestAes128CtsHmacSha256128_StringToKey` | 1 | Exact prefixed salt bytes and final key with binary RFC salt and 32768 iterations. [String-to-key tests](../PinnedCryptoStringToKeyTests.cs) |
+| `crypto` | `TestAes256CtsHmacSha384192_StringToKey` | 1 | AES-256-SHA384 prefix and 32-byte final key with the same binary salt and iteration count. [String-to-key tests](../PinnedCryptoStringToKeyTests.cs) |
+| `crypto` | `TestAes128CtsHmacSha256128_DeriveKey` | 3 | Exact Kc, Ke and Ki with key usage 2. [AES-SHA2 tests](../PinnedAesSha2Tests.cs) |
+| `crypto` | `TestAes256CtsHmacSha384192_DeriveKey` | 3 | Exact Kc, Ke and Ki with key usage 2, including 32-byte Ke and 24-byte Kc and Ki. [AES-SHA2 tests](../PinnedAesSha2Tests.cs) |
+| `crypto` | `TestAes128CtsHmacSha256128_VerifyIntegrity` | 1 | Published checksum for bytes 0 through 20 with key usage 2, plus `VerifyChecksum`. [AES-SHA2 tests](../PinnedAesSha2Tests.cs) |
+| `crypto` | `TestAes256CtsHmacSha384192_VerifyIntegrity` | 1 | Published checksum for the same bytes and key usage with the AES-256-SHA384 profile, plus `VerifyChecksum`. [AES-SHA2 tests](../PinnedAesSha2Tests.cs) |
+| `crypto` | `TestAes128CtsHmacSha256128_Cypto` | 4 | Raw AES encrypt and decrypt, integrity verification of published ciphertext through `Decrypt`, randomized message round trip, exact HMAC and complete ciphertext with each published confounder. Payload lengths are 0, 6, 16 and 21 bytes. [AES-SHA2 tests](../PinnedAesSha2Tests.cs) |
+| `crypto` | `TestAes256CtsHmacSha384192_Cypto` | 4 | The same assertions at all four payload lengths with AES-256-SHA384 confounders and expected bytes. [AES-SHA2 tests](../PinnedAesSha2Tests.cs) |
+| `crypto` | `TestDes3CbcSha1Kd_DR_DK` | 9 | DR and DK bytes for each base key and label. The labels end in `55`, end in `aa` or spell `kerberos`. [RFC 3961 tests](../PinnedRfc3961Tests.cs) |
+| `crypto` | `TestDes3CbcSha1Kd_StringToKey` | 5 | Key bytes for the three ASCII rows, the U+00DF row with a Unicode salt and the U+1D11E row. [String-to-key tests](../PinnedCryptoStringToKeyTests.cs) |
+| `crypto/rfc3961` | `TestFixWeakKey` | 16 | Four weak keys, eleven semi-weak keys and the non-weak control. Each eight-byte subkey is mapped back to its seven-byte seed and checked through `RandomToKey` in all three subkey positions. [RFC 3961 tests](../PinnedRfc3961Tests.cs) |
+| `crypto/rfc3961` | `Test_nfold` | 7 | Exact output for all published inputs and their respective lengths of 64, 56, 64, 168, 192, 168 and 168 bits. The managed API accepts lengths in bytes. [RFC 3961 tests](../PinnedRfc3961Tests.cs) |
+| `crypto/rfc4757` | `TestStringToKey` | 1 | Exact RC4-HMAC key for `foo`. [Profile tests](../PinnedCryptoTests.cs) |
+
+The managed checks also verify all six encryption profile sizes and signed checksum identifiers, including RC4-HMAC's `-138` and the AES-256-SHA384 profile's 24-byte reported size and 32-byte encryption key. Separate assertions check iteration parameter parsing with the high bit set and formatting of the maximum unsigned wire value. [Profile tests](../PinnedCryptoTests.cs)
+
+The existing cryptographic outputs matched every published vector. The tests access the library's raw-salt and explicit-confounder paths as internals to exercise the implementations used by the client and randomized message encryption.
+
+## Verification
+
+The Release build and all nine offline managed suites passed on Linux x64 with .NET SDK 10.0.114. The archived upstream module passed 12 tests in `crypto`, two in `crypto/rfc3961` and one in `crypto/rfc4757` with Go 1.22.2.
+
+```sh
+dotnet run --project tests/Kerberos.Tests -c Release
+```
+
+From the pinned upstream `v8` module, run the following.
+
+```sh
+INTEGRATION=0 TESTAD=0 TESTPRIVILEGED=0 \
+  go test -mod=readonly -count=1 ./crypto ./crypto/rfc3961 ./crypto/rfc4757
+```
