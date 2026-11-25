@@ -30,6 +30,8 @@ The 98-case dialect matrix at `47257f2` reproduced every recorded stage, error, 
 
 All ten Linux Release suites passed at `47257f2`, including the open-writer regression for both Direct TCP read paths and the host flag tests. The seven packages, three independent consumers and both host publish layouts passed at `53fb4ac`, including editable client error fields. [Transport regression](../tests/Smb.Transport.Tests/Program.cs) · [Package verification](../tests/packaging/verify.py)
 
+All ten Release suites at `8ed467e` passed on Windows Server 2022 and 2025, including both open-writer transport cases and the host flag tests. The same revision passed the pinned Go server replay on Linux. [Transport cases](../tests/Smb.Transport.Tests/Program.cs) · [Pinned replay](../tests/Smb.Server.Tests/compare-pinned-go.sh)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.

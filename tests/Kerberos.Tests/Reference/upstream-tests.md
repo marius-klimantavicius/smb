@@ -66,9 +66,11 @@ print(f"{len(mapped)} top-level entries and {len(subs)} subtests reconciled")
 PYTHON
 ```
 
-## Next verification work
+## Live client evidence and remaining assertions
 
-The [client fixture report](client-upstream-verification.md) records the named cases against MIT 1.6.3, 1.15.1 and 1.16.1, single-domain Samba AD, Apache and native FILE caches. The system resolver and challenge-free Windows AD login passed. The two-domain trust still has a partial result for the RC4-only session enctype.
+The [client fixture report](client-upstream-verification.md) records the named cases against MIT 1.6.3, 1.15.1 and 1.16.1, single-domain Samba AD, Apache and native FILE caches. System resolver discovery and challenge-free Windows AD login passed. Both clients obtained a cross-domain service ticket with session enctype 23 on the Windows Server 2022 and 2025 trust fixture. [Windows trust results](ad-trust/windows.md)
+
+Five top-level cases have partial coverage. Two [message cases](#messages) and two [PAC cases](#pac) lack an assertion on an embedded key value. The [service BadMatch case](#service) checks the principal comparison directly and still needs evidence through the public service verifier.
 
 ## Package mappings
 
@@ -122,7 +124,7 @@ The [client fixture report](client-upstream-verification.md) records the named c
 | [`TestResolveRealm`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf_test.go#L639) | Local | Managed | See the upstream input, expected configuration and named assertions in the [configuration mapping](config-api.md). |
 | [`TestJSON`](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/config/krb5conf_test.go#L666) | Local | Managed | See the upstream input, expected configuration and named assertions in the [configuration mapping](config-api.md). |
 
-The only upstream `t.Run` table contributes these six additional named results. All six passed in the focused Go run. The managed configuration checks use other hostnames for exact, suffix and unmapped lookups. [Go table][realm] · [Managed resolution assertions](../ConfigurationJsonTests.cs#L188) · [Nested suffix assertion](../Program.cs#L196)
+The upstream `t.Run` table contributes six additional named results. The pinned Go test and the managed Release suite at `8ed467e` passed all six original hostnames and expected realms. [Go table][realm] · [Managed resolution assertions](../UpstreamConfigurationTests.cs)
 
 | Go subtest | Expected realm | Managed evidence |
 | --- | --- | --- |
@@ -130,8 +132,8 @@ The only upstream `t.Run` table contributes these six additional named results. 
 | `TestResolveRealm/hostname1.example.com` | `EXAMPLE.COM` | Managed. An exact hostname mapping resolves the host. |
 | `TestResolveRealm/hostname2.example.com` | `TEST.GOKRB5` | Managed. A host-specific mapping overrides the suffix. |
 | `TestResolveRealm/one.two.three.example.com` | `EXAMPLE.COM` | Managed. A nested host resolves through its ancestor suffix. |
-| `TestResolveRealm/.test.gokrb5` | `TEST.GOKRB5` | Uncovered. No direct lookup assertion for the leading-dot input. |
-| `TestResolveRealm/foo.testlowercase.org` | `lowercase.org` | Uncovered. No resolution assertion for preserving this lowercase realm value. |
+| `TestResolveRealm/.test.gokrb5` | `TEST.GOKRB5` | Managed. The leading-dot input resolves to its configured realm. |
+| `TestResolveRealm/foo.testlowercase.org` | `lowercase.org` | Managed. The configured realm retains its lowercase spelling. |
 
 ### `credentials`
 
