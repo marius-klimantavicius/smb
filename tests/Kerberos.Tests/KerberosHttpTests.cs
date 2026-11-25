@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using Smb.Kerberos;
 
@@ -154,7 +155,7 @@ internal static class KerberosHttpTests
         }
     }
 
-    public static async Task RunLiveAsync(KerberosClient kerberos, KerberosService service, string spn, string username)
+    public static async Task RunLiveAsync(KerberosClient kerberos, KerberosService service, Keytab keytab, string spn, string username)
     {
         var options = new KerberosCookieOptions { Secure = false };
         var sessions = new KerberosCookieSessions(CookieName, options, FixtureSigningKey, FixtureEncryptionKey);
@@ -187,15 +188,10 @@ internal static class KerberosHttpTests
         Equal(Completed, post.Headers.WwwAuthenticate.Single().ToString());
         Equal("form+field=upload+value", await post.Content.ReadAsStringAsync());
 
-        using var rawClient = new HttpClient(new HttpClientHandler { UseCookies = false });
-        KerberosClientContext raw = await kerberos.CreateSpnegoTokenAsync(spn, wrapSpnego: false);
-        System.Security.Cryptography.CryptographicOperations.ZeroMemory(raw.SessionKey.Value);
-        string authorization = "Negotiate " + Convert.ToBase64String(raw.Token);
-        using HttpResponseMessage rawAccepted = await host.SendAsync(rawClient, authorization);
-        Equal(HttpStatusCode.OK, rawAccepted.StatusCode);
-        using HttpResponseMessage replay = await host.SendAsync(rawClient, authorization);
-        Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
-        Equal(Rejected, replay.Headers.WwwAuthenticate.Single().ToString());
+        using var rawClient = new HttpClient(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(10) };
+        await CheckLiveReplayAsync(kerberos, service, spn, rawClient);
+        await CheckMultipartUploadAsync(kerberos, host.Address, spn);
+        await CheckInferredHeadersAsync(kerberos, service, keytab, username);
 
         using var failingHost = new LoopbackServer(service, new KerberosCookieSessions(CookieName,
             options with { MaxLength = 128 }, FixtureSigningKey));
@@ -204,6 +200,103 @@ internal static class KerberosHttpTests
         using HttpResponseMessage failure = await rawClient.SendAsync(failingRequest);
         Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
         Equal("Internal Server Error\n", await failure.Content.ReadAsStringAsync());
+    }
+
+    private static async Task CheckLiveReplayAsync(KerberosClient kerberos, KerberosService service, string spn, HttpClient http)
+    {
+        using var host = new LoopbackServer(service, workers: 4);
+        using var request = new HttpRequestMessage(HttpMethod.Get, host.Address);
+        using (HttpResponseMessage missing = await http.SendAsync(request))
+        {
+            Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
+            Equal("Negotiate", missing.Headers.WwwAuthenticate.Single().ToString());
+        }
+
+        using var manualRequest = new HttpRequestMessage(HttpMethod.Get, host.Address);
+        await KerberosHttp.SetAuthorizationAsync(manualRequest, kerberos, spn);
+        string wrapped = manualRequest.Headers.Authorization!.ToString();
+        string raw = await CreateHeaderAsync(wrapSpnego: false);
+        await CheckAsync(wrapped, HttpStatusCode.OK);
+        await CheckAsync(wrapped, HttpStatusCode.Unauthorized);
+        await CheckAsync(raw, HttpStatusCode.OK);
+        await CheckAsync(wrapped, HttpStatusCode.Unauthorized);
+        await CheckAsync(raw, HttpStatusCode.Unauthorized);
+
+        string first = await CreateHeaderAsync(wrapSpnego: true);
+        string second = await CreateHeaderAsync(wrapSpnego: true);
+        await Task.WhenAll(CheckAsync(first, HttpStatusCode.OK), CheckAsync(second, HttpStatusCode.OK));
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(index =>
+            CheckAsync(index % 2 == 0 ? first : second, HttpStatusCode.Unauthorized)));
+
+        async Task CheckAsync(string authorization, HttpStatusCode expected)
+        {
+            using HttpResponseMessage response = await host.SendAsync(http, authorization);
+            Equal(expected, response.StatusCode);
+            Equal(expected == HttpStatusCode.OK ? Completed : Rejected, response.Headers.WwwAuthenticate.Single().ToString());
+        }
+
+        async Task<string> CreateHeaderAsync(bool wrapSpnego)
+        {
+            KerberosClientContext context = await kerberos.CreateSpnegoTokenAsync(spn, wrapSpnego: wrapSpnego);
+            CryptographicOperations.ZeroMemory(context.SessionKey.Value);
+            return "Negotiate " + Convert.ToBase64String(context.Token);
+        }
+    }
+
+    private static async Task CheckMultipartUploadAsync(KerberosClient kerberos, Uri address, string spn)
+    {
+        byte[] file = new byte[10240];
+        new Random(42).NextBytes(file);
+        using var multipart = new MultipartFormDataContent("gokrb5-upload-fixture");
+        var content = new ByteArrayContent(file);
+        content.Headers.ContentType = new("application/octet-stream");
+        multipart.Add(content, "file", "fixture.bin");
+        byte[] expected = await multipart.ReadAsByteArrayAsync();
+
+        using var client = new KerberosHttpClient(kerberos, spn);
+        using HttpResponseMessage response = await client.PostAsync(address, multipart);
+        Equal(HttpStatusCode.OK, response.StatusCode);
+        Equal(Completed, response.Headers.WwwAuthenticate.Single().ToString());
+        Equal(multipart.Headers.ContentType!.ToString(), response.Content.Headers.ContentType!.ToString());
+        if (!(await response.Content.ReadAsByteArrayAsync()).AsSpan().SequenceEqual(expected))
+            throw new InvalidOperationException("Authenticated multipart upload changed the encoded file body.");
+    }
+
+    private static async Task CheckInferredHeadersAsync(KerberosClient kerberos, KerberosService service, Keytab keytab, string username)
+    {
+        string[] hosts = ["host.test.gokrb5", "cname.test.gokrb5"];
+        string[] availableHosts = hosts.Where(host => keytab.Entries.Any(entry => entry.Realm == kerberos.Realm &&
+            entry.Principal.ToString() == "HTTP/" + host)).ToArray();
+        if (availableHosts.Length == 0)
+            return;
+
+        using var server = new LoopbackServer(service);
+        using var http = new HttpClient(new LoopbackTransport(server.Address)) { Timeout = TimeSpan.FromSeconds(10) };
+        using var client = new KerberosHttpClient(kerberos, http: http);
+        foreach (string host in availableHosts)
+        {
+            Uri origin = new UriBuilder(server.Address) { Host = host }.Uri;
+            var protectedPath = new Uri(origin, "modkerb/index.html");
+            using (HttpResponseMessage anonymous = await http.GetAsync(protectedPath))
+                Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+            using var manualRequest = new HttpRequestMessage(HttpMethod.Get, protectedPath);
+            await KerberosHttp.SetAuthorizationAsync(manualRequest, kerberos);
+            using (HttpResponseMessage manual = await http.SendAsync(manualRequest))
+                await CheckIdentityAsync(manual);
+
+            foreach (string path in new[] { "modgssapi", "redirect" })
+            {
+                using HttpResponseMessage automatic = await client.GetAsync(new Uri(origin, path));
+                await CheckIdentityAsync(automatic);
+            }
+        }
+
+        async Task CheckIdentityAsync(HttpResponseMessage response)
+        {
+            Equal(HttpStatusCode.OK, response.StatusCode);
+            Equal(Completed, response.Headers.WwwAuthenticate.Single().ToString());
+            Equal(username, (await response.Content.ReadAsStringAsync()).Split('|')[0]);
+        }
     }
 
     private static Keytab ServiceKeytab()
@@ -237,13 +330,14 @@ internal static class KerberosHttpTests
         private readonly HttpListener listener = new();
         private readonly KerberosService service;
         private readonly IKerberosHttpSessions? sessions;
+        private readonly Task server;
 
-        public LoopbackServer(KerberosService service, IKerberosHttpSessions? sessions = null)
+        public LoopbackServer(KerberosService service, IKerberosHttpSessions? sessions = null, int workers = 1)
         {
             this.service = service;
             this.sessions = sessions;
             Address = StartLoopbackListener(listener);
-            _ = Task.Run(RunAsync);
+            server = Task.WhenAll(Enumerable.Range(0, workers).Select(_ => RunAsync()));
         }
 
         public Uri Address { get; }
@@ -266,6 +360,11 @@ internal static class KerberosHttpTests
                 try { context = await listener.GetContextAsync(); }
                 catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException) { return; }
                 using HttpListenerResponse response = context.Response;
+                if (context.Request.Url?.AbsolutePath == "/redirect")
+                {
+                    response.Redirect("/modkerb/index.html");
+                    continue;
+                }
                 await KerberosHttp.AuthenticateAsync(context, service, WriteIdentityAsync, sessions);
             }
         }
@@ -276,7 +375,13 @@ internal static class KerberosHttpTests
                 return;
             if (context.Request.HttpMethod == "POST")
             {
+                context.Response.ContentType = context.Request.ContentType;
                 await context.Request.InputStream.CopyToAsync(context.Response.OutputStream, token);
+                return;
+            }
+            if (context.Request.Url?.AbsolutePath == "/modgssapi")
+            {
+                context.Response.Redirect("/modkerb/index.html");
                 return;
             }
             KerberosCredentials? credentials = identity.Credentials;
@@ -287,7 +392,33 @@ internal static class KerberosHttpTests
             await context.Response.OutputStream.WriteAsync(value, token);
         }
 
-        public void Dispose() => listener.Close();
+        public void Dispose()
+        {
+            listener.Close();
+            server.GetAwaiter().GetResult();
+        }
+    }
+
+    private sealed class LoopbackTransport(Uri address) : DelegatingHandler(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = false,
+        UseProxy = false
+    })
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Uri originalUri = request.RequestUri!;
+            string? originalHost = request.Headers.Host;
+            request.RequestUri = new Uri(address, originalUri.PathAndQuery);
+            request.Headers.Host = address.Authority;
+            try { return await base.SendAsync(request, token); }
+            finally
+            {
+                request.RequestUri = originalUri;
+                request.Headers.Host = originalHost;
+            }
+        }
     }
 
     private sealed class RedirectTransport : HttpMessageHandler

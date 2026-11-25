@@ -1,0 +1,167 @@
+using System.Buffers.Binary;
+using Smb.Kerberos;
+
+internal static class PacReferenceTests
+{
+    private const string TestDomain = "S-1-5-21-3167651404-3865080224-2280184895";
+    private const string MicrosoftDomain = "S-1-5-21-397955417-626881126-188441444";
+    private const string TrustDomain = "S-1-5-21-2284869408-3503417140-1141177250";
+    private const string ResourceDomain = "S-1-5-21-3062750306-1230139592-1973306805";
+    private const uint ResourceGroup = 536870919;
+
+    internal static void Run(Func<string, byte[]> fixture, EncryptionKey serviceKey)
+    {
+        byte[] encoded = fixture("pac");
+        KerberosPac pac = KerberosPac.Decode(encoded);
+        Equal(0u, pac.Version);
+        if (!pac.Buffers.Select(buffer => buffer.Type).SequenceEqual([1u, 10u, 12u, 6u, 7u]))
+            throw new InvalidOperationException("Unexpected upstream PAC buffer directory.");
+
+        VerifiedKerberosPac verified = pac.Verify(serviceKey);
+        CheckClientMetadata(pac, verified);
+        CheckValidationInfo(fixture, verified);
+        CheckSignatures(pac);
+        CheckVerificationFailures(encoded, serviceKey);
+        CheckClaims(fixture);
+    }
+
+    private static void CheckClientMetadata(KerberosPac pac, VerifiedKerberosPac verified)
+    {
+        ReadOnlySpan<byte> client = pac.Buffers.Single(buffer => buffer.Type == 10).Data.Span;
+        Equal((ushort)18, BinaryPrimitives.ReadUInt16LittleEndian(client[8..]));
+        var expectedClient = new PacClientInfo(new DateTimeOffset(2017, 5, 6, 15, 53, 11, TimeSpan.Zero).ToFileTime(), "testuser1");
+        Equal(expectedClient, KerberosPac.DecodeClientInfo(client));
+        Equal(expectedClient, verified.Client);
+
+        ReadOnlySpan<byte> upn = pac.Buffers.Single(buffer => buffer.Type == 12).Data.Span;
+        Equal((ushort)42, BinaryPrimitives.ReadUInt16LittleEndian(upn));
+        Equal((ushort)16, BinaryPrimitives.ReadUInt16LittleEndian(upn[2..]));
+        Equal((ushort)22, BinaryPrimitives.ReadUInt16LittleEndian(upn[4..]));
+        Equal((ushort)64, BinaryPrimitives.ReadUInt16LittleEndian(upn[6..]));
+        var expectedUpn = new PacUpnDnsInfo("testuser1@test.gokrb5", "TEST.GOKRB5", 0);
+        Equal(expectedUpn, KerberosPac.DecodeUpnDnsInfo(upn));
+        Equal(expectedUpn, verified.UpnDns);
+    }
+
+    private static void CheckValidationInfo(Func<string, byte[]> fixture, VerifiedKerberosPac verified)
+    {
+        var microsoft = KerberosPac.DecodeLogonInfo(fixture("pac-logon-ms"));
+        AssertLogon(microsoft, new(
+            127906621709256401, long.MaxValue, long.MaxValue, 127871522948371479, 127872386948371479, 127932002948371479,
+            "lzhu", "Liqiang(Larry) Zhu", "ntds2.bat", "", "", "", 4180, 0, 2914711, 513, 32,
+            "NTDEV-DC-05", "NTDEV", MicrosoftDomain, 16, 0, 0, 0, 0,
+            Groups(3392609, 2999049, 3322974, 513, 2931095, 3338539, 3354830, 3026599, 3338538, 2931096, 3392610,
+                3342740, 3392630, 3014318, 2937394, 3278870, 3038018, 3322975, 3513546, 2966661, 3338434, 3271401,
+                3051245, 3271606, 3026603, 3018354),
+            [new("S-1-5-21-773533881-1816936887-355810188-513", 7),
+                .. ResourceSids(MicrosoftDomain, 3101812, 3291368, 3291341, 3322973, 3479105, 3271400, 3283393,
+                    3338537, 3038991, 3037999, 3248111, 3038983)], "S-1-0", []));
+
+        AssertLogon(verified.Logon, new(
+            131385595918257669, long.MaxValue, long.MaxValue, 131385289889687500, 131386153889687500, long.MaxValue,
+            "testuser1", "Test1 User1", "", "", "", "", 216, 0, 1105, 513, 32,
+            "ADDC", "TEST", TestDomain, 528, 0, 0, 0, 0, Groups(513, 1108, 1109, 1115, 1116),
+            ResourceSids(TestDomain, 1114, 1111), "S-1-0", []));
+        if (!verified.GroupSids.SequenceEqual(new[] { 513, 1108, 1109, 1115, 1116, 1114, 1111 }
+            .Select(rid => $"{TestDomain}-{rid}")))
+            throw new InvalidOperationException("Unexpected verified PAC group SIDs.");
+
+        var trust = KerberosPac.DecodeLogonInfo(fixture("pac-logon-trust"));
+        AssertLogon(trust, new(
+            131524562210524099, long.MaxValue, long.MaxValue, 131521417762202823, 131522281762202823, long.MaxValue,
+            "testuser1", "Test1 User1", "", "", "", "", 46, 0, 1106, 513, 544,
+            "UDC", "USER", TrustDomain, 528, 0, 0, 0, 0, Groups(1110, 513, 1109), [new("S-1-18-1", 7)],
+            ResourceDomain, [new(1107, ResourceGroup), new(1108, ResourceGroup)]));
+        string[] trustGroups = [$"{TrustDomain}-1110", $"{TrustDomain}-513", $"{TrustDomain}-1109", "S-1-18-1",
+            $"{ResourceDomain}-1107", $"{ResourceDomain}-1108"];
+        if (!trust.GetGroupSids().SequenceEqual(trustGroups))
+            throw new InvalidOperationException("Unexpected domain-trust PAC group SIDs.");
+    }
+
+    private static void AssertLogon(PacLogonInfo actual, PacLogonInfo expected)
+    {
+        Equal(expected, actual with { Groups = expected.Groups, ExtraSids = expected.ExtraSids, ResourceGroups = expected.ResourceGroups });
+        if (!actual.Groups.SequenceEqual(expected.Groups) || !actual.ExtraSids.SequenceEqual(expected.ExtraSids) ||
+            !actual.ResourceGroups.SequenceEqual(expected.ResourceGroups))
+            throw new InvalidOperationException($"Unexpected PAC membership records for {actual.LogonDomainName}.");
+    }
+
+    private static PacGroup[] Groups(params uint[] ids) => ids.Select(id => new PacGroup(id, 7)).ToArray();
+
+    private static PacExtraSid[] ResourceSids(string domain, params uint[] ids)
+        => ids.Select(id => new PacExtraSid($"{domain}-{id}", ResourceGroup)).ToArray();
+
+    private static void CheckSignatures(KerberosPac pac)
+    {
+        ReadOnlySpan<byte> server = pac.Buffers.Single(buffer => buffer.Type == 6).Data.Span;
+        ReadOnlySpan<byte> kdc = pac.Buffers.Single(buffer => buffer.Type == 7).Data.Span;
+        Equal("100000001E251D98D552BE7DF384F550", Convert.ToHexString(server));
+        Equal("76FFFFFF340BE28B48765D0519EE9346CF53D822", Convert.ToHexString(kdc));
+    }
+
+    private static void CheckVerificationFailures(byte[] encoded, EncryptionKey serviceKey)
+    {
+        const int headerSize = 8;
+        const int entrySize = 16;
+        for (int index = 0; index < 5; index++)
+        {
+            byte[] invalid = encoded.ToArray();
+            Span<byte> entry = invalid.AsSpan(headerSize + index * entrySize, entrySize);
+            uint type = BinaryPrimitives.ReadUInt32LittleEndian(entry);
+            if (type == 12)
+                continue;
+            BinaryPrimitives.WriteUInt32LittleEndian(entry, 0);
+            try { KerberosPac.Decode(invalid).Verify(serviceKey); }
+            catch (FormatException exception) when (exception.Message.Contains("lacks its required", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            throw new InvalidOperationException($"PAC verification accepted a missing required buffer of type {type}.");
+        }
+
+        byte[] corrupt = encoded.ToArray();
+        const int serverDirectoryIndex = 3;
+        int serverOffset = checked((int)BinaryPrimitives.ReadUInt64LittleEndian(
+            corrupt.AsSpan(headerSize + serverDirectoryIndex * entrySize + 8)));
+        corrupt[serverOffset + sizeof(int)] ^= 0xff;
+        try { KerberosPac.Decode(corrupt).Verify(serviceKey); }
+        catch (KerberosException exception) when (exception.Code == KerberosErrorCode.BadIntegrity) { return; }
+        throw new InvalidOperationException("PAC verification accepted a corrupted service checksum.");
+    }
+
+    private static void CheckClaims(Func<string, byte[]> fixture)
+    {
+        PacClaim str = new("ad://ext/sAMAccountName:88d5d9085ea5c0c0", PacClaimType.String, ["testuser1"]);
+        PacClaim integer = new("ad://ext/msDS-SupportedE:88d5dea8f1af5f19", PacClaimType.Int64, [28L]);
+        Check("pac-claims-string", str);
+        Check("pac-claims-int64", integer);
+        Check("pac-claims-multi-string", new PacClaim("ad://ext/otherIpPhone:88d5de9f6b4af985",
+            PacClaimType.String, ["str1", "str2", "str3", "str4"]));
+        Check("pac-claims-multi-uint64", new PacClaim("ad://ext/objectClass:88d5de791e7b27e6",
+            PacClaimType.UInt64, [655369UL, 65543UL, 65542UL, 65536UL]));
+        Check("pac-claims-mixed", integer, str);
+
+        void Check(string name, params PacClaim[] expected)
+        {
+            PacClaims claims = KerberosPac.DecodeClaims(fixture(name));
+            Equal(PacClaimsCompression.None, claims.Compression);
+            PacClaimSource ad = claims.Sources.Single();
+            Equal((ushort)1, ad.Type);
+            Equal(expected.Length, ad.Claims.Count);
+            for (int i = 0; i < expected.Length; i++)
+            {
+                PacClaim actual = ad.Claims[i];
+                Equal(expected[i].Id, actual.Id);
+                Equal(expected[i].Type, actual.Type);
+                if (!expected[i].Values.SequenceEqual(actual.Values))
+                    throw new InvalidOperationException($"Unexpected values for PAC claim {actual.Id}.");
+            }
+        }
+    }
+
+    private static void Equal<T>(T expected, T actual)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new InvalidOperationException($"Expected PAC reference value {expected}, received {actual}.");
+    }
+}

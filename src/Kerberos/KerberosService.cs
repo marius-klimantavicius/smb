@@ -86,7 +86,7 @@ public sealed class KerberosService
             EncryptedTicketPart ticket = envelope.Decrypt(serviceKey);
             sessionKey = ticket.Key;
             DateTimeOffset now = options.TimeProvider.GetUtcNow();
-            envelope.ValidateLifetime(ticket.StartTime, ticket.EndTime, ticket.Flags, skew, now);
+            envelope.ValidateLifetime(ticket.StartTime ?? ticket.AuthTime, ticket.EndTime, ticket.Flags, skew, now);
 
             IPAddress? address = options.ClientAddress ?? clientAddress;
             HostAddress? host = address is null ? null : HostAddress.FromIpAddress(address);

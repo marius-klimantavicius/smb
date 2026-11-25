@@ -225,10 +225,6 @@ UpstreamProtocolTypeTests.Run(Fixture);
 GssMessageTokenTests.Run();
 
 bytes = Fixture("gss-ap-req");
-ApplicationRequest request = Spnego.DecodeKerberosRequest(bytes);
-Equal("HTTP/host.test.gokrb5", request.Ticket.Service.ToString());
-Equal(EncryptionType.Aes256CtsHmacSha1, request.Authenticator.Type);
-Bytes(bytes, Spnego.EncodeKerberosRequest(request));
 SpnegoInitialToken negotiate = new([Spnego.KerberosOid], bytes);
 var (decoded, response) = Spnego.Decode(negotiate.Encode());
 if (decoded?.MechanismToken is null || response is not null)
@@ -254,6 +250,7 @@ Equal(errorToken.Error!.Code, errorContext.ProtocolError!.Code);
 Equal(false, errorContext.IsAuthenticated);
 Equal("defective token detected: malformed", new GssContextResult(GssStatus.DefectiveToken, "malformed").ToString());
 GssHelperTests.Run();
+SpnegoNegotiationTests.Run(Fixture);
 foreach (GssMechanismName mechanism in Enum.GetValues<GssMechanismName>())
     Equal(mechanism, GssMechanismIdentifiers.FromOid(mechanism.ToOid())!.Value);
 Bytes(Convert.FromHexString("100000000000000000000000000000000000000030000000"),
@@ -268,23 +265,7 @@ Equal(2u, keyVersion);
 byte[] reencodedKeytab = [.. Fixture("pac-keytab"), 0, 0, 0, 2];
 reencodedKeytab[5] += 4;
 Bytes(reencodedKeytab, keytab.Encode());
-var pac = KerberosPac.Decode(Fixture("pac")).Verify(serviceKey);
-Equal("testuser1", pac.Client.Name);
-Equal("testuser1@test.gokrb5", pac.UpnDns!.Upn);
-if (pac.GroupSids.Count == 0)
-    throw new InvalidOperationException("Expected PAC group membership.");
-Equal("lzhu", KerberosPac.DecodeLogonInfo(Fixture("pac-logon-ms")).EffectiveName);
-Equal(26, KerberosPac.DecodeLogonInfo(Fixture("pac-logon-ms")).Groups.Count);
-KerberosPac.DecodeLogonInfo(Fixture("pac-logon-trust"));
-var claims = KerberosPac.DecodeClaims(Fixture("pac-claims-mixed"));
-Equal(2, claims.Sources[0].Claims.Count);
-Equal(PacClaimType.Int64, claims.Sources[0].Claims[0].Type);
-Equal(28L, (long)claims.Sources[0].Claims[0].Values[0]);
-Equal(PacClaimType.String, claims.Sources[0].Claims[1].Type);
-Equal(4, KerberosPac.DecodeClaims(Fixture("pac-claims-multi-uint64")).Sources[0].Claims[0].Values.Count);
-Equal("str4", (string)KerberosPac.DecodeClaims(Fixture("pac-claims-multi-string")).Sources[0].Claims[0].Values[3]);
-Equal(PacClaimType.Int64, KerberosPac.DecodeClaims(Fixture("pac-claims-int64")).Sources[0].Claims[0].Type);
-Equal(PacClaimType.String, KerberosPac.DecodeClaims(Fixture("pac-claims-string")).Sources[0].Claims[0].Type);
+PacReferenceTests.Run(Fixture, serviceKey);
 var compressedClaims = KerberosPac.DecodeClaims(Fixture("pac-claims-hpack"));
 PacDelegationInfo delegation = KerberosPac.DecodeDelegationInfo(Fixture("pac-delegation"));
 Equal("HTTP/app.example", delegation.ProxyTarget);
@@ -477,7 +458,8 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     Equal(HttpStatusCode.OK, authenticated.StatusCode);
     Equal(username, await authenticated.Content.ReadAsStringAsync(deadline.Token));
     await httpServer;
-    await KerberosHttpTests.RunLiveAsync(client, acceptor, spn, username);
+    await KerberosServiceTests.RunLiveAsync(client, acceptorKeytab, spn, username, realm);
+    await KerberosHttpTests.RunLiveAsync(client, acceptor, acceptorKeytab, spn, username);
 
     if (passwordEndpoint is not null)
     {

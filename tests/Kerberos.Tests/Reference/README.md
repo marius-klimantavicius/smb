@@ -22,6 +22,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `kpasswd-request`, `kpasswd-reply`, `kpasswd-change-data` | Same file, `MarshaledKpasswd_Req`, `MarshaledKpasswd_Rep` and `MarshaledChangePasswdData` |
 | `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
 | `gss-ap-req` | `spnego/krb5Token_test.go`, `KRB5TokenHex` |
+| `spnego-neg-token-init`, `spnego-initial` | `spnego/negotiationToken_test.go`, `testNegTokenInit`, and `spnego/spnego_test.go`, `testGSSAPIInit` |
 | `gss-mic-*`, `gss-wrap-*` | `gssapi/MICToken_test.go` and `gssapi/wrapToken_test.go`, challenge and reply constants |
 | `gss-helpers.txt` | Run `gss_helpers_oracle.go` from the pinned Go module and redirect standard output to this fixture. It records exact mechanism names, empty OID results, legacy bit strings and their DER encodings, and the context flag masks. |
 | `profiles.txt`, `profile-operations.txt` | `profile_oracle.go` run against the pinned Go module, with the `operations` argument for the second file |
@@ -134,6 +135,8 @@ For the live checks, provision a disposable test realm with a synthetic password
 | `KERBEROS_TEST_CCACHE` | Optional pre-provisioned MIT FILE cache path |
 
 The live checks obtain a TGT and service ticket, verify the service exchange and replay rejection, compare the session key with each side's result, and send a loopback HTTP SPNEGO request. The optional cache and keytab paths must correspond to the provided username and realm. Live credentials are environment inputs and are not fixture files.
+
+The HTTP checks exercise header negotiation and redirects for `HTTP/host.test.gokrb5` and `HTTP/cname.test.gokrb5` when those principals are present in the service keytab for the test realm. The test transport routes their URLs to the loopback listener.
 
 The upstream trust scenario accepts `KERBEROS_TEST_TRUSTED_KDC`, `KERBEROS_TEST_TRUSTED_RESOURCE_KDC`, and the corresponding `KERBEROS_TEST_TRUSTED_CLIENT_KEYTAB` and `KERBEROS_TEST_TRUSTED_SERVICE_KEYTAB` paths. It uses TEST.GOKRB5 and RESDOM.GOKRB5. The upstream short-ticket scenario accepts `KERBEROS_TEST_SHORT_KDC`, `KERBEROS_TEST_SHORT_CLIENT_KEYTAB`, and `KERBEROS_TEST_SHORT_SERVICE_KEYTAB`.
 
