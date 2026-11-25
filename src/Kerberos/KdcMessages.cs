@@ -137,11 +137,11 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
     public IReadOnlyList<Ticket> AdditionalTickets { get; init; } = [];
 
     internal static KdcRequestBody Create(KdcRequestType requestType, string realm, KerberosLibraryDefaults defaults,
-        PrincipalName client, PrincipalName service, TimeProvider? clock, bool renewal = false)
+        PrincipalName client, PrincipalName service, TimeProvider? clock, bool renewal = false, bool allowEmptyEncryptionTypes = false)
     {
         bool initial = requestType == KdcRequestType.Authentication;
         IReadOnlyList<EncryptionType> types = initial ? defaults.GetInitialTicketTypes() : defaults.GetServiceTicketTypes();
-        if (types.Count == 0)
+        if (types.Count == 0 && !allowEmptyEncryptionTypes)
             throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The configuration has no supported ticket encryption types.");
 
         DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow();
@@ -287,10 +287,14 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
     public bool HasPreauthentication => preauthentication is not null;
 
     /// <summary>Creates an AS request for the supplied service with an empty PA-DATA sequence.</summary>
+    /// <remarks>The encryption type sequence is empty when the configuration resolves to no initial ticket types.</remarks>
     public static KdcRequest CreateAsRequest(string realm, KerberosConfiguration configuration,
         PrincipalName client, PrincipalName service, TimeProvider? clock = null)
-        => new(KdcRequestType.Authentication,
-            KdcRequestBody.Create(KdcRequestType.Authentication, realm, configuration.Defaults, client, service, clock))
+        => CreateAsRequest(KdcRequestBody.Create(KdcRequestType.Authentication, realm, configuration.Defaults,
+            client, service, clock, allowEmptyEncryptionTypes: true));
+
+    internal static KdcRequest CreateAsRequest(KdcRequestBody body)
+        => new(KdcRequestType.Authentication, body)
         {
             Preauthentication = []
         };
@@ -303,7 +307,9 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
     /// <summary>Creates an AS request for the password-change service.</summary>
     public static KdcRequest CreateAsRequestForPasswordChange(string realm, KerberosConfiguration configuration,
         PrincipalName client, TimeProvider? clock = null)
-        => CreateAsRequest(realm, configuration, client, new(PrincipalNameType.Principal, ["kadmin", "changepw"]), clock);
+        => CreateAsRequest(realm, configuration, client, CreatePasswordChangeService(), clock);
+
+    internal static PrincipalName CreatePasswordChangeService() => new(PrincipalNameType.Principal, ["kadmin", "changepw"]);
 
     public static KdcRequest Decode(ReadOnlyMemory<byte> encoded)
     {

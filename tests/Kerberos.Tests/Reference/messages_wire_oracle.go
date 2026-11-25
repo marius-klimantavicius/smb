@@ -105,12 +105,13 @@ func emitASFactories(stamp time.Time) {
 	check(err)
 	emitRequest("default-tgt", req, cfg)
 
+	cfg, err = config.NewFromString("[libdefaults]\ndefault_tkt_enctypes = aes128-cts-hmac-sha256-128 unsupported aes128-cts-hmac-sha1-96\n")
+	check(err)
 	cfg.LibDefaults.KDCDefaultOptions.Bytes = []byte{0x04, 0, 0, 0x10}
 	cfg.LibDefaults.Forwardable = true
 	cfg.LibDefaults.Canonicalize = true
 	cfg.LibDefaults.Proxiable = true
 	cfg.LibDefaults.TicketLifetime = 8 * time.Hour
-	cfg.LibDefaults.DefaultTktEnctypeIDs = []int32{19, 17}
 	service := types.NewPrincipalName(3, "HTTP/host.audit.test")
 	req, err = messages.NewASReq(realm, cfg, client, service)
 	check(err)
@@ -128,6 +129,26 @@ func emitASFactories(stamp time.Time) {
 	req, err = messages.NewASReq(realm, cfg, client, service)
 	check(err)
 	emitRequest("with-addresses", req, cfg)
+
+	for _, test := range []struct{ name, enctypes string }{
+		{"empty-types", ""},
+		{"unknown-types", "unknown-enctype another-unknown-enctype"},
+	} {
+		cfg, err := config.NewFromString("[libdefaults]\ndefault_tkt_enctypes = " + test.enctypes + "\n")
+		check(err)
+		if len(cfg.LibDefaults.DefaultTktEnctypeIDs) != 0 {
+			panic("expected no configured initial ticket encryption type IDs")
+		}
+		req, err := messages.NewASReq(realm, cfg, client, service)
+		check(err)
+		emitRequest(test.name+"-service", req, cfg)
+		req, err = messages.NewASReqForTGT(realm, cfg, client)
+		check(err)
+		emitRequest(test.name+"-tgt", req, cfg)
+		req, err = messages.NewASReqForChgPasswd(realm, cfg, client)
+		check(err)
+		emitRequest(test.name+"-password-change", req, cfg)
+	}
 }
 
 func emit(label string, marshal func() ([]byte, error)) {

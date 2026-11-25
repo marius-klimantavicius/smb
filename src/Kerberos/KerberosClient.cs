@@ -245,9 +245,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     /// <summary>Creates an AS request with an empty PA-DATA sequence.</summary>
     public KdcRequest CreateAsRequest(PrincipalName? service = null)
-        => service is null
-            ? KdcRequest.CreateAsRequestForTgt(Realm, configuration, Principal, options.TimeProvider)
-            : KdcRequest.CreateAsRequest(Realm, configuration, Principal, service, options.TimeProvider);
+        => KdcRequest.CreateAsRequest(KdcRequestBody.Create(KdcRequestType.Authentication, Realm, configuration.Defaults,
+            Principal, service ?? TgtPrincipal(Realm), options.TimeProvider));
 
     /// <summary>Creates a TGS request template. The TGS exchange adds the AP-REQ to PA-DATA.</summary>
     public KdcRequest CreateTgsRequest(PrincipalName service, string realm, bool renewal = false)
@@ -530,7 +529,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            KdcRequest asRequest = KdcRequest.CreateAsRequestForPasswordChange(Realm, configuration, Principal, options.TimeProvider);
+            KdcRequest asRequest = CreateAsRequest(KdcRequest.CreatePasswordChangeService());
             var acquired = await AuthenticateAsync(asRequest, cancellationToken).ConfigureAwait(false);
             KerberosServiceTicket service = acquired.Ticket;
             EncryptionKey subkey = EncryptionKey.Generate(service.SessionKey.Type);

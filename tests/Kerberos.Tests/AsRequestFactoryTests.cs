@@ -38,6 +38,19 @@ internal static class AsRequestFactoryTests
         Verify("explicit-service", KdcRequest.CreateAsRequest(Realm, configured, Client, Service, Clock));
         Verify("explicit-service", configuredClient.CreateAsRequest(Service));
 
+        foreach (var (name, enctypes) in new[] { ("empty-types", ""), ("unknown-types", "unknown-enctype another-unknown-enctype") })
+        {
+            var emptyTypes = KerberosConfiguration.Parse($"[libdefaults]\ndefault_tkt_enctypes = {enctypes}\n");
+            Verify($"{name}-service", KdcRequest.CreateAsRequest(Realm, emptyTypes, Client, Service, Clock));
+            Verify($"{name}-tgt", KdcRequest.CreateAsRequestForTgt(Realm, emptyTypes, Client, Clock));
+            Verify($"{name}-password-change", KdcRequest.CreateAsRequestForPasswordChange(Realm, emptyTypes, Client, Clock));
+
+            using var client = KerberosClient.WithKeytab(Client.ToString(), Realm, new Keytab(), emptyTypes, options);
+            ExpectUnsupportedEncryptionTypes(() => client.CreateAsRequest());
+            ExpectUnsupportedEncryptionTypes(() => client.CreateAsRequest(Service));
+            ExpectUnsupportedEncryptionTypes(() => client.ChangePasswordAsync(string.Empty).GetAwaiter().GetResult());
+        }
+
         IPAddress[] addresses = [IPAddress.Parse("::ffff:198.51.100.7"), IPAddress.Parse("2001:db8::1")];
         KerberosConfiguration renewable = configured with
         {
@@ -75,6 +88,19 @@ internal static class AsRequestFactoryTests
             if (!actual.AsSpan().SequenceEqual(reference[$"as-factory-{name}"]))
                 throw new InvalidOperationException($"AS request DER differs from gokrb5 for {name}. Got {Convert.ToHexString(actual)}.");
         }
+    }
+
+    private static void ExpectUnsupportedEncryptionTypes(Action operation)
+    {
+        try
+        {
+            operation();
+        }
+        catch (KerberosException error) when (error.Code == KerberosErrorCode.EncryptionTypeUnsupported)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Expected the client API to reject an empty initial encryption type list.");
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

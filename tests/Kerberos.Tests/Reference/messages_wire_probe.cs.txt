@@ -9,6 +9,12 @@ void CheckDer(string name, ReadOnlySpan<byte> actual)
     if (!actual.SequenceEqual(Der(name)))
         throw new InvalidDataException($"DER differs from gokrb5 for {name}.");
 }
+void CheckFactoryDer(string name, KdcRequest request)
+{
+    byte[] encoded = (request with { Body = request.Body with { Nonce = 42 } }).Encode();
+    CheckDer(name, encoded);
+    CheckDer(name, KdcRequest.Decode(encoded).Encode());
+}
 
 var stamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
 var config = new KerberosConfiguration
@@ -23,11 +29,31 @@ var config = new KerberosConfiguration
 };
 var request = KdcRequest.CreateAsRequestForPasswordChange("AUDIT.TEST", config,
     new(PrincipalNameType.Principal, "alice"), new FixedClock(stamp - config.Defaults.TicketLifetime));
-var body = request.Body with { Nonce = 42 };
-request = request with { Body = body };
-CheckDer("as-password-empty-pa", request.Encode());
-foreach (string name in new[] { "as-password-empty-pa", "as-password-absent-pa" })
-    CheckDer(name, KdcRequest.Decode(Der(name)).Encode());
+CheckFactoryDer("as-password-empty-pa", request);
+CheckDer("as-password-absent-pa", KdcRequest.Decode(Der("as-password-absent-pa")).Encode());
+
+const string realm = "AUDIT.TEST";
+var client = new PrincipalName(PrincipalNameType.Principal, "alice/admin");
+var service = new PrincipalName(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
+var clock = new FixedClock(stamp);
+var configured = KerberosConfiguration.Parse("""
+    [libdefaults]
+    kdc_default_options = 0x04000010
+    forwardable = true
+    canonicalize = true
+    proxiable = true
+    ticket_lifetime = 8h
+    default_tkt_enctypes = aes128-cts-hmac-sha256-128 unsupported aes128-cts-hmac-sha1-96
+    """);
+CheckFactoryDer("as-factory-explicit-service", KdcRequest.CreateAsRequest(realm, configured, client, service, clock));
+
+foreach (var (name, enctypes) in new[] { ("empty-types", ""), ("unknown-types", "unknown-enctype another-unknown-enctype") })
+{
+    var emptyTypes = KerberosConfiguration.Parse($"[libdefaults]\ndefault_tkt_enctypes = {enctypes}\n");
+    CheckFactoryDer($"as-factory-{name}-service", KdcRequest.CreateAsRequest(realm, emptyTypes, client, service, clock));
+    CheckFactoryDer($"as-factory-{name}-tgt", KdcRequest.CreateAsRequestForTgt(realm, emptyTypes, client, clock));
+    CheckFactoryDer($"as-factory-{name}-password-change", KdcRequest.CreateAsRequestForPasswordChange(realm, emptyTypes, client, clock));
+}
 
 var tickets = KdcRequestBody.Decode(Der("request-body-with-tickets"));
 CheckDer("request-body-with-tickets", tickets.Encode());
