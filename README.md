@@ -28,4 +28,8 @@ mkdir -p ./share
 dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir ./share --user alice --domain WORKGROUP
 ```
 
-The [porting plan](PORTING-PLAN.md) identifies source revisions and completion criteria. The [interop results](docs/upstream-baseline.md) record which operations passed, which upstream quirks were reproduced, and which combinations failed on both implementations. The [dependency inventory](docs/dependencies.md) records reference versions, archive hashes, licenses and their .NET equivalents. Coverage and implementation differences are tracked in the component documentation. The [client interop runner](tests/Smb.Client.Tests/README.md) exercises an independent SMB server.
+The [porting plan](PORTING-PLAN.md) identifies the pinned revisions and release criteria. Full bug-for-bug parity remains open. The coverage notes document intentional differences in authentication, credential handling, filesystem containment and input validation. [Server differences](src/Smb.Server/README.md#compatibility-decisions) · [Kerberos coverage](src/Kerberos/PORT-COVERAGE.md) · [Client protocol coverage](src/Smb.Client/REFERENCE-COVERAGE.md)
+
+The [interop results](docs/upstream-baseline.md) record both directions of Windows and Samba testing, KDC exchanges, and inherited failures. The [client interop runner](tests/Smb.Client.Tests/README.md) exercises an independent SMB server. The [performance results](tests/performance/README.md) cover transfer throughput, tail latency, frame allocation and teardown.
+
+The [dependency inventory](docs/dependencies.md) records reference versions, archive hashes, licenses and their .NET equivalents. Run `python3 tests/packaging/verify.py` to verify the seven library packages and consume the SMB client, server and Kerberos assemblies independently.
