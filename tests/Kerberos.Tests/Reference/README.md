@@ -30,6 +30,7 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `ccache-identity.txt` | `ccache_identity_oracle.go` generates a FILE v4 cache with a multi-component default principal and emits its Go JSON and gob identity snapshots, followed by a gob containing initialized empty maps. Set `KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB` to a file path when running the managed checks and pass that path to the oracle to verify the four nil and empty map combinations in Go. |
 | `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
 | `configuration-default.json`, `configuration-populated.json` | `configuration_oracle.go` emits `config.Config.JSON` from the pinned Go module. The default fixture substitutes portable placeholders for the process account's UID and home directory. The populated fixture loads `configuration-populated.conf`. |
+| `configuration-sections.conf`, `configuration-sections.json` | `configuration_oracle.go` captures `config.Config.JSON` for repeated sections and unknown sections. The fixture keeps the earlier default realm and `rdns`, overrides `forwardable`, merges domain mappings with the latest value for `.example.test`, and replaces `OLD.TEST` with `CURRENT.TEST`. A comment-only `[realms]` section shares its line index with `[appdefaults]`, leaving `CURRENT.TEST` available for KDC and password server lookups. |
 | `configuration-endpoint-order.conf` | The shared fixture for `configuration_endpoint_order_oracle.go` and the managed configuration tests. Both check that the selected realm's public list and JSON follow the reverse of each returned preference order. |
 | `client-configuration.txt` | `client_configuration_oracle.go` records `client.IsConfigured` and checks failed `Login` preflight against the same errors. Pass the path to `ccache.hex` to include the cached session cases. |
 | `client-print-*.txt`, `client-diagnostics-*.txt` | `client_diagnostics_oracle.go` compares `Client.Print` and `Diagnostics` using `client-diagnostics.conf`, a seeded identity, FILE cache state, a local KDC reply, and local DNS responses. Only the generated password and keytab constructor session IDs are normalized. |
@@ -41,7 +42,18 @@ GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run \
   /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.go
 ```
 
-Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` for the populated fixture. Redirect standard output to the corresponding JSON file.
+Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` or `configuration-sections.conf`. Redirect standard output to the corresponding JSON file.
+
+The section tests append each suffix below to `configuration-sections.conf` and parse the result through both managed overloads. Go emits the same JSON as the base fixture for retained realms. Clearing the realms changes the JSON `Realms` property to `null`.
+
+| Suffix (`\n` means a newline, `\t` means a tab) | Realm entries |
+| --- | --- |
+| `[realms]\n[libdefaults]\n[domain_realm]` | Retained by the adjacent known header at EOF |
+| `[realms]\n[plugins]` | Retained by the adjacent unknown header at EOF |
+| `[realms]` | Cleared by the final empty section |
+| `[realms]\n\n[plugins]` | Cleared by the blank line |
+| `[realms]\n \t\n[libdefaults]` | Cleared by the whitespace-only line |
+| `[plugins]\n[domain_realm]\n[realms]` | Cleared by the last adjacent header at EOF |
 
 Regenerate the operation error fixtures from the pinned Go module with Go 1.22.2.
 

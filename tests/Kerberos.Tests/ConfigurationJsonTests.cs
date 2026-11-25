@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Smb.Kerberos;
 
 internal static class ConfigurationJsonTests
@@ -63,6 +64,68 @@ internal static class ConfigurationJsonTests
             options.GetProperty("BitLength").GetInt32() != 32 ||
             updatedJson.RootElement.GetProperty("Realms")[0].GetProperty("KPasswdServer")[0].GetString() != "replacement.example.test:464")
             throw new InvalidOperationException("Configuration overrides did not replace the parsed JSON values.");
+
+        await CheckSectionsAsync();
+    }
+
+    private static async Task CheckSectionsAsync()
+    {
+        string input = File.ReadAllText(Reference("configuration-sections.conf"));
+        JsonNode withRealms = JsonNode.Parse(ReadJsonFixture("configuration-sections.json"))!;
+        JsonNode withoutRealms = withRealms.DeepClone();
+        withoutRealms["Realms"] = null;
+        (string Name, string Suffix, bool HasRealms)[] cases =
+        [
+            ("repeated sections and comments", "", true),
+            ("adjacent known headers", "[realms]\n[libdefaults]\n[domain_realm]", true),
+            ("adjacent unknown header at EOF", "[realms]\n[plugins]", true),
+            ("empty realms at EOF", "[realms]", false),
+            ("blank line before unknown header", "[realms]\n\n[plugins]", false),
+            ("whitespace-only line before known header", "[realms]\n \t\n[libdefaults]", false),
+            ("realms as the last adjacent header", "[plugins]\n[domain_realm]\n[realms]", false)
+        ];
+
+        foreach (var (name, suffix, hasRealms) in cases)
+        {
+            string text = input + suffix;
+            using var reader = new StringReader(text);
+            var fromString = KerberosConfiguration.Parse(text, out var stringWarning);
+            var fromReader = KerberosConfiguration.Parse(reader, out var readerWarning);
+            if (stringWarning is not null || readerWarning is not null)
+                throw new InvalidOperationException($"Unexpected configuration warning for {name}.");
+
+            JsonNode expected = hasRealms ? withRealms : withoutRealms;
+            await CheckSectionValuesAsync(fromString, $"{name} (string)", hasRealms, expected);
+            await CheckSectionValuesAsync(fromReader, $"{name} (TextReader)", hasRealms, expected);
+        }
+    }
+
+    private static async Task CheckSectionValuesAsync(KerberosConfiguration config, string name, bool hasRealms, JsonNode expected)
+    {
+        if (config.Defaults.DefaultRealm != "CURRENT.TEST" || config.Defaults.Forwardable ||
+            config.Defaults.ReverseDns || !config.Defaults.Canonicalize)
+            throw new InvalidOperationException($"Repeated libdefaults changed the wrong settings for {name}.");
+
+        if (config.DomainRealms.Count != 3 || config.ResolveRealm("sub.example.test") != "CURRENT.TEST" ||
+            config.ResolveRealm("host.example.test.") != "HOST.TEST" || config.ResolveRealm("retained.test") != "RETAINED.TEST" ||
+            config.ResolveRealm("unmapped.test") != "")
+            throw new InvalidOperationException($"Repeated domain_realm changed realm resolution for {name}.");
+
+        if (config.Realms.Count != (hasRealms ? 1 : 0))
+            throw new InvalidOperationException($"Unexpected realm count for {name}.");
+        if (hasRealms)
+        {
+            var realm = config.Realms.Single();
+            if (realm.Name != "CURRENT.TEST" || realm.Kdcs.Single() != "kdc.current.test:88" ||
+                realm.AdminServers.Single() != "admin.current.test:749" || realm.PasswordServers.Single() != "admin.current.test:464" ||
+                (await config.GetKdcEndpointsAsync(null, true)).Single() != new KerberosEndpoint("kdc.current.test", 88) ||
+                (await config.GetPasswordEndpointsAsync(realm.Name, true)).Single() != new KerberosEndpoint("admin.current.test", 464))
+                throw new InvalidOperationException($"Repeated realms changed the active endpoints for {name}.");
+        }
+
+        string json = config.ToJson();
+        if (!JsonNode.DeepEquals(expected, JsonNode.Parse(json)))
+            throw new InvalidOperationException($"Configuration JSON mismatch for {name}.\nExpected\n{expected}\nActual\n{json}");
     }
 
     private static string Reference(string name) => Path.Combine(AppContext.BaseDirectory, "Reference", name);

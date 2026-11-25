@@ -277,23 +277,36 @@ public sealed partial record KerberosConfiguration
         string? realmName = null;
         List<KeyValuePair<string, string>> realmValues = [];
         int ignoredBlocks = 0;
+        bool pendingRealmSection = false;
         while (reader.ReadLine() is string line)
         {
             int comment = line.AsSpan().IndexOfAny('#', ';');
             if (comment >= 0)
+            {
+                if (line.AsSpan(0, comment).Trim(" \t\n\f\r").IsEmpty)
+                    continue;
                 line = line[..comment];
+            }
             line = line.Trim();
-            if (line.Length == 0)
-                continue;
-            if (line[0] == '[' && line.IndexOf(']') is int close && close > 0)
+            if (line.StartsWith('[') && line.IndexOf(']') is int close && close > 0)
             {
                 if (realmName is not null)
                     throw new FormatException("Unclosed realm configuration block.");
                 section = line[1..close];
-                if (section == "realms")
-                    realms.Clear();
+                pendingRealmSection = section == "realms";
                 continue;
             }
+
+            // Go indexes headers by body line count, including blank lines and skipping comments.
+            // Adjacent headers share an index and the last header wins.
+            if (pendingRealmSection)
+            {
+                realms.Clear();
+                pendingRealmSection = false;
+            }
+            if (line.Length == 0)
+                continue;
+
             if (section == "realms")
             {
                 if (line == "}")
@@ -340,6 +353,8 @@ public sealed partial record KerberosConfiguration
 
         if (realmName is not null)
             throw new FormatException("Unclosed realm configuration block.");
+        if (pendingRealmSection)
+            realms.Clear();
         return new() { Defaults = defaults, Realms = realms.AsReadOnly(), DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms) };
     }
 
