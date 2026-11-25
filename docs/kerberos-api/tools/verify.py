@@ -72,6 +72,16 @@ def check_fixture(source, row, file, line):
     check(literal[1].lower() in candidates, f"{row['symbol']}: fixture octets differ")
 
 
+def check_readme_counts(summary, readme):
+    packages = [row for row in csv.DictReader(summary.splitlines(), delimiter="\t") if row["scope"] == "library"]
+    for status in STATUSES:
+        if status == "test-only":
+            continue
+        count = sum(int(row[status]) for row in packages)
+        expected = f"| `{status}` | {count:,} |"
+        check(any(line.startswith(expected) for line in readme.splitlines()), f"README library count must be {count} for {status}")
+
+
 def verify(checkout, refresh_packages, refresh_locations):
     with tempfile.TemporaryDirectory(prefix="gokrb5-api-") as scratch:
         work = Path(scratch)
@@ -90,6 +100,7 @@ def verify(checkout, refresh_packages, refresh_locations):
         check(len(set(keys)) == len(keys), "duplicate declaration rows")
         check(keys == scan.stdout.splitlines(), "pinned Go declarations or ordering differ")
         summary = rows_by_package(source, scan.stderr, symbols)
+        check_readme_counts(summary, (MAP / "README.md").read_text())
         manifest = MAP / "packages.tsv"
         if not refresh_packages:
             check(manifest.read_text() == summary, "package summary differs (see --refresh-packages)")
