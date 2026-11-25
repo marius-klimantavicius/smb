@@ -37,6 +37,8 @@ byte[] report = await share.WithDeadline(deadline).ReadFileAsync(@"quarterly\rep
 
 An expired deadline can prevent a request from being sent or end the local wait for an outstanding request. Notification depends on the timer's resolution and scheduling. Once the connection has accepted an outgoing frame, the connection finishes sending it even if the caller cancels. Later requests and cleanup use the same ordered sender. The server can still complete the canceled request. Convenience operations and disposal release handles using a separate cleanup path. Cleanup can wait for the server after a deadline expires. Local seeks and glob lookups follow the cancellation behavior described below. The managed context carries a deadline and cancellation, and has no equivalent to Go context values.
 
+When an append open succeeds, the client queries the file length to set the initial position. If the opening share’s context is canceled during that query, `OpenFileAsync` returns the handle at position zero, matching go-smb2. Canceling the explicit per-call token during the query closes the handle and reports cancellation.
+
 ## Reference API
 
 The pinned root `smb2` package declares 112 public symbols with Go 1.16 or later. This includes 14 named types, four aliases, 58 receiver methods, five interface methods, 25 fields, two functions, two constants, and two variables. The `go1.16` build constraint adds `Share.DirFS`, bringing the total from 111 to 112. The .NET 10 package always exposes the adapter.

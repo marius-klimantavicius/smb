@@ -14,6 +14,30 @@ import (
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
 )
 
+func TestAppendShareCancellation(t *testing.T) {
+	client, server := deadlinePair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		handshake(server)
+		serveOpen(server)
+		receive(server, w.SMB2_QUERY_INFO)
+		cancel()
+	}()
+	dialer := deadlineDialer()
+	session, err := dialer.Dial(client)
+	check(err)
+	share, err := session.Mount("fixture")
+	check(err)
+	file, err := share.WithContext(ctx).OpenFile("remote.bin", os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0666)
+	if err != nil {
+		t.Fatalf("append after canceled size query: %v", err)
+	}
+	if offset, err := file.Seek(0, io.SeekCurrent); offset != 0 || err != nil {
+		t.Fatalf("append position = %d, %v", offset, err)
+	}
+}
+
 func TestContextDeadline(t *testing.T) {
 	for _, test := range []struct {
 		name    string

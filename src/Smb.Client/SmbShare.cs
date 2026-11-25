@@ -93,11 +93,11 @@ public sealed partial class SmbShare : IAsyncDisposable
         UnixFileMode permissions = DefaultFileMode, CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(context, cancellationToken);
-        return await OpenFileCoreAsync(name, flags, permissions, scope.Context).ConfigureAwait(false);
+        return await OpenFileCoreAsync(name, flags, permissions, scope.Context, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<SmbFile> OpenFileCoreAsync(string name, SmbOpenFlags flags, UnixFileMode permissions,
-        OperationCancellation cancellation)
+        OperationCancellation cancellation, CancellationToken requestToken = default)
     {
         name = ValidatePath("open", name);
         const SmbOpenFlags accessMask = SmbOpenFlags.WriteOnly | SmbOpenFlags.ReadWrite;
@@ -139,7 +139,8 @@ public sealed partial class SmbShare : IAsyncDisposable
                 {
                     await file.SeekCoreAsync(0, SeekOrigin.End, requireOpen: false, cancellation).ConfigureAwait(false);
                 }
-                catch (Exception exception) when (CausedBy<OperationCanceledException>(exception))
+                catch (Exception exception) when (CausedBy<OperationCanceledException>(exception) &&
+                    (requestToken.IsCancellationRequested || !context.Token.IsCancellationRequested))
                 {
                     await file.TryCloseAsync().ConfigureAwait(false);
                     throw;

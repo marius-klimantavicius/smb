@@ -484,6 +484,23 @@ internal static partial class ResponseBufferTests
             await peer.RespondCloseAsync(token);
             await ExpectCanceledAsync(append);
         }
+
+        using (var shareCancellation = new CancellationTokenSource())
+        {
+            SmbShare view = share.WithContext(shareCancellation.Token);
+            Task<SmbFile> append = view.OpenFileAsync("remote.bin", FileMode.Append, FileAccess.Write,
+                cancellationToken: token);
+            await peer.RespondCreateAsync(token);
+            await peer.ReceiveAsync(CmdQueryInfo, token);
+            shareCancellation.Cancel();
+
+            Task closeReply = peer.RespondCloseAsync(token);
+            SmbFile file = await append.WaitAsync(token);
+            if (await file.SeekAsync(0, SeekOrigin.Current, token) != 0)
+                throw new InvalidOperationException("An interrupted append size query moved the file position.");
+            await file.DisposeAsync();
+            await closeReply;
+        }
     }
 
     private static async Task TestShareEnumerationAsync(CancellationToken token)
