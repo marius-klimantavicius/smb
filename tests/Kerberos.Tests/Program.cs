@@ -70,8 +70,6 @@ Bytes(bytes, KerberosPrivateMessage.Decode(bytes).Encode());
 bytes = Fixture("krb-priv-part");
 Bytes(bytes, ProtectedMessageBody.DecodePrivate(bytes).EncodePrivate());
 MessageCodecTests.Run();
-bytes = Fixture("krb-cred");
-Bytes(bytes, KerberosCredentialMessage.Decode(bytes).Encode());
 KerberosCredentialPartMetadataTests.Run();
 bytes = Fixture("typed-data");
 Bytes(bytes, KerberosTypedData.EncodeSequence(KerberosTypedData.DecodeSequence(bytes)));

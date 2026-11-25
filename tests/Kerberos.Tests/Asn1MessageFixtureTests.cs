@@ -48,6 +48,8 @@ internal static class Asn1MessageFixtureTests
                 {
                     fixture.Equal(new KerberosFlags(0xfedcba98), part.Flags, "flags");
                     fixture.Equal((EncryptionType)KerberosIana.EncryptionTypeId.DES_CBC_CRC, part.Key.Type, "key type");
+                    fixture.Equal(true, CryptographicOperations.FixedTimeEquals("12345678"u8, part.Key.Value),
+                        "fixture session key matches");
                     fixture.Equal(Realm, part.ClientRealm, "client realm");
                     CheckPrincipal(fixture, part.Client, "client");
                     fixture.Equal(KerberosIana.TransitedType.DOMAIN_X500_COMPRESS, part.Transited.Type, "transited type");
@@ -321,6 +323,21 @@ internal static class Asn1MessageFixtureTests
             }
 
             envelope.Bytes(envelope.Output, privateMessage.Encode(), "DER after decoding the separate body");
+
+            Fixture credential = Read("krb-cred");
+            KerberosCredentialMessage credentialMessage = KerberosCredentialMessage.Decode(credential.Input);
+            credential.Equal(5, credentialMessage.Version, "version");
+            credential.Equal(2, credentialMessage.Tickets.Count, "ticket count");
+            for (int index = 0; index < credentialMessage.Tickets.Count; index++)
+                CheckTicket(credential, credentialMessage.Tickets[index], $"ticket {index + 1}");
+            CheckEncryptedData(credential, credentialMessage.EncryptedPart, "encrypted part");
+
+            // Decode validates the message type, which is implicit in the managed model.
+            byte[] encoded = credentialMessage.Encode();
+            var header = KerberosAsn.ReadApplication(encoded, KerberosIana.ApplicationTag.KRBCred);
+            _ = KerberosAsn.ReadInt(header, 0);
+            credential.Equal(KerberosIana.MessageType.KRB_CRED, KerberosAsn.ReadInt(header, 1), "message type");
+            credential.Bytes(credential.Output, encoded, "DER");
         }
     }
 
