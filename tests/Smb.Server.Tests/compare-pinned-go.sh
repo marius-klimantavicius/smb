@@ -132,11 +132,19 @@ start_host() {
 cd "$upstream"
 export GOTOOLCHAIN=go1.26.0
 go_test() {
-    go test -count=1 -timeout=30s -v -overlay "$fixture/overlay.json" "$@" ./smb/server | tee "$fixture/go-test.log"
-    if ! grep -q '^=== RUN   ' "$fixture/go-test.log"; then
-        echo "The selected Go tests did not run: $*" >&2
-        return 1
-    fi
+    local selection=$1
+    shift
+    local -a names
+    IFS='|' read -r -a names <<< "$selection"
+    go test -count=1 -timeout=30s -v -overlay "$fixture/overlay.json" -run "^($selection)$" "$@" ./smb/server |
+        tee "$fixture/go-test.log"
+    local name
+    for name in "${names[@]}"; do
+        if ! grep -Fq -- "--- PASS: $name (" "$fixture/go-test.log"; then
+            echo "The selected Go test did not pass: $name" >&2
+            return 1
+        fi
+    done
 }
 
 start_host raw "$test_host" --serve-go-fixture "$fixture/raw"
@@ -150,19 +158,26 @@ for name in Negotiate FullConversation QueryDirectory QueryInfoAndDeleteOnClose 
         LockConflict) touch "$fixture/raw/locktest.txt" ;;
         ChangeNotify) touch "$fixture/raw/existing.txt" ;;
     esac
-    go_test -run "^TestEndToEnd_${name}$"
+    go_test "TestEndToEnd_${name}"
 done
 
-go_test -run '^TestPortNotifyDirectoryChanges$'
+go_test TestPortNotifyDirectoryChanges
+unset SMB_FIXTURE_ROOT
+
+echo "Replaying FILE_OPEN_IF cases with a fresh in-memory share for each test."
+for name in FullConversation QueryInfoAndDeleteOnClose LockConflict; do
+    start_host "memory-$name" "$test_host" --serve-go-memory-fixture
+    SMB_FIXTURE_ENDPOINT="$endpoint" go_test "TestEndToEnd_${name}"
+done
 
 SMB_PASSWORD=secret start_host plain "$host" ntlm-auth --addr 127.0.0.1:0 --dir "$fixture/plain" --domain TEST --user alice
 export SMB_FIXTURE_PLAIN="$endpoint"
 SMB_PASSWORD=secret start_host encrypted "$host" encrypted --addr 127.0.0.1:0 --dir "$fixture/encrypted" --domain TEST --user alice
 export SMB_FIXTURE_ENCRYPTED="$endpoint"
-go_test -tags integration -run '^TestIntegration_'
+go_test 'TestIntegration_ReferenceClient|TestIntegration_Encrypted' -tags integration
 
 export SMB_FIXTURE_KEYTAB="$fixture/service.keytab"
-go_test -run '^TestWriteSmbHostFixtureKeytab$'
+go_test TestWriteSmbHostFixtureKeytab
 start_host kerberos "$host" kerberos-auth --addr 127.0.0.1:0 --dir "$fixture/kerberos" --keytab "$SMB_FIXTURE_KEYTAB"
 export SMB_FIXTURE_ENDPOINT="$endpoint"
-go_test -run '^TestKerberosE2E_'
+go_test 'TestKerberosE2E_SessionSetupAndSigning|TestKerberosE2E_RejectsBadToken'

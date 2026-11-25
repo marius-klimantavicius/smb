@@ -11,6 +11,12 @@
       "smb.cryptography": {
         "type": "Project"
       },
+      "smb.host": {
+        "type": "Project",
+        "dependencies": {
+          "Smb.Server": "[1.0.0, )"
+        }
+      },
       "smb.server": {
         "type": "Project",
         "dependencies": {

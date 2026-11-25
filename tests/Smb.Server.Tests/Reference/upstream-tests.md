@@ -2,17 +2,17 @@
 
 This is the go-smb-server part of the [phase 5 case accounting][plan] at [d07dc723a2926177b4bc20c806d95cb2c3b1c70a][upstream]. On Linux amd64 with Go 1.26.0, a clean Git archive passed 38 tests with default tags and 40 with `-tags integration`, with zero failures or skips in both runs. The JSON results contained zero slash-qualified test names, and the archived test sources contain no `t.Run` calls. The inline FILETIME and UTF-16 loops are accounted for below. `smb/server/mem_vfs_test.go` contains the in-memory test backend. The rest of the repository, including the examples, contributes no additional test cases at this pin.
 
-| Go package | Default tests | Tests with `integration` | Upstream tests replayed against C# | Benchmarks |
-| --- | ---: | ---: | ---: | ---: |
-| `smb/encryption` | 3 | 3 | 0 | 3 |
-| `smb/kerberos` | 9 | 9 | 0 | 0 |
-| `smb/ntlmssp` | 3 | 3 | 0 | 0 |
-| `smb/server` | 11 | 13 | 10 | 0 |
-| `smb/signing` | 4 | 4 | 0 | 3 |
-| `smb/wire` | 8 | 8 | 0 | 5 |
-| **Total** | **38** | **40** | **10** | **11** |
+| Go package | Default tests | Tests with `integration` | Distinct upstream tests replayed against C# | Upstream replay runs against C# | Benchmarks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `smb/encryption` | 3 | 3 | 0 | 0 | 3 |
+| `smb/kerberos` | 9 | 9 | 0 | 0 | 0 |
+| `smb/ntlmssp` | 3 | 3 | 0 | 0 | 0 |
+| `smb/server` | 11 | 13 | 10 | 13 | 0 |
+| `smb/signing` | 4 | 4 | 0 | 0 | 3 |
+| `smb/wire` | 8 | 8 | 0 | 0 | 5 |
+| **Total** | **38** | **40** | **10** | **13** | **11** |
 
-The differential runner passed from a pristine checkout at the pin using .NET SDK 10.0.114. **Replay** means the upstream Go request and assertion code ran against a managed TCP listener with the setup substitutions described below. **Vector** means a managed assertion consumes expected bytes from a published fixture or Go oracle. **Managed** means a C# assertion exercises the corresponding behavior. **Partial** means an upstream input, assertion, or entry point still lacks equivalent evidence. The seven Release executables for Wire, Cryptography, Authentication, Server.Vfs, Host, Server and standalone Kerberos also passed their default checks. The environment-gated managed KDC checks are existing evidence from the [interop record][live-kdc] and were outside this run.
+The differential runner passed from a pristine checkout at the pin using .NET SDK 10.0.114. It requires a pass result for each selected Go test. Three upstream tests ran twice, once against disk and once against memory. **Replay** means the upstream Go request and assertion code ran against a managed TCP listener with the setup substitutions described below. **Vector** means a managed assertion consumes expected bytes from a published fixture or Go oracle. **Managed** means a C# assertion exercises the corresponding behavior. **Partial** means an upstream input, assertion, or entry point still lacks equivalent evidence. All nine managed Release suites passed their default checks. The environment-gated managed KDC checks are existing evidence from the [interop record][live-kdc] and were outside this run.
 
 From the port repository root, set `pinned_checkout` to a pristine Git checkout at the pin. The archive excludes working-tree oracle files. The replay uses a checkout because the script checks `HEAD` before applying its temporary overlays.
 
@@ -26,15 +26,17 @@ bash tests/Smb.Server.Tests/compare-pinned-go.sh "$pinned_checkout"
 
 ## Server protocol and reference client
 
-For the six `TestEndToEnd_*` cases, [the raw overlay][raw-overlay] redirects the Go client to the test executable's [managed guest listener][managed-fixture]. The upstream tests use a Go in-memory backend. The runner uses `LocalBackend`, seeds disk files where required, and changes the notification trigger to a filesystem write. The two [`integration` tests][integration-tag] reach the managed host's `ntlm-auth` and `encrypted` modes with the pinned go-smb2 client. The [Kerberos overlay][kerb-overlay] redirects the connection to `kerberos-auth` and adds `TestWriteSmbHostFixtureKeytab` to provision the synthetic keytab. That setup helper contributes zero upstream cases. [Runner selections and fixture setup][runner]
+For the six `TestEndToEnd_*` cases, the raw overlay redirects the Go client to the managed guest listener. The disk replay uses `LocalBackend`, seeds files where required, and substitutes a filesystem write for the notification trigger. Both pinned and managed disk backends require an existing file for ordinary non-append `OpenIf`. The runner also starts a fresh managed `MemoryBackend` for each of the three `FILE_OPEN_IF` cases, matching the upstream fixture's initially absent files. [Raw overlay][raw-overlay] [Managed guest listener][managed-fixture] [Disk replay][runner] [Pinned disk modes][go-disk] [Managed disk tests][managed-disk] [Memory replay][runner-memory] [Upstream memory fixture][go-mem] [Managed memory implementation][managed-mem]
+
+The two integration tests reach the managed host's `ntlm-auth` and `encrypted` modes with the pinned go-smb2 client. The Kerberos overlay redirects the connection to `kerberos-auth` and adds `TestWriteSmbHostFixtureKeytab` to provision the synthetic keytab. That setup helper contributes zero upstream cases. [Integration build tag][integration-tag] [Kerberos overlay][kerb-overlay] [Host setup][runner-hosts]
 
 | Upstream test | Assertions and managed evidence |
 | --- | --- |
 | [`TestEndToEnd_Negotiate`][e2e-neg] | **Replay.** Offers SMB 3.0.2 and checks response command and success. Managed `Authentication` also asserts selected dialect, credits, signing mode and advertised I/O limits. [Managed authentication][managed-auth] |
-| [`TestEndToEnd_FullConversation`][e2e-conversation] | **Replay.** Checks guest setup, disk share type, successful `CREATE`, `WRITE`, `READ` of `hello`, and `CLOSE`. Pre-seeded `test.txt` makes `FILE_OPEN_IF` exercise the existing-file branch. Managed `Files` also checks writes and offset reads, using `FILE_OVERWRITE_IF` for creation. [Managed file checks][managed-files] |
+| [`TestEndToEnd_FullConversation`][e2e-conversation] | **Disk and memory replay.** Checks guest setup, disk share type, successful `CREATE` with `FILE_OPEN_IF`, `WRITE`, exact `hello` readback, and `CLOSE`. On disk, `test.txt` is pre-seeded. In memory, the request creates it. Managed `Files` also checks writes and offset reads using `FILE_OVERWRITE_IF` for creation. [Managed file checks][managed-files] |
 | [`TestEndToEnd_QueryDirectory`][e2e-directory] | **Replay.** Opens the root, lists `*` and decodes exactly two records. The Go test asserts the count. Managed `Files` asserts a matching name, continuation to `STATUS_NO_MORE_FILES`, and restart. [Managed directory checks][managed-dir] |
-| [`TestEndToEnd_QueryInfoAndDeleteOnClose`][e2e-query] | **Replay.** Uses pre-seeded `qinfo.txt`, checks `FILE_BASIC_INFORMATION` is at least 40 bytes, sets delete disposition, closes and expects reopening to fail. Managed `Files` also confirms removal on disk and that a second close fails with `STATUS_INVALID_HANDLE`. [Managed file checks][managed-files] |
-| [`TestEndToEnd_LockConflict`][e2e-lock] | **Replay.** Opens pre-seeded `locktest.txt` twice, acquires an exclusive byte range, gets `STATUS_LOCK_CONFLICT` on the second handle, unlocks and successfully retries the exclusive lock. Managed `Locks` exercises an oplock break and a shared lock after unlock. [Managed lock checks][managed-lock] |
+| [`TestEndToEnd_QueryInfoAndDeleteOnClose`][e2e-query] | **Disk and memory replay.** Opens pre-seeded `qinfo.txt` on disk and creates it with `FILE_OPEN_IF` in memory. Checks that `FILE_BASIC_INFORMATION` is at least 40 bytes, sets delete disposition, closes, and verifies that reopening with `FILE_OPEN` fails. Managed `Files` also confirms removal on disk and that a second close fails with `STATUS_INVALID_HANDLE`. [Managed file checks][managed-files] |
+| [`TestEndToEnd_LockConflict`][e2e-lock] | **Disk and memory replay.** Opens pre-seeded `locktest.txt` twice on disk. In memory the first `FILE_OPEN_IF` creates the file and the second opens it. The first handle acquires the exclusive range `[0, 100)`. The second receives `STATUS_LOCK_CONFLICT` for the same range and succeeds after the first handle unlocks. Managed `Locks` exercises an oplock break and a shared lock after unlock. [Managed lock checks][managed-lock] |
 | [`TestEndToEnd_ChangeNotify`][e2e-notify] | **Replay.** Requires `STATUS_PENDING` and a final success with the same async ID and a nonempty body after adding a file. The overlay writes into the disk share. Managed `Notifications` asserts the added filename and action, async flag and credits, then checks cancellation and tree disconnect. [Managed notification checks][managed-notify] |
 | [`TestIntegration_ReferenceClient`][integration-reference] | **Replay, `integration` tag.** Real go-smb2 NTLMv2 negotiation and setup, mount, create, write, close, reopen, exact readback, exact stat size and nonempty directory listing. The deferred remove, unmount and logoff discard their return values. [NTLM host and tagged runner][runner-hosts] |
 | [`TestIntegration_Encrypted`][integration-encrypted] | **Replay, `integration` tag.** NTLMv2 setup on the encryption-required host followed by mount, file create, write, close, reopen and exact readback. The Go case asserts the workflow and payload. The managed host requires encryption and the connection enforces it after session setup. [Host option][host-encryption] [Connection enforcement][server-encryption] |
@@ -114,26 +116,26 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 
 ## Follow-up priorities
 
-1. **Cover creation in the in-memory replay.** `FullConversation`, `QueryInfoAndDeleteOnClose` and `LockConflict` open initially absent files in the upstream memory fixture. The managed runner pre-seeds those names. Both pinned and managed disk backends require an existing file for non-append `OpenIf`, and the managed VFS executable explicitly checks that behavior. The managed host's `MemoryBackend` has the missing-file create branch, so an in-memory replay would exercise it while preserving the pinned disk behavior. The managed memory backend's direct tests currently use `OpenIf` for directories and `Create` for new regular files. [Upstream memory fixture][go-mem] [Upstream disk modes][go-disk] [Managed disk tests][managed-disk] [Managed memory implementation][managed-mem] [Managed memory tests][managed-mem-tests]
-2. **Complete offline keytab acceptance assertions.** Use local synthetic tickets to assert the actual returned accept-completed token and identity, the initiator subkey on a wrapped exchange, expiry with a fixed clock, and adapter error mapping for a wrong keytab or mismatched mechanism. The current offline replay covers ticket-key signing and one negative session setup, and the existing C# acceptor has the runtime paths for key selection and expiry. [Replay cases][runner-hosts] [Managed service expiry][kerb-expiry] [Managed service result][kerb-result] [SMB adapter][adapter]
-3. **Close small assertion gaps.** The wire test can assert decoded command, full flags and credit on the existing header vector. The crypto check can use the exact RFC 3610 input. The NTLM check can directly exercise repeatability and password sensitivity with the upstream tuples. [Wire test][managed-header] [RFC case][ccm-rfc] [NTLM case][ntlm-key]
-4. **Pair the benchmark workloads where component budgets matter.** The existing signed and encrypted loopback measurements include storage, request processing and transport. A matching microbenchmark is needed to attribute changes to 256-byte signing, 4 KiB transforms, KDFs or wire encoding. [Current benchmark workload and results][performance]
+1. **Complete offline keytab acceptance assertions.** Use local synthetic tickets to assert the actual returned accept-completed token and identity, the initiator subkey on a wrapped exchange, expiry with a fixed clock, and adapter error mapping for a wrong keytab or mismatched mechanism. The current offline replay covers ticket-key signing and one negative session setup, and the existing C# acceptor has the runtime paths for key selection and expiry. [Replay cases][runner-hosts] [Managed service expiry][kerb-expiry] [Managed service result][kerb-result] [SMB adapter][adapter]
+2. **Close small assertion gaps.** The wire test can assert decoded command, full flags and credit on the existing header vector. The crypto check can use the exact RFC 3610 input. The NTLM check can directly exercise repeatability and password sensitivity with the upstream tuples. [Wire test][managed-header] [RFC case][ccm-rfc] [NTLM case][ntlm-key]
+3. **Pair the benchmark workloads where component budgets matter.** The existing signed and encrypted loopback measurements include storage, request processing and transport. A matching microbenchmark is needed to attribute changes to 256-byte signing, 4 KiB transforms, KDFs or wire encoding. [Current benchmark workload and results][performance]
 
 [plan]: ../../../PORTING-PLAN.md#phases-and-exit-gates
 [upstream]: https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a
 [raw-overlay]: ../compare-pinned-go.sh#L60
-[managed-fixture]: ../Program.cs#L17
+[managed-fixture]: ../Program.cs#L18
 [integration-tag]: https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/integration_test.go#L1
 [kerb-overlay]: ../compare-pinned-go.sh#L88
-[runner]: ../compare-pinned-go.sh#L142
-[runner-hosts]: ../compare-pinned-go.sh#L158
-[managed-auth]: ../Program.cs#L57
-[managed-files]: ../Program.cs#L112
-[managed-dir]: ../Program.cs#L141
-[managed-lock]: ../Program.cs#L166
-[managed-notify]: ../Program.cs#L243
-[managed-cleanup]: ../Program.cs#L293
-[managed-shutdown]: ../Program.cs#L316
+[runner]: ../compare-pinned-go.sh#L150
+[runner-memory]: ../compare-pinned-go.sh#L167
+[runner-hosts]: ../compare-pinned-go.sh#L173
+[managed-auth]: ../Program.cs#L64
+[managed-files]: ../Program.cs#L119
+[managed-dir]: ../Program.cs#L148
+[managed-lock]: ../Program.cs#L173
+[managed-notify]: ../Program.cs#L250
+[managed-cleanup]: ../Program.cs#L300
+[managed-shutdown]: ../Program.cs#L323
 [managed-listen]: ../ListenAddresses.cs#L78
 [lifecycle]: ../LifecycleMeasurements.cs#L82
 [adapter-pac]: ../KerberosAdapterTests.cs#L8
@@ -202,7 +204,6 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 [managed-mem]: ../../../src/Smb.Host/MemoryBackend.cs#L24
 [managed-cmac-code]: ../../../src/Smb.Cryptography/Cmac.cs#L42
 [managed-disk]: ../../Smb.Server.Vfs.Tests/Program.cs#L34
-[managed-mem-tests]: ../../Smb.Host.Tests/Program.cs#L14
 [managed-spnego]: ../../Kerberos.Tests/Program.cs#L224
 [managed-kerb-reject]: ../../Kerberos.Tests/Program.cs#L361
 [managed-kerb-live]: ../../Kerberos.Tests/Program.cs#L405

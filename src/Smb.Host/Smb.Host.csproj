@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../Smb.Server/Smb.Server.csproj" />
     <InternalsVisibleTo Include="Smb.Host.Tests" />
+    <InternalsVisibleTo Include="Smb.Server.Tests" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System.Net;
 using Smb.Authentication;
 using Smb.Cryptography;
+using Smb.Host;
 using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
@@ -14,12 +15,18 @@ if (args is ["--measure-lifecycle"])
     return;
 }
 
-if (args is ["--serve-go-fixture", var directory])
+IBackend? fixtureBackend = args switch
+{
+    ["--serve-go-fixture", var directory] => new LocalBackend(directory),
+    ["--serve-go-memory-fixture"] => new MemoryBackend(),
+    _ => null
+};
+if (fixtureBackend is not null)
 {
     await using var fixtureServer = new SmbServer(new SmbServerOptions
     {
         EndPoint = new(IPAddress.Loopback, 0),
-        Shares = [new DiskShare("share", new LocalBackend(directory))],
+        Shares = [new DiskShare("share", fixtureBackend)],
         Authentication = GuestAuthentication.CreateFactory(),
         Log = Console.WriteLine
     });
