@@ -161,6 +161,7 @@ Equal(8, gobCredential.Attributes["nested"].GetProperty("List")[1].GetInt32());
 CredentialGobMetadataTests.Run(Fixture("credential-metadata-gob"));
 CredentialSessionIdTests.Run();
 CredentialJsonTests.Run();
+CredentialTimeTests.Run();
 await ConfigurationJsonTests.RunAsync();
 await ConfigurationEndpointOrderTests.RunAsync();
 

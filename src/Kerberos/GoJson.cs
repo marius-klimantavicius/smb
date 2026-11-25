@@ -17,10 +17,35 @@ internal static class GoJson
     internal static string SerializeIndented<T>(T value)
         => JsonEscapes.Replace(JsonSerializer.Serialize(value, IndentedOptions), FormatJsonEscape);
 
-    internal static string FormatTime(DateTimeOffset time)
+    internal static string FormatTime(DateTimeOffset time, GoCredentialTime? exact = null)
     {
+        if (exact is not null)
+            return FormatTime(exact);
+
         const string timestamp = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF";
         return time.ToString(time.Offset == TimeSpan.Zero ? timestamp + "'Z'" : timestamp + "zzz", CultureInfo.InvariantCulture);
+    }
+
+    private static string FormatTime(GoCredentialTime time)
+    {
+        long localSeconds = time.Seconds + time.OffsetSeconds;
+        int offsetMinutes = time.OffsetSeconds / 60;
+        if (localSeconds > DateTime.MaxValue.Ticks / TimeSpan.TicksPerSecond || Math.Abs(offsetMinutes) >= 24 * 60)
+            throw new FormatException("Credential gob timestamp cannot be represented in Go JSON.");
+
+        // Go supports year zero. Shift by a Gregorian cycle to format that date with DateTime.
+        var local = localSeconds < 0 ? new DateTime(401, 1, 1).AddSeconds(localSeconds)
+            : new DateTime(localSeconds * TimeSpan.TicksPerSecond);
+        string timestamp = local.ToString(localSeconds < 0 ? "'0000'-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm:ss",
+            CultureInfo.InvariantCulture);
+        if (time.Nanosecond != 0)
+            timestamp += "." + time.Nanosecond.ToString("D9", CultureInfo.InvariantCulture).TrimEnd('0');
+        if (time.OffsetSeconds == 0)
+            return timestamp + "Z";
+
+        // Go prints the actual local clock and truncates only the RFC 3339 offset suffix.
+        int minutes = Math.Abs(offsetMinutes);
+        return FormattableString.Invariant($"{timestamp}{(offsetMinutes < 0 ? '-' : '+')}{minutes / 60:D2}:{minutes % 60:D2}");
     }
 
     private static string FormatJsonEscape(Match match)

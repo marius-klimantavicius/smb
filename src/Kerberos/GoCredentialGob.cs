@@ -71,8 +71,9 @@ internal static class GoCredentialGob
                 { ["NameType"] = (long)credentials.Principal.Type, ["NameString"] = credentials.Principal.Components },
             ["Keytab"] = credentials.HasKeytab, ["Password"] = credentials.HasPassword,
             ["Attributes"] = credentials.HasAttributeMap ? attributes : null,
-            ["ValidUntil"] = credentials.ValidUntil, ["Authenticated"] = credentials.Authenticated,
-            ["Human"] = credentials.Human, ["AuthTime"] = credentials.AuthTime,
+            ["ValidUntil"] = (object?)credentials.GoValidUntil ?? credentials.ValidUntil,
+            ["Authenticated"] = credentials.Authenticated, ["Human"] = credentials.Human,
+            ["AuthTime"] = (object?)credentials.GoAuthTime ?? credentials.AuthTime,
             ["GroupMembership"] = credentials.HasGroupMembershipMap
                 ? credentials.AuthorizationState.Select(pair => new KeyValuePair<object?, object?>(pair.Key, pair.Value)).ToArray()
                 : null,
@@ -100,9 +101,9 @@ internal static class GoCredentialGob
                 hasAttributeMap: attributes is not null, hasGroupMembershipMap: groups is not null)
             {
                 Username = GetText(data, "Username"), DisplayName = GetText(data, "DisplayName"),
-                Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human"),
-                ValidUntil = GetTime(data, "ValidUntil"), AuthTime = GetTime(data, "AuthTime")
+                Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human")
             };
+            credentials.SetGoTimes(GetExactTime(data, "AuthTime"), GetExactTime(data, "ValidUntil"));
 
             if (attributes is not null)
             {
@@ -185,20 +186,23 @@ internal static class GoCredentialGob
     private static string GetText(Dictionary<string, object?> data, string key) => Get<string?>(data, key) ?? string.Empty;
 
     private static DateTimeOffset GetTime(Dictionary<string, object?> data, string key)
-    {
-        if (!data.TryGetValue(key, out object? value))
-            return default;
-        return DecodeTime(Require<byte[]>(value)).Timestamp
-            ?? throw new FormatException("Credential gob timestamp is outside the managed time range.");
-    }
+        => GetExactTime(data, key)?.Timestamp ?? default;
 
-    private static GoCredentialTime DecodeTime(byte[] data)
+    private static GoCredentialTime? GetExactTime(Dictionary<string, object?> data, string key)
+        => data.TryGetValue(key, out object? value) ? DecodeIdentityTime(Require<byte[]>(value)) : null;
+
+    internal static GoCredentialTime DecodeIdentityTime(ReadOnlyMemory<byte> payload)
+        => DecodeTime(payload) is { Timestamp: not null } time ? time
+            : throw new FormatException("Credential gob timestamp is outside the managed time range.");
+
+    private static GoCredentialTime DecodeTime(ReadOnlyMemory<byte> payload)
     {
+        ReadOnlySpan<byte> data = payload.Span;
         if (data.Length is not (15 or 16) || data[0] != (data.Length == 15 ? 1 : 2))
             throw new FormatException("Invalid credential gob time.");
-        long seconds = BinaryPrimitives.ReadInt64BigEndian(data.AsSpan(1));
-        int nanos = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(9));
-        int offset = BinaryPrimitives.ReadInt16BigEndian(data.AsSpan(13)) * 60;
+        long seconds = BinaryPrimitives.ReadInt64BigEndian(data[1..]);
+        int nanos = BinaryPrimitives.ReadInt32BigEndian(data[9..]);
+        int offset = BinaryPrimitives.ReadInt16BigEndian(data[13..]) * 60;
         if (data.Length == 16)
             offset += data[15];
         if (offset == -60) // Go's UTC sentinel
@@ -219,7 +223,7 @@ internal static class GoCredentialGob
                     timestamp = utc.ToOffset(TimeSpan.FromSeconds(offset));
             }
         }
-        return new GoCredentialTime(seconds, nanos, offset, timestamp, data);
+        return new GoCredentialTime(seconds, nanos, offset, timestamp, payload);
     }
 
     internal static (GoCredentialAttribute, JsonElement) SnapshotAttribute(GoCredentialAttribute attribute)

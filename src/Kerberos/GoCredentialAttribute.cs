@@ -82,7 +82,7 @@ public sealed record GoCredentialAttribute(string RegistrationName, GoCredential
 /// <summary>A registered Go time.Time value with its original gob precision and offset.</summary>
 public sealed class GoCredentialTime
 {
-    internal GoCredentialTime(long seconds, int nanosecond, int offsetSeconds, DateTimeOffset? timestamp, byte[] payload)
+    internal GoCredentialTime(long seconds, int nanosecond, int offsetSeconds, DateTimeOffset? timestamp, ReadOnlyMemory<byte> payload)
     {
         Seconds = seconds;
         Nanosecond = nanosecond;

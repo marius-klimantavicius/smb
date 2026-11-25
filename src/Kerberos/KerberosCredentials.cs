@@ -26,6 +26,8 @@ public sealed class KerberosCredentials
     private readonly Dictionary<string, GoCredentialAttribute> goAttributes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, JsonElement> attributes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> authorization = new(StringComparer.Ordinal);
+    private DateTimeOffset authTime;
+    private DateTimeOffset validUntil;
     private Keytab? keytab;
     private string? password;
 
@@ -58,8 +60,24 @@ public sealed class KerberosCredentials
     public PrincipalName Principal { get; set; }
     public bool Authenticated { get; set; }
     public bool Human { get; set; }
-    public DateTimeOffset AuthTime { get; set; }
-    public DateTimeOffset ValidUntil { get; set; }
+    public DateTimeOffset AuthTime
+    {
+        get => GoAuthTime?.Timestamp ?? authTime;
+        set
+        {
+            authTime = value;
+            GoAuthTime = null;
+        }
+    }
+    public DateTimeOffset ValidUntil
+    {
+        get => GoValidUntil?.Timestamp ?? validUntil;
+        set
+        {
+            validUntil = value;
+            GoValidUntil = null;
+        }
+    }
     /// <summary>The session ID as a GUID, or <see cref="Guid.Empty"/> if the text cannot be parsed.</summary>
     public Guid SessionId { get; }
     /// <summary>The exact session ID text stored in the identity metadata.</summary>
@@ -73,6 +91,14 @@ public sealed class KerberosCredentials
     public IReadOnlyDictionary<string, bool> AuthorizationState => new ReadOnlyDictionary<string, bool>(authorization);
     internal bool HasAttributeMap { get; private set; }
     internal bool HasGroupMembershipMap { get; private set; }
+    internal GoCredentialTime? GoAuthTime { get; private set; }
+    internal GoCredentialTime? GoValidUntil { get; private set; }
+
+    internal void SetGoTimes(GoCredentialTime? auth, GoCredentialTime? expiry)
+    {
+        GoAuthTime = auth;
+        GoValidUntil = expiry;
+    }
 
     public KerberosCredentials WithPassword(string secret)
     {
@@ -169,12 +195,13 @@ public sealed class KerberosCredentials
 
     public static KerberosCredentials DecodeGoGob(ReadOnlyMemory<byte> encoded) => GoCredentialGob.Decode(encoded);
 
-    // The snapshot retains its legacy GUID field and adds a text override when needed.
+    // Keep the legacy GUID and timestamp fields alongside optional exact metadata.
     public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(new CredentialSnapshot(
         Username, DisplayName, Realm, Principal.Type, Principal.Components.ToArray(),
         ValidUntil, Authenticated, Human, AuthTime, SessionId,
         HasAttributeMap ? attributes : null, HasGroupMembershipMap ? authorization : null,
-        SessionIdText == FormatSessionId(SessionId) ? null : SessionIdText));
+        SessionIdText == FormatSessionId(SessionId) ? null : SessionIdText,
+        GoAuthTime?.Payload, GoValidUntil?.Payload));
 
     public static KerberosCredentials Decode(ReadOnlySpan<byte> encoded)
     {
@@ -191,6 +218,8 @@ public sealed class KerberosCredentials
             AuthTime = snapshot.AuthTime,
             ValidUntil = snapshot.ValidUntil
         };
+        credentials.SetGoTimes(RestoreGoTime(snapshot.GoAuthTime, snapshot.AuthTime),
+            RestoreGoTime(snapshot.GoValidUntil, snapshot.ValidUntil));
         credentials.SetAttributes(snapshot.Attributes);
         if (snapshot.Authorization is { } groups)
             foreach ((string key, bool value) in groups)
@@ -202,12 +231,21 @@ public sealed class KerberosCredentials
     public string ToJson() => GoJson.SerializeIndented(new
     {
         Username, DisplayName, Realm, Keytab = HasKeytab, Password = HasPassword,
-        ValidUntil = GoJson.FormatTime(ValidUntil), Authenticated, Human, AuthTime = GoJson.FormatTime(AuthTime), SessionID = SessionIdText
+        ValidUntil = GoJson.FormatTime(ValidUntil, GoValidUntil), Authenticated, Human,
+        AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime), SessionID = SessionIdText
     });
 
     internal (string? Password, Keytab? Keytab) Secret => (HasPassword ? password : null, HasKeytab ? keytab : null);
 
     private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");
+
+    private static GoCredentialTime? RestoreGoTime(ReadOnlyMemory<byte>? payload, DateTimeOffset time)
+    {
+        if (payload is not { } bytes)
+            return null;
+        GoCredentialTime exact = GoCredentialGob.DecodeIdentityTime(bytes);
+        return exact.Timestamp is { } projected && projected.EqualsExact(time) ? exact : null;
+    }
 
     private static DateTimeOffset FileTime(long value)
         => value is >= 0 and <= 2650467743999999999 ? DateTimeOffset.FromFileTime(value).ToUniversalTime() : default;
@@ -216,5 +254,7 @@ public sealed class KerberosCredentials
         PrincipalNameType PrincipalType, string[] PrincipalComponents,
         DateTimeOffset ValidUntil, bool Authenticated, bool Human, DateTimeOffset AuthTime, Guid SessionId,
         Dictionary<string, JsonElement>? Attributes, Dictionary<string, bool>? Authorization,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SessionIdText);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SessionIdText,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReadOnlyMemory<byte>? GoAuthTime,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReadOnlyMemory<byte>? GoValidUntil);
 }
