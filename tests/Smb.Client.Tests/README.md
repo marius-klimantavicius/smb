@@ -188,6 +188,20 @@ At `89b1385`, go-smb2 and C# opened a regular file read/write and issued the fou
 
 While the handle was open, all four calls succeeded on Samba. On each repository host, both clients rejected the file-stat reply as an invalid response and received `STATUS_INVALID_PARAMETER` from the volume-stat query. Truncation and chmod succeeded on all three hosts. Inspection of the share confirmed that truncating the twelve-byte file to five bytes retained exactly `Hello`.
 
+## Standalone file I/O results
+
+The Go and managed loopback scenarios check protocol EOF, successful empty and short reads, EOF and access errors after a completed chunk, and the bytes retained in the destination buffer. They also check invalid offsets, short and zero-count write retries, disk-full errors, the sequential position, and zero file IDs after explicit close. The managed cases also cover disposal, per-call cancellation, and the distinction between SMB EOF and transport EOF. [Go fixture](Reference/file-io-results_test.go) · [Managed fixture](FileIoResultTests.cs)
+
+From a disposable checkout of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, set `port_root` to the managed repository root and run the fixtures.
+
+```sh
+mkdir -p cmd/io-results-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,file-offset_test.go,file-io-results_test.go} cmd/io-results-oracle/
+go test -v ./cmd/io-results-oracle
+```
+
+Run the managed cases with `dotnet run --project tests/Smb.Client.Tests -c Release`. Run `python3 tests/packaging/verify.py` for an independent NuGet consumer that exercises all five methods on a temporary, NTLM-authenticated loopback share and checks file cleanup. [Package verifier](../packaging/verify.py)
+
 ## Pinned Go file offset boundary
 
 The pinned Go and managed clients both sent READ and WRITE offsets `0x7ffffffffffffffe` and `0x8000000000000000` for three-byte transfers with a two-byte negotiated limit. Positional I/O preserved position. Sequential I/O advanced to `-9223372036854775807`, and a subsequent operation failed because it started at a negative offset. Buffered copy in either direction reported two bytes and the negative-offset error on the next iteration. The server-side copy sent both second-chunk offsets with the high bit set and moved the source position to the reported EOF. The peers use synthetic file handles and simulate the server-side copy with control messages. [Go checks](Reference/file-offset_test.go) · [Managed checks](OffsetBoundaryTests.cs)

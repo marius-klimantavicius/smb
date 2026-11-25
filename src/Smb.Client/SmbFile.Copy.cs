@@ -158,7 +158,7 @@ public sealed partial class SmbFile
             {
                 Memory<byte> window = buffer.AsMemory(0, bufferSize);
                 int count = cancellation.Signal is not null && source is SmbFile sourceFile
-                    ? await sourceFile.ReadCoreAsync(window, cancellation).ConfigureAwait(false)
+                    ? (await sourceFile.ReadCoreAsync(window, cancellation).ConfigureAwait(false)).Count
                     : await source.ReadAsync(window, cancellation.Token).ConfigureAwait(false);
                 if (count == 0)
                     return new SmbCopyResult(copied, null);

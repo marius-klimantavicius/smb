@@ -1,0 +1,172 @@
+// Run with generate-read-file.go, file-close_test.go and file-offset_test.go in go-smb2 v1.1.0.
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"testing"
+
+	smb "github.com/hirochachacha/go-smb2"
+	"github.com/hirochachacha/go-smb2/internal/erref"
+	w "github.com/hirochachacha/go-smb2/internal/smb2"
+)
+
+func TestStandaloneFileResults(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		read := func(offset uint64, length uint32, data string, status erref.NtStatus) {
+			serveResultRead(server, id, offset, length, data, status)
+		}
+		write := func(offset uint64, data string, count uint32, status erref.NtStatus) {
+			serveResultWrite(server, id, offset, data, count, status)
+		}
+		read(7, 2, "", erref.STATUS_END_OF_FILE)
+		read(17, 2, "", 0)
+		read(7, 2, "a", 0)
+		read(8, 2, "bc", 0)
+		read(10, 1, "", erref.STATUS_END_OF_FILE)
+		read(10, 2, "de", 0)
+		read(12, 1, "", erref.STATUS_ACCESS_DENIED)
+		read(17, 2, "bc", 0)
+		read(19, 1, "", erref.STATUS_END_OF_FILE)
+		read(17, 2, "de", 0)
+		read(19, 1, "", erref.STATUS_ACCESS_DENIED)
+		write(17, "ab", 0, 0)
+		write(17, "ab", 1, 0)
+		write(18, "bc", 2, 0)
+		write(10, "é", 2, 0)
+		write(12, "A", 0, erref.STATUS_DISK_FULL)
+		serveCloseHandle(server, id, 0)
+		id = &w.FileId{}
+		read(19, 2, "", erref.STATUS_INVALID_HANDLE)
+		read(9, 2, "f", 0)
+		write(19, "g", 1, 0)
+		write(10, "h", 0, erref.STATUS_INVALID_HANDLE)
+	})
+	f, err := share.OpenFile(file, os.O_RDWR, 0)
+	check(err)
+	_, err = f.Seek(7, io.SeekStart)
+	check(err)
+	position := func(want int64) { checkOffsetPosition(t, f, want) }
+	result := func(want int, wantErr error) func(int, error) {
+		return func(n int, err error) {
+			t.Helper()
+			if n != want || err != wantErr {
+				t.Fatalf("result = (%d, %v), want (%d, %v)", n, err, want, wantErr)
+			}
+		}
+	}
+	pathResult := func(want int, op string, wantErr error, status erref.NtStatus) func(int, error) {
+		return func(n int, err error) {
+			t.Helper()
+			path, ok := err.(*os.PathError)
+			if n != want || !ok || path.Op != op || path.Path != file {
+				t.Fatalf("%s result = (%d, %v), want %d and path error", op, n, err, want)
+			}
+			if status == 0 {
+				if path.Err != wantErr {
+					t.Fatalf("path error cause = %v, wanted %v", path.Err, wantErr)
+				}
+			} else if cause, ok := path.Err.(*smb.ResponseError); !ok || cause.Code != uint32(status) {
+				t.Fatalf("path error cause = %v, wanted status %#x", path.Err, uint32(status))
+			}
+		}
+	}
+	buffer := []byte("!!!!!")
+	window := buffer[1:4]
+	memory := func(want string) {
+		t.Helper()
+		if string(buffer) != want {
+			t.Fatalf("buffer = %q, want %q", buffer, want)
+		}
+	}
+
+	result(0, nil)(f.Read(nil))
+	result(0, nil)(f.WriteString(""))
+	result(-1, os.ErrInvalid)(f.ReadAt(window, -1))
+	pathResult(-1, "write", os.ErrInvalid, 0)(f.WriteAt(nil, -1))
+	position(7)
+	result(0, io.EOF)(f.Read(window))
+	position(7)
+	memory("!!!!!")
+	result(0, nil)(f.ReadAt(window, 17))
+	position(7)
+	memory("!!!!!")
+	result(1, nil)(f.Read(window))
+	position(8)
+	memory("!a!!!")
+	result(2, nil)(f.Read(window))
+	position(10)
+	memory("!bc!!")
+	pathResult(0, "read", os.ErrPermission, 0)(f.Read(window))
+	position(10)
+	memory("!de!!")
+	result(2, nil)(f.ReadAt(window, 17))
+	position(10)
+	memory("!bc!!")
+	pathResult(0, "read", os.ErrPermission, 0)(f.ReadAt(window, 17))
+	position(10)
+	memory("!de!!")
+	result(3, nil)(f.WriteAt([]byte("abc"), 17))
+	position(10)
+	pathResult(-1, "write", nil, erref.STATUS_DISK_FULL)(f.WriteString("éA"))
+	position(9)
+	check(f.Close())
+	result(0, nil)(f.Read(nil))
+	result(0, nil)(f.WriteString(""))
+	pathResult(0, "read", nil, erref.STATUS_INVALID_HANDLE)(f.ReadAt(window, 19))
+	result(1, nil)(f.Read(window))
+	memory("!fe!!")
+	result(1, nil)(f.WriteAt([]byte("g"), 19))
+	pathResult(-1, "write", nil, erref.STATUS_INVALID_HANDLE)(f.Write([]byte("h")))
+	position(9)
+	t.Log("Verified counts, buffer contents, positions, error types and cleared file IDs for standalone I/O.")
+}
+
+func TestStandaloneFileReadWithCanceledContext(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) { serveOpen(server) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f, err := share.WithContext(ctx).Open(file)
+	check(err)
+	cancel()
+	if n, err := f.Read(nil); n != 0 || err != nil {
+		t.Fatalf("empty read = %d, %v", n, err)
+	}
+	b := []byte{42}
+	if n, err := f.Read(b); n != 0 || !isCanceledPath(err, "read") || b[0] != 42 {
+		t.Fatalf("canceled read = %d, %v, %v", n, err, b)
+	}
+	checkOffsetPosition(t, f, 0)
+}
+
+func serveResultRead(server net.Conn, id *w.FileId, offset uint64, length uint32, data string, status erref.NtStatus) {
+	packet := receive(server, w.SMB2_READ)
+	request := w.ReadRequestDecoder(packet.Data())
+	if request.IsInvalid() || *request.FileId().Decode() != *id || request.MinimumCount() != 1 ||
+		request.Offset() != offset || request.Length() != length {
+		panic(fmt.Sprintf("expected READ of %d bytes at %d on %v", length, offset, id))
+	}
+	if status == 0 {
+		reply(server, packet, 1, 0, &w.ReadResponse{Data: []byte(data)})
+	} else {
+		reply(server, packet, 1, status, &w.ErrorResponse{})
+	}
+}
+
+func serveResultWrite(server net.Conn, id *w.FileId, offset uint64, data string, count uint32, status erref.NtStatus) {
+	packet := receive(server, w.SMB2_WRITE)
+	request := w.WriteRequestDecoder(packet.Data())
+	if request.IsInvalid() || *request.FileId().Decode() != *id || request.Offset() != offset ||
+		request.Length() != uint32(len(data)) || string(packet[request.DataOffset():][:request.Length()]) != data {
+		panic(fmt.Sprintf("expected WRITE of %q at %d on %v", data, offset, id))
+	}
+	if status == 0 {
+		reply(server, packet, 1, 0, &w.WriteResponse{Count: count})
+	} else {
+		reply(server, packet, 1, status, &w.ErrorResponse{})
+	}
+}

@@ -4,8 +4,10 @@ from pathlib import Path
 import argparse
 import json
 import os
+import re
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -34,6 +36,7 @@ CONSUMERS = {
     "Smb.Client": r'''
 using System;
 using System.IO;
+using System.Threading;
 using Smb.Authentication;
 using Smb.Client;
 
@@ -92,6 +95,47 @@ response.Status = 0;
 CheckMessage(response, "response error: The operation completed successfully. ");
 if (response.Status != 0 || !ReferenceEquals(response.ErrorData, errorData))
     throw new InvalidOperationException("The response must expose the new status and retain its data.");
+
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+CancellationToken token = timeout.Token;
+using var fileAuth = new NtlmInitiator("alice", "secret", "WORKGROUP");
+await using SmbSession session = await new Dialer { Initiator = fileAuth }
+    .ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
+await using SmbShare share = await session.MountAsync(@"\\127.0.0.1\share", token);
+const string name = "package-io.bin";
+try
+{
+    await using SmbFile file = await share.CreateAsync(name, token);
+    SmbWriteResult first = await file.WriteWithResultAsync(new byte[] { 1, 2 }, token);
+    SmbWriteResult patch = await file.WriteAtWithResultAsync(new byte[] { 3 }, 1, token);
+    var (bytesWritten, error) = await file.WriteStringWithResultAsync("é", token);
+    if (first != new SmbWriteResult(2, null) || patch != new SmbWriteResult(1, null) ||
+        bytesWritten != 2 || error is not null || file.Position != 4)
+        throw new InvalidOperationException("Unexpected packaged write result or position.");
+
+    byte[] readback = [42, 42, 42, 42, 42];
+    SmbReadResult at = await file.ReadAtWithResultAsync(readback, 0, token);
+    if (at != new SmbReadResult(4, null) || file.Position != 4 ||
+        !readback.AsSpan().SequenceEqual(new byte[] { 1, 3, 0xc3, 0xa9, 42 }))
+        throw new InvalidOperationException("Unexpected packaged positional read result, data or position.");
+
+    var (eofCount, eofError) = await file.ReadWithResultAsync(readback, token);
+    if (eofCount != 0 || eofError is not EndOfStreamException || file.Position != 4 ||
+        await file.ReadWithResultAsync(Memory<byte>.Empty, token) != new SmbReadResult(0, null))
+        throw new InvalidOperationException("Packaged read results did not distinguish EOF from empty success.");
+
+    await file.CloseAsync(token);
+    SmbReadResult closed = await file.ReadWithResultAsync(readback, token);
+    if (closed is not { BytesRead: 0, Error: SmbPathException
+        { Operation: "read", Path: name, InnerException: SmbResponseException { Status: 0xC0000008 } } })
+        throw new InvalidOperationException("Packaged read result did not expose the peer's invalid handle status.");
+}
+finally
+{
+    await share.RemoveAsync(name, token);
+}
+await share.UnmountAsync(token);
+await session.LogoffAsync(token);
 
 return 0;
 
@@ -272,6 +316,33 @@ def verify_host(scratch, feed, env, configuration):
     inspect_host(publish, [apphost], {**env, "DOTNET_BUNDLE_EXTRACT_BASE_DIR": str(scratch / "bundle")})
 
 
+def verify_client_consumer(scratch, consumer, configuration, env):
+    share = scratch / "io-share"
+    share.mkdir()
+    host = scratch / "host-publish" / "Smb.Host.dll"
+    log = scratch / "io-host.log"
+    command = ["dotnet", str(host), "ntlm-auth", "--addr", "127.0.0.1:0", "--dir", str(share)]
+    with log.open("w") as output, subprocess.Popen(command, stdout=output, stderr=output, env=env) as server:
+        try:
+            deadline = time.monotonic() + 15
+            while server.poll() is None and time.monotonic() < deadline:
+                if match := re.search(r"server listening on 127\.0\.0\.1:(\d+)", log.read_text()):
+                    dotnet(consumer, "run", "-c", configuration, "--no-restore", "--", match[1], env=env)
+                    if any(share.iterdir()):
+                        raise RuntimeError("The package consumer left files in the temporary SMB share")
+                    return
+                time.sleep(0.05)
+            raise RuntimeError(f"Could not start the temporary SMB host:\n{log.read_text()}")
+        finally:
+            if server.poll() is None:
+                server.terminate()
+                try:
+                    server.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
+
+
 def verify(scratch, configuration):
     feed = scratch / "feed"
     feed.mkdir()
@@ -294,8 +365,11 @@ def verify(scratch, configuration):
 </Project>
 ''')
         dotnet(consumer, "restore", "--source", feed, f"-p:Configuration={configuration}", env=env)
-        arguments = ["--", ROOT / "tests" / "Kerberos.Tests" / "Reference"] if name == "Kerberos" else []
-        dotnet(consumer, "run", "-c", configuration, "--no-restore", *arguments, env=env)
+        if name == "Smb.Client":
+            verify_client_consumer(scratch, consumer, configuration, env)
+        else:
+            arguments = ["--", ROOT / "tests" / "Kerberos.Tests" / "Reference"] if name == "Kerberos" else []
+            dotnet(consumer, "run", "-c", configuration, "--no-restore", *arguments, env=env)
         print(f"{name} package consumer passed.", flush=True)
 
 
