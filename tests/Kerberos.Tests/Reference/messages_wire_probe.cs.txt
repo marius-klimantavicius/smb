@@ -17,6 +17,70 @@ void CheckFactoryDer(string name, KdcRequest request)
 }
 
 var stamp = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+CheckApplicationRequests(CredentialCache.Load(args[1]));
+
+void CheckApplicationRequests(CredentialCache cache)
+{
+    const uint serviceUsage = KerberosIana.KeyUsage.AP_REQ_AUTHENTICATOR;
+    const uint tgsUsage = KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR;
+    foreach (bool tgt in new[] { true, false })
+    {
+        CredentialCacheEntry entry = cache.GetEntries().Single(entry =>
+            (entry.Service.Principal.Components[0] == "krbtgt") == tgt);
+        Ticket ticket = Ticket.Decode(entry.Ticket);
+        var authored = new KerberosAuthenticator(entry.Client.Realm, entry.Client.Principal, stamp, 123456)
+        {
+            SequenceNumber = 42
+        };
+        var request = ApplicationRequest.Create(ticket, entry.SessionKey, authored);
+        byte[] encoded = request.Encode();
+        var decoded = ApplicationRequest.Decode(encoded);
+        if (request.Version != 5 || decoded.Version != 5 || encoded[0] != 0x6e ||
+            request.Options != default || decoded.Options.BitLength != 32 ||
+            !decoded.Options.ToByteArray().AsSpan().SequenceEqual(new byte[4]))
+            throw new InvalidDataException("Unexpected AP-REQ header.");
+        if (!ReferenceEquals(ticket, request.Ticket) ||
+            !decoded.Ticket.Encode().AsSpan().SequenceEqual(entry.Ticket) ||
+            decoded.Authenticator.Type != entry.SessionKey.Type ||
+            decoded.Authenticator.KeyVersion != ticket.EncryptedPart.KeyVersion)
+            throw new InvalidDataException("AP-REQ did not preserve the ticket or authenticator metadata.");
+
+        uint usage = tgt ? tgsUsage : serviceUsage;
+        byte[] plain = KerberosCryptography.Decrypt(decoded.Authenticator, entry.SessionKey, usage);
+        if (!plain.AsSpan().SequenceEqual(authored.Encode()))
+            throw new InvalidDataException("AP-REQ authenticator differs from the supplied authenticator.");
+        CheckDer(tgt ? "ap-request-tgt" : "ap-request-service", plain);
+        try
+        {
+            _ = KerberosCryptography.Decrypt(decoded.Authenticator, entry.SessionKey, tgt ? serviceUsage : tgsUsage);
+            throw new InvalidDataException("AP-REQ authenticator accepted the wrong key usage.");
+        }
+        catch (KerberosException exception) when (exception.Code == KerberosErrorCode.BadIntegrity)
+        {
+        }
+
+        if (!tgt)
+        {
+            KerberosFlags flags = new KerberosFlags([0, 0, 0, 0, 0x08], 37)
+                .With(KerberosIana.FlagIndex.APOptionMutualRequired);
+            var flagged = ApplicationRequest.Create(ticket, entry.SessionKey, authored, flags);
+            if (flagged.Options != flags || ApplicationRequest.Decode(flagged.Encode()).Options != flags)
+                throw new InvalidDataException("AP-REQ did not preserve the supplied options.");
+
+            if (args.Length > 2)
+            {
+                var fresh = KerberosAuthenticator.Create(entry.Client.Realm, entry.Client.Principal);
+                var live = ApplicationRequest.Create(ticket, entry.SessionKey, fresh);
+                var service = new KerberosService(Keytab.Load(args[2]));
+                KerberosAcceptance accepted = service.Verify(ApplicationRequest.Decode(live.Encode()));
+                if (accepted.Username != entry.Client.Principal.ToString() || accepted.Realm != entry.Client.Realm ||
+                    !accepted.SessionKey.AsSpan().SequenceEqual(entry.SessionKey.Value))
+                    throw new InvalidDataException("The service did not accept the live AP-REQ for the cache client.");
+            }
+        }
+    }
+}
+
 var config = new KerberosConfiguration
 {
     Defaults = new()

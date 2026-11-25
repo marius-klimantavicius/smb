@@ -177,10 +177,24 @@ public sealed record ApplicationRequest(int Version, KerberosFlags Options, Tick
         return new(version, flags, ticket, authenticator);
     }
 
-    internal static ApplicationRequest Create(Ticket ticket, EncryptionKey key, KerberosAuthenticator authenticator, KerberosFlags flags = default)
+    /// <summary>Creates a Kerberos AP-REQ to present an issued ticket to its intended service.</summary>
+    /// <param name="ticket">The issued ticket, including a ticket-granting ticket for a TGS request.</param>
+    /// <param name="sessionKey">The client session key issued with <paramref name="ticket"/>.</param>
+    /// <param name="authenticator">A fresh authenticator for the ticket's client principal and realm.</param>
+    /// <param name="flags">The AP options to include. The default is a 32-bit field with all bits clear.</param>
+    public static ApplicationRequest Create(Ticket ticket, EncryptionKey sessionKey, KerberosAuthenticator authenticator,
+        KerberosFlags flags = default)
     {
+        ArgumentNullException.ThrowIfNull(ticket);
+        ArgumentNullException.ThrowIfNull(sessionKey);
+        ArgumentNullException.ThrowIfNull(authenticator);
+
         byte[] plain = authenticator.Encode();
-        try { return new(5, flags, ticket, KerberosCryptography.Encrypt(plain, key, KeyUsage(ticket), ticket.EncryptedPart.KeyVersion)); }
+        try
+        {
+            var encrypted = KerberosCryptography.Encrypt(plain, sessionKey, KeyUsage(ticket), ticket.EncryptedPart.KeyVersion);
+            return new(KerberosIana.PVNO, flags, ticket, encrypted);
+        }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
@@ -191,7 +205,9 @@ public sealed record ApplicationRequest(int Version, KerberosFlags Options, Tick
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
-    private static uint KeyUsage(Ticket ticket) => ticket.Service.Components.FirstOrDefault() == "krbtgt" ? 7u : 11u;
+    private static uint KeyUsage(Ticket ticket) => (uint)(ticket.Service.Components.FirstOrDefault() == "krbtgt"
+        ? KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR
+        : KerberosIana.KeyUsage.AP_REQ_AUTHENTICATOR);
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(14, writer =>
     {

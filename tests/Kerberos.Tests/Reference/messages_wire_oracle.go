@@ -3,13 +3,16 @@
 package main
 
 import (
+	"bytes"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"time"
 
 	"github.com/jcmturner/gokrb5/v8/config"
+	"github.com/jcmturner/gokrb5/v8/credentials"
 	"github.com/jcmturner/gokrb5/v8/crypto"
 	"github.com/jcmturner/gokrb5/v8/iana/keyusage"
 	"github.com/jcmturner/gokrb5/v8/messages"
@@ -20,6 +23,7 @@ import (
 func main() {
 	stamp := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
 	emitASFactories(stamp)
+	emitAPRequests(stamp)
 	cfg := config.New()
 	cfg.LibDefaults.NoAddresses = true
 	cfg.LibDefaults.TicketLifetime = 8 * time.Hour
@@ -81,6 +85,58 @@ func main() {
 	check(err)
 	check(cred.DecryptEncPart(key))
 	fmt.Printf("cred-decrypted\t%d entries, nonce %d\n", len(cred.DecryptedEncPart.TicketInfo), cred.DecryptedEncPart.Nouce)
+}
+
+func emitAPRequests(stamp time.Time) {
+	var cache credentials.CCache
+	if len(os.Args) > 1 {
+		live, err := credentials.LoadCCache(os.Args[1])
+		check(err)
+		cache = *live
+	} else {
+		check(cache.Unmarshal(fromHex(testdata.CCACHE_TEST)))
+	}
+	for _, entry := range cache.GetEntries() {
+		var ticket messages.Ticket
+		check(ticket.Unmarshal(entry.Ticket))
+		name := "service"
+		usage, otherUsage := uint32(keyusage.AP_REQ_AUTHENTICATOR), uint32(keyusage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR)
+		if ticket.SName.NameString[0] == "krbtgt" {
+			name, usage, otherUsage = "tgt", otherUsage, usage
+		}
+		auth := types.Authenticator{
+			AVNO: 5, CRealm: entry.Client.Realm, CName: entry.Client.PrincipalName,
+			CTime: stamp, Cusec: 123456, SeqNumber: 42,
+		}
+		req, err := messages.NewAPReq(ticket, entry.Key, auth)
+		check(err)
+		wire, err := req.Marshal()
+		check(err)
+		var decoded messages.APReq
+		check(decoded.Unmarshal(wire))
+		if decoded.PVNO != 5 || decoded.MsgType != 14 ||
+			decoded.APOptions.BitLength != 32 || !bytes.Equal(decoded.APOptions.Bytes, make([]byte, 4)) {
+			panic("unexpected AP-REQ header for " + name)
+		}
+		ticketDER, err := decoded.Ticket.Marshal()
+		check(err)
+		if !bytes.Equal(ticketDER, entry.Ticket) ||
+			decoded.EncryptedAuthenticator.EType != entry.Key.KeyType ||
+			decoded.EncryptedAuthenticator.KVNO != ticket.EncPart.KVNO {
+			panic("AP-REQ did not preserve the ticket or authenticator metadata for " + name)
+		}
+		plain, err := crypto.DecryptEncPart(decoded.EncryptedAuthenticator, entry.Key, usage)
+		check(err)
+		expected, err := auth.Marshal()
+		check(err)
+		if !bytes.Equal(plain, expected) {
+			panic("AP-REQ authenticator differs for " + name)
+		}
+		if _, err = crypto.DecryptEncPart(decoded.EncryptedAuthenticator, entry.Key, otherUsage); err == nil {
+			panic("AP-REQ authenticator accepted the wrong key usage for " + name)
+		}
+		fmt.Printf("ap-request-%s\t%x\n", name, plain)
+	}
 }
 
 func emitASFactories(stamp time.Time) {
