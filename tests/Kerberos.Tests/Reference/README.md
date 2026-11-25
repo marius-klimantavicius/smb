@@ -25,6 +25,7 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
 | `configuration-default.json`, `configuration-populated.json` | `configuration_oracle.go` emits `config.Config.JSON` from the pinned Go module. The default fixture substitutes portable placeholders for the process account's UID and home directory. The populated fixture loads `configuration-populated.conf`. |
 | `configuration-endpoint-order.conf` | The shared fixture for `configuration_endpoint_order_oracle.go` and the managed configuration tests. Both check that the selected realm's public list and JSON follow the reverse of each returned preference order. |
+| `client-configuration.txt` | `client_configuration_oracle.go` records `client.IsConfigured` and checks failed `Login` preflight against the same errors. Pass the path to `ccache.hex` to include the cached session cases. |
 
 To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.22.2, where the reference runner can supply deterministic fixture randomness.
 

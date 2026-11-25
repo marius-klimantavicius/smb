@@ -1,0 +1,12 @@
+password
+empty-username	client does not have a username
+empty-realm	client does not have a define realm
+empty-password	client has neither a keytab nor a password set and no session
+empty-credential-username	client does not have a username
+empty-keytab	client has neither a keytab nor a password set and no session
+keytab
+first-realm-empty	client krb5 config does not have any defined KDCs for the default realm
+unlisted-realm
+dns-kdc
+first-realm-populated
+cached-session

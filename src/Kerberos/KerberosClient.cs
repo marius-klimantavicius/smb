@@ -30,6 +30,7 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
 {
     private const int MaximumReferrals = 6;
     private static readonly TimeSpan MaximumTimerDelay = TimeSpan.FromDays(30);
+    private readonly string username;
     private readonly KerberosConfiguration configuration;
     private readonly KerberosClientOptions options;
     private readonly IKdcTransport transport;
@@ -50,9 +51,10 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
     public PrincipalName Principal { get; }
     public string Realm { get; }
 
-    private KerberosClient(PrincipalName principal, string realm, KerberosConfiguration configuration,
+    private KerberosClient(string username, PrincipalName principal, string realm, KerberosConfiguration configuration,
         KerberosClientOptions? options, string? password, Keytab? keytab)
     {
+        this.username = username;
         Principal = principal;
         Realm = realm;
         this.configuration = configuration;
@@ -71,24 +73,24 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
 
     public static KerberosClient WithPassword(string username, string realm, string password,
         KerberosConfiguration configuration, KerberosClientOptions? options = null)
-        => new(new(PrincipalNameType.Principal, username), realm, configuration, options, password, null);
+        => new(username, new(PrincipalNameType.Principal, username), realm, configuration, options, password, null);
 
     public static KerberosClient WithKeytab(string username, string realm, Keytab keytab,
         KerberosConfiguration configuration, KerberosClientOptions? options = null)
-        => new(new(PrincipalNameType.Principal, username), realm, configuration, options, null, keytab);
+        => new(username, new(PrincipalNameType.Principal, username), realm, configuration, options, null, keytab);
 
     public static KerberosClient WithCredentials(KerberosCredentials credentials, KerberosConfiguration configuration,
         KerberosClientOptions? options = null)
     {
         (string? password, Keytab? keytab) = credentials.Secret;
-        return new(credentials.Principal, credentials.Realm, configuration, options, password, keytab);
+        return new(credentials.Username, credentials.Principal, credentials.Realm, configuration, options, password, keytab);
     }
 
     public static KerberosClient FromCredentialCache(CredentialCache cache, KerberosConfiguration configuration,
         KerberosClientOptions? options = null)
     {
         RealmPrincipal principal = cache.DefaultPrincipal;
-        var client = new KerberosClient(principal.Principal, principal.Realm, configuration, options, null, null);
+        var client = new KerberosClient(principal.Principal.ToString(), principal.Principal, principal.Realm, configuration, options, null, null);
         CredentialCacheEntry entry = cache.GetEntry(TgtPrincipal(principal.Realm))
             ?? throw new KerberosException(KerberosErrorCode.NoKey, "No ticket-granting ticket exists in the credential cache.");
         client.sessions[principal.Realm] = FromCacheEntry(entry);
@@ -103,24 +105,32 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            error = ConfigurationError();
+            error = ConfigurationError(checkKdcEndpoints: true);
             return error is null;
         }
         finally { gate.Release(); }
     }
 
-    private string? ConfigurationError()
+    private bool HasLongTermCredentials => !string.IsNullOrEmpty(password) || keytab is { Entries.Count: > 0 };
+
+    private string? ConfigurationError(bool checkKdcEndpoints)
     {
-        if (Principal.Components.Count == 0 || Principal.ToString().Length == 0)
-            return "The Kerberos client requires a principal name.";
+        if (string.IsNullOrEmpty(username))
+            return "client does not have a username";
         if (Realm.Length == 0)
-            return "The Kerberos client requires a realm.";
-        if (password is null && keytab is null && !sessions.ContainsKey(Realm))
-            return "The Kerberos client requires a password, keytab, or ticket-granting session.";
-        if (options.Transport is null && !configuration.Defaults.DnsLookupKdc &&
+            return "client does not have a define realm";
+        if (!HasLongTermCredentials && (!sessions.TryGetValue(Realm, out var session) || session.AuthTime == default))
+            return "client has neither a keytab nor a password set and no session";
+        if (checkKdcEndpoints && !configuration.Defaults.DnsLookupKdc &&
             configuration.Realms.FirstOrDefault(realm => realm.Name == Realm) is { Kdcs.Count: 0 })
-            return "The configured realm has no KDC endpoints.";
+            return "client krb5 config does not have any defined KDCs for the default realm";
         return null;
+    }
+
+    private void EnsureExchangeConfiguration()
+    {
+        if (ConfigurationError(checkKdcEndpoints: options.Transport is null) is { } error)
+            throw new KerberosException(KerberosErrorCode.Generic, error);
     }
 
     public async Task LoginAsync(CancellationToken cancellationToken = default)
@@ -131,9 +141,8 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (ConfigurationError() is { } error)
-                throw new KerberosException(KerberosErrorCode.Generic, error);
-            if (password is null && keytab is null)
+            EnsureExchangeConfiguration();
+            if (!HasLongTermCredentials)
             {
                 if (!sessions.TryGetValue(Realm, out var existing) || existing.EndTime < Now)
                     throw new KerberosException(KerberosErrorCode.NoKey, "No valid ticket-granting ticket is available.");
@@ -169,8 +178,7 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (ConfigurationError() is { } error)
-                throw new KerberosException(KerberosErrorCode.Generic, error);
+            EnsureExchangeConfiguration();
             string realm = request.Body.Realm;
             var (exchange, ticket) = await ExchangeAuthenticationAsync(request, kdcRealm ?? realm, operation.Token).ConfigureAwait(false);
             if (ticket.Ticket.Service.Matches(TgtPrincipal(realm)))
@@ -492,7 +500,7 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
             TimeSpan minimumRemaining = (session.EndTime - session.AuthTime) / 6;
             if (session.EndTime - now > minimumRemaining)
                 return session;
-            if (session.RenewUntil > now || password is not null || keytab is not null || realm != Realm)
+            if (session.RenewUntil > now || HasLongTermCredentials || realm != Realm)
                 return await RefreshSessionAsync(realm, session, cancellationToken).ConfigureAwait(false);
             if (now <= session.EndTime)
                 return session;
@@ -520,7 +528,8 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
         KerberosServiceTicket newSession;
         if (realm == Realm)
         {
-            if (password is null && keytab is null)
+            EnsureExchangeConfiguration();
+            if (!HasLongTermCredentials)
                 throw new KerberosException(KerberosErrorCode.NoKey, "No active ticket-granting session is available.");
             newSession = await AuthenticateAsync(realm, TgtPrincipal(realm), cancellationToken).ConfigureAwait(false);
         }
@@ -846,9 +855,9 @@ public sealed class KerberosClient : IDisposable, IAsyncDisposable
 
     private (EncryptionKey Key, uint KeyVersion) GetLongTermKey(PrincipalName principal, string realm, uint version, EncryptionTypeInfo hint)
     {
-        if (keytab is not null)
+        if (keytab is { Entries.Count: > 0 })
             return keytab.GetEncryptionKey(principal, realm, version, hint.Type);
-        if (password is null)
+        if (string.IsNullOrEmpty(password))
             throw new KerberosException(KerberosErrorCode.NoKey, "The client has no password or keytab.");
         string salt = string.IsNullOrEmpty(hint.Salt) ? principal.GetSalt(realm) : hint.Salt;
         return (KerberosCryptography.StringToKey(hint.Type, password, salt, hint.Iterations), 0);
