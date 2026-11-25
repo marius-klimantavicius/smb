@@ -35,7 +35,6 @@ public sealed class PipeBackend : IBackend
     private sealed class PipeHandle(PipeHandler handler, FileInfo info) : IHandle, IPipeProcessor
     {
         private readonly object _sync = new();
-        private readonly object _readSync = new();
         private byte[]? _request;
         private byte[] _response = [];
         private int _offset;
@@ -43,33 +42,36 @@ public sealed class PipeBackend : IBackend
 
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
-            lock (_readSync)
+            byte[]? input;
+            lock (_sync)
             {
-                byte[]? input;
-                lock (_sync)
-                {
-                    if (_closed)
-                        return 0;
-                    if (_offset < _response.Length)
-                        return CopyResponse(buffer);
-
-                    input = _request;
-                    if (input is null)
-                        return 0;
-                    _request = null;
-                    _response = [];
-                    _offset = 0;
-                }
-
-                byte[] response = handler(input) ?? [];
-                lock (_sync)
-                {
-                    if (_closed)
-                        return 0;
-                    _response = response;
-                    _offset = 0;
+                if (_closed)
+                    return 0;
+                if (_offset < _response.Length)
                     return CopyResponse(buffer);
+
+                input = _request;
+                if (input is null)
+                    return 0;
+                _request = null;
+                _response = [];
+                _offset = 0;
+            }
+
+            byte[] response = handler(input) ?? [];
+            lock (_sync)
+            {
+                if (_closed)
+                {
+                    // Go finishes the in-flight read. A later read on this handle is already at EOF.
+                    int count = Math.Min(response.Length, buffer.Length);
+                    response.AsSpan(0, count).CopyTo(buffer);
+                    return count;
                 }
+                // Publishing a completed callback replaces any unread response.
+                _response = response;
+                _offset = 0;
+                return CopyResponse(buffer);
             }
         }
 
@@ -85,7 +87,8 @@ public sealed class PipeBackend : IBackend
         {
             lock (_sync)
             {
-                _request = buffer.ToArray();
+                if (!_closed)
+                    _request = buffer.ToArray();
                 return buffer.Length;
             }
         }

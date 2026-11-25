@@ -18,6 +18,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Same-file copy with short source", Copy),
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
+    ("Named pipe concurrent callbacks", ConcurrentPipeReads),
     ("SRVSVC Go fixtures", SrvsvcFixtures)
 ];
 
@@ -559,6 +560,84 @@ static void Pipes()
     pipe.Write(0, [5]);
     Check(pipe.Read(0, output) == 0);
     Check(((IPipeProcessor)pipe).ProcessPipe([1]).SequenceEqual(new byte[] { 1 }));
+}
+
+static void ConcurrentPipeReads()
+{
+    TimeSpan timeout = TimeSpan.FromSeconds(10);
+    using var entered = new ManualResetEventSlim();
+    using var resume = new ManualResetEventSlim();
+    var backend = new PipeBackend();
+    int calls = 0;
+    backend.Register("echo", input =>
+    {
+        Interlocked.Increment(ref calls);
+        if (input[0] == 1)
+        {
+            entered.Set();
+            resume.Wait();
+        }
+        return input;
+    });
+    var pipe = backend.Open(new("echo", CreateDisposition.Open));
+    byte[] first = [1, 2, 3];
+    byte[] firstOutput = [0];
+    Check(pipe.Write(0, first) == first.Length);
+    Array.Fill<byte>(first, 99);
+    int firstCount = ReadWithPausedCallback(() =>
+    {
+        Span<byte> output = stackalloc byte[1];
+        Check(pipe.Read(0, output) == 0);
+        Check(Volatile.Read(ref calls) == 1);
+        Check(pipe.Write(0, [40, 41, 42]) == 3);
+        byte[] second = [4, 5, 6];
+        Check(pipe.Write(0, second) == second.Length);
+        Array.Fill<byte>(second, 99);
+        Check(pipe.Read(0, output) == 1 && output[0] == 4);
+
+        Check(pipe.Write(0, [7, 8]) == 2);
+        Check(pipe.Read(0, Span<byte>.Empty) == 0);
+        Check(pipe.Read(0, output) == 1 && output[0] == 5);
+        Check(Volatile.Read(ref calls) == 2);
+        // Leave 6 unread while the first callback publishes its response.
+    });
+
+    Check(firstCount == 1 && firstOutput[0] == 1);
+    Span<byte> remaining = stackalloc byte[4];
+    Check(pipe.Read(0, remaining) == 2 && remaining[..2].SequenceEqual(new byte[] { 2, 3 }));
+    Check(pipe.Read(0, Span<byte>.Empty) == 0);
+    Check(Volatile.Read(ref calls) == 3);
+    Check(pipe.Read(0, remaining) == 2 && remaining[..2].SequenceEqual(new byte[] { 7, 8 }));
+    Check(pipe.Read(0, remaining) == 0);
+
+    firstOutput[0] = 99;
+    Check(pipe.Write(0, [1, 9]) == 2);
+    int closedCount = ReadWithPausedCallback(() =>
+    {
+        Check(pipe.Write(0, [10]) == 1);
+        pipe.Close();
+    });
+    Check(closedCount == 1 && firstOutput[0] == 1);
+    Check(pipe.Read(0, remaining) == 0 && Volatile.Read(ref calls) == 4);
+
+    int ReadWithPausedCallback(Action whilePaused)
+    {
+        entered.Reset();
+        resume.Reset();
+        var read = Task.Factory.StartNew(() => pipe.Read(0, firstOutput), CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            Check(entered.Wait(timeout));
+            Task.Run(whilePaused).WaitAsync(timeout).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            resume.Set();
+            read.GetAwaiter().GetResult();
+        }
+        return read.Result;
+    }
 }
 
 static void SrvsvcFixtures()
