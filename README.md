@@ -32,6 +32,6 @@ The [porting plan](PORTING-PLAN.md) identifies the pinned revisions and release 
 
 The [interop results](docs/upstream-baseline.md) record both directions of Windows and Samba testing, KDC exchanges, and inherited failures. The [client interop runner](tests/Smb.Client.Tests/README.md) exercises an independent SMB server. The [performance results](tests/performance/README.md) cover transfer throughput, tail latency, frame allocation and teardown.
 
-The public API inventories map the pinned [server and VFS](src/Smb.Server/GO-API.md), [wire and transport](docs/wire-transport-api/README.md), [standalone SMB client](src/Smb.Client/README.md), and [Kerberos APIs](src/Kerberos/REFERENCE-API.md) to their managed entry points.
+The [release checklist](docs/release-checklist.md) links verification results to their tested revisions. Public API inventories cover the [server and VFS](src/Smb.Server/GO-API.md), [server authentication](docs/server-auth-api.md), [wire and transport](docs/wire-transport-api/README.md), [standalone SMB client](src/Smb.Client/README.md), and [Kerberos library](docs/kerberos-api/README.md).
 
 The [dependency inventory](docs/dependencies.md) records reference versions, archive hashes, licenses and their .NET equivalents. Run `python3 tests/packaging/verify.py` to verify the seven library packages and consume the SMB client, server and Kerberos assemblies independently.

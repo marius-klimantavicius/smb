@@ -16,6 +16,10 @@ The [full Kerberos declaration map](kerberos-api/README.md) inventories 1,427 li
 
 At `925f76c`, all ten offline Release executables passed on Linux and Windows Server 2022 and 2025. Seven packages, three consumers, two host layouts and twelve live MIT profile/credential combinations passed. A separate Linux rerun with Samba stopped at a timed-out client cleanup before starting the live file operations. The earlier five-dialect Samba results remain attributed to their tested revisions. [Native Windows evidence](interop/windows-native.md) · [Linux SMB interoperability](interop/Linux/README.md)
 
+At `db4c028`, all ten Linux Release suites, the package verifier, the twelve live MIT combinations and the pinned Go SMB server replay passed on the combined branch. The packaged standalone SMB client example also completed file creation, write, seek, read, close and deletion against both hosts. The independent libsmb2 client completed signed and encrypted NTLMv2 transfers against both, with matching client and server-side hashes for the 2 MiB payload. [Standalone example](go-smb2-internal-accounting.md#standalone-example-on-authenticated-loopback) · [Linux transfers](interop/Linux/README.md#libsmb2-ntlmv2-follow-up)
+
+The post-integration performance run passed the allocation, copy and teardown checks. Under required encryption the managed 1 MiB reads and writes delivered 1.54 and 1.44 times the Go throughput respectively in the median paired trial ratio. [Workload and ranges](../tests/performance/phase5-ef4969f.md)
+
 ## Original audit at `7ee4f92`
 
 **Proved** results were reproduced here on Linux x64 with .NET SDK 10.0.114 or Go 1.26.0. **Recorded** results use the revisions in the linked reports. Unchecked items remain open.
