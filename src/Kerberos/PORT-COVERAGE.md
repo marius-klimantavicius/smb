@@ -4,6 +4,8 @@ The pinned reference is gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf457bac38e6
 
 The [Go API mapping](REFERENCE-API.md) lists the C# entry points and the compatibility choices for named upstream APIs.
 
+The [upstream test inventory](../../tests/Kerberos.Tests/Reference/upstream-tests.md) maps all 219 top-level Go tests to managed assertions and records the environment needed for each live case.
+
 | Go package | C# entry points | Evidence |
 | --- | --- | --- |
 | gokrb5 | Assembly `Kerberos`, namespace `Smb.Kerberos` | Standalone Release build and NuGet package |
