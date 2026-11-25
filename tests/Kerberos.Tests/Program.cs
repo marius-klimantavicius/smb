@@ -28,6 +28,7 @@ KerberosAuthenticator authenticator = KerberosAuthenticator.Decode(bytes);
 Equal("hftsai/extra", authenticator.Client.ToString());
 Equal("ATHENA.MIT.EDU", authenticator.Realm);
 Bytes(bytes, authenticator.Encode());
+AuthenticatorGenerationTests.Run();
 
 bytes = Fixture("ticket");
 Ticket ticketFixture = Ticket.Decode(bytes);
@@ -368,7 +369,7 @@ Fails(KerberosErrorCode.MessageType, () => service.Accept(new byte[] { 0xFF }));
 Fails(KerberosErrorCode.NoKey, () => service.Accept(Fixture("gss-ap-req")));
 var replay = new KerberosReplayCache();
 var application = PrincipalName.Parse("HTTP/service.fixture").Name;
-var unique = KerberosAuthenticator.Create("SMB.TEST", PrincipalName.Parse("replay-fixture").Name);
+var unique = KerberosAuthenticator.Decode(KerberosAuthenticator.Create("SMB.TEST", PrincipalName.Parse("replay-fixture").Name).Encode());
 int acceptedCount = 0;
 Parallel.For(0, 64, _ =>
 {

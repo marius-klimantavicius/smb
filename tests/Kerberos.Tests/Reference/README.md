@@ -7,6 +7,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | Fixture | Upstream source |
 | --- | --- |
 | `authenticator`, `ticket`, `ap-req`, `ap-rep`, `ap-reply-part` | `test/testdata/test_vectors.go`, the corresponding `MarshaledKRB5*` constants |
+| `authenticator-generation.txt` | `authenticator_generation_oracle.go` checks the pinned sequence sampling and caller-supplied subkey lengths with Go 1.22.2. It records DER with zero-filled placeholder subkeys. |
 | `as-request`, `as-reply`, `tgs-request`, `tgs-reply`, `encrypted-reply-part`, `krb-error` | Same file, `MarshaledKRB5{as_req,as_rep,tgs_req,tgs_rep,enc_kdc_rep_part,error}` |
 | `krb-errors.txt` | Run `krb_errors_oracle.go` from the pinned Go module and redirect standard output to this fixture. It checks `NewKRBError` against the live UTC clock before fixing the server time for the `Marshal` and `Error` vectors. |
 | `kdc-preauthentication.txt` | `kdc_preauthentication_oracle.go` records absent, present-empty and populated PA-DATA across AS and TGS requests, replies and encrypted reply parts. |

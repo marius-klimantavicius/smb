@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 
@@ -87,12 +88,40 @@ public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, D
 
     public static KerberosAuthenticator Create(string realm, PrincipalName principal, TimeProvider? clock = null)
     {
-        DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow();
+        DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
         int microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
-        return new(realm, principal, now.AddTicks(-(now.UtcTicks % TimeSpan.TicksPerSecond)), microseconds)
+        return new(realm, principal, now, microseconds)
         {
-            SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30)
+            SequenceNumber = GenerateSequenceNumber()
         };
+    }
+
+    /// <summary>Returns a copy of the authenticator with a fresh sequence number and subkey.</summary>
+    /// <param name="keyType">The Kerberos encryption type identifier to store with the subkey.</param>
+    /// <param name="keySize">The number of random bytes to generate for the subkey.</param>
+    public KerberosAuthenticator GenerateSeqNumberAndSubKey(int keyType, int keySize)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(keySize);
+        return this with
+        {
+            SequenceNumber = GenerateSequenceNumber(),
+            Subkey = new((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize))
+        };
+    }
+
+    private static long GenerateSequenceNumber()
+    {
+        // The Go helper draws from [0, uint.MaxValue) before applying the 30-bit mask.
+        Span<byte> sample = stackalloc byte[sizeof(uint)];
+        uint value;
+        do
+        {
+            RandomNumberGenerator.Fill(sample);
+            value = BinaryPrimitives.ReadUInt32BigEndian(sample);
+        }
+        while (value == uint.MaxValue);
+
+        return value & 0x3fffffff;
     }
 
     public static KerberosAuthenticator Decode(ReadOnlyMemory<byte> encoding)
