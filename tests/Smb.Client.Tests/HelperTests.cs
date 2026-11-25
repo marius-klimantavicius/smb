@@ -37,10 +37,92 @@ internal static class HelperTests
         foreach (var (pattern, name) in invalid)
             Throws<SmbBadPatternException>(() => SmbPath.Match(pattern, name), $"invalid pattern {pattern}");
 
+        CheckByteMatching();
         Equal("test.ext", SmbPath.SimplifyPattern("test.ext"), "plain pattern");
         Equal("ab?.ext", SmbPath.SimplifyPattern("ab[0-9].ext"), "range translated for SMB");
         Equal("tes?", SmbPath.SimplifyPattern("tes?"), "single-character wildcard");
         CheckRpc();
+    }
+
+    private static void CheckByteMatching()
+    {
+        bool previous = SmbPath.NormalizePaths;
+        try
+        {
+            foreach (bool normalize in new[] { true, false })
+            {
+                SmbPath.NormalizePaths = normalize;
+
+                Check([], [], true, "empty inputs");
+                Check([0, 0xff, 0x80], [0, 0xff, 0x80], true, "raw literals with NUL");
+                Check([0xff], [0xfe], false, "different malformed literals");
+                Check([0x80], "\uFFFD"u8, false, "malformed literal against encoded replacement rune");
+                Check("\uFFFD"u8, [0x80], false, "replacement literal against malformed byte");
+                Check("\uFFFD"u8, "\uFFFD"u8, true, "encoded replacement literal");
+
+                Check("?"u8, [0xff], true, "question mark consumes a malformed byte");
+                Check("?"u8, [0xe2, 0x82], false, "question mark consumes only one truncated byte");
+                Check("??"u8, [0xe2, 0x82], true, "each byte of truncated UTF-8 is consumed separately");
+                Check("??"u8, [0xc0, 0xaf], true, "overlong encoding consumes two wildcards");
+                Check("???"u8, [0xed, 0xa0, 0x80], true, "UTF-8 surrogate encoding consumes three wildcards");
+                Check("?"u8, "\uFFFD"u8, true, "encoded replacement rune consumes one wildcard");
+                Check("?"u8, "\\"u8, false, "question mark stops at the separator");
+                Check("?"u8, "/"u8, true, "name retains its forward slash");
+                Check("*"u8, [0xff], true, "trailing star matches a malformed byte");
+                Check("*"u8, [0xff, (byte)'\\'], false, "trailing star stops at the separator");
+                Check([(byte)'*', 0xa9], "é"u8, true, "star retries inside a UTF-8 sequence");
+                Check([(byte)'*', 0xa9], [0xc3, (byte)'\\', 0xa9], false, "star cannot retry past a separator");
+
+                Check("[\uFFFD]"u8, [0xff], true, "class reads a malformed byte as U+FFFD");
+                Check("[\uFFFD]"u8, "\uFFFD"u8, true, "class accepts a valid U+FFFD pattern and name");
+                Check("[^\uFFFD]"u8, [0x80], false, "negated replacement class excludes a malformed byte");
+                Check("[\uFFFC-\uFFFE]"u8, [0xe2], true, "class range includes a malformed byte");
+                Check("[\uFFFD][\uFFFD]"u8, [0xe2, 0x82], true, "class consumes a single malformed byte");
+                Check([(byte)'[', 0xff, (byte)']'], "a"u8, null, "invalid class member");
+                Check([(byte)'[', (byte)'a', (byte)'-', 0xe2, 0x82, (byte)']'], "a"u8, null, "invalid range endpoint");
+                Check([(byte)'x', (byte)'[', 0xff, (byte)']'], "a"u8, null, "same chunk validates after mismatch");
+                Check([(byte)'x', (byte)'*', (byte)'[', 0xff, (byte)']'], "a"u8, false, "unreached chunk skips validation");
+                Check([(byte)'x', (byte)'*', (byte)'[', 0xff, (byte)']'], "x"u8, null, "reached chunk validates with empty name");
+
+                Check("./.\\"u8, [], normalize, "leading segments can remove the entire pattern");
+                Check("."u8, "."u8, true, "bare dot stays literal");
+                Check("[/]"u8, "\\"u8, normalize, "pattern normalization also applies inside classes");
+                byte[] pattern = [0xfe, (byte)'.', (byte)'/', (byte)'.', (byte)'\\', 0xff, (byte)'/', 0x80, 0xfe];
+                byte[] name = [0xff, (byte)'\\', 0x80];
+                Check(pattern.AsSpan(1, 7), name, normalize, "normalize pattern slice around malformed bytes");
+                Check(pattern.AsSpan(1, 7), pattern.AsSpan(1, 7), !normalize, "only the pattern is normalized with aliased inputs");
+                Equal("FE2E2F2E5CFF2F80FE", Convert.ToHexString(pattern), "caller pattern buffer stays intact");
+                Equal("FF5C80", Convert.ToHexString(name), "caller name buffer stays intact");
+
+                var match = SmbPath.Match;
+                Equal(true, match("a?b", "a📄b"), "inferred text matcher method group");
+                Equal(normalize, SmbPath.Match("././dir/file", @"dir\file"), "text pattern normalization");
+                Equal(true, SmbPath.Match("\ud800", "\uFFFD"), "text matcher retains UTF-8 replacement fallback");
+                Equal("pattern", Throws<ArgumentNullException>(() => SmbPath.Match(default!, default!),
+                    "text matcher with default arguments").ParamName, "pattern is checked first");
+                Equal("name", Throws<ArgumentNullException>(() => SmbPath.Match("[", null!),
+                    "text matcher with null name").ParamName, "null name is checked before syntax");
+            }
+        }
+        finally
+        {
+            SmbPath.NormalizePaths = previous;
+        }
+
+        static void Check(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name, bool? expected, string description)
+        {
+            bool? actual;
+            try
+            {
+                actual = SmbPath.MatchBytes(pattern, name);
+            }
+            catch (SmbBadPatternException)
+            {
+                actual = null;
+            }
+            Equal(expected?.ToString() ?? nameof(SmbBadPatternException),
+                actual?.ToString() ?? nameof(SmbBadPatternException), $"{description} (NormalizePaths={SmbPath.NormalizePaths})");
+        }
     }
 
     internal static async Task CheckShareNamesAsync(SmbSession session, CancellationToken token,

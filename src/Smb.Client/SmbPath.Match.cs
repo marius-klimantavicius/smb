@@ -20,10 +20,40 @@ public static partial class SmbPath
     {
         pattern = NormalizePattern(pattern);
         ArgumentNullException.ThrowIfNull(name);
-        // The reference scans bytes after a star and reads Unicode scalars for ? and classes.
-        ReadOnlySpan<byte> remaining = Encoding.UTF8.GetBytes(pattern);
-        ReadOnlySpan<byte> input = Encoding.UTF8.GetBytes(name);
+        return MatchCore(Encoding.UTF8.GetBytes(pattern), Encoding.UTF8.GetBytes(name));
+    }
 
+    /// <summary>Matches an entire byte sequence against a shell pattern with *, ?, and character classes.</summary>
+    /// <remarks>
+    /// Literals compare byte for byte. The ? wildcard and character classes decode UTF-8 from the name,
+    /// consuming each malformed byte as U+FFFD. Wildcards * and ? stop at backslashes.
+    /// When <see cref="NormalizePaths"/> is enabled, the pattern's ASCII forward slashes become backslashes
+    /// and leading current-directory segments are removed. Both input buffers are read-only.
+    /// </remarks>
+    /// <exception cref="SmbBadPatternException">
+    /// Matching encounters a malformed class, including invalid UTF-8 in the class.
+    /// </exception>
+    public static bool MatchBytes(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name)
+    {
+        if (NormalizePaths)
+        {
+            // Both spellings normalize to a leading current-directory segment.
+            while (pattern.Length >= 2 && pattern[0] == '.' && pattern[1] is (byte)'/' or (byte)PathSeparator)
+                pattern = pattern[2..];
+
+            if (pattern.Contains((byte)'/'))
+            {
+                byte[] normalized = pattern.ToArray();
+                normalized.AsSpan().Replace((byte)'/', (byte)PathSeparator);
+                pattern = normalized;
+            }
+        }
+        return MatchCore(pattern, name);
+    }
+
+    private static bool MatchCore(ReadOnlySpan<byte> remaining, ReadOnlySpan<byte> input)
+    {
+        // The reference scans bytes after a star and reads Unicode scalars for ? and classes.
         while (!remaining.IsEmpty)
         {
             (bool star, int start, int end) = ScanChunk(remaining);
@@ -42,8 +72,9 @@ public static partial class SmbPath
                 return false;
 
             bool matched = false;
-            for (int skip = 1; skip <= input.Length && input[skip - 1] != PathSeparator; skip++)
+            for (int i = 0; i < input.Length && input[i] != PathSeparator; i++)
             {
+                int skip = i + 1;
                 consumed = MatchChunk(chunk, input[skip..]);
                 if (consumed >= 0 && (!remaining.IsEmpty || skip + consumed == input.Length))
                 {
