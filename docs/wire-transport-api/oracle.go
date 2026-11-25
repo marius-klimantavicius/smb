@@ -28,11 +28,19 @@ func main() {
 	fmt.Printf("header\t%x\t%d\t%t\n", headerBytes, parsed.MessageId, parsed.IsResponse())
 
 	start := len(headerBytes)
-	read := wire.ReadResponseAlloc(headerBytes, 8)
+	buffer := make([]byte, start+16+8)
+	copy(buffer, headerBytes)
+	for i := start; i < len(buffer); i++ {
+		buffer[i] = 0xff
+	}
+	read := wire.ReadResponseAlloc(buffer[:start], 8)
+	fmt.Printf("read-reserved\t%x\n", read)
 	copy(wire.ReadResponseData(read, start), []byte("abc"))
 	allocatedLength := len(read)
+	reserved := read
 	read = wire.ReadResponseSetCount(read, start, 3)
 	fmt.Printf("read\t%d\t%x\n", allocatedLength, read)
+	fmt.Printf("read-reserved-after-commit\t%x\n", reserved)
 
 	// One SMB 3.1.1 dialect and one preauthentication context (SHA-512, 32-byte salt).
 	body := make([]byte, 88)
@@ -110,14 +118,22 @@ func transportExamples(read, echo []byte) {
 		must(err)
 		must(peer.Close())
 	}()
-	for _, label := range []string{"stream-read", "stream-echo"} {
-		message, err := framed.ReadMessage()
-		must(err)
-		fmt.Printf("%s\t%x\n", label, message)
-	}
-	_, err := framed.ReadMessage()
+	first, err := framed.ReadMessage()
+	must(err)
+	fmt.Printf("stream-read\t%x\n", first)
+	second, err := framed.ReadMessage()
+	must(err)
+	fmt.Printf("stream-echo\t%x\n", second)
+	fmt.Printf("stream-reused\t%t\n", &first[0] == &second[0])
+	_, err = framed.ReadMessage()
 	fmt.Printf("stream-eof\t%t\t%t\n", errors.Is(err, io.EOF), framed.Underlying() == raw)
 	fmt.Printf("stream-input\t%x\n", stream)
+
+	firstEnd := transport.HeaderLen + len(read)
+	readFragments("stream-fragmented", stream[:2], stream[2:7], stream[7:firstEnd])
+	readFragments("stream-short-header", stream[:3])
+	readFragments("stream-short-body", stream[:7])
+	readFragments("stream-no-body", stream[:transport.HeaderLen])
 
 	output, receiver := net.Pipe()
 	defer output.Close()
@@ -131,6 +147,24 @@ func transportExamples(read, echo []byte) {
 	must(err)
 	must(<-done)
 	fmt.Printf("stream-written\t%x\n", written)
+}
+
+func readFragments(label string, fragments ...[]byte) {
+	raw, peer := net.Pipe()
+	defer raw.Close()
+	go func() {
+		defer peer.Close()
+		for _, fragment := range fragments {
+			_, err := peer.Write(fragment)
+			must(err)
+		}
+	}()
+	message, err := transport.NewFramedConn(raw).ReadMessage()
+	if err == nil {
+		fmt.Printf("%s\t%x\n", label, message)
+		return
+	}
+	fmt.Printf("%s\t%t\t%t\n", label, errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF))
 }
 
 func must(err error) {

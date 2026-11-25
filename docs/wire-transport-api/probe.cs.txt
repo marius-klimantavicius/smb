@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.IO.Pipelines;
 using System.Reflection;
 using Smb.Transport;
 using Smb.Wire;
@@ -36,11 +37,41 @@ header.Append(appended);
 WireResponses.ReadResponseAppend(appended, "abc"u8);
 Equal(examples["read"][1], Hex(appended.WrittenSpan), "appended READ");
 
+const int readPayloadOffset = HeaderSize + 16;
+const int bufferOffset = 3;
+int reservedSize = int.Parse(examples["read"][0]);
+var backing = new byte[104];
+backing.AsSpan().Fill(0xff);
+var destination = backing.AsMemory(bufferOffset, 96);
+header.EncodeAt(destination.Span);
+var reservedPacket = WireResponses.ReadResponseAlloc(destination, HeaderSize, 8);
+Equal(destination[..reservedSize], reservedPacket, "reservation aliases caller memory");
+Expect("read-reserved", Hex(reservedPacket.Span));
+var writableData = WireResponses.ReadResponseData(reservedPacket, HeaderSize);
+Equal(destination.Slice(readPayloadOffset, 8), writableData, "payload aliases the same reservation");
+"abc"u8.CopyTo(writableData.Span);
+ThrowsSync<ArgumentOutOfRangeException>(() => WireResponses.ReadResponseSetCount(reservedPacket, HeaderSize, 9));
+Equal((byte)8, reservedPacket.Span[HeaderSize + 4], "failed commit preserves reserved count");
+var committedPacket = WireResponses.ReadResponseSetCount(reservedPacket, HeaderSize, 3);
+Equal(destination[..(readPayloadOffset + 3)], committedPacket, "commit returns a shorter view of the same buffer");
+Equal(examples["read"][1], Hex(committedPacket.Span), "caller-owned READ");
+Expect("read-reserved-after-commit", Hex(reservedPacket.Span));
+Equal((byte)0xff, backing[bufferOffset - 1], "prefix outside destination");
+Equal((byte)0xff, destination.Span[reservedSize], "suffix outside reservation");
+ThrowsSync<ArgumentOutOfRangeException>(() => WireResponses.ReadResponseAlloc(destination[..(reservedSize - 1)], HeaderSize, 8));
+Equal(examples["read"][1], Hex(committedPacket.Span), "failed reservation preserves packet");
+Equal(readPayloadOffset, WireResponses.ReadResponseSetCount(reservedPacket, HeaderSize, 0).Length, "zero-byte commit");
+ReserveAndCommit(destination);
+long before = GC.GetAllocatedBytesForCurrentThread();
+ReserveAndCommit(destination);
+Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "caller-owned READ reservation allocations");
+
 var body = Convert.FromHexString(examples["negotiate-body"][0]);
 var negotiate = new NegotiateRequest();
 negotiate.Parse(body);
 body[54] = 0xAB;
 var context = negotiate.Contexts.Single();
+Equal((ReadOnlyMemory<byte>)body.AsMemory(48, 38), context.Data, "parsed context borrows input memory");
 Expect("negotiate-parsed", negotiate.Dialects.Single().ToString("x4"), context.Type.ToString("x4"), Hex(context.Data.Span));
 negotiate.Dialects = [DialectSMB302, DialectSMB311];
 var saltContext = body.AsMemory(48, 38);
@@ -74,19 +105,46 @@ var initialMessage = status.Message;
 status.Status = StatusNotSupported;
 Expect("status", initialMessage, status.Message);
 
-using var input = new MemoryStream(Convert.FromHexString(examples["stream-input"][0]), writable: false);
+byte[] streamInput = Convert.FromHexString(examples["stream-input"][0]);
+using var input = new MemoryStream(streamInput, writable: false);
 await using (var connection = new DirectTcpConnection(input, DirectTcpRole.Server, leaveOpen: true))
 {
     foreach (var label in new[] { "stream-read", "stream-echo" })
     {
-        using var frame = await connection.ReadMessageAsync() ?? throw new Exception("Expected a frame.");
-        Expect(label, Hex(frame.Payload.ToArray()));
+        using var frame = await connection.ReadRequiredMessageAsync();
+        Expect(label, Hex(frame.GetPayloadMemory().Span));
     }
-    Expect("stream-eof", "true", "true"); // Go reports wrapped io.EOF and exposes the supplied connection.
+    var clean = await Throws<DirectTcpEndOfStreamException>(() => connection.ReadRequiredMessageAsync().AsTask());
+    Equal("transport: read frame header: EOF", clean.Message, "clean EOF context");
+    Expect("stream-eof", "true", ReferenceEquals(input, connection.UnderlyingStream).ToString().ToLowerInvariant());
     Equal(null, await connection.ReadMessageAsync(), "managed clean EOF");
-    Equal(input, connection.UnderlyingStream, "underlying stream identity");
 }
 Equal(true, input.CanRead, "caller-owned stream remains open");
+Expect("stream-reused", "true"); // The Go reference reuses its previous slice's backing bytes.
+
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+await VerifyCoalescedFrames(streamInput, timeout.Token);
+await VerifyRetry(streamInput, timeout.Token);
+
+foreach (var (label, length, goEof, goUnexpectedEof) in new[]
+{
+    ("stream-short-header", 3, "false", "true"),
+    ("stream-short-body", 7, "false", "true"),
+    ("stream-no-body", 4, "true", "false")
+})
+{
+    Expect(label, goEof, goUnexpectedEof);
+    await using var connection = new DirectTcpConnection(new MemoryStream(streamInput[..length]), DirectTcpRole.Server);
+    var error = await Throws<EndOfStreamException>(() => connection.ReadRequiredMessageAsync().AsTask());
+    Equal(typeof(EndOfStreamException), error.GetType(), label);
+}
+
+await using (var empty = new DirectTcpConnection(new MemoryStream(new byte[4]), DirectTcpRole.Client))
+{
+    using (var frame = await empty.ReadRequiredMessageAsync())
+        Equal(0, frame.GetPayloadMemory().Length, "empty frame precedes EOF");
+    await Throws<DirectTcpEndOfStreamException>(() => empty.ReadRequiredMessageAsync().AsTask());
+}
 
 using var output = new MemoryStream();
 await using (var connection = new DirectTcpConnection(output, DirectTcpRole.Server, leaveOpen: true))
@@ -97,6 +155,81 @@ await using (var connection = new DirectTcpConnection(output, DirectTcpRole.Serv
 }
 
 Console.WriteLine($"Checked {mappings.Length} API entries and the pinned packet and stream examples.");
+
+static void ReserveAndCommit(Memory<byte> buffer)
+{
+    for (int i = 0; i < 1024; i++)
+    {
+        var reservation = WireResponses.ReadResponseAlloc(buffer, HeaderSize, 8);
+        "abc"u8.CopyTo(WireResponses.ReadResponseData(reservation, HeaderSize).Span);
+        WireResponses.ReadResponseSetCount(reservation, HeaderSize, 3);
+    }
+}
+
+async Task VerifyCoalescedFrames(byte[] bytes, CancellationToken cancellationToken)
+{
+    var pipe = new Pipe();
+    await using var connection = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    const int split = 17;
+    var firstSegment = pipe.Writer.GetMemory(split);
+    bytes.AsSpan(0, split).CopyTo(firstSegment.Span);
+    pipe.Writer.Advance(split);
+    // Request more than the first segment has left, then flush both segments together.
+    var secondSegment = pipe.Writer.GetMemory(Math.Max(firstSegment.Length, bytes.Length - split));
+    bytes.AsSpan(split).CopyTo(secondSegment.Span);
+    pipe.Writer.Advance(bytes.Length - split);
+    await pipe.Writer.FlushAsync(cancellationToken);
+    await pipe.Writer.CompleteAsync();
+
+    using var first = await connection.ReadRequiredMessageAsync(cancellationToken);
+    Equal(false, first.Payload.IsSingleSegment, "first coalesced frame has two segments");
+    var contiguous = first.GetPayloadMemory();
+    Expect("stream-read", Hex(contiguous.Span));
+    Equal(contiguous, first.GetPayloadMemory(), "multi-segment materialization is reused");
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    var again = first.GetPayloadMemory();
+    Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "cached contiguous view allocations");
+    Equal(contiguous, again, "cached contiguous memory identity");
+    await Throws<InvalidOperationException>(() => connection.ReadRequiredMessageAsync(cancellationToken).AsTask());
+    byte[] owned = contiguous.ToArray();
+    first.Dispose();
+    ThrowsSync<ObjectDisposedException>(() => first.GetPayloadMemory());
+
+    using var second = await connection.ReadRequiredMessageAsync(cancellationToken);
+    var echo = second.GetPayloadMemory();
+    Equal(true, second.Payload.IsSingleSegment, "second coalesced frame is contiguous");
+    int echoOffset = 2 * DirectTcpConnection.HeaderLength + owned.Length - split;
+    Equal((ReadOnlyMemory<byte>)secondSegment.Slice(echoOffset, echo.Length), echo,
+        "contiguous view borrows original pipe memory");
+    Expect("stream-echo", Hex(echo.Span));
+    await connection.DisposeAsync();
+    ThrowsSync<ObjectDisposedException>(() => second.GetPayloadMemory());
+    Expect("stream-read", Hex(owned));
+}
+
+async Task VerifyRetry(byte[] bytes, CancellationToken cancellationToken)
+{
+    var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
+    await using var connection = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
+    using var canceledRead = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+    var pending = connection.ReadRequiredMessageAsync(canceledRead.Token).AsTask();
+    await pipe.Writer.WriteAsync(bytes.AsMemory(0, 2), cancellationToken);
+    await pipe.Writer.WriteAsync(bytes.AsMemory(2, 5), cancellationToken);
+    await canceledRead.CancelAsync();
+    await Throws<OperationCanceledException>(() => pending);
+
+    var finish = pipe.Writer.WriteAsync(bytes.AsMemory(7), cancellationToken).AsTask();
+    using (var frame = await connection.ReadRequiredMessageAsync(cancellationToken))
+    {
+        Equal(frame.Payload.First, frame.GetPayloadMemory(), "partial body already has contiguous storage");
+        Expect("stream-fragmented", Hex(frame.GetPayloadMemory().Span));
+    }
+    using (var frame = await connection.ReadRequiredMessageAsync(cancellationToken))
+        Expect("stream-echo", Hex(frame.GetPayloadMemory().Span));
+    await finish;
+    await pipe.Writer.CompleteAsync();
+    await Throws<DirectTcpEndOfStreamException>(() => connection.ReadRequiredMessageAsync(cancellationToken).AsTask());
+}
 
 static string MapDeclaration(string line)
 {
@@ -163,6 +296,11 @@ static string MapDeclaration(string line)
         Equal(true, type.GetProperty(nameof(DirectTcpConnection.UnderlyingSocket), declared) is not null, target);
         target += " / " + ns + ".DirectTcpConnection.UnderlyingSocket";
     }
+    if (symbol == "FramedConn.ReadMessage")
+    {
+        Equal(true, type.GetMethod(nameof(DirectTcpConnection.ReadRequiredMessageAsync), declared) is not null, target);
+        target += " / " + ns + ".DirectTcpConnection.ReadRequiredMessageAsync";
+    }
     return $"{line}\t{ns}.{target}";
 }
 
@@ -175,4 +313,18 @@ static void Equal<T>(T expected, T actual, string label)
 {
     if (!EqualityComparer<T>.Default.Equals(expected, actual))
         throw new Exception($"{label}: expected {expected}, got {actual}");
+}
+
+static async Task<T> Throws<T>(Func<Task> call) where T : Exception
+{
+    try { await call(); }
+    catch (T error) { return error; }
+    throw new Exception($"Expected {typeof(T).Name}.");
+}
+
+static void ThrowsSync<T>(Action call) where T : Exception
+{
+    try { call(); }
+    catch (T) { return; }
+    throw new Exception($"Expected {typeof(T).Name}.");
 }

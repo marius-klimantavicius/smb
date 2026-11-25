@@ -81,11 +81,21 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     public Stream? UnderlyingStream { get; }
     public Socket? UnderlyingSocket { get; }
 
+    /// <summary>Reads and leases one frame, including an empty frame.</summary>
+    /// <exception cref="DirectTcpEndOfStreamException">The input ended between frames.</exception>
+    /// <exception cref="EndOfStreamException">The input ended within a frame.</exception>
+    /// <remarks>Dispose the returned frame before reading another. A canceled read can be retried.</remarks>
+    public ValueTask<DirectTcpFrame> ReadRequiredMessageAsync(CancellationToken cancellationToken = default)
+        => ReadMessageCoreAsync(required: true, cancellationToken)!;
+
     /// <summary>
     /// Reads one frame, or returns null at a clean end of input. Disposing the frame releases
     /// its buffers. A canceled read can be retried, including after receiving part of the frame.
     /// </summary>
-    public async ValueTask<DirectTcpFrame?> ReadMessageAsync(CancellationToken cancellationToken = default)
+    public ValueTask<DirectTcpFrame?> ReadMessageAsync(CancellationToken cancellationToken = default)
+        => ReadMessageCoreAsync(required: false, cancellationToken);
+
+    private async ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken)
     {
         using var operation = LinkCancellation(ref cancellationToken);
         if (!_readGate.Wait(0))
@@ -172,7 +182,13 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     string part = _headerBytes < HeaderLength ? "header" : "body";
                     ReleasePartialFrame();
                     if (cleanEnd)
+                    {
+                        if (required)
+                            throw new DirectTcpEndOfStreamException(_role == DirectTcpRole.Server
+                                ? "transport: read frame header: EOF"
+                                : "EOF");
                         return null;
+                    }
 
                     throw new EndOfStreamException(_role == DirectTcpRole.Server
                         ? $"transport: read frame {part}: unexpected EOF"
@@ -331,12 +347,10 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     }
 
     // Called with the frame lock held by DirectTcpFrame or DisposeCoreAsync.
-    internal void ReleaseFrame(SequencePosition end, byte[]? rented)
+    internal void ReleaseFrame(SequencePosition end, bool advancePipe)
     {
         _frame = null;
-        if (rented is not null)
-            ArrayPool<byte>.Shared.Return(rented);
-        else
+        if (advancePipe)
             _input.AdvanceTo(end, end);
     }
 

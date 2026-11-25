@@ -15,28 +15,70 @@ public static class WireResponses
         ReadResponseSetCount(destination, response.Span, data.Length);
     }
 
-    // Reserve the body and payload without advancing the writer. Fill the payload before
-    // calling ReadResponseSetCount. Keep this memory only while the reservation is active.
+    /// <summary>
+    /// Reserves the READ body and payload without advancing the writer. Fill the payload and
+    /// commit the actual count before writing anything else to the same writer.
+    /// </summary>
+    /// <returns>Writable memory valid while the reservation is active.</returns>
     public static Memory<byte> ReadResponseAlloc(ArrayBufferWriter<byte> destination, int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         var size = checked(ReadFixedSize + length);
         var response = destination.GetMemory(size)[..size];
-        response.Span.Clear();
-        Put16(response.Span[..2], 17);
-        Put16(response.Span[2..4], (ushort)(destination.WrittenCount + ReadFixedSize));
-        Put32(response.Span[4..8], (uint)length);
+        InitializeReadResponse(response.Span, destination.WrittenCount, length);
         return response;
+    }
+
+    /// <summary>
+    /// Reserves a READ body and payload after the first <paramref name="start"/> bytes of a
+    /// caller-owned buffer. The buffer must have space for those bytes, the 16-byte body,
+    /// and the reserved payload.
+    /// </summary>
+    /// <returns>A writable view of the prefix and the entire reservation in the supplied buffer.</returns>
+    public static Memory<byte> ReadResponseAlloc(Memory<byte> destination, int start, int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(start);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        var size = checked(ReadFixedSize + length);
+        var packet = destination[..checked(start + size)];
+        InitializeReadResponse(packet.Span[start..], start, length);
+        return packet;
     }
 
     public static Span<byte> ReadResponseData(Span<byte> response) => response[ReadFixedSize..];
 
+    /// <summary>Gets the writable payload of a packet returned by the caller-owned buffer overload.</summary>
+    public static Memory<byte> ReadResponseData(Memory<byte> packet, int start) => packet[start..][ReadFixedSize..];
+
     public static void ReadResponseSetCount(ArrayBufferWriter<byte> destination, Span<byte> response, int count)
+    {
+        SetReadResponseCount(response, count);
+        destination.Advance(ReadFixedSize + count);
+    }
+
+    /// <summary>
+    /// Sets the actual READ payload count in the caller-owned packet and returns its committed slice.
+    /// Pass the same <paramref name="start"/> used to reserve the packet. Earlier views keep their lengths.
+    /// </summary>
+    public static Memory<byte> ReadResponseSetCount(Memory<byte> packet, int start, int count)
+    {
+        SetReadResponseCount(packet.Span[start..], count);
+        return packet[..(start + ReadFixedSize + count)];
+    }
+
+    private static void InitializeReadResponse(Span<byte> response, int start, int length)
+    {
+        response.Clear();
+        Put16(response[..2], 17);
+        Put16(response[2..4], (ushort)(start + ReadFixedSize));
+        Put32(response[4..8], (uint)length);
+    }
+
+    private static void SetReadResponseCount(Span<byte> response, int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, ReadResponseData(response).Length);
         Put32(response[4..8], (uint)count);
-        destination.Advance(ReadFixedSize + count);
     }
 
     public static void WriteResponseAppend(ArrayBufferWriter<byte> destination, uint count)
