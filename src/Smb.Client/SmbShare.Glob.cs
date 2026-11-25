@@ -10,18 +10,29 @@ public sealed partial class SmbShare
 {
     /// <summary>Lists share paths matching a shell pattern in lexicographic order.</summary>
     public Task<IReadOnlyList<string>> GlobAsync(string pattern, CancellationToken cancellationToken = default) =>
-        GlobAsync("", pattern, cancellationToken);
+        GlobAsync("", pattern, rootHasMeta: false, cancellationToken);
 
-    internal async Task<IReadOnlyList<string>> GlobAsync(string root, string pattern, CancellationToken cancellationToken)
+    internal Task<IReadOnlyList<string>> GlobRootedAsync(string root, string pattern, CancellationToken cancellationToken) =>
+        GlobAsync(root, pattern, SmbPath.HasMeta(root), cancellationToken);
+
+    private async Task<IReadOnlyList<string>> GlobAsync(string root, string pattern, bool rootHasMeta,
+        CancellationToken cancellationToken)
     {
         pattern = SmbPath.NormalizePattern(pattern);
-        _ = SmbPath.Match(pattern, "");
+        if (rootHasMeta)
+            _ = SmbPath.Match(root + SmbPath.PathSeparator + pattern, "");
+        // A literal root makes the first chunk fail before Go reaches a leading star in the suffix.
+        else if (root.Length == 0 || !pattern.StartsWith('*'))
+            _ = SmbPath.Match(pattern, "");
 
-        if (!SmbPath.HasMeta(pattern))
+        if (!rootHasMeta && !SmbPath.HasMeta(pattern))
         {
+            if (root.Length != 0 && EscapesGlobRoot(pattern))
+                return [];
+            string path = root.Length == 0 ? pattern : root + SmbPath.PathSeparator + pattern;
             try
             {
-                await LstatAsync(SmbPath.CombineRoot(root, pattern), cancellationToken).ConfigureAwait(false);
+                await LstatAsync(path, cancellationToken).ConfigureAwait(false);
                 return [pattern];
             }
             catch (SmbPathException)
@@ -31,23 +42,37 @@ public sealed partial class SmbShare
         }
 
         (string directory, string filePattern) = SmbPath.Split(pattern);
-        directory = directory.Length switch
-        {
-            0 => root.Length == 0 ? "." : "",
-            1 => directory,
-            _ => directory[..^1]
-        };
-
         IReadOnlyList<string> directories;
-        if (SmbPath.HasMeta(directory))
+        if (rootHasMeta && directory.Length == 0)
         {
-            if (directory == pattern)
-                throw new SmbBadPatternException();
-            directories = await GlobAsync(root, directory, cancellationToken).ConfigureAwait(false);
+            if (!MatchesGlobRoot(root, out SmbBadPatternException? entryError))
+            {
+                // Errors from matching an entry are visible only if there is a candidate to match.
+                if (entryError is not null && await GlobRootExistsAsync(root, cancellationToken).ConfigureAwait(false))
+                    throw entryError;
+                return [];
+            }
+            directories = [""];
         }
         else
         {
-            directories = [directory];
+            directory = directory.Length switch
+            {
+                0 => root.Length == 0 ? "." : "",
+                1 when !rootHasMeta => directory,
+                _ => directory[..^1]
+            };
+
+            if (rootHasMeta || SmbPath.HasMeta(directory))
+            {
+                if (directory == pattern)
+                    throw new SmbBadPatternException();
+                directories = await GlobAsync(root, directory, rootHasMeta, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                directories = [directory];
+            }
         }
 
         var matches = new List<string>();
@@ -57,9 +82,48 @@ public sealed partial class SmbShare
         return matches;
     }
 
+    private static bool MatchesGlobRoot(string root, out SmbBadPatternException? entryError)
+    {
+        // Validate each prefix as Go's recursion does, then admit only the configured component.
+        entryError = null;
+        _ = SmbPath.Match(root, "");
+        (string directory, string component) = SmbPath.Split(root);
+        if (directory.Length > 1)
+            directory = directory[..^1];
+        if (SmbPath.HasMeta(directory) && !MatchesGlobRoot(directory, out entryError))
+            return false;
+        if (component is "" or "." or "..")
+            return false;
+
+        try
+        {
+            return SmbPath.Match(component, component);
+        }
+        catch (SmbBadPatternException error)
+        {
+            entryError = error;
+            return false;
+        }
+    }
+
+    private async Task<bool> GlobRootExistsAsync(string root, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await LstatAsync(root, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (SmbPathException)
+        {
+            return false;
+        }
+    }
+
     private async Task GlobDirectoryAsync(string root, string directory, string pattern, List<string> matches,
         CancellationToken cancellationToken)
     {
+        if (root.Length != 0 && EscapesGlobRoot(directory))
+            return;
         string path = SmbPath.CombineRoot(root, directory);
         SmbFile file;
         try
@@ -100,8 +164,33 @@ public sealed partial class SmbShare
 
         foreach (SmbFileStat entry in entries)
         {
+            if (root.Length != 0 && entry.Name.AsSpan().ContainsAny('/', SmbPath.PathSeparator))
+                continue;
             if (SmbPath.Match(pattern, entry.Name))
                 matches.Add(directory.Length == 0 ? entry.Name : SmbPath.Join(directory, entry.Name));
         }
+    }
+
+    private static bool EscapesGlobRoot(string path)
+    {
+        if (!path.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        int depth = 0;
+        ReadOnlySpan<char> relative = path;
+        foreach (Range range in relative.Split(SmbPath.PathSeparator))
+        {
+            ReadOnlySpan<char> component = relative[range];
+            if (component.SequenceEqual(".."))
+            {
+                if (--depth < 0)
+                    return true;
+            }
+            else if (!component.IsEmpty && !component.SequenceEqual("."))
+            {
+                depth++;
+            }
+        }
+        return false;
     }
 }

@@ -1,0 +1,104 @@
+using System.Text;
+using Smb.Client;
+using Smb.Wire;
+using static Smb.Client.ClientWire;
+using static Smb.Wire.WireConstants;
+
+internal static partial class ResponseBufferTests
+{
+    private static async Task TestDirFsGlobAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+
+        // go-smb2 v1.1.0 starts with the joined pattern, then checks directory entries as it visits them.
+        var normal = share.DirFS("docs");
+        Task<IReadOnlyList<string>> glob = normal.GlobAsync("./a.txt", token);
+        await peer.RespondCreateAsync(token, expectedPath: @"docs\a.txt");
+        await peer.RespondCloseAsync(token);
+        await ExpectMatchesAsync(glob, "a.txt");
+
+        glob = normal.GlobAsync("", token);
+        await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: @"docs\");
+        await peer.RespondCloseAsync(token);
+        await ExpectMatchesAsync(glob, "");
+
+        await ExpectBadPatternAsync(normal.GlobAsync("[-].txt", token));
+        glob = normal.GlobAsync("*[-].txt", token);
+        await RespondDirectoryAsync("docs", "*?.txt");
+        await ExpectMatchesAsync(glob);
+        glob = normal.GlobAsync("*[-].txt", token);
+        await RespondDirectoryAsync("docs", "*?.txt", "a.txt");
+        await ExpectBadPatternAsync(glob);
+
+        var brackets = share.DirFS("notes[1]");
+        foreach (string pattern in new[] { "*.txt", "a.txt", "child/*.txt", "*[-].txt", "" })
+            await ExpectMatchesAsync(brackets.GlobAsync(pattern, token));
+        await ExpectBadPatternAsync(brackets.GlobAsync("[", token));
+        await ExpectBadPatternAsync(share.DirFS("bad[").GlobAsync("*.txt", token));
+        await ExpectMatchesAsync(share.DirFS("notes[1]/bad*[-]").GlobAsync("*.txt", token));
+        await ExpectMatchesAsync(normal.GlobAsync("../notes1/a.txt", token));
+        await ExpectMatchesAsync(normal.GlobAsync("../notes1/*.txt", token));
+        await peer.ExpectNoMessageAsync();
+
+        const string wildcardRoot = @"parent\α*[📄]*";
+        var wildcard = share.DirFS(wildcardRoot);
+        glob = wildcard.GlobAsync("child/α-?.txt", token);
+        await RespondDirectoryAsync(wildcardRoot, "child", "child");
+        await RespondDirectoryAsync(wildcardRoot + @"\child", "α-?.txt", "α-📄.txt");
+        await ExpectMatchesAsync(glob, @"child\α-📄.txt");
+
+        glob = wildcard.GlobAsync("", token);
+        await RespondDirectoryAsync(wildcardRoot, "", "child");
+        await ExpectMatchesAsync(glob);
+
+        glob = share.DirFS("bad*[-]").GlobAsync("*.txt", token);
+        await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "bad*[-]");
+        await peer.RespondCloseAsync(token);
+        await ExpectBadPatternAsync(glob);
+
+        glob = share.DirFS("missing*[-]").GlobAsync("*.txt", token);
+        Message missing = await peer.ReceiveAsync(CmdCreate, token);
+        if (ClientRequestWire.DecodeCreate(missing.Body).Name != "missing*[-]")
+            throw new InvalidOperationException("Expected a lookup of the configured root.");
+        await peer.RespondErrorAsync(missing, StatusObjectNameNotFound, token);
+        await ExpectMatchesAsync(glob);
+
+        async Task RespondDirectoryAsync(string path, string pattern, string? name = null)
+        {
+            await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: path);
+            await peer.RespondCloseAsync(token);
+            await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: path);
+            Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+            var fields = new QueryDirectoryRequest();
+            fields.Parse(query.Packet);
+            if (!fields.FileName.Span.SequenceEqual(Encoding.Unicode.GetBytes(pattern)))
+                throw new InvalidOperationException($"Expected a directory query for {pattern} in {path}.");
+            if (name is not null)
+            {
+                byte[] encoded = Utf16(name);
+                byte[] entry = new byte[FileDirInfoMinSize + encoded.Length];
+                Put32(entry.AsSpan(60), (uint)encoded.Length);
+                encoded.CopyTo(entry, FileDirInfoMinSize);
+                await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(entry), token);
+                query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+            }
+            await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
+            await peer.RespondCloseAsync(token);
+        }
+
+        static async Task ExpectMatchesAsync(Task<IReadOnlyList<string>> result, params string[] expected)
+        {
+            IReadOnlyList<string> actual = await result;
+            if (!actual.SequenceEqual(expected))
+                throw new InvalidOperationException($"Expected [{string.Join(", ", expected)}], got [{string.Join(", ", actual)}].");
+        }
+
+        static async Task ExpectBadPatternAsync(Task result)
+        {
+            try { await result; }
+            catch (SmbBadPatternException) { return; }
+            throw new InvalidOperationException("Expected a glob syntax error.");
+        }
+    }
+}

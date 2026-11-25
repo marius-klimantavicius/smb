@@ -183,7 +183,7 @@ All nine Release suites passed again at `a68e359` on Linux x64 and the same Wind
 
 The Go and C# clients each opened a directory containing a single file named `a.txt` on both the Go and C# local-disk servers. All four pairings returned one name for a two-entry request, reported EOF on the next one-entry request, and returned an empty successful result when asked for all remaining entries. The managed client's positive-count EOF is `EndOfStreamException`. A previously canceled share context produced zero matches for both `docs/a.txt` and `docs/*.txt` on all four pairings. The managed binaries came from `7af3884`.
 
-The adapter still treats its configured root as a literal path. In a directory named `notes[1]` containing only `a.txt`, the managed adapter found the file with `*.txt`; pinned go-smb2 treated the root as part of the glob and returned no matches. [Client API behavior](../src/Smb.Client/README.md)
+With `notes[1]/a.txt` as the only candidate, both clients returned no matches for `DirFS("notes[1]").Glob("*.txt")`. On Samba 4.22.10, results and errors agreed for all 24 tested combinations of six root names and four patterns within those roots. Across a broader 134-case comparison, 10 differences arose when pinned Go expanded a root pattern into sibling directories. The managed adapter confines lookup to its configured root. [Client API behavior](../src/Smb.Client/README.md)
 
 ### Partial stream copies
 

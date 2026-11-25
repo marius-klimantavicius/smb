@@ -26,7 +26,7 @@ public sealed class SmbDirectoryFileSystem
         share.ReadDirectoryAsync(ToSharePath(name), cancellationToken);
 
     public Task<IReadOnlyList<string>> GlobAsync(string pattern, CancellationToken cancellationToken = default) =>
-        share.GlobAsync(root, pattern, cancellationToken);
+        share.GlobRootedAsync(root, pattern, cancellationToken);
 
     private string ToSharePath(string name) => SmbPath.CombineRoot(root, SmbPath.Normalize(name));
 }

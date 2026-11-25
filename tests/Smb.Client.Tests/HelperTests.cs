@@ -90,14 +90,16 @@ internal static class HelperTests
             string literalRoot = SmbPath.Join(root, "notes[1]");
             string otherRoot = SmbPath.Join(root, "notes1");
             await share.CreateDirectoryAsync(literalRoot, cancellationToken: token);
-            await share.CreateDirectoryAsync(otherRoot, cancellationToken: token);
-            await share.WriteFileAsync(SmbPath.Join(literalRoot, "wanted.ext"), new byte[] { 42 }, cancellationToken: token);
-            await share.WriteFileAsync(SmbPath.Join(otherRoot, "other.ext"), new byte[] { 13 }, cancellationToken: token);
+            await share.WriteFileAsync(SmbPath.Join(literalRoot, "a.txt"), new byte[] { 42 }, cancellationToken: token);
 
             SmbDirectoryFileSystem fileSystem = share.DirFS(literalRoot);
-            Equal("wanted.ext", (await fileSystem.GlobAsync("*.ext", token)).Single(), "literal adapter root");
-            Equal("wanted.ext", (await fileSystem.ReadDirectoryAsync(".", token)).Single().Name, "rooted read directory");
-            await using SmbFile rootedFile = await fileSystem.OpenAsync("./wanted.ext", token);
+            Equal(0, (await fileSystem.GlobAsync("*.txt", token)).Count, "root pattern without sibling");
+            await share.CreateDirectoryAsync(otherRoot, cancellationToken: token);
+            await share.WriteFileAsync(SmbPath.Join(otherRoot, "outside-only.txt"), new byte[] { 13 }, cancellationToken: token);
+            Equal(0, (await fileSystem.GlobAsync("*.txt", token)).Count, "root pattern with matching sibling");
+            Equal(0, (await fileSystem.GlobAsync("*[-].txt", token)).Count, "delayed syntax check stays within the root");
+            Equal("a.txt", (await fileSystem.ReadDirectoryAsync(".", token)).Single().Name, "rooted read directory");
+            await using SmbFile rootedFile = await fileSystem.OpenAsync("./a.txt", token);
             Equal(true, rootedFile.CanRead && !rootedFile.CanWrite, "rooted read handle access");
             byte[] data = new byte[2];
             Equal(1, await rootedFile.ReadAsync(data, token), "rooted short read");

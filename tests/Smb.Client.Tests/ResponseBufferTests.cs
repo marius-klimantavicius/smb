@@ -27,6 +27,7 @@ internal static partial class ResponseBufferTests
         await TestSeekAsync(token);
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
+        await TestDirFsGlobAsync(token);
         await TestRemoveAllAtEndOfDirectoryAsync(token);
     }
 
@@ -495,9 +496,11 @@ internal static partial class ResponseBufferTests
         }
 
         internal async Task RespondCreateAsync(CancellationToken token, ulong size = 3, ushort creditGrant = 1,
-            ReadOnlyMemory<byte> timestamps = default, FileAttributes attributes = default)
+            ReadOnlyMemory<byte> timestamps = default, FileAttributes attributes = default, string? expectedPath = null)
         {
             Message request = await ReceiveAsync(CmdCreate, token);
+            if (expectedPath is not null && ClientRequestWire.DecodeCreate(request.Body).Name != expectedPath)
+                throw new InvalidOperationException($"Expected a CREATE for {expectedPath}.");
             var response = new CreateResponse { FileId = FileId, EndOfFile = size, FileAttributes = (uint)attributes };
             byte[] packet = EncodeBody(response.Append);
             timestamps.Span.CopyTo(packet.Body()[8..40]);
