@@ -115,8 +115,8 @@ await using (var connection = new DirectTcpConnection(input, DirectTcpRole.Serve
         Expect(label, Hex(frame.GetPayloadMemory().Span));
     }
     var clean = await Throws<DirectTcpEndOfStreamException>(() => connection.ReadRequiredMessageAsync().AsTask());
-    Equal("transport: read frame header: EOF", clean.Message, "clean EOF context");
-    Expect("stream-eof", "true", ReferenceEquals(input, connection.UnderlyingStream).ToString().ToLowerInvariant());
+    Expect("stream-eof", "true", ReferenceEquals(input, connection.UnderlyingStream).ToString().ToLowerInvariant(),
+        clean.Message);
     Equal(null, await connection.ReadMessageAsync(), "managed clean EOF");
 }
 Equal(true, input.CanRead, "caller-owned stream remains open");
@@ -126,17 +126,17 @@ using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await VerifyCoalescedFrames(streamInput, timeout.Token);
 await VerifyRetry(streamInput, timeout.Token);
 
-foreach (var (label, length, goEof, goUnexpectedEof) in new[]
+foreach (var (label, length) in new[]
 {
-    ("stream-short-header", 3, "false", "true"),
-    ("stream-short-body", 7, "false", "true"),
-    ("stream-no-body", 4, "true", "false")
+    ("stream-short-header", 3),
+    ("stream-short-body", 7),
+    ("stream-no-body", DirectTcpConnection.HeaderLength)
 })
 {
-    Expect(label, goEof, goUnexpectedEof);
     await using var connection = new DirectTcpConnection(new MemoryStream(streamInput[..length]), DirectTcpRole.Server);
     var error = await Throws<EndOfStreamException>(() => connection.ReadRequiredMessageAsync().AsTask());
-    Equal(typeof(EndOfStreamException), error.GetType(), label);
+    Expect(label, (error is DirectTcpEndOfStreamException).ToString().ToLowerInvariant(),
+        (error.GetType() == typeof(EndOfStreamException)).ToString().ToLowerInvariant(), error.Message);
 }
 
 await using (var empty = new DirectTcpConnection(new MemoryStream(new byte[4]), DirectTcpRole.Client))

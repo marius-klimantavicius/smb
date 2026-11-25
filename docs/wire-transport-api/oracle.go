@@ -126,7 +126,7 @@ func transportExamples(read, echo []byte) {
 	fmt.Printf("stream-echo\t%x\n", second)
 	fmt.Printf("stream-reused\t%t\n", &first[0] == &second[0])
 	_, err = framed.ReadMessage()
-	fmt.Printf("stream-eof\t%t\t%t\n", errors.Is(err, io.EOF), framed.Underlying() == raw)
+	fmt.Printf("stream-eof\t%t\t%t\t%v\n", errors.Is(err, io.EOF), framed.Underlying() == raw, err)
 	fmt.Printf("stream-input\t%x\n", stream)
 
 	firstEnd := transport.HeaderLen + len(read)
@@ -164,7 +164,7 @@ func readFragments(label string, fragments ...[]byte) {
 		fmt.Printf("%s\t%x\n", label, message)
 		return
 	}
-	fmt.Printf("%s\t%t\t%t\n", label, errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF))
+	fmt.Printf("%s\t%t\t%t\t%v\n", label, errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), err)
 }
 
 func must(err error) {

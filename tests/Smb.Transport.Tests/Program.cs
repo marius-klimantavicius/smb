@@ -18,7 +18,8 @@ if (args is ["--measure-copies"])
     ("Pipe buffers stay leased until the frame is disposed", FrameLease),
     ("Cancellation during header and body reads", CanceledReads),
     ("Cancellation during a blocked write", CanceledWrite),
-    ("Truncation, invalid type and error recovery", RejectedFrames),
+    ("Required and optional EOF during header and body reads", ReadEndOfStream),
+    ("Invalid frame type and error recovery", RejectedFrames),
     ("Streams batch small frames and write large payloads directly", StreamWrites),
     ("Server and client length boundaries", RoleBoundaries),
     ("Socket half-close", SocketHalfClose),
@@ -163,16 +164,45 @@ static async Task StreamWrites()
     Check(stream.GetBuffer().AsSpan(11, payload.Length).SequenceEqual(payload));
 }
 
+static async Task ReadEndOfStream()
+{
+    (byte[] Input, string Part, bool RequiredEof)[] cases =
+    [
+        ([], "header", true),
+        ([0, 0, 0], "header", false),
+        ([0, 0, 0, 3], "body", true),
+        ([0, 0, 0, 3, 1], "body", false),
+    ];
+    foreach (var role in Enum.GetValues<DirectTcpRole>())
+    {
+        foreach (var (input, part, requiredEof) in cases)
+        {
+            string context = role == DirectTcpRole.Server ? $"transport: read frame {part}: " : "";
+            await using var required = new DirectTcpConnection(new MemoryStream(input), role);
+            var error = await Throws<EndOfStreamException>(() => required.ReadRequiredMessageAsync().AsTask());
+            Check(error.GetType() == (requiredEof ? typeof(DirectTcpEndOfStreamException) : typeof(EndOfStreamException)));
+            Check(error.Message == context + (requiredEof ? "EOF" : "unexpected EOF"));
+            Check(await required.ReadMessageAsync() is null);
+
+            await using var optional = new DirectTcpConnection(new MemoryStream(input), role);
+            if (input.Length == 0)
+            {
+                Check(await optional.ReadMessageAsync() is null);
+            }
+            else
+            {
+                var truncated = await Throws<EndOfStreamException>(() => optional.ReadMessageAsync().AsTask());
+                Check(truncated.GetType() == typeof(EndOfStreamException));
+                Check(truncated.Message == context + "unexpected EOF");
+            }
+        }
+    }
+}
+
 static async Task RejectedFrames()
 {
     foreach (var role in Enum.GetValues<DirectTcpRole>())
     {
-        await using (var connection = new DirectTcpConnection(new MemoryStream([0, 0, 0]), role))
-            await Throws<EndOfStreamException>(() => connection.ReadMessageAsync().AsTask());
-
-        await using (var connection = new DirectTcpConnection(new MemoryStream([0, 0, 0, 3, 1]), role))
-            await Throws<EndOfStreamException>(() => connection.ReadMessageAsync().AsTask());
-
         await using var invalid = new DirectTcpConnection(new MemoryStream([0x81, 0, 0, 0, 0, 0, 0, 1, 9]), role);
         await Throws<InvalidDataException>(() => invalid.ReadMessageAsync().AsTask());
         using var frame = (await invalid.ReadMessageAsync())!;
