@@ -4,35 +4,35 @@ asn1tools	GetLengthFromASN	func	v8/asn1tools/tools.go:33	surface	KerberosAsn.Rea
 asn1tools	GetNumberBytesInLengthHeader	func	v8/asn1tools/tools.go:49	exact	KerberosAsn.GetLengthHeaderSize	src/Kerberos/KerberosAsn.cs:43	—
 asn1tools	MarshalLengthBytes	func	v8/asn1tools/tools.go:15	surface	KerberosAsn.EncodeLength	src/Kerberos/KerberosAsn.cs:9	Managed lengths are nonnegative Int32 values. Go accepts signed machine-sized int.
 client	AssumePreAuthentication	func	v8/client/settings.go:49	surface	KerberosClientOptions.AssumePreauthentication	src/Kerberos/KerberosClient.cs:11	Supply the init property when constructing client options.
-client	Cache	type	v8/client/cache.go:15	surface	KerberosServiceCacheMetadata	src/Kerberos/KerberosServiceCacheMetadata.cs:8	Detached, redacted view. Client cache edits use KerberosClient.RemoveCachedTicket.
-client	Cache.Entries	field	v8/client/cache.go:16	internal	KerberosServiceCacheMetadata.entries	src/Kerberos/KerberosServiceCacheMetadata.cs:11	—
-client	Cache.JSON	method	v8/client/cache.go:47	exact	KerberosServiceCacheMetadata.ToJson	src/Kerberos/KerberosServiceCacheMetadata.cs:27	—
-client	Cache.RemoveEntry	method	v8/client/cache.go:93	exact	KerberosServiceCacheMetadata.RemoveEntry	src/Kerberos/KerberosServiceCacheMetadata.cs:20	—
-client	CacheEntry	type	v8/client/cache.go:21	surface	KerberosServiceCacheEntry	src/Kerberos/KerberosServiceCacheMetadata.cs:4	Detached cache metadata. Ticket and key belong to the separate KerberosServiceTicket.
-client	CacheEntry.AuthTime	field	v8/client/cache.go:24	exact	KerberosServiceCacheEntry.AuthTime	src/Kerberos/KerberosServiceCacheMetadata.cs:4	—
-client	CacheEntry.EndTime	field	v8/client/cache.go:26	exact	KerberosServiceCacheEntry.EndTime	src/Kerberos/KerberosServiceCacheMetadata.cs:5	—
-client	CacheEntry.RenewTill	field	v8/client/cache.go:27	exact	KerberosServiceCacheEntry.RenewTill	src/Kerberos/KerberosServiceCacheMetadata.cs:5	—
-client	CacheEntry.SPN	field	v8/client/cache.go:22	exact	KerberosServiceCacheEntry.Spn	src/Kerberos/KerberosServiceCacheMetadata.cs:4	—
+client	Cache	type	v8/client/cache.go:15	surface	KerberosServiceCacheMetadata	src/Kerberos/KerberosServiceCacheMetadata.cs:10	Detached metadata. RemoveEntry and Clear edit this view. RemoveCachedTicket and ClearCachedTickets evict live service tickets and retain TGT sessions.
+client	Cache.Entries	field	v8/client/cache.go:16	surface	KerberosServiceCacheMetadata.Entries	src/Kerberos/KerberosServiceCacheMetadata.cs:22	Read-only snapshot keyed by SPN. The public constructor accepts keyed metadata. Live entries cannot be inserted or replaced through this view.
+client	Cache.JSON	method	v8/client/cache.go:47	exact	KerberosServiceCacheMetadata.ToJson	src/Kerberos/KerberosServiceCacheMetadata.cs:51	—
+client	Cache.RemoveEntry	method	v8/client/cache.go:93	exact	KerberosServiceCacheMetadata.RemoveEntry	src/Kerberos/KerberosServiceCacheMetadata.cs:37	—
+client	CacheEntry	type	v8/client/cache.go:21	surface	KerberosServiceCacheEntry	src/Kerberos/KerberosServiceCacheMetadata.cs:6	Detached cache metadata. Ticket and key belong to the separate KerberosServiceTicket.
+client	CacheEntry.AuthTime	field	v8/client/cache.go:24	exact	KerberosServiceCacheEntry.AuthTime	src/Kerberos/KerberosServiceCacheMetadata.cs:6	—
+client	CacheEntry.EndTime	field	v8/client/cache.go:26	exact	KerberosServiceCacheEntry.EndTime	src/Kerberos/KerberosServiceCacheMetadata.cs:7	—
+client	CacheEntry.RenewTill	field	v8/client/cache.go:27	exact	KerberosServiceCacheEntry.RenewTill	src/Kerberos/KerberosServiceCacheMetadata.cs:7	—
+client	CacheEntry.SPN	field	v8/client/cache.go:22	exact	KerberosServiceCacheEntry.Spn	src/Kerberos/KerberosServiceCacheMetadata.cs:6	—
 client	CacheEntry.SessionKey	field	v8/client/cache.go:28	surface	KerberosServiceTicket.SessionKey	src/Kerberos/KerberosClient.cs:25	Available on the issued service ticket. Detached cache metadata omits this field.
-client	CacheEntry.StartTime	field	v8/client/cache.go:25	exact	KerberosServiceCacheEntry.StartTime	src/Kerberos/KerberosServiceCacheMetadata.cs:4	—
+client	CacheEntry.StartTime	field	v8/client/cache.go:25	exact	KerberosServiceCacheEntry.StartTime	src/Kerberos/KerberosServiceCacheMetadata.cs:6	—
 client	CacheEntry.Ticket	field	v8/client/cache.go:23	surface	KerberosServiceTicket.Ticket	src/Kerberos/KerberosClient.cs:25	Available on the issued service ticket. Detached cache metadata omits this field.
-client	Client	type	v8/client/client.go:25	exact	KerberosClient	src/Kerberos/KerberosClient.cs:58	—
-client	Client.ASExchange	method	v8/client/ASExchange.go:15	exact	KerberosClient.AsExchangeAsync	src/Kerberos/KerberosClient.cs:211	—
-client	Client.AffirmLogin	method	v8/client/client.go:195	exact	KerberosClient.AffirmLoginAsync	src/Kerberos/KerberosClient.cs:197	—
-client	Client.ChangePasswd	method	v8/client/passwd.go:23	surface	KerberosClient.ChangePasswordAsync	src/Kerberos/KerberosClient.cs:546	Success returns the server result. A nonzero authenticated status throws KerberosPasswordChangeException carrying the result.
-client	Client.Config	field	v8/client/client.go:27	internal	KerberosClient.configuration	src/Kerberos/KerberosClient.cs:67	—
+client	Client	type	v8/client/client.go:25	exact	KerberosClient	src/Kerberos/KerberosClient.cs:68	—
+client	Client.ASExchange	method	v8/client/ASExchange.go:15	surface	KerberosClient.AsExchangeAsync	src/Kerberos/KerberosClient.cs:226	Returns the effective request, encrypted reply and validated reply metadata. The client starts the referral count internally.
+client	Client.AffirmLogin	method	v8/client/client.go:195	exact	KerberosClient.AffirmLoginAsync	src/Kerberos/KerberosClient.cs:212	—
+client	Client.ChangePasswd	method	v8/client/passwd.go:23	surface	KerberosClient.ChangePasswordAsync	src/Kerberos/KerberosClient.cs:576	Success returns the server result. A nonzero authenticated status throws KerberosPasswordChangeException carrying the result.
+client	Client.Config	field	v8/client/client.go:27	internal	KerberosClient.configuration	src/Kerberos/KerberosClient.cs:77	—
 client	Client.Credentials	field	v8/client/client.go:26	internal	KerberosClient.diagnosticIdentity	src/Kerberos/KerberosClientDiagnostics.cs:8	Client keeps its own identity and credential state. No public read/write Credentials field.
-client	Client.Destroy	method	v8/client/client.go:238	exact	KerberosClient.Dispose	src/Kerberos/KerberosClient.cs:929	—
+client	Client.Destroy	method	v8/client/client.go:238	exact	KerberosClient.Dispose	src/Kerberos/KerberosClient.cs:978	—
 client	Client.Diagnostics	method	v8/client/client.go:247	exact	KerberosClient.DiagnosticsAsync	src/Kerberos/KerberosClientDiagnostics.cs:35	—
-client	Client.GetCachedTicket	method	v8/client/cache.go:101	exact	KerberosClient.GetCachedTicketAsync	src/Kerberos/KerberosClient.cs:343	—
-client	Client.GetServiceTicket	method	v8/client/TGSExchange.go:84	exact	KerberosClient.GetServiceTicketAsync	src/Kerberos/KerberosClient.cs:304	—
-client	Client.IsConfigured	method	v8/client/client.go:139	exact	KerberosClient.TryValidateConfiguration	src/Kerberos/KerberosClient.cs:142	—
-client	Client.Key	method	v8/client/client.go:119	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:861	—
-client	Client.Log	method	v8/client/settings.go:75	surface	KerberosClientOptions.Logger	src/Kerberos/KerberosClient.cs:15	Invoke the configured logging delegate when present.
-client	Client.Login	method	v8/client/client.go:167	exact	KerberosClient.LoginAsync	src/Kerberos/KerberosClient.cs:175	—
+client	Client.GetCachedTicket	method	v8/client/cache.go:101	exact	KerberosClient.GetCachedTicketAsync	src/Kerberos/KerberosClient.cs:360	—
+client	Client.GetServiceTicket	method	v8/client/TGSExchange.go:84	exact	KerberosClient.GetServiceTicketAsync	src/Kerberos/KerberosClient.cs:321	—
+client	Client.IsConfigured	method	v8/client/client.go:139	exact	KerberosClient.TryValidateConfiguration	src/Kerberos/KerberosClient.cs:157	—
+client	Client.Key	method	v8/client/client.go:119	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:903	—
+client	Client.Log	method	v8/client/settings.go:75	surface	KerberosClient.Log	src/Kerberos/KerberosClient.cs:99	Writes to the configured logger using invariant composite format arguments. Go uses printf formatting.
+client	Client.Login	method	v8/client/client.go:167	exact	KerberosClient.LoginAsync	src/Kerberos/KerberosClient.cs:190	—
 client	Client.Print	method	v8/client/client.go:311	exact	KerberosClient.Print	src/Kerberos/KerberosClientDiagnostics.cs:13	—
-client	Client.TGSExchange	method	v8/client/TGSExchange.go:23	exact	KerberosClient.TgsExchangeAsync	src/Kerberos/KerberosClient.cs:233	—
-client	Client.TGSREQGenerateAndExchange	method	v8/client/TGSExchange.go:12	exact	KerberosClient.GenerateAndExchangeTgsAsync	src/Kerberos/KerberosClient.cs:265	—
+client	Client.TGSExchange	method	v8/client/TGSExchange.go:23	surface	KerberosClient.TgsExchangeAsync	src/Kerberos/KerberosClient.cs:249	Returns the effective request, encrypted reply and validated reply metadata. The client selects the granting ticket and key and starts the referral count internally.
+client	Client.TGSREQGenerateAndExchange	method	v8/client/TGSExchange.go:12	surface	KerberosClient.GenerateAndExchangeTgsAsync	src/Kerberos/KerberosClient.cs:282	The client selects the granting ticket and key. Success returns the effective request, encrypted reply and validated reply metadata.
 client	DisablePAFXFAST	func	v8/client/settings.go:35	surface	KerberosClientOptions.DisablePaFxFast	src/Kerberos/KerberosClient.cs:10	Supply the init property when constructing client options.
 client	KRB5_KPASSWD_ACCESSDENIED	const	v8/client/passwd.go:17	exact	PasswordChangeStatus.AccessDenied	src/Kerberos/KerberosPasswordChange.cs:14	—
 client	KRB5_KPASSWD_AUTHERROR	const	v8/client/passwd.go:15	exact	PasswordChangeStatus.AuthenticationError	src/Kerberos/KerberosPasswordChange.cs:12	—
@@ -43,11 +43,11 @@ client	KRB5_KPASSWD_MALFORMED	const	v8/client/passwd.go:13	exact	PasswordChangeS
 client	KRB5_KPASSWD_SOFTERROR	const	v8/client/passwd.go:16	exact	PasswordChangeStatus.SoftError	src/Kerberos/KerberosPasswordChange.cs:13	—
 client	KRB5_KPASSWD_SUCCESS	const	v8/client/passwd.go:12	exact	PasswordChangeStatus.Success	src/Kerberos/KerberosPasswordChange.cs:9	—
 client	Logger	func	v8/client/settings.go:63	surface	KerberosClientOptions.Logger	src/Kerberos/KerberosClient.cs:15	Supply the init property when constructing client options.
-client	NewCache	func	v8/client/cache.go:32	exact	KerberosServiceCacheMetadata.ctor	src/Kerberos/KerberosServiceCacheMetadata.cs:13	—
-client	NewFromCCache	func	v8/client/client.go:65	exact	KerberosClient.FromCredentialCache	src/Kerberos/KerberosClient.cs:124	—
+client	NewCache	func	v8/client/cache.go:32	exact	KerberosServiceCacheMetadata.ctor	src/Kerberos/KerberosServiceCacheMetadata.cs:15	—
+client	NewFromCCache	func	v8/client/client.go:65	exact	KerberosClient.FromCredentialCache	src/Kerberos/KerberosClient.cs:139	—
 client	NewSettings	func	v8/client/settings.go:24	exact	KerberosClientOptions.ctor	src/Kerberos/KerberosClient.cs:8	—
-client	NewWithKeytab	func	v8/client/client.go:49	exact	KerberosClient.WithKeytab	src/Kerberos/KerberosClient.cs:113	—
-client	NewWithPassword	func	v8/client/client.go:35	exact	KerberosClient.WithPassword	src/Kerberos/KerberosClient.cs:109	—
+client	NewWithKeytab	func	v8/client/client.go:49	exact	KerberosClient.WithKeytab	src/Kerberos/KerberosClient.cs:128	—
+client	NewWithPassword	func	v8/client/client.go:35	exact	KerberosClient.WithPassword	src/Kerberos/KerberosClient.cs:124	—
 client	Settings	type	v8/client/settings.go:10	exact	KerberosClientOptions	src/Kerberos/KerberosClient.cs:8	—
 client	Settings.AssumePreAuthentication	method	v8/client/settings.go:56	exact	KerberosClientOptions.AssumePreauthentication	src/Kerberos/KerberosClient.cs:11	—
 client	Settings.DisablePAFXFAST	method	v8/client/settings.go:42	exact	KerberosClientOptions.DisablePaFxFast	src/Kerberos/KerberosClient.cs:10	—
@@ -128,17 +128,17 @@ credentials	ADCredentials.PrimaryGroupID	field	v8/credentials/credentials.go:63	
 credentials	ADCredentials.UserID	field	v8/credentials/credentials.go:62	exact	ActiveDirectoryCredentials.UserID	src/Kerberos/KerberosCredentials.cs:12	—
 credentials	AttributeKeyADCredentials	const	v8/credentials/credentials.go:18	exact	KerberosCredentials.ActiveDirectoryAttribute	src/Kerberos/KerberosCredentials.cs:25	—
 credentials	CCache	type	v8/credentials/ccache.go:21	exact	CredentialCache	src/Kerberos/CredentialCache.cs:13	—
-credentials	CCache.Contains	method	v8/credentials/ccache.go:211	exact	CredentialCache.Contains	src/Kerberos/CredentialCache.cs:65	—
+credentials	CCache.Contains	method	v8/credentials/ccache.go:211	exact	CredentialCache.Contains	src/Kerberos/CredentialCache.cs:68	—
 credentials	CCache.Credentials	field	v8/credentials/ccache.go:25	surface	CredentialCache.Entries	src/Kerberos/CredentialCache.cs:27	Typed read-only entry list, populated by Decode or Load.
 credentials	CCache.DefaultPrincipal	field	v8/credentials/ccache.go:24	exact	CredentialCache.DefaultPrincipal	src/Kerberos/CredentialCache.cs:25	—
-credentials	CCache.GetClientCredentials	method	v8/credentials/ccache.go:202	exact	CredentialCache.GetClientCredentials	src/Kerberos/CredentialCache.cs:61	—
+credentials	CCache.GetClientCredentials	method	v8/credentials/ccache.go:202	exact	CredentialCache.GetClientCredentials	src/Kerberos/CredentialCache.cs:64	—
 credentials	CCache.GetClientPrincipalName	method	v8/credentials/ccache.go:192	surface	RealmPrincipal.Principal	src/Kerberos/CredentialCache.cs:6	Read via CredentialCache.DefaultPrincipal.
 credentials	CCache.GetClientRealm	method	v8/credentials/ccache.go:197	surface	RealmPrincipal.Realm	src/Kerberos/CredentialCache.cs:6	Read via CredentialCache.DefaultPrincipal.
-credentials	CCache.GetEntries	method	v8/credentials/ccache.go:238	exact	CredentialCache.GetEntries	src/Kerberos/CredentialCache.cs:70	—
-credentials	CCache.GetEntry	method	v8/credentials/ccache.go:221	exact	CredentialCache.GetEntry	src/Kerberos/CredentialCache.cs:67	—
+credentials	CCache.GetEntries	method	v8/credentials/ccache.go:238	exact	CredentialCache.GetEntries	src/Kerberos/CredentialCache.cs:73	—
+credentials	CCache.GetEntry	method	v8/credentials/ccache.go:221	surface	CredentialCache.GetEntry	src/Kerberos/CredentialCache.cs:70	Returns a matching entry or null. Go returns an entry and a found flag, with a zero credential on a miss.
 credentials	CCache.Header	field	v8/credentials/ccache.go:23	exact	CredentialCache.Header	src/Kerberos/CredentialCache.cs:26	—
-credentials	CCache.Path	field	v8/credentials/ccache.go:26	missing	-	src/Kerberos/CredentialCache.cs:29	No file-path property. The Go loader itself leaves Path at its zero value.
-credentials	CCache.Unmarshal	method	v8/credentials/ccache.go:75	exact	CredentialCache.Decode	src/Kerberos/CredentialCache.cs:31	—
+credentials	CCache.Path	field	v8/credentials/ccache.go:26	exact	CredentialCache.Path	src/Kerberos/CredentialCache.cs:30	Caller-settable metadata. Load and Decode initialize Path to the empty string.
+credentials	CCache.Unmarshal	method	v8/credentials/ccache.go:75	surface	CredentialCache.Decode	src/Kerberos/CredentialCache.cs:34	Decode creates a new credential cache. Unmarshal appends entries on repeated calls on the same Go receiver.
 credentials	CCache.Version	field	v8/credentials/ccache.go:22	exact	CredentialCache.Version	src/Kerberos/CredentialCache.cs:24	—
 credentials	Credential	type	v8/credentials/ccache.go:47	exact	CredentialCacheEntry	src/Kerberos/CredentialCache.cs:8	—
 credentials	Credential.Addresses	field	v8/credentials/ccache.go:57	exact	CredentialCacheEntry.Addresses	src/Kerberos/CredentialCache.cs:10	—
@@ -154,7 +154,7 @@ credentials	Credential.Server	field	v8/credentials/ccache.go:49	exact	Credential
 credentials	Credential.StartTime	field	v8/credentials/ccache.go:52	exact	CredentialCacheEntry.StartTime	src/Kerberos/CredentialCache.cs:9	—
 credentials	Credential.Ticket	field	v8/credentials/ccache.go:59	exact	CredentialCacheEntry.Ticket	src/Kerberos/CredentialCache.cs:11	—
 credentials	Credential.TicketFlags	field	v8/credentials/ccache.go:56	exact	CredentialCacheEntry.Flags	src/Kerberos/CredentialCache.cs:10	—
-credentials	Credentials	type	v8/credentials/credentials.go:24	exact	KerberosCredentials	src/Kerberos/KerberosCredentials.cs:23	—
+credentials	Credentials	type	v8/credentials/credentials.go:24	exact	KerberosCredentials	src/Kerberos/KerberosCredentials.cs:23	Implements IKerberosIdentity, the managed counterpart of the imported goidentity.Identity contract.
 credentials	Credentials.AddAuthzAttribute	method	v8/credentials/credentials.go:260	exact	KerberosCredentials.AddAuthorizationAttribute	src/Kerberos/KerberosCredentials.cs:153	—
 credentials	Credentials.Attributes	method	v8/credentials/credentials.go:313	surface	KerberosCredentials.Attributes	src/Kerberos/KerberosCredentials.cs:87	Read the projected attributes. SetAttributes and SetGoAttribute supply edits and typed values.
 credentials	Credentials.AuthTime	method	v8/credentials/credentials.go:229	exact	KerberosCredentials.AuthTime	src/Kerberos/KerberosCredentials.cs:63	—
@@ -171,10 +171,10 @@ credentials	Credentials.GetADCredentials	method	v8/credentials/credentials.go:15
 credentials	Credentials.HasKeytab	method	v8/credentials/credentials.go:112	exact	KerberosCredentials.HasKeytab	src/Kerberos/KerberosCredentials.cs:86	—
 credentials	Credentials.HasPassword	method	v8/credentials/credentials.go:132	exact	KerberosCredentials.HasPassword	src/Kerberos/KerberosCredentials.cs:85	—
 credentials	Credentials.Human	method	v8/credentials/credentials.go:219	exact	KerberosCredentials.Human	src/Kerberos/KerberosCredentials.cs:62	—
-credentials	Credentials.JSON	method	v8/credentials/credentials.go:386	exact	KerberosCredentials.ToJson	src/Kerberos/KerberosCredentials.cs:231	—
-credentials	Credentials.Keytab	method	v8/credentials/credentials.go:107	internal	KerberosCredentials.Secret	src/Kerberos/KerberosCredentials.cs:240	—
+credentials	Credentials.JSON	method	v8/credentials/credentials.go:386	exact	KerberosCredentials.ToJson	src/Kerberos/KerberosCredentials.cs:253	—
+credentials	Credentials.Keytab	method	v8/credentials/credentials.go:107	internal	KerberosCredentials.Secret	src/Kerberos/KerberosCredentials.cs:262	—
 credentials	Credentials.Marshal	method	v8/credentials/credentials.go:333	exact	KerberosCredentials.EncodeGoGob	src/Kerberos/KerberosCredentials.cs:194	—
-credentials	Credentials.Password	method	v8/credentials/credentials.go:127	internal	KerberosCredentials.Secret	src/Kerberos/KerberosCredentials.cs:240	—
+credentials	Credentials.Password	method	v8/credentials/credentials.go:127	internal	KerberosCredentials.Secret	src/Kerberos/KerberosCredentials.cs:262	—
 credentials	Credentials.Realm	method	v8/credentials/credentials.go:199	exact	KerberosCredentials.Realm	src/Kerberos/KerberosCredentials.cs:59	—
 credentials	Credentials.RemoveAttribute	method	v8/credentials/credentials.go:328	exact	KerberosCredentials.RemoveAttribute	src/Kerberos/KerberosCredentials.cs:148	—
 credentials	Credentials.RemoveAuthzAttribute	method	v8/credentials/credentials.go:265	exact	KerberosCredentials.RemoveAuthorizationAttribute	src/Kerberos/KerberosCredentials.cs:158	—
@@ -191,12 +191,12 @@ credentials	Credentials.SetHuman	method	v8/credentials/credentials.go:224	exact	
 credentials	Credentials.SetRealm	method	v8/credentials/credentials.go:204	exact	KerberosCredentials.Realm	src/Kerberos/KerberosCredentials.cs:59	—
 credentials	Credentials.SetUserName	method	v8/credentials/credentials.go:174	exact	KerberosCredentials.Username	src/Kerberos/KerberosCredentials.cs:57	—
 credentials	Credentials.SetValidUntil	method	v8/credentials/credentials.go:140	exact	KerberosCredentials.ValidUntil	src/Kerberos/KerberosCredentials.cs:72	—
-credentials	Credentials.Unmarshal	method	v8/credentials/credentials.go:361	exact	KerberosCredentials.DecodeGoGob	src/Kerberos/KerberosCredentials.cs:196	—
+credentials	Credentials.Unmarshal	method	v8/credentials/credentials.go:361	exact	KerberosCredentials.LoadGoGob	src/Kerberos/KerberosCredentials.cs:199	Replaces identity metadata in place and retains local credentials. DecodeGoGob also constructs a separate instance.
 credentials	Credentials.UserName	method	v8/credentials/credentials.go:169	exact	KerberosCredentials.Username	src/Kerberos/KerberosCredentials.cs:57	—
 credentials	Credentials.ValidUntil	method	v8/credentials/credentials.go:308	exact	KerberosCredentials.ValidUntil	src/Kerberos/KerberosCredentials.cs:72	—
 credentials	Credentials.WithKeytab	method	v8/credentials/credentials.go:100	exact	KerberosCredentials.WithKeytab	src/Kerberos/KerberosCredentials.cs:110	—
 credentials	Credentials.WithPassword	method	v8/credentials/credentials.go:120	exact	KerberosCredentials.WithPassword	src/Kerberos/KerberosCredentials.cs:103	—
-credentials	LoadCCache	func	v8/credentials/ccache.go:64	exact	CredentialCache.Load	src/Kerberos/CredentialCache.cs:29	—
+credentials	LoadCCache	func	v8/credentials/ccache.go:64	exact	CredentialCache.Load	src/Kerberos/CredentialCache.cs:32	—
 credentials	New	func	v8/credentials/credentials.go:74	exact	KerberosCredentials.ctor	src/Kerberos/KerberosCredentials.cs:34	—
 credentials	NewFromPrincipalName	func	v8/credentials/credentials.go:93	exact	KerberosCredentials.ctor	src/Kerberos/KerberosCredentials.cs:37	—
 credentials	principal.PrincipalName	field	v8/credentials/ccache.go:43	exact	RealmPrincipal.Principal	src/Kerberos/CredentialCache.cs:6	—
@@ -316,7 +316,7 @@ crypto	Des3CbcSha1Kd.VerifyIntegrity	method	v8/crypto/des3-cbc-sha1-kd.go:123	in
 crypto	GetChksumEtype	func	v8/crypto/crypto.go:42	exact	KerberosCryptography.GetChecksumProfile	src/Kerberos/KerberosCryptography.cs:59	—
 crypto	GetEncryptedData	func	v8/crypto/crypto.go:140	exact	KerberosCryptography.Encrypt	src/Kerberos/KerberosCryptography.cs:411	—
 crypto	GetEtype	func	v8/crypto/crypto.go:16	exact	KerberosCryptography.GetProfile	src/Kerberos/KerberosCryptography.cs:43	—
-crypto	GetKeyFromPassword	func	v8/crypto/crypto.go:71	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:861	Client combines credential and PA-DATA selection. Public StringToKey takes a resolved salt and parameters.
+crypto	GetKeyFromPassword	func	v8/crypto/crypto.go:71	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:903	Client combines credential and PA-DATA selection. Public StringToKey takes a resolved salt and parameters.
 crypto	RC4HMAC	type	v8/crypto/rc4-hmac.go:18	surface	EncryptionType.Rc4Hmac	src/Kerberos/ProtocolTypes.cs:19	Pass this built-in ID to GetProfile and the static crypto operations.
 crypto	RC4HMAC.DecryptData	method	v8/crypto/rc4-hmac.go:97	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:309	Select the built-in profile with EncryptionType or EncryptionKey.Type.
 crypto	RC4HMAC.DecryptMessage	method	v8/crypto/rc4-hmac.go:102	surface	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:428	Select the built-in profile with EncryptionType or EncryptionKey.Type.
@@ -432,11 +432,11 @@ gssapi	ContextFlagMutual	const	v8/gssapi/contextFlags.go:8	exact	GssContextFlags
 gssapi	ContextFlagReplay	const	v8/gssapi/contextFlags.go:9	exact	GssContextFlags.Replay	src/Kerberos/Spnego.cs:20	—
 gssapi	ContextFlagSequence	const	v8/gssapi/contextFlags.go:10	exact	GssContextFlags.Sequence	src/Kerberos/Spnego.cs:21	—
 gssapi	ContextFlags	type	v8/gssapi/contextFlags.go:18	surface	GssLegacyContextFlags	src/Kerberos/GssContext.cs:63	Legacy ASN.1 bit string. See selector notes for Bytes and BitLength.
-gssapi	ContextToken	type	v8/gssapi/gssapi.go:50	surface	IGssContextToken	src/Kerberos/GssContext.cs:73	Encode and Verify form the managed interface. Concrete types provide Decode. Verify returns context on its result.
-gssapi	ContextToken.Context	interface method	v8/gssapi/gssapi.go:54	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:91	Verify returns a result carrying the context.
+gssapi	ContextToken	type	v8/gssapi/gssapi.go:50	surface	IGssContextToken	src/Kerberos/GssContext.cs:73	Decode returns a new token. Verify returns the context on its result.
+gssapi	ContextToken.Context	interface method	v8/gssapi/gssapi.go:54	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:117	Verify returns a result carrying the context.
 gssapi	ContextToken.Marshal	interface method	v8/gssapi/gssapi.go:51	exact	IGssContextToken.Encode	src/Kerberos/GssContext.cs:75	—
-gssapi	ContextToken.Unmarshal	interface method	v8/gssapi/gssapi.go:52	missing	-	src/Kerberos/GssContext.cs:73	Concrete codecs expose static Decode methods. Consumers cannot request decode through IGssContextToken.
-gssapi	ContextToken.Verify	interface method	v8/gssapi/gssapi.go:53	exact	IGssContextToken.Verify	src/Kerberos/GssContext.cs:76	—
+gssapi	ContextToken.Unmarshal	interface method	v8/gssapi/gssapi.go:52	surface	IGssContextToken.Decode	src/Kerberos/GssContext.cs:79	Returns a new token in the receiver’s format. All four built-in token types implement it. The interface default throws NotSupportedException.
+gssapi	ContextToken.Verify	interface method	v8/gssapi/gssapi.go:53	exact	IGssContextToken.Verify	src/Kerberos/GssContext.cs:82	—
 gssapi	FillerByte	const	v8/gssapi/wrapToken.go:22	surface	System.Byte.MaxValue	System.Private.CoreLib::System.Byte.MaxValue	0xff is byte.MaxValue. The managed wire writer uses the literal.
 gssapi	HdrLen	const	v8/gssapi/wrapToken.go:20	internal	GssMessageHeader.Length	src/Kerberos/GssMessageTokens.cs:152	—
 gssapi	MICToken	type	v8/gssapi/MICToken.go:35	surface	GssMicToken	src/Kerberos/GssMessageTokens.cs:46	MIC checksum is generated at construction. The detached payload is supplied separately.
@@ -451,15 +451,15 @@ gssapi	MICToken.Verify	method	v8/gssapi/MICToken.go:113	surface	GssMicToken.Veri
 gssapi	MICTokenFlagAcceptorSubkey	const	v8/gssapi/MICToken.go:24	exact	GssTokenFlags.AcceptorSubkey	src/Kerberos/GssMessageTokens.cs:13	—
 gssapi	MICTokenFlagSealed	const	v8/gssapi/MICToken.go:22	exact	GssTokenFlags.Sealed	src/Kerberos/GssMessageTokens.cs:12	—
 gssapi	MICTokenFlagSentByAcceptor	const	v8/gssapi/MICToken.go:20	exact	GssTokenFlags.SentByAcceptor	src/Kerberos/GssMessageTokens.cs:11	—
-gssapi	Mechanism	type	v8/gssapi/gssapi.go:106	surface	IGssMechanism	src/Kerberos/GssContext.cs:79	Only the four context-establishment members are on the managed interface.
-gssapi	Mechanism.AcceptSecContext	interface method	v8/gssapi/gssapi.go:110	exact	IGssMechanism.AcceptSecurityContext	src/Kerberos/GssContext.cs:84	—
-gssapi	Mechanism.AcquireCred	interface method	v8/gssapi/gssapi.go:108	exact	IGssMechanism.AcquireCredentialsAsync	src/Kerberos/GssContext.cs:82	—
-gssapi	Mechanism.InitSecContext	interface method	v8/gssapi/gssapi.go:109	exact	IGssMechanism.InitSecurityContextAsync	src/Kerberos/GssContext.cs:83	—
-gssapi	Mechanism.MIC	interface method	v8/gssapi/gssapi.go:111	missing	-	src/Kerberos/GssContext.cs:79	No per-message operation on the mechanism interface. Standalone MIC and integrity Wrap token codecs exist.
-gssapi	Mechanism.OID	interface method	v8/gssapi/gssapi.go:107	exact	IGssMechanism.Oid	src/Kerberos/GssContext.cs:81	—
-gssapi	Mechanism.Unwrap	interface method	v8/gssapi/gssapi.go:114	missing	-	src/Kerberos/GssContext.cs:79	No per-message operation on the mechanism interface. Standalone MIC and integrity Wrap token codecs exist.
-gssapi	Mechanism.VerifyMIC	interface method	v8/gssapi/gssapi.go:112	missing	-	src/Kerberos/GssContext.cs:79	No per-message operation on the mechanism interface. Standalone MIC and integrity Wrap token codecs exist.
-gssapi	Mechanism.Wrap	interface method	v8/gssapi/gssapi.go:113	missing	-	src/Kerberos/GssContext.cs:79	No per-message operation on the mechanism interface. Standalone MIC and integrity Wrap token codecs exist.
+gssapi	Mechanism	type	v8/gssapi/gssapi.go:106	surface	IGssMechanism	src/Kerberos/GssContext.cs:85	Declares all eight operations. The four per-message methods are optional overrides with throwing defaults.
+gssapi	Mechanism.AcceptSecContext	interface method	v8/gssapi/gssapi.go:110	exact	IGssMechanism.AcceptSecurityContext	src/Kerberos/GssContext.cs:90	—
+gssapi	Mechanism.AcquireCred	interface method	v8/gssapi/gssapi.go:108	exact	IGssMechanism.AcquireCredentialsAsync	src/Kerberos/GssContext.cs:88	—
+gssapi	Mechanism.InitSecContext	interface method	v8/gssapi/gssapi.go:109	exact	IGssMechanism.InitSecurityContextAsync	src/Kerberos/GssContext.cs:89	—
+gssapi	Mechanism.MIC	interface method	v8/gssapi/gssapi.go:111	surface	IGssMechanism.GetMic	src/Kerberos/GssContext.cs:94	Managed callers supply the detached message. The interface default throws NotSupportedException and SpnegoMechanism inherits it.
+gssapi	Mechanism.OID	interface method	v8/gssapi/gssapi.go:107	exact	IGssMechanism.Oid	src/Kerberos/GssContext.cs:87	—
+gssapi	Mechanism.Unwrap	interface method	v8/gssapi/gssapi.go:114	surface	IGssMechanism.Unwrap	src/Kerberos/GssContext.cs:109	Returns the verified message from an integrity Wrap token. The interface default throws NotSupportedException and SpnegoMechanism inherits it.
+gssapi	Mechanism.VerifyMIC	interface method	v8/gssapi/gssapi.go:112	surface	IGssMechanism.VerifyMic	src/Kerberos/GssContext.cs:99	Managed callers supply the detached message and token. The interface default throws NotSupportedException and SpnegoMechanism inherits it.
+gssapi	Mechanism.Wrap	interface method	v8/gssapi/gssapi.go:113	surface	IGssMechanism.Wrap	src/Kerberos/GssContext.cs:104	Uses the integrity Wrap token type. The interface default throws NotSupportedException and SpnegoMechanism inherits it.
 gssapi	NewContextFlags	func	v8/gssapi/contextFlags.go:22	exact	GssLegacyContextFlags.Create	src/Kerberos/GssContext.cs:70	—
 gssapi	NewInitiatorMICToken	func	v8/gssapi/MICToken.go:162	exact	GssMicToken.Create	src/Kerberos/GssMessageTokens.cs:48	—
 gssapi	NewInitiatorWrapToken	func	v8/gssapi/wrapToken.go:175	exact	GssWrapToken.Create	src/Kerberos/GssMessageTokens.cs:101	—
@@ -469,10 +469,10 @@ gssapi	OIDMSLegacyKRB5	const	v8/gssapi/gssapi.go:15	surface	GssOidName.OIDMSLega
 gssapi	OIDName	type	v8/gssapi/gssapi.go:118	exact	GssOidName	src/Kerberos/GssContext.cs:14	—
 gssapi	OIDName.OID	method	v8/gssapi/gssapi.go:121	exact	GssOidName.ToOid	src/Kerberos/GssContext.cs:28	—
 gssapi	OIDSPNEGO	const	v8/gssapi/gssapi.go:16	surface	GssOidName.OIDSPNEGO	src/Kerberos/GssContext.cs:18	String constant usable in the GssOidName constructor.
-gssapi	Status	type	v8/gssapi/gssapi.go:136	exact	GssContextResult	src/Kerberos/GssContext.cs:89	—
-gssapi	Status.Code	field	v8/gssapi/gssapi.go:137	exact	GssContextResult.Status	src/Kerberos/GssContext.cs:89	—
-gssapi	Status.Error	method	v8/gssapi/gssapi.go:142	exact	GssContextResult.ToString	src/Kerberos/GssContext.cs:95	—
-gssapi	Status.Message	field	v8/gssapi/gssapi.go:138	exact	GssContextResult.Message	src/Kerberos/GssContext.cs:89	—
+gssapi	Status	type	v8/gssapi/gssapi.go:136	exact	GssContextResult	src/Kerberos/GssContext.cs:115	—
+gssapi	Status.Code	field	v8/gssapi/gssapi.go:137	exact	GssContextResult.Status	src/Kerberos/GssContext.cs:115	—
+gssapi	Status.Error	method	v8/gssapi/gssapi.go:142	exact	GssContextResult.ToString	src/Kerberos/GssContext.cs:121	—
+gssapi	Status.Message	field	v8/gssapi/gssapi.go:138	exact	GssContextResult.Message	src/Kerberos/GssContext.cs:115	—
 gssapi	StatusBadBindings	const	v8/gssapi/gssapi.go:22	exact	GssStatus.BadBindings	src/Kerberos/GssMessageTokens.cs:19	—
 gssapi	StatusBadMIC	const	v8/gssapi/gssapi.go:28	exact	GssStatus.BadMic	src/Kerberos/GssMessageTokens.cs:25	—
 gssapi	StatusBadMech	const	v8/gssapi/gssapi.go:23	exact	GssStatus.BadMechanism	src/Kerberos/GssMessageTokens.cs:20	—
@@ -840,8 +840,8 @@ keytab	Keytab.GetEncryptionKey	method	v8/keytab/keytab.go:72	exact	Keytab.GetEnc
 keytab	Keytab.JSON	method	v8/keytab/keytab.go:524	exact	Keytab.ToJson	src/Kerberos/Keytab.cs:30	—
 keytab	Keytab.Marshal	method	v8/keytab/keytab.go:182	exact	Keytab.Encode	src/Kerberos/Keytab.cs:123	—
 keytab	Keytab.String	method	v8/keytab/keytab.go:116	omitted	-	src/Kerberos/Keytab.cs:30	The managed reference explicitly excludes the upstream key-dumping text format.
-keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	exact	Keytab.Decode	src/Kerberos/Keytab.cs:49	—
-keytab	Keytab.Write	method	v8/keytab/keytab.go:196	exact	Keytab.Write	src/Kerberos/Keytab.cs:130	—
+keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	surface	Keytab.Decode	src/Kerberos/Keytab.cs:49	Decode creates a new keytab. Unmarshal appends entries on repeated calls on the same Go receiver.
+keytab	Keytab.Write	method	v8/keytab/keytab.go:196	surface	Keytab.Write	src/Kerberos/Keytab.cs:130	Writes progressively to a Stream and returns void. Go marshals before writing and returns the writer’s byte count and error.
 keytab	Load	func	v8/keytab/keytab.go:171	exact	Keytab.Load	src/Kerberos/Keytab.cs:47	—
 keytab	New	func	v8/keytab/keytab.go:62	exact	Keytab.ctor	src/Kerberos/Keytab.cs:16	—
 keytab	entry.KVNO	field	v8/keytab/keytab.go:36	exact	KeytabEntry.KeyVersion	src/Kerberos/Keytab.cs:9	—
@@ -886,7 +886,7 @@ messages	APReq.MsgType	field	v8/messages/APReq.go:32	surface	KerberosIana.Messag
 messages	APReq.PVNO	field	v8/messages/APReq.go:31	exact	ApplicationRequest.Version	src/Kerberos/ApplicationMessages.cs:209	—
 messages	APReq.Ticket	field	v8/messages/APReq.go:34	exact	ApplicationRequest.Ticket	src/Kerberos/ApplicationMessages.cs:209	—
 messages	APReq.Unmarshal	method	v8/messages/APReq.go:94	exact	ApplicationRequest.Decode	src/Kerberos/ApplicationMessages.cs:211	—
-messages	APReq.Verify	method	v8/messages/APReq.go:143	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:76	Verify using service policy and replay state. The result is KerberosAcceptance.
+messages	APReq.Verify	method	v8/messages/APReq.go:143	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:79	Verify using service policy and replay state. The result is KerberosAcceptance.
 messages	ASRep	type	v8/messages/KDCRep.go:48	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Use the common envelope and its request-kind discriminator.
 messages	ASRep.DecryptEncPart	method	v8/messages/KDCRep.go:216	internal	KerberosClient.VerifyAuthenticationReply	src/Kerberos/KerberosClientAsReply.cs:33	Client-side key selection and reply decryption. The full operation is not exposed standalone.
 messages	ASRep.KDCRepFields	embedded	v8/messages/KDCRep.go:49	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Embedded fields are flattened. See the separate KDC field rows.
@@ -903,22 +903,22 @@ messages	EncAPRepPart.Cusec	field	v8/messages/APRep.go:24	exact	ApplicationReply
 messages	EncAPRepPart.SequenceNumber	field	v8/messages/APRep.go:26	exact	ApplicationReplyPart.SequenceNumber	src/Kerberos/ApplicationMessages.cs:292	—
 messages	EncAPRepPart.Subkey	field	v8/messages/APRep.go:25	exact	ApplicationReplyPart.Subkey	src/Kerberos/ApplicationMessages.cs:291	—
 messages	EncAPRepPart.Unmarshal	method	v8/messages/APRep.go:43	exact	ApplicationReplyPart.Decode	src/Kerberos/ApplicationMessages.cs:294	—
-messages	EncKDCRepPart	type	v8/messages/KDCRep.go:58	exact	KdcReplyPart	src/Kerberos/KdcMessages.cs:479	—
-messages	EncKDCRepPart.AuthTime	field	v8/messages/KDCRep.go:64	exact	KdcReplyPart.AuthTime	src/Kerberos/KdcMessages.cs:479	—
-messages	EncKDCRepPart.CAddr	field	v8/messages/KDCRep.go:70	exact	KdcReplyPart.Addresses	src/Kerberos/KdcMessages.cs:490	—
-messages	EncKDCRepPart.EncPAData	field	v8/messages/KDCRep.go:71	exact	KdcReplyPart.Preauthentication	src/Kerberos/KdcMessages.cs:494	—
-messages	EncKDCRepPart.EndTime	field	v8/messages/KDCRep.go:66	exact	KdcReplyPart.EndTime	src/Kerberos/KdcMessages.cs:480	—
-messages	EncKDCRepPart.Flags	field	v8/messages/KDCRep.go:63	exact	KdcReplyPart.Flags	src/Kerberos/KdcMessages.cs:479	—
-messages	EncKDCRepPart.Key	field	v8/messages/KDCRep.go:59	exact	KdcReplyPart.Key	src/Kerberos/KdcMessages.cs:479	—
-messages	EncKDCRepPart.KeyExpiration	field	v8/messages/KDCRep.go:62	exact	KdcReplyPart.KeyExpiration	src/Kerberos/KdcMessages.cs:487	—
-messages	EncKDCRepPart.LastReqs	field	v8/messages/KDCRep.go:60	exact	KdcReplyPart.LastRequests	src/Kerberos/KdcMessages.cs:486	—
-messages	EncKDCRepPart.Marshal	method	v8/messages/KDCRep.go:206	exact	KdcReplyPart.Encode	src/Kerberos/KdcMessages.cs:516	—
-messages	EncKDCRepPart.Nonce	field	v8/messages/KDCRep.go:61	exact	KdcReplyPart.Nonce	src/Kerberos/KdcMessages.cs:479	—
-messages	EncKDCRepPart.RenewTill	field	v8/messages/KDCRep.go:67	exact	KdcReplyPart.RenewUntil	src/Kerberos/KdcMessages.cs:489	—
-messages	EncKDCRepPart.SName	field	v8/messages/KDCRep.go:69	exact	KdcReplyPart.Service	src/Kerberos/KdcMessages.cs:480	—
-messages	EncKDCRepPart.SRealm	field	v8/messages/KDCRep.go:68	exact	KdcReplyPart.ServiceRealm	src/Kerberos/KdcMessages.cs:480	—
-messages	EncKDCRepPart.StartTime	field	v8/messages/KDCRep.go:65	exact	KdcReplyPart.StartTime	src/Kerberos/KdcMessages.cs:488	—
-messages	EncKDCRepPart.Unmarshal	method	v8/messages/KDCRep.go:191	exact	KdcReplyPart.Decode	src/Kerberos/KdcMessages.cs:544	—
+messages	EncKDCRepPart	type	v8/messages/KDCRep.go:58	exact	KdcReplyPart	src/Kerberos/KdcMessages.cs:518	—
+messages	EncKDCRepPart.AuthTime	field	v8/messages/KDCRep.go:64	exact	KdcReplyPart.AuthTime	src/Kerberos/KdcMessages.cs:518	—
+messages	EncKDCRepPart.CAddr	field	v8/messages/KDCRep.go:70	exact	KdcReplyPart.Addresses	src/Kerberos/KdcMessages.cs:529	—
+messages	EncKDCRepPart.EncPAData	field	v8/messages/KDCRep.go:71	exact	KdcReplyPart.Preauthentication	src/Kerberos/KdcMessages.cs:533	—
+messages	EncKDCRepPart.EndTime	field	v8/messages/KDCRep.go:66	exact	KdcReplyPart.EndTime	src/Kerberos/KdcMessages.cs:519	—
+messages	EncKDCRepPart.Flags	field	v8/messages/KDCRep.go:63	exact	KdcReplyPart.Flags	src/Kerberos/KdcMessages.cs:518	—
+messages	EncKDCRepPart.Key	field	v8/messages/KDCRep.go:59	exact	KdcReplyPart.Key	src/Kerberos/KdcMessages.cs:518	—
+messages	EncKDCRepPart.KeyExpiration	field	v8/messages/KDCRep.go:62	exact	KdcReplyPart.KeyExpiration	src/Kerberos/KdcMessages.cs:526	—
+messages	EncKDCRepPart.LastReqs	field	v8/messages/KDCRep.go:60	exact	KdcReplyPart.LastRequests	src/Kerberos/KdcMessages.cs:525	—
+messages	EncKDCRepPart.Marshal	method	v8/messages/KDCRep.go:206	exact	KdcReplyPart.Encode	src/Kerberos/KdcMessages.cs:555	—
+messages	EncKDCRepPart.Nonce	field	v8/messages/KDCRep.go:61	exact	KdcReplyPart.Nonce	src/Kerberos/KdcMessages.cs:518	—
+messages	EncKDCRepPart.RenewTill	field	v8/messages/KDCRep.go:67	exact	KdcReplyPart.RenewUntil	src/Kerberos/KdcMessages.cs:528	—
+messages	EncKDCRepPart.SName	field	v8/messages/KDCRep.go:69	exact	KdcReplyPart.Service	src/Kerberos/KdcMessages.cs:519	—
+messages	EncKDCRepPart.SRealm	field	v8/messages/KDCRep.go:68	exact	KdcReplyPart.ServiceRealm	src/Kerberos/KdcMessages.cs:519	—
+messages	EncKDCRepPart.StartTime	field	v8/messages/KDCRep.go:65	exact	KdcReplyPart.StartTime	src/Kerberos/KdcMessages.cs:527	—
+messages	EncKDCRepPart.Unmarshal	method	v8/messages/KDCRep.go:191	exact	KdcReplyPart.Decode	src/Kerberos/KdcMessages.cs:583	—
 messages	EncKrbCredPart	type	v8/messages/KRBCred.go:33	missing	-	src/Kerberos/CredentialMessage.cs:5	Typed KRB-CRED plaintext model and decoder are absent.
 messages	EncKrbCredPart.Nouce	field	v8/messages/KRBCred.go:35	missing	-	src/Kerberos/CredentialMessage.cs:5	Typed KRB-CRED plaintext model and decoder are absent.
 messages	EncKrbCredPart.RAddress	field	v8/messages/KRBCred.go:39	missing	-	src/Kerberos/CredentialMessage.cs:5	Typed KRB-CRED plaintext model and decoder are absent.
@@ -951,7 +951,7 @@ messages	EncTicketPart.Unmarshal	method	v8/messages/Ticket.go:117	internal	Encry
 messages	KDCRepFields	type	v8/messages/KDCRep.go:36	exact	KdcReply	src/Kerberos/KdcMessages.cs:375	—
 messages	KDCRepFields.CName	field	v8/messages/KDCRep.go:41	exact	KdcReply.Client	src/Kerberos/KdcMessages.cs:375	—
 messages	KDCRepFields.CRealm	field	v8/messages/KDCRep.go:40	exact	KdcReply.ClientRealm	src/Kerberos/KdcMessages.cs:375	—
-messages	KDCRepFields.DecryptedEncPart	field	v8/messages/KDCRep.go:44	missing	-	src/Kerberos/KerberosClient.cs:53	Exchange result retains only the encrypted reply.
+messages	KDCRepFields.DecryptedEncPart	field	v8/messages/KDCRep.go:44	surface	KdcExchangeResult.ReplyMetadata	src/Kerberos/KerberosClient.cs:57	Successful AS/TGS client exchanges expose nonsecret fields and encrypted PA-DATA presence on the result. The projection excludes the reply session key and PA-DATA contents. A decoded KdcReply has no retained plaintext.
 messages	KDCRepFields.EncPart	field	v8/messages/KDCRep.go:43	exact	KdcReply.EncryptedPart	src/Kerberos/KdcMessages.cs:375	—
 messages	KDCRepFields.MsgType	field	v8/messages/KDCRep.go:38	surface	KdcReply.RequestType	src/Kerberos/KdcMessages.cs:375	Compute the reply type as (int)RequestType + 1.
 messages	KDCRepFields.PAData	field	v8/messages/KDCRep.go:39	exact	KdcReply.Preauthentication	src/Kerberos/KdcMessages.cs:383	—
@@ -986,23 +986,23 @@ messages	KRBCred.MsgType	field	v8/messages/KRBCred.go:26	surface	KerberosIana.Me
 messages	KRBCred.PVNO	field	v8/messages/KRBCred.go:25	exact	KerberosCredentialMessage.Version	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.Tickets	field	v8/messages/KRBCred.go:27	exact	KerberosCredentialMessage.Tickets	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.Unmarshal	method	v8/messages/KRBCred.go:58	exact	KerberosCredentialMessage.Decode	src/Kerberos/CredentialMessage.cs:7	—
-messages	KRBError	type	v8/messages/KRBError.go:19	exact	KerberosErrorMessage	src/Kerberos/KdcMessages.cs:586	—
-messages	KRBError.CName	field	v8/messages/KRBError.go:28	exact	KerberosErrorMessage.Client	src/Kerberos/KdcMessages.cs:593	—
-messages	KRBError.CRealm	field	v8/messages/KRBError.go:27	exact	KerberosErrorMessage.ClientRealm	src/Kerberos/KdcMessages.cs:592	—
-messages	KRBError.CTime	field	v8/messages/KRBError.go:22	exact	KerberosErrorMessage.ClientTime	src/Kerberos/KdcMessages.cs:590	—
-messages	KRBError.Cusec	field	v8/messages/KRBError.go:23	exact	KerberosErrorMessage.ClientMicroseconds	src/Kerberos/KdcMessages.cs:591	—
-messages	KRBError.EData	field	v8/messages/KRBError.go:32	exact	KerberosErrorMessage.Data	src/Kerberos/KdcMessages.cs:595	—
-messages	KRBError.EText	field	v8/messages/KRBError.go:31	exact	KerberosErrorMessage.Text	src/Kerberos/KdcMessages.cs:594	—
-messages	KRBError.Error	method	v8/messages/KRBError.go:74	surface	KerberosErrorMessage.ToException	src/Kerberos/KdcMessages.cs:659	Read the Message property of the returned exception.
-messages	KRBError.ErrorCode	field	v8/messages/KRBError.go:26	exact	KerberosErrorMessage.Code	src/Kerberos/KdcMessages.cs:586	—
-messages	KRBError.Marshal	method	v8/messages/KRBError.go:64	exact	KerberosErrorMessage.Encode	src/Kerberos/KdcMessages.cs:635	—
+messages	KRBError	type	v8/messages/KRBError.go:19	exact	KerberosErrorMessage	src/Kerberos/KdcMessages.cs:625	—
+messages	KRBError.CName	field	v8/messages/KRBError.go:28	exact	KerberosErrorMessage.Client	src/Kerberos/KdcMessages.cs:632	—
+messages	KRBError.CRealm	field	v8/messages/KRBError.go:27	exact	KerberosErrorMessage.ClientRealm	src/Kerberos/KdcMessages.cs:631	—
+messages	KRBError.CTime	field	v8/messages/KRBError.go:22	exact	KerberosErrorMessage.ClientTime	src/Kerberos/KdcMessages.cs:629	—
+messages	KRBError.Cusec	field	v8/messages/KRBError.go:23	exact	KerberosErrorMessage.ClientMicroseconds	src/Kerberos/KdcMessages.cs:630	—
+messages	KRBError.EData	field	v8/messages/KRBError.go:32	exact	KerberosErrorMessage.Data	src/Kerberos/KdcMessages.cs:634	—
+messages	KRBError.EText	field	v8/messages/KRBError.go:31	exact	KerberosErrorMessage.Text	src/Kerberos/KdcMessages.cs:633	—
+messages	KRBError.Error	method	v8/messages/KRBError.go:74	surface	KerberosErrorMessage.ToException	src/Kerberos/KdcMessages.cs:698	Read the Message property of the returned exception.
+messages	KRBError.ErrorCode	field	v8/messages/KRBError.go:26	exact	KerberosErrorMessage.Code	src/Kerberos/KdcMessages.cs:625	—
+messages	KRBError.Marshal	method	v8/messages/KRBError.go:64	exact	KerberosErrorMessage.Encode	src/Kerberos/KdcMessages.cs:674	—
 messages	KRBError.MsgType	field	v8/messages/KRBError.go:21	surface	KerberosIana.MessageType.KRB_ERROR	src/Kerberos/KerberosIana.cs:399	Format-specific constant. No writable message-type field.
-messages	KRBError.PVNO	field	v8/messages/KRBError.go:20	exact	KerberosErrorMessage.Version	src/Kerberos/KdcMessages.cs:589	—
-messages	KRBError.Realm	field	v8/messages/KRBError.go:29	exact	KerberosErrorMessage.ServiceRealm	src/Kerberos/KdcMessages.cs:587	—
-messages	KRBError.SName	field	v8/messages/KRBError.go:30	exact	KerberosErrorMessage.Service	src/Kerberos/KdcMessages.cs:587	—
-messages	KRBError.STime	field	v8/messages/KRBError.go:24	exact	KerberosErrorMessage.ServerTime	src/Kerberos/KdcMessages.cs:586	—
-messages	KRBError.Susec	field	v8/messages/KRBError.go:25	exact	KerberosErrorMessage.ServerMicroseconds	src/Kerberos/KdcMessages.cs:586	—
-messages	KRBError.Unmarshal	method	v8/messages/KRBError.go:51	exact	KerberosErrorMessage.Decode	src/Kerberos/KdcMessages.cs:610	—
+messages	KRBError.PVNO	field	v8/messages/KRBError.go:20	exact	KerberosErrorMessage.Version	src/Kerberos/KdcMessages.cs:628	—
+messages	KRBError.Realm	field	v8/messages/KRBError.go:29	exact	KerberosErrorMessage.ServiceRealm	src/Kerberos/KdcMessages.cs:626	—
+messages	KRBError.SName	field	v8/messages/KRBError.go:30	exact	KerberosErrorMessage.Service	src/Kerberos/KdcMessages.cs:626	—
+messages	KRBError.STime	field	v8/messages/KRBError.go:24	exact	KerberosErrorMessage.ServerTime	src/Kerberos/KdcMessages.cs:625	—
+messages	KRBError.Susec	field	v8/messages/KRBError.go:25	exact	KerberosErrorMessage.ServerMicroseconds	src/Kerberos/KdcMessages.cs:625	—
+messages	KRBError.Unmarshal	method	v8/messages/KRBError.go:51	exact	KerberosErrorMessage.Decode	src/Kerberos/KdcMessages.cs:649	—
 messages	KRBPriv	type	v8/messages/KRBPriv.go:19	exact	KerberosPrivateMessage	src/Kerberos/ProtectedMessages.cs:53	—
 messages	KRBPriv.DecryptEncPart	method	v8/messages/KRBPriv.go:98	exact	KerberosPrivateMessage.Decrypt	src/Kerberos/ProtectedMessages.cs:82	—
 messages	KRBPriv.DecryptedEncPart	field	v8/messages/KRBPriv.go:23	surface	KerberosPrivateMessage.Decrypt	src/Kerberos/ProtectedMessages.cs:82	Use the encrypted envelope and separate returned plaintext.
@@ -1045,7 +1045,7 @@ messages	NewAPReq	func	v8/messages/APReq.go:40	exact	ApplicationRequest.Create	s
 messages	NewASReq	func	v8/messages/KDCReq.go:105	exact	KdcRequest.CreateAsRequest	src/Kerberos/KdcMessages.cs:269	—
 messages	NewASReqForChgPasswd	func	v8/messages/KDCReq.go:96	exact	KdcRequest.CreateAsRequestForPasswordChange	src/Kerberos/KdcMessages.cs:286	—
 messages	NewASReqForTGT	func	v8/messages/KDCReq.go:87	exact	KdcRequest.CreateAsRequestForTgt	src/Kerberos/KdcMessages.cs:281	—
-messages	NewKRBError	func	v8/messages/KRBError.go:36	exact	KerberosErrorMessage.Create	src/Kerberos/KdcMessages.cs:598	—
+messages	NewKRBError	func	v8/messages/KRBError.go:36	exact	KerberosErrorMessage.Create	src/Kerberos/KdcMessages.cs:637	—
 messages	NewKRBPriv	func	v8/messages/KRBPriv.go:37	surface	ProtectedMessageBody.ctor	src/Kerberos/ProtectedMessages.cs:6	Construct the body, then call KerberosPrivateMessage.Encrypt.
 messages	NewTGSReq	func	v8/messages/KDCReq.go:157	exact	KdcRequest.CreateTgsRequest	src/Kerberos/KdcMessages.cs:300	—
 messages	NewTicket	func	v8/messages/Ticket.go:57	missing	-	src/Kerberos/ApplicationMessages.cs:8	No standalone issuance constructor or ticket-part encoder.
@@ -1065,7 +1065,7 @@ messages	Ticket.Decrypt	method	v8/messages/Ticket.go:201	internal	Ticket.Decrypt
 messages	Ticket.DecryptEncPart	method	v8/messages/Ticket.go:189	internal	Ticket.Decrypt	src/Kerberos/ApplicationMessages.cs:41	Private keytab selection occurs in KerberosService.Verify, then the internal ticket decryptor runs.
 messages	Ticket.DecryptedEncPart	field	v8/messages/Ticket.go:32	missing	-	src/Kerberos/ApplicationMessages.cs:8	Ticket exposes only its encrypted part.
 messages	Ticket.EncPart	field	v8/messages/Ticket.go:31	exact	Ticket.EncryptedPart	src/Kerberos/ApplicationMessages.cs:8	—
-messages	Ticket.GetPACType	method	v8/messages/Ticket.go:216	internal	KerberosPac.FindAndVerify	src/Kerberos/KerberosPac.cs:146	—
+messages	Ticket.GetPACType	method	v8/messages/Ticket.go:216	internal	KerberosPac.FindAndVerify	src/Kerberos/KerberosPac.cs:190	—
 messages	Ticket.Marshal	method	v8/messages/Ticket.go:107	exact	Ticket.Encode	src/Kerberos/ApplicationMessages.cs:19	—
 messages	Ticket.Realm	field	v8/messages/Ticket.go:29	exact	Ticket.Realm	src/Kerberos/ApplicationMessages.cs:8	—
 messages	Ticket.SName	field	v8/messages/Ticket.go:30	exact	Ticket.Service	src/Kerberos/ApplicationMessages.cs:8	—
@@ -1082,8 +1082,8 @@ pac	ClientClaimsInfo.Unmarshal	method	v8/pac/client_claims.go:20	surface	Kerbero
 pac	ClientInfo	type	v8/pac/client_info.go:10	exact	PacClientInfo	src/Kerberos/KerberosPac.cs:9	—
 pac	ClientInfo.ClientID	field	v8/pac/client_info.go:11	exact	PacClientInfo.FileTime	src/Kerberos/KerberosPac.cs:9	—
 pac	ClientInfo.Name	field	v8/pac/client_info.go:13	exact	PacClientInfo.Name	src/Kerberos/KerberosPac.cs:9	—
-pac	ClientInfo.NameLength	field	v8/pac/client_info.go:12	missing	-	src/Kerberos/KerberosPac.cs:220	Decoder consumes the wire field without retaining it on the public record.
-pac	ClientInfo.Unmarshal	method	v8/pac/client_info.go:17	exact	KerberosPac.DecodeClientInfo	src/Kerberos/KerberosPac.cs:220	—
+pac	ClientInfo.NameLength	field	v8/pac/client_info.go:12	exact	PacClientInfo.NameLength	src/Kerberos/KerberosPac.cs:12	—
+pac	ClientInfo.Unmarshal	method	v8/pac/client_info.go:17	exact	KerberosPac.DecodeClientInfo	src/Kerberos/KerberosPac.cs:267	—
 pac	CredentialData	type	v8/pac/credentials_info.go:73	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	CredentialData.CredentialCount	field	v8/pac/credentials_info.go:74	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	CredentialData.Credentials	field	v8/pac/credentials_info.go:75	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
@@ -1112,46 +1112,46 @@ pac	DeviceInfo.Unmarshal	method	v8/pac/device_info.go:25	exact	KerberosPac.Decod
 pac	DeviceInfo.UserID	field	v8/pac/device_info.go:13	exact	PacDeviceInfo.UserId	src/Kerberos/KerberosPacExtensions.cs:5	—
 pac	InfoBuffer	type	v8/pac/pac_type.go:48	exact	PacBuffer	src/Kerberos/KerberosPac.cs:8	—
 pac	InfoBuffer.CBBufferSize	field	v8/pac/pac_type.go:50	surface	PacBuffer.Data	src/Kerberos/KerberosPac.cs:8	Read the byte length of Data.
-pac	InfoBuffer.Offset	field	v8/pac/pac_type.go:51	internal	KerberosPac.locations	src/Kerberos/KerberosPac.cs:46	—
+pac	InfoBuffer.Offset	field	v8/pac/pac_type.go:51	internal	KerberosPac.locations	src/Kerberos/KerberosPac.cs:90	—
 pac	InfoBuffer.ULType	field	v8/pac/pac_type.go:49	exact	PacBuffer.Type	src/Kerberos/KerberosPac.cs:8	—
-pac	KerbValidationInfo	type	v8/pac/kerb_validation_info.go:29	exact	PacLogonInfo	src/Kerberos/KerberosPac.cs:14	—
-pac	KerbValidationInfo.BadPasswordCount	field	v8/pac/kerb_validation_info.go:43	exact	PacLogonInfo.BadPasswordCount	src/Kerberos/KerberosPac.cs:17	—
-pac	KerbValidationInfo.EffectiveName	field	v8/pac/kerb_validation_info.go:36	exact	PacLogonInfo.EffectiveName	src/Kerberos/KerberosPac.cs:16	—
-pac	KerbValidationInfo.ExtraSIDs	field	v8/pac/kerb_validation_info.go:61	exact	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:20	—
-pac	KerbValidationInfo.FailedILogonCount	field	v8/pac/kerb_validation_info.go:58	exact	PacLogonInfo.FailedLogonCount	src/Kerberos/KerberosPac.cs:20	—
-pac	KerbValidationInfo.FullName	field	v8/pac/kerb_validation_info.go:37	exact	PacLogonInfo.FullName	src/Kerberos/KerberosPac.cs:16	—
-pac	KerbValidationInfo.GetGroupMembershipSIDs	method	v8/pac/kerb_validation_info.go:78	exact	PacLogonInfo.GetGroupSids	src/Kerberos/KerberosPac.cs:23	—
-pac	KerbValidationInfo.GroupCount	field	v8/pac/kerb_validation_info.go:46	surface	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:20	Use Count on the decoded collection. The wire count is not exposed separately.
-pac	KerbValidationInfo.GroupIDs	field	v8/pac/kerb_validation_info.go:47	exact	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:20	—
-pac	KerbValidationInfo.HomeDirectory	field	v8/pac/kerb_validation_info.go:40	exact	PacLogonInfo.HomeDirectory	src/Kerberos/KerberosPac.cs:17	—
-pac	KerbValidationInfo.HomeDirectoryDrive	field	v8/pac/kerb_validation_info.go:41	exact	PacLogonInfo.HomeDirectoryDrive	src/Kerberos/KerberosPac.cs:17	—
-pac	KerbValidationInfo.KickOffTime	field	v8/pac/kerb_validation_info.go:32	exact	PacLogonInfo.KickOffTime	src/Kerberos/KerberosPac.cs:15	—
-pac	KerbValidationInfo.LastFailedILogon	field	v8/pac/kerb_validation_info.go:57	exact	PacLogonInfo.LastFailedLogon	src/Kerberos/KerberosPac.cs:19	—
-pac	KerbValidationInfo.LastSuccessfulILogon	field	v8/pac/kerb_validation_info.go:56	exact	PacLogonInfo.LastSuccessfulLogon	src/Kerberos/KerberosPac.cs:19	—
-pac	KerbValidationInfo.LogOffTime	field	v8/pac/kerb_validation_info.go:31	exact	PacLogonInfo.LogOffTime	src/Kerberos/KerberosPac.cs:15	—
-pac	KerbValidationInfo.LogOnTime	field	v8/pac/kerb_validation_info.go:30	exact	PacLogonInfo.LogOnTime	src/Kerberos/KerberosPac.cs:15	—
-pac	KerbValidationInfo.LogonCount	field	v8/pac/kerb_validation_info.go:42	exact	PacLogonInfo.LogonCount	src/Kerberos/KerberosPac.cs:17	—
-pac	KerbValidationInfo.LogonDomainID	field	v8/pac/kerb_validation_info.go:52	exact	PacLogonInfo.LogonDomainSid	src/Kerberos/KerberosPac.cs:18	—
-pac	KerbValidationInfo.LogonDomainName	field	v8/pac/kerb_validation_info.go:51	exact	PacLogonInfo.LogonDomainName	src/Kerberos/KerberosPac.cs:18	—
-pac	KerbValidationInfo.LogonScript	field	v8/pac/kerb_validation_info.go:38	exact	PacLogonInfo.LogonScript	src/Kerberos/KerberosPac.cs:16	—
-pac	KerbValidationInfo.LogonServer	field	v8/pac/kerb_validation_info.go:50	exact	PacLogonInfo.LogonServer	src/Kerberos/KerberosPac.cs:18	—
-pac	KerbValidationInfo.PasswordCanChange	field	v8/pac/kerb_validation_info.go:34	exact	PacLogonInfo.PasswordCanChange	src/Kerberos/KerberosPac.cs:15	—
-pac	KerbValidationInfo.PasswordLastSet	field	v8/pac/kerb_validation_info.go:33	exact	PacLogonInfo.PasswordLastSet	src/Kerberos/KerberosPac.cs:15	—
-pac	KerbValidationInfo.PasswordMustChange	field	v8/pac/kerb_validation_info.go:35	exact	PacLogonInfo.PasswordMustChange	src/Kerberos/KerberosPac.cs:16	—
-pac	KerbValidationInfo.PrimaryGroupID	field	v8/pac/kerb_validation_info.go:45	exact	PacLogonInfo.PrimaryGroupId	src/Kerberos/KerberosPac.cs:18	—
-pac	KerbValidationInfo.ProfilePath	field	v8/pac/kerb_validation_info.go:39	exact	PacLogonInfo.ProfilePath	src/Kerberos/KerberosPac.cs:16	—
-pac	KerbValidationInfo.Reserved1	field	v8/pac/kerb_validation_info.go:53	missing	-	src/Kerberos/KerberosPac.cs:166	Decoder skips this field.
-pac	KerbValidationInfo.Reserved3	field	v8/pac/kerb_validation_info.go:59	missing	-	src/Kerberos/KerberosPac.cs:166	Decoder skips this field.
-pac	KerbValidationInfo.ResourceGroupCount	field	v8/pac/kerb_validation_info.go:63	surface	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:21	Use Count on the decoded collection. The wire count is not exposed separately.
-pac	KerbValidationInfo.ResourceGroupDomainSID	field	v8/pac/kerb_validation_info.go:62	exact	PacLogonInfo.ResourceGroupDomainSid	src/Kerberos/KerberosPac.cs:21	—
-pac	KerbValidationInfo.ResourceGroupIDs	field	v8/pac/kerb_validation_info.go:64	exact	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:21	—
-pac	KerbValidationInfo.SIDCount	field	v8/pac/kerb_validation_info.go:60	surface	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:20	Use Count on the decoded collection. The wire count is not exposed separately.
-pac	KerbValidationInfo.SubAuthStatus	field	v8/pac/kerb_validation_info.go:55	exact	PacLogonInfo.SubAuthStatus	src/Kerberos/KerberosPac.cs:19	—
-pac	KerbValidationInfo.Unmarshal	method	v8/pac/kerb_validation_info.go:68	exact	KerberosPac.DecodeLogonInfo	src/Kerberos/KerberosPac.cs:166	—
-pac	KerbValidationInfo.UserAccountControl	field	v8/pac/kerb_validation_info.go:54	exact	PacLogonInfo.UserAccountControl	src/Kerberos/KerberosPac.cs:19	—
-pac	KerbValidationInfo.UserFlags	field	v8/pac/kerb_validation_info.go:48	exact	PacLogonInfo.UserFlags	src/Kerberos/KerberosPac.cs:18	—
-pac	KerbValidationInfo.UserID	field	v8/pac/kerb_validation_info.go:44	exact	PacLogonInfo.UserId	src/Kerberos/KerberosPac.cs:17	—
-pac	KerbValidationInfo.UserSessionKey	field	v8/pac/kerb_validation_info.go:49	missing	-	src/Kerberos/KerberosPac.cs:166	Decoder skips this field.
+pac	KerbValidationInfo	type	v8/pac/kerb_validation_info.go:29	exact	PacLogonInfo	src/Kerberos/KerberosPac.cs:52	—
+pac	KerbValidationInfo.BadPasswordCount	field	v8/pac/kerb_validation_info.go:43	exact	PacLogonInfo.BadPasswordCount	src/Kerberos/KerberosPac.cs:55	—
+pac	KerbValidationInfo.EffectiveName	field	v8/pac/kerb_validation_info.go:36	exact	PacLogonInfo.EffectiveName	src/Kerberos/KerberosPac.cs:54	—
+pac	KerbValidationInfo.ExtraSIDs	field	v8/pac/kerb_validation_info.go:61	exact	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:58	—
+pac	KerbValidationInfo.FailedILogonCount	field	v8/pac/kerb_validation_info.go:58	exact	PacLogonInfo.FailedLogonCount	src/Kerberos/KerberosPac.cs:58	—
+pac	KerbValidationInfo.FullName	field	v8/pac/kerb_validation_info.go:37	exact	PacLogonInfo.FullName	src/Kerberos/KerberosPac.cs:54	—
+pac	KerbValidationInfo.GetGroupMembershipSIDs	method	v8/pac/kerb_validation_info.go:78	exact	PacLogonInfo.GetGroupSids	src/Kerberos/KerberosPac.cs:67	—
+pac	KerbValidationInfo.GroupCount	field	v8/pac/kerb_validation_info.go:46	surface	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:58	Use Count on the decoded collection. The wire count is not exposed separately.
+pac	KerbValidationInfo.GroupIDs	field	v8/pac/kerb_validation_info.go:47	exact	PacLogonInfo.Groups	src/Kerberos/KerberosPac.cs:58	—
+pac	KerbValidationInfo.HomeDirectory	field	v8/pac/kerb_validation_info.go:40	exact	PacLogonInfo.HomeDirectory	src/Kerberos/KerberosPac.cs:55	—
+pac	KerbValidationInfo.HomeDirectoryDrive	field	v8/pac/kerb_validation_info.go:41	exact	PacLogonInfo.HomeDirectoryDrive	src/Kerberos/KerberosPac.cs:55	—
+pac	KerbValidationInfo.KickOffTime	field	v8/pac/kerb_validation_info.go:32	exact	PacLogonInfo.KickOffTime	src/Kerberos/KerberosPac.cs:53	—
+pac	KerbValidationInfo.LastFailedILogon	field	v8/pac/kerb_validation_info.go:57	exact	PacLogonInfo.LastFailedLogon	src/Kerberos/KerberosPac.cs:57	—
+pac	KerbValidationInfo.LastSuccessfulILogon	field	v8/pac/kerb_validation_info.go:56	exact	PacLogonInfo.LastSuccessfulLogon	src/Kerberos/KerberosPac.cs:57	—
+pac	KerbValidationInfo.LogOffTime	field	v8/pac/kerb_validation_info.go:31	exact	PacLogonInfo.LogOffTime	src/Kerberos/KerberosPac.cs:53	—
+pac	KerbValidationInfo.LogOnTime	field	v8/pac/kerb_validation_info.go:30	exact	PacLogonInfo.LogOnTime	src/Kerberos/KerberosPac.cs:53	—
+pac	KerbValidationInfo.LogonCount	field	v8/pac/kerb_validation_info.go:42	exact	PacLogonInfo.LogonCount	src/Kerberos/KerberosPac.cs:55	—
+pac	KerbValidationInfo.LogonDomainID	field	v8/pac/kerb_validation_info.go:52	exact	PacLogonInfo.LogonDomainSid	src/Kerberos/KerberosPac.cs:56	—
+pac	KerbValidationInfo.LogonDomainName	field	v8/pac/kerb_validation_info.go:51	exact	PacLogonInfo.LogonDomainName	src/Kerberos/KerberosPac.cs:56	—
+pac	KerbValidationInfo.LogonScript	field	v8/pac/kerb_validation_info.go:38	exact	PacLogonInfo.LogonScript	src/Kerberos/KerberosPac.cs:54	—
+pac	KerbValidationInfo.LogonServer	field	v8/pac/kerb_validation_info.go:50	exact	PacLogonInfo.LogonServer	src/Kerberos/KerberosPac.cs:56	—
+pac	KerbValidationInfo.PasswordCanChange	field	v8/pac/kerb_validation_info.go:34	exact	PacLogonInfo.PasswordCanChange	src/Kerberos/KerberosPac.cs:53	—
+pac	KerbValidationInfo.PasswordLastSet	field	v8/pac/kerb_validation_info.go:33	exact	PacLogonInfo.PasswordLastSet	src/Kerberos/KerberosPac.cs:53	—
+pac	KerbValidationInfo.PasswordMustChange	field	v8/pac/kerb_validation_info.go:35	exact	PacLogonInfo.PasswordMustChange	src/Kerberos/KerberosPac.cs:54	—
+pac	KerbValidationInfo.PrimaryGroupID	field	v8/pac/kerb_validation_info.go:45	exact	PacLogonInfo.PrimaryGroupId	src/Kerberos/KerberosPac.cs:56	—
+pac	KerbValidationInfo.ProfilePath	field	v8/pac/kerb_validation_info.go:39	exact	PacLogonInfo.ProfilePath	src/Kerberos/KerberosPac.cs:54	—
+pac	KerbValidationInfo.Reserved1	field	v8/pac/kerb_validation_info.go:53	surface	PacLogonInfo.Reserved1	src/Kerberos/KerberosPac.cs:62	A pair of uints (First, Second) retains both words of the Go two-element array.
+pac	KerbValidationInfo.Reserved3	field	v8/pac/kerb_validation_info.go:59	exact	PacLogonInfo.Reserved3	src/Kerberos/KerberosPac.cs:65	—
+pac	KerbValidationInfo.ResourceGroupCount	field	v8/pac/kerb_validation_info.go:63	surface	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:59	Use Count on the decoded collection. The wire count is not exposed separately.
+pac	KerbValidationInfo.ResourceGroupDomainSID	field	v8/pac/kerb_validation_info.go:62	exact	PacLogonInfo.ResourceGroupDomainSid	src/Kerberos/KerberosPac.cs:59	—
+pac	KerbValidationInfo.ResourceGroupIDs	field	v8/pac/kerb_validation_info.go:64	exact	PacLogonInfo.ResourceGroups	src/Kerberos/KerberosPac.cs:59	—
+pac	KerbValidationInfo.SIDCount	field	v8/pac/kerb_validation_info.go:60	surface	PacLogonInfo.ExtraSids	src/Kerberos/KerberosPac.cs:58	Use Count on the decoded collection. The wire count is not exposed separately.
+pac	KerbValidationInfo.SubAuthStatus	field	v8/pac/kerb_validation_info.go:55	exact	PacLogonInfo.SubAuthStatus	src/Kerberos/KerberosPac.cs:57	—
+pac	KerbValidationInfo.Unmarshal	method	v8/pac/kerb_validation_info.go:68	exact	KerberosPac.DecodeLogonInfo	src/Kerberos/KerberosPac.cs:210	—
+pac	KerbValidationInfo.UserAccountControl	field	v8/pac/kerb_validation_info.go:54	exact	PacLogonInfo.UserAccountControl	src/Kerberos/KerberosPac.cs:57	—
+pac	KerbValidationInfo.UserFlags	field	v8/pac/kerb_validation_info.go:48	exact	PacLogonInfo.UserFlags	src/Kerberos/KerberosPac.cs:56	—
+pac	KerbValidationInfo.UserID	field	v8/pac/kerb_validation_info.go:44	exact	PacLogonInfo.UserId	src/Kerberos/KerberosPac.cs:55	—
+pac	KerbValidationInfo.UserSessionKey	field	v8/pac/kerb_validation_info.go:49	missing	-	src/Kerberos/KerberosPac.cs:229	Decoder skips this field.
 pac	NTLMSupCredLMOWF	const	v8/pac/supplemental_cred.go:15	missing	-	src/Kerberos/KerberosPac.cs:8	No named constant for this upstream assignment.
 pac	NTLMSupCredNTOWF	const	v8/pac/supplemental_cred.go:17	missing	-	src/Kerberos/KerberosPac.cs:8	No named constant for this upstream assignment.
 pac	NTLMSupplementalCred	type	v8/pac/supplemental_cred.go:21	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
@@ -1160,24 +1160,24 @@ pac	NTLMSupplementalCred.LMPassword	field	v8/pac/supplemental_cred.go:24	omitted
 pac	NTLMSupplementalCred.NTPassword	field	v8/pac/supplemental_cred.go:25	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	NTLMSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:29	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	NTLMSupplementalCred.Version	field	v8/pac/supplemental_cred.go:22	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	PACType	type	v8/pac/pac_type.go:29	exact	KerberosPac	src/Kerberos/KerberosPac.cs:43	—
-pac	PACType.Buffers	field	v8/pac/pac_type.go:32	exact	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:48	—
-pac	PACType.CBuffers	field	v8/pac/pac_type.go:30	surface	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:48	Read Buffers.Count.
-pac	PACType.ClientClaimsInfo	field	v8/pac/pac_type.go:41	surface	VerifiedKerberosPac.ClientClaims	src/Kerberos/KerberosPac.cs:408	Available through the separate verified PAC result.
-pac	PACType.ClientInfo	field	v8/pac/pac_type.go:38	surface	VerifiedKerberosPac.Client	src/Kerberos/KerberosPac.cs:404	Available through the separate verified PAC result.
+pac	PACType	type	v8/pac/pac_type.go:29	exact	KerberosPac	src/Kerberos/KerberosPac.cs:87	—
+pac	PACType.Buffers	field	v8/pac/pac_type.go:32	exact	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:92	—
+pac	PACType.CBuffers	field	v8/pac/pac_type.go:30	surface	KerberosPac.Buffers	src/Kerberos/KerberosPac.cs:92	Read Buffers.Count.
+pac	PACType.ClientClaimsInfo	field	v8/pac/pac_type.go:41	surface	VerifiedKerberosPac.ClientClaims	src/Kerberos/KerberosPac.cs:486	Available through the separate verified PAC result.
+pac	PACType.ClientInfo	field	v8/pac/pac_type.go:38	surface	VerifiedKerberosPac.Client	src/Kerberos/KerberosPac.cs:482	Available through the separate verified PAC result.
 pac	PACType.CredentialsInfo	field	v8/pac/pac_type.go:35	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	PACType.Data	field	v8/pac/pac_type.go:33	internal	KerberosPac.encoded	src/Kerberos/KerberosPac.cs:45	—
-pac	PACType.DeviceClaimsInfo	field	v8/pac/pac_type.go:43	surface	VerifiedKerberosPac.DeviceClaims	src/Kerberos/KerberosPac.cs:409	Available through the separate verified PAC result.
-pac	PACType.DeviceInfo	field	v8/pac/pac_type.go:42	surface	VerifiedKerberosPac.Device	src/Kerberos/KerberosPac.cs:407	Available through the separate verified PAC result.
-pac	PACType.KDCChecksum	field	v8/pac/pac_type.go:37	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:248	Temporary verification state. No retained public field.
-pac	PACType.KerbValidationInfo	field	v8/pac/pac_type.go:34	surface	VerifiedKerberosPac.Logon	src/Kerberos/KerberosPac.cs:404	Available through the separate verified PAC result.
-pac	PACType.ProcessPACInfoBuffers	method	v8/pac/pac_type.go:90	surface	KerberosPac.Verify	src/Kerberos/KerberosPac.cs:83	Available through the separate verified PAC result.
-pac	PACType.S4UDelegationInfo	field	v8/pac/pac_type.go:39	surface	VerifiedKerberosPac.Delegation	src/Kerberos/KerberosPac.cs:406	Available through the separate verified PAC result.
-pac	PACType.ServerChecksum	field	v8/pac/pac_type.go:36	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:248	Temporary verification state. No retained public field.
-pac	PACType.UPNDNSInfo	field	v8/pac/pac_type.go:40	surface	VerifiedKerberosPac.UpnDns	src/Kerberos/KerberosPac.cs:404	Available through the separate verified PAC result.
-pac	PACType.Unmarshal	method	v8/pac/pac_type.go:55	exact	KerberosPac.Decode	src/Kerberos/KerberosPac.cs:58	—
-pac	PACType.Version	field	v8/pac/pac_type.go:31	exact	KerberosPac.Version	src/Kerberos/KerberosPac.cs:47	—
-pac	PACType.ZeroSigData	field	v8/pac/pac_type.go:44	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:248	Temporary verification state. No retained public field.
+pac	PACType.Data	field	v8/pac/pac_type.go:33	internal	KerberosPac.encoded	src/Kerberos/KerberosPac.cs:89	—
+pac	PACType.DeviceClaimsInfo	field	v8/pac/pac_type.go:43	surface	VerifiedKerberosPac.DeviceClaims	src/Kerberos/KerberosPac.cs:487	Available through the separate verified PAC result.
+pac	PACType.DeviceInfo	field	v8/pac/pac_type.go:42	surface	VerifiedKerberosPac.Device	src/Kerberos/KerberosPac.cs:485	Available through the separate verified PAC result.
+pac	PACType.KDCChecksum	field	v8/pac/pac_type.go:37	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:292	Decode the data of PAC buffer type 7 to read the signature. The verified result does not retain this parsed field.
+pac	PACType.KerbValidationInfo	field	v8/pac/pac_type.go:34	surface	VerifiedKerberosPac.Logon	src/Kerberos/KerberosPac.cs:482	Available through the separate verified PAC result.
+pac	PACType.ProcessPACInfoBuffers	method	v8/pac/pac_type.go:90	surface	KerberosPac.Verify	src/Kerberos/KerberosPac.cs:127	Available through the separate verified PAC result.
+pac	PACType.S4UDelegationInfo	field	v8/pac/pac_type.go:39	surface	VerifiedKerberosPac.Delegation	src/Kerberos/KerberosPac.cs:484	Available through the separate verified PAC result.
+pac	PACType.ServerChecksum	field	v8/pac/pac_type.go:36	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:292	Decode the data of PAC buffer type 6 to read the signature. The verified result does not retain this parsed field.
+pac	PACType.UPNDNSInfo	field	v8/pac/pac_type.go:40	surface	VerifiedKerberosPac.UpnDns	src/Kerberos/KerberosPac.cs:482	Available through the separate verified PAC result.
+pac	PACType.Unmarshal	method	v8/pac/pac_type.go:55	exact	KerberosPac.Decode	src/Kerberos/KerberosPac.cs:102	—
+pac	PACType.Version	field	v8/pac/pac_type.go:31	exact	KerberosPac.Version	src/Kerberos/KerberosPac.cs:91	—
+pac	PACType.ZeroSigData	field	v8/pac/pac_type.go:44	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:316	The whole PAC with both signatures zeroed is temporary verification state. PacSignatureData.ZeroedBuffer covers only one signature buffer.
 pac	S4UDelegationInfo	type	v8/pac/s4u_delegation_info.go:12	exact	PacDelegationInfo	src/Kerberos/KerberosPacExtensions.cs:3	—
 pac	S4UDelegationInfo.S4U2proxyTarget	field	v8/pac/s4u_delegation_info.go:13	exact	PacDelegationInfo.ProxyTarget	src/Kerberos/KerberosPacExtensions.cs:3	—
 pac	S4UDelegationInfo.S4UTransitedServices	field	v8/pac/s4u_delegation_info.go:15	exact	PacDelegationInfo.Services	src/Kerberos/KerberosPacExtensions.cs:3	—
@@ -1188,32 +1188,32 @@ pac	SECPKGSupplementalCred.CredentialSize	field	v8/pac/supplemental_cred.go:75	o
 pac	SECPKGSupplementalCred.Credentials	field	v8/pac/supplemental_cred.go:76	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	SECPKGSupplementalCred.PackageName	field	v8/pac/supplemental_cred.go:74	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
 pac	SECPKGSupplementalCred.Unmarshal	method	v8/pac/supplemental_cred.go:80	omitted	-	src/Kerberos/KerberosPac.cs:8	The coverage document explicitly keeps credential and supplemental credential buffers opaque.
-pac	SignatureData	type	v8/pac/signature_data.go:23	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:248	Verification reads a KerberosChecksum internally. No standalone PAC signature model.
-pac	SignatureData.RODCIdentifier	field	v8/pac/signature_data.go:26	missing	-	src/Kerberos/KerberosPac.cs:248	The verifier does not expose the optional identifier.
-pac	SignatureData.Signature	field	v8/pac/signature_data.go:25	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:248	Verification reads a KerberosChecksum internally. No standalone PAC signature model.
-pac	SignatureData.SignatureType	field	v8/pac/signature_data.go:24	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:248	Verification reads a KerberosChecksum internally. No standalone PAC signature model.
-pac	SignatureData.Unmarshal	method	v8/pac/signature_data.go:30	internal	KerberosPac.ZeroSignature	src/Kerberos/KerberosPac.cs:248	Verification reads a KerberosChecksum internally. No standalone PAC signature model.
-pac	UPNDNSInfo	type	v8/pac/upn_dns_info.go:10	exact	PacUpnDnsInfo	src/Kerberos/KerberosPac.cs:10	—
-pac	UPNDNSInfo.DNSDomain	field	v8/pac/upn_dns_info.go:17	exact	PacUpnDnsInfo.DnsDomain	src/Kerberos/KerberosPac.cs:10	—
-pac	UPNDNSInfo.DNSDomainNameLength	field	v8/pac/upn_dns_info.go:13	missing	-	src/Kerberos/KerberosPac.cs:229	Decoder consumes the wire field without retaining it on the public record.
-pac	UPNDNSInfo.DNSDomainNameOffset	field	v8/pac/upn_dns_info.go:14	missing	-	src/Kerberos/KerberosPac.cs:229	Decoder consumes the wire field without retaining it on the public record.
-pac	UPNDNSInfo.Flags	field	v8/pac/upn_dns_info.go:15	exact	PacUpnDnsInfo.Flags	src/Kerberos/KerberosPac.cs:10	—
-pac	UPNDNSInfo.UPN	field	v8/pac/upn_dns_info.go:16	exact	PacUpnDnsInfo.Upn	src/Kerberos/KerberosPac.cs:10	—
-pac	UPNDNSInfo.UPNLength	field	v8/pac/upn_dns_info.go:11	missing	-	src/Kerberos/KerberosPac.cs:229	Decoder consumes the wire field without retaining it on the public record.
-pac	UPNDNSInfo.UPNOffset	field	v8/pac/upn_dns_info.go:12	missing	-	src/Kerberos/KerberosPac.cs:229	Decoder consumes the wire field without retaining it on the public record.
-pac	UPNDNSInfo.Unmarshal	method	v8/pac/upn_dns_info.go:25	exact	KerberosPac.DecodeUpnDnsInfo	src/Kerberos/KerberosPac.cs:229	—
-pac	USERFLAG_AUTH_LMCHALLENGERESP_KEY_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:25	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_DC_NTLM2	const	v8/pac/kerb_validation_info.go:20	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_EXTRA_SIDS	const	v8/pac/kerb_validation_info.go:18	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_GUEST	const	v8/pac/kerb_validation_info.go:14	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_LAN_MANAGER_KEY	const	v8/pac/kerb_validation_info.go:16	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_LM2_LMCHALLENGERESP	const	v8/pac/kerb_validation_info.go:24	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_MACHINE_ACCOUNT	const	v8/pac/kerb_validation_info.go:19	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_NO_ENCRYPTION_AVAILABLE	const	v8/pac/kerb_validation_info.go:15	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_NTLM2_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:23	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_PROFILEPATH	const	v8/pac/kerb_validation_info.go:22	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_RESOURCE_GROUPIDS	const	v8/pac/kerb_validation_info.go:21	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
-pac	USERFLAG_SUB_AUTH	const	v8/pac/kerb_validation_info.go:17	missing	-	src/Kerberos/KerberosPac.cs:18	No named constant for this upstream assignment.
+pac	SignatureData	type	v8/pac/signature_data.go:23	exact	PacSignatureData	src/Kerberos/KerberosPac.cs:30	—
+pac	SignatureData.RODCIdentifier	field	v8/pac/signature_data.go:26	exact	PacSignatureData.RodcIdentifier	src/Kerberos/KerberosPac.cs:30	—
+pac	SignatureData.Signature	field	v8/pac/signature_data.go:25	exact	PacSignatureData.Signature	src/Kerberos/KerberosPac.cs:30	—
+pac	SignatureData.SignatureType	field	v8/pac/signature_data.go:24	exact	PacSignatureData.SignatureType	src/Kerberos/KerberosPac.cs:30	—
+pac	SignatureData.Unmarshal	method	v8/pac/signature_data.go:30	surface	KerberosPac.DecodeSignatureData	src/Kerberos/KerberosPac.cs:292	Returns the decoded fields and the signature-zeroed copy in PacSignatureData.ZeroedBuffer. Go fills the receiver and returns the zeroed bytes.
+pac	UPNDNSInfo	type	v8/pac/upn_dns_info.go:10	exact	PacUpnDnsInfo	src/Kerberos/KerberosPac.cs:15	—
+pac	UPNDNSInfo.DNSDomain	field	v8/pac/upn_dns_info.go:17	exact	PacUpnDnsInfo.DnsDomain	src/Kerberos/KerberosPac.cs:15	—
+pac	UPNDNSInfo.DNSDomainNameLength	field	v8/pac/upn_dns_info.go:13	exact	PacUpnDnsInfo.DnsDomainNameLength	src/Kerberos/KerberosPac.cs:24	—
+pac	UPNDNSInfo.DNSDomainNameOffset	field	v8/pac/upn_dns_info.go:14	exact	PacUpnDnsInfo.DnsDomainNameOffset	src/Kerberos/KerberosPac.cs:27	—
+pac	UPNDNSInfo.Flags	field	v8/pac/upn_dns_info.go:15	exact	PacUpnDnsInfo.Flags	src/Kerberos/KerberosPac.cs:15	—
+pac	UPNDNSInfo.UPN	field	v8/pac/upn_dns_info.go:16	exact	PacUpnDnsInfo.Upn	src/Kerberos/KerberosPac.cs:15	—
+pac	UPNDNSInfo.UPNLength	field	v8/pac/upn_dns_info.go:11	exact	PacUpnDnsInfo.UpnLength	src/Kerberos/KerberosPac.cs:18	—
+pac	UPNDNSInfo.UPNOffset	field	v8/pac/upn_dns_info.go:12	exact	PacUpnDnsInfo.UpnOffset	src/Kerberos/KerberosPac.cs:21	—
+pac	UPNDNSInfo.Unmarshal	method	v8/pac/upn_dns_info.go:25	exact	KerberosPac.DecodeUpnDnsInfo	src/Kerberos/KerberosPac.cs:276	—
+pac	USERFLAG_AUTH_LMCHALLENGERESP_KEY_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:25	exact	PacUserFlagIndex.AuthLmChallengeResponseKeyNtChallengeResponse	src/Kerberos/KerberosPac.cs:49	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_DC_NTLM2	const	v8/pac/kerb_validation_info.go:20	exact	PacUserFlagIndex.DcNtlm2	src/Kerberos/KerberosPac.cs:44	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_EXTRA_SIDS	const	v8/pac/kerb_validation_info.go:18	exact	PacUserFlagIndex.ExtraSids	src/Kerberos/KerberosPac.cs:41	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_GUEST	const	v8/pac/kerb_validation_info.go:14	exact	PacUserFlagIndex.Guest	src/Kerberos/KerberosPac.cs:38	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_LAN_MANAGER_KEY	const	v8/pac/kerb_validation_info.go:16	exact	PacUserFlagIndex.LanManagerKey	src/Kerberos/KerberosPac.cs:40	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_LM2_LMCHALLENGERESP	const	v8/pac/kerb_validation_info.go:24	exact	PacUserFlagIndex.Lm2LmChallengeResponse	src/Kerberos/KerberosPac.cs:48	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_MACHINE_ACCOUNT	const	v8/pac/kerb_validation_info.go:19	exact	PacUserFlagIndex.MachineAccount	src/Kerberos/KerberosPac.cs:43	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_NO_ENCRYPTION_AVAILABLE	const	v8/pac/kerb_validation_info.go:15	exact	PacUserFlagIndex.NoEncryptionAvailable	src/Kerberos/KerberosPac.cs:39	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_NTLM2_NTCHALLENGERESP	const	v8/pac/kerb_validation_info.go:23	exact	PacUserFlagIndex.Ntlm2NtChallengeResponse	src/Kerberos/KerberosPac.cs:47	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_PROFILEPATH	const	v8/pac/kerb_validation_info.go:22	exact	PacUserFlagIndex.ProfilePath	src/Kerberos/KerberosPac.cs:46	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_RESOURCE_GROUPIDS	const	v8/pac/kerb_validation_info.go:21	exact	PacUserFlagIndex.ResourceGroupIds	src/Kerberos/KerberosPac.cs:45	MSB-first bit index in the UserFlags word.
+pac	USERFLAG_SUB_AUTH	const	v8/pac/kerb_validation_info.go:17	exact	PacUserFlagIndex.SubAuth	src/Kerberos/KerberosPac.cs:42	MSB-first bit index in the UserFlags word.
 service	Cache	type	v8/service/cache.go:13	exact	KerberosReplayCache	src/Kerberos/KerberosReplayCache.cs:3	—
 service	Cache.AddEntry	method	v8/service/cache.go:73	exact	KerberosReplayCache.AddEntry	src/Kerberos/KerberosReplayCache.cs:33	—
 service	Cache.ClearOldEntries	method	v8/service/cache.go:103	exact	KerberosReplayCache.ClearOldEntries	src/Kerberos/KerberosReplayCache.cs:52	—
@@ -1221,106 +1221,106 @@ service	Cache.IsReplay	method	v8/service/cache.go:119	exact	KerberosReplayCache.
 service	ClientAddress	func	v8/service/settings.go:67	surface	KerberosServiceOptions.ClientAddress	src/Kerberos/KerberosService.cs:14	Supply the service option at construction.
 service	DecodePAC	func	v8/service/settings.go:53	surface	KerberosServiceOptions.DecodePac	src/Kerberos/KerberosService.cs:11	Supply the service option at construction.
 service	GetReplayCache	func	v8/service/cache.go:55	exact	KerberosReplayCache.GetShared	src/Kerberos/KerberosReplayCache.cs:27	—
-service	KRB5BasicAuthenticator	type	v8/service/authenticator.go:27	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:184	One call accepts the authorization header, service principal, configuration and service.
-service	KRB5BasicAuthenticator.Authenticate	method	v8/service/authenticator.go:38	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:184	One call accepts the authorization header, service principal, configuration and service.
-service	KRB5BasicAuthenticator.BasicHeaderValue	field	v8/service/authenticator.go:28	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:184	One call accepts the authorization header, service principal, configuration and service.
-service	KRB5BasicAuthenticator.Mechanism	method	v8/service/authenticator.go:90	missing	-	src/Kerberos/KerberosHttp.cs:184	No public name accessor for the upstream “Kerberos Basic” string.
+service	KRB5BasicAuthenticator	type	v8/service/authenticator.go:27	exact	KerberosBasicAuthenticator	src/Kerberos/KerberosBasicAuthenticator.cs:9	Implements IKerberosAuthenticator.
+service	KRB5BasicAuthenticator.Authenticate	method	v8/service/authenticator.go:38	surface	KerberosBasicAuthenticator.AuthenticateAsync	src/Kerberos/KerberosBasicAuthenticator.cs:15	Returns KerberosIdentity with authenticated credentials. Go returns goidentity.Identity, a success flag and an error.
+service	KRB5BasicAuthenticator.BasicHeaderValue	field	v8/service/authenticator.go:28	surface	KerberosBasicAuthenticator.ctor	src/Kerberos/KerberosBasicAuthenticator.cs:9	Supply the header at construction. Go also exposes it for reading and replacement.
+service	KRB5BasicAuthenticator.Mechanism	method	v8/service/authenticator.go:90	exact	KerberosBasicAuthenticator.Mechanism	src/Kerberos/KerberosBasicAuthenticator.cs:13	—
 service	KeytabPrincipal	func	v8/service/settings.go:95	surface	KerberosServiceOptions.KeytabPrincipal	src/Kerberos/KerberosService.cs:10	Supply the service option at construction.
 service	Logger	func	v8/service/settings.go:81	surface	KerberosServiceOptions.Logger	src/Kerberos/KerberosService.cs:16	Supply the service option at construction.
 service	MaxClockSkew	func	v8/service/settings.go:111	surface	KerberosServiceOptions.MaxClockSkew	src/Kerberos/KerberosService.cs:9	Supply the service option at construction.
-service	NewKRB5BasicAuthenticator	func	v8/service/authenticator.go:16	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:184	One call accepts the authorization header, service principal, configuration and service.
+service	NewKRB5BasicAuthenticator	func	v8/service/authenticator.go:16	surface	KerberosBasicAuthenticator.ctor	src/Kerberos/KerberosBasicAuthenticator.cs:9	Supply the service principal and configured KerberosService separately.
 service	NewSettings	func	v8/service/settings.go:26	surface	KerberosServiceOptions.ctor	src/Kerberos/KerberosService.cs:7	Pass the keytab separately to the KerberosService constructor.
 service	RequireHostAddr	func	v8/service/settings.go:38	surface	KerberosServiceOptions.RequireHostAddress	src/Kerberos/KerberosService.cs:13	Supply the service option at construction.
-service	SName	func	v8/service/settings.go:129	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:184	servicePrincipal parameter selects the basic-authentication service.
-service	SessionManager	func	v8/service/settings.go:143	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:84	Pass the session provider as the sessions argument on the HTTP boundary.
+service	SName	func	v8/service/settings.go:129	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:187	servicePrincipal parameter selects the basic-authentication service.
+service	SessionManager	func	v8/service/settings.go:143	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:87	Pass the session provider as the sessions argument on the HTTP boundary.
 service	SessionMgr	type	v8/service/settings.go:160	surface	IKerberosHttpSessions	src/Kerberos/KerberosHttp.cs:30	Typed KerberosIdentity storage. Go uses arbitrary keyed bytes.
 service	SessionMgr.Get	interface method	v8/service/settings.go:162	surface	IKerberosHttpSessions.FindAsync	src/Kerberos/KerberosHttp.cs:32	Typed KerberosIdentity storage. Go uses arbitrary keyed bytes.
 service	SessionMgr.New	interface method	v8/service/settings.go:161	surface	IKerberosHttpSessions.StoreAsync	src/Kerberos/KerberosHttp.cs:33	Typed KerberosIdentity storage. Go uses arbitrary keyed bytes.
 service	Settings	type	v8/service/settings.go:13	exact	KerberosServiceOptions	src/Kerberos/KerberosService.cs:7	—
 service	Settings.ClientAddress	method	v8/service/settings.go:74	exact	KerberosServiceOptions.ClientAddress	src/Kerberos/KerberosService.cs:14	—
 service	Settings.DecodePAC	method	v8/service/settings.go:60	exact	KerberosServiceOptions.DecodePac	src/Kerberos/KerberosService.cs:11	—
-service	Settings.Keytab	field	v8/service/settings.go:14	surface	KerberosService.ctor	src/Kerberos/KerberosService.cs:38	Service constructor accepts the keytab. No writable option or getter. Retain the supplied value to read it back.
+service	Settings.Keytab	field	v8/service/settings.go:14	surface	KerberosService.ctor	src/Kerberos/KerberosService.cs:41	Service constructor accepts the keytab. No writable option or getter. Retain the supplied value to read it back.
 service	Settings.KeytabPrincipal	method	v8/service/settings.go:103	exact	KerberosServiceOptions.KeytabPrincipal	src/Kerberos/KerberosService.cs:10	—
 service	Settings.Logger	method	v8/service/settings.go:88	exact	KerberosServiceOptions.Logger	src/Kerberos/KerberosService.cs:16	—
 service	Settings.MaxClockSkew	method	v8/service/settings.go:119	exact	KerberosServiceOptions.MaxClockSkew	src/Kerberos/KerberosService.cs:9	—
 service	Settings.RequireHostAddr	method	v8/service/settings.go:45	exact	KerberosServiceOptions.RequireHostAddress	src/Kerberos/KerberosService.cs:13	—
-service	Settings.SName	method	v8/service/settings.go:136	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:184	servicePrincipal parameter selects the basic-authentication service. Retain the supplied value to read it back.
-service	Settings.SessionManager	method	v8/service/settings.go:150	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:84	Pass the session provider as the sessions argument on the HTTP boundary. Retain the supplied value to read it back.
-service	VerifyAPREQ	func	v8/service/APExchange.go:12	exact	KerberosService.Verify	src/Kerberos/KerberosService.cs:76	—
-spnego	Client	type	v8/spnego/http.go:30	exact	KerberosHttpClient	src/Kerberos/KerberosHttp.cs:243	—
-spnego	Client.Client	embedded	v8/spnego/http.go:31	surface	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:254	Inject and retain an HttpClient. The wrapper keeps a private reference. See promoted selectors in README.
-spnego	Client.Do	method	v8/spnego/http.go:82	exact	KerberosHttpClient.SendAsync	src/Kerberos/KerberosHttp.cs:263	—
-spnego	Client.Get	method	v8/spnego/http.go:126	exact	KerberosHttpClient.GetAsync	src/Kerberos/KerberosHttp.cs:357	—
-spnego	Client.Head	method	v8/spnego/http.go:150	exact	KerberosHttpClient.HeadAsync	src/Kerberos/KerberosHttp.cs:360	—
-spnego	Client.Post	method	v8/spnego/http.go:135	exact	KerberosHttpClient.PostAsync	src/Kerberos/KerberosHttp.cs:363	—
-spnego	Client.PostForm	method	v8/spnego/http.go:145	exact	KerberosHttpClient.PostFormAsync	src/Kerberos/KerberosHttp.cs:366	—
+service	Settings.SName	method	v8/service/settings.go:136	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:187	servicePrincipal parameter selects the basic-authentication service. Retain the supplied value to read it back.
+service	Settings.SessionManager	method	v8/service/settings.go:150	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:87	Pass the session provider as the sessions argument on the HTTP boundary. Retain the supplied value to read it back.
+service	VerifyAPREQ	func	v8/service/APExchange.go:12	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:79	The KerberosAcceptance result carries authenticated Credentials. Go returns a success flag, credentials and an error.
+spnego	Client	type	v8/spnego/http.go:30	exact	KerberosHttpClient	src/Kerberos/KerberosHttp.cs:246	—
+spnego	Client.Client	embedded	v8/spnego/http.go:31	surface	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:264	Inject and retain an HttpClient. The wrapper keeps a private reference. See promoted selectors in README.
+spnego	Client.Do	method	v8/spnego/http.go:82	exact	KerberosHttpClient.SendAsync	src/Kerberos/KerberosHttp.cs:273	Follows the first nine redirects over the client lifetime. On a repeated bare Negotiate challenge for an already authenticated request, managed returns the response and Go retries.
+spnego	Client.Get	method	v8/spnego/http.go:126	exact	KerberosHttpClient.GetAsync	src/Kerberos/KerberosHttp.cs:370	—
+spnego	Client.Head	method	v8/spnego/http.go:150	exact	KerberosHttpClient.HeadAsync	src/Kerberos/KerberosHttp.cs:373	—
+spnego	Client.Post	method	v8/spnego/http.go:135	exact	KerberosHttpClient.PostAsync	src/Kerberos/KerberosHttp.cs:376	—
+spnego	Client.PostForm	method	v8/spnego/http.go:145	exact	KerberosHttpClient.PostFormAsync	src/Kerberos/KerberosHttp.cs:379	—
 spnego	HTTPHeaderAuthRequest	const	v8/spnego/http.go:238	exact	KerberosHttp.AuthorizationHeader	src/Kerberos/KerberosHttp.cs:39	—
 spnego	HTTPHeaderAuthResponse	const	v8/spnego/http.go:240	exact	KerberosHttp.AuthenticateHeader	src/Kerberos/KerberosHttp.cs:40	—
 spnego	HTTPHeaderAuthResponseValueKey	const	v8/spnego/http.go:242	exact	KerberosHttp.Scheme	src/Kerberos/KerberosHttp.cs:38	—
-spnego	KRB5Token	type	v8/spnego/krb5Token.go:31	exact	KerberosMechanismToken	src/Kerberos/Spnego.cs:258	—
-spnego	KRB5Token.APRep	field	v8/spnego/krb5Token.go:35	exact	KerberosMechanismToken.Reply	src/Kerberos/Spnego.cs:262	—
-spnego	KRB5Token.APReq	field	v8/spnego/krb5Token.go:34	exact	KerberosMechanismToken.Request	src/Kerberos/Spnego.cs:261	—
-spnego	KRB5Token.Context	method	v8/spnego/krb5Token.go:159	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:91	Read Context from the Verify result.
-spnego	KRB5Token.IsAPRep	method	v8/spnego/krb5Token.go:143	surface	KerberosMechanismToken.Reply	src/Kerberos/Spnego.cs:262	Test the corresponding optional value for a non-null value.
-spnego	KRB5Token.IsAPReq	method	v8/spnego/krb5Token.go:135	surface	KerberosMechanismToken.Request	src/Kerberos/Spnego.cs:261	Test the corresponding optional value for a non-null value.
-spnego	KRB5Token.IsKRBError	method	v8/spnego/krb5Token.go:151	surface	KerberosMechanismToken.Error	src/Kerberos/Spnego.cs:263	Test the corresponding optional value for a non-null value.
-spnego	KRB5Token.KRBError	field	v8/spnego/krb5Token.go:36	exact	KerberosMechanismToken.Error	src/Kerberos/Spnego.cs:263	—
-spnego	KRB5Token.Marshal	method	v8/spnego/krb5Token.go:42	exact	KerberosMechanismToken.Encode	src/Kerberos/Spnego.cs:291	—
-spnego	KRB5Token.OID	field	v8/spnego/krb5Token.go:32	exact	KerberosMechanismToken.Oid	src/Kerberos/Spnego.cs:260	—
-spnego	KRB5Token.Unmarshal	method	v8/spnego/krb5Token.go:67	exact	KerberosMechanismToken.Decode	src/Kerberos/Spnego.cs:269	—
-spnego	KRB5Token.Verify	method	v8/spnego/krb5Token.go:108	exact	KerberosMechanismToken.Verify	src/Kerberos/Spnego.cs:300	—
+spnego	KRB5Token	type	v8/spnego/krb5Token.go:31	exact	KerberosMechanismToken	src/Kerberos/Spnego.cs:267	—
+spnego	KRB5Token.APRep	field	v8/spnego/krb5Token.go:35	exact	KerberosMechanismToken.Reply	src/Kerberos/Spnego.cs:275	—
+spnego	KRB5Token.APReq	field	v8/spnego/krb5Token.go:34	exact	KerberosMechanismToken.Request	src/Kerberos/Spnego.cs:274	—
+spnego	KRB5Token.Context	method	v8/spnego/krb5Token.go:159	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:117	Read Context from the Verify result.
+spnego	KRB5Token.IsAPRep	method	v8/spnego/krb5Token.go:143	surface	KerberosMechanismToken.Reply	src/Kerberos/Spnego.cs:275	Test the corresponding optional value for a non-null value.
+spnego	KRB5Token.IsAPReq	method	v8/spnego/krb5Token.go:135	surface	KerberosMechanismToken.Request	src/Kerberos/Spnego.cs:274	Test the corresponding optional value for a non-null value.
+spnego	KRB5Token.IsKRBError	method	v8/spnego/krb5Token.go:151	surface	KerberosMechanismToken.Error	src/Kerberos/Spnego.cs:276	Test the corresponding optional value for a non-null value.
+spnego	KRB5Token.KRBError	field	v8/spnego/krb5Token.go:36	exact	KerberosMechanismToken.Error	src/Kerberos/Spnego.cs:276	—
+spnego	KRB5Token.Marshal	method	v8/spnego/krb5Token.go:42	exact	KerberosMechanismToken.Encode	src/Kerberos/Spnego.cs:306	—
+spnego	KRB5Token.OID	field	v8/spnego/krb5Token.go:32	exact	KerberosMechanismToken.Oid	src/Kerberos/Spnego.cs:273	—
+spnego	KRB5Token.Unmarshal	method	v8/spnego/krb5Token.go:67	exact	KerberosMechanismToken.Decode	src/Kerberos/Spnego.cs:282	—
+spnego	KRB5Token.Verify	method	v8/spnego/krb5Token.go:108	exact	KerberosMechanismToken.Verify	src/Kerberos/Spnego.cs:315	—
 spnego	NegState	type	v8/spnego/negotiationToken.go:27	surface	SpnegoState	src/Kerberos/Spnego.cs:7	State enum.
 spnego	NegStateAcceptCompleted	const	v8/spnego/negotiationToken.go:20	exact	SpnegoState.AcceptCompleted	src/Kerberos/Spnego.cs:9	—
 spnego	NegStateAcceptIncomplete	const	v8/spnego/negotiationToken.go:21	exact	SpnegoState.AcceptIncomplete	src/Kerberos/Spnego.cs:10	—
 spnego	NegStateReject	const	v8/spnego/negotiationToken.go:22	exact	SpnegoState.Reject	src/Kerberos/Spnego.cs:11	—
 spnego	NegStateRequestMIC	const	v8/spnego/negotiationToken.go:23	exact	SpnegoState.RequestMic	src/Kerberos/Spnego.cs:12	—
 spnego	NegTokenInit	type	v8/spnego/negotiationToken.go:30	exact	SpnegoInitialToken	src/Kerberos/Spnego.cs:29	—
-spnego	NegTokenInit.Context	method	v8/spnego/negotiationToken.go:145	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:91	Read Context from the Verify result.
-spnego	NegTokenInit.Marshal	method	v8/spnego/negotiationToken.go:67	surface	SpnegoInitialToken.Encode	src/Kerberos/Spnego.cs:62	Pass includeGssHeader: false for the standalone inner negotiation token.
+spnego	NegTokenInit.Context	method	v8/spnego/negotiationToken.go:145	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:117	Read Context from the Verify result.
+spnego	NegTokenInit.Marshal	method	v8/spnego/negotiationToken.go:67	surface	SpnegoInitialToken.Encode	src/Kerberos/Spnego.cs:63	Pass includeGssHeader: false for the standalone inner negotiation token.
 spnego	NegTokenInit.MechListMIC	field	v8/spnego/negotiationToken.go:34	exact	SpnegoInitialToken.MechanismListMic	src/Kerberos/Spnego.cs:33	—
 spnego	NegTokenInit.MechTokenBytes	field	v8/spnego/negotiationToken.go:33	exact	SpnegoInitialToken.MechanismToken	src/Kerberos/Spnego.cs:29	—
 spnego	NegTokenInit.MechTypes	field	v8/spnego/negotiationToken.go:31	exact	SpnegoInitialToken.Mechanisms	src/Kerberos/Spnego.cs:29	—
 spnego	NegTokenInit.ReqFlags	field	v8/spnego/negotiationToken.go:32	exact	SpnegoInitialToken.RequestFlags	src/Kerberos/Spnego.cs:31	—
 spnego	NegTokenInit.Unmarshal	method	v8/spnego/negotiationToken.go:92	exact	SpnegoInitialToken.Decode	src/Kerberos/Spnego.cs:43	—
-spnego	NegTokenInit.Verify	method	v8/spnego/negotiationToken.go:109	exact	SpnegoInitialToken.Verify	src/Kerberos/Spnego.cs:55	—
-spnego	NegTokenResp	type	v8/spnego/negotiationToken.go:47	exact	SpnegoResponseToken	src/Kerberos/Spnego.cs:107	—
-spnego	NegTokenResp.Context	method	v8/spnego/negotiationToken.go:234	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:91	Read Context from the Verify result.
-spnego	NegTokenResp.Marshal	method	v8/spnego/negotiationToken.go:157	exact	SpnegoResponseToken.Encode	src/Kerberos/Spnego.cs:121	—
-spnego	NegTokenResp.MechListMIC	field	v8/spnego/negotiationToken.go:51	exact	SpnegoResponseToken.MechanismListMic	src/Kerberos/Spnego.cs:109	—
-spnego	NegTokenResp.NegState	field	v8/spnego/negotiationToken.go:48	exact	SpnegoResponseToken.State	src/Kerberos/Spnego.cs:107	—
-spnego	NegTokenResp.ResponseToken	field	v8/spnego/negotiationToken.go:50	exact	SpnegoResponseToken.ResponseToken	src/Kerberos/Spnego.cs:107	—
-spnego	NegTokenResp.State	method	v8/spnego/negotiationToken.go:229	exact	SpnegoResponseToken.State	src/Kerberos/Spnego.cs:107	—
-spnego	NegTokenResp.SupportedMech	field	v8/spnego/negotiationToken.go:49	exact	SpnegoResponseToken.SupportedMechanism	src/Kerberos/Spnego.cs:107	—
-spnego	NegTokenResp.Unmarshal	method	v8/spnego/negotiationToken.go:182	exact	SpnegoResponseToken.Decode	src/Kerberos/Spnego.cs:111	—
-spnego	NegTokenResp.Verify	method	v8/spnego/negotiationToken.go:199	exact	SpnegoResponseToken.Verify	src/Kerberos/Spnego.cs:114	—
-spnego	NegTokenTarg	type	v8/spnego/negotiationToken.go:64	surface	SpnegoResponseToken	src/Kerberos/Spnego.cs:107	Defined Go response type shares the underlying fields. See selector notes.
-spnego	NewClient	func	v8/spnego/http.go:55	exact	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:254	—
+spnego	NegTokenInit.Verify	method	v8/spnego/negotiationToken.go:109	exact	SpnegoInitialToken.Verify	src/Kerberos/Spnego.cs:56	—
+spnego	NegTokenResp	type	v8/spnego/negotiationToken.go:47	exact	SpnegoResponseToken	src/Kerberos/Spnego.cs:108	—
+spnego	NegTokenResp.Context	method	v8/spnego/negotiationToken.go:234	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:117	Read Context from the Verify result.
+spnego	NegTokenResp.Marshal	method	v8/spnego/negotiationToken.go:157	exact	SpnegoResponseToken.Encode	src/Kerberos/Spnego.cs:124	—
+spnego	NegTokenResp.MechListMIC	field	v8/spnego/negotiationToken.go:51	exact	SpnegoResponseToken.MechanismListMic	src/Kerberos/Spnego.cs:110	—
+spnego	NegTokenResp.NegState	field	v8/spnego/negotiationToken.go:48	exact	SpnegoResponseToken.State	src/Kerberos/Spnego.cs:108	—
+spnego	NegTokenResp.ResponseToken	field	v8/spnego/negotiationToken.go:50	exact	SpnegoResponseToken.ResponseToken	src/Kerberos/Spnego.cs:108	—
+spnego	NegTokenResp.State	method	v8/spnego/negotiationToken.go:229	exact	SpnegoResponseToken.State	src/Kerberos/Spnego.cs:108	—
+spnego	NegTokenResp.SupportedMech	field	v8/spnego/negotiationToken.go:49	exact	SpnegoResponseToken.SupportedMechanism	src/Kerberos/Spnego.cs:108	—
+spnego	NegTokenResp.Unmarshal	method	v8/spnego/negotiationToken.go:182	exact	SpnegoResponseToken.Decode	src/Kerberos/Spnego.cs:112	—
+spnego	NegTokenResp.Verify	method	v8/spnego/negotiationToken.go:199	exact	SpnegoResponseToken.Verify	src/Kerberos/Spnego.cs:117	—
+spnego	NegTokenTarg	type	v8/spnego/negotiationToken.go:64	surface	SpnegoResponseToken	src/Kerberos/Spnego.cs:108	Defined Go response type shares the underlying fields. See selector notes.
+spnego	NewClient	func	v8/spnego/http.go:55	exact	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:264	—
 spnego	NewKRB5TokenAPREQ	func	v8/spnego/krb5Token.go:164	surface	ApplicationRequest.Create	src/Kerberos/ApplicationMessages.cs:229	Supply a constructed authenticator with Spnego.AuthenticatorChecksum and the AP flags, then wrap in KerberosMechanismToken.
 spnego	NewNegTokenInitKRB5	func	v8/spnego/negotiationToken.go:289	surface	SpnegoInitialToken.FromKerberos	src/Kerberos/Spnego.cs:35	Supply the KerberosMechanismToken for the caller’s issued ticket.
 spnego	SPNEGO	type	v8/spnego/spnego.go:18	exact	SpnegoMechanism	src/Kerberos/SpnegoMechanism.cs:6	—
-spnego	SPNEGO.AcceptSecContext	method	v8/spnego/spnego.go:69	exact	SpnegoMechanism.AcceptSecurityContext	src/Kerberos/SpnegoMechanism.cs:35	—
-spnego	SPNEGO.AcquireCred	method	v8/spnego/spnego.go:46	exact	SpnegoMechanism.AcquireCredentialsAsync	src/Kerberos/SpnegoMechanism.cs:25	—
-spnego	SPNEGO.InitSecContext	method	v8/spnego/spnego.go:51	exact	SpnegoMechanism.InitSecurityContextAsync	src/Kerberos/SpnegoMechanism.cs:28	—
-spnego	SPNEGO.Log	method	v8/spnego/spnego.go:93	internal	KerberosService.Log	src/Kerberos/KerberosService.cs:36	—
+spnego	SPNEGO.AcceptSecContext	method	v8/spnego/spnego.go:69	exact	SpnegoMechanism.AcceptSecurityContext	src/Kerberos/SpnegoMechanism.cs:40	—
+spnego	SPNEGO.AcquireCred	method	v8/spnego/spnego.go:46	exact	SpnegoMechanism.AcquireCredentialsAsync	src/Kerberos/SpnegoMechanism.cs:30	—
+spnego	SPNEGO.InitSecContext	method	v8/spnego/spnego.go:51	exact	SpnegoMechanism.InitSecurityContextAsync	src/Kerberos/SpnegoMechanism.cs:33	—
+spnego	SPNEGO.Log	method	v8/spnego/spnego.go:93	surface	SpnegoMechanism.Log	src/Kerberos/SpnegoMechanism.cs:27	Writes to the configured logger using invariant composite format arguments. Go uses printf formatting. The initiator has no service logger.
 spnego	SPNEGO.OID	method	v8/spnego/spnego.go:41	exact	SpnegoMechanism.Oid	src/Kerberos/SpnegoMechanism.cs:23	—
 spnego	SPNEGOClient	func	v8/spnego/spnego.go:25	surface	SpnegoMechanism.ctor	src/Kerberos/SpnegoMechanism.cs:12	Choose the initiator or acceptor constructor.
-spnego	SPNEGOKRB5Authenticate	func	v8/spnego/http.go:248	exact	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:84	—
+spnego	SPNEGOKRB5Authenticate	func	v8/spnego/http.go:248	exact	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:87	—
 spnego	SPNEGOService	func	v8/spnego/spnego.go:34	surface	SpnegoMechanism.ctor	src/Kerberos/SpnegoMechanism.cs:20	Choose the initiator or acceptor constructor.
-spnego	SPNEGOToken	type	v8/spnego/spnego.go:100	exact	SpnegoToken	src/Kerberos/Spnego.cs:235	—
-spnego	SPNEGOToken.Context	method	v8/spnego/spnego.go:201	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:91	Read Context from the Verify result.
-spnego	SPNEGOToken.Init	field	v8/spnego/spnego.go:101	surface	SpnegoToken.Initial	src/Kerberos/Spnego.cs:237	Test the corresponding optional value for a non-null value.
-spnego	SPNEGOToken.Marshal	method	v8/spnego/spnego.go:110	exact	SpnegoToken.Encode	src/Kerberos/Spnego.cs:252	—
-spnego	SPNEGOToken.NegTokenInit	field	v8/spnego/spnego.go:103	exact	SpnegoToken.Initial	src/Kerberos/Spnego.cs:237	—
-spnego	SPNEGOToken.NegTokenResp	field	v8/spnego/spnego.go:104	exact	SpnegoToken.Response	src/Kerberos/Spnego.cs:238	—
-spnego	SPNEGOToken.Resp	field	v8/spnego/spnego.go:102	surface	SpnegoToken.Response	src/Kerberos/Spnego.cs:238	Test the corresponding optional value for a non-null value.
-spnego	SPNEGOToken.Unmarshal	method	v8/spnego/spnego.go:132	exact	SpnegoToken.Decode	src/Kerberos/Spnego.cs:246	—
-spnego	SPNEGOToken.Verify	method	v8/spnego/spnego.go:176	exact	SpnegoToken.Verify	src/Kerberos/Spnego.cs:254	—
-spnego	SetSPNEGOHeader	func	v8/spnego/http.go:197	exact	KerberosHttp.SetAuthorizationAsync	src/Kerberos/KerberosHttp.cs:45	—
-spnego	TOK_ID_KRB_AP_REP	const	v8/spnego/krb5Token.go:26	missing	-	src/Kerberos/Spnego.cs:291	Token identifier bytes are encoded as literals. No named hex-string constant.
-spnego	TOK_ID_KRB_AP_REQ	const	v8/spnego/krb5Token.go:25	missing	-	src/Kerberos/Spnego.cs:291	Token identifier bytes are encoded as literals. No named hex-string constant.
-spnego	TOK_ID_KRB_ERROR	const	v8/spnego/krb5Token.go:27	missing	-	src/Kerberos/Spnego.cs:291	Token identifier bytes are encoded as literals. No named hex-string constant.
-spnego	UnauthorizedMsg	const	v8/spnego/http.go:244	internal	KerberosHttp.UnauthorizedMessage	src/Kerberos/KerberosHttp.cs:41	Managed private constant includes the extra newline written in Go HTTP error responses.
-spnego	UnmarshalNegToken	func	v8/spnego/negotiationToken.go:249	surface	Spnego.DecodeNegotiationToken	src/Kerberos/Spnego.cs:176	Typed (Initial, Response) alternatives.
+spnego	SPNEGOToken	type	v8/spnego/spnego.go:100	exact	SpnegoToken	src/Kerberos/Spnego.cs:242	—
+spnego	SPNEGOToken.Context	method	v8/spnego/spnego.go:201	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:117	Read Context from the Verify result.
+spnego	SPNEGOToken.Init	field	v8/spnego/spnego.go:101	surface	SpnegoToken.Initial	src/Kerberos/Spnego.cs:244	Test the corresponding optional value for a non-null value.
+spnego	SPNEGOToken.Marshal	method	v8/spnego/spnego.go:110	exact	SpnegoToken.Encode	src/Kerberos/Spnego.cs:261	—
+spnego	SPNEGOToken.NegTokenInit	field	v8/spnego/spnego.go:103	exact	SpnegoToken.Initial	src/Kerberos/Spnego.cs:244	—
+spnego	SPNEGOToken.NegTokenResp	field	v8/spnego/spnego.go:104	exact	SpnegoToken.Response	src/Kerberos/Spnego.cs:245	—
+spnego	SPNEGOToken.Resp	field	v8/spnego/spnego.go:102	surface	SpnegoToken.Response	src/Kerberos/Spnego.cs:245	Test the corresponding optional value for a non-null value.
+spnego	SPNEGOToken.Unmarshal	method	v8/spnego/spnego.go:132	exact	SpnegoToken.Decode	src/Kerberos/Spnego.cs:253	—
+spnego	SPNEGOToken.Verify	method	v8/spnego/spnego.go:176	exact	SpnegoToken.Verify	src/Kerberos/Spnego.cs:263	—
+spnego	SetSPNEGOHeader	func	v8/spnego/http.go:197	exact	KerberosHttp.SetAuthorizationAsync	src/Kerberos/KerberosHttp.cs:48	—
+spnego	TOK_ID_KRB_AP_REP	const	v8/spnego/krb5Token.go:26	exact	Spnego.KerberosApReplyTokenId	src/Kerberos/Spnego.cs:164	—
+spnego	TOK_ID_KRB_AP_REQ	const	v8/spnego/krb5Token.go:25	exact	Spnego.KerberosApRequestTokenId	src/Kerberos/Spnego.cs:163	—
+spnego	TOK_ID_KRB_ERROR	const	v8/spnego/krb5Token.go:27	exact	Spnego.KerberosErrorTokenId	src/Kerberos/Spnego.cs:165	—
+spnego	UnauthorizedMsg	const	v8/spnego/http.go:244	exact	KerberosHttp.UnauthorizedMessage	src/Kerberos/KerberosHttp.cs:43	Includes one line feed. The HTTP error writer appends another to the response body.
+spnego	UnmarshalNegToken	func	v8/spnego/negotiationToken.go:249	surface	Spnego.DecodeNegotiationToken	src/Kerberos/Spnego.cs:183	Typed (Initial, Response) alternatives.
 test	AD	func	v8/test/test.go:24	test-only	-	tests/Kerberos.Tests/Reference/upstream-tests.md	Upstream test switch TESTAD=1. The managed harness selects fixture-specific integration runs.
 test	ADIntegrationEnvVar	const	v8/test/test.go:12	test-only	-	tests/Kerberos.Tests/Reference/upstream-tests.md	Upstream test switch TESTAD=1. The managed harness selects fixture-specific integration runs.
 test	Integration	func	v8/test/test.go:17	test-only	-	tests/Kerberos.Tests/Reference/upstream-tests.md	Upstream test switch INTEGRATION=1. The managed harness selects fixture-specific integration runs.
@@ -1339,7 +1339,7 @@ test/testdata	KDC_PORT_TEST_GOKRB5_SHORTTICKETS	const	v8/test/testdata/test_vect
 test/testdata	KEYTAB_SYSHTTP_RESDOM_GOKRB5	const	v8/test/testdata/test_vectors.go:121	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	KEYTAB_SYSHTTP_RES_GOKRB5	const	v8/test/testdata/test_vectors.go:137	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	KEYTAB_SYSHTTP_TEST_GOKRB5	const	v8/test/testdata/test_vectors.go:120	test-only	-	tests/Kerberos.Tests/Reference/pac-keytab.hex	Same fixture octets in the checked-in managed test data.
-test/testdata	KEYTAB_TESTUSER1_TEST_GOKRB5	const	v8/test/testdata/test_vectors.go:117	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
+test/testdata	KEYTAB_TESTUSER1_TEST_GOKRB5	const	v8/test/testdata/test_vectors.go:117	test-only	-	tests/Kerberos.Tests/Reference/keytab-upstream-user.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	KEYTAB_TESTUSER1_TEST_GOKRB5_WRONGPASSWD	const	v8/test/testdata/test_vectors.go:119	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	KEYTAB_TESTUSER1_USER_GOKRB5	const	v8/test/testdata/test_vectors.go:134	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	KEYTAB_TESTUSER2_TEST_GOKRB5	const	v8/test/testdata/test_vectors.go:118	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
@@ -1377,8 +1377,8 @@ test/testdata	MarshaledKRB5enc_kdc_rep_partOptionalsNULL	const	v8/test/testdata/
 test/testdata	MarshaledKRB5enc_priv_part	const	v8/test/testdata/test_vectors.go:47	test-only	-	tests/Kerberos.Tests/Reference/krb-priv-part.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledKRB5enc_priv_partOptionalsNULL	const	v8/test/testdata/test_vectors.go:48	test-only	-	tests/Kerberos.Tests/Reference/asn1-message-fixtures.txt:19	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledKRB5enc_sam_response_enc_2	const	v8/test/testdata/test_vectors.go:71	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
-test/testdata	MarshaledKRB5enc_tkt_part	const	v8/test/testdata/test_vectors.go:23	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
-test/testdata	MarshaledKRB5enc_tkt_partOptionalsNULL	const	v8/test/testdata/test_vectors.go:24	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
+test/testdata	MarshaledKRB5enc_tkt_part	const	v8/test/testdata/test_vectors.go:23	test-only	-	tests/Kerberos.Tests/Reference/encrypted-ticket-part.hex	Same fixture octets in the checked-in managed test data.
+test/testdata	MarshaledKRB5enc_tkt_partOptionalsNULL	const	v8/test/testdata/test_vectors.go:24	test-only	-	tests/Kerberos.Tests/Reference/encrypted-ticket-part-omitted.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledKRB5error	const	v8/test/testdata/test_vectors.go:52	test-only	-	tests/Kerberos.Tests/Reference/krb-error.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledKRB5errorOptionalsNULL	const	v8/test/testdata/test_vectors.go:53	test-only	-	tests/Kerberos.Tests/Reference/asn1-message-fixtures.txt:17	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledKRB5etype_info	const	v8/test/testdata/test_vectors.go:58	test-only	-	tests/Kerberos.Tests/Reference/types-upstream.txt:11	Same fixture octets in the checked-in managed test data.
@@ -1425,7 +1425,7 @@ test/testdata	MarshaledKRB5typed_data	const	v8/test/testdata/test_vectors.go:56	
 test/testdata	MarshaledKpasswd_Rep	const	v8/test/testdata/test_vectors.go:112	test-only	-	tests/Kerberos.Tests/Reference/kpasswd-reply.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledKpasswd_Req	const	v8/test/testdata/test_vectors.go:111	test-only	-	tests/Kerberos.Tests/Reference/kpasswd-request.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledPAC_AD_WIN2K_PAC	const	v8/test/testdata/test_vectors.go:97	test-only	-	tests/Kerberos.Tests/Reference/pac.hex	Same fixture octets in the checked-in managed test data.
-test/testdata	MarshaledPAC_AuthorizationData_GOKRB5	const	v8/test/testdata/test_vectors.go:96	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
+test/testdata	MarshaledPAC_AuthorizationData_GOKRB5	const	v8/test/testdata/test_vectors.go:96	test-only	-	tests/Kerberos.Tests/Reference/pac-authorization-data.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledPAC_AuthorizationData_MS	const	v8/test/testdata/test_vectors.go:94	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	MarshaledPAC_ClientClaimsInfoInt	const	v8/test/testdata/test_vectors.go:105	test-only	-	tests/Kerberos.Tests/Reference/pac-claims-int64.hex	Same fixture octets in the checked-in managed test data.
 test/testdata	MarshaledPAC_ClientClaimsInfoMulti	const	v8/test/testdata/test_vectors.go:106	test-only	-	tests/Kerberos.Tests/Reference/pac-claims-mixed.hex	Same fixture octets in the checked-in managed test data.

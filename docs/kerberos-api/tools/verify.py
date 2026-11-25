@@ -72,7 +72,7 @@ def check_fixture(source, row, file, line):
     check(literal[1].lower() in candidates, f"{row['symbol']}: fixture octets differ")
 
 
-def verify(checkout, refresh_packages):
+def verify(checkout, refresh_packages, refresh_locations):
     with tempfile.TemporaryDirectory(prefix="gokrb5-api-") as scratch:
         work = Path(scratch)
         with (work / "source.tar").open("wb") as archive:
@@ -83,7 +83,8 @@ def verify(checkout, refresh_packages):
         source = work / "v8"
         scan = subprocess.run(["go", "run", HERE / "inventory.go", source], cwd=ROOT, env=ENV,
                               check=True, capture_output=True, text=True)
-        with (MAP / "symbols.tsv").open() as stream:
+        symbol_file = MAP / "symbols.tsv"
+        with symbol_file.open() as stream:
             symbols = list(csv.DictReader(stream, delimiter="\t"))
         keys = ["\t".join(r[k] for k in ("package", "symbol", "kind", "go_source")) for r in symbols]
         check(len(set(keys)) == len(keys), "duplicate declaration rows")
@@ -97,8 +98,11 @@ def verify(checkout, refresh_packages):
         oracle = run("go", "run", "-mod=readonly", refs / "iana_registry_oracle.go", cwd=source)
         check(oracle == (refs / "iana-registry.txt").read_text(), "IANA registry fixture differs")
         run("dotnet", "build", HERE / "Catalog.csproj", "-c", "Release", "--nologo")
-        catalog = set(run("dotnet", "run", "--project", HERE / "Catalog.csproj", "-c", "Release",
-                          "--no-build", "--", ROOT / "src/Kerberos").splitlines())
+        catalog = defaultdict(set)
+        for entry in run("dotnet", "run", "--project", HERE / "Catalog.csproj", "-c", "Release",
+                         "--no-build", "--", ROOT / "src/Kerberos").splitlines():
+            member, visibility, evidence = entry.split("\t")
+            catalog[member, visibility].add(evidence)
         for row in symbols:
             name = f'{row["package"]}.{row["symbol"]}'
             member, evidence, status = row["managed_member"], row["managed_evidence"], row["status"]
@@ -106,7 +110,14 @@ def verify(checkout, refresh_packages):
             if member != "-":
                 visibility = "internal" if status == "internal" else "public"
                 check(status in ("exact", "surface", "internal"), f"{name}: inconsistent status")
-                check("\t".join((member, visibility, evidence)) in catalog, f"{name}: {member} / {evidence}")
+                locations = catalog[member, visibility]
+                if evidence not in locations and refresh_locations and evidence.startswith("src/Kerberos/"):
+                    file, _, line = evidence.rpartition(":")
+                    matches = sorted(loc for loc in locations if loc.rpartition(":")[0] == file)
+                    check(line.isdecimal() and len(matches) == 1,
+                          f"{name}: review {member} at {evidence}; candidates: {matches}")
+                    row["managed_evidence"] = evidence = matches[0]
+                check(evidence in locations, f"{name}: {member} / {evidence}")
             else:
                 check(status in ("missing", "omitted", "test-only"), f"{name}: no mapped target")
                 path, _, line = evidence.partition(":")
@@ -116,6 +127,11 @@ def verify(checkout, refresh_packages):
                     check(0 < int(line) <= len(file.read_text().splitlines()), f"{name}: invalid line")
                 if row["package"] == "test/testdata" and file.suffix in (".hex", ".txt"):
                     check_fixture(source, row, file, line)
+        if refresh_locations:
+            with symbol_file.open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=symbols[0].keys(), delimiter="\t", lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(symbols)
         if refresh_packages:
             manifest.write_text(summary)
     totals = Counter(r["status"] for r in symbols)
@@ -126,5 +142,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--refresh-packages", action="store_true", help="rewrite the derived package summary")
+    parser.add_argument("--refresh-locations", action="store_true",
+                        help="update stale managed lines with one catalog match in the recorded file")
     args = parser.parse_args()
-    verify(args.checkout.resolve(), args.refresh_packages)
+    verify(args.checkout.resolve(), args.refresh_packages, args.refresh_locations)
