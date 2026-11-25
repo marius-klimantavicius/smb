@@ -74,9 +74,10 @@ Equal(false, timestamp.TryToDateTimeOffset(out _), "decoded pre-epoch timestamp 
 Equal(filetime, Filetime.TimeToFiletime(timestamp), "round-trip full-range timestamp");
 
 var status = new NtStatusException(StatusAccessDenied);
-Expect("status", status.Message, new NtStatusException(StatusNotSupported).Message);
 Equal(StatusAccessDenied, status.Status, "status code");
-Equal(null, typeof(NtStatusException).GetProperty(nameof(status.Status))!.SetMethod, "status on existing exception");
+var initialMessage = status.Message;
+status.Status = StatusNotSupported;
+Expect("status", initialMessage, status.Message);
 
 using var input = new MemoryStream(Convert.FromHexString(examples["stream-input"][0]), writable: false);
 await using (var connection = new DirectTcpConnection(input, DirectTcpRole.Server, leaveOpen: true))

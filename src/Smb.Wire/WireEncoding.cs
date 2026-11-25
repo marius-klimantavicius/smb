@@ -5,9 +5,10 @@ namespace Smb.Wire;
 
 public sealed class WireFormatException(string message) : FormatException(message);
 
-public sealed class NtStatusException(uint status) : Exception($"ntstatus 0x{status:X8}")
+public sealed class NtStatusException(uint status) : Exception
 {
-    public uint Status { get; } = status;
+    public uint Status { get; set; } = status;
+    public override string Message => $"ntstatus 0x{Status:X8}";
 }
 
 internal static class WireEncoding
