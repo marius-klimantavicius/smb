@@ -15,6 +15,7 @@ internal static class GssMessageTokenTests
 
     internal static void Run()
     {
+        Equal(16, GssWrapToken.HeaderLength, "GSS message token header length");
         CheckMicReference("acceptor", new(GssTokenFlags.SentByAcceptor, AcceptorSequence,
             Convert.FromHexString("C34D12BA3E5B1B1310CD9CB3")), GSSAPI_ACCEPTOR_SIGN);
         CheckMicReference("initiator", new(GssTokenFlags.None, 0,
@@ -36,6 +37,7 @@ internal static class GssMessageTokenTests
 
         GssMicToken decoded = GssMicToken.Decode(wire, fromAcceptor);
         CheckMicFields(reference, decoded, $"{name} decoded");
+        Equal(GssWrapToken.HeaderLength, wire.Length - decoded.Checksum.Length, $"{name} header length");
         Throws<FormatException>(() => GssMicToken.Decode(wire, !fromAcceptor), UnexpectedDirection, $"{name} decode");
         Equal(true, decoded.Verify(MicPayload, FixtureKey, usage), $"{name} verification");
         Equal(GssStatus.Complete, decoded.VerifyStatus(MicPayload, FixtureKey, usage), $"{name} verification status");
@@ -57,6 +59,7 @@ internal static class GssMessageTokenTests
 
         GssWrapToken decoded = GssWrapToken.Decode(wire, fromAcceptor);
         CheckWrapFields(reference, decoded, $"{name} decoded");
+        Equal(GssWrapToken.HeaderLength, wire.Length - decoded.Payload.Length - decoded.ChecksumLength, $"{name} header length");
         Throws<FormatException>(() => GssWrapToken.Decode(wire, !fromAcceptor), UnexpectedDirection, $"{name} decode");
         Equal(true, decoded.Verify(FixtureKey, usage), $"{name} verification");
         Equal(GssStatus.Complete, decoded.VerifyStatus(FixtureKey, usage), $"{name} verification status");

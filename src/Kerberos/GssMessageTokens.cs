@@ -57,10 +57,10 @@ public sealed record GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte
         GssMessageHeader.Verify(bytes, 4, expectFromAcceptor);
         if (!bytes.Slice(3, 5).SequenceEqual(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }))
             throw new FormatException("Invalid GSS MIC filler.");
-        if (bytes.Length == GssMessageHeader.Length)
+        if (bytes.Length == GssWrapToken.HeaderLength)
             throw new FormatException("Missing GSS MIC checksum.");
         return new((GssTokenFlags)bytes[2], BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]),
-            bytes[GssMessageHeader.Length..].ToArray());
+            bytes[GssWrapToken.HeaderLength..].ToArray());
     }
 
     public byte[] Encode()
@@ -95,6 +95,9 @@ public sealed record GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte
 
 public sealed record GssWrapToken(GssTokenFlags Flags, ushort RotationCount, ulong SequenceNumber, byte[] Payload, byte[] Checksum)
 {
+    /// <summary>The fixed header length in bytes of a GSS Wrap or MIC token.</summary>
+    public const int HeaderLength = 16;
+
     /// <summary>The byte count written to the integrity Wrap token's EC field.</summary>
     public int ChecksumLength => Checksum?.Length ?? 0;
 
@@ -111,12 +114,12 @@ public sealed record GssWrapToken(GssTokenFlags Flags, ushort RotationCount, ulo
         if (bytes[3] != 0xFF)
             throw new FormatException("Invalid GSS Wrap filler.");
         ushort checksumLength = BinaryPrimitives.ReadUInt16BigEndian(bytes[4..]);
-        if (checksumLength == 0 || checksumLength > bytes.Length - GssMessageHeader.Length)
+        if (checksumLength == 0 || checksumLength > bytes.Length - HeaderLength)
             throw new FormatException("Invalid GSS Wrap checksum length.");
         ushort rotation = BinaryPrimitives.ReadUInt16BigEndian(bytes[6..]);
         ulong sequence = BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]);
         return new((GssTokenFlags)bytes[2], rotation, sequence,
-            bytes[GssMessageHeader.Length..^checksumLength].ToArray(), bytes[^checksumLength..].ToArray());
+            bytes[HeaderLength..^checksumLength].ToArray(), bytes[^checksumLength..].ToArray());
     }
 
     public byte[] Encode()
@@ -149,11 +152,9 @@ public sealed record GssWrapToken(GssTokenFlags Flags, ushort RotationCount, ulo
 
 internal static class GssMessageHeader
 {
-    internal const int Length = 16;
-
     internal static byte[] Create(byte id, GssTokenFlags flags, ulong sequence)
     {
-        byte[] header = new byte[Length];
+        byte[] header = new byte[GssWrapToken.HeaderLength];
         header[0] = id;
         header[1] = 4;
         header[2] = (byte)flags;
@@ -164,7 +165,7 @@ internal static class GssMessageHeader
 
     internal static void Verify(ReadOnlySpan<byte> bytes, byte id, bool expectFromAcceptor)
     {
-        if (bytes.Length < Length || bytes[0] != id || bytes[1] != 4)
+        if (bytes.Length < GssWrapToken.HeaderLength || bytes[0] != id || bytes[1] != 4)
             throw new FormatException("Invalid GSS message token header.");
         if ((((GssTokenFlags)bytes[2] & GssTokenFlags.SentByAcceptor) != 0) != expectFromAcceptor)
             throw new FormatException("Unexpected GSS message token direction.");
