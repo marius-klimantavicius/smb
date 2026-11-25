@@ -64,7 +64,7 @@ internal static partial class ResponseBufferTests
             ("open", () => view.ReadFileAsync(path)),
             ("readlink", () => view.ReadLinkAsync(path)),
             ("remove", () => view.RemoveAsync(path)),
-            ("remove", () => view.RemoveAllAsync(path)),
+            ("stat", () => view.RemoveAllAsync(path)),
             ("stat", () => view.StatAsync(path)),
             ("statfs", () => view.StatFileSystemAsync(path)),
             ("truncate", () => view.TruncateAsync(path, 1)),

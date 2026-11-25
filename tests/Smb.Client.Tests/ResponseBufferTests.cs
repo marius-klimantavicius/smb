@@ -46,6 +46,8 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestDirFsGlobAsync);
         await RunScenarioAsync(TestCreateDirectoryAllCancellationAsync);
         await RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
+        await RunScenarioAsync(TestRemoveAllCancellationAsync);
+        await RunScenarioAsync(TestRemoveChmodRetryAsync);
     }
 
     private static async Task RunScenarioAsync(Func<CancellationToken, Task> scenario,

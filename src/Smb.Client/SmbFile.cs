@@ -452,11 +452,11 @@ public sealed partial class SmbFile : Stream
         }
     }
 
-    internal async Task TryCloseAsync()
+    internal async Task TryCloseAsync(OperationCancellation cancellation = default)
     {
         try
         {
-            await CloseHandleAsync().ConfigureAwait(false);
+            await CloseHandleAsync(cancellation).ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
