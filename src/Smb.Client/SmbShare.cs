@@ -166,6 +166,16 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             current = await StatAsync(path, cancellationToken).ConfigureAwait(false);
         }
+        catch (SmbPathException error) when (this.cancellationToken.IsCancellationRequested &&
+            !cancellationToken.IsCancellationRequested && error.InnerException is OperationCanceledException cause)
+        {
+            // With the share canceled, go-smb2 reaches the first mkdir after its ancestor stats fail.
+            ReadOnlySpan<char> ancestor = path;
+            int parentSeparator;
+            while ((parentSeparator = MkdirAllParentSeparator(ancestor)) > 0)
+                ancestor = ancestor[..parentSeparator];
+            throw new SmbPathException("mkdir", path[..ancestor.Length], cause);
+        }
         catch (SmbPathException error) when (!CausedBy<OperationCanceledException>(error))
         {
         }
@@ -177,10 +187,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             throw new SmbPathException("mkdir", path, new SmbResponseException(StatusNotADirectory));
         }
 
-        int end = path.Length;
-        while (end > 0 && path[end - 1] == '\\')
-            end--;
-        int separator = end == 0 ? -1 : path.LastIndexOf('\\', end - 1);
+        int separator = MkdirAllParentSeparator(path);
         if (separator > 0)
             await CreateDirectoryAllAsync(path[..separator], permissions, cancellationToken).ConfigureAwait(false);
 
@@ -201,6 +208,9 @@ public sealed partial class SmbShare : IAsyncDisposable
             throw;
         }
     }
+
+    private static int MkdirAllParentSeparator(ReadOnlySpan<char> path) =>
+        path.TrimEnd(SmbPath.PathSeparator).LastIndexOf(SmbPath.PathSeparator);
 
     public async Task RemoveAsync(string name, CancellationToken cancellationToken = default)
     {

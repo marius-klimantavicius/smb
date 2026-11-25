@@ -28,7 +28,55 @@ internal static partial class ResponseBufferTests
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
         await TestDirFsGlobAsync(token);
+        await TestCreateDirectoryAllCancellationAsync(token);
         await TestRemoveAllAtEndOfDirectoryAsync(token);
+    }
+
+    private static async Task TestCreateDirectoryAllCancellationAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        SmbShare canceled = share.WithContext(cancellation.Token);
+        const string nested = "./top/inner/leaf/";
+        const string normalized = "top\\inner\\leaf\\";
+
+        await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync("single"), "mkdir", "single", cancellation.Token);
+        await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync(nested), "mkdir", "top", cancellation.Token);
+        await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync("top//leaf"), "mkdir", "top\\", cancellation.Token);
+        string deepPath = "top" + string.Concat(Enumerable.Repeat("/a", 12_000));
+        await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync(deepPath), "mkdir", "top", cancellation.Token);
+        await ExpectCancellationAsync(share.CreateDirectoryAllAsync(nested, cancellationToken: cancellation.Token),
+            "stat", normalized, cancellation.Token);
+        await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync(nested, cancellationToken: cancellation.Token),
+            "stat", normalized, cancellation.Token);
+        await peer.ExpectNoMessageAsync();
+
+        using var duringStat = new CancellationTokenSource();
+        Task pending = share.WithContext(duringStat.Token).CreateDirectoryAllAsync(nested);
+        Message request = await peer.ReceiveAsync(CmdCreate, token);
+        ClientCreateRequest stat = ClientRequestWire.DecodeCreate(request.Body);
+        if (stat.Name != normalized || stat.CreateDisposition != FileOpen)
+            throw new InvalidOperationException("Expected MkdirAll to stat the full path first.");
+        duringStat.Cancel();
+        await ExpectCancellationAsync(pending, "mkdir", "top", duringStat.Token);
+        await peer.ExpectNoMessageAsync();
+
+        static async Task ExpectCancellationAsync(Task operation, string expectedOperation, string expectedPath,
+            CancellationToken expectedToken)
+        {
+            try
+            {
+                await operation;
+            }
+            catch (SmbPathException error) when (error.Operation == expectedOperation && error.Path == expectedPath &&
+                error.InnerException is SmbContextException cause && cause.CancellationToken == expectedToken)
+            {
+                return;
+            }
+            throw new InvalidOperationException($"Expected {expectedOperation} cancellation for '{expectedPath}'.");
+        }
     }
 
     private static async Task TestRemoveAllAtEndOfDirectoryAsync(CancellationToken token)

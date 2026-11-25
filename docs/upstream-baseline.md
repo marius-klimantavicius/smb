@@ -185,6 +185,12 @@ The Go and C# clients each opened a directory containing a single file named `a.
 
 With `notes[1]/a.txt` as the only candidate, both clients returned no matches for `DirFS("notes[1]").Glob("*.txt")`. On Samba 4.22.10, results and errors agreed for all 24 tested combinations of six root names and four patterns within those roots. Across a broader 134-case comparison, 10 differences arose when pinned Go expanded a root pattern into sibling directories. The managed adapter confines lookup to its configured root. [Client API behavior](../src/Smb.Client/README.md)
 
+### Recursive directory creation with a canceled share
+
+On a temporary Samba 4.19.5 share over Linux loopback, go-smb2 `82da9ad` returned `mkdir` with path `single` for `single`, `top` for `./top/inner/leaf/`, and `top\` for `top//leaf` after canceling the share context. The cause was `context.Canceled` inside `smb2.ContextError`. The managed client previously returned `stat` for the full normalized path. It now matches Go's operation and path for share cancellation and keeps the original `SmbContextException`. Canceling the explicit .NET per-call token still returns `stat` for the full normalized path. [Pinned Go implementation](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/all.go)
+
+Both clients created a three-level directory and succeeded when asked to create it again. A regular file used either as the target or as a parent produced `mkdir` on the file path, with Go `ENOTDIR` and managed `STATUS_NOT_A_DIRECTORY`. Inspection of the share confirmed the directories existed and canceled calls left no new entries. The managed loopback regression also checks that cancellation during `Stat` sends no further requests and that path attribution handles 12,000 nested components. [Client regression](../tests/Smb.Client.Tests/ResponseBufferTests.cs)
+
 ### Partial stream copies
 
 On Linux, go-smb2 `82da9ad` and the managed client at `4d272dd` each created a file on both the pinned Go server and the managed local-disk server. A source stream supplied the three bytes `abc`, then failed on the next read. Each of the four pairings returned a count of three and the original source error, left the destination position at three, and returned `abc` after close and reopen. The managed comparison used `ReadFromWithResultAsync`. The client suite also checks a destination failure during `WriteToWithResultAsync`. [Stream-copy regression tests](../tests/Smb.Client.Tests/CopyResultTests.cs)
