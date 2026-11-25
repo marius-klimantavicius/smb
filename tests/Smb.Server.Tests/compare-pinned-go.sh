@@ -39,6 +39,8 @@ fixture, upstream, repo = map(Path, sys.argv[1:])
 replacements = {}
 notify_test = "change_notify_test.go"
 replacements[str(upstream / "smb/server" / notify_test)] = str(repo / "tests/Smb.Server.Tests/Reference" / notify_test)
+kerberos_test = "kerberos_acceptor_test.go"
+replacements[str(upstream / "smb/kerberos" / kerberos_test)] = str(repo / "tests/Smb.Server.Tests/Reference" / kerberos_test)
 
 
 def source(name):
@@ -181,3 +183,10 @@ go_test TestWriteSmbHostFixtureKeytab
 start_host kerberos "$host" kerberos-auth --addr 127.0.0.1:0 --dir "$fixture/kerberos" --keytab "$SMB_FIXTURE_KEYTAB"
 export SMB_FIXTURE_ENDPOINT="$endpoint"
 go_test 'TestKerberosE2E_SessionSetupAndSigning|TestKerberosE2E_RejectsBadToken'
+
+SMB_KERBEROS_TEST_HOST="$test_host" go test -count=1 -timeout=30s -v -overlay "$fixture/overlay.json" \
+    ./smb/kerberos | tee "$fixture/go-kerberos.log"
+if ! grep -Fq -- '--- PASS: TestPortKerberosAcceptor (' "$fixture/go-kerberos.log"; then
+    echo "The Go Kerberos acceptor comparison did not pass." >&2
+    exit 1
+fi

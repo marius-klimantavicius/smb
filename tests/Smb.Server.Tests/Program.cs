@@ -15,6 +15,12 @@ if (args is ["--measure-lifecycle"])
     return;
 }
 
+if (args is ["--check-go-kerberos-acceptor"])
+{
+    await KerberosAdapterTests.CompareWithGoAsync(Console.OpenStandardInput());
+    return;
+}
+
 IBackend? fixtureBackend = args switch
 {
     ["--serve-go-fixture", var directory] => new LocalBackend(directory),

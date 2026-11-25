@@ -57,19 +57,21 @@ These three upstream functions run against the Go server. The C# executable exer
 
 ## Kerberos acceptor
 
-The SMB adapter delegates to `KerberosService.Accept`, maps `KerberosException` to `LogonFailedException`, and passes back the username, realm, key and output token. The Go `smb/kerberos` unit tests call the upstream acceptor directly. Managed comparisons use the standalone service, the environment-gated SMB adapter PAC fixture, and the two SMB replays above. [SMB adapter][adapter] [Standalone service][kerb-service] [Optional SMB PAC test][adapter-pac]
+The SMB adapter delegates to `KerberosService.Accept`, maps `KerberosException` to `LogonFailedException`, and passes back the username, realm, key and output token. The differential runner executes the nine pinned acceptor tests alongside `TestPortKerberosAcceptor`. The port-owned test uses the upstream synthetic keytab and principal helpers to issue one ticket. It generates separate authenticators for the four combinations of raw Kerberos GSS or SPNEGO and ticket key or initiator subkey. Both public acceptors consume the same AP requests. The Go test compares its selected key to the initiator's expected key. The managed test compares its selected key to the Go result in memory, with the synthetic keytab and keys passed only through the child process's standard input. [SMB adapter][adapter] [Go oracle][kerb-oracle] [Managed comparison][managed-kerb-oracle] [Runner][kerb-oracle-runner]
+
+All four requests also establish SMB 3.0.2 sessions with a nonzero ID and support a signed tree connect using the Go-selected key. A new Go acceptor instance rejects replay. The managed listener rejects replay on a fresh connection with `STATUS_LOGON_FAILURE`, and tree connect confirms `STATUS_USER_SESSION_DELETED`. The optional PAC fixture exercises policy separately against a live KDC. [SMB session checks][managed-kerb-session] [Optional SMB PAC test][adapter-pac]
 
 | Upstream test | Assertions and managed evidence |
 | --- | --- |
-| [`TestAuthenticator_AcceptSuccess`][kerb-success] | **Managed, live KDC, plus replay of key use.** The Go test compares username, realm and every ticket-key byte. The managed live KDC test compares username, realm and key bytes from a wrapped token with the same service used by the adapter. The optional PAC test checks the adapter username and key. The offline SMB replay corroborates key use through signing. [Live acceptance][managed-kerb-live] [SMB PAC test][adapter-pac] |
-| [`TestAuthenticator_AcceptUsesInitiatorSubkey`][kerb-subkey] | **Managed, live KDC.** Go contrasts the key without a subkey against the distinct 32-byte key with one. The managed live test compares each exported key to its corresponding initiator value, using a wrapped ticket-key exchange and a raw subkey exchange. The two offline SMB replays use the ticket-key path. [Live key checks][managed-kerb-live] [Managed key selection][kerb-result] |
-| [`TestAuthenticator_OutputTokenIsAcceptCompleted`][kerb-output] | **Partial.** Go decodes the output of a successful accept and checks `NegTokenResp` with `accept-completed`. The managed codec test encodes and decodes that response and checks its exact bytes. The service constructs it and the adapter passes it through, while the Go Kerberos SMB replay checks session status and ID. The mapped tests leave the successful acceptor's returned token undecoded. [Managed codec assertion][managed-spnego] [Service result][kerb-result] |
+| [`TestAuthenticator_AcceptSuccess`][kerb-success] | **Managed and vector.** The offline managed adapter checks the username, realm and every ticket-key byte against the pinned Go acceptor for wrapped and raw inputs. The SMB replay also verifies ticket-key signing. [Managed adapter checks][managed-kerb-adapter] [SMB replay][kerb-e2e] |
+| [`TestAuthenticator_AcceptUsesInitiatorSubkey`][kerb-subkey] | **Managed and vector.** For the same ticket, the Go oracle checks that the acceptor exports the independently generated 32-byte subkey when present and the ticket key otherwise. The managed adapter compares each of those exact results for both token formats. SMB signing uses the selected key in each case. [Go key checks][kerb-oracle] [Managed adapter checks][managed-kerb-adapter] [SMB signing checks][managed-kerb-session] |
+| [`TestAuthenticator_OutputTokenIsAcceptCompleted`][kerb-output] | **Managed and vector.** The managed adapter response and the SMB `SESSION_SETUP` security buffer match the pinned Go response byte for byte in all four cases. Both Go and .NET independently decode a `NegTokenResp` with `accept-completed`, the Kerberos mechanism OID and no response token or mechanism-list MIC. [Go response checks][kerb-oracle] [Managed response checks][managed-kerb-response] |
 | [`TestAuthenticator_RejectsGarbage`][kerb-garbage] | **Partial.** The offline standalone service asserts `MessageType` for invalid input. The SMB replay asserts `STATUS_LOGON_FAILURE` for the Go fixture's nonempty input. The Go unit also checks nil input for `ErrLogonFailed`. There is no matching empty-input assertion at the managed SMB adapter. [Managed rejection checks][managed-kerb-reject] [SMB adapter][adapter] |
 | [`TestAuthenticator_RejectsNTLMMech`][kerb-ntlm] | **Partial.** Go passes an NTLM SPNEGO exchange to its Kerberos-only acceptor and expects logon failure. The standalone codec checks an unsupported GSS mechanism and the managed Kerberos service requires a Kerberos AP request. A direct managed adapter assertion for this NTLM/Kerberos mechanism mismatch is missing. [Managed mechanism checks][managed-spnego] [Service token handling][kerb-service] |
 | [`TestAuthenticator_RejectsTamperedToken`][kerb-tamper] | **Partial.** Go checks logon failure for a changed Kerberos token. Managed verification maps encrypted exchange errors to `BadIntegrity`, and the live strict-PAC test also asserts `BadIntegrity` for a different condition. The mapped managed assertions lack this acceptor case. [Integrity handling][kerb-integrity] [Live PAC test][managed-kerb-live] |
 | [`TestAuthenticator_RejectsWrongKeytab`][kerb-keytab] | **Managed at the service boundary.** Go checks logon failure with a keytab for a different principal. The offline managed test feeds a real Go-derived GSS AP request to a keytab lacking the matching key and asserts `NoKey`. The SMB adapter translates that exception to logon failure. [Managed keytab mismatch][managed-kerb-reject] [SMB adapter][adapter] |
-| [`TestAuthenticator_RejectsExpiredTicket`][kerb-expired] | **Partial.** Go expects logon failure for a ticket already expired by one hour. Managed verification checks end time against the clock and skew, but the mapped C# suite has no acceptor assertion with an expired ticket. The live client-side cache expiry check exercises a separate path. [Service expiry check][kerb-expiry] [Client cache assertion][managed-cache-expiry] |
-| [`TestAuthenticator_RawKRB5Token`][kerb-raw] | **Managed, live KDC.** Go accepts an unwrapped Kerberos GSS token and checks the identity. The managed live test accepts an unwrapped subkey-bearing token and checks its exported key. Username and realm are checked on the paired wrapped exchange. The offline test also decodes and round-trips the Go-derived raw AP request. [Live raw exchange][managed-kerb-live] [Offline raw codec][managed-spnego] |
+| [`TestAuthenticator_RejectsExpiredTicket`][kerb-expired] | **Managed, using an injected clock.** The pinned test passes a ticket that expired one hour before the Go wall clock and expects logon failure. The managed test first accepts the oracle's wrapped ticket during its validity window, then advances the test clock to one hour past that ticket's end time. It presents the same ticket with a fresh authenticator timestamped at the advanced clock. The standalone service returns `TicketExpired`, and SMB session setup returns `STATUS_LOGON_FAILURE` with no usable session. [Managed clock and wire checks][managed-kerb-oracle] [Managed service assertion][managed-kerb-expiry] |
+| [`TestAuthenticator_RawKRB5Token`][kerb-raw] | **Managed and vector.** The pinned and managed acceptors accept the same unwrapped Kerberos GSS AP requests with and without a subkey. The managed adapter checks the username, realm, selected key and response bytes, and SMB session setup and signed tree connect succeed for both inputs. [Managed adapter checks][managed-kerb-adapter] [SMB session checks][managed-kerb-session] |
 
 ## NTLMv2, signing and encryption
 
@@ -116,7 +118,7 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 
 ## Follow-up priorities
 
-1. **Complete offline keytab acceptance assertions.** Use local synthetic tickets to assert the actual returned accept-completed token and identity, the initiator subkey on a wrapped exchange, expiry with a fixed clock, and adapter error mapping for a wrong keytab or mismatched mechanism. The current offline replay covers ticket-key signing and one negative session setup, and the existing C# acceptor has the runtime paths for key selection and expiry. [Replay cases][runner-hosts] [Managed service expiry][kerb-expiry] [Managed service result][kerb-result] [SMB adapter][adapter]
+1. **Complete offline Kerberos adapter rejection assertions.** The remaining adapter cases are empty input, an NTLM mechanism mismatch, a tampered token, and a keytab missing the service principal. The standalone managed tests already assert a keytab mismatch. [Managed rejection checks][managed-kerb-reject] [SMB adapter][adapter]
 2. **Close small assertion gaps.** The wire test can assert decoded command, full flags and credit on the existing header vector. The crypto check can use the exact RFC 3610 input. The NTLM check can directly exercise repeatability and password sensitivity with the upstream tuples. [Wire test][managed-header] [RFC case][ccm-rfc] [NTLM case][ntlm-key]
 3. **Pair the benchmark workloads where component budgets matter.** The existing signed and encrypted loopback measurements include storage, request processing and transport. A matching microbenchmark is needed to attribute changes to 256-byte signing, 4 KiB transforms, KDFs or wire encoding. [Current benchmark workload and results][performance]
 
@@ -138,7 +140,14 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 [managed-shutdown]: ../Program.cs#L323
 [managed-listen]: ../ListenAddresses.cs#L78
 [lifecycle]: ../LifecycleMeasurements.cs#L82
-[adapter-pac]: ../KerberosAdapterTests.cs#L8
+[adapter-pac]: ../KerberosAdapterTests.cs#L149
+[kerb-oracle]: kerberos_acceptor_test.go#L32
+[kerb-oracle-runner]: ../compare-pinned-go.sh#L187
+[managed-kerb-oracle]: ../KerberosAdapterTests.cs#L15
+[managed-kerb-adapter]: ../KerberosAdapterTests.cs#L63
+[managed-kerb-session]: ../KerberosAdapterTests.cs#L82
+[managed-kerb-expiry]: ../KerberosAdapterTests.cs#L110
+[managed-kerb-response]: ../KerberosAdapterTests.cs#L124
 [port-notify]: change_notify_test.go#L20
 [e2e-neg]: https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/e2e_test.go#L88
 [e2e-conversation]: https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/e2e_test.go#L117
@@ -195,8 +204,6 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 [go-disk]: https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/vfs.go#L195
 [adapter]: ../../../src/Smb.Server/KerberosAuthentication.cs#L9
 [kerb-service]: ../../../src/Kerberos/KerberosService.cs#L50
-[kerb-expiry]: ../../../src/Kerberos/KerberosService.cs#L76
-[kerb-result]: ../../../src/Kerberos/KerberosService.cs#L124
 [kerb-integrity]: ../../../src/Kerberos/KerberosService.cs#L135
 [host-encryption]: ../../../src/Smb.Host/Program.cs#L138
 [server-encryption]: ../../../src/Smb.Server/ServerConnection.cs#L166
@@ -207,7 +214,6 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 [managed-spnego]: ../../Kerberos.Tests/Program.cs#L224
 [managed-kerb-reject]: ../../Kerberos.Tests/Program.cs#L361
 [managed-kerb-live]: ../../Kerberos.Tests/Program.cs#L405
-[managed-cache-expiry]: ../../Kerberos.Tests/KdcProfileTests.cs#L106
 [managed-ntlm]: ../../Smb.Authentication.Tests/Program.cs#L23
 [managed-ntlm-bad]: ../../Smb.Authentication.Tests/Program.cs#L68
 [ntlm-oracle]: ../../Smb.Authentication.Tests/Reference/server/port_auth_oracle_test.go#L11
