@@ -51,18 +51,13 @@ Run the dependency-free server and VFS checks with `dotnet run --project tests/S
 
 ## Go server API mapping
 
+The [pinned server and VFS API reference](GO-API.md) maps every public symbol in `smb/server` and `smb/vfs` to its managed entry point and records behavior differences.
+
 | Pinned package and symbols | Managed entry points |
 | --- | --- |
-| `smb/server.New`, `Option`, `WithAddr`, `WithAuth`, `WithShares`, `WithDialect`, `WithEncryptionRequired`, `WithMaxCredits`, `WithLogger` | Construct `SmbServer` with `SmbServerOptions`. The corresponding properties are `EndPoint`, `Authentication`, `Shares`, `MaximumDialect`, `RequireEncryption`, `MaximumCredits` and `Log`. |
-| `Server.ListenAndServe`, `Shutdown` | `ListenAndServeAsync`, `Shutdown` and `ShutdownAsync`. A zero port can be discovered through `LocalEndPoint`. |
-| `smb/server.FileNotifyChange*` | `ChangeNotifyFilter` contains the file name, directory name, attributes, size, time, extended attributes and security bits. |
 | `smb/auth.Identity`, `AcceptResult`, `Authenticator.Accept`, `Factory`, `ErrLogonFailed`, `AlwaysAllowFactory` | `Smb.Authentication.Identity`, `AcceptResult`, `IAuthenticator.AcceptAsync`, `AuthenticatorFactory`, `LogonFailedException` and `GuestAuthentication.CreateFactory`. |
 | `smb/ntlmssp.NewServer`, `CredentialLookup`, `NTOWFv2`, `MemoryCredentials` | `NtlmServer.CreateFactory`, `ICredentialLookup.LookupNtOwfV2Async`, `NtlmServer.ComputeResponseKey`, and `MemoryCredentials.Add`, `AddKey` and `LookupNtOwfV2Async`. |
 | `smb/kerberos.NewServer` and its clock skew, principal, log and PAC options | `KerberosAuthentication.CreateFactory` takes a standalone `Keytab` and `KerberosServiceOptions`. |
-| `smb/vfs.Share`, `DiskShare`, `Backend`, `Handle`, `OpenOptions`, `FileInfo`, `SetInfoRequest`, disposition constants | `IShare`, `DiskShare`, `IBackend`, `IHandle`, `OpenOptions`, `FileInfo`, `SetInfoRequest` and `CreateDisposition` in `Smb.Server.Vfs`. Members retain their operation or field names. |
-| `Remover`, `SetInfoer`, `Renamer`, `Mkdirer`, `Copier`, `PipeProcessor` | Implement `IRemover`, `ISetInfoer`, `IRenamer`, `IMkdirer`, `ICopier` and `IPipeProcessor` to expose these optional VFS operations. |
-| `NewLocalBackend`, `LocalBackend.Root`, `Open`, `Mkdir`, `Remove`, `CopyChunk` | Construct `LocalBackend` and use its correspondingly named members. The backend returns handles with the supported optional interfaces. |
-| `NewPipeBackend`, `PipeHandler`, `PipeBackend.Register`, `Open`, `SrvsvcHandler` | Construct `PipeBackend`, register a `PipeHandler`, and use `Open`. `Srvsvc.CreateHandler` supplies the share service. |
 | `smb/signing.Signer`, `NewSigner`, `Sign`, `Verify`, `DeriveSigningKey` | Construct `SmbSigner` and call `Sign` or `Verify`. The key derivation functions are on `SmbKeyDerivation`. |
 | `smb/encryption.AESCCM`, `NewAESCCM`, `Seal`, `Open`, transform size and key derivations | Construct `SmbTransformCipher` with `Aes128Ccm`. Use `Seal`, `Open`, `TransformHeaderSize`, and the server encryption and decryption functions on `SmbKeyDerivation`. |
 | `smb/transport.FramedConn`, `ReadMessage`, `WriteMessage`, `Underlying`, `HeaderLen`, `MaxMessageLen` | `DirectTcpConnection` with `DirectTcpRole.Server`, `ReadMessageAsync`, `WriteMessageAsync`, `UnderlyingSocket` or `UnderlyingStream`, `HeaderLength` and `ServerMaximumMessageLength`. The 24-bit header itself represents at most 16,777,215 bytes. |

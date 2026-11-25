@@ -1,0 +1,95 @@
+# Pinned Go server and VFS API
+
+The public production API at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` contains 89 symbols across these two packages. The counts include package functions, constants, types, exported struct fields, and methods of exported interfaces and concrete types. Both packages have zero exported variables. [Porting plan](../../PORTING-PLAN.md)
+
+| Go package | Functions | Constants | Types | Fields | Interface methods | Receiver methods | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `smb/server` | 8 | 10 | 2 | 0 | 0 | 2 | 22 |
+| `smb/vfs` | 4 | 6 | 16 | 19 | 14 | 8 | 67 |
+
+## `smb/server`
+
+The managed lifecycle and options are in `Smb.Server`. Established connections stay active after `Shutdown`. Cancel the token passed to `ListenAndServeAsync` or call `DisposeAsync` to stop and drain those connections. `LocalEndPoint` exposes the actual bound address and supports discovery when the port is zero. [Pinned server source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go) [Managed server source](SmbServer.cs)
+
+| Go symbol | Managed entry point |
+| --- | --- |
+| `Server`, `New` | `SmbServer`, `new SmbServer(SmbServerOptions)`. At least one share is required and IPC$ is supplied when omitted. |
+| `Option` | `SmbServerOptions`, with initialization properties in place of option callbacks. |
+| `WithAddr` | `SmbServerOptions.EndPoint`, an `IPEndPoint` with a default wildcard address and port 445. |
+| `WithAuth` | `SmbServerOptions.Authentication`, an `Smb.Authentication.AuthenticatorFactory`. |
+| `WithShares` | `SmbServerOptions.Shares`. Supply a single list containing all shares. |
+| `WithLogger` | `SmbServerOptions.Log`, an optional `Action<string>`. |
+| `WithMaxCredits` | `SmbServerOptions.MaximumCredits`, default 8192. |
+| `WithEncryptionRequired` | `SmbServerOptions.RequireEncryption`, default `false`. |
+| `WithDialect` | `SmbServerOptions.MaximumDialect`, default `WireConstants.DialectSMB302`. Both select the highest recognized offer at or below the ceiling. |
+| `Server.ListenAndServe` | `SmbServer.ListenAndServeAsync(CancellationToken)`. Bind or accept failures surface as exceptions. |
+| `Server.Shutdown` | `SmbServer.Shutdown()` or `SmbServer.ShutdownAsync()`. The serving task can report a closed-listener error when the listening token remains active, as in Go. |
+
+The change filters are members of `Smb.Server.ChangeNotifyFilter` (`uint`). The separate request flag belongs to `Smb.Wire.WireConstants` (`ushort`). Both servers poll the immediate directory entries. They report additions, filter removals by the file or directory name bits, and filter size changes by the size bit. The other filter bits and the recursive watch flag are defined for request encoding. [Pinned notification source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/changenotify.go) [Managed filter](ServerNotifications.cs) [Managed request flag](../Smb.Wire/WireConstants.cs)
+
+| Go constant | Managed constant | Value |
+| --- | --- | ---: |
+| `FileNotifyChangeFileName` | `ChangeNotifyFilter.FileName` | `0x00000001` |
+| `FileNotifyChangeDirName` | `ChangeNotifyFilter.DirectoryName` | `0x00000002` |
+| `FileNotifyChangeAttributes` | `ChangeNotifyFilter.Attributes` | `0x00000004` |
+| `FileNotifyChangeSize` | `ChangeNotifyFilter.Size` | `0x00000008` |
+| `FileNotifyChangeLastWrite` | `ChangeNotifyFilter.LastWrite` | `0x00000010` |
+| `FileNotifyChangeLastAccess` | `ChangeNotifyFilter.LastAccess` | `0x00000020` |
+| `FileNotifyChangeCreation` | `ChangeNotifyFilter.Creation` | `0x00000040` |
+| `FileNotifyChangeEA` | `ChangeNotifyFilter.ExtendedAttributes` | `0x00000080` |
+| `FileNotifyChangeSecurity` | `ChangeNotifyFilter.Security` | `0x00000100` |
+| `SMB2WatchTree` | `WireConstants.ChangeNotifyWatchTree` | `0x0001` |
+
+## `smb/vfs`
+
+Managed types in this section are in `Smb.Server.Vfs`. Go passes `context.Context` first and returns `error`. The managed operations take an optional trailing `CancellationToken` and use exceptions for errors. Directory enumeration returns `IEnumerable<FileInfo>` and may throw while advancing the iterator. [Pinned VFS source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/vfs.go) [Managed contracts](Vfs/Backend.cs)
+
+### Shares, handles, and optional operations
+
+| Go symbols | Managed entry points and behavior |
+| --- | --- |
+| `Share`, `Share.Name`, `Share.Backend` | `IShare`, with `IShare.Name` and `IShare.Backend` getters. |
+| `DiskShare`, `NewDiskShare`, `DiskShare.Name`, `DiskShare.Backend` | `DiskShare`, `new DiskShare(name, backend)`, and the `DiskShare.Name` and `DiskShare.Backend` properties. |
+| `Backend`, `Backend.Open` | `IBackend`, `IBackend.Open(OpenOptions)`, returning `IHandle`. |
+| `Handle`, `Handle.Read`, `Handle.Write`, `Handle.Close`, `Handle.Stat`, `Handle.Enumerate` | `IHandle` and its same-named methods. `Read` takes an offset and a `Span<byte>`, `Write` takes an offset and a `ReadOnlySpan<byte>`, and both return a byte count. `Stat` returns `FileInfo`, and `Enumerate` accepts a search pattern. |
+| `Remover`, `Remover.Remove` | `IRemover`, `IRemover.Remove`. Delete-on-close calls this on a supporting backend. |
+| `SetInfoer`, `SetInfoer.SetInfo` | `ISetInfoer`, `ISetInfoer.SetInfo(SetInfoRequest)`. Basic metadata and end-of-file updates are dispatched to supporting handles. |
+| `Renamer`, `Renamer.Rename` | `IRenamer`, `IRenamer.Rename(newPath, replaceIfExists)`. SMB rename requires a supporting handle. |
+| `Mkdirer`, `Mkdirer.Mkdir` | `IMkdirer`, `IMkdirer.Mkdir(path)`, callable directly. Both servers dispatch SMB directory CREATE through the backend's open method with `CreateDir` set. |
+| `Copier`, `Copier.CopyChunk` | `ICopier`, `ICopier.CopyChunk(sourcePath, sourceOffset, destinationOffset, length)`, callable directly. Both servers lack `FSCTL_SRV_COPYCHUNK` dispatch. |
+| `PipeProcessor`, `PipeProcessor.ProcessPipe` | `IPipeProcessor`, `IPipeProcessor.ProcessPipe(ReadOnlySpan<byte>)`, returning `byte[]`. PIPE_TRANSCEIVE requires a supporting handle. |
+
+### Open options and metadata
+
+| Go symbols | Managed entry points and behavior |
+| --- | --- |
+| `OpenOptions`, `OpenOptions.Path`, `OpenOptions.Disposition`, `OpenOptions.CreateDir`, `OpenOptions.Append` | `OpenOptions` and its same-named properties. `Disposition` holds the raw `uint` and a constructor also accepts `CreateDisposition`. |
+| `DispositionSupersede`, `DispositionOpen`, `DispositionCreate`, `DispositionOpenIf`, `DispositionOverwrite`, `DispositionOverwriteIf` | `CreateDisposition.Supersede`, `.Open`, `.Create`, `.OpenIf`, `.Overwrite`, `.OverwriteIf`, with `uint` values 0 through 5 in that order. |
+| `FileInfo`, `FileInfo.Name`, `FileInfo.Size`, `FileInfo.IsDir`, `FileInfo.Attributes` | `FileInfo` and its same-named string, `long`, `bool`, and `uint` properties respectively. Both servers synthesize SMB file attributes from `IsDir`. |
+| `FileInfo.CreationTime`, `FileInfo.LastAccess`, `FileInfo.LastWrite`, `FileInfo.ChangeTime` | Same-named `DateTimeOffset` properties. `CreationTimestamp`, `LastAccessTimestamp`, `LastWriteTimestamp`, and `ChangeTimestamp` can supply exact values for SMB responses. |
+| `SetInfoRequest`, `SetInfoRequest.CreationTime`, `SetInfoRequest.LastAccessTime`, `SetInfoRequest.LastWriteTime`, `SetInfoRequest.ChangeTime` | `SetInfoRequest` and its same-named `DateTimeOffset?` properties. The corresponding `CreationTimestamp`, `LastAccessTimestamp`, `LastWriteTimestamp`, and `ChangeTimestamp` properties preserve exact SMB timestamps, including values outside the `DateTimeOffset` range. |
+| `SetInfoRequest.Attributes`, `SetInfoRequest.EndOfFile` | `SetInfoRequest.Attributes` (`uint?`) and `SetInfoRequest.EndOfFile` (`long?`). An unset field represents Go `nil`. |
+
+### Built-in backends
+
+| Go symbols | Managed entry points and behavior |
+| --- | --- |
+| `LocalBackend`, `NewLocalBackend`, `LocalBackend.Root` | `LocalBackend`, `new LocalBackend(root)`, and `LocalBackend.Root`. Construction normalizes the path to an absolute share root. |
+| `LocalBackend.Open` | `LocalBackend.Open(OpenOptions)`. The returned `IHandle` supports `ISetInfoer` and `IRenamer`. The local backend uses the pinned disposition rules, including an existing-file open for ordinary `OpenIf`, writable creation or truncation for `Overwrite` and `OverwriteIf`, and read-only handles for `Create` and `Supersede`. |
+| `LocalBackend.Remove`, `LocalBackend.Mkdir` | `LocalBackend.Remove(path)` and `LocalBackend.Mkdir(path)`. These perform recursive removal and creation within the share. |
+| `LocalBackend.CopyChunk` | `LocalBackend.CopyChunk(sourcePath, sourceOffset, destinationOffset, length)`. The two offsets refer to the same file. An incomplete source read copies the available bytes before reporting EOF (`EndOfStreamException`). |
+| `PipeHandler` | `PipeHandler(byte[] rpcData)` returns `byte[]?`. A null response becomes an empty read or transceive result. |
+| `PipeBackend`, `NewPipeBackend`, `PipeBackend.Register` | `PipeBackend`, `new PipeBackend()`, and `PipeBackend.Register(name, handler)`. Registering a name again replaces its handler. |
+| `PipeBackend.Open` | `PipeBackend.Open(OpenOptions)`. Lookup is case-sensitive after trimming the optional leading backslash and `PIPE\` prefix. A missing pipe raises `IOException`. The returned `IHandle` supports `IPipeProcessor`. |
+| `SrvsvcHandler` | `Srvsvc.CreateHandler(IReadOnlyList<(string Name, string Remark)> shares)`. The handler replies to RPC bind and level-one share enumeration, and returns an RPC fault for other requests. |
+
+The Go `localHandle` and `pipeHandle` declare 13 methods that implement the public contracts above. The managed versions are also reached through those contracts. Local `Stat` and `Enumerate` report last modification as creation, access, and write time, the current time as change time, and zero attributes. Local `SetInfo` handles truncation, access and write timestamps, and the upstream `0x02` attribute trigger for read-only permissions. A creation-time request enters that timestamp path, which writes access and modification times only. Pipe handles expose buffered WRITE/READ, open-time metadata via `Stat`, and an empty enumeration. [Local backend](Vfs/LocalBackend.cs) [Pipe backend](Vfs/PipeBackend.cs) [SRVSVC](Vfs/Srvsvc.cs)
+
+## Managed API and behavior differences
+
+- `WithAddr` takes Go's TCP address string. `EndPoint` takes an already resolved IP address. Embedders can use `IPEndPoint.Parse` for literals and `Dns.GetHostAddressesAsync` for hostnames. The runnable host accepts both forms. `WithLogger` uses Go's structured `slog.Logger` and defaults to `slog.Default()`. The managed logging callback receives a formatted message and defaults to silence. `ListenAndServeAsync` rejects a second concurrent listener on the same server instance. [Server source](SmbServer.cs) [Host address parsing](../Smb.Host/Program.cs)
+- `Authentication` requires an explicit factory, with `GuestAuthentication.CreateFactory()` available for an intended guest share. Encryption-required mode rejects negotiation below SMB 3.0. The managed credit grant clamps at zero when `MaximumCredits` is below the current balance, avoiding unsigned wraparound. [Server options](SmbServer.cs) [Negotiation](ServerCommands.cs) [Credits](ServerConnection.cs)
+- `LocalBackend.Root` is read-only after construction and its path must satisfy the share policy. The port enforces the documented restrictions on links, paths, removal, and rename. An open handle retains its metadata identity, while enumeration uses the original share path. [Share containment and metadata](README.md#compatibility-decisions)
+- Go can return a byte count together with `io.EOF`. Managed local and pipe reads return a short count or zero at EOF. A local handle checks for disposal when enumerating, while the Go implementation reopens the original name for enumeration. Managed `FileInfo` dates use 100 ns resolution unless the backend supplies exact timestamps. [Local handle implementation](Vfs/LocalBackend.cs) [Pipe handle implementation](Vfs/PipeBackend.cs) [Timestamp mapping](README.md#vfs-timestamps)
+
+The Go `changeNotifyRequest` type is internal to the CHANGE_NOTIFY path, including its `Parse` method and its `Flags`, `OutputBufferLength`, `FileId`, and `CompletionFilter` fields. [Pinned request decoder](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/changenotify.go)

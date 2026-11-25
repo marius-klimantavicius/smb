@@ -95,6 +95,9 @@ public static class WireConstants
     public const byte QueryDirIndexSpecified = 0x04;
     public const byte QueryDirReopen = 0x10;
 
+    /// <summary>The recursive watch flag in an SMB2 CHANGE_NOTIFY request.</summary>
+    public const ushort ChangeNotifyWatchTree = 0x0001;
+
     public const byte InfoFile = 0x01;
     public const byte InfoFilesystem = 0x02;
     public const byte InfoSecurity = 0x03;
