@@ -207,6 +207,8 @@ On Linux, Go uses the administrative `IFF_UP` flag when collecting local address
 
 ### Configured endpoint order after lookup
 
+At managed revision `06ffe52`, standalone consumers set a single KDC and password server directly on the realm and looked up both with DNS disabled. Pinned gokrb5 returned each configured string verbatim. C#'s typed lookups preserved `node.example:88`, normalized `node.example:00088` and `[::1]:0088` to port 88, and applied default ports 88 and 464 to `node.example`. They threw `FormatException` for both `node.example:kerberos` and `node.example:0`. The six inputs distinguish lookup of configured text from parsing an endpoint for a network connection.
+
 In gokrb5 v8.4.4, a configured endpoint lookup leaves the chosen realm's backing slice in the reverse of the returned preference order. This applies to KDCs, explicit password servers and the password server list derived from admin servers during parsing. When a realm appears more than once, the KDC lookup selects the last entry and the password lookup selects the first. At managed revision `0f152df`, lookup shuffled a separate array and left the realm's lists in their original order.
 
 The pinned Go module and the managed Release suite each ran 64 consecutive lookups for five cases covering duplicate endpoints, single endpoints, repeated realms, and parsed admin defaults. Each result matched the reverse of the chosen realm's public endpoint list and configuration JSON. Managed readers get a complete snapshot even while another lookup publishes a new order. The managed IPv6 admin fallback keeps a usable endpoint and preserves Go's spelling in JSON. [Fixture and Go oracle](../tests/Kerberos.Tests/Reference/README.md)
