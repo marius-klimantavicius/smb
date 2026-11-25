@@ -151,8 +151,14 @@ internal readonly record struct ClientFiletime(ulong Value)
     internal uint HighDateTime => (uint)(Value >> 32);
     internal long Nanoseconds => unchecked(((long)Value - UnixFiletimeOffset) * 100);
 
-    internal static DateTimeOffset ToDateTimeOffset(long unixNanoseconds) =>
-        DateTimeOffset.UnixEpoch.AddTicks(unixNanoseconds / 100);
+    internal static DateTimeOffset ToDateTimeOffset(long unixNanoseconds)
+    {
+        DateTimeOffset utc = DateTimeOffset.UnixEpoch.AddTicks(unixNanoseconds / 100);
+        // Go's time.Unix uses the local zone at the original instant.
+        // A negative remainder puts the instant in the tick before the truncated value.
+        DateTimeOffset offsetInstant = unixNanoseconds % 100 < 0 ? utc.AddTicks(-1) : utc;
+        return utc.ToOffset(TimeZoneInfo.Local.GetUtcOffset(offsetInstant));
+    }
 
     internal static long ToUnixNanoseconds(DateTimeOffset value) =>
         unchecked((value.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);

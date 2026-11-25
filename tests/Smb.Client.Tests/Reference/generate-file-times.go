@@ -13,8 +13,25 @@ import (
 func main() {
 	const epoch = 116444736000000000
 	fmt.Println("# read\tname\tfour FILETIMEs (hex)\tcreation ns\taccess ns\twrite ns\tchange ns")
-	read("mixed", 133486382451234567, epoch+math.MaxInt64/100+1, epoch+math.MinInt64/100-1, epoch-12345678)
-	read("limits", 0, math.MaxUint64, epoch, 1<<63)
+	read("mixed", nil, 133486382451234567, epoch+math.MaxInt64/100+1, epoch+math.MinInt64/100-1, epoch-12345678)
+	read("limits", nil, 0, math.MaxUint64, epoch, 1<<63)
+
+	fmt.Println("# read-local\tzone\tfour FILETIMEs (hex)\tfour Unix nanoseconds\tfour offset seconds")
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		panic(err)
+	}
+	// The extra FILETIME ticks wrap to -4 ns in the signed Unix nanoseconds.
+	const justBefore = ((19 << 64) - 4) / 100
+	spring := uint64(epoch + time.Date(1969, 4, 27, 7, 0, 0, 0, time.UTC).UnixNano()/100)
+	fall := uint64(epoch + time.Date(2024, 11, 3, 6, 0, 0, 0, time.UTC).UnixNano()/100)
+	read(ny.String(), ny, spring+justBefore, spring, fall+justBefore, fall)
+
+	kolkata, err := time.LoadLocation("Asia/Kolkata")
+	if err != nil {
+		panic(err)
+	}
+	read(kolkata.String(), kolkata, epoch+justBefore, epoch, 133486382451234567, epoch+justBefore+1)
 
 	fmt.Println("# write\tname\taccess ns\twrite ns\tFILE_BASIC_INFORMATION (hex)")
 	write("normal", time.Unix(1704164645, 123456700), time.Unix(-2, 765432200))
@@ -24,15 +41,28 @@ func main() {
 	write("date-time-offset", time.Time{}, time.Date(2500, 1, 2, 3, 4, 5, 123456700, time.FixedZone("UTC-7", -7*3600)))
 }
 
-func read(name string, filetimes ...uint64) {
+func read(name string, zone *time.Location, filetimes ...uint64) {
 	bytes := make([]byte, len(filetimes)*8)
 	for i, value := range filetimes {
 		binary.LittleEndian.PutUint64(bytes[i*8:], value)
 	}
-	fmt.Printf("read\t%s\t%x", name, bytes)
+	kind := "read"
+	if zone != nil {
+		kind = "read-local"
+	}
+	fmt.Printf("%s\t%s\t%x", kind, name, bytes)
+	var times []time.Time
 	for i := range filetimes {
 		decoder := w.FiletimeDecoder(bytes[i*8:])
-		fmt.Printf("\t%d", time.Unix(0, decoder.Nanoseconds()).UnixNano())
+		timestamp := time.Unix(0, decoder.Nanoseconds())
+		times = append(times, timestamp)
+		fmt.Printf("\t%d", timestamp.UnixNano())
+	}
+	if zone != nil {
+		for _, timestamp := range times {
+			_, offset := timestamp.In(zone).Zone()
+			fmt.Printf("\t%d", offset)
+		}
 	}
 	fmt.Println()
 }

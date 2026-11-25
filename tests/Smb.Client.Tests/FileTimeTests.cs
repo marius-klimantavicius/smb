@@ -22,7 +22,11 @@ internal static partial class ResponseBufferTests
             {
                 case "read":
                     await TestReadTimesAsync(peer, share, label, Convert.FromHexString(row[2]),
-                        Array.ConvertAll(row[3..], ParseNanoseconds), token);
+                        Array.ConvertAll(row[3..], ParseNanoseconds), null, token);
+                    break;
+                case "read-local":
+                    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                        await TestLocalReadTimesAsync(peer, share, row, token);
                     break;
                 case "write":
                     byte[] expected = Convert.FromHexString(row[4]);
@@ -43,31 +47,61 @@ internal static partial class ResponseBufferTests
 
     private static long ParseNanoseconds(string value) => long.Parse(value, CultureInfo.InvariantCulture);
 
+    private static async Task TestLocalReadTimesAsync(Peer peer, SmbShare share, string[] row,
+        CancellationToken token)
+    {
+        string zone = row[1];
+        string? previousZone = Environment.GetEnvironmentVariable("TZ");
+        try
+        {
+            Environment.SetEnvironmentVariable("TZ", zone);
+            TimeZoneInfo.ClearCachedData();
+            TimeSpan[] offsets = Array.ConvertAll(row[7..], value => TimeSpan.FromSeconds(ParseNanoseconds(value)));
+            await TestReadTimesAsync(peer, share, zone, Convert.FromHexString(row[2]),
+                Array.ConvertAll(row[3..7], ParseNanoseconds), offsets, token);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TZ", previousZone);
+            TimeZoneInfo.ClearCachedData();
+        }
+    }
+
     private static async Task TestReadTimesAsync(Peer peer, SmbShare share, string label, byte[] wire,
-        long[] expected, CancellationToken token)
+        long[] expected, TimeSpan[]? offsets, CancellationToken token)
     {
         Task<SmbFileStat> stat = share.StatAsync(TimestampFile, token);
         await peer.RespondCreateAsync(token, timestamps: wire);
         await peer.RespondCloseAsync(token);
         SmbFileStat result = await stat;
-        CheckTimestamps(result, expected, $"Stat {label}");
+        CheckTimestamps(result, expected, $"Stat {label}", offsets);
 
         Task<SmbFileStat> lstat = share.LstatAsync(TimestampFile, token);
         await peer.RespondCreateAsync(token, timestamps: wire);
         await peer.RespondCloseAsync(token);
-        CheckTimestamps(await lstat, expected, $"Lstat {label}");
+        CheckTimestamps(await lstat, expected, $"Lstat {label}", offsets);
 
-        CheckTimestamps(result with { Name = "copy" }, expected, $"record copy {label}");
-        DateTimeOffset changed = DateTimeOffset.UnixEpoch.AddTicks(123);
-        CheckTimestamps(result with { CreationTime = changed, LastWriteTime = changed },
-            [12_300, expected[1], 12_300, expected[3]], $"creation and write copy {label}");
-        CheckTimestamps(result with { LastAccessTime = changed, ChangeTime = changed },
-            [expected[0], 12_300, expected[2], 12_300], $"access and change copy {label}");
-        CheckTimestamps(result with { LastAccessTime = result.LastAccessTime },
-            [expected[0], expected[1] / 100 * 100, expected[2], expected[3]], $"same-tick copy {label}");
+        SmbDirectoryFileSystem dir = share.DirFS("directory");
+        Task<SmbFileStat> dirStat = dir.StatAsync(TimestampFile, token);
+        await peer.RespondCreateAsync(token, timestamps: wire, expectedPath: @"directory\remote.bin");
+        await peer.RespondCloseAsync(token);
+        CheckTimestamps(await dirStat, expected, $"DirFS Stat {label}", offsets);
+
         var (statName, size, allocation, attributes, creation, access, write, change) = result;
-        CheckTimestamps(new SmbFileStat(statName, size, allocation, attributes, creation, access, write, change),
-            Array.ConvertAll(expected, static time => time / 100 * 100), $"DateTimeOffset constructor {label}");
+        TimeSpan[] originalOffsets = [creation.Offset, access.Offset, write.Offset, change.Offset];
+        CheckTimestamps(result with { Name = "copy" }, expected, $"record copy {label}", originalOffsets);
+        DateTimeOffset changed = DateTimeOffset.UnixEpoch.AddTicks(123).ToOffset(TimeSpan.FromMinutes(345));
+        CheckTimestamps(result with { CreationTime = changed, LastWriteTime = changed },
+            [12_300, expected[1], 12_300, expected[3]], $"creation and write copy {label}",
+            [changed.Offset, access.Offset, changed.Offset, change.Offset]);
+        CheckTimestamps(result with { LastAccessTime = changed, ChangeTime = changed },
+            [expected[0], 12_300, expected[2], 12_300], $"access and change copy {label}",
+            [creation.Offset, changed.Offset, write.Offset, changed.Offset]);
+        CheckTimestamps(result with { LastAccessTime = result.LastAccessTime },
+            [expected[0], expected[1] / 100 * 100, expected[2], expected[3]], $"same-tick copy {label}", originalOffsets);
+        CheckTimestamps(new SmbFileStat(statName, size, allocation, attributes, changed, access, write, change),
+            [12_300, expected[1] / 100 * 100, expected[2] / 100 * 100, expected[3] / 100 * 100],
+            $"DateTimeOffset constructor {label}", [changed.Offset, access.Offset, write.Offset, change.Offset]);
 
         Task<SmbFile> open = share.OpenAsync(TimestampFile, token);
         await peer.RespondCreateAsync(token);
@@ -77,12 +111,12 @@ internal static partial class ResponseBufferTests
         byte[] allInformation = new byte[96];
         wire.CopyTo(allInformation, 0);
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(allInformation), token);
-        CheckTimestamps(await stat, expected, $"file Stat {label}");
+        CheckTimestamps(await stat, expected, $"file Stat {label}", offsets);
         Task close = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(token);
         await close;
 
-        Task<IReadOnlyList<SmbFileStat>> entries = share.ReadDirectoryAsync("directory", token);
+        Task<IReadOnlyList<SmbFileStat>> entries = dir.ReadDirectoryAsync(".", token);
         await peer.RespondCreateAsync(token);
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
         byte[] name = Utf16(TimestampFile);
@@ -94,10 +128,10 @@ internal static partial class ResponseBufferTests
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
         await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
         await peer.RespondCloseAsync(token);
-        CheckTimestamps((await entries).Single(), expected, $"directory entry {label}");
+        CheckTimestamps((await entries).Single(), expected, $"DirFS directory entry {label}", offsets);
     }
 
-    private static void CheckTimestamps(SmbFileStat stat, long[] expected, string label)
+    private static void CheckTimestamps(SmbFileStat stat, long[] expected, string label, TimeSpan[]? offsets)
     {
         long[] actual = [stat.CreationTimeUnixNanoseconds, stat.LastAccessTimeUnixNanoseconds,
             stat.LastWriteTimeUnixNanoseconds, stat.ChangeTimeUnixNanoseconds];
@@ -107,8 +141,12 @@ internal static partial class ResponseBufferTests
 
         DateTimeOffset[] dates = [stat.CreationTime, stat.LastAccessTime, stat.LastWriteTime, stat.ChangeTime];
         if (!dates.SequenceEqual(expected.Select(static time => DateTimeOffset.UnixEpoch.AddTicks(time / 100))) ||
-            stat.ModificationTime != stat.LastWriteTime)
+            !stat.ModificationTime.EqualsExact(stat.LastWriteTime))
             throw new InvalidOperationException($"{label}: incorrect DateTimeOffset projection.");
+
+        if (offsets is not null && !dates.Select(static date => date.Offset).SequenceEqual(offsets))
+            throw new InvalidOperationException($"{label}: expected UTC offsets [{string.Join(", ", offsets)}], " +
+                $"received [{string.Join(", ", dates.Select(static date => date.Offset))}].");
     }
 
     private static async Task CheckSetTimesAsync(Peer peer, string label, Task setTimes, byte[] expected,
