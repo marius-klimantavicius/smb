@@ -163,8 +163,10 @@ Run the close oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147
 mkdir -p cmd/file-close-oracle
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
-    "$port_root/tests/Smb.Client.Tests/Reference/file-metadata-after-close_test.go" cmd/file-close-oracle/
-GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFile(Close|ReadEof|MetadataAfterClose)$' -v -count=1
+    "$port_root/tests/Smb.Client.Tests/Reference/file-metadata-after-close_test.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/file-seek-sync_test.go" cmd/file-close-oracle/
+GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle \
+    -run '^TestFile(Close|ReadEof|MetadataAfterClose|SeekAndSyncAfterClose)$' -v -count=1
 ```
 
 | Go operation | Result observed against the scripted peer |
@@ -187,6 +189,10 @@ At `ba894ae`, the four managed calls threw `ObjectDisposedException` after an ex
 At `89b1385`, go-smb2 and C# opened a regular file read/write and issued the four metadata calls before and after closing it. Both repository hosts returned `STATUS_INVALID_HANDLE` (0xC0000008) for each closed-handle call. Samba 4.22.10 with required signing returned `STATUS_FILE_CLOSED` (0xC0000128) for all four. Both clients preserved the peer’s status, operation and path in every case.
 
 While the handle was open, all four calls succeeded on Samba. On each repository host, both clients rejected the file-stat reply as an invalid response and received `STATUS_INVALID_PARAMETER` from the volume-stat query. Truncation and chmod succeeded on all three hosts. Inspection of the share confirmed that truncating the twelve-byte file to five bytes retained exactly `Hello`.
+
+The seek and sync fixtures check QUERY_INFO for 24 bytes of file standard information and FLUSH, using the original file ID before close and a zero ID after close. A failed end-relative seek preserves the previous position. A successful seek uses the returned end-of-file value, and either FLUSH result leaves the position intact. The fixtures check cancellation of the opening share context. The managed fixture also exercises per-call cancellation, late replies, and the stream members after close and disposal. [Go seek and sync fixture](Reference/file-seek-sync_test.go) · [Managed seek and sync fixture](SeekTests.cs)
+
+On Linux, the pinned Go and managed clients each opened a 12-byte file on both repository hosts. Seeking two bytes back from the end returned position 10 and sync succeeded. After close, the end-relative seek returned `STATUS_INVALID_HANDLE` (0xC0000008), sync succeeded, and the position remained 10 in all four pairings.
 
 ## Standalone file I/O results
 

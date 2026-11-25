@@ -196,31 +196,37 @@ public sealed partial class SmbFile : Stream
         return SeekWithScopeAsync(offset, origin, requireOpen: true, default).GetAwaiter().GetResult();
     }
 
-    /// <summary>Changes the file position. Begin and current seeks use the local position even after the handle is closed.</summary>
+    /// <summary>Changes the file position.</summary>
+    /// <remarks>After <see cref="CloseAsync"/>, beginning and current seeks use the local position and
+    /// end-relative seeks query the server with a zero file ID.</remarks>
     public Task<long> SeekAsync(long offset, SeekOrigin origin, CancellationToken cancellationToken = default) =>
         SeekWithScopeAsync(offset, origin, requireOpen: false, cancellationToken);
 
     private async Task<long> SeekWithScopeAsync(long offset, SeekOrigin origin, bool requireOpen,
         CancellationToken cancellationToken)
     {
-        bool needsOpenHandle = requireOpen || origin == SeekOrigin.End;
-        using var scope = new CancellationScope(needsOpenHandle ? share.Context : default, cancellationToken);
+        bool usesShareContext = requireOpen || origin == SeekOrigin.End;
+        using var scope = new CancellationScope(usesShareContext ? share.Context : default, cancellationToken);
         return await SeekCoreAsync(offset, origin, requireOpen, scope.Context).ConfigureAwait(false);
     }
 
     internal async Task<long> SeekCoreAsync(long offset, SeekOrigin origin, bool requireOpen,
         OperationCancellation cancellation)
     {
+        ObjectDisposedException.ThrowIf(state == HandleState.Disposed, this);
         await AcquireAsync("seek", cancellation).ConfigureAwait(false);
         try
         {
-            if (requireOpen || origin == SeekOrigin.End)
+            if (requireOpen)
                 EnsureOpen();
+            else
+                ObjectDisposedException.ThrowIf(state == HandleState.Disposed, this);
+
             position = origin switch
             {
                 SeekOrigin.Begin => offset,
                 SeekOrigin.Current => position + offset,
-                SeekOrigin.End => await GetLengthAsync(cancellation).ConfigureAwait(false) + offset,
+                SeekOrigin.End => await GetLengthAsync(cancellation, allowClosed: !requireOpen).ConfigureAwait(false) + offset,
                 _ => throw new ArgumentOutOfRangeException(nameof(origin))
             };
             return position;
@@ -268,13 +274,21 @@ public sealed partial class SmbFile : Stream
 
     public override void Flush() => FlushAsync().GetAwaiter().GetResult();
 
-    public override async Task FlushAsync(CancellationToken cancellationToken)
+    public override Task FlushAsync(CancellationToken cancellationToken) =>
+        SyncWithScopeAsync(allowClosed: false, cancellationToken);
+
+    /// <summary>Flushes the file through the SMB server.</summary>
+    /// <remarks>After <see cref="CloseAsync"/>, sends a flush request with a zero file ID.</remarks>
+    public Task SyncAsync(CancellationToken cancellationToken = default) =>
+        SyncWithScopeAsync(allowClosed: true, cancellationToken);
+
+    private async Task SyncWithScopeAsync(bool allowClosed, CancellationToken cancellationToken)
     {
         using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            EnsureOpen();
-            ClientResponse response = await share.ExchangeAsync(CmdFlush, ClientRequestWire.EncodeFlush(id), scope.Context)
+            WireId fileId = GetFileId(allowClosed);
+            ClientResponse response = await share.ExchangeAsync(CmdFlush, ClientRequestWire.EncodeFlush(fileId), scope.Context)
                 .ConfigureAwait(false);
             ClientResponseWire.DecodeEmpty(CmdFlush, response.Accept(CmdFlush).Span);
         }
@@ -550,9 +564,9 @@ public sealed partial class SmbFile : Stream
         return new(U32(bytes[28..]), U32(bytes[24..]), U64(bytes), U64(bytes[16..]), U64(bytes[8..]));
     }
 
-    private async Task<long> GetLengthAsync(OperationCancellation token)
+    private async Task<long> GetLengthAsync(OperationCancellation token, bool allowClosed = false)
     {
-        ReadOnlyMemory<byte> info = await QueryInfoAsync(InfoFile, FileStandardInfoClass, 24, token)
+        ReadOnlyMemory<byte> info = await QueryInfoAsync(InfoFile, FileStandardInfoClass, 24, token, allowClosed)
             .ConfigureAwait(false);
         if (info.Length < 24)
             throw Broken("query info response");
