@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Net;
 using System.Text.Json;
 using Smb.Kerberos;
@@ -37,10 +38,74 @@ internal static class HostAddressTests
         CheckBoolean("equal-different-count", HostAddress.ListsMatch(first, [copyOfA]));
         CheckBoolean("equal-empty", HostAddress.ListsMatch([], []));
 
+        CheckCodecs(expected, a, b);
+
         foreach (HostAddress address in HostAddress.GetLocalAddresses())
             Check("local address round trip", Describe(address), Describe(HostAddress.FromIpAddress(address.ToIpAddress())));
 
         void CheckBoolean(string name, bool actual) => Check(name, expected[name], actual ? "true" : "false");
+    }
+
+    private static void CheckCodecs(IReadOnlyDictionary<string, string> expected, HostAddress a, HostAddress b)
+    {
+        HostAddress v6 = HostAddress.FromIpAddress(IPAddress.Parse("2001:db8::1"));
+        HostAddress loopback = HostAddress.FromIpAddress(IPAddress.IPv6Loopback);
+        var binary = new HostAddress(7, [4, 2, 0, 255]);
+        var text = new HostAddress(7, [4, 3, (byte)'a', (byte)'b', (byte)'c']);
+        HostAddress[] mixed = [loopback, a, v6, b, a, binary, text];
+
+        CheckSequence("sequence-nil", null);
+        CheckSequence("sequence-empty", []);
+        CheckSequence("sequence-ipv4", [a]);
+        CheckSequence("sequence-ipv6", [v6]);
+        CheckSequence("sequence-mixed", mixed);
+
+        Check("legacy-binary", expected["legacy-binary"], Convert.ToHexStringLower(binary.GetAddressBytes()));
+        Check("legacy-text", expected["legacy-text"], Convert.ToHexStringLower(text.GetAddressBytes()));
+        Check("legacy-binary text view", "\0\ufffd", binary.GetAddress());
+        Check("legacy-text view", "abc", text.GetAddress());
+        var trailing = new HostAddress(7, [.. binary.Address, 5, 0]);
+        Check("legacy trailing data", expected["legacy-binary"], Convert.ToHexStringLower(trailing.GetAddressBytes()));
+
+        var time = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var request = new KdcRequestBody("EXAMPLE.TEST", time, 1, [EncryptionType.Aes128CtsHmacSha1]) { Addresses = mixed };
+        var reply = new KdcReplyPart(new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]), 1,
+            default, time, time, request.Realm, new PrincipalName(PrincipalNameType.ServiceInstance, ["krbtgt", request.Realm]))
+        {
+            Addresses = mixed
+        };
+        Check("request addresses", DescribeSequence(mixed), DescribeSequence(KdcRequestBody.Decode(request.Encode()).Addresses));
+        Check("reply addresses", DescribeSequence(mixed), DescribeSequence(KdcReplyPart.Decode(reply.Encode()).Addresses));
+
+        byte[] mixedDer = Convert.FromHexString(expected["sequence-mixed"]);
+        ShouldReject("truncated sequence", () => HostAddress.DecodeSequence(mixedDer.AsMemory(0, mixedDer.Length - 1)));
+        ShouldReject("trailing sequence data", () => HostAddress.DecodeSequence(new byte[] { 0x30, 0, 5, 0 }));
+        ShouldReject("oversized sequence length", () => HostAddress.DecodeSequence(Convert.FromHexString("30847fffffff")));
+        ShouldReject("truncated legacy address", () => new HostAddress(7, [4, 2, 0]).GetAddressBytes());
+
+        void CheckSequence(string name, IReadOnlyList<HostAddress>? addresses)
+        {
+            string der = expected[name];
+            Check(name + " encode", der, Convert.ToHexStringLower(HostAddress.EncodeSequence(addresses)));
+            IReadOnlyList<HostAddress> decoded = HostAddress.DecodeSequence(Convert.FromHexString(der));
+            Check(name + " decode", DescribeSequence(addresses ?? []), DescribeSequence(decoded));
+            Check(name + " re-encode", der, Convert.ToHexStringLower(HostAddress.EncodeSequence(decoded)));
+        }
+    }
+
+    private static string DescribeSequence(IEnumerable<HostAddress> addresses) => string.Join(',', addresses.Select(Describe));
+
+    private static void ShouldReject(string name, Action decode)
+    {
+        try
+        {
+            decode();
+        }
+        catch (AsnContentException)
+        {
+            return;
+        }
+        throw new InvalidOperationException($"Host address check '{name}' expected invalid ASN.1 to be rejected.");
     }
 
     private static string Parse(string endpoint)

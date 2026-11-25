@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 
+	"github.com/jcmturner/gofork/encoding/asn1"
 	"github.com/jcmturner/gokrb5/v8/types"
 )
 
@@ -59,4 +60,49 @@ func main() {
 	fmt.Printf("equal-duplicate-first\t%t\n", types.HostAddressesEqual(duplicates, first))
 	fmt.Printf("equal-different-count\t%t\n", types.HostAddressesEqual(first, []types.HostAddress{copyOfA}))
 	fmt.Printf("equal-empty\t%t\n", types.HostAddressesEqual(nil, []types.HostAddress{}))
+
+	v6 := types.HostAddressFromNetIP(net.ParseIP("2001:db8::1"))
+	v6Loopback := types.HostAddressFromNetIP(net.IPv6loopback)
+	binary := types.HostAddress{AddrType: 7, Address: []byte{4, 2, 0, 255}}
+	text := types.HostAddress{AddrType: 7, Address: []byte{4, 3, 'a', 'b', 'c'}}
+	for _, test := range []struct {
+		name      string
+		addresses types.HostAddresses
+	}{
+		{"nil", nil},
+		{"empty", types.HostAddresses{}},
+		{"ipv4", types.HostAddresses{a}},
+		{"ipv6", types.HostAddresses{v6}},
+		{"mixed", types.HostAddresses{v6Loopback, a, v6, b, a, binary, text}},
+	} {
+		der, err := asn1.Marshal(test.addresses)
+		if err != nil {
+			panic(err)
+		}
+		var decoded types.HostAddresses
+		rest, err := asn1.Unmarshal(der, &decoded)
+		if err != nil || len(rest) != 0 || len(decoded) != len(test.addresses) {
+			panic(fmt.Sprintf("could not decode %s: %v", test.name, err))
+		}
+		for i, address := range decoded {
+			if !address.Equal(test.addresses[i]) {
+				panic(fmt.Sprintf("decoded %s address %d differs", test.name, i))
+			}
+		}
+		fmt.Printf("sequence-%s\t%x\n", test.name, der)
+	}
+
+	for _, test := range []struct {
+		name    string
+		address types.HostAddress
+	}{
+		{"binary", binary},
+		{"text", text},
+	} {
+		payload, err := test.address.GetAddress()
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("legacy-%s\t%x\n", test.name, payload)
+	}
 }

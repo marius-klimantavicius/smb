@@ -29,6 +29,7 @@ Equal("hftsai/extra", authenticator.Client.ToString());
 Equal("ATHENA.MIT.EDU", authenticator.Realm);
 Bytes(bytes, authenticator.Encode());
 AuthenticatorGenerationTests.Run();
+AuthorizationDataTests.Run();
 
 bytes = Fixture("ticket");
 Ticket ticketFixture = Ticket.Decode(bytes);
