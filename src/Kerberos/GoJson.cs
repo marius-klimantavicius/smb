@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -12,6 +13,12 @@ internal static class GoJson
         WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
     private static readonly Regex JsonEscapes = new(@"\\\\|\\u([0-9a-fA-F]{4})|[<>&]", RegexOptions.CultureInvariant);
+    private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
+        (left, right) => left.AsSpan().SequenceCompareTo(right));
+
+    internal static IOrderedEnumerable<KeyValuePair<string, TValue>> OrderByKey<TValue>(
+        IEnumerable<KeyValuePair<string, TValue>> entries)
+        => entries.OrderBy(entry => Encoding.UTF8.GetBytes(entry.Key), Utf8ByteOrder);
 
     // encoding/json escapes HTML-sensitive text but writes other Unicode directly, including supplementary characters.
     internal static string SerializeIndented<T>(T value)

@@ -169,21 +169,23 @@ public sealed record KerberosRealmConfiguration(string Name)
         return order.JsonHosts ?? order.Hosts;
     }
 
-    internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref kdcs, 88);
-    internal KerberosEndpoint[]? OrderPasswordServers() => OrderEndpoints(ref passwordServers, 464);
+    internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref kdcs, static host => KerberosEndpoint.Parse(host.TrimEnd(), 88));
+    internal string[]? OrderKdcHosts() => OrderEndpoints(ref kdcs, static host => host);
+    internal KerberosEndpoint[]? OrderPasswordServers()
+        => OrderEndpoints(ref passwordServers, static host => KerberosEndpoint.Parse(host.TrimEnd(), 464));
 
-    private static KerberosEndpoint[]? OrderEndpoints(ref EndpointOrder current, int defaultPort)
+    private static T[]? OrderEndpoints<T>(ref EndpointOrder current, Func<string, T> mapHost)
     {
         EndpointOrder order = Volatile.Read(ref current);
         int count = order.Hosts.Count;
         if (count == 0)
             return null;
         if (count == 1)
-            return [KerberosEndpoint.Parse(order.Hosts[0].TrimEnd(), defaultPort)];
+            return [mapHost(order.Hosts[0])];
 
         int[] indices = Enumerable.Range(0, count).ToArray();
         Random.Shared.Shuffle(indices);
-        var endpoints = new KerberosEndpoint[count];
+        var endpoints = new T[count];
         var hosts = new string[count];
         var jsonHosts = order.JsonHosts is null ? null : new string[count];
         for (int index = 0; index < count; index++)
@@ -191,7 +193,7 @@ public sealed record KerberosRealmConfiguration(string Name)
             int preferenceIndex = indices[index];
             int storedIndex = count - 1 - preferenceIndex;
             string host = order.Hosts[index];
-            endpoints[preferenceIndex] = KerberosEndpoint.Parse(host.TrimEnd(), defaultPort);
+            endpoints[preferenceIndex] = mapHost(host);
             hosts[storedIndex] = host;
             if (jsonHosts is not null)
                 jsonHosts[storedIndex] = order.JsonHosts![index];

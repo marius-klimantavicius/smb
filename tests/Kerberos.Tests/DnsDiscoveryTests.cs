@@ -74,7 +74,7 @@ internal static class DnsDiscoveryTests
         }
     }
 
-    private static byte[] Answer(string target, ushort port, ushort priority)
+    internal static byte[] Answer(string target, ushort port, ushort priority)
     {
         byte[] wire = WireName(target);
         byte[] header = new byte[18];
@@ -88,7 +88,7 @@ internal static class DnsDiscoveryTests
         return [.. header, .. wire];
     }
 
-    private static byte[] WireName(string hostname)
+    internal static byte[] WireName(string hostname)
     {
         using MemoryStream result = new();
         foreach (string label in hostname.Split('.'))

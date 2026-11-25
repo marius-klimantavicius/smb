@@ -89,6 +89,18 @@ internal static class KdcProfileTests
         if (await renewingClient.GetCachedTicketAsync(service, deadline.Token) is not null || renewingClient.GetSessionTimes(realm) is not null)
             throw new InvalidOperationException("A cache miss started ticket acquisition.");
         var cached = await renewingClient.GetServiceTicketAsync(service, deadline.Token);
+        string qualifiedService = $"{service}@{realm}";
+        try
+        {
+            await renewingClient.GetServiceTicketAsync(qualifiedService, deadline.Token);
+            throw new InvalidOperationException($"The KDC accepted the literal service name {qualifiedService}.");
+        }
+        catch (KerberosException error) when (error.Code == KerberosErrorCode.ServicePrincipalUnknown)
+        {
+        }
+        if (renewingClient.TryGetCachedTicket(qualifiedService, out _))
+            throw new InvalidOperationException("The rejected service name appeared in the cache.");
+        Console.WriteLine("Kerberos literal SPN lookup reproduced the pinned KDC rejection.");
         TimeSpan remaining = cached.EndTime - DateTimeOffset.UtcNow;
         if (cached.RenewUntil is null || cached.RenewUntil <= cached.EndTime)
             throw new InvalidOperationException("The test KDC did not issue a renewable service ticket.");

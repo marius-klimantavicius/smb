@@ -1,0 +1,252 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using Smb.Kerberos;
+using CredentialCache = Smb.Kerberos.CredentialCache;
+
+internal static class ClientDiagnosticsTests
+{
+    private const string Realm = "SMB.TEST";
+    private const string Password = "synthetic-diagnostics-password";
+    private const string Username = "fixture/É<&>😀";
+
+    internal static async Task RunAsync()
+    {
+        KerberosConfiguration configuration = KerberosConfiguration.Load(Reference("client-diagnostics.conf"));
+        using var passwordClient = KerberosClient.WithPassword(Username, Realm, Password, configuration,
+            new() { DisablePaFxFast = true, AutoRenewTickets = false });
+        string passwordDetails = Print(passwordClient);
+        AssertFixture("print-password", NormalizeSessionId(passwordDetails));
+        using var output = new StringWriter { NewLine = "\r\n" };
+        await ExpectDiagnosticsErrorAsync(passwordClient, output, "diagnostics-no-endpoints-error");
+        if (passwordDetails != output.ToString())
+            throw new InvalidOperationException("Failed KDC discovery changed the print output.");
+
+        using var legacyOutput = new StringWriter();
+        passwordClient.WriteDiagnostics(legacyOutput);
+        using var legacy = JsonDocument.Parse(legacyOutput.ToString());
+        if (!legacy.RootElement.GetProperty("Identity").GetProperty("HasPassword").GetBoolean() ||
+            legacy.RootElement.GetProperty("Options").GetProperty("AutoRenewTickets").GetBoolean())
+            throw new InvalidOperationException("The managed diagnostics snapshot changed.");
+
+        Keytab keytab = CreateKeytab();
+        using var keytabClient = KerberosClient.WithKeytab(Username, Realm, keytab, configuration,
+            new() { AssumePreauthentication = true, AutoRenewTickets = false });
+        AssertFixture("print-keytab", NormalizeSessionId(Print(keytabClient)));
+
+        var cache = CredentialCache.Decode(Convert.FromHexString(File.ReadAllText(Reference("ccache.hex")).Trim()));
+        using var fileClient = KerberosClient.FromCredentialCache(cache, configuration, new() { AutoRenewTickets = false });
+        output.GetStringBuilder().Clear();
+        await fileClient.DiagnosticsAsync(output);
+        AssertFixture("diagnostics-file", output.ToString());
+
+        await CheckDnsAndEnctypesAsync(configuration, keytab);
+        await CheckSessionLifecycleAsync(configuration);
+        await CheckDisposalAsync(configuration);
+    }
+
+    private static async Task CheckDnsAndEnctypesAsync(KerberosConfiguration configuration, Keytab keytab)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var resolver = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        string firstRow = File.ReadLines(Reference("credential-times.txt")).First();
+        var identity = KerberosCredentials.DecodeGoGob(Convert.FromHexString(firstRow.AsSpan(0, firstRow.IndexOf('\t'))));
+        identity.DisplayName = "Seeded identity <&> 😀";
+        identity.SetAttribute("ignored", "synthetic-private-attribute");
+        identity.AddAuthorizationAttribute("synthetic-private-authorization");
+        using var client = KerberosClient.WithCredentials(identity.WithKeytab(keytab), WithResolver(configuration, resolver),
+            new() { AssumePreauthentication = true, DisablePaFxFast = true, AutoRenewTickets = false });
+        identity.DisplayName = "Edited after construction";
+        identity.WithPassword(Password);
+        using var output = new StringWriter();
+        Task responder = ReplyToDnsAsync(resolver, deadline.Token);
+        string details = Print(client);
+        await ExpectDiagnosticsErrorAsync(client, output, "diagnostics-keytab-error", deadline.Token);
+        await responder;
+        string diagnostics = output.ToString();
+        AssertFixture("diagnostics-keytab", diagnostics);
+        if (details != diagnostics[..diagnostics.IndexOf("UDP KDCs:", StringComparison.Ordinal)] || resolver.Available != 0)
+            throw new InvalidOperationException("Print performed DNS discovery or emitted unexpected sections.");
+    }
+
+    private static async Task CheckSessionLifecycleAsync(KerberosConfiguration configuration)
+    {
+        var clock = new ManualClock(new(2026, 11, 25, 9, 8, 7, TimeSpan.Zero));
+        var kdc = new FixtureKdc(clock);
+        using var client = KerberosClient.WithPassword("fixture", Realm, Password, configuration,
+            new() { TimeProvider = clock, Transport = kdc, AutoRenewTickets = false });
+
+        await client.LoginAsync();
+        AssertFixture("print-session", PrintedSessions(client));
+        clock.UtcNow = clock.UtcNow.AddMinutes(51);
+        _ = await client.GetTicketGrantingTicketAsync();
+        AssertSession(client, "2026-11-25T10:59:07Z", "2026-11-25T10:04:07Z");
+
+        kdc.IncludeKeyExpiration = false;
+        await client.AsExchangeAsync(client.CreateAsRequest());
+        AssertSession(client, "2026-11-25T10:59:07Z", "0001-01-01T00:00:00Z");
+        if (kdc.RequestCount != 3)
+            throw new InvalidOperationException("Reading TGT session metadata made an unexpected exchange.");
+    }
+
+    private static void AssertSession(KerberosClient client, string endTime, string keyExpiration)
+    {
+        using var sessions = JsonDocument.Parse(PrintedSessions(client));
+        var session = sessions.RootElement.EnumerateArray().Single();
+        if (session.GetProperty("Realm").GetString() != Realm || session.GetProperty("EndTime").GetString() != endTime ||
+            session.GetProperty("SessionKeyExpiration").GetString() != keyExpiration)
+            throw new InvalidOperationException("TGT session metadata did not follow session replacement and renewal.");
+    }
+
+    private static string PrintedSessions(KerberosClient client)
+    {
+        string details = Print(client);
+        const string sessionLabel = "TGT Sessions:\n";
+        int start = details.IndexOf(sessionLabel, StringComparison.Ordinal) + sessionLabel.Length;
+        int end = details.IndexOf("\nService ticket cache:", StringComparison.Ordinal);
+        return details[start..end];
+    }
+
+    private static async Task CheckDisposalAsync(KerberosConfiguration configuration)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var alreadyCancelled = new CancellationTokenSource();
+        alreadyCancelled.Cancel();
+        using var resolver = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        await using var client = KerberosClient.WithPassword("fixture", Realm, Password, WithResolver(configuration, resolver));
+        using var output = new StringWriter();
+        await ExpectCancellationAsync(client.DiagnosticsAsync(output, alreadyCancelled.Token));
+        if (output.GetStringBuilder().Length != 0 || resolver.Available != 0)
+            throw new InvalidOperationException("A cancelled diagnostic wrote output or queried DNS.");
+
+        Task diagnostic = client.DiagnosticsAsync(output, deadline.Token);
+        await resolver.ReceiveAsync(deadline.Token);
+        await client.DisposeAsync().AsTask().WaitAsync(deadline.Token);
+        await ExpectCancellationAsync(diagnostic.WaitAsync(deadline.Token));
+
+        try { client.Print(output); }
+        catch (ObjectDisposedException) { return; }
+        throw new InvalidOperationException("A disposed client printed details.");
+    }
+
+    private static async Task ExpectCancellationAsync(Task operation)
+    {
+        try { await operation; }
+        catch (OperationCanceledException) { return; }
+        throw new InvalidOperationException("Diagnostics completed despite cancellation.");
+    }
+
+    private static async Task ReplyToDnsAsync(UdpClient resolver, CancellationToken token)
+    {
+        byte[] name = DnsDiscoveryTests.WireName("_kerberos._udp.SMB.TEST");
+        for (int lookup = 1; lookup <= 2; lookup++)
+        {
+            UdpReceiveResult query = await resolver.ReceiveAsync(token);
+            if (!query.Buffer.AsSpan(12).StartsWith(name))
+                throw new InvalidOperationException("Diagnostics did not query the UDP service for both KDC sections.");
+            int count = lookup == 1 ? 10 : 2;
+            var answers = Enumerable.Range(1, count).Reverse().SelectMany(index =>
+                DnsDiscoveryTests.Answer($"lookup-{lookup}-kdc-{index}.fixture", (ushort)(8800 + index), (ushort)index));
+            byte[] response = [.. query.Buffer, .. answers];
+            response[2] = 0x81;
+            response[3] = 0x80;
+            BinaryPrimitives.WriteUInt16BigEndian(response.AsSpan(6), (ushort)count);
+            await resolver.SendAsync(response, query.RemoteEndPoint, token);
+        }
+    }
+
+    private static KerberosConfiguration WithResolver(KerberosConfiguration configuration, UdpClient resolver)
+        => configuration with
+        {
+            Defaults = configuration.Defaults with { DnsLookupKdc = true },
+            DnsResolvers = [new("127.0.0.1", ((IPEndPoint)resolver.Client.LocalEndPoint!).Port)]
+        };
+
+    private static Keytab CreateKeytab()
+    {
+        var keytab = new Keytab();
+        var timestamp = new DateTimeOffset(2026, 11, 25, 9, 8, 7, TimeSpan.FromMinutes(-210)).AddTicks(1_234_567);
+        keytab.AddEntry("different/principal", Realm, Password, timestamp, 2, EncryptionType.Aes128CtsHmacSha1);
+        keytab.AddEntry("different/principal", Realm, Password, timestamp, 3, EncryptionType.Aes256CtsHmacSha1);
+        keytab.AddEntry("alice", "OTHER.TEST", Password, timestamp, 4, EncryptionType.Aes256CtsHmacSha384);
+        return keytab;
+    }
+
+    private static async Task ExpectDiagnosticsErrorAsync(KerberosClient client, TextWriter output, string fixture,
+        CancellationToken token = default)
+    {
+        try { await client.DiagnosticsAsync(output, token); }
+        catch (KerberosException exception) when (exception.Code == KerberosErrorCode.Generic)
+        {
+            AssertFixture(fixture, exception.Message);
+            return;
+        }
+        throw new InvalidOperationException("Diagnostics did not report the expected errors.");
+    }
+
+    private static string Print(KerberosClient client)
+    {
+        using var writer = new StringWriter { NewLine = "\r\n" };
+        client.Print(writer);
+        return writer.ToString();
+    }
+
+    private static string NormalizeSessionId(string details)
+    {
+        const string label = "  \"SessionID\": \"";
+        int start = details.IndexOf(label, StringComparison.Ordinal) + label.Length;
+        int stop = details.IndexOf('"', start);
+        if (!Guid.TryParseExact(details[start..stop], "D", out _))
+            throw new InvalidOperationException("The client did not generate a session ID.");
+        return string.Concat(details.AsSpan(0, start), "fixture-session-id", details.AsSpan(stop));
+    }
+
+    private static string Reference(string name) => Path.Combine(AppContext.BaseDirectory, "Reference", name);
+
+    private static void AssertFixture(string name, string actual)
+    {
+        byte[] expected = File.ReadAllBytes(Reference($"client-{name}.txt"));
+        if (name == "diagnostics-file")
+            expected = Encoding.UTF8.GetBytes(CredentialCacheIdentityTests.LocalizeCacheFixtureTimes(Encoding.UTF8.GetString(expected)));
+        if (!expected.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(actual)))
+            throw new InvalidOperationException($"Client diagnostics differ from Go fixture {name}.\nExpected\n{Encoding.UTF8.GetString(expected)}\nActual\n{actual}");
+    }
+
+    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
+    private sealed class FixtureKdc(ManualClock clock) : IKdcTransport
+    {
+        private static readonly EncryptionKey SessionKey = new(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
+        public int RequestCount { get; private set; }
+        public bool IncludeKeyExpiration { get; set; } = true;
+
+        public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            KdcRequest request = KdcRequest.Decode(encoded);
+            bool initial = request.Type == KdcRequestType.Authentication;
+            PrincipalName principal = request.Body.Client!;
+            PrincipalName service = request.Body.Service!;
+            EncryptionKey key = initial
+                ? KerberosCryptography.StringToKey(SessionKey.Type, Password, principal.GetSalt(realm))
+                : SessionKey;
+            DateTimeOffset now = clock.UtcNow;
+            var part = new KdcReplyPart(SessionKey, request.Body.Nonce, default, now, now.AddHours(1), realm, service)
+            {
+                KeyExpiration = IncludeKeyExpiration ? now.AddMinutes(5) : null,
+                RenewUntil = now.AddHours(3),
+                ApplicationTag = initial ? 25 : 26
+            };
+            var ticket = new Ticket(5, realm, service, new(SessionKey.Type, 1, [1, 2, 3]));
+            var reply = new KdcReply(request.Type, realm, principal, ticket,
+                KerberosCryptography.Encrypt(part.Encode(), key, initial ? 3u : 8u));
+            return ValueTask.FromResult(reply.Encode());
+        }
+    }
+}

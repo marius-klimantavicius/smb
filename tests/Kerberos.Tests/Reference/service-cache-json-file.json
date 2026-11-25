@@ -1,0 +1,16 @@
+[
+  {
+    "SPN": "HTTP/host.test.gokrb5",
+    "AuthTime": "2017-07-12T17:25:34Z",
+    "StartTime": "2017-07-12T17:26:38Z",
+    "EndTime": "2017-07-13T05:25:34Z",
+    "RenewTill": "2017-07-13T17:25:28Z"
+  },
+  {
+    "SPN": "krbtgt/TEST.GOKRB5",
+    "AuthTime": "2017-07-12T17:25:34Z",
+    "StartTime": "2017-07-12T17:25:34Z",
+    "EndTime": "2017-07-13T05:25:34Z",
+    "RenewTill": "2017-07-13T17:25:28Z"
+  }
+]

@@ -1,0 +1,152 @@
+Credentials:
+{
+  "Username": "testuser1",
+  "DisplayName": "",
+  "Realm": "TEST.GOKRB5",
+  "Keytab": false,
+  "Password": false,
+  "ValidUntil": "0001-01-01T00:00:00Z",
+  "Authenticated": false,
+  "Human": false,
+  "AuthTime": "0001-01-01T00:00:00Z",
+  "SessionID": ""
+}
+TGT Sessions:
+[
+  {
+    "Realm": "TEST.GOKRB5",
+    "AuthTime": "2017-07-12T17:25:34Z",
+    "EndTime": "2017-07-13T05:25:34Z",
+    "RenewTill": "2017-07-13T17:25:28Z",
+    "SessionKeyExpiration": "0001-01-01T00:00:00Z"
+  }
+]
+Service ticket cache:
+[
+  {
+    "SPN": "HTTP/host.test.gokrb5",
+    "AuthTime": "2017-07-12T17:25:34Z",
+    "StartTime": "2017-07-12T17:26:38Z",
+    "EndTime": "2017-07-13T05:25:34Z",
+    "RenewTill": "2017-07-13T17:25:28Z"
+  },
+  {
+    "SPN": "krbtgt/TEST.GOKRB5",
+    "AuthTime": "2017-07-12T17:25:34Z",
+    "StartTime": "2017-07-12T17:25:34Z",
+    "EndTime": "2017-07-13T05:25:34Z",
+    "RenewTill": "2017-07-13T17:25:28Z"
+  }
+]
+Settings:
+{
+  "DisablePAFXFast": false,
+  "AssumePreAuthentication": false
+}
+Krb5 config:
+{
+  "LibDefaults": {
+    "AllowWeakCrypto": false,
+    "Canonicalize": false,
+    "CCacheType": 4,
+    "Clockskew": 300000000000,
+    "DefaultClientKeytabName": "/fixture/client.keytab",
+    "DefaultKeytabName": "/etc/krb5.keytab",
+    "DefaultRealm": "TEST.GOKRB5",
+    "DefaultTGSEnctypes": [
+      "aes256-cts-hmac-sha1-96",
+      "aes128-cts-hmac-sha1-96",
+      "des3-cbc-sha1",
+      "arcfour-hmac-md5",
+      "camellia256-cts-cmac",
+      "camellia128-cts-cmac",
+      "des-cbc-crc",
+      "des-cbc-md5",
+      "des-cbc-md4"
+    ],
+    "DefaultTktEnctypes": [
+      "aes256-cts-hmac-sha384-192",
+      "aes128-cts-hmac-sha1-96",
+      "des-cbc-md5",
+      "aes256-cts-hmac-sha1-96"
+    ],
+    "DefaultTGSEnctypeIDs": [
+      18,
+      17,
+      23
+    ],
+    "DefaultTktEnctypeIDs": [
+      20,
+      17,
+      18
+    ],
+    "DNSCanonicalizeHostname": true,
+    "DNSLookupKDC": false,
+    "DNSLookupRealm": false,
+    "ExtraAddresses": null,
+    "Forwardable": false,
+    "IgnoreAcceptorHostname": false,
+    "K5LoginAuthoritative": false,
+    "K5LoginDirectory": "/fixture",
+    "KDCDefaultOptions": {
+      "Bytes": "AAAAEA==",
+      "BitLength": 32
+    },
+    "KDCTimeSync": 1,
+    "NoAddresses": true,
+    "PermittedEnctypes": [
+      "aes256-cts-hmac-sha1-96",
+      "aes128-cts-hmac-sha1-96",
+      "des3-cbc-sha1",
+      "arcfour-hmac-md5",
+      "camellia256-cts-cmac",
+      "camellia128-cts-cmac",
+      "des-cbc-crc",
+      "des-cbc-md5",
+      "des-cbc-md4"
+    ],
+    "PermittedEnctypeIDs": [
+      18,
+      17,
+      23
+    ],
+    "PreferredPreauthTypes": [
+      16,
+      17,
+      18,
+      20,
+      16
+    ],
+    "Proxiable": false,
+    "RDNS": true,
+    "RealmTryDomains": -1,
+    "RenewLifetime": 0,
+    "SafeChecksumType": 8,
+    "TicketLifetime": 86400000000000,
+    "UDPPreferenceLimit": 1465,
+    "VerifyAPReqNofail": false
+  },
+  "Realms": [
+    {
+      "Realm": "TEST.GOKRB5",
+      "AdminServer": null,
+      "DefaultDomain": "",
+      "KDC": [
+        "127.0.0.1:0088"
+      ],
+      "KPasswdServer": null,
+      "MasterKDC": null
+    }
+  ],
+  "DomainRealm": {
+    ".fixture": "TEST.GOKRB5"
+  }
+}
+Keytab:
+null
+UDP KDCs: {
+  "1": "127.0.0.1:0088"
+}
+TCP KDCs: {
+  "1": "127.0.0.1:0088"
+}

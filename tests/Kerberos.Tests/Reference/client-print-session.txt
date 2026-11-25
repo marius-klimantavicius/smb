@@ -1,0 +1,9 @@
+[
+  {
+    "Realm": "SMB.TEST",
+    "AuthTime": "2026-11-25T09:08:07Z",
+    "EndTime": "2026-11-25T10:08:07Z",
+    "RenewTill": "2026-11-25T12:08:07Z",
+    "SessionKeyExpiration": "2026-11-25T09:13:07Z"
+  }
+]

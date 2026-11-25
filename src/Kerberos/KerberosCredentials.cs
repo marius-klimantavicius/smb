@@ -228,9 +228,11 @@ public sealed class KerberosCredentials
     }
 
     /// <summary>Returns the redacted identity metadata as gokrb5-compatible JSON.</summary>
-    public string ToJson() => GoJson.SerializeIndented(new
+    public string ToJson() => ToJson(HasKeytab, HasPassword);
+
+    internal string ToJson(bool hasKeytab, bool hasPassword) => GoJson.SerializeIndented(new
     {
-        Username, DisplayName, Realm, Keytab = HasKeytab, Password = HasPassword,
+        Username, DisplayName, Realm, Keytab = hasKeytab, Password = hasPassword,
         ValidUntil = GoJson.FormatTime(ValidUntil, GoValidUntil), Authenticated, Human,
         AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime), SessionID = SessionIdText
     });

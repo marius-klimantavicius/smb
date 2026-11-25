@@ -1,0 +1,4 @@
+default_tkt_enctypes specifies 20 but this enctype is not available in the client's keytab
+preferred_preauth_types specifies 16 but this enctype is not available in the client's keytab
+preferred_preauth_types specifies 20 but this enctype is not available in the client's keytab
+preferred_preauth_types specifies 16 but this enctype is not available in the client's keytab

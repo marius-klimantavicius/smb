@@ -10,6 +10,7 @@ internal static class ClientConfigurationTests
 
     internal static async Task RunAsync()
     {
+        CheckSettingsJson();
         var emptyRealm = new KerberosRealmConfiguration(Realm);
         var populatedRealm = emptyRealm with { Kdcs = ["kdc.fixture:88"] };
         var configured = new KerberosConfiguration { Defaults = new() { DefaultRealm = Realm }, Realms = [populatedRealm] };
@@ -73,6 +74,29 @@ internal static class ClientConfigurationTests
         {
             CheckConfiguration(client, "expired cached session", null);
             await ExpectKerberosErrorAsync(() => client.LoginAsync(), KerberosErrorCode.NoKey);
+        }
+    }
+
+    private static void CheckSettingsJson()
+    {
+        var options = new KerberosClientOptions
+        {
+            AutoRenewTickets = false,
+            TimeProvider = new FixedClock(DateTimeOffset.UnixEpoch),
+            Transport = new StubTransport(),
+            Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger.")
+        };
+        foreach (string fast in new[] { "false", "true" })
+        foreach (string preauthentication in new[] { "false", "true" })
+        {
+            string expected = $"{{\n  \"DisablePAFXFast\": {fast},\n  \"AssumePreAuthentication\": {preauthentication}\n}}";
+            string actual = (options with
+            {
+                DisablePaFxFast = bool.Parse(fast),
+                AssumePreauthentication = bool.Parse(preauthentication)
+            }).ToJson();
+            if (!string.Equals(expected, actual, StringComparison.Ordinal))
+                throw new InvalidOperationException($"Expected settings JSON {expected}, received {actual}.");
         }
     }
 

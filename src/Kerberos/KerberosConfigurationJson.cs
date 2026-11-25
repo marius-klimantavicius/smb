@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 
 namespace Smb.Kerberos;
 
@@ -10,8 +9,6 @@ public sealed partial record KerberosConfiguration
 {
     private static readonly HashSet<string> WeakEncryptionTypes = new(
         SplitFields(KerberosLibraryDefaults.WeakEncryptionTypes), StringComparer.Ordinal);
-    private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
-        (left, right) => left.AsSpan().SequenceCompareTo(right));
 
     /// <summary>Returns the configuration as gokrb5-compatible JSON.</summary>
     public string ToJson()
@@ -73,7 +70,7 @@ public sealed partial record KerberosConfiguration
                 KPasswdServer = NullIfEmpty(realm.GetPasswordServersForJson()),
                 MasterKDC = NullIfEmpty(realm.MasterKdcs)
             }),
-            DomainRealm = DomainRealms.OrderBy(entry => Encoding.UTF8.GetBytes(entry.Key), Utf8ByteOrder)
+            DomainRealm = GoJson.OrderByKey(DomainRealms)
                 .ToDictionary(entry => entry.Key, entry => entry.Value)
         };
 
@@ -84,7 +81,7 @@ public sealed partial record KerberosConfiguration
 
     private static IReadOnlyList<string>? NullIfEmpty(IReadOnlyList<string> values) => values.Count == 0 ? null : values;
 
-    private static IReadOnlyList<EncryptionType>? JsonEncryptionTypeIds(IReadOnlyList<string> names, bool allowWeak)
+    internal static IReadOnlyList<EncryptionType>? JsonEncryptionTypeIds(IReadOnlyList<string> names, bool allowWeak)
     {
         var ids = KerberosLibraryDefaults.ResolveEncryptionTypes(allowWeak ? names : names.Where(name => !WeakEncryptionTypes.Contains(name)));
         return ids.Count == 0 ? null : ids;

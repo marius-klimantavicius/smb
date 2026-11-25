@@ -1,0 +1,4 @@
+error when resolving KDCs for UDP communication: no KDCs defined in configuration for realm SMB.TEST
+no KDCs resolved for communication via UDP.
+error when resolving KDCs for TCP communication: no KDCs defined in configuration for realm SMB.TEST
+no KDCs resolved for communication via TCP.

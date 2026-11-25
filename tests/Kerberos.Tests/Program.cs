@@ -374,6 +374,8 @@ Equal(1, acceptedCount);
 replay.ClearOldEntries(TimeSpan.FromTicks(-1));
 Equal(false, replay.IsReplay(application, unique));
 await ClientLifecycleTests.CancellationAsync();
+await ServiceCacheMetadataTests.RunAsync();
+await ClientDiagnosticsTests.RunAsync();
 await ClientConfigurationTests.RunAsync();
 await KdcTransportTests.RunAsync();
 await DnsDiscoveryTests.RunAsync();

@@ -23,6 +23,7 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `credential-times.txt` | `TZ=UTC credentials_oracle.go times` emits Go gob and JSON for nanosecond identity timestamps with UTC, fractional-hour, and sub-minute offsets. The JSON columns cover the original identity and separate edits to each timestamp. Set `KERBEROS_TEST_WRITE_IDENTITY_TIME_GOBS` to an output path and pass it after `times` to verify all six managed snapshots in Go. |
 | `credential-json-*.json` | `credential_json_oracle.go` writes exact `Credentials.JSON` bytes for empty metadata, Unicode and positive offsets, and redacted password and keytab identities with escaped text and negative and UTC offsets. |
 | `keytab-json-*.json` | `keytab_json_oracle.go` writes exact redacted `Keytab.JSON` bytes for a new keytab, synthetic entries with Unicode, escaped text and fixed offsets, and the decoded service fixture in UTC. |
+| `service-cache-json-*.json` | `service_cache_json_oracle.go` writes exact redacted `client.Cache.JSON` bytes for a new cache, entries with Unicode map keys and fixed offsets, and removal by key. It also captures the service cache section of `Client.Print` after importing the synthetic FILE cache in UTC. |
 | `credential-metadata-gob` | `credential_metadata_oracle.go` verifies registered application metadata in Go. Set `KERBEROS_TEST_WRITE_METADATA_GOB` when running the managed checks to write a C#-authored snapshot and a Go-fixture round trip, then pass each output path to the Go oracle. |
 | `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers. It captures Go's noncanonical v1 keytab re-encoding separately. |
 | `ccache-identity.txt` | `ccache_identity_oracle.go` generates a FILE v4 cache with a multi-component default principal and emits its Go JSON and gob identity snapshots, followed by a gob containing initialized empty maps. Set `KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB` to a file path when running the managed checks and pass that path to the oracle to verify the four nil and empty map combinations in Go. |
@@ -30,6 +31,7 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `configuration-default.json`, `configuration-populated.json` | `configuration_oracle.go` emits `config.Config.JSON` from the pinned Go module. The default fixture substitutes portable placeholders for the process account's UID and home directory. The populated fixture loads `configuration-populated.conf`. |
 | `configuration-endpoint-order.conf` | The shared fixture for `configuration_endpoint_order_oracle.go` and the managed configuration tests. Both check that the selected realm's public list and JSON follow the reverse of each returned preference order. |
 | `client-configuration.txt` | `client_configuration_oracle.go` records `client.IsConfigured` and checks failed `Login` preflight against the same errors. Pass the path to `ccache.hex` to include the cached session cases. |
+| `client-print-*.txt`, `client-diagnostics-*.txt` | `client_diagnostics_oracle.go` compares `Client.Print` and `Diagnostics` using `client-diagnostics.conf`, a seeded identity, FILE cache state, a local KDC reply, and local DNS responses. Only the generated password and keytab constructor session IDs are normalized. |
 
 To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.22.2, where the reference runner can supply deterministic fixture randomness.
 
@@ -49,6 +51,10 @@ go -C /path/to/gokrb5/v8 run \
 ```
 
 Regenerate the keytab JSON fixtures with the same command, using `keytab_json_oracle.go` and setting `TZ=UTC`.
+
+Regenerate the service cache JSON fixtures with the same command, using `service_cache_json_oracle.go`.
+
+Regenerate the client reports with `client_diagnostics_oracle.go`, passing the absolute reference directory and optionally a separate destination directory. The oracle records FILE timestamps in UTC. The managed tests compare those instants using the local UTC offsets at the time of each entry, as Go does when decoding the same FILE cache.
 
 Regenerate the flag fixtures from the pinned Go module.
 

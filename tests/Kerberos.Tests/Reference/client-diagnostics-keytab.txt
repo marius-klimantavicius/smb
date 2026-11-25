@@ -1,0 +1,189 @@
+Credentials:
+{
+  "Username": "fixture",
+  "DisplayName": "Seeded identity \u003c\u0026\u003e 😀",
+  "Realm": "SMB.TEST",
+  "Keytab": true,
+  "Password": false,
+  "ValidUntil": "2026-01-02T09:08:07.987654321-03:30",
+  "Authenticated": true,
+  "Human": false,
+  "AuthTime": "2026-01-02T03:04:05.123456789Z",
+  "SessionID": "identity-times"
+}
+TGT Sessions:
+null
+Service ticket cache:
+null
+Settings:
+{
+  "DisablePAFXFast": true,
+  "AssumePreAuthentication": true
+}
+Krb5 config:
+{
+  "LibDefaults": {
+    "AllowWeakCrypto": false,
+    "Canonicalize": false,
+    "CCacheType": 4,
+    "Clockskew": 300000000000,
+    "DefaultClientKeytabName": "/fixture/client.keytab",
+    "DefaultKeytabName": "/etc/krb5.keytab",
+    "DefaultRealm": "TEST.GOKRB5",
+    "DefaultTGSEnctypes": [
+      "aes256-cts-hmac-sha1-96",
+      "aes128-cts-hmac-sha1-96",
+      "des3-cbc-sha1",
+      "arcfour-hmac-md5",
+      "camellia256-cts-cmac",
+      "camellia128-cts-cmac",
+      "des-cbc-crc",
+      "des-cbc-md5",
+      "des-cbc-md4"
+    ],
+    "DefaultTktEnctypes": [
+      "aes256-cts-hmac-sha384-192",
+      "aes128-cts-hmac-sha1-96",
+      "des-cbc-md5",
+      "aes256-cts-hmac-sha1-96"
+    ],
+    "DefaultTGSEnctypeIDs": [
+      18,
+      17,
+      23
+    ],
+    "DefaultTktEnctypeIDs": [
+      20,
+      17,
+      18
+    ],
+    "DNSCanonicalizeHostname": true,
+    "DNSLookupKDC": true,
+    "DNSLookupRealm": false,
+    "ExtraAddresses": null,
+    "Forwardable": false,
+    "IgnoreAcceptorHostname": false,
+    "K5LoginAuthoritative": false,
+    "K5LoginDirectory": "/fixture",
+    "KDCDefaultOptions": {
+      "Bytes": "AAAAEA==",
+      "BitLength": 32
+    },
+    "KDCTimeSync": 1,
+    "NoAddresses": true,
+    "PermittedEnctypes": [
+      "aes256-cts-hmac-sha1-96",
+      "aes128-cts-hmac-sha1-96",
+      "des3-cbc-sha1",
+      "arcfour-hmac-md5",
+      "camellia256-cts-cmac",
+      "camellia128-cts-cmac",
+      "des-cbc-crc",
+      "des-cbc-md5",
+      "des-cbc-md4"
+    ],
+    "PermittedEnctypeIDs": [
+      18,
+      17,
+      23
+    ],
+    "PreferredPreauthTypes": [
+      16,
+      17,
+      18,
+      20,
+      16
+    ],
+    "Proxiable": false,
+    "RDNS": true,
+    "RealmTryDomains": -1,
+    "RenewLifetime": 0,
+    "SafeChecksumType": 8,
+    "TicketLifetime": 86400000000000,
+    "UDPPreferenceLimit": 1465,
+    "VerifyAPReqNofail": false
+  },
+  "Realms": [
+    {
+      "Realm": "TEST.GOKRB5",
+      "AdminServer": null,
+      "DefaultDomain": "",
+      "KDC": [
+        "127.0.0.1:0088"
+      ],
+      "KPasswdServer": null,
+      "MasterKDC": null
+    }
+  ],
+  "DomainRealm": {
+    ".fixture": "TEST.GOKRB5"
+  }
+}
+Keytab:
+{
+  "Entries": [
+    {
+      "Principal": {
+        "Realm": "SMB.TEST",
+        "Components": [
+          "different",
+          "principal"
+        ],
+        "NameType": 1
+      },
+      "Timestamp": "2026-11-25T09:08:07.1234567-03:30",
+      "KVNO8": 2,
+      "Key": {
+        "KeyType": 17
+      },
+      "KVNO": 2
+    },
+    {
+      "Principal": {
+        "Realm": "SMB.TEST",
+        "Components": [
+          "different",
+          "principal"
+        ],
+        "NameType": 1
+      },
+      "Timestamp": "2026-11-25T09:08:07.1234567-03:30",
+      "KVNO8": 3,
+      "Key": {
+        "KeyType": 18
+      },
+      "KVNO": 3
+    },
+    {
+      "Principal": {
+        "Realm": "OTHER.TEST",
+        "Components": [
+          "alice"
+        ],
+        "NameType": 1
+      },
+      "Timestamp": "2026-11-25T09:08:07.1234567-03:30",
+      "KVNO8": 4,
+      "Key": {
+        "KeyType": 20
+      },
+      "KVNO": 4
+    }
+  ]
+}
+UDP KDCs: {
+  "1": "lookup-1-kdc-1.fixture:8801",
+  "10": "lookup-1-kdc-10.fixture:8810",
+  "2": "lookup-1-kdc-2.fixture:8802",
+  "3": "lookup-1-kdc-3.fixture:8803",
+  "4": "lookup-1-kdc-4.fixture:8804",
+  "5": "lookup-1-kdc-5.fixture:8805",
+  "6": "lookup-1-kdc-6.fixture:8806",
+  "7": "lookup-1-kdc-7.fixture:8807",
+  "8": "lookup-1-kdc-8.fixture:8808",
+  "9": "lookup-1-kdc-9.fixture:8809"
+}
+TCP KDCs: {
+  "1": "lookup-2-kdc-1.fixture:8801",
+  "2": "lookup-2-kdc-2.fixture:8802"
+}
