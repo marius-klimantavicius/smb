@@ -99,6 +99,20 @@ GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle -run '^TestFileClose$' -v -
 
 The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
 
+## Pinned Go context deadlines
+
+Run this oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. It runs the synthetic SMB peer over loopback TCP. [Go deadline oracle](Reference/context-deadline_test.go)
+
+```sh
+mkdir -p cmd/context-deadline-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/context-deadline_test.go" cmd/context-deadline-oracle/
+go test ./cmd/context-deadline-oracle -run '^TestContextDeadline$' -v -count=1 -timeout=20s
+```
+
+The Go cases cover deadline expiry and manual cancellation before and during negotiation and a file READ. `errors.Is(contextError.Err, context.DeadlineExceeded)` and `contextError.Timeout()` agree in each case. The managed loopback cases expect the corresponding `SmbContextException.IsTimeout` result and verify the late READ cannot change the caller's buffer. Explicit close reports the share context error, and managed disposal still closes the handle. The offline runner also verifies cancellation ordering, timer disposal, a 60-day deadline and sub-millisecond rounding with a controlled `TimeProvider`. [Managed deadline tests](DeadlineTests.cs)
+
 ## Pinned Go file timestamp vectors
 
 `Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, directory enumeration, and both timestamp setters. Regenerate the vectors from the same checkout.

@@ -59,11 +59,16 @@ public sealed partial class SmbFile : Stream
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(share.ContextToken, cancellationToken);
-        await AcquireAsync("read", scope.Token).ConfigureAwait(false);
+        using var scope = new CancellationScope(share.Context, cancellationToken);
+        return await ReadCoreAsync(buffer, scope.Context).ConfigureAwait(false);
+    }
+
+    private async ValueTask<int> ReadCoreAsync(Memory<byte> buffer, OperationCancellation cancellation)
+    {
+        await AcquireAsync("read", cancellation).ConfigureAwait(false);
         try
         {
-            int count = await ReadAtAsync(buffer, position, scope.Token).ConfigureAwait(false);
+            (int count, _) = await ReadAtCoreAsync(position, buffer.Length, buffer, null, cancellation).ConfigureAwait(false);
             position = unchecked(position + count);
             return count;
         }
@@ -81,7 +86,13 @@ public sealed partial class SmbFile : Stream
 
     public async ValueTask<int> ReadAtAsync(Memory<byte> buffer, long offset, CancellationToken cancellationToken = default)
     {
-        (int count, _) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, cancellationToken).ConfigureAwait(false);
+        using var scope = new CancellationScope(share.Context, cancellationToken);
+        return await ReadAtWithContextAsync(buffer, offset, scope.Context).ConfigureAwait(false);
+    }
+
+    internal async ValueTask<int> ReadAtWithContextAsync(Memory<byte> buffer, long offset, OperationCancellation cancellation)
+    {
+        (int count, _) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, cancellation).ConfigureAwait(false);
         return count;
     }
 
@@ -93,11 +104,16 @@ public sealed partial class SmbFile : Stream
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(share.ContextToken, cancellationToken);
-        await AcquireAsync("write", scope.Token).ConfigureAwait(false);
+        using var scope = new CancellationScope(share.Context, cancellationToken);
+        await WriteCoreAsync(buffer, scope.Context).ConfigureAwait(false);
+    }
+
+    internal async ValueTask WriteCoreAsync(ReadOnlyMemory<byte> buffer, OperationCancellation cancellation)
+    {
+        await AcquireAsync("write", cancellation).ConfigureAwait(false);
         try
         {
-            int count = await WriteAtAsync(buffer, position, scope.Token).ConfigureAwait(false);
+            int count = await WriteAtCoreAsync(buffer, position, cancellation).ConfigureAwait(false);
             position = unchecked(position + count);
         }
         catch (SmbPathException)
@@ -115,6 +131,13 @@ public sealed partial class SmbFile : Stream
     public async ValueTask<int> WriteAtAsync(ReadOnlyMemory<byte> buffer, long offset,
         CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(share.Context, cancellationToken);
+        return await WriteAtCoreAsync(buffer, offset, scope.Context).ConfigureAwait(false);
+    }
+
+    private async ValueTask<int> WriteAtCoreAsync(ReadOnlyMemory<byte> buffer, long offset,
+        OperationCancellation cancellation)
+    {
         if (offset < 0)
             throw new SmbPathException("write", Name,
                 new ArgumentOutOfRangeException(nameof(offset), offset, "The file offset must be non-negative."));
@@ -131,7 +154,7 @@ public sealed partial class SmbFile : Stream
 
                 byte[] packet = ClientRequestWire.EncodeWritePrefix(
                     new(0, (uint)amount, checked((ulong)(offset + sent)), id, 0, 0, 0, 0, 0, default, default), default);
-                ClientResponse response = await share.ExchangeAsync(CmdWrite, packet, cancellationToken, amount,
+                ClientResponse response = await share.ExchangeAsync(CmdWrite, packet, cancellation, amount,
                     writeBuffer: buffer.Slice(sent, amount))
                     .ConfigureAwait(false);
                 uint count = ClientResponseWire.DecodeWrite(response.Accept(CmdWrite).Span).Count;
@@ -157,28 +180,34 @@ public sealed partial class SmbFile : Stream
     public override long Seek(long offset, SeekOrigin origin)
     {
         EnsureOpen();
-        return SeekCoreAsync(offset, origin, requireOpen: true, default).GetAwaiter().GetResult();
+        return SeekWithScopeAsync(offset, origin, requireOpen: true, default).GetAwaiter().GetResult();
     }
 
     /// <summary>Changes the file position. Begin and current seeks use the local position even after the handle is closed.</summary>
     public Task<long> SeekAsync(long offset, SeekOrigin origin, CancellationToken cancellationToken = default) =>
-        SeekCoreAsync(offset, origin, requireOpen: false, cancellationToken);
+        SeekWithScopeAsync(offset, origin, requireOpen: false, cancellationToken);
 
-    private async Task<long> SeekCoreAsync(long offset, SeekOrigin origin, bool requireOpen,
+    private async Task<long> SeekWithScopeAsync(long offset, SeekOrigin origin, bool requireOpen,
         CancellationToken cancellationToken)
     {
         bool needsOpenHandle = requireOpen || origin == SeekOrigin.End;
-        using var scope = new CancellationScope(needsOpenHandle ? share.ContextToken : default, cancellationToken);
-        await AcquireAsync("seek", scope.Token).ConfigureAwait(false);
+        using var scope = new CancellationScope(needsOpenHandle ? share.Context : default, cancellationToken);
+        return await SeekCoreAsync(offset, origin, requireOpen, scope.Context).ConfigureAwait(false);
+    }
+
+    internal async Task<long> SeekCoreAsync(long offset, SeekOrigin origin, bool requireOpen,
+        OperationCancellation cancellation)
+    {
+        await AcquireAsync("seek", cancellation).ConfigureAwait(false);
         try
         {
-            if (needsOpenHandle)
+            if (requireOpen || origin == SeekOrigin.End)
                 EnsureOpen();
             position = origin switch
             {
                 SeekOrigin.Begin => offset,
                 SeekOrigin.Current => position + offset,
-                SeekOrigin.End => await GetLengthAsync(scope.Token).ConfigureAwait(false) + offset,
+                SeekOrigin.End => await GetLengthAsync(cancellation).ConfigureAwait(false) + offset,
                 _ => throw new ArgumentOutOfRangeException(nameof(origin))
             };
             return position;
@@ -195,10 +224,11 @@ public sealed partial class SmbFile : Stream
 
     public async Task<SmbFileStat> StatAsync(CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
             ReadOnlyMemory<byte> info = await QueryInfoAsync(InfoFile, FileAllInformation, MaxTransactSize,
-                cancellationToken).ConfigureAwait(false);
+                scope.Context).ConfigureAwait(false);
             ClientFileAllInformation all = ClientMetadataWire.DecodeAll(info);
             ClientFileStandardInformation standard = all.Standard;
             return all.Basic.Stat(SmbPath.Base(Name), standard.EndOfFile, standard.AllocationSize);
@@ -211,9 +241,10 @@ public sealed partial class SmbFile : Stream
 
     public async Task<SmbFileSystemInfo> StatFileSystemAsync(CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            return await StatFileSystemCoreAsync(cancellationToken).ConfigureAwait(false);
+            return await StatFileSystemCoreAsync(scope.Context).ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -225,10 +256,11 @@ public sealed partial class SmbFile : Stream
 
     public override async Task FlushAsync(CancellationToken cancellationToken)
     {
+        using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
             EnsureOpen();
-            ClientResponse response = await share.ExchangeAsync(CmdFlush, ClientRequestWire.EncodeFlush(id), cancellationToken)
+            ClientResponse response = await share.ExchangeAsync(CmdFlush, ClientRequestWire.EncodeFlush(id), scope.Context)
                 .ConfigureAwait(false);
             ClientResponseWire.DecodeEmpty(CmdFlush, response.Accept(CmdFlush).Span);
         }
@@ -242,10 +274,11 @@ public sealed partial class SmbFile : Stream
 
     public async Task TruncateAsync(long size, CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(share.Context, cancellationToken);
         ArgumentOutOfRangeException.ThrowIfNegative(size);
         try
         {
-            await TruncateCoreAsync(size, cancellationToken).ConfigureAwait(false);
+            await TruncateCoreAsync(size, scope.Context).ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -255,9 +288,10 @@ public sealed partial class SmbFile : Stream
 
     public async Task ChmodAsync(UnixFileMode permissions, CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            await ChmodCoreAsync(permissions, cancellationToken).ConfigureAwait(false);
+            await ChmodCoreAsync(permissions, scope.Context).ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -270,8 +304,13 @@ public sealed partial class SmbFile : Stream
     public async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryAsync(int count = 0,
         CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(share.ContextToken, cancellationToken);
-        await AcquireAsync("readdir", scope.Token).ConfigureAwait(false);
+        using var scope = new CancellationScope(share.Context, cancellationToken);
+        return await ReadDirectoryCoreAsync(count, scope.Context).ConfigureAwait(false);
+    }
+
+    internal async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryCoreAsync(int count, OperationCancellation cancellation)
+    {
+        await AcquireAsync("readdir", cancellation).ConfigureAwait(false);
         try
         {
             EnsureOpen();
@@ -279,7 +318,7 @@ public sealed partial class SmbFile : Stream
             {
                 try
                 {
-                    foreach (SmbFileStat entry in await QueryDirectoryAsync("*", scope.Token).ConfigureAwait(false))
+                    foreach (SmbFileStat entry in await QueryDirectoryAsync("*", cancellation).ConfigureAwait(false))
                         directoryEntries.Enqueue(entry);
                 }
                 catch (SmbResponseException exception) when (exception.Status == StatusNoMoreFiles)
@@ -309,7 +348,13 @@ public sealed partial class SmbFile : Stream
     public async Task<IReadOnlyList<string>> ReadDirectoryNamesAsync(int count = 0,
         CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<SmbFileStat> entries = await ReadDirectoryAsync(count, cancellationToken).ConfigureAwait(false);
+        using var scope = new CancellationScope(share.Context, cancellationToken);
+        return await ReadDirectoryNamesCoreAsync(count, scope.Context).ConfigureAwait(false);
+    }
+
+    internal async Task<IReadOnlyList<string>> ReadDirectoryNamesCoreAsync(int count, OperationCancellation cancellation)
+    {
+        IReadOnlyList<SmbFileStat> entries = await ReadDirectoryCoreAsync(count, cancellation).ConfigureAwait(false);
         return entries.Select(static entry => entry.Name).ToArray();
     }
 
@@ -333,11 +378,11 @@ public sealed partial class SmbFile : Stream
 
     private async Task CloseWithPathAsync(bool explicitClose, CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(explicitClose ? share.ContextToken : default, cancellationToken);
+        using var scope = new CancellationScope(explicitClose ? share.Context : default, cancellationToken);
         bool didClose;
         try
         {
-            didClose = await CloseHandleAsync(scope.Token).ConfigureAwait(false);
+            didClose = await CloseHandleAsync(scope.Context).ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -348,18 +393,18 @@ public sealed partial class SmbFile : Stream
             throw new SmbPathException("close", Name, new ObjectDisposedException(nameof(SmbFile)));
     }
 
-    internal async Task<bool> CloseHandleAsync(CancellationToken token = default)
+    internal async Task<bool> CloseHandleAsync(OperationCancellation cancellation = default)
     {
         if (Volatile.Read(ref closed))
             return false;
 
         try
         {
-            await sequential.WaitAsync(token).ConfigureAwait(false);
+            await sequential.WaitAsync(cancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException error)
         {
-            throw new SmbContextException(error);
+            throw cancellation.CreateException(error);
         }
 
         try
@@ -367,8 +412,7 @@ public sealed partial class SmbFile : Stream
             if (Volatile.Read(ref closed))
                 return false;
 
-            ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), token,
-                useShareContext: false)
+            ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), cancellation)
                 .ConfigureAwait(false);
             _ = ClientResponseWire.DecodeClose(response.Accept(CmdClose).Span);
             Volatile.Write(ref closed, true);
@@ -391,7 +435,7 @@ public sealed partial class SmbFile : Stream
         }
     }
 
-    internal async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryAsync(string pattern, CancellationToken token)
+    internal async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryAsync(string pattern, OperationCancellation token)
     {
         EnsureOpen();
         byte[] packet = ClientRequestWire.EncodeQueryDirectory(FileDirectoryInformation, 0, 0, id,
@@ -404,7 +448,7 @@ public sealed partial class SmbFile : Stream
     }
 
     internal async Task<(ReadOnlyMemory<byte> Output, uint Status)> IoctlAsync(uint control,
-        ReadOnlyMemory<byte> input, int maxOutput, CancellationToken token, bool admitOverflow = false)
+        ReadOnlyMemory<byte> input, int maxOutput, OperationCancellation token, bool admitOverflow = false)
     {
         EnsureOpen();
         int payload = Math.Max(input.Length, maxOutput);
@@ -417,23 +461,21 @@ public sealed partial class SmbFile : Stream
         return (ioctl.Output, response.Header.Status);
     }
 
-    internal async Task SetInfoAsync(byte infoClass, ReadOnlyMemory<byte> data, CancellationToken token,
-        bool useShareContext = true)
+    internal async Task SetInfoAsync(byte infoClass, ReadOnlyMemory<byte> data, OperationCancellation token)
     {
         EnsureOpen();
         CheckTransactSize(data.Length);
         byte[] packet = ClientRequestWire.EncodeSetInfo(new(InfoFile, infoClass, 0, 0, 0, id, data));
 
-        ClientResponse response = await share.ExchangeAsync(CmdSetInfo, packet, token, data.Length,
-            useShareContext: useShareContext)
+        ClientResponse response = await share.ExchangeAsync(CmdSetInfo, packet, token, data.Length)
             .ConfigureAwait(false);
         ClientResponseWire.DecodeEmpty(CmdSetInfo, response.Accept(CmdSetInfo).Span);
     }
 
-    internal Task TruncateCoreAsync(long size, CancellationToken token) =>
+    internal Task TruncateCoreAsync(long size, OperationCancellation token) =>
         SetInfoAsync(FileEndOfFileInformation, ClientMetadataWire.EncodeEndOfFile(size), token);
 
-    internal async Task ChmodCoreAsync(UnixFileMode permissions, CancellationToken token)
+    internal async Task ChmodCoreAsync(UnixFileMode permissions, OperationCancellation token)
     {
         ReadOnlyMemory<byte> info = await QueryInfoAsync(InfoFile, FileBasicInfoClass, 40, token).ConfigureAwait(false);
         if (info.Length < 40)
@@ -447,7 +489,7 @@ public sealed partial class SmbFile : Stream
         await SetInfoAsync(FileBasicInfoClass, bytes, token).ConfigureAwait(false);
     }
 
-    internal async Task<SmbFileSystemInfo> StatFileSystemCoreAsync(CancellationToken token)
+    internal async Task<SmbFileSystemInfo> StatFileSystemCoreAsync(OperationCancellation token)
     {
         ReadOnlyMemory<byte> info = await QueryInfoAsync(InfoFilesystem, FileFsFullSizeInformation, 32, token)
             .ConfigureAwait(false);
@@ -457,7 +499,7 @@ public sealed partial class SmbFile : Stream
         return new(U32(bytes[28..]), U32(bytes[24..]), U64(bytes), U64(bytes[16..]), U64(bytes[8..]));
     }
 
-    private async Task<long> GetLengthAsync(CancellationToken token)
+    private async Task<long> GetLengthAsync(OperationCancellation token)
     {
         ReadOnlyMemory<byte> info = await QueryInfoAsync(InfoFile, FileStandardInfoClass, 24, token)
             .ConfigureAwait(false);
@@ -466,7 +508,7 @@ public sealed partial class SmbFile : Stream
         return (long)U64(info.Span[8..]);
     }
 
-    private async Task<ReadOnlyMemory<byte>> QueryInfoAsync(byte type, byte infoClass, int size, CancellationToken token)
+    private async Task<ReadOnlyMemory<byte>> QueryInfoAsync(byte type, byte infoClass, int size, OperationCancellation token)
     {
         EnsureOpen();
         CheckTransactSize(size);
@@ -478,15 +520,15 @@ public sealed partial class SmbFile : Stream
     }
 
     internal async ValueTask<bool> ReadFileWindowAsync(ArrayBufferWriter<byte> output, long length,
-        CancellationToken cancellationToken)
+        OperationCancellation cancellation)
     {
-        (_, bool endOfFile) = await ReadAtCoreAsync(output.WrittenCount, length, default, output, cancellationToken)
+        (_, bool endOfFile) = await ReadAtCoreAsync(output.WrittenCount, length, default, output, cancellation)
             .ConfigureAwait(false);
         return endOfFile;
     }
 
     private async ValueTask<(int Count, bool EndOfFile)> ReadAtCoreAsync(long offset, long length,
-        Memory<byte> buffer, ArrayBufferWriter<byte>? output, CancellationToken cancellationToken)
+        Memory<byte> buffer, ArrayBufferWriter<byte>? output, OperationCancellation cancellation)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(offset);
         try
@@ -504,7 +546,7 @@ public sealed partial class SmbFile : Stream
                 byte[] packet = ClientRequestWire.EncodeRead(
                     new(0, 0, (uint)amount, checked((ulong)(offset + count)), id, 1, 0, 0, 0, 0), default);
 
-                ClientResponse response = await share.ExchangeAsync(CmdRead, packet, cancellationToken, amount,
+                ClientResponse response = await share.ExchangeAsync(CmdRead, packet, cancellation, amount,
                     readBuffer: destination).ConfigureAwait(false);
                 try
                 {
@@ -536,15 +578,15 @@ public sealed partial class SmbFile : Stream
 
     private void EnsureOpen() => ObjectDisposedException.ThrowIf(Volatile.Read(ref closed), this);
 
-    private async Task AcquireAsync(string operation, CancellationToken token)
+    private async Task AcquireAsync(string operation, OperationCancellation cancellation)
     {
         try
         {
-            await sequential.WaitAsync(token).ConfigureAwait(false);
+            await sequential.WaitAsync(cancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException error)
         {
-            throw new SmbPathException(operation, Name, new SmbContextException(error));
+            throw new SmbPathException(operation, Name, cancellation.CreateException(error));
         }
     }
 }

@@ -21,11 +21,21 @@ public sealed class SmbAlreadyExistsException(uint status) : IOException("file a
     public uint Status { get; } = status;
 }
 
-public sealed class SmbContextException(OperationCanceledException cause)
-    : OperationCanceledException(cause.Message, cause, cause.CancellationToken)
+public sealed class SmbContextException : OperationCanceledException
 {
-    // CancellationToken does not expose whether its source used CancelAfter.
-    public bool IsTimeout => InnerException?.InnerException is TimeoutException;
+    public SmbContextException(OperationCanceledException cause)
+        : base(cause.Message, cause, cause.CancellationToken)
+    {
+        IsTimeout = cause.InnerException is TimeoutException;
+    }
+
+    internal SmbContextException(OperationCanceledException cause, bool isTimeout)
+        : base(isTimeout ? "context deadline exceeded" : "context canceled", cause, cause.CancellationToken)
+    {
+        IsTimeout = isTimeout;
+    }
+
+    public bool IsTimeout { get; }
 }
 
 public sealed class SmbPathException(string operation, string path, Exception cause)

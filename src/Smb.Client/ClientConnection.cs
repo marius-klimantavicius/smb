@@ -41,7 +41,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     internal bool IsGuest => (sessionFlags & SessionFlagIsGuest) != 0;
     internal bool EncryptData => (sessionFlags & SessionFlagEncryptData) != 0;
 
-    internal async Task EstablishAsync(Negotiator negotiator, IAuthenticationInitiator mechanism, CancellationToken token)
+    internal async Task EstablishAsync(Negotiator negotiator, IAuthenticationInitiator mechanism, OperationCancellation token)
     {
         byte[] preauth = SmbPreauthentication.CreateClientHash();
         SmbDialect specified = negotiator.SpecifiedDialect;
@@ -131,10 +131,11 @@ internal sealed class ClientConnection : IAsyncDisposable
         return (int)Math.Min(serverLimit, windowsMaximum);
     }
 
-    internal async ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet, CancellationToken token,
+    internal async ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet, OperationCancellation cancellation,
         uint treeId = 0, uint shareFlags = 0, ushort requestCredits = 0, int payloadSize = 0,
         Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default)
     {
+        CancellationToken token = cancellation.Token;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, ended.Token);
         ushort charge = 0;
         OutstandingRequest? request = null;
@@ -146,6 +147,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             {
                 if (terminalError is { } error)
                     throw error;
+                operation.Token.ThrowIfCancellationRequested();
 
                 var header = Header.Create(command);
                 header.MessageId = nextMessageId;
@@ -198,7 +200,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         {
             if (request is not null)
                 CancelRequest(request, token);
-            throw new SmbContextException(new OperationCanceledException(error.Message, error, token));
+            throw cancellation.CreateException(error);
         }
         catch (OperationCanceledException) when (terminalError is { } error)
         {

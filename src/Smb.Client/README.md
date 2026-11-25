@@ -18,7 +18,24 @@ await session.LogoffAsync(cancellationToken);
 
 Use `Dialer.DialAsync` to start from an already-connected socket or a duplex stream. `SmbFile` implements `Stream`. `ReadAtAsync` and `WriteAtAsync` use independent positions and can run concurrently. Dispose files before unmounting their share. `DisposeAsync` on the session closes its transport. Use `LogoffAsync` to send the protocol logoff.
 
-A token passed when dialing or mounting applies to that operation. Call `WithContext` to attach a token to later operations on the returned session or share view. An operation can also take its own cancellation token. Cleanup closes handles opened by convenience operations after cancellation. An explicit file close observes the share and per-call tokens. Disposing an open file also releases its handle when the share view's token has been canceled. .NET cancellation tokens use the same signal for explicit cancellation and for `CancellationTokenSource.CancelAfter`.
+## Cancellation and deadlines
+
+Use `WithContext(CancellationToken)` to attach cancellation to a session or share view. A view can also take a per-call token. Plain tokens report ordinary cancellation because .NET uses the same signal for `Cancel` and `CancelAfter`.
+
+Use `SmbDeadline` to distinguish expiry from cancellation. It takes an absolute `DateTimeOffset` and can also observe a cancellation token. The optional `TimeProvider` controls the clock and timer. The context measures the remaining time from creation using elapsed time, so subsequent wall-clock adjustments do not move the deadline. Dispose it after all operations using it have completed.
+
+```csharp
+using var deadline = new SmbDeadline(DateTimeOffset.UtcNow.AddSeconds(10), cancellationToken);
+await using var session = await dialer.ConnectWithDeadlineAsync("files.example.com", deadline);
+await using var share = await session.WithDeadline(deadline).MountAsync("documents");
+byte[] report = await share.WithDeadline(deadline).ReadFileAsync(@"quarterly\report.txt");
+```
+
+`DialWithDeadlineAsync` accepts an already-connected socket or a duplex stream. A dial's context applies through negotiation and authentication. The returned session starts with a fresh context, as does a share returned by `MountAsync`. `WithDeadline` and `WithContext` replace the view's context. `DirFS` and files opened through a share view use that view's context, including for an explicit `SmbFile.CloseAsync`.
+
+`SmbContextException.IsTimeout` is true when the deadline signal wins and false when cancellation wins. With a per-call token, the first signal delivered to the operation determines its cause. If both signals are already set when the operation starts, the view's cause is used. File and path operations can wrap the context exception in `SmbPathException` or `SmbLinkException`.
+
+An expired deadline can prevent a request from being sent or end the local wait for an outstanding request. Notification depends on the timer's resolution and scheduling. The server can still complete a request it already received. An interrupted Direct-TCP write may leave the connection unusable. Convenience operations and disposal release handles using a separate cleanup path. Cleanup can wait for the server after a deadline expires. Local seeks and glob lookups follow the cancellation behavior described below. The managed context carries a deadline and cancellation, and has no equivalent to Go context values.
 
 ## Reference API
 
@@ -26,13 +43,13 @@ The pinned root `smb2` package declares 112 public symbols with Go 1.16 or later
 
 | go-smb2 v1.1.0 | .NET |
 | --- | --- |
-| `Dialer`, `Dialer.Dial`, `Dialer.DialContext` | Both methods map to `Dialer.DialAsync` with a connected `Socket` or a duplex `Stream`. Supply a `CancellationToken` for `DialContext`. `Dialer.ConnectAsync` also opens the socket. |
+| `Dialer`, `Dialer.Dial`, `Dialer.DialContext` | `Dialer.DialAsync` accepts a connected `Socket` or duplex `Stream` and an optional `CancellationToken`. Use `Dialer.DialWithDeadlineAsync` for a deadline context. `ConnectAsync` and `ConnectWithDeadlineAsync` also open the socket. |
 | `Dialer.MaxCreditBalance`, `Dialer.Negotiator`, `Dialer.Initiator` | The same-named `Dialer` initialization properties. A zero credit balance selects 128. |
 | `Negotiator`, `Negotiator.RequireMessageSigning`, `Negotiator.ClientGuid`, `Negotiator.SpecifiedDialect` | `Negotiator` and its same-named initialization properties. Use `new Guid(bytes)` to preserve Go's 16 wire bytes, and `Guid.Empty` to generate them. `SmbDialect.Default` corresponds to zero and offers all supported dialects. |
 | `Initiator`, `NTLMInitiator` | `IAuthenticationInitiator`, `NtlmInitiator` in `Smb.Authentication`. Go's `Initiator` has package-private methods. The managed interface exposes the exchange methods for external implementations. |
 | `NTLMInitiator.User`, `NTLMInitiator.Password`, `NTLMInitiator.Hash`, `NTLMInitiator.Domain`, `NTLMInitiator.Workstation`, `NTLMInitiator.TargetSPN` | `NtlmInitiator` constructor arguments `user`, `password`, `ntHash`, `domain`, `workstation`, `targetSpn`. A supplied hash takes precedence over the password in both clients. The managed constructor rejects an empty user and any non-null hash whose length differs from 16 bytes. Go checks the user when dialing and uses a non-nil hash of any length as an HMAC key. |
-| `Session`, `Session.WithContext`, `Session.Mount`, `Session.ListSharenames`, `Session.Logoff` | `SmbSession` with `WithContext`, `MountAsync`, `ListShareNamesAsync`, `LogoffAsync` |
-| `Share`, `Share.WithContext`, `Share.Umount`, `Share.Create`, `Share.Open`, `Share.OpenFile` | `SmbShare` with `WithContext`, `UnmountAsync`, `CreateAsync`, `OpenAsync`, `OpenFileAsync`. Use the `SmbOpenFlags` overload for Go-style flag combinations. |
+| `Session`, `Session.WithContext`, `Session.Mount`, `Session.ListSharenames`, `Session.Logoff` | `SmbSession` with `WithContext` or `WithDeadline`, `MountAsync`, `ListShareNamesAsync`, `LogoffAsync` |
+| `Share`, `Share.WithContext`, `Share.Umount`, `Share.Create`, `Share.Open`, `Share.OpenFile` | `SmbShare` with `WithContext` or `WithDeadline`, `UnmountAsync`, `CreateAsync`, `OpenAsync`, `OpenFileAsync`. Use the `SmbOpenFlags` overload for Go-style flag combinations. |
 | `Share.Mkdir`, `Share.MkdirAll`, `Share.Remove`, `Share.RemoveAll`, `Share.Rename` | `CreateDirectoryAsync`, `CreateDirectoryAllAsync`, `RemoveAsync`, `RemoveAllAsync`, `RenameAsync` |
 | `Share.Readlink`, `Share.Symlink`, `Share.Lstat`, `Share.Stat`, `Share.Truncate`, `Share.Chtimes`, `Share.Chmod` | `ReadLinkAsync`, `CreateSymbolicLinkAsync`, `LstatAsync`, `StatAsync`, `TruncateAsync`, `SetTimesAsync` or `SetTimesUnixNanosecondsAsync`, `ChmodAsync` |
 | `Share.ReadDir`, `Share.ReadFile`, `Share.WriteFile`, `Share.Statfs`, `Share.Glob`, `Share.DirFS` | `ReadDirectoryAsync`, `ReadFileAsync`, `WriteFileAsync`, `StatFileSystemAsync`, `GlobAsync`, `DirFS` |
@@ -47,7 +64,7 @@ The pinned root `smb2` package declares 112 public symbols with Go 1.16 or later
 | `InternalError`, `InternalError.Message`, `InternalError.Error` | `SmbInternalException`. Pass the raw text to the constructor and read the formatted `Message`. The Go field holds the unprefixed text. |
 | `InvalidResponseError`, `InvalidResponseError.Message`, `InvalidResponseError.Error` | `SmbInvalidResponseException`. Pass the raw text to the constructor and read the formatted `Message`. The Go field holds the unprefixed text. |
 | `ResponseError`, `ResponseError.Code`, `ResponseError.Error` | `SmbResponseException` with `Status` (`uint`) and the formatted `Message`. `ErrorData` exposes response data held privately by Go. |
-| `ContextError`, `ContextError.Err`, `ContextError.Error`, `ContextError.Timeout` | `SmbContextException` with `InnerException`, `Message`, and `IsTimeout`. Go recognizes `context.DeadlineExceeded`. Managed `IsTimeout` is true when the wrapped `OperationCanceledException` has a `TimeoutException` as its inner exception. |
+| `ContextError`, `ContextError.Err`, `ContextError.Error`, `ContextError.Timeout` | `SmbContextException` with `InnerException`, `Message`, and `IsTimeout`. In Go, check `errors.Is(contextError.Err, context.DeadlineExceeded)` or call `contextError.Timeout()`. In .NET, use `SmbDeadline` and check `IsTimeout`. |
 | `NORMALIZE_PATH`, `PathSeparator`, `IsPathSeparator`, `Match`, `ErrBadPattern` | `SmbPath.NormalizePaths`, `PathSeparator`, `IsPathSeparator`, `Match`, `SmbBadPatternException`. Normalization is enabled by default and the separator is `\`. `IsPathSeparator` takes a `char` on .NET and a `uint8` in Go. Go's `Match` takes strings that can hold arbitrary bytes and returns a Boolean and an error. The managed method takes .NET text and throws on a malformed pattern encountered while matching. |
 | Deprecated `Client`, `RemoteFileSystem`, `RemoteFile`, `RemoteFileStat`, `MaxReadSizeLimit` | `SmbSession`, `SmbShare`, `SmbFile`, `SmbFileStat`, obsolete `SmbFile.MaxReadSizeLimit` (`0x100000`). C# consumers can define a source alias with `using`. |
 

@@ -18,6 +18,13 @@ public sealed partial class SmbShare
     private async Task<IReadOnlyList<string>> GlobAsync(string root, string pattern, bool rootHasMeta,
         CancellationToken cancellationToken)
     {
+        using var scope = new CancellationScope(context, cancellationToken);
+        return await GlobCoreAsync(root, pattern, rootHasMeta, scope.Context).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<string>> GlobCoreAsync(string root, string pattern, bool rootHasMeta,
+        OperationCancellation cancellation)
+    {
         pattern = SmbPath.NormalizePattern(pattern);
         if (rootHasMeta)
             _ = SmbPath.Match(root + SmbPath.PathSeparator + pattern, "");
@@ -32,7 +39,7 @@ public sealed partial class SmbShare
             string path = root.Length == 0 ? pattern : root + SmbPath.PathSeparator + pattern;
             try
             {
-                await LstatAsync(path, cancellationToken).ConfigureAwait(false);
+                await StatCoreAsync(path, false, cancellation).ConfigureAwait(false);
                 return [pattern];
             }
             catch (SmbPathException)
@@ -48,7 +55,7 @@ public sealed partial class SmbShare
             if (!MatchesGlobRoot(root, out SmbBadPatternException? entryError))
             {
                 // Errors from matching an entry are visible only if there is a candidate to match.
-                if (entryError is not null && await GlobRootExistsAsync(root, cancellationToken).ConfigureAwait(false))
+                if (entryError is not null && await GlobRootExistsAsync(root, cancellation).ConfigureAwait(false))
                     throw entryError;
                 return [];
             }
@@ -67,7 +74,7 @@ public sealed partial class SmbShare
             {
                 if (directory == pattern)
                     throw new SmbBadPatternException();
-                directories = await GlobAsync(root, directory, rootHasMeta, cancellationToken).ConfigureAwait(false);
+                directories = await GlobCoreAsync(root, directory, rootHasMeta, cancellation).ConfigureAwait(false);
             }
             else
             {
@@ -77,7 +84,7 @@ public sealed partial class SmbShare
 
         var matches = new List<string>();
         foreach (string path in directories)
-            await GlobDirectoryAsync(root, path, filePattern, matches, cancellationToken).ConfigureAwait(false);
+            await GlobDirectoryAsync(root, path, filePattern, matches, cancellation).ConfigureAwait(false);
         matches.Sort(SmbNameComparer.Instance);
         return matches;
     }
@@ -106,11 +113,11 @@ public sealed partial class SmbShare
         }
     }
 
-    private async Task<bool> GlobRootExistsAsync(string root, CancellationToken cancellationToken)
+    private async Task<bool> GlobRootExistsAsync(string root, OperationCancellation cancellation)
     {
         try
         {
-            await LstatAsync(root, cancellationToken).ConfigureAwait(false);
+            await StatCoreAsync(root, false, cancellation).ConfigureAwait(false);
             return true;
         }
         catch (SmbPathException)
@@ -120,7 +127,7 @@ public sealed partial class SmbShare
     }
 
     private async Task GlobDirectoryAsync(string root, string directory, string pattern, List<string> matches,
-        CancellationToken cancellationToken)
+        OperationCancellation cancellation)
     {
         if (root.Length != 0 && EscapesGlobRoot(directory))
             return;
@@ -128,10 +135,10 @@ public sealed partial class SmbShare
         SmbFile file;
         try
         {
-            SmbFileStat stat = await StatAsync(path, cancellationToken).ConfigureAwait(false);
+            SmbFileStat stat = await StatCoreAsync(path, true, cancellation).ConfigureAwait(false);
             if (!stat.IsDirectory)
                 return;
-            file = await OpenAsync(path, cancellationToken).ConfigureAwait(false);
+            file = await OpenFileCoreAsync(path, SmbOpenFlags.ReadOnly, 0, cancellation).ConfigureAwait(false);
         }
         catch (SmbPathException)
         {
@@ -143,7 +150,7 @@ public sealed partial class SmbShare
         {
             string serverPattern = SmbPath.SimplifyPattern(pattern);
             while (true)
-                entries.AddRange(await file.QueryDirectoryAsync(serverPattern, cancellationToken).ConfigureAwait(false));
+                entries.AddRange(await file.QueryDirectoryAsync(serverPattern, cancellation).ConfigureAwait(false));
         }
         catch (SmbResponseException error) when (error.Status == StatusNoMoreFiles)
         {

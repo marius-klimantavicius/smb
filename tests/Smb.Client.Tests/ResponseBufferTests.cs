@@ -26,6 +26,7 @@ internal static partial class ResponseBufferTests
         await TestNegativeOffsetIoAsync(token);
         await TestSeekAsync(token);
         await TestFileCloseAsync(token);
+        await TestDeadlinesAsync(token);
         await TestFileTimesAsync(token);
         await TestDirectoryEndAndGlobCancellationAsync(token);
         await TestDirFsGlobAsync(token);
@@ -471,6 +472,12 @@ internal static partial class ResponseBufferTests
 
         internal static async Task<Peer> CreateAsync(CancellationToken token, ushort maxCredits = 1)
         {
+            var (socket, server) = await OpenPairAsync(token);
+            return new Peer(new ClientConnection(new DirectTcpConnection(socket, DirectTcpRole.Client), maxCredits), server);
+        }
+
+        internal static async Task<(Socket Socket, DirectTcpConnection Server)> OpenPairAsync(CancellationToken token)
+        {
             using var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
             var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
@@ -479,8 +486,7 @@ internal static partial class ResponseBufferTests
                 await socket.ConnectAsync(listener.LocalEndpoint, token);
                 Socket peer = await listener.AcceptSocketAsync(token);
                 peer.NoDelay = true;
-                return new Peer(new ClientConnection(new DirectTcpConnection(socket, DirectTcpRole.Client), maxCredits),
-                    new DirectTcpConnection(peer, DirectTcpRole.Server));
+                return (socket, new DirectTcpConnection(peer, DirectTcpRole.Server));
             }
             catch
             {
@@ -489,7 +495,7 @@ internal static partial class ResponseBufferTests
             }
         }
 
-        internal async Task<SmbShare> MountAsync(CancellationToken token)
+        internal async Task<SmbSession> EstablishSessionAsync(CancellationToken token)
         {
             var credentials = new MemoryCredentials();
             credentials.Add("FIXTURE", "local", "synthetic");
@@ -512,12 +518,26 @@ internal static partial class ResponseBufferTests
             await RespondAsync(setup, ClientResponseWire.EncodeSessionSetup(0, completed.OutputToken), token, sessionId: SessionId);
             await handshake;
 
-            var session = new SmbSession(Client, "loopback", default);
-            Task<SmbShare> mounted = session.MountAsync("fixture", token);
+            return new SmbSession(Client, "loopback", default);
+        }
+
+        internal async Task<SmbShare> MountAsync(CancellationToken token)
+        {
+            SmbSession session = await EstablishSessionAsync(token);
+            return await CompleteMountAsync(session.MountAsync("fixture", token), token);
+        }
+
+        internal async Task<SmbShare> CompleteMountAsync(Task<SmbShare> mounted, CancellationToken token)
+        {
             Message tree = await ReceiveAsync(CmdTreeConnect, token);
-            var treeResponse = new TreeConnectResponse { ShareType = ShareTypeDisk };
-            await RespondAsync(tree, EncodeBody(treeResponse.Append), token, treeId: TreeId);
+            await RespondTreeConnectAsync(tree, token);
             return await mounted;
+        }
+
+        internal Task RespondTreeConnectAsync(Message tree, CancellationToken token)
+        {
+            var treeResponse = new TreeConnectResponse { ShareType = ShareTypeDisk };
+            return RespondAsync(tree, EncodeBody(treeResponse.Append), token, treeId: TreeId);
         }
 
         internal async Task<Message> ReceiveAsync(ushort command, CancellationToken token)

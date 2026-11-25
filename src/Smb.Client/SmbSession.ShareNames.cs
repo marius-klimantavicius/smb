@@ -8,24 +8,24 @@ public sealed partial class SmbSession
     /// <summary>Enumerates shares using the server service RPC interface over IPC$.</summary>
     public async Task<IReadOnlyList<string>> ListShareNamesAsync(CancellationToken cancellationToken = default)
     {
-        SmbShare share = await MountAsync("IPC$", cancellationToken).ConfigureAwait(false);
-        using var scope = new CancellationScope(this.cancellationToken, cancellationToken);
+        using var scope = new CancellationScope(context, cancellationToken);
+        SmbShare share = await MountCoreAsync("IPC$", scope.Context).ConfigureAwait(false);
         try
         {
-            SmbFile pipe = await share.OpenFileAsync("srvsvc", FileMode.Open, FileAccess.ReadWrite,
-                SmbShare.DefaultFileMode, scope.Token).ConfigureAwait(false);
+            SmbFile pipe = await share.WithOperationContext(scope.Context)
+                .OpenFileAsync("srvsvc", FileMode.Open, FileAccess.ReadWrite).ConfigureAwait(false);
             try
             {
                 uint callId = ClientWire.U32(RandomNumberGenerator.GetBytes(4));
                 var (ack, _) = await pipe.IoctlAsync(FSCTLPipeTransceive, Msrpc.EncodeBind(callId),
-                    Msrpc.FragmentSize, scope.Token).ConfigureAwait(false);
+                    Msrpc.FragmentSize, scope.Context).ConfigureAwait(false);
                 Msrpc.ValidateBindAck(ack.Span, callId);
 
                 callId = unchecked(callId + 1);
                 var (output, status) = await pipe.IoctlAsync(FSCTLPipeTransceive,
-                    Msrpc.EncodeShareEnum(callId, serverName), 1024, scope.Token, admitOverflow: true)
+                    Msrpc.EncodeShareEnum(callId, serverName), 1024, scope.Context, admitOverflow: true)
                     .ConfigureAwait(false);
-                return await ReadShareNamesAsync(pipe, output, status, callId, scope.Token).ConfigureAwait(false);
+                return await ReadShareNamesAsync(pipe, output, status, callId, scope.Context).ConfigureAwait(false);
             }
             catch (Exception error) when (SmbShare.IsOperationError(error))
             {
@@ -49,7 +49,7 @@ public sealed partial class SmbSession
     }
 
     private static async Task<IReadOnlyList<string>> ReadShareNamesAsync(SmbFile pipe, ReadOnlyMemory<byte> pending,
-        uint status, uint callId, CancellationToken cancellationToken)
+        uint status, uint callId, OperationCancellation cancellation)
     {
         using var stub = new MemoryStream();
         byte[]? buffer = null;
@@ -61,7 +61,7 @@ public sealed partial class SmbSession
             {
                 buffer ??= new byte[Msrpc.FragmentSize];
                 pending.CopyTo(buffer);
-                int read = await pipe.ReadAtAsync(buffer.AsMemory(pending.Length), 0, cancellationToken)
+                int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length), 0, cancellation)
                     .ConfigureAwait(false);
                 pending = buffer.AsMemory(0, pending.Length + read);
             }
@@ -76,7 +76,7 @@ public sealed partial class SmbSession
                 pending.CopyTo(buffer);
                 for (int filled = pending.Length; filled < length;)
                 {
-                    int read = await pipe.ReadAtAsync(buffer.AsMemory(filled, length - filled), 0, cancellationToken)
+                    int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(filled, length - filled), 0, cancellation)
                         .ConfigureAwait(false);
                     if (read == 0)
                         throw ClientWire.Broken("net share enum response");

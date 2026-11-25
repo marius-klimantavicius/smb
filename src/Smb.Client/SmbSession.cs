@@ -7,13 +7,13 @@ public sealed partial class SmbSession : IAsyncDisposable
 {
     private readonly ClientConnection connection;
     private readonly string serverName;
-    private readonly CancellationToken cancellationToken;
+    private readonly OperationCancellation context;
 
-    internal SmbSession(ClientConnection connection, string serverName, CancellationToken cancellationToken)
+    internal SmbSession(ClientConnection connection, string serverName, OperationCancellation context)
     {
         this.connection = connection;
         this.serverName = serverName;
-        this.cancellationToken = cancellationToken;
+        this.context = context;
     }
 
     public SmbDialect Dialect => connection.Parameters.Dialect;
@@ -25,10 +25,17 @@ public sealed partial class SmbSession : IAsyncDisposable
     /// <summary>Returns a view that supplies the given cancellation token to operations on this session.</summary>
     public SmbSession WithContext(CancellationToken token) => new(connection, serverName, token);
 
+    /// <summary>Returns a view that uses the given deadline context for session operations.</summary>
+    public SmbSession WithDeadline(SmbDeadline deadline)
+    {
+        ArgumentNullException.ThrowIfNull(deadline);
+        return new(connection, serverName, deadline.Context);
+    }
+
     public async Task LogoffAsync(CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(this.cancellationToken, cancellationToken);
-        ClientResponse response = await connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Token)
+        using var scope = new CancellationScope(context, cancellationToken);
+        ClientResponse response = await connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context)
             .ConfigureAwait(false);
         response.Accept(CmdLogoff);
         await connection.DisposeAsync().ConfigureAwait(false);
@@ -37,14 +44,19 @@ public sealed partial class SmbSession : IAsyncDisposable
     /// <summary>Connects to a share by name or by UNC path.</summary>
     public async Task<SmbShare> MountAsync(string shareName, CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(context, cancellationToken);
+        return await MountCoreAsync(shareName, scope.Context).ConfigureAwait(false);
+    }
+
+    private async Task<SmbShare> MountCoreAsync(string shareName, OperationCancellation cancellation)
+    {
         string path = SmbPath.Normalize(shareName);
         if (!path.Contains('\\'))
             path = $@"\\{serverName}\{path}";
         SmbPath.ValidateMount(path);
 
-        using var scope = new CancellationScope(this.cancellationToken, cancellationToken);
         byte[] packet = ClientRequestWire.EncodeTreeConnect(0, path);
-        ClientResponse response = await connection.ExchangeAsync(CmdTreeConnect, packet, scope.Token)
+        ClientResponse response = await connection.ExchangeAsync(CmdTreeConnect, packet, cancellation)
             .ConfigureAwait(false);
         ClientTreeConnectResponse treeResponse = ClientResponseWire.DecodeTreeConnect(response.Accept(CmdTreeConnect).Span);
         var tree = new SmbTree(connection, path, response.Header.TreeId, treeResponse.ShareFlags);
@@ -53,27 +65,6 @@ public sealed partial class SmbSession : IAsyncDisposable
 
     /// <summary>Closes the connection and all its trees and handles.</summary>
     public ValueTask DisposeAsync() => connection.DisposeAsync();
-}
-
-internal readonly struct CancellationScope : IDisposable
-{
-    private readonly CancellationTokenSource? source;
-
-    internal CancellationScope(CancellationToken context, CancellationToken request)
-    {
-        if (!context.CanBeCanceled || request == context)
-            Token = request;
-        else if (!request.CanBeCanceled)
-            Token = context;
-        else
-        {
-            source = CancellationTokenSource.CreateLinkedTokenSource(context, request);
-            Token = source.Token;
-        }
-    }
-
-    internal CancellationToken Token { get; }
-    public void Dispose() => source?.Dispose();
 }
 
 internal sealed class SmbTree(ClientConnection connection, string path, uint id, uint flags)

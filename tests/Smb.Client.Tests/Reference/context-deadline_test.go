@@ -1,0 +1,182 @@
+// Run alongside generate-read-file.go and file-close_test.go in a disposable go-smb2 v1.1.0 checkout.
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"testing"
+	"time"
+
+	smb "github.com/hirochachacha/go-smb2"
+	w "github.com/hirochachacha/go-smb2/internal/smb2"
+)
+
+func TestContextDeadline(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		during  bool
+		timeout bool
+	}{
+		{"before/deadline", false, true},
+		{"before/manual", false, false},
+		{"during/deadline", true, true},
+		{"during/manual", true, false},
+	} {
+		t.Run("dial/"+test.name, func(t *testing.T) {
+			client, server := deadlinePair(t)
+			ctx, cancel := deadlineContext(test.during, test.timeout)
+			defer cancel()
+
+			dialer := deadlineDialer()
+			result := make(chan error, 1)
+			go func() {
+				_, err := dialer.DialContext(ctx, client)
+				result <- err
+			}()
+			if test.during {
+				receive(server, w.SMB2_NEGOTIATE)
+				if !test.timeout {
+					cancel()
+				}
+			}
+			assertContextError(t, <-result, test.timeout, "")
+			check(client.Close())
+			var extra [1]byte
+			if n, err := server.Read(extra[:]); n != 0 || err != io.EOF {
+				t.Fatalf("canceled dial sent extra bytes or failed to close: %d, %v", n, err)
+			}
+		})
+
+		t.Run("read/"+test.name, func(t *testing.T) {
+			client, server := deadlinePair(t)
+			ready := make(chan struct{})
+			pending := make(chan struct{})
+			finished := make(chan struct{})
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				handshake(server)
+				serveClose(server)
+				close(ready)
+				if test.during {
+					read := receive(server, w.SMB2_READ)
+					close(pending)
+					<-finished
+					reply(server, read, 1, 0, &w.ReadResponse{Data: []byte{42}})
+				}
+				// The canceled handle's close sends nothing. An uncanceled view can still use the tree.
+				serveClose(server, 0)
+				reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+			}()
+
+			dialer := deadlineDialer()
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			// Open while the context is live, then either end it or leave the READ pending.
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if test.timeout {
+				ctx, cancel = context.WithTimeout(context.Background(), 500*time.Millisecond)
+			} else {
+				ctx, cancel = context.WithCancel(context.Background())
+			}
+			defer cancel()
+			opened, err := share.WithContext(ctx).Open(file)
+			check(err)
+			<-ready
+			if !test.during {
+				if !test.timeout {
+					cancel()
+				}
+				<-ctx.Done()
+			}
+			var buffer [4]byte
+			result := make(chan error, 1)
+			go func() {
+				_, err := opened.Read(buffer[:])
+				result <- err
+			}()
+			if test.during {
+				<-pending
+				if !test.timeout {
+					cancel()
+				}
+			}
+			assertContextError(t, <-result, test.timeout, "read")
+			close(finished)
+			assertContextError(t, opened.Close(), test.timeout, "close")
+			if buffer != [4]byte{} {
+				t.Fatalf("the canceled READ changed the caller's buffer: %v", buffer)
+			}
+
+			ordinary, err := share.Open(file)
+			check(err)
+			check(ordinary.Close())
+			check(share.Umount())
+			<-done
+		})
+	}
+}
+
+func deadlinePair(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	check(err)
+	defer listener.Close()
+	client, err := net.Dial("tcp4", listener.Addr().String())
+	check(err)
+	t.Cleanup(func() { client.Close() })
+	server, err := listener.Accept()
+	check(err)
+	t.Cleanup(func() { server.Close() })
+	guard := time.Now().Add(5 * time.Second)
+	check(client.SetDeadline(guard))
+	check(server.SetDeadline(guard))
+	return client, server
+}
+
+func deadlineDialer() smb.Dialer {
+	return smb.Dialer{
+		MaxCreditBalance: 1,
+		Negotiator:       smb.Negotiator{SpecifiedDialect: w.SMB210},
+		Initiator:        &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"},
+	}
+}
+
+func deadlineContext(during, timeout bool) (context.Context, context.CancelFunc) {
+	if timeout {
+		if during {
+			return context.WithTimeout(context.Background(), 500*time.Millisecond)
+		}
+		return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if !during {
+		cancel()
+	}
+	return ctx, cancel
+}
+
+func assertContextError(t *testing.T, err error, timeout bool, operation string) {
+	t.Helper()
+	if operation != "" {
+		var path *os.PathError
+		if !errors.As(err, &path) || path.Op != operation || path.Path != file {
+			t.Fatalf("expected %s path error for %s, got %v", operation, file, err)
+		}
+	}
+	var cause *smb.ContextError
+	want := context.Canceled
+	if timeout {
+		want = context.DeadlineExceeded
+	}
+	if !errors.As(err, &cause) || !errors.Is(cause.Err, want) || cause.Timeout() != timeout {
+		t.Fatalf("expected context cause %v and Timeout()=%t, got %v", want, timeout, err)
+	}
+	t.Logf("ContextError.Err=%v, Timeout()=%t", cause.Err, cause.Timeout())
+}
