@@ -44,6 +44,18 @@ public sealed record Ticket(int Version, string Realm, PrincipalName Service, En
         try { return EncryptedTicketPart.Decode(plain); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
+
+    internal void ValidateLifetime(DateTimeOffset? startTime, DateTimeOffset endTime, KerberosFlags flags,
+        TimeSpan maxClockSkew, DateTimeOffset now)
+    {
+        if ((startTime ?? DateTimeOffset.MinValue) - now > maxClockSkew || flags.IsSet(KerberosIana.FlagIndex.Invalid))
+            throw Error(KerberosErrorCode.TicketNotYetValid, "service ticket provided is not yet valid");
+        if (now - endTime > maxClockSkew)
+            throw Error(KerberosErrorCode.TicketExpired, "service ticket provided has expired");
+
+        KerberosException Error(KerberosErrorCode code, string text)
+            => KerberosErrorMessage.CreateAt(Service, Realm, code, text, now).ToException();
+    }
 }
 
 internal sealed record EncryptedTicketPart(

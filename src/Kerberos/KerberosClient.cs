@@ -24,7 +24,30 @@ public sealed record KerberosClientOptions
 }
 
 public sealed record KerberosServiceTicket(Ticket Ticket, EncryptionKey SessionKey, PrincipalName Client, string ClientRealm,
-    DateTimeOffset AuthTime, DateTimeOffset StartTime, DateTimeOffset EndTime, DateTimeOffset? RenewUntil, KerberosFlags Flags);
+    DateTimeOffset AuthTime, DateTimeOffset StartTime, DateTimeOffset EndTime, DateTimeOffset? RenewUntil, KerberosFlags Flags)
+{
+    public DateTimeOffset StartTime
+    {
+        get;
+        init
+        {
+            field = value;
+            HasStartTime = true;
+        }
+    } = StartTime;
+
+    /// <summary>Whether the authenticated metadata includes an explicit start time.</summary>
+    /// <remarks>For a KDC reply that omits the start time, <see cref="StartTime"/> reports <see cref="AuthTime"/>.</remarks>
+    public bool HasStartTime { get; init; } = true;
+
+    /// <summary>Checks the lifetime and invalid flag of already authenticated ticket metadata.</summary>
+    /// <param name="maxClockSkew">The allowed difference between the clock and either lifetime boundary.</param>
+    /// <param name="clock">The clock to use for validation. Defaults to the system clock.</param>
+    /// <exception cref="KerberosException">The ticket is not yet valid, is flagged invalid, or has expired.</exception>
+    public void ValidateLifetime(TimeSpan maxClockSkew, TimeProvider? clock = null)
+        => Ticket.ValidateLifetime(HasStartTime ? StartTime : null, EndTime, Flags, maxClockSkew,
+            (clock ?? TimeProvider.System).GetUtcNow());
+}
 
 public sealed record KerberosClientContext(byte[] Token, EncryptionKey SessionKey, KerberosAuthenticator Authenticator);
 
@@ -860,7 +883,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private static AcquiredTicket ToAcquiredTicket(KdcReply reply, KdcReplyPart part)
         => new(new(reply.Ticket, part.Key, reply.Client, reply.ClientRealm, part.AuthTime, part.StartTime ?? part.AuthTime,
-            part.EndTime, part.RenewUntil, part.Flags), part.KeyExpiration, part.StartTime);
+            part.EndTime, part.RenewUntil, part.Flags) { HasStartTime = part.StartTime.HasValue },
+            part.KeyExpiration, part.StartTime);
 
     private static KerberosServiceTicket FromCacheEntry(CredentialCacheEntry entry)
         => new(Ticket.Decode(entry.Ticket), new(entry.SessionKey.Type, entry.SessionKey.Value.ToArray()),

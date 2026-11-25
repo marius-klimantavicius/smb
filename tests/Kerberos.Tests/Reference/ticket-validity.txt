@@ -1,0 +1,18 @@
+valid	-36000000000	36000000000	3000000000	-1	0	-	-
+expired	-72000000000	-36000000000	3000000000	-1	32	service ticket provided has expired	KRB Error: (32) KRB_AP_ERR_TKT_EXPIRED Ticket expired - service ticket provided has expired
+future	36000000000	72000000000	3000000000	-1	33	service ticket provided is not yet valid	KRB Error: (33) KRB_AP_ERR_TKT_NYV Ticket not yet valid - service ticket provided is not yet valid
+invalid	-36000000000	36000000000	3000000000	7	33	service ticket provided is not yet valid	KRB Error: (33) KRB_AP_ERR_TKT_NYV Ticket not yet valid - service ticket provided is not yet valid
+invalid-and-expired	-72000000000	-36000000000	3000000000	7	33	service ticket provided is not yet valid	KRB Error: (33) KRB_AP_ERR_TKT_NYV Ticket not yet valid - service ticket provided is not yet valid
+future-and-expired	36000000000	-36000000000	3000000000	-1	33	service ticket provided is not yet valid	KRB Error: (33) KRB_AP_ERR_TKT_NYV Ticket not yet valid - service ticket provided is not yet valid
+future-start-within-skew	2999999999	36000000000	3000000000	-1	0	-	-
+start-at-skew	3000000000	36000000000	3000000000	-1	0	-	-
+start-after-skew	3000000001	36000000000	3000000000	-1	33	service ticket provided is not yet valid	KRB Error: (33) KRB_AP_ERR_TKT_NYV Ticket not yet valid - service ticket provided is not yet valid
+past-end-within-skew	-36000000000	-2999999999	3000000000	-1	0	-	-
+end-at-skew	-36000000000	-3000000000	3000000000	-1	0	-	-
+end-before-skew	-36000000000	-3000000001	3000000000	-1	32	service ticket provided has expired	KRB Error: (32) KRB_AP_ERR_TKT_EXPIRED Ticket expired - service ticket provided has expired
+start-omitted	-	36000000000	0	-1	0	-	-
+start-omitted-and-expired	-	-36000000000	3000000000	-1	32	service ticket provided has expired	KRB Error: (32) KRB_AP_ERR_TKT_EXPIRED Ticket expired - service ticket provided has expired
+reversed-within-skew	3000000000	-3000000000	3000000000	-1	0	-	-
+zero-skew	0	0	0	-1	0	-	-
+negative-skew	0	36000000000	-1	-1	33	service ticket provided is not yet valid	KRB Error: (33) KRB_AP_ERR_TKT_NYV Ticket not yet valid - service ticket provided is not yet valid
+renewable-and-expired	-72000000000	-36000000000	3000000000	8	32	service ticket provided has expired	KRB Error: (32) KRB_AP_ERR_TKT_EXPIRED Ticket expired - service ticket provided has expired

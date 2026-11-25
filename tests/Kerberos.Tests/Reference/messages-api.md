@@ -27,7 +27,7 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | `KRBPriv` | `KerberosPrivateMessage`. `PVNO → Version`, `MsgType → KRB_PRIV`, `EncPart → EncryptedPart`, `DecryptedEncPart → Decrypt(key)` result. The C# body is returned separately. | `Marshal → Encode`, `Unmarshal → Decode`, `EncryptEncPart → KerberosPrivateMessage.Encrypt(body, key)`, `DecryptEncPart → Decrypt(key)`. |
 | `EncKrbPrivPart`, `KRBSafeBody` | Both use `ProtectedMessageBody`. `UserData → Data`, `Timestamp`, `Usec → Microseconds`, `SequenceNumber`, `SAddress → Sender`, `RAddress → Recipient`. | `EncKrbPrivPart.Unmarshal → ProtectedMessageBody.DecodePrivate`. The safe body is decoded within `KerberosSafeMessage.Decode`. |
 | `KRBSafe` | `KerberosSafeMessage`. `PVNO → Version`, `MsgType → KRB_SAFE`, `SafeBody → Body`, `Cksum → Checksum`. | `Unmarshal → Decode`. |
-| `Ticket` | `Ticket`. `TktVNO → Version`, `Realm`, `SName → Service`, `EncPart → EncryptedPart`. Gap for `DecryptedEncPart`. | `Marshal → Encode`, `Unmarshal → Decode`. `Decrypt` is internal. `DecryptEncPart` key selection is inside `KerberosService.Verify` and can use `KeytabPrincipal`. `Valid` time and flag checks are also inside service acceptance. `GetPACType` has service-context coverage via `KerberosAcceptance.Pac` and raw PAC verification via `KerberosPac.Decode(...).Verify(key)`. Independent ticket decryption, validity and PAC extraction APIs are missing. |
+| `Ticket` | `Ticket`. `TktVNO → Version`, `Realm`, `SName → Service`, `EncPart → EncryptedPart`. Gap for `DecryptedEncPart`. | `Marshal → Encode`, `Unmarshal → Decode`. `Decrypt` is internal. `DecryptEncPart` key selection is inside `KerberosService.Verify` and can use `KeytabPrincipal`. `Valid → KerberosServiceTicket.ValidateLifetime` for authenticated metadata. `GetPACType` has service-context coverage via `KerberosAcceptance.Pac` and raw PAC verification via `KerberosPac.Decode(...).Verify(key)`. Independent ticket decryption and PAC extraction APIs are missing. |
 | `EncTicketPart` | Internal `EncryptedTicketPart`. Its fields are `Flags`, `Key`, `CRealm → ClientRealm`, `CName → Client`, `Transited → TransitedType/TransitedContents`, `AuthTime`, `StartTime`, `EndTime`, `RenewTill → RenewUntil`, `CAddr → Addresses`, `AuthorizationData`. `KerberosServiceTicket` projects the key, client identity, flags and times reported by the KDC. A public decrypted ticket model is missing. | `Unmarshal` is internal as `EncryptedTicketPart.Decode`. |
 | `TransitedEncoding` | No public model. `TRType → EncryptedTicketPart.TransitedType` and `Contents → EncryptedTicketPart.TransitedContents` are internal. | |
 
@@ -93,9 +93,17 @@ The fixtures use synthetic names, documentation-range IP addresses, nonce 42 and
 | Request omits the client name | `false`, with a client name error | Returns normally with the matching `client`, throws `BadMatch` for a mismatched `client`, or throws `ArgumentException` if it is absent |
 | Request or reply is an AS message | `TGSReq` and `TGSRep` are distinct types | `MessageType` |
 
+### Standalone ticket lifetime validation
+
+Call `serviceTicket.ValidateLifetime(maxClockSkew, clock)` on a `KerberosServiceTicket` from an authenticated source, such as the result of `KerberosClient.GetServiceTicketAsync`. The optional `TimeProvider` defaults to the system clock. `KerberosService.Verify` uses the same check after decrypting the ticket, with the tolerance resolved from its service options. Use `KerberosService.Verify` to authenticate a received `ApplicationRequest`.
+
+The check returns normally on success. A start further in the future than the specified skew or an `Invalid` flag produces `TicketNotYetValid` (33), with protocol text `service ticket provided is not yet valid`. An end further in the past than the skew produces `TicketExpired` (32), with protocol text `service ticket provided has expired`. A future start or invalid flag takes precedence over expiry. Equality at either skew boundary passes. Omitted starts compare as the zero time. A `KerberosServiceTicket` from a KDC reply with an omitted start has `HasStartTime == false` and exposes `AuthTime` through `StartTime` for cache use. [Pinned Go check](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/messages/Ticket.go#L248-L262)
+
+The oracle freezes Go's clock with `testing/synctest` and calls the pinned `Ticket.Valid` directly. The managed test uses a fixed `TimeProvider` and compares the codes, protocol text and formatted messages, including ordinary valid and expired cases and values one managed tick to either side of a boundary. [Go oracle](ticket_validity_oracle_test.go), [fixtures](ticket-validity.txt), [managed checks](../TicketValidityTests.cs)
+
 ## Follow-up scope
 
-- Expose the decrypted ticket model, direct and keytab-based ticket decryption, validity, PAC extraction and keytab-backed ticket issuance. Share the existing ticket checks with service acceptance.
+- Expose the decrypted ticket model, direct and keytab-based ticket decryption, PAC extraction and keytab-backed ticket issuance.
 - Add standalone AP request authenticator decryption and AS and TGS reply decryption. Make the decrypted KDC reply part available with the successful exchange result.
 - Add KRB-CRED credential-part decoding, its per-ticket metadata and caller-key decryption.
 
@@ -119,6 +127,10 @@ grep '^as-factory-' "$probe_dir/wire.tsv" > "$probe_dir/as-request-factories.txt
 cmp "$probe_dir/as-request-factories.txt" "$reference/as-request-factories.txt"
 (cd "$probe_dir/gokrb5/v8" && go run -mod=readonly "$reference/tgs_reply_verify_oracle.go") > "$probe_dir/tgs-reply-verify.txt"
 cmp "$probe_dir/tgs-reply-verify.txt" "$reference/tgs-reply-verify.txt"
+GODEBUG=asynctimerchan=0 GOTOOLCHAIN=go1.26.0 go -C "$probe_dir/gokrb5/v8" test -mod=readonly -count=1 -v \
+  "$reference/ticket_validity_oracle_test.go" > "$probe_dir/ticket-validity.log"
+sed -n 's/^validity //p' "$probe_dir/ticket-validity.log" > "$probe_dir/ticket-validity.txt"
+cmp "$probe_dir/ticket-validity.txt" "$reference/ticket-validity.txt"
 dotnet new console --output "$probe_dir/managed" --framework net10.0 --no-restore
 cp "$reference/messages_wire_probe.cs.txt" "$probe_dir/managed/Program.cs"
 dotnet add "$probe_dir/managed" reference "$repo/src/Kerberos/Kerberos.csproj"

@@ -72,6 +72,13 @@ internal static class ServiceCacheMetadataTests
         AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
 
         KerberosServiceTicket ticket = await client.GetServiceTicketAsync(Service);
+        if (ticket.HasStartTime || ticket.StartTime != ticket.AuthTime)
+            throw new InvalidOperationException("Ticket metadata did not preserve the omitted KDC start time.");
+        var beforeAuth = new ManualClock(ticket.AuthTime.AddTicks(-1));
+        ticket.ValidateLifetime(TimeSpan.Zero, beforeAuth);
+        var withStart = ticket with { StartTime = ticket.AuthTime };
+        if (!withStart.HasStartTime)
+            throw new InvalidOperationException("An assigned start time must be present in the copied ticket.");
         KerberosServiceCacheMetadata snapshot = client.GetServiceCacheMetadata();
         string originalJson = AssertTicketMetadata(ticket, snapshot, startTime: default);
         if (snapshot.RemoveEntry(QualifiedService) || !snapshot.RemoveEntry(Service) || transport.ServiceRequests != 1)
@@ -95,7 +102,7 @@ internal static class ServiceCacheMetadataTests
         KerberosServiceTicket renewed = await client.GetCachedTicketAsync(Service)
             ?? throw new InvalidOperationException("The cached service ticket was not renewed.");
         AssertTicketMetadata(renewed, client.GetServiceCacheMetadata(), renewed.StartTime);
-        if (renewed.EndTime <= ticket.EndTime || transport.ServiceRequests != 4)
+        if (!renewed.HasStartTime || renewed.EndTime <= ticket.EndTime || transport.ServiceRequests != 4)
             throw new InvalidOperationException("Service ticket renewal did not advance the cached expiration.");
 
         client.RemoveCachedTicket(Service);

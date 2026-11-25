@@ -597,8 +597,12 @@ public sealed record KerberosErrorMessage(KerberosErrorCode Code, DateTimeOffset
     /// <summary>Creates a KRB-ERROR using the current UTC time and its microsecond component.</summary>
     public static KerberosErrorMessage Create(PrincipalName service, string serviceRealm, KerberosErrorCode code,
         string? text = null, TimeProvider? clock = null)
+        => CreateAt(service, serviceRealm, code, text, (clock ?? TimeProvider.System).GetUtcNow());
+
+    internal static KerberosErrorMessage CreateAt(PrincipalName service, string serviceRealm, KerberosErrorCode code,
+        string? text, DateTimeOffset now)
     {
-        DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
+        now = now.ToUniversalTime();
         int microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
         return new(code, now, microseconds, serviceRealm, service) { Text = text };
     }

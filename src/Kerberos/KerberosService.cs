@@ -86,10 +86,7 @@ public sealed class KerberosService
             EncryptedTicketPart ticket = envelope.Decrypt(serviceKey);
             sessionKey = ticket.Key;
             DateTimeOffset now = options.TimeProvider.GetUtcNow();
-            if ((ticket.StartTime ?? DateTimeOffset.MinValue) - now > skew || ticket.Flags.IsSet(7))
-                throw new KerberosException(KerberosErrorCode.TicketNotYetValid, "The service ticket is not yet valid.");
-            if (now - ticket.EndTime > skew)
-                throw new KerberosException(KerberosErrorCode.TicketExpired, "The service ticket has expired.");
+            envelope.ValidateLifetime(ticket.StartTime, ticket.EndTime, ticket.Flags, skew, now);
 
             IPAddress? address = options.ClientAddress ?? clientAddress;
             HostAddress? host = address is null ? null : HostAddress.FromIpAddress(address);

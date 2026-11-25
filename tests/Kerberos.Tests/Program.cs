@@ -35,6 +35,7 @@ bytes = Fixture("ticket");
 Ticket ticketFixture = Ticket.Decode(bytes);
 Bytes(bytes, ticketFixture.Encode());
 TicketSequenceTests.Run(ticketFixture);
+TicketValidityTests.Run(ticketFixture);
 bytes = Fixture("ap-req");
 Bytes(bytes, ApplicationRequest.Decode(bytes).Encode());
 bytes = Fixture("ap-rep");
