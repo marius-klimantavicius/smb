@@ -52,3 +52,13 @@ Each guest used a fresh qcow2 overlay of the Windows image in the VM runbook. It
 Matching Windows error codes establish the result of this access attempt. Successful native Windows file serving remains unverified.
 
 The Release C# transport tests, 30 Go-generated wire vectors, signing and encryption fixtures, NTLMv2 and SPNEGO fixtures, and initial Kerberos reference checks passed on both Windows builds. VFS checks covered metadata, rename, directory handle lifetime, copying, and IPC. The first VFS retest skipped Windows link creation. Each result applies to the tested component revision.
+
+The subsequent VFS run attempted Windows link creation on both guests. Both passed the link policy, directory-handle lifetime, same-file copy, and SRVSVC tests. Six server test groups also passed on both guests, covering session isolation and signing, compound and file operations, locks and oplocks, change notifications, IPC and FSCTLs, and handle cleanup.
+
+### KDC and server tests
+
+The standalone C# Kerberos client acquired TGTs and service tickets from an MIT KDC and a Samba AD domain controller in separate disposable Podman containers. The C# keytab acceptor validated tokens both with and without an initiator subkey. Replay rejection passed. The AD service ticket used RC4 with an AES-256 session key. The PAC signature and three group SIDs were verified, including the domain users SID. Reproduce with the environment-controlled live checks in `tests/Kerberos.Tests`; provision separate fixture credentials and a matching service keytab.
+
+The six pinned Go `TestEndToEnd_*` cases also passed against the C# server, including locking, notifications and delete-on-close. Run `tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/go-smb-server` to run these six cases and the four integration and Kerberos cases against the managed host.
+
+A separate Samba CLI attempt used a real AD-issued CIFS ticket. Both the Go and C# hosts returned the same client-visible `NT_STATUS_INTERNAL_ERROR` during GSS session setup. The standalone ticket verification and signed Go-client SMB exchange above passed independently.
