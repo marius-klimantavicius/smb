@@ -50,6 +50,19 @@ The pinned server's `LocalBackend.Open` and `Handle.Enumerate` produced the resu
 
 The managed matcher agreed with Go on all 11,466 additional Linux comparisons. The run combined every one-, two- and three-token pattern made from `a`, `é`, `日`, `🌲`, `*`, `?`, `[a-é]`, `[^日]` and `[�]` with 14 names. The checked-in fixture also covers malformed patterns and OS-specific separators. [Matcher fixtures](../tests/Smb.Server.Vfs.Tests/Reference/file-pattern.json)
 
+### Modification times supplied to a backend
+
+The Go server's basic-information handler uses `wire.FiletimeToTime` for nonzero fields. Its unsigned subtraction wraps for dates before 1970. A custom backend receives that full timestamp. The Go disk backend passes it to `os.Chtimes`, which converts through signed 64-bit Unix nanoseconds. The table records both values from the pinned Go wire and disk packages on the Linux test host. Filesystem timestamp ranges and precision can vary.
+
+| Wire FILETIME | Unix seconds and nanoseconds passed to the VFS | Modification time read back from disk |
+| ---: | --- | --- |
+| 1 | 1833029933770 s + 955161700 ns | 2185-07-21T23:34:33.709551716Z |
+| 94354848000000000 (1900-01-01) | 1842465418570 s + 955161600 ns | 1901-12-13T20:45:52Z |
+| 116444735999999999 | 1844674407370 s + 955161500 ns | 1969-12-31T23:59:59.9999999Z |
+| 116444736000000000 | 0 s + 0 ns | 1970-01-01T00:00:00Z |
+| 126543168000000000 | 1009843200 s + 0 ns | 2002-01-01T00:00:00Z |
+| 18446744073709551615 | 1833029933770 s + 955161500 ns | 2185-07-21T23:34:33.709551516Z |
+
 ## C# interoperability checks
 
 The C# server passed the pinned Go client's `TestIntegration_ReferenceClient` and `TestIntegration_Encrypted` with the test endpoint directed to the C# host. The pinned server's Kerberos client fixtures also passed `TestKerberosE2E_SessionSetupAndSigning` and `TestKerberosE2E_RejectsBadToken` against the C# keytab host. The managed NTLM initiator completed SMB 3.0.2 authentication against Samba 4.22.10 and verified the signature on SESSION_SETUP with the derived key.
