@@ -33,3 +33,22 @@ For the reverse direction, the container ran the pinned Go `examples/localdisk` 
 | Enumerate shares with `smbclient -L` | Samba printed a table header and zero share names, including when the disk share was directly accessible. |
 
 These observations apply to the pinned Go implementation on Linux. Each C# parity result needs its own recorded run.
+
+## C# interoperability checks
+
+The C# server passed the pinned Go client's `TestIntegration_ReferenceClient` and `TestIntegration_Encrypted` with the test endpoint directed to the C# host. The pinned server's Kerberos client fixtures also passed `TestKerberosE2E_SessionSetupAndSigning` and `TestKerberosE2E_RejectsBadToken` against the C# keytab host. The managed NTLM initiator completed SMB 3.0.2 authentication against Samba 4.22.10 and verified the signature on SESSION_SETUP with the derived key.
+
+With Samba 4.22.10 as the client, the Go and C# NTLM hosts both passed byte-for-byte put/get at the share root and in a subdirectory on Linux. Both returned the directory-create collision with the same on-disk side effect, failed the nested wildcard listing, and returned an empty share enumeration. The Samba command exit code for the nested listing was 1 on both.
+
+### Windows native client
+
+Each guest used a fresh qcow2 overlay of the Windows image in the VM runbook. Its native client connected over a private QEMU network with TCP 445 forwarded to each server. The NTLM fixture used the same WORKGROUP user, password, share name, and server defaults on the Go and C# hosts. The Samba control used its own writable share and user. The Windows SMB policies were the guest defaults.
+
+| Native Windows client | Client requires signing | Go server | C# server | Samba control |
+| --- | --- | --- | --- | --- |
+| Server 2022 Datacenter Evaluation, build 20348 | No | System error 121, semaphore timeout | System error 121, semaphore timeout | Connected, listed the share, and read the fixture |
+| Server 2025 Standard Evaluation, build 26100 | Yes | System error 64, network name unavailable | System error 64, network name unavailable | Connected with signed SMB 3.1.1, listed the share, and read the fixture |
+
+Matching Windows error codes establish the result of this access attempt. Successful native Windows file serving remains unverified.
+
+The Release C# transport tests, 30 Go-generated wire vectors, signing and encryption fixtures, NTLMv2 and SPNEGO fixtures, and initial Kerberos reference checks passed on both Windows builds. VFS checks covered metadata, rename, directory handle lifetime, copying, and IPC. The first VFS retest skipped Windows link creation. Each result applies to the tested component revision.
