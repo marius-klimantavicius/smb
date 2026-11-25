@@ -8,9 +8,9 @@ using Microsoft.Win32.SafeHandles;
 namespace Smb.Server.Vfs;
 
 /// <summary>A local share backed by ordinary files and directories.</summary>
-/// <remarks>The share tree must be controlled by trusted local processes. Links and reparse points
-/// in a share path are denied. A local process with write access can change paths independently
-/// of the share's synchronization.</remarks>
+/// <remarks>Keep the share tree under trusted local administration. Existing files and directories
+/// can be opened through a relative symbolic link to an ordinary target within the share.
+/// A local process with write access can change paths independently of share synchronization.</remarks>
 public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 {
     private const FileShare HandleSharing = FileShare.ReadWrite | FileShare.Delete;
@@ -33,9 +33,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         ArgumentNullException.ThrowIfNull(options);
         lock (_paths)
         {
-            string path = Resolve(options.Path);
+            var (entryPath, path, followedLink) = ResolveForOpen(options.Path);
             var disposition = (CreateDisposition)options.Disposition;
             FileAttributes? attributes = GetAttributes(path);
+            if (followedLink && (attributes is null || options.Append ||
+                disposition is not (CreateDisposition.Open or CreateDisposition.OpenIf)))
+                throw new UnauthorizedAccessException("Symbolic link paths support opening existing files and directories.");
+
             if (options.CreateDir && attributes is null)
             {
                 string? parent = Path.GetDirectoryName(path);
@@ -50,14 +54,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             if (disposition == CreateDisposition.Create && attributes.HasValue)
                 throw new ObjectNameCollisionException(options.Path);
 
-            string name = Path.GetFileName(path);
+            string name = Path.GetFileName(entryPath);
             if (name.Length == 0)
-                name = path;
+                name = entryPath;
+            string? linkPath = entryPath == path ? null : entryPath;
             if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.Directory))
             {
                 if (truncating || options.Append)
                     throw new IOException("Cannot open a directory with truncation or append flags.");
-                return new LocalHandle(this, path, name, file: null, append: false, OpenDirectory(path));
+                return new LocalHandle(this, path, name, file: null, append: false, OpenDirectory(path), linkPath);
             }
 
             bool append = options.Append && !truncating && disposition != CreateDisposition.Create;
@@ -93,7 +98,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     streamOptions.UnixCreateMode = null;
             }
 
-            return new LocalHandle(this, path, name, new FileStream(path, streamOptions), append);
+            return new LocalHandle(this, path, name, new FileStream(path, streamOptions), append, linkPath: linkPath);
         }
     }
 
@@ -101,11 +106,21 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         lock (_paths)
         {
-            string fullPath = Resolve(path);
+            string fullPath = SharePath(path);
             if (fullPath == Root)
                 throw new UnauthorizedAccessException("The share root cannot be removed.");
+            CheckPath(Path.GetDirectoryName(fullPath)!);
             FileAttributes? attributes = GetAttributes(fullPath);
-            if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.Directory))
+            if (attributes is FileAttributes link && link.HasFlag(FileAttributes.ReparsePoint))
+            {
+                if (ResolveRelativeSymbolicLink(fullPath) is null)
+                    throw DeniedLink();
+                if (OperatingSystem.IsWindows() && link.HasFlag(FileAttributes.Directory))
+                    Directory.Delete(fullPath, recursive: false);
+                else
+                    File.Delete(fullPath);
+            }
+            else if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.Directory))
                 Directory.Delete(fullPath, recursive: true);
             else if (attributes.HasValue)
                 File.Delete(fullPath);
@@ -153,6 +168,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     private string Resolve(string path)
     {
+        string fullPath = SharePath(path);
+        CheckPath(fullPath);
+        return fullPath;
+    }
+
+    private string SharePath(string path)
+    {
         // Go cleans share paths against a virtual slash root, clamping parent traversal there.
         var parts = new List<string>();
         char[] separators = OperatingSystem.IsWindows() ? ['/', '\\'] : ['/'];
@@ -173,9 +195,69 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         string fullPath = Root;
         foreach (string part in parts)
             fullPath = Path.Combine(fullPath, part);
-        CheckPath(fullPath);
         return fullPath;
     }
+
+    private (string EntryPath, string TargetPath, bool FollowedLink) ResolveForOpen(string path)
+    {
+        string fullPath = SharePath(path);
+        CheckPath(Root);
+        string entry = Root;
+        string target = Root;
+        bool followedLink = false;
+        foreach (string part in fullPath[Root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            entry = Path.Combine(target, part);
+            target = entry;
+            if (GetAttributes(entry) is FileAttributes attributes && attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                if (followedLink)
+                    throw DeniedLink();
+                target = ResolveRelativeSymbolicLink(entry) ?? throw DeniedLink();
+                followedLink = true;
+            }
+        }
+        return (entry, target, followedLink);
+    }
+
+    private string? ResolveRelativeSymbolicLink(string entry)
+    {
+        if (OperatingSystem.IsWindows() && !IsWindowsSymbolicLink(entry))
+            return null;
+
+        string? link = new System.IO.FileInfo(entry).LinkTarget;
+        if (string.IsNullOrEmpty(link) || Path.IsPathRooted(link))
+            return null;
+
+        char[] separators = OperatingSystem.IsWindows() ? ['/', '\\'] : ['/'];
+        string target = Path.GetDirectoryName(entry)!;
+        foreach (string part in link.Split(separators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (GetAttributes(target) is not FileAttributes parent || !parent.HasFlag(FileAttributes.Directory))
+                return null;
+            if (part == ".")
+                continue;
+            if (part == "..")
+            {
+                if (target == Root)
+                    return null;
+                target = Path.GetDirectoryName(target)!;
+                continue;
+            }
+
+            try { ValidatePart(part); }
+            catch (UnauthorizedAccessException) { return null; }
+            target = Path.Combine(target, part);
+            if (GetAttributes(target) is not FileAttributes attributes || attributes.HasFlag(FileAttributes.ReparsePoint))
+                return null;
+        }
+        if (Path.EndsInDirectorySeparator(link) && GetAttributes(target)?.HasFlag(FileAttributes.Directory) != true)
+            return null;
+        return target == Root ? null : target;
+    }
+
+    private static UnauthorizedAccessException DeniedLink() =>
+        new("The symbolic link does not have an unambiguous in-share target.");
 
     private static void ValidatePart(string name)
     {
@@ -251,7 +333,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     }
 
     private sealed class LocalHandle(LocalBackend backend, string path, string name, FileStream? file, bool append,
-        SafeFileHandle? directory = null)
+        SafeFileHandle? directory = null, string? linkPath = null)
         : IHandle, ISetInfoer, IRenamer
     {
         private volatile bool _closed;
@@ -344,22 +426,35 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 if (destinationName is "" or "." or "..")
                     throw new UnauthorizedAccessException("Invalid destination name.");
                 ValidatePart(destinationName);
-                string destination = Path.Combine(Path.GetDirectoryName(path)!, destinationName);
-                CheckPath(path);
+                string source = linkPath ?? path;
+                string parent = Path.GetDirectoryName(source)!;
+                CheckPath(parent);
+                if (linkPath is null)
+                    CheckPath(source);
+                else if (backend.ResolveRelativeSymbolicLink(source) != path)
+                    throw DeniedLink();
+
+                string destination = Path.Combine(parent, destinationName);
+                if (source == destination)
+                {
+                    if (!replaceIfExists)
+                        throw new ObjectNameCollisionException(newPath);
+                    return;
+                }
                 CheckPath(destination);
                 FileAttributes? attributes = GetAttributes(destination);
                 if (!replaceIfExists && attributes.HasValue)
                     throw new ObjectNameCollisionException(newPath);
-                if (path == destination)
-                    return;
-                if (file is not null)
-                    File.Move(path, destination, replaceIfExists);
+                if (linkPath is not null && !OperatingSystem.IsWindows())
+                    MoveUnixDirectory(source, destination);
+                else if (file is not null)
+                    File.Move(source, destination, replaceIfExists);
                 else
                 {
                     if (replaceIfExists && !OperatingSystem.IsWindows())
-                        MoveUnixDirectory(path, destination);
+                        MoveUnixDirectory(source, destination);
                     else
-                        Directory.Move(path, destination);
+                        Directory.Move(source, destination);
                 }
             }
         }
@@ -371,15 +466,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 CheckOpen();
                 CheckPath(path);
-                var directory = new FileSystemEnumerable<FileInfo>(path,
-                    (ref FileSystemEntry entry) => Describe(entry.FileName.ToString(), entry.Length, entry.IsDirectory,
-                        entry.LastWriteTimeUtc),
-                    new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false })
-                {
-                    ShouldIncludePredicate = (ref FileSystemEntry entry) =>
-                        !entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
-                };
-                entries = directory.ToArray();
+                var directory = new FileSystemEnumerable<FileInfo?>(path, DescribeEntry,
+                    new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
+                entries = directory.OfType<FileInfo>().ToArray();
             }
 
             Array.Sort(entries, (left, right) => CompareNames(left.Name, right.Name));
@@ -391,6 +480,17 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 if (matches is null || matches(entry.Name))
                     yield return entry;
             }
+        }
+
+        private FileInfo? DescribeEntry(ref FileSystemEntry entry)
+        {
+            string name = entry.FileName.ToString();
+            bool link = entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
+            if (link && backend.ResolveRelativeSymbolicLink(Path.Combine(path, name)) is null)
+                return null;
+            // Go's directory enumeration reports the link entry. Stat on an open handle
+            // reports the target because the backend already opened it for that handle.
+            return Describe(name, entry.Length, entry.IsDirectory && !link, entry.LastWriteTimeUtc);
         }
 
         private void CheckOpen() => ObjectDisposedException.ThrowIf(_closed, this);
@@ -440,6 +540,26 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return new SafeFileHandle(descriptor, ownsHandle: true);
     }
 
+    private static bool IsWindowsSymbolicLink(string path)
+    {
+        const uint openExisting = 3;
+        const uint openReparsePoint = 0x00200000;
+        const uint backupSemantics = 0x02000000;
+        const int fileAttributeTagInfo = 9;
+        const uint symbolicLinkTag = 0xa000000c;
+        using var handle = CreateFile(path, 0, HandleSharing, IntPtr.Zero, openExisting,
+            openReparsePoint | backupSemantics, IntPtr.Zero);
+        return !handle.IsInvalid && GetFileInformationByHandleEx(handle, fileAttributeTagInfo, out var tagInfo, 8)
+            && tagInfo.Tag == symbolicLinkTag;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileAttributeTagInfo
+    {
+        public uint Attributes;
+        public uint Tag;
+    }
+
     private static void MoveUnixDirectory(string path, string destination)
     {
         if (RenameUnix(path, destination) == 0)
@@ -457,6 +577,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string path, uint access, FileShare share, IntPtr security,
         uint creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass,
+        out FileAttributeTagInfo tagInfo, uint size);
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int OpenUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);

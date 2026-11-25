@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Smb.Server.Vfs;
 
 (string Name, Action Test)[] tests =
@@ -180,22 +181,120 @@ static void Copy()
 static void ShareLinks()
 {
     using var root = new ScratchDirectory();
+    using var sibling = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    File.WriteAllText(Path.Combine(root.Path, "regular.txt"), "ordinary file");
+    string target = Path.Combine(root.Path, "regular.txt");
+    string directoryPath = Path.Combine(root.Path, "tree");
+    Directory.CreateDirectory(directoryPath);
+    File.WriteAllBytes(target, [1, 2, 3]);
+    File.WriteAllBytes(Path.Combine(directoryPath, "child.txt"), [4]);
+    string otherFile = Path.Combine(sibling.Path, "ordinary.txt");
+    File.WriteAllText(otherFile, "another directory");
     try
     {
         File.CreateSymbolicLink(Path.Combine(root.Path, "alias.txt"), "regular.txt");
+        Directory.CreateSymbolicLink(Path.Combine(root.Path, "alias-tree"), "tree");
+        File.CreateSymbolicLink(Path.Combine(directoryPath, "back.txt"), Path.Combine("..", "regular.txt"));
+        File.CreateSymbolicLink(Path.Combine(root.Path, "chain.txt"), "alias.txt");
+        File.CreateSymbolicLink(Path.Combine(root.Path, "other.txt"), otherFile);
     }
     catch (Exception error) when (OperatingSystem.IsWindows() && error.HResult == unchecked((int)0x80070522))
     {
         Console.WriteLine("SKIP Operating system denied the privilege to create symlinks.");
         return;
     }
-    Throws<UnauthorizedAccessException>(() => backend.Open(new("alias.txt", CreateDisposition.Open)));
+    IHandle alias = backend.Open(new("alias.txt", CreateDisposition.Open));
+    var aliasInfo = alias.Stat();
+    Check(aliasInfo.Name == "alias.txt" && aliasInfo.Size == 3 && !aliasInfo.IsDir);
+    Span<byte> read = stackalloc byte[3];
+    Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
+    Throws<UnauthorizedAccessException>(() => backend.Open(new("alias.txt", CreateDisposition.Overwrite)));
+
+    IHandle aliasTree = backend.Open(new("alias-tree", CreateDisposition.Open));
+    Check(aliasTree.Stat().Name == "alias-tree" && aliasTree.Stat().IsDir);
+    Check(aliasTree.Enumerate("*").Select(info => info.Name).SequenceEqual(["back.txt", "child.txt"]));
+    IHandle child = backend.Open(new("alias-tree/child.txt", CreateDisposition.Open));
+    Check(child.Read(0, read) == 1 && read[0] == 4);
+    child.Close();
+    if (OperatingSystem.IsWindows())
+    {
+        WindowsJunction();
+        IHandle windowsChild = backend.Open(new(@"alias-tree\child.txt", CreateDisposition.Open));
+        Check(windowsChild.Read(0, read) == 1 && read[0] == 4);
+        windowsChild.Close();
+    }
+    IHandle back = backend.Open(new("tree/back.txt", CreateDisposition.Open));
+    Check(back.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
+    back.Close();
 
     var directory = backend.Open(new("", CreateDisposition.Open));
-    Check(directory.Enumerate("*").Single().Name == "regular.txt");
+    var entries = directory.Enumerate("*").ToArray();
+    Check(entries.Select(info => info.Name).SequenceEqual(["alias-tree", "alias.txt", "regular.txt", "tree"]));
+    Check(!entries[0].IsDir && !entries[1].IsDir && entries[3].IsDir);
+    if (OperatingSystem.IsLinux())
+        Check(entries[0].Size == "tree"u8.Length && entries[1].Size == "regular.txt"u8.Length);
     directory.Close();
+
+    Throws<UnauthorizedAccessException>(() => backend.Open(new("chain.txt", CreateDisposition.Open)));
+    Throws<UnauthorizedAccessException>(() => backend.Open(new("other.txt", CreateDisposition.Open)));
+    Throws<UnauthorizedAccessException>(() => backend.Remove("other.txt"));
+    Throws<UnauthorizedAccessException>(() => new LocalBackend(Path.Combine(root.Path, "alias-tree")));
+
+    ((IRenamer)alias).Rename("renamed-alias.txt", false);
+    ((IRenamer)aliasTree).Rename("renamed-tree", false);
+    Check(new System.IO.FileInfo(Path.Combine(root.Path, "renamed-alias.txt")).LinkTarget == "regular.txt");
+    Check(new DirectoryInfo(Path.Combine(root.Path, "renamed-tree")).LinkTarget == "tree");
+    alias.Close();
+    aliasTree.Close();
+    backend.Remove("renamed-alias.txt");
+    backend.Remove("renamed-tree");
+    Check(File.Exists(target) && File.Exists(Path.Combine(directoryPath, "child.txt")) && File.Exists(otherFile));
+}
+
+static void WindowsJunction()
+{
+    var root = Directory.CreateTempSubdirectory("smb-junction-");
+    string target = Path.Combine(root.FullName, "tree");
+    string junction = Path.Combine(root.FullName, "junction");
+    Exception? failure = null;
+    try
+    {
+        Directory.CreateDirectory(target);
+        using var mklink = Process.Start(new ProcessStartInfo
+        {
+            FileName = "cmd.exe",
+            WorkingDirectory = root.FullName,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            ArgumentList = { "/d", "/c", "mklink", "/J", "junction", target }
+        }) ?? throw new InvalidOperationException("Cannot create a junction fixture.");
+        Check(mklink.WaitForExit(5000) && mklink.ExitCode == 0);
+
+        var backend = new LocalBackend(root.FullName);
+        Throws<UnauthorizedAccessException>(() => backend.Open(new("junction", CreateDisposition.Open)));
+        Throws<UnauthorizedAccessException>(() => backend.Remove("junction"));
+        IHandle directory = backend.Open(new("", CreateDisposition.Open));
+        try { Check(directory.Enumerate("*").Single().Name == "tree"); }
+        finally { directory.Close(); }
+    }
+    catch (Exception error)
+    {
+        failure = error;
+        throw;
+    }
+    finally
+    {
+        try
+        {
+            try { Directory.Delete(junction, recursive: false); }
+            catch (DirectoryNotFoundException) { }
+            root.Delete(recursive: true);
+        }
+        catch (Exception cleanupError) when (failure is not null && cleanupError is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"Junction fixture cleanup failed. {cleanupError.Message}");
+        }
+    }
 }
 
 static void Pipes()

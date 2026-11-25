@@ -1,0 +1,13 @@
+# Local share symbolic link fixtures
+
+Copy `links_test.go` into `smb/vfs` in a temporary writable checkout of go-smb-server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. From that checkout run the following.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortInShareLinkMetadata$' -v ./smb/vfs
+```
+
+The C# VFS runner covers the common open and listing behavior plus its restricted share policy and Windows junction handling. Windows must grant the process permission to create test symbolic links.
+
+```sh
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
+```
