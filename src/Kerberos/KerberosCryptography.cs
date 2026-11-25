@@ -237,6 +237,20 @@ public static class KerberosCryptography
         return BinaryPrimitives.ReadUInt32BigEndian(bytes);
     }
 
+    /// <summary>Parses RFC 8009 string-to-key parameters, returning the default iteration count on failure.</summary>
+    public static bool TryParseSha2IterationParameters(string? parameters, out uint iterations)
+    {
+        iterations = (uint)Aes128Sha2.DefaultIterations;
+        if (parameters?.Length != 2 * sizeof(uint))
+            return false;
+        Span<byte> bytes = stackalloc byte[sizeof(uint)];
+        if (Convert.FromHexString(parameters.AsSpan(), bytes, out _, out _) != System.Buffers.OperationStatus.Done)
+            return false;
+
+        iterations = BinaryPrimitives.ReadUInt32BigEndian(bytes);
+        return true;
+    }
+
     public static string FormatIterationParameters(uint iterations)
         => iterations.ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -647,9 +661,46 @@ public static class KerberosCryptography
     public static byte[] GetChecksumHash(IEncryptionType profile, ReadOnlySpan<byte> key,
         ReadOnlySpan<byte> data, uint usage) => GetKeyedHash(profile, key, data, ChecksumUsage(usage));
 
+    /// <summary>Computes the RFC 8009 integrity tag over the supplied IV and encrypted body.</summary>
     public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
         ReadOnlySpan<byte> iv, ReadOnlySpan<byte> ciphertext, uint usage)
-        => GetIntegrityHash(profile, key, [.. iv, .. ciphertext], usage);
+        => GetIntegrityHash(profile, key, iv.IsEmpty ? ciphertext : [.. iv, .. ciphertext], usage);
+
+    /// <summary>Verifies the RFC 8009 trailing tag over the initial zero IV and the supplied encrypted body.</summary>
+    public static bool VerifyRfc8009Integrity(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> ciphertext, uint usage)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        int tagSize = BytesFromBits(profile.IntegrityBits);
+        if (ciphertext.Length < tagSize)
+            return false;
+
+        return VerifyIntegrityTag(profile, key, ciphertext[^tagSize..], ciphertext[..^tagSize], usage,
+            new byte[profile.ConfounderSize]);
+    }
+
+    /// <summary>Verifies the RFC 3961 trailing tag against the supplied plaintext.</summary>
+    public static bool VerifyRfc3961Integrity(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> plaintext, uint usage)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        int tagSize = BytesFromBits(profile.IntegrityBits);
+        return ciphertext.Length >= tagSize &&
+            VerifyIntegrityTag(profile, key, ciphertext[^tagSize..], plaintext, usage, []);
+    }
+
+    private static bool VerifyIntegrityTag(IEncryptionType profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> tag,
+        ReadOnlySpan<byte> data, uint usage, ReadOnlySpan<byte> iv)
+    {
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(tag, GetIntegrityHash(profile, key, iv, data, usage));
+        }
+        catch (Exception error) when (error is KerberosException or CryptographicException)
+        {
+            return false;
+        }
+    }
 
     internal static byte[] ChecksumBytes(EncryptionProfile profile, ReadOnlySpan<byte> message, ReadOnlySpan<byte> key, uint usage)
     {
@@ -674,12 +725,25 @@ public static class KerberosCryptography
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(keySize);
-        byte[] input = new byte[sizeof(uint) + label.Length + 1 + context.Length + sizeof(uint)];
+        return Sha2KdfBits(profile, key, label, context, checked(keySize * 8));
+    }
+
+    /// <summary>Derives a key with the RFC 8009 HMAC construction using the supplied bit length.</summary>
+    /// <remarks>The encoded length is in bits. The result contains the complete bytes of the requested length.</remarks>
+    public static byte[] Sha2KdfBits(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> label, ReadOnlySpan<byte> context, int keyBits)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentOutOfRangeException.ThrowIfNegative(keyBits);
+        byte[] input = new byte[checked(sizeof(uint) + label.Length + 1 + context.Length + sizeof(uint))];
         BinaryPrimitives.WriteUInt32BigEndian(input, 1);
         label.CopyTo(input.AsSpan(sizeof(uint)));
         context.CopyTo(input.AsSpan(sizeof(uint) + 1 + label.Length));
-        BinaryPrimitives.WriteInt32BigEndian(input.AsSpan(input.Length - sizeof(uint)), checked(keySize * 8));
-        return CryptographicOperations.HmacData(profile.Hash, key, input)[..keySize];
+        BinaryPrimitives.WriteInt32BigEndian(input.AsSpan(input.Length - sizeof(uint)), keyBits);
+        byte[] hash = CryptographicOperations.HmacData(profile.Hash, key, input);
+        int keySize = keyBits / 8;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(keySize, hash.Length, nameof(keyBits));
+        return hash[..keySize];
     }
 
     private static (byte[] NextIv, byte[] Ciphertext) EncryptBlockCipher(EncryptionProfile profile,

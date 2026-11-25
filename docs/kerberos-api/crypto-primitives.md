@@ -1,0 +1,37 @@
+# Standalone Kerberos crypto primitives
+
+This audit compares the `crypto/rfc8009` and `crypto/rfc3961` rows of the symbol map with `KerberosCryptography` and `IEncryptionType` on `main` at `40abd7a`. The Go reference is gokrb5 v8.4.4 at `47cd2e7744531465a983bf457bac38e6ad8f4684`. [Symbol map](symbols.tsv) · [Managed primitives](../../src/Kerberos/KerberosCryptography.cs) · [Profile contract](../../src/Kerberos/IEncryptionType.cs) · [Go RFC 8009](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc8009) · [Go RFC 3961](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc3961)
+
+## RFC 8009
+
+| Go export | Managed correspondence |
+| --- | --- |
+| `KDF_HMAC_SHA2` | `KerberosCryptography.Sha2KdfBits(profile, key, label, context, keyBits)` encodes the caller's bit count in the HMAC input and returns `keyBits / 8` whole bytes, as Go does. An empty context represents the omitted context. `Sha2Kdf` takes a byte count. |
+| `GetIntegityHash` | `KerberosCryptography.GetIntegrityHash(profile, key, iv, ciphertext, usage)` already accepts both byte sequences directly and hashes `iv` followed by `ciphertext` with the usage-derived integrity key. |
+| `VerifyIntegrity` | `KerberosCryptography.VerifyRfc8009Integrity(profile, key, ciphertext, usage)` takes the trailing tag from `ciphertext` and checks it over the remaining bytes prefixed by the zero IV. The IV length comes from `profile.ConfounderSize`, matching Go. The HMAC operates on any supplied body length, including an empty body, and accepts keys of any length supported by the profile's derivation. |
+| `EncryptData`, `DecryptData` | `profile.EncryptData(key, data)` and `profile.DecryptData(key, data)` use the zero initial IV. Encryption returns the next IV and raw ciphertext. |
+| `EncryptMessage`, `DecryptMessage` | `profile.EncryptMessage(key, message, usage)` returns the next IV and authenticated ciphertext. `profile.DecryptMessage(key, ciphertext, usage)` returns the message. The built-in profiles reject a zero usage on message encryption. |
+| `DeriveKey`, `DeriveRandom` | `profile.DeriveKey(key, label)` and `profile.DeriveRandom(key, label)` implement the built-in Go profile outputs. The pinned `DeriveRandom` requests the digest's byte count as a bit count, which yields 4 bytes for SHA-256 and 6 bytes for SHA-384. Use `Sha2KdfBits` with `prf`, the caller's context and 256 or 384 bits for the full RFC PRF. |
+| `GetSaltP` | `KerberosCryptography.Sha2Salt(profile, salt)` uses the profile name. For an arbitrary name, concatenate the name, `"\0"` and the salt. |
+| `RandomToKey` | Reuse the supplied bytes for Go's identity operation or call the built-in profile's `RandomToKey` to obtain a copy. |
+| `S2KparamsToItertions` | `KerberosCryptography.TryParseSha2IterationParameters(parameters, out iterations)` reads eight hex digits as an unsigned count and returns `false` with 32768 for malformed input. `ParseIterationParameters` exposes the throwing parser. |
+| `StringToPBKDF2`, `StringToKeyIter`, `StringToKey` | Pass the verbatim salt bytes to `KerberosCryptography.DerivePbkdf2(profile, password, salt, iterations)`. For the final key, pass its output through `profile.RandomToKey` and call `profile.DeriveKey` with the `kerberos` label. Parse the text parameters first when supplied. The profile's higher-level `StringToKey` adds the enctype prefix itself. |
+
+## RFC 3961
+
+| Go export | Managed correspondence |
+| --- | --- |
+| `VerifyIntegrity` | `KerberosCryptography.VerifyRfc3961Integrity(profile, key, ciphertext, plaintext, usage)` takes the trailing tag from `ciphertext`. It hashes the supplied `plaintext` bytes as-is. The ciphertext prefix is irrelevant and the tag can be passed by itself. |
+| `DES3EncryptData`, `DES3DecryptData` | Select `EncryptionType.Des3CbcSha1` and call `profile.EncryptData` or `profile.DecryptData` with the raw key and bytes. Raw encryption zero-pads to the block boundary and returns the next IV and raw ciphertext. |
+| `DES3EncryptMessage`, `DES3DecryptMessage` | Use `profile.EncryptMessage` and `profile.DecryptMessage`. Encryption returns the next IV and the authenticated ciphertext. |
+| `DES3RandomToKey`, `DES3StringToKey` | Use the DES3 profile's `RandomToKey` with a 21-byte seed and `StringToKey` with the password and salt. If the input holds extra bytes, pass the first 21 bytes to reproduce the Go seed selection. |
+| `DeriveKey`, `DeriveRandom` | Use the built-in RFC 3961 profile's derivation operations. The generic Go `DeriveKey` is the composition of `profile.DeriveRandom` and `profile.RandomToKey`. The DR construction folds the label to `profile.CipherBlockBits / 8` bytes and repeatedly calls `profile.EncryptData`, feeding back the ciphertext until it has `profile.KeySeedBits / 8` output bytes. |
+| `Nfold` | `KerberosCryptography.NFold(input, outputLength)` accepts the output length in bytes for byte-aligned RFC uses. |
+| `PseudoRandom` | `KerberosCryptography.PseudoRandom(profile, key, input)` accepts the caller's profile. |
+| `RandomToKey` | Reuse the supplied bytes for Go's identity operation. Use `DES3RandomToKey`'s managed correspondence for a DES3 seed. |
+
+Both standalone verifiers take the key and usage supplied by the caller, compare tags in constant time and return `false` when the input is shorter than a tag or key derivation raises a Kerberos or cryptographic error. `IEncryptionType.VerifyIntegrity` on the built-in profiles also checks the complete message's layout and protocol key size. [Managed implementation](../../src/Kerberos/KerberosCryptography.cs)
+
+## Verification
+
+The managed reference suite checks both RFC 8009 Appendix A PRF outputs, all eight published AES-SHA2 integrity tags and synthetic Go comparisons for non-byte-aligned KDF lengths, an explicit IV, short encrypted bodies and the RFC 3961 trailing-tag contract. The RFC 3961 integrity test uses the base key and usage from Appendix A.3 with independent synthetic plaintext. The external C# consumer exercises the public methods through the packaged `Kerberos` assembly. [RFC 8009 Appendix A](https://www.rfc-editor.org/rfc/rfc8009.html#appendix-A) · [RFC 3961 Appendix A.3](https://www.rfc-editor.org/rfc/rfc3961.html#appendix-A.3) · [Managed reference tests](../../tests/Kerberos.Tests/Reference/crypto-vectors.md) · [Package consumer](../../tests/packaging/KerberosConsumer.cs)

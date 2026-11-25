@@ -58,7 +58,36 @@ const string tokenIds = Spnego.KerberosApRequestTokenId + Spnego.KerberosApReply
 if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
     throw new InvalidOperationException("Unexpected Kerberos mechanism token identifiers.");
 
+CheckCryptoPrimitives();
 return await CheckMetadataAndLogging(args[0]);
+
+static void CheckCryptoPrimitives()
+{
+    IEncryptionType aes = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha256);
+    byte[] aesKey = Convert.FromHexString("3705d96080c17728a0e800eab6e0d23c");
+    Bytes(Convert.FromHexString("9d188616f63852fe86915bb840b4a886ff3e6bb0f819b49b893393d393854295"),
+        KerberosCryptography.Sha2KdfBits(aes, aesKey, "prf"u8, "test"u8, 256));
+    Bytes(Convert.FromHexString("f6ec194eaf8e9725"),
+        KerberosCryptography.Sha2KdfBits(aes, aesKey, "prf"u8, "test"u8, 65));
+
+    byte[] body = Convert.FromHexString("ef85fb890bb8472f4dab20394dca781d");
+    byte[] tag = Convert.FromHexString("ad877eda39d50c870c0d5a0a8e48c718");
+    Bytes(tag, KerberosCryptography.GetIntegrityHash(aes, aesKey, new byte[16], body, 2));
+    if (!KerberosCryptography.VerifyRfc8009Integrity(aes, aesKey, [.. body, .. tag], 2) ||
+        KerberosCryptography.VerifyRfc8009Integrity(aes, aesKey, [.. body, .. tag], 3))
+        throw new InvalidOperationException("Unexpected RFC 8009 verification result.");
+
+    IEncryptionType des = KerberosCryptography.GetProfile(EncryptionType.Des3CbcSha1);
+    byte[] desKey = Convert.FromHexString("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92");
+    byte[] desTag = Convert.FromHexString("71a68cbe1b0b41fe14ce4e855e890b56095e0789");
+    if (!KerberosCryptography.VerifyRfc3961Integrity(des, desKey, [0xff, .. desTag], "test"u8, 1) ||
+        KerberosCryptography.VerifyRfc3961Integrity(des, desKey, desTag, "TEST"u8, 1))
+        throw new InvalidOperationException("Unexpected RFC 3961 verification result.");
+
+    if (!KerberosCryptography.TryParseSha2IterationParameters("00000002", out uint iterations) || iterations != 2 ||
+        KerberosCryptography.TryParseSha2IterationParameters("invalid!", out iterations) || iterations != 32768)
+        throw new InvalidOperationException("Unexpected RFC 8009 string-to-key parameters.");
+}
 
 static async Task<int> CheckMetadataAndLogging(string fixtures)
 {

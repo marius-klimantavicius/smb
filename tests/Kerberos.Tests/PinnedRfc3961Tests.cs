@@ -77,6 +77,24 @@ internal static partial class PinnedCryptoTests
         }
     }
 
+    private static void Rfc3961StandaloneIntegrity()
+    {
+        const string name = "RFC 3961 standalone integrity";
+        IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Des3CbcSha1);
+        byte[] key = Convert.FromHexString("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92");
+        byte[] tag = Convert.FromHexString("71a68cbe1b0b41fe14ce4e855e890b56095e0789");
+        Equal(name, "arbitrary prefix and unpadded plaintext", true,
+            KerberosCryptography.VerifyRfc3961Integrity(profile, key, [0xff, .. tag], "test"u8, 1));
+        Equal(name, "tag only", true,
+            KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag, "test"u8, 1));
+        Equal(name, "wrong plaintext", false,
+            KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag, "TEST"u8, 1));
+        Equal(name, "invalid key", false,
+            KerberosCryptography.VerifyRfc3961Integrity(profile, key.AsSpan(1), tag, "test"u8, 1));
+        Equal(name, "truncated tag", false,
+            KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag.AsSpan(1), "test"u8, 1));
+    }
+
     private static void NFold()
     {
         (int OutputBits, byte[] Input, string Folded)[] tests =

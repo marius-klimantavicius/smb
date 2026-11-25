@@ -11,9 +11,11 @@ internal static partial class PinnedCryptoTests
         Des3StringToKey();
         Des3DeriveRandomAndKey();
         Des3WeakKeys();
+        Rfc3961StandaloneIntegrity();
         NFold();
         Rc4StringToKey();
         AesSha2Vectors();
+        Rfc8009StandaloneInputs();
         AesCtsNextIvVectors();
         ExternalEncryptionType();
     }
