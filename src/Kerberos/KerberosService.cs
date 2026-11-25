@@ -35,6 +35,9 @@ public sealed class KerberosService
 
     internal void Log(string message) => options.Logger?.Invoke(message);
 
+    internal void Log(string format, object?[] arguments)
+        => KerberosLog.Write(options.Logger, format, arguments);
+
     public KerberosService(Keytab keytab, KerberosServiceOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(keytab);

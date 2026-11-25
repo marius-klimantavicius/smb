@@ -38,7 +38,10 @@ public static class KerberosHttp
     public const string Scheme = "Negotiate";
     public const string AuthorizationHeader = "Authorization";
     public const string AuthenticateHeader = "WWW-Authenticate";
-    private const string UnauthorizedMessage = "Unauthorised.\n\n";
+
+    /// <summary>The unauthorized message before the HTTP error response adds its line feed.</summary>
+    public const string UnauthorizedMessage = "Unauthorised.\n";
+
     private static readonly string incomplete = Negotiate(SpnegoState.AcceptIncomplete, Spnego.KerberosOid);
     private static readonly string reject = Negotiate(SpnegoState.Reject);
 
@@ -144,7 +147,7 @@ public static class KerberosHttp
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 service.Log($"{context.Request.RemoteEndPoint} - SPNEGO session creation failed: {exception.Message}");
-                await ErrorAsync(context.Response, HttpStatusCode.InternalServerError, "Internal Server Error\n", null, cancellationToken)
+                await ErrorAsync(context.Response, HttpStatusCode.InternalServerError, "Internal Server Error", null, cancellationToken)
                     .ConfigureAwait(false);
                 return;
             }
@@ -234,7 +237,7 @@ public static class KerberosHttp
             response.Headers[AuthenticateHeader] = authenticate;
         response.Headers["X-Content-Type-Options"] = "nosniff";
         response.ContentType = "text/plain; charset=utf-8";
-        byte[] bytes = Encoding.UTF8.GetBytes(message);
+        byte[] bytes = Encoding.UTF8.GetBytes(message + "\n");
         response.ContentLength64 = bytes.Length;
         await response.OutputStream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
     }
@@ -242,15 +245,22 @@ public static class KerberosHttp
 
 public sealed class KerberosHttpClient : IDisposable
 {
+    private const int RedirectLimit = 10;
     private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
         static (left, right) => left.AsSpan().SequenceCompareTo(right));
     private readonly KerberosClient kerberos;
     private readonly string? servicePrincipal;
     private readonly HttpClient http;
     private readonly bool ownsClient;
+    private readonly Lock redirectLock = new();
+    // gokrb5 stops at the tenth redirect across all requests made by this client.
+    private int redirectsRemaining = RedirectLimit - 1;
 
     /// <summary>Creates an HTTP client that answers Kerberos challenges and follows redirects.</summary>
-    /// <remarks>When supplying a transport, disable its automatic redirects and use a separate cookie jar per Kerberos identity.</remarks>
+    /// <remarks>
+    /// The first nine redirects are followed across all requests on this instance.
+    /// When supplying a transport, disable its automatic redirects and use a separate cookie jar per Kerberos identity.
+    /// </remarks>
     public KerberosHttpClient(KerberosClient kerberos, string? servicePrincipal = null, HttpClient? http = null)
     {
         ArgumentNullException.ThrowIfNull(kerberos);
@@ -267,7 +277,6 @@ public sealed class KerberosHttpClient : IDisposable
         HttpRequestMessage current = request;
         bool authenticated = request.Headers.Authorization?.Scheme.Equals(KerberosHttp.Scheme, StringComparison.OrdinalIgnoreCase) == true;
         Uri? firstOrigin = null;
-        int redirects = 0;
         try
         {
             while (true)
@@ -296,8 +305,12 @@ public sealed class KerberosHttpClient : IDisposable
 
                 HttpStatusCode status = response.StatusCode;
                 response.Dispose();
-                if (++redirects >= 10)
-                    throw new HttpRequestException("Stopped after 10 HTTP redirects.");
+                lock (redirectLock)
+                {
+                    if (redirectsRemaining == 0)
+                        throw new HttpRequestException($"Stopped after {RedirectLimit} HTTP redirects.");
+                    redirectsRemaining--;
+                }
                 HttpMethod method = current.Method;
                 if (status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther)
                 {

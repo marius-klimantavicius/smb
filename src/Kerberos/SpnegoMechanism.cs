@@ -22,6 +22,11 @@ public sealed class SpnegoMechanism : IGssMechanism
 
     public string Oid => Spnego.SpnegoOid;
 
+    /// <summary>Writes a line to the configured service logger.</summary>
+    /// <remarks>Initiator mechanisms have no service logger. Uses invariant composite formatting with arguments and ensures a final line feed.</remarks>
+    public void Log(string format, params object?[] arguments)
+        => service?.Log(format, arguments);
+
     public Task AcquireCredentialsAsync(CancellationToken cancellationToken = default)
         => Initiator.AffirmLoginAsync(cancellationToken);
 

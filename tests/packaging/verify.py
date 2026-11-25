@@ -22,15 +22,32 @@ UPSTREAM_NOTICES = {
 
 CONSUMERS = {
     "Kerberos": '''
+using System.Globalization;
+using System.IO;
 using Smb.Kerberos;
 var config = KerberosConfiguration.Parse("[libdefaults]\\n default_realm = PORT.TEST");
 IKerberosAuthenticator authenticator = new KerberosBasicAuthenticator(
     "Basic invalid!", "HTTP/host.port.test", config, new KerberosService(new Keytab()));
 if (config.Defaults.DefaultRealm != "PORT.TEST" || authenticator.Mechanism != "Kerberos Basic")
     return 1;
-try { await authenticator.AuthenticateAsync(); }
-catch (System.FormatException) { return 0; }
-return 1;
+try { await authenticator.AuthenticateAsync(); return 1; }
+catch (System.FormatException) { }
+var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+culture.NumberFormat.NumberDecimalSeparator = ",";
+CultureInfo.CurrentCulture = culture;
+using var clientLog = new StringWriter();
+using var serviceLog = new StringWriter();
+using var client = KerberosClient.WithPassword("fixture", "PORT.TEST", "fixture", config,
+    new() { Logger = clientLog.Write });
+client.Log("client {0} {1:F1}", "fixture", 1.5);
+client.Log("line\\n");
+new SpnegoMechanism(client, "HTTP/localhost").Log("ignored");
+var service = new KerberosService(new Keytab(), new() { Logger = serviceLog.Write });
+new SpnegoMechanism(service).Log("service {0}", 7);
+return config.Defaults.DefaultRealm == "PORT.TEST"
+    && clientLog.ToString() == "client fixture 1.5\\nline\\n"
+    && serviceLog.ToString() == "service 7\\n"
+    && KerberosHttp.UnauthorizedMessage == "Unauthorised.\\n" ? 0 : 1;
 ''',
     "Smb.Client": '''
 using Smb.Authentication;

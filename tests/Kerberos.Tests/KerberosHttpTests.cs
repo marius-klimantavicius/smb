@@ -23,6 +23,7 @@ internal static class KerberosHttpTests
         await CheckChallengeAsync("Negotiate " + Convert.ToBase64String(new SpnegoInitialToken([Spnego.KerberosOid], null).Encode()), Incomplete);
         await CheckChallengeAsync("Negotiate " + Convert.ToBase64String(new SpnegoInitialToken(["1.3.6.1.4.1.311.2.2.10", Spnego.KerberosOid], null).Encode()), Rejected);
         await CheckRedirectsAsync();
+        await CheckRedirectLifetimeAsync();
         await CheckPostFormAsync();
     }
 
@@ -103,6 +104,73 @@ internal static class KerberosHttpTests
         using HttpResponseMessage otherOrigin = await fixedService.GetAsync(new Uri(uri, "/cross-origin"));
         Equal(HttpStatusCode.Unauthorized, otherOrigin.StatusCode);
         Equal("Negotiate", otherOrigin.Headers.WwwAuthenticate.Single().ToString());
+    }
+
+    private static async Task CheckRedirectLifetimeAsync()
+    {
+        var address = new Uri("http://one.example/");
+        var redirect = new Uri(address, "redirect");
+        using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new());
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        CancellationToken token = deadline.Token;
+
+        using var transport = new RedirectBudgetTransport();
+        using var http = new HttpClient(transport);
+        using (var client = new KerberosHttpClient(kerberos, http: http))
+        {
+            for (int i = 0; i < 9; i++)
+                Equal(true, await FollowsRedirectAsync(client, redirect, token));
+            Equal(false, await FollowsRedirectAsync(client, redirect, token));
+            Equal(false, await FollowsRedirectAsync(client, redirect, token));
+            using HttpResponseMessage direct = await client.GetAsync(address, token);
+            Equal(HttpStatusCode.OK, direct.StatusCode);
+            Equal(21, transport.RequestCount);
+        }
+
+        using (var client = new KerberosHttpClient(kerberos, http: http))
+        {
+            Equal(false, await FollowsRedirectAsync(client, new Uri(address, "loop"), token));
+            Equal(31, transport.RequestCount);
+        }
+
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var concurrentTransport = new RedirectBudgetTransport(release.Task);
+        using var concurrentHttp = new HttpClient(concurrentTransport);
+        using var sharedClient = new KerberosHttpClient(kerberos, http: concurrentHttp);
+        Task<bool>[] sends = Enumerable.Range(0, 24)
+            .Select(_ => FollowsRedirectAsync(sharedClient, redirect, token)).ToArray();
+        Equal(24, concurrentTransport.RequestCount);
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task<bool> canceled = FollowsRedirectAsync(sharedClient, redirect, cancellation.Token);
+        cancellation.Cancel();
+        try
+        {
+            await canceled;
+            throw new InvalidOperationException("Expected the pending redirect request to be canceled.");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+        }
+
+        release.SetResult();
+        bool[] followed = await Task.WhenAll(sends);
+        Equal(9, followed.Count(success => success));
+        Equal(34, concurrentTransport.RequestCount);
+    }
+
+    private static async Task<bool> FollowsRedirectAsync(KerberosHttpClient client, Uri uri, CancellationToken token)
+    {
+        try
+        {
+            using HttpResponseMessage response = await client.GetAsync(uri, token);
+            Equal(HttpStatusCode.OK, response.StatusCode);
+            return true;
+        }
+        catch (HttpRequestException ex) when (ex.Message == "Stopped after 10 HTTP redirects.")
+        {
+            return false;
+        }
     }
 
     private static async Task CheckPostFormAsync()
@@ -418,6 +486,31 @@ internal static class KerberosHttpTests
                 request.RequestUri = originalUri;
                 request.Headers.Host = originalHost;
             }
+        }
+    }
+
+    private sealed class RedirectBudgetTransport(Task? release = null) : HttpMessageHandler
+    {
+        private int requestCount;
+
+        public int RequestCount => Volatile.Read(ref requestCount);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref requestCount);
+            Equal(HttpMethod.Get, request.Method);
+            string? target = request.RequestUri!.AbsolutePath switch
+            {
+                "/redirect" => "/",
+                "/loop" => "/loop",
+                "/" => null,
+                _ => throw new InvalidOperationException("Unexpected redirect path.")
+            };
+            if (target is null)
+                return new(HttpStatusCode.OK);
+            if (release is not null)
+                await release.WaitAsync(cancellationToken);
+            return new(HttpStatusCode.Redirect) { Headers = { Location = new Uri(target, UriKind.Relative) } };
         }
     }
 

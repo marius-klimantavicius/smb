@@ -84,6 +84,11 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     public PrincipalName Principal { get; }
     public string Realm { get; }
 
+    /// <summary>Writes a line to the configured client logger.</summary>
+    /// <remarks>Uses invariant composite formatting when arguments are supplied and ensures a final line feed.</remarks>
+    public void Log(string format, params object?[] arguments)
+        => KerberosLog.Write(options.Logger, format, arguments);
+
     private KerberosClient(KerberosCredentials identity, KerberosConfiguration configuration,
         KerberosClientOptions? options, string? password, Keytab? keytab, bool fromCredentialCache = false)
     {
