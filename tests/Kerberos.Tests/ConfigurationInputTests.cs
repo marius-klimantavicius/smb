@@ -9,6 +9,7 @@ internal static class ConfigurationInputTests
 
     internal static void Run()
     {
+        CheckKeyCasing();
         string fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-sections.conf"))
             .Replace("\r\n", "\n", StringComparison.Ordinal);
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -217,6 +218,45 @@ internal static class ConfigurationInputTests
             exception => exception.GetType() == typeof(FormatException));
         Throws<OverflowException>(() => KerberosConfiguration.ParseDuration("4294967296d"));
         Throws<OverflowException>(() => KerberosConfiguration.ParseDuration("9223372036854775808ns"));
+    }
+
+    internal static void CheckKeyCasing()
+    {
+        string input = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-key-casing.conf"));
+        var config = KerberosConfiguration.Parse(input, out var warning);
+        var realm = config.Realms.Single();
+        if (warning is not null || config.Defaults.DefaultRealm != "Kİ.Realm" || config.Defaults.KdcTimeSync != 2 ||
+            realm.Name != "Kİ.Realm" || !realm.AdminServers.SequenceEqual(["Admin.EXAMPLE:749"]) ||
+            !realm.Kdcs.SequenceEqual(["Kdc.EXAMPLE:88"]))
+            throw new InvalidOperationException("Unicode directive casing changed the parsed configuration.");
+
+        foreach (var (host, expected) in new (string, string)[]
+        {
+            ("istanbul.example", "Kİ.Realm"),
+            ("istanbul.example.", "Kİ.Realm"),
+            ("ISTANBUL.example", ""),
+            ("İSTANBUL.example", ""),
+            ("HOST.köln.example.", "Suffix.Realm"),
+            ("host.KÖLN.example", ""),
+            ("𐐨.example", "Deseret.Realm"),
+            ("𐐀.example", "")
+        })
+        {
+            if (config.ResolveRealm(host) != expected)
+                throw new InvalidOperationException($"Unexpected realm resolution for {host}.");
+        }
+
+        using var json = JsonDocument.Parse(config.ToJson());
+        JsonElement jsonRealm = json.RootElement.GetProperty("Realms")[0];
+        JsonElement mappings = json.RootElement.GetProperty("DomainRealm");
+        if (json.RootElement.GetProperty("LibDefaults").GetProperty("KDCTimeSync").GetInt32() != 2 ||
+            jsonRealm.GetProperty("AdminServer")[0].GetString() != "Admin.EXAMPLE:749" ||
+            jsonRealm.GetProperty("KDC")[0].GetString() != "Kdc.EXAMPLE:88" ||
+            mappings.EnumerateObject().Count() != 3 ||
+            mappings.GetProperty("istanbul.example").GetString() != "Kİ.Realm" ||
+            mappings.GetProperty(".köln.example").GetString() != "Suffix.Realm" ||
+            mappings.GetProperty("𐐨.example").GetString() != "Deseret.Realm")
+            throw new InvalidOperationException("Configuration JSON lost the normalized keys or original values.");
     }
 
     private static void Check(KerberosConfiguration config, KerberosConfigurationException? warning, string input,

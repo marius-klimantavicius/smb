@@ -685,9 +685,7 @@ public sealed partial record KerberosConfiguration
                 int equals = line.IndexOf('=');
                 if (equals < 0)
                     throw InvalidSectionLine(section, line);
-                (string key, string value) = SplitPair(line, equals);
-                // Go lowercases U+0130 and U+212A to ASCII regardless of the globalization backend.
-                key = key.Replace('\u0130', 'i').Replace('\u212A', 'k').ToLowerInvariant();
+                (string key, string value) = ParseSetting(line, equals);
                 try { defaults = SetDefault(defaults, key, value); }
                 catch (Exception exception) when (exception is FormatException or OverflowException)
                 {
@@ -707,8 +705,8 @@ public sealed partial record KerberosConfiguration
                 int equals = line.IndexOf('=');
                 if (equals < 0)
                     throw InvalidSectionLine(section, uncommented);
-                (string host, string realm) = SplitPair(line, equals);
-                domainRealms[host.ToLowerInvariant()] = realm;
+                (string host, string realm) = ParseSetting(line, equals);
+                domainRealms[host] = realm;
             }
         }
 
@@ -822,10 +820,9 @@ public sealed partial record KerberosConfiguration
             if (opens || closes)
                 continue;
 
-            (string key, string value) = SplitPair(line, equals);
             if (depth > 0)
                 continue;
-            key = key.ToLowerInvariant();
+            (string key, string value) = ParseSetting(line, equals);
             if (key == "default_domain")
             {
                 domain = value;
@@ -1032,13 +1029,15 @@ public sealed partial record KerberosConfiguration
         return (ulong)(fraction * (unit / scale));
     }
 
-    private static (string Key, string Value) SplitPair(string line, int equals)
+    private static (string Key, string Value) ParseSetting(string line, int equals)
     {
         ReadOnlySpan<char> value = line.AsSpan(equals + 1);
         int next = value.IndexOf('=');
         if (next >= 0)
             value = value[..next];
-        return (line[..equals].Trim(), value.Trim().ToString());
+        // Go's simple lowercase mappings to ASCII also include dotted I and the Kelvin sign.
+        string key = line[..equals].Trim().Replace('\u0130', 'i').Replace('\u212A', 'k').ToLowerInvariant();
+        return (key, value.Trim().ToString());
     }
 
     private static string[] SplitFields(string input) => input.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
