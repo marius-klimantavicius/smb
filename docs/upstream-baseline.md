@@ -71,6 +71,14 @@ With Samba 4.22.10 as the client, the Go and C# NTLM hosts both passed byte-for-
 
 The full standalone go-smb2 suite also matched across both hosts, with 22 passes, 13 failures, zero skips, and identical Linux filesystem results. A separate probe reached operations after the suite's shared directory-create failure and recorded matching results for both hosts. [Runner and findings](../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers) · [Named JSON results](../tests/Smb.Client.Tests/Reference/reference-suite.json)
 
+### Integrated release verification at `4a81f54`
+
+All nine Release test programs passed on Linux x64 and on native Windows Server 2022 and 2025. The seven library packages restored from an isolated feed and passed their package checks. Independent consumers ran against `Smb.Client`, `Smb.Server` and `Kerberos`. The live MIT KDC accepted password and keytab exchanges for all six configured encryption profiles. [Package verifier](../tests/packaging/verify.py) · [Kerberos message comparisons](../tests/Kerberos.Tests/Reference/messages-api.md#deterministic-comparisons)
+
+The full pinned go-smb2 comparison reproduced all 35 named outcomes on both disk servers (22 passes, 13 failures), all 33 supplemental operation observations and the resulting files. The pinned Go server replay also passed, including create, readback, delete and lock cases on empty in-memory shares. The 32 managed wire vectors include the optimized filename conversion path. [Client comparison](../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers) · [Server case inventory](../tests/Smb.Server.Tests/Reference/upstream-tests.md) · [Filename timings and allocations](../tests/performance/README.md#filename-conversion)
+
+The local evidence is under `artifacts/verification/`. The Linux files are `linux/4a81f54-release.log`, `linux/4a81f54-kdc.log` and `linux/4a81f54-go-interop.log`. The native suite logs are `windows-2022/4a81f54-offline.log` and `windows-2025/4a81f54-offline.log`.
+
 ### Windows native client
 
 Each guest used a fresh qcow2 overlay of the Windows image in the VM runbook. Its native client connected over a private QEMU network with TCP 445 forwarded to each server. The NTLM fixture used the same WORKGROUP user, password, share name, and server defaults on the Go and C# hosts. The Samba control used its own writable share and user. The Windows SMB policies were the guest defaults. Both guests identified their installation type as Server Core and had no explorer.exe. The native checks used the Windows SMB client from PowerShell.
