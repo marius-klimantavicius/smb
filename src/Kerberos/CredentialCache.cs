@@ -98,7 +98,8 @@ public sealed class CredentialCache
         private int ReadInt32() => littleEndian
             ? BinaryPrimitives.ReadInt32LittleEndian(Take(4)) : BinaryPrimitives.ReadInt32BigEndian(Take(4));
 
-        private DateTimeOffset ReadTime() => DateTimeOffset.FromUnixTimeSeconds(ReadInt32());
+        // gokrb5 decodes FILE timestamps with time.Unix, which uses the local time zone.
+        private DateTimeOffset ReadTime() => DateTimeOffset.FromUnixTimeSeconds(ReadInt32()).ToLocalTime();
 
         private int ReadCount(int entryMinimumSize, int adjustment = 0)
         {

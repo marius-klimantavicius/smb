@@ -28,7 +28,10 @@ internal static class KeytabJsonTests
         if (localTimestamp.Offset != TimeSpan.Zero)
             expected = expected.Replace(utcTimestamp,
                 localTimestamp.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture), StringComparison.Ordinal);
-        AssertJson("service", Keytab.Decode(encoded).ToJson(), expected);
+        var serviceKeytab = Keytab.Decode(encoded);
+        if (serviceKeytab.Entries.Any(entry => !entry.Timestamp.EqualsExact(localTimestamp)))
+            throw new InvalidOperationException("The decoded keytab entry lost its local timestamp offset.");
+        AssertJson("service", serviceKeytab.ToJson(), expected);
     }
 
     private static string Reference(string name) => Path.Combine(AppContext.BaseDirectory, "Reference", name);

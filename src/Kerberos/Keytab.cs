@@ -29,7 +29,7 @@ public sealed class Keytab
     /// <summary>Returns the redacted keytab metadata as gokrb5-compatible JSON.</summary>
     public string ToJson() => GoJson.SerializeIndented(new
     {
-        Entries = entries.Count == 0 ? null : entries.Select((entry, index) => new
+        Entries = entries.Count == 0 ? null : entries.Select(entry => new
         {
             Principal = new
             {
@@ -37,8 +37,7 @@ public sealed class Keytab
                 Components = entry.Principal.Components.Count == 0 ? null : entry.Principal.Components,
                 NameType = entry.Principal.Type
             },
-            // Go decodes Unix seconds in the local zone and keeps the caller's offset for added entries.
-            Timestamp = GoJson.FormatTime(index < decodedEntryCount ? entry.Timestamp.ToLocalTime() : entry.Timestamp),
+            Timestamp = GoJson.FormatTime(entry.Timestamp),
             KVNO8 = entry.ShortKeyVersion,
             Key = new { KeyType = entry.Key.Type },
             KVNO = entry.KeyVersion
@@ -79,7 +78,7 @@ public sealed class Keytab
             for (int index = 0; index < count; index++)
                 components[index] = record.ReadString();
             PrincipalNameType type = version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)record.ReadInt32();
-            var timestamp = DateTimeOffset.FromUnixTimeSeconds(record.ReadInt32());
+            var timestamp = DateTimeOffset.FromUnixTimeSeconds(record.ReadInt32()).ToLocalTime();
             byte shortVersion = record.Take(1)[0];
             var keyType = (EncryptionType)record.ReadInt16();
             byte[] key = record.Take(record.ReadInt16()).ToArray();
