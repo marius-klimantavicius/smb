@@ -86,7 +86,7 @@ public sealed class KerberosService
             EncryptedTicketPart ticket = envelope.Decrypt(serviceKey);
             sessionKey = ticket.Key;
             DateTimeOffset now = options.TimeProvider.GetUtcNow();
-            envelope.ValidateLifetime(ticket.StartTime ?? ticket.AuthTime, ticket.EndTime, ticket.Flags, skew, now);
+            envelope.ValidateLifetime(ticket.StartTime, ticket.EndTime, ticket.Flags, skew, now);
 
             IPAddress? address = options.ClientAddress ?? clientAddress;
             HostAddress? host = address is null ? null : HostAddress.FromIpAddress(address);
@@ -101,6 +101,11 @@ public sealed class KerberosService
             DateTimeOffset presented = authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
             if ((presented - now).Duration() > skew)
                 throw new KerberosException(KerberosErrorCode.ClockSkew, "Clock skew between the service and the client is too large.");
+
+            // Go checks authenticator skew for omitted starts. Still enforce the effective start before acceptance.
+            if (ticket.StartTime is null && ticket.AuthTime - now > skew)
+                envelope.ValidateLifetime(ticket.AuthTime, ticket.EndTime, ticket.Flags, skew, now);
+
             replayCache?.ClearOldEntries(skew);
             if ((replayCache ?? KerberosReplayCache.GetShared(skew)).IsReplay(envelope.Service, authenticator))
                 throw new KerberosException(KerberosErrorCode.Repeat, "Kerberos authenticator replay detected.");

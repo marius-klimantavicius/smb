@@ -37,14 +37,24 @@ internal static class KerberosServiceTests
             var wrongPrincipal = new KerberosService(keytab, options with { KeytabPrincipal = "foo" });
             ExpectError(KerberosErrorCode.NoKey, () => wrongPrincipal.Verify(request), "Looking for \"foo\" realm");
 
-            CheckAt(KerberosErrorCode.ClockSkew, ordinary.Authenticator.Time.Add(Skew).AddSeconds(1));
-            CheckAt(KerberosErrorCode.TicketNotYetValid, ticket.StartTime.Subtract(Skew).AddSeconds(-1));
-            CheckAt(KerberosErrorCode.TicketExpired, ticket.EndTime.Add(Skew).AddSeconds(1));
+            CheckAt(request, KerberosErrorCode.ClockSkew, ordinary.Authenticator.Time.Add(Skew).AddSeconds(1));
+            CheckAt(request, KerberosErrorCode.TicketExpired, ticket.EndTime.Add(Skew).AddSeconds(1));
 
-            void CheckAt(KerberosErrorCode code, DateTimeOffset now)
+            var (start, auth) = ReadTicketStart(request.Ticket, keytab);
+            DateTimeOffset premature = (start ?? auth).Subtract(Skew).AddSeconds(-1);
+            KerberosErrorCode expected = start.HasValue ? KerberosErrorCode.TicketNotYetValid : KerberosErrorCode.ClockSkew;
+            CheckAt(request, expected, premature);
+
+            // Align both clocks to exercise the ticket's lower bound independently of authenticator skew.
+            KerberosAuthenticator early = KerberosAuthenticator.Create(ticket.ClientRealm, ticket.Client, new FixedClock(premature));
+            ApplicationRequest earlyRequest = ApplicationRequest.Create(request.Ticket, ticket.SessionKey, early);
+            CheckAt(earlyRequest, KerberosErrorCode.TicketNotYetValid, premature);
+            Console.WriteLine($"Kerberos premature service ticket ({(start.HasValue ? "explicit" : "omitted")} start): {expected}.");
+
+            void CheckAt(ApplicationRequest presented, KerberosErrorCode code, DateTimeOffset now)
             {
                 var service = new KerberosService(keytab, options with { TimeProvider = new FixedClock(now) });
-                ExpectError(code, () => service.Verify(request));
+                ExpectError(code, () => service.Verify(presented));
             }
         }
         finally
@@ -53,6 +63,19 @@ internal static class KerberosServiceTests
             CryptographicOperations.ZeroMemory(withSubkey.SessionKey.Value);
             CryptographicOperations.ZeroMemory(ticket.SessionKey.Value);
         }
+    }
+
+    private static (DateTimeOffset? Start, DateTimeOffset Auth) ReadTicketStart(Ticket ticket, Keytab keytab)
+    {
+        (EncryptionKey serviceKey, _) = keytab.GetEncryptionKey(ticket.Service, ticket.Realm,
+            ticket.EncryptedPart.KeyVersion, ticket.EncryptedPart.Type);
+        try
+        {
+            EncryptedTicketPart part = ticket.Decrypt(serviceKey);
+            CryptographicOperations.ZeroMemory(part.Key.Value);
+            return (part.StartTime, part.AuthTime);
+        }
+        finally { CryptographicOperations.ZeroMemory(serviceKey.Value); }
     }
 
     private static ApplicationRequest CheckContext(KerberosClientContext context, KerberosServiceTicket ticket,

@@ -431,6 +431,7 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
         await cached.LoginAsync();
         var context = await cached.CreateSpnegoTokenAsync(spn);
         Bytes(context.SessionKey.Value, acceptor.Accept(context.Token).SessionKey);
+        await KerberosServiceTests.RunLiveAsync(cached, acceptorKeytab, spn, username, realm);
     }
 
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
