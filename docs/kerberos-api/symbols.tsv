@@ -17,22 +17,22 @@ client	CacheEntry.SessionKey	field	v8/client/cache.go:28	surface	KerberosService
 client	CacheEntry.StartTime	field	v8/client/cache.go:25	exact	KerberosServiceCacheEntry.StartTime	src/Kerberos/KerberosServiceCacheMetadata.cs:6	—
 client	CacheEntry.Ticket	field	v8/client/cache.go:23	surface	KerberosServiceTicket.Ticket	src/Kerberos/KerberosClient.cs:25	Available on the issued service ticket. Detached cache metadata omits this field.
 client	Client	type	v8/client/client.go:25	exact	KerberosClient	src/Kerberos/KerberosClient.cs:68	—
-client	Client.ASExchange	method	v8/client/ASExchange.go:15	surface	KerberosClient.AsExchangeAsync	src/Kerberos/KerberosClient.cs:226	Returns the effective request, encrypted reply and validated reply metadata. The client starts the referral count internally.
-client	Client.AffirmLogin	method	v8/client/client.go:195	exact	KerberosClient.AffirmLoginAsync	src/Kerberos/KerberosClient.cs:212	—
-client	Client.ChangePasswd	method	v8/client/passwd.go:23	surface	KerberosClient.ChangePasswordAsync	src/Kerberos/KerberosClient.cs:576	Success returns the server result. A nonzero authenticated status throws KerberosPasswordChangeException carrying the result.
-client	Client.Config	field	v8/client/client.go:27	internal	KerberosClient.configuration	src/Kerberos/KerberosClient.cs:77	—
+client	Client.ASExchange	method	v8/client/ASExchange.go:15	surface	KerberosClient.AsExchangeAsync	src/Kerberos/KerberosClient.cs:238	Returns the effective request, encrypted reply and validated reply metadata. The client starts the referral count internally.
+client	Client.AffirmLogin	method	v8/client/client.go:195	exact	KerberosClient.AffirmLoginAsync	src/Kerberos/KerberosClient.cs:224	—
+client	Client.ChangePasswd	method	v8/client/passwd.go:23	surface	KerberosClient.ChangePasswordAsync	src/Kerberos/KerberosClient.cs:598	Success returns the server result. A nonzero authenticated status throws KerberosPasswordChangeException carrying the result.
+client	Client.Config	field	v8/client/client.go:27	exact	KerberosClient.Config	src/Kerberos/KerberosClient.cs:98	Returns the live configuration. Replacing it applies to subsequent operations.
 client	Client.Credentials	field	v8/client/client.go:26	internal	KerberosClient.diagnosticIdentity	src/Kerberos/KerberosClientDiagnostics.cs:8	Client keeps its own identity and credential state. No public read/write Credentials field.
-client	Client.Destroy	method	v8/client/client.go:238	exact	KerberosClient.Dispose	src/Kerberos/KerberosClient.cs:978	—
+client	Client.Destroy	method	v8/client/client.go:238	exact	KerberosClient.Dispose	src/Kerberos/KerberosClient.cs:1015	—
 client	Client.Diagnostics	method	v8/client/client.go:247	exact	KerberosClient.DiagnosticsAsync	src/Kerberos/KerberosClientDiagnostics.cs:35	—
-client	Client.GetCachedTicket	method	v8/client/cache.go:101	exact	KerberosClient.GetCachedTicketAsync	src/Kerberos/KerberosClient.cs:360	—
-client	Client.GetServiceTicket	method	v8/client/TGSExchange.go:84	exact	KerberosClient.GetServiceTicketAsync	src/Kerberos/KerberosClient.cs:321	—
-client	Client.IsConfigured	method	v8/client/client.go:139	exact	KerberosClient.TryValidateConfiguration	src/Kerberos/KerberosClient.cs:157	—
-client	Client.Key	method	v8/client/client.go:119	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:903	—
-client	Client.Log	method	v8/client/settings.go:75	surface	KerberosClient.Log	src/Kerberos/KerberosClient.cs:99	Writes to the configured logger using invariant composite format arguments. Go uses printf formatting.
-client	Client.Login	method	v8/client/client.go:167	exact	KerberosClient.LoginAsync	src/Kerberos/KerberosClient.cs:190	—
+client	Client.GetCachedTicket	method	v8/client/cache.go:101	exact	KerberosClient.GetCachedTicketAsync	src/Kerberos/KerberosClient.cs:386	—
+client	Client.GetServiceTicket	method	v8/client/TGSExchange.go:84	exact	KerberosClient.GetServiceTicketAsync	src/Kerberos/KerberosClient.cs:345	—
+client	Client.IsConfigured	method	v8/client/client.go:139	exact	KerberosClient.TryValidateConfiguration	src/Kerberos/KerberosClient.cs:167	—
+client	Client.Key	method	v8/client/client.go:119	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:940	—
+client	Client.Log	method	v8/client/settings.go:75	surface	KerberosClient.Log	src/Kerberos/KerberosClient.cs:110	Writes to the configured logger using invariant composite format arguments. Go uses printf formatting.
+client	Client.Login	method	v8/client/client.go:167	exact	KerberosClient.LoginAsync	src/Kerberos/KerberosClient.cs:200	—
 client	Client.Print	method	v8/client/client.go:311	exact	KerberosClient.Print	src/Kerberos/KerberosClientDiagnostics.cs:13	—
-client	Client.TGSExchange	method	v8/client/TGSExchange.go:23	surface	KerberosClient.TgsExchangeAsync	src/Kerberos/KerberosClient.cs:249	Returns the effective request, encrypted reply and validated reply metadata. The client selects the granting ticket and key and starts the referral count internally.
-client	Client.TGSREQGenerateAndExchange	method	v8/client/TGSExchange.go:12	surface	KerberosClient.GenerateAndExchangeTgsAsync	src/Kerberos/KerberosClient.cs:282	The client selects the granting ticket and key. Success returns the effective request, encrypted reply and validated reply metadata.
+client	Client.TGSExchange	method	v8/client/TGSExchange.go:23	surface	KerberosClient.TgsExchangeAsync	src/Kerberos/KerberosClient.cs:262	Returns the effective request, encrypted reply and validated reply metadata. The client selects the granting ticket and key and starts the referral count internally.
+client	Client.TGSREQGenerateAndExchange	method	v8/client/TGSExchange.go:12	surface	KerberosClient.GenerateAndExchangeTgsAsync	src/Kerberos/KerberosClient.cs:299	The client selects the granting ticket and key. Success returns the effective request, encrypted reply and validated reply metadata.
 client	DisablePAFXFAST	func	v8/client/settings.go:35	surface	KerberosClientOptions.DisablePaFxFast	src/Kerberos/KerberosClient.cs:10	Supply the init property when constructing client options.
 client	KRB5_KPASSWD_ACCESSDENIED	const	v8/client/passwd.go:17	exact	PasswordChangeStatus.AccessDenied	src/Kerberos/KerberosPasswordChange.cs:14	—
 client	KRB5_KPASSWD_AUTHERROR	const	v8/client/passwd.go:15	exact	PasswordChangeStatus.AuthenticationError	src/Kerberos/KerberosPasswordChange.cs:12	—
@@ -44,10 +44,10 @@ client	KRB5_KPASSWD_SOFTERROR	const	v8/client/passwd.go:16	exact	PasswordChangeS
 client	KRB5_KPASSWD_SUCCESS	const	v8/client/passwd.go:12	exact	PasswordChangeStatus.Success	src/Kerberos/KerberosPasswordChange.cs:9	—
 client	Logger	func	v8/client/settings.go:63	surface	KerberosClientOptions.Logger	src/Kerberos/KerberosClient.cs:15	Supply the init property when constructing client options.
 client	NewCache	func	v8/client/cache.go:32	exact	KerberosServiceCacheMetadata.ctor	src/Kerberos/KerberosServiceCacheMetadata.cs:15	—
-client	NewFromCCache	func	v8/client/client.go:65	exact	KerberosClient.FromCredentialCache	src/Kerberos/KerberosClient.cs:139	—
+client	NewFromCCache	func	v8/client/client.go:65	exact	KerberosClient.FromCredentialCache	src/Kerberos/KerberosClient.cs:149	—
 client	NewSettings	func	v8/client/settings.go:24	exact	KerberosClientOptions.ctor	src/Kerberos/KerberosClient.cs:8	—
-client	NewWithKeytab	func	v8/client/client.go:49	exact	KerberosClient.WithKeytab	src/Kerberos/KerberosClient.cs:128	—
-client	NewWithPassword	func	v8/client/client.go:35	exact	KerberosClient.WithPassword	src/Kerberos/KerberosClient.cs:124	—
+client	NewWithKeytab	func	v8/client/client.go:49	exact	KerberosClient.WithKeytab	src/Kerberos/KerberosClient.cs:138	—
+client	NewWithPassword	func	v8/client/client.go:35	exact	KerberosClient.WithPassword	src/Kerberos/KerberosClient.cs:134	—
 client	Settings	type	v8/client/settings.go:10	exact	KerberosClientOptions	src/Kerberos/KerberosClient.cs:8	—
 client	Settings.AssumePreAuthentication	method	v8/client/settings.go:56	exact	KerberosClientOptions.AssumePreauthentication	src/Kerberos/KerberosClient.cs:11	—
 client	Settings.DisablePAFXFAST	method	v8/client/settings.go:42	exact	KerberosClientOptions.DisablePaFxFast	src/Kerberos/KerberosClient.cs:10	—
@@ -316,7 +316,7 @@ crypto	Des3CbcSha1Kd.VerifyIntegrity	method	v8/crypto/des3-cbc-sha1-kd.go:123	ex
 crypto	GetChksumEtype	func	v8/crypto/crypto.go:42	exact	KerberosCryptography.GetChecksumProfile	src/Kerberos/KerberosCryptography.cs:93	—
 crypto	GetEncryptedData	func	v8/crypto/crypto.go:140	exact	KerberosCryptography.Encrypt	src/Kerberos/KerberosCryptography.cs:487	—
 crypto	GetEtype	func	v8/crypto/crypto.go:16	exact	KerberosCryptography.GetProfile	src/Kerberos/KerberosCryptography.cs:77	—
-crypto	GetKeyFromPassword	func	v8/crypto/crypto.go:71	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:903	Client combines credential and PA-DATA selection. Public StringToKey takes a resolved salt and parameters.
+crypto	GetKeyFromPassword	func	v8/crypto/crypto.go:71	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:940	Client combines credential and PA-DATA selection. Public StringToKey takes a resolved salt and parameters.
 crypto	RC4HMAC	type	v8/crypto/rc4-hmac.go:18	surface	EncryptionType.Rc4Hmac	src/Kerberos/ProtocolTypes.cs:19	GetProfile with this ID returns the EncryptionProfile receiver.
 crypto	RC4HMAC.DecryptData	method	v8/crypto/rc4-hmac.go:97	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:44	—
 crypto	RC4HMAC.DecryptMessage	method	v8/crypto/rc4-hmac.go:102	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:47	—
