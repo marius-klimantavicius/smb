@@ -12,6 +12,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Directory enumeration", Enumeration),
     ("Directory enumeration during file changes", EnumerationMutation),
     ("Directory enumeration after replacing the directory", EnumerationDirectoryReplacement),
+    ("Directory enumeration after redirecting ancestor paths", EnumerationAncestorRedirect),
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with short source", Copy),
@@ -242,6 +243,51 @@ static void EnumerationDirectoryReplacement()
         Directory.CreateSymbolicLink(path, outside.Path);
         Throws<UnauthorizedAccessException>(() => replacement.MoveNext());
         Directory.Delete(path);
+    }
+    finally
+    {
+        directory.Close();
+    }
+}
+
+static void EnumerationAncestorRedirect()
+{
+    if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+        return;
+
+    using var root = new ScratchDirectory();
+    string parent = Path.Combine(root.Path, "parent");
+    string share = Path.Combine(parent, "share");
+    string nested = Path.Combine(share, "nested");
+    string path = Path.Combine(nested, "listing");
+    Directory.CreateDirectory(path);
+    File.WriteAllText(Path.Combine(path, "a"), "1");
+    File.WriteAllText(Path.Combine(path, "b"), "12");
+    var backend = new LocalBackend(share);
+    IHandle directory = backend.Open(new("nested/listing", CreateDisposition.Open));
+    try
+    {
+        var listing = directory.Enumerate("*");
+        using (var iterator = listing.GetEnumerator())
+        {
+            Check(iterator.MoveNext() && iterator.Current.Name == "a");
+            string movedParent = Path.Combine(root.Path, "moved");
+            Directory.Move(parent, movedParent);
+            Directory.CreateSymbolicLink(parent, "moved");
+            Throws<UnauthorizedAccessException>(() => iterator.MoveNext());
+            Directory.Delete(parent);
+            Directory.Move(movedParent, parent);
+        }
+
+        using (var iterator = listing.GetEnumerator())
+        {
+            Check(iterator.MoveNext() && iterator.Current.Name == "a");
+            Directory.Move(nested, Path.Combine(share, "moved"));
+            Directory.CreateSymbolicLink(nested, "moved");
+            Check(!iterator.MoveNext());
+        }
+
+        Check(listing.Select(entry => (entry.Name, entry.Size)).SequenceEqual([("a", 1L), ("b", 2L)]));
     }
     finally
     {

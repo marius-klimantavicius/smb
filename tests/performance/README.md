@@ -109,3 +109,7 @@ The paired baselines support the following performance budgets for this workload
 | Process managed heap increase after each warm drain | ≤1 MiB from the warmed baseline |
 
 At revision `c043360`, a fresh Linux x64 Release run measured 64 B/frame for 256 B and 4 KiB frames with the default token and 224 B/frame with caller cancellation. The 128 KiB frames measured 664 B/frame and 944 B/frame respectively. All four measured teardown batches drained their 12 open VFS handles and 33 additional socket descriptors, with zero of 29 tracked fixture objects reachable. The largest post-drain heap increase above the warmed baseline was 101,408 bytes.
+
+## Local directory listings
+
+On Linux x64 with .NET 10, ten Release listings of 3,000 empty files under a share's `nested` directory followed three warmups. The `*` pattern matched all files. Preparing the path components once and refreshing their attributes at each match reduced allocation from 6,408,983 to 986,527 bytes per listing and elapsed time from 41.3 to 31.7 ms. The `0001.txt` pattern matched one file and fell from 530,852 to 386,636 bytes and from 10.2 to 6.5 ms. The comparison used the same directory, client process architecture and clock. The earlier eager scan measured about 8 ms for the wildcard, but returned stale Unix metadata when a file changed during enumeration. Both versions in the paired measurement perform fresh path and directory identity checks.

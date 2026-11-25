@@ -210,7 +210,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             entry = Path.Combine(target, part);
             target = entry;
-            if (GetAttributes(entry) is FileAttributes attributes && attributes.HasFlag(FileAttributes.ReparsePoint))
+            if (IsReparsePoint(entry))
             {
                 if (followedLink)
                     throw DeniedLink();
@@ -219,6 +219,36 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             }
         }
         return (entry, target, followedLink);
+    }
+
+    private static System.IO.FileInfo[] PrepareListingPath(string originalPath)
+    {
+        string current = Path.GetPathRoot(originalPath)!;
+        string[] parts = originalPath[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var components = new System.IO.FileInfo[parts.Length];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            current = Path.Combine(current, parts[i]);
+            components[i] = new System.IO.FileInfo(current);
+        }
+        return components;
+    }
+
+    private string RecheckListingPath(string originalPath, System.IO.FileInfo[] components)
+    {
+        // Reuse the path objects while reading attributes from the filesystem again at each match.
+        foreach (var component in components)
+        {
+            component.Refresh();
+            FileAttributes attributes = component.Attributes;
+            // Missing components report -1, which also has the reparse bit set.
+            if (attributes == (FileAttributes)(-1) || (attributes & FileAttributes.ReparsePoint) == 0)
+                continue;
+            if (component.FullName.Length <= Root.Length)
+                throw DeniedReparsePoint();
+            return ResolveSharePath(originalPath).TargetPath;
+        }
+        return originalPath;
     }
 
     private string? ResolveRelativeSymbolicLink(string entry)
@@ -290,10 +320,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         foreach (string part in path[volume.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, part);
-            if (GetAttributes(current) is FileAttributes attrs && attrs.HasFlag(FileAttributes.ReparsePoint))
-                throw new UnauthorizedAccessException("Share paths cannot open links or reparse points.");
+            if (IsReparsePoint(current))
+                throw DeniedReparsePoint();
         }
     }
+
+    private static UnauthorizedAccessException DeniedReparsePoint() =>
+        new("Share paths cannot open links or reparse points.");
+
+    private static bool IsReparsePoint(string path) =>
+        GetAttributes(path) is FileAttributes attributes && attributes.HasFlag(FileAttributes.ReparsePoint);
 
     private static FileAttributes? GetAttributes(string path)
     {
@@ -466,12 +502,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             var snapshot = new List<ListingEntry>();
             string directoryPath;
             UnixIdentity? directoryIdentity = null;
+            System.IO.FileInfo[]? pathComponents = null;
             try
             {
                 lock (backend._paths)
                 {
                     CheckOpen();
-                    (_, directoryPath, _) = backend.ResolveSharePath(originalPath);
+                    (_, directoryPath, bool followedLink) = backend.ResolveSharePath(originalPath);
                     var directoryEntries = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry,
                         new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
                     using var entries = directoryEntries.GetEnumerator();
@@ -482,6 +519,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                             ? directoryPath : directoryPath + Path.DirectorySeparatorChar;
                         listingDirectory = OpenDirectory(pathWithSeparator);
                         directoryIdentity = ReadUnixEntry(listingDirectory, "")?.Identity;
+                        if (directoryIdentity.HasValue && !followedLink)
+                            pathComponents = PrepareListingPath(originalPath);
                     }
 
                     while (entries.MoveNext())
@@ -506,7 +545,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                         lock (backend._paths)
                         {
                             // The original share path may have been redirected or replaced while the iterator was suspended.
-                            var (_, currentPath, _) = backend.ResolveSharePath(originalPath);
+                            string currentPath = pathComponents is null
+                                ? backend.ResolveSharePath(originalPath).TargetPath
+                                : backend.RecheckListingPath(originalPath, pathComponents);
                             if (currentPath != directoryPath || ReadUnixEntry(null, currentPath)?.Identity != directoryIdentity)
                                 yield break;
                             if (!entry.HasMetadata)
@@ -526,7 +567,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
             ListingEntry? SnapshotEntry(ref FileSystemEntry entry)
             {
-                bool link = entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
+                bool link = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
                 if (link && backend.ResolveRelativeSymbolicLink(entry.ToFullPath()) is null)
                     return null;
 
