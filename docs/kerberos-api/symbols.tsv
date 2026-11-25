@@ -128,18 +128,18 @@ credentials	ADCredentials.PrimaryGroupID	field	v8/credentials/credentials.go:63	
 credentials	ADCredentials.UserID	field	v8/credentials/credentials.go:62	exact	ActiveDirectoryCredentials.UserID	src/Kerberos/KerberosCredentials.cs:12	—
 credentials	AttributeKeyADCredentials	const	v8/credentials/credentials.go:18	exact	KerberosCredentials.ActiveDirectoryAttribute	src/Kerberos/KerberosCredentials.cs:25	—
 credentials	CCache	type	v8/credentials/ccache.go:21	exact	CredentialCache	src/Kerberos/CredentialCache.cs:13	—
-credentials	CCache.Contains	method	v8/credentials/ccache.go:211	exact	CredentialCache.Contains	src/Kerberos/CredentialCache.cs:68	—
-credentials	CCache.Credentials	field	v8/credentials/ccache.go:25	surface	CredentialCache.Entries	src/Kerberos/CredentialCache.cs:27	Typed read-only entry list, populated by Decode or Load.
-credentials	CCache.DefaultPrincipal	field	v8/credentials/ccache.go:24	exact	CredentialCache.DefaultPrincipal	src/Kerberos/CredentialCache.cs:25	—
-credentials	CCache.GetClientCredentials	method	v8/credentials/ccache.go:202	exact	CredentialCache.GetClientCredentials	src/Kerberos/CredentialCache.cs:64	—
+credentials	CCache.Contains	method	v8/credentials/ccache.go:211	exact	CredentialCache.Contains	src/Kerberos/CredentialCache.cs:73	—
+credentials	CCache.Credentials	field	v8/credentials/ccache.go:25	surface	CredentialCache.Entries	src/Kerberos/CredentialCache.cs:22	Live read-only entry view populated by Decode, Load or Unmarshal.
+credentials	CCache.DefaultPrincipal	field	v8/credentials/ccache.go:24	exact	CredentialCache.DefaultPrincipal	src/Kerberos/CredentialCache.cs:20	—
+credentials	CCache.GetClientCredentials	method	v8/credentials/ccache.go:202	exact	CredentialCache.GetClientCredentials	src/Kerberos/CredentialCache.cs:69	—
 credentials	CCache.GetClientPrincipalName	method	v8/credentials/ccache.go:192	surface	RealmPrincipal.Principal	src/Kerberos/CredentialCache.cs:6	Read via CredentialCache.DefaultPrincipal.
 credentials	CCache.GetClientRealm	method	v8/credentials/ccache.go:197	surface	RealmPrincipal.Realm	src/Kerberos/CredentialCache.cs:6	Read via CredentialCache.DefaultPrincipal.
-credentials	CCache.GetEntries	method	v8/credentials/ccache.go:238	exact	CredentialCache.GetEntries	src/Kerberos/CredentialCache.cs:73	—
-credentials	CCache.GetEntry	method	v8/credentials/ccache.go:221	surface	CredentialCache.GetEntry	src/Kerberos/CredentialCache.cs:70	Returns a matching entry or null. Go returns an entry and a found flag, with a zero credential on a miss.
-credentials	CCache.Header	field	v8/credentials/ccache.go:23	exact	CredentialCache.Header	src/Kerberos/CredentialCache.cs:26	—
-credentials	CCache.Path	field	v8/credentials/ccache.go:26	exact	CredentialCache.Path	src/Kerberos/CredentialCache.cs:30	Caller-settable metadata. Load and Decode initialize Path to the empty string.
-credentials	CCache.Unmarshal	method	v8/credentials/ccache.go:75	surface	CredentialCache.Decode	src/Kerberos/CredentialCache.cs:34	Decode creates a new credential cache. Unmarshal appends entries on repeated calls on the same Go receiver.
-credentials	CCache.Version	field	v8/credentials/ccache.go:22	exact	CredentialCache.Version	src/Kerberos/CredentialCache.cs:24	—
+credentials	CCache.GetEntries	method	v8/credentials/ccache.go:238	exact	CredentialCache.GetEntries	src/Kerberos/CredentialCache.cs:78	—
+credentials	CCache.GetEntry	method	v8/credentials/ccache.go:221	surface	CredentialCache.GetEntry	src/Kerberos/CredentialCache.cs:75	Returns a matching entry or null. Go returns an entry and a found flag, with a zero credential on a miss.
+credentials	CCache.Header	field	v8/credentials/ccache.go:23	exact	CredentialCache.Header	src/Kerberos/CredentialCache.cs:21	—
+credentials	CCache.Path	field	v8/credentials/ccache.go:26	exact	CredentialCache.Path	src/Kerberos/CredentialCache.cs:25	Caller-settable metadata. Load and Decode initialize Path to the empty string.
+credentials	CCache.Unmarshal	method	v8/credentials/ccache.go:75	exact	CredentialCache.Unmarshal	src/Kerberos/CredentialCache.cs:38	Appends complete records to the existing cache. Static Decode creates a fresh cache.
+credentials	CCache.Version	field	v8/credentials/ccache.go:22	exact	CredentialCache.Version	src/Kerberos/CredentialCache.cs:19	—
 credentials	Credential	type	v8/credentials/ccache.go:47	exact	CredentialCacheEntry	src/Kerberos/CredentialCache.cs:8	—
 credentials	Credential.Addresses	field	v8/credentials/ccache.go:57	exact	CredentialCacheEntry.Addresses	src/Kerberos/CredentialCache.cs:10	—
 credentials	Credential.AuthData	field	v8/credentials/ccache.go:58	exact	CredentialCacheEntry.AuthorizationData	src/Kerberos/CredentialCache.cs:11	—
@@ -196,7 +196,7 @@ credentials	Credentials.UserName	method	v8/credentials/credentials.go:169	exact	
 credentials	Credentials.ValidUntil	method	v8/credentials/credentials.go:308	exact	KerberosCredentials.ValidUntil	src/Kerberos/KerberosCredentials.cs:72	—
 credentials	Credentials.WithKeytab	method	v8/credentials/credentials.go:100	exact	KerberosCredentials.WithKeytab	src/Kerberos/KerberosCredentials.cs:110	—
 credentials	Credentials.WithPassword	method	v8/credentials/credentials.go:120	exact	KerberosCredentials.WithPassword	src/Kerberos/KerberosCredentials.cs:103	—
-credentials	LoadCCache	func	v8/credentials/ccache.go:64	exact	CredentialCache.Load	src/Kerberos/CredentialCache.cs:32	—
+credentials	LoadCCache	func	v8/credentials/ccache.go:64	exact	CredentialCache.Load	src/Kerberos/CredentialCache.cs:27	—
 credentials	New	func	v8/credentials/credentials.go:74	exact	KerberosCredentials.ctor	src/Kerberos/KerberosCredentials.cs:34	—
 credentials	NewFromPrincipalName	func	v8/credentials/credentials.go:93	exact	KerberosCredentials.ctor	src/Kerberos/KerberosCredentials.cs:37	—
 credentials	principal.PrincipalName	field	v8/credentials/ccache.go:43	exact	RealmPrincipal.Principal	src/Kerberos/CredentialCache.cs:6	—
@@ -834,14 +834,14 @@ kadmin	Request.APREQ	field	v8/kadmin/message.go:20	exact	PasswordChangeRequest.A
 kadmin	Request.KRBPriv	field	v8/kadmin/message.go:21	exact	PasswordChangeRequest.PrivateMessage	src/Kerberos/KerberosPasswordChange.cs:41	—
 kadmin	Request.Marshal	method	v8/kadmin/message.go:38	surface	PasswordChangeRequest.TryEncode	src/Kerberos/KerberosPasswordChange.cs:73	Includes partial bytes and the overflow reason. Encode is the throwing convenience method.
 keytab	Keytab	type	v8/keytab/keytab.go:25	exact	Keytab	src/Kerberos/Keytab.cs:11	—
-keytab	Keytab.AddEntry	method	v8/keytab/keytab.go:128	exact	Keytab.AddEntry	src/Kerberos/Keytab.cs:115	—
-keytab	Keytab.Entries	field	v8/keytab/keytab.go:27	surface	Keytab.Entries	src/Kerberos/Keytab.cs:27	Read-only view. Use AddEntry or Decode to populate a keytab.
-keytab	Keytab.GetEncryptionKey	method	v8/keytab/keytab.go:72	exact	Keytab.GetEncryptionKey	src/Kerberos/Keytab.cs:95	—
+keytab	Keytab.AddEntry	method	v8/keytab/keytab.go:128	exact	Keytab.AddEntry	src/Kerberos/Keytab.cs:120	—
+keytab	Keytab.Entries	field	v8/keytab/keytab.go:27	surface	Keytab.Entries	src/Kerberos/Keytab.cs:27	Live read-only entry view populated by AddEntry, Decode, Load or Unmarshal.
+keytab	Keytab.GetEncryptionKey	method	v8/keytab/keytab.go:72	exact	Keytab.GetEncryptionKey	src/Kerberos/Keytab.cs:100	Returns a separate managed key buffer.
 keytab	Keytab.JSON	method	v8/keytab/keytab.go:524	exact	Keytab.ToJson	src/Kerberos/Keytab.cs:30	—
-keytab	Keytab.Marshal	method	v8/keytab/keytab.go:182	exact	Keytab.Encode	src/Kerberos/Keytab.cs:123	—
+keytab	Keytab.Marshal	method	v8/keytab/keytab.go:182	exact	Keytab.Encode	src/Kerberos/Keytab.cs:130	—
 keytab	Keytab.String	method	v8/keytab/keytab.go:116	omitted	-	src/Kerberos/Keytab.cs:30	The managed reference explicitly excludes the upstream key-dumping text format.
-keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	surface	Keytab.Decode	src/Kerberos/Keytab.cs:49	Decode creates a new keytab. Unmarshal appends entries on repeated calls on the same Go receiver.
-keytab	Keytab.Write	method	v8/keytab/keytab.go:196	surface	Keytab.Write	src/Kerberos/Keytab.cs:130	Writes progressively to a Stream and returns void. Go marshals before writing and returns the writer’s byte count and error.
+keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	exact	Keytab.Unmarshal	src/Kerberos/Keytab.cs:58	Appends complete records to the existing keytab. Static Decode creates a fresh keytab.
+keytab	Keytab.Write	method	v8/keytab/keytab.go:196	surface	Keytab.WriteCounted	src/Kerberos/Keytab.cs:173	Encodes first, then returns the callback's exact count and error. WriteTo returns the successful Stream byte count.
 keytab	Load	func	v8/keytab/keytab.go:171	exact	Keytab.Load	src/Kerberos/Keytab.cs:47	—
 keytab	New	func	v8/keytab/keytab.go:62	exact	Keytab.ctor	src/Kerberos/Keytab.cs:16	—
 keytab	entry.KVNO	field	v8/keytab/keytab.go:36	exact	KeytabEntry.KeyVersion	src/Kerberos/Keytab.cs:9	—

@@ -12,18 +12,13 @@ public sealed record CredentialCacheEntry(RealmPrincipal Client, RealmPrincipal 
 
 public sealed class CredentialCache
 {
-    private CredentialCache(byte version, RealmPrincipal principal, IReadOnlyList<CredentialCacheHeader> header,
-        IReadOnlyList<CredentialCacheEntry> entries)
-    {
-        Version = version;
-        DefaultPrincipal = principal;
-        Header = header;
-        Entries = entries;
-    }
+    private readonly List<CredentialCacheEntry> entries = [];
 
-    public byte Version { get; }
-    public RealmPrincipal DefaultPrincipal { get; }
-    public IReadOnlyList<CredentialCacheHeader> Header { get; }
+    public CredentialCache() => Entries = entries.AsReadOnly();
+
+    public byte Version { get; private set; }
+    public RealmPrincipal DefaultPrincipal { get; private set; } = new(new(PrincipalNameType.Unknown, []), string.Empty);
+    public IReadOnlyList<CredentialCacheHeader> Header { get; private set; } = [];
     public IReadOnlyList<CredentialCacheEntry> Entries { get; }
 
     /// <summary>Gets or sets the caller-supplied path metadata. Newly loaded caches have an empty path.</summary>
@@ -33,15 +28,26 @@ public sealed class CredentialCache
 
     public static CredentialCache Decode(ReadOnlyMemory<byte> encoded)
     {
-        if (encoded.Length < 2 || encoded.Span[0] != 5 || encoded.Span[1] is < 1 or > 4)
+        var cache = new CredentialCache();
+        cache.Unmarshal(encoded);
+        return cache;
+    }
+
+    /// <summary>Reads cache metadata and appends each complete credential in file order.</summary>
+    /// <remarks>Version 4 replaces the header. Older versions retain it. The path is caller metadata.</remarks>
+    public void Unmarshal(ReadOnlyMemory<byte> encoded)
+    {
+        if (encoded.Length < 2 || encoded.Span[0] != 5)
+            throw new FormatException("Invalid Kerberos credential cache version.");
+        Version = encoded.Span[1];
+        if (Version is < 1 or > 4)
             throw new FormatException("Invalid Kerberos credential cache version.");
 
-        byte version = encoded.Span[1];
-        bool littleEndian = version <= 2 && BitConverter.IsLittleEndian;
+        bool littleEndian = Version <= 2 && BitConverter.IsLittleEndian;
         var reader = new CacheReader(encoded.Span[2..], littleEndian);
-        List<CredentialCacheHeader> headers = [];
-        if (version == 4)
+        if (Version == 4)
         {
+            List<CredentialCacheHeader> headers = [];
             var header = new CacheReader(reader.Take(reader.ReadUInt16()), littleEndian);
             while (header.Remaining > 0)
             {
@@ -51,13 +57,12 @@ public sealed class CredentialCache
                     throw new FormatException("Invalid Kerberos credential cache header.");
                 headers.Add(new(type, value));
             }
+            Header = headers.AsReadOnly();
         }
 
-        RealmPrincipal principal = reader.ReadPrincipal(version);
-        List<CredentialCacheEntry> entries = [];
+        DefaultPrincipal = reader.ReadPrincipal(Version);
         while (reader.Remaining > 0)
-            entries.Add(reader.ReadCredential(version));
-        return new(version, principal, headers.AsReadOnly(), entries.AsReadOnly());
+            entries.Add(reader.ReadCredential(Version));
     }
 
     /// <summary>Returns a new identity for the cache's default principal.</summary>
@@ -71,7 +76,7 @@ public sealed class CredentialCache
         => Entries.FirstOrDefault(entry => entry.Service.Principal.Matches(service));
 
     public IEnumerable<CredentialCacheEntry> GetEntries()
-        => Entries.Where(entry => !entry.Service.Realm.StartsWith("X-CACHECONF", StringComparison.Ordinal));
+        => Entries.Where(entry => !entry.Service.Realm.StartsWith("X-CACHECONF", StringComparison.Ordinal)).ToArray();
 
     private ref struct CacheReader
     {

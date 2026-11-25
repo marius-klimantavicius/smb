@@ -43,6 +43,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `service-cache-json-*.json` | `service_cache_json_oracle.go` writes exact redacted `client.Cache.JSON` bytes for a new cache, entries with Unicode map keys and fixed offsets, and removal by key. It also captures the service cache section of `Client.Print` after importing the synthetic FILE cache in UTC. |
 | `credential-metadata-gob` | `credential_metadata_oracle.go` verifies registered application metadata in Go. Set `KERBEROS_TEST_WRITE_METADATA_GOB` when running the managed checks to write a C#-authored snapshot and a Go-fixture round trip, then pass each output path to the Go oracle. |
 | `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers. It captures Go's noncanonical v1 keytab re-encoding separately. |
+| `credential_file_reuse_oracle.go` | Checks repeated in-place decoding, mixed versions, cache metadata, decoded key and ticket ownership, and full and partial writer results using the pinned public synthetic keytab and FILE cache. The oracle prints a pass message and uses fixed labels for failures. |
 | `ccache-identity.txt` | `ccache_identity_oracle.go` generates a FILE v4 cache with a multi-component default principal and emits its Go JSON and gob identity snapshots, followed by a gob containing initialized empty maps. Set `KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB` to a file path when running the managed checks and pass that path to the oracle to verify the four nil and empty map combinations in Go. |
 | `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
 | `http-post-form.txt` | Run `http_post_form_oracle.go` from the pinned Go module to record the `Content-Type` and hex body received from `spnego.Client.PostForm` on an unauthenticated loopback server. The `-` marks an empty body. |
@@ -59,6 +60,13 @@ To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.
 ```sh
 GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run \
   /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.go
+```
+
+Run the credential file reuse oracle from the pinned module.
+
+```sh
+GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
+  /path/to/smb/tests/Kerberos.Tests/Reference/credential_file_reuse_oracle.go
 ```
 
 Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` or `configuration-sections.conf`. Redirect standard output to the corresponding JSON file.

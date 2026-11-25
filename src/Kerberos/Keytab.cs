@@ -11,7 +11,7 @@ public sealed record KeytabEntry(
 public sealed class Keytab
 {
     private readonly List<KeytabEntry> entries = [];
-    private int decodedEntryCount;
+    private readonly HashSet<int> entriesCountingRealm = [];
 
     public Keytab() : this(2) { }
 
@@ -22,7 +22,7 @@ public sealed class Keytab
         Version = version;
     }
 
-    public byte Version { get; }
+    public byte Version { get; private set; }
 
     public IReadOnlyList<KeytabEntry> Entries => entries.AsReadOnly();
 
@@ -48,13 +48,21 @@ public sealed class Keytab
 
     public static Keytab Decode(ReadOnlyMemory<byte> encoded)
     {
+        var keytab = new Keytab();
+        keytab.Unmarshal(encoded);
+        return keytab;
+    }
+
+    /// <summary>Reads the file version and appends each complete keytab entry in file order.</summary>
+    /// <remarks>A format error leaves prior entries and any completed records in the keytab.</remarks>
+    public void Unmarshal(ReadOnlyMemory<byte> encoded)
+    {
         if (encoded.Length < 2 || encoded.Span[0] != 5)
             throw new FormatException("The file does not have a Kerberos keytab header.");
-        byte version = encoded.Span[1];
-        if (version is not (1 or 2))
+        Version = encoded.Span[1];
+        if (Version is not (1 or 2))
             throw new FormatException("Unsupported Kerberos keytab version.");
-        Keytab result = new(version);
-        var records = new KeytabReader(encoded.Span[2..], result.UseLittleEndian);
+        var records = new KeytabReader(encoded.Span[2..], UseLittleEndian);
 
         do
         {
@@ -69,27 +77,24 @@ public sealed class Keytab
                 continue;
             }
 
-            var record = new KeytabReader(records.Take(size), result.UseLittleEndian);
-            int count = record.ReadInt16() - (version == 1 ? 1 : 0);
+            var record = new KeytabReader(records.Take(size), UseLittleEndian);
+            int count = record.ReadInt16() - (Version == 1 ? 1 : 0);
             if (count < 0 || count > record.Remaining / 2)
                 throw new FormatException("Invalid number of principal components in keytab record.");
             string realm = record.ReadString();
             var components = new string[count];
             for (int index = 0; index < count; index++)
                 components[index] = record.ReadString();
-            PrincipalNameType type = version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)record.ReadInt32();
+            PrincipalNameType type = Version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)record.ReadInt32();
             var timestamp = DateTimeOffset.FromUnixTimeSeconds(record.ReadInt32()).ToLocalTime();
             byte shortVersion = record.Take(1)[0];
             var keyType = (EncryptionType)record.ReadInt16();
             byte[] key = record.Take(record.ReadInt16()).ToArray();
             uint fullVersion = record.Remaining >= 4 ? unchecked((uint)record.ReadInt32()) : 0;
-            result.entries.Add(new(new(type, Array.AsReadOnly(components)), realm, timestamp, shortVersion,
+            entries.Add(new(new(type, Array.AsReadOnly(components)), realm, timestamp, shortVersion,
                 fullVersion != 0 ? fullVersion : shortVersion, new(keyType, key)));
         }
         while (records.Remaining >= 4);
-
-        result.decodedEntryCount = result.entries.Count;
-        return result;
     }
 
     public (EncryptionKey Key, uint KeyVersion) GetEncryptionKey(
@@ -117,26 +122,22 @@ public sealed class Keytab
     {
         PrincipalName name = PrincipalName.Parse(principal).Name;
         var key = KerberosCryptography.StringToKey(type, password, name.GetSalt(realm));
+        if (Version == 1)
+            entriesCountingRealm.Add(entries.Count);
         entries.Add(new(name, realm, timestamp, keyVersion, keyVersion, key));
     }
 
     public byte[] Encode()
     {
         using MemoryStream stream = new();
-        Write(stream);
-        return stream.ToArray();
-    }
-
-    public void Write(Stream stream)
-    {
         stream.WriteByte(5);
         stream.WriteByte(Version);
         for (int index = 0; index < entries.Count; index++)
         {
             KeytabEntry entry = entries[index];
             using MemoryStream record = new();
-            // gokrb5 v8.4.4 preserves the normalized component count from v1 records it has read.
-            int count = entry.Principal.Components.Count + (Version == 1 && index >= decodedEntryCount ? 1 : 0);
+            // Go stores the component count when an entry is added, even if the file version changes later.
+            int count = entry.Principal.Components.Count + (entriesCountingRealm.Contains(index) ? 1 : 0);
             WriteInt16(record, checked((short)count));
             WriteString(record, entry.Realm);
             foreach (string component in entry.Principal.Components)
@@ -153,6 +154,30 @@ public sealed class Keytab
             record.Position = 0;
             record.CopyTo(stream);
         }
+        return stream.ToArray();
+    }
+
+    public void Write(Stream stream) => WriteTo(stream);
+
+    /// <summary>Writes the encoded keytab in one stream operation and returns its byte count.</summary>
+    public int WriteTo(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        byte[] encoded = Encode();
+        stream.Write(encoded, 0, encoded.Length);
+        return encoded.Length;
+    }
+
+    /// <summary>Calls a writer once with the encoded keytab and returns its reported count and error.</summary>
+    /// <remarks>Encoding overflow returns zero and the error before invoking the writer.</remarks>
+    public (int BytesWritten, Exception? Error) WriteCounted(
+        Func<ReadOnlyMemory<byte>, (int BytesWritten, Exception? Error)> writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        byte[] encoded;
+        try { encoded = Encode(); }
+        catch (OverflowException error) { return (0, error); }
+        return writer(encoded);
     }
 
     private static string QuotePrincipal(PrincipalName principal)

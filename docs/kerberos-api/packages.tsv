@@ -3,7 +3,7 @@ package	scope	go_files	test_files	rows	exact	surface	internal	missing	omitted	te
 asn1tools	library	1	0	4	2	2	0	0	0	0
 client	library	8	6	50	34	13	3	0	0	0
 config	library	3	2	61	49	12	0	0	0	0
-credentials	library	2	3	87	79	6	2	0	0	0
+credentials	library	2	3	87	80	5	2	0	0	0
 crypto	library	7	5	138	59	73	6	0	0	0
 crypto/common	library	1	0	11	7	4	0	0	0	0
 crypto/etype	library	1	0	22	9	12	1	0	0	0
@@ -31,7 +31,7 @@ iana/nametype	library	1	0	9	9	0	0	0	0	0
 iana/patype	library	1	0	63	63	0	0	0	0	0
 iana/trtype	library	1	0	1	1	0	0	0	0	0
 kadmin	library	3	2	22	17	5	0	0	0	0
-keytab	library	1	1	22	15	5	0	0	2	0
+keytab	library	1	1	22	16	4	0	0	2	0
 krberror	library	1	1	16	16	0	0	0	0	0
 messages	library	9	9	204	136	24	19	25	0	0
 pac	library	11	6	139	81	29	3	3	23	0

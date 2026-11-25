@@ -93,6 +93,7 @@ await TgsReferralTests.RunAsync(cache);
 CredentialCacheIdentityTests.Run();
 CredentialFileCacheTests.Run(cache, Fixture("credential-zero-gob"));
 KeytabFormatTests.Run(Fixture("keytab-upstream-user"), Fixture("keytab-ktutil-user"), Fixture("keytab-ktutil-service"));
+CredentialFileReuseTests.Run(Fixture("keytab-upstream-user"), Fixture("ccache"));
 using (var cachedClient = KerberosClient.FromCredentialCache(cache, new()))
     Equal("testuser1", cachedClient.Principal.ToString());
 byte[]? reencodedVersionOne = null;
