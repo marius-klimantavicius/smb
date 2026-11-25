@@ -110,4 +110,4 @@ public sealed record SmbFileSystemInfo(
     ulong FragmentSize,
     ulong TotalBlockCount,
     ulong FreeBlockCount,
-    ulong AvailableBlockCount);
+    ulong AvailableBlockCount) : ISmbFileSystemInfo;

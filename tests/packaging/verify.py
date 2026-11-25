@@ -42,6 +42,16 @@ var dialer = new Dialer { Initiator = auth };
 if (dialer.Negotiator is null || auth.Negotiate().Length == 0)
     return 1;
 
+var capacity = new SmbFileSystemInfo(BlockSize: 512, FragmentSize: 8, TotalBlockCount: 1000,
+    FreeBlockCount: 450, AvailableBlockCount: 300);
+CheckFileSystemInfo(capacity);
+CheckFileSystemInfo(new ConsumerFileSystemInfo());
+var (blockSize, fragmentSize, total, free, available) = capacity;
+if (capacity != new SmbFileSystemInfo(blockSize, fragmentSize, total, free, available) ||
+    (capacity with { AvailableBlockCount = available - 1 }) !=
+        new SmbFileSystemInfo(blockSize, fragmentSize, total, free, available - 1))
+    throw new InvalidOperationException("SmbFileSystemInfo must support deconstruction, with expressions and value equality.");
+
 const string initial = "initial";
 const string changed = "  revised %s\n雪\0 ";
 var cause = new IOException("cause");
@@ -89,6 +99,22 @@ static void CheckMessage(Exception error, string expected)
 {
     if (error.Message != expected)
         throw new InvalidOperationException($"Expected <{expected}>, received <{error.Message}>.");
+}
+
+static void CheckFileSystemInfo(ISmbFileSystemInfo info)
+{
+    if ((info.BlockSize, info.FragmentSize, info.TotalBlockCount, info.FreeBlockCount, info.AvailableBlockCount)
+        != (512UL, 8UL, 1000UL, 450UL, 300UL))
+        throw new InvalidOperationException("Unexpected filesystem capacity through ISmbFileSystemInfo.");
+}
+
+sealed class ConsumerFileSystemInfo : ISmbFileSystemInfo
+{
+    public ulong BlockSize => 512;
+    public ulong FragmentSize => 8;
+    public ulong TotalBlockCount => 1000;
+    public ulong FreeBlockCount => 450;
+    public ulong AvailableBlockCount => 300;
 }
 ''',
     "Smb.Server": '''

@@ -230,6 +230,20 @@ go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCan
 
 The Go cases cover deadline expiry and manual cancellation before and during negotiation and a file READ. `errors.Is(contextError.Err, context.DeadlineExceeded)` and `contextError.Timeout()` agree in each case. The managed loopback cases expect the corresponding `SmbContextException.IsTimeout` result and verify the late READ cannot change the caller's buffer. Explicit close reports the share context error, and managed disposal still closes the handle. The offline runner also verifies cancellation ordering, timer disposal, a 60-day deadline and sub-millisecond rounding with a controlled `TimeProvider`. [Managed deadline tests](DeadlineTests.cs)
 
+## Pinned Go filesystem capacity
+
+The pinned `Share.Statfs` and `File.Statfs` and their managed counterparts read the same five values from two 32-byte replies. The ordinary fixture reports 450 free allocation units on the volume and 300 available to the caller. The second fixture sets the high bit of each of the three allocation-unit counts and verifies their full unsigned values. The managed fixture reads both results through `ISmbFileSystemInfo`. [Pinned Go implementation](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1414-L1485) · [Shared fixture bytes and values](Reference/file-system-info.tsv) · [Managed checks](FileSystemInfoTests.cs)
+
+Run the Go oracle from a disposable copy of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, with `port_root` set to the managed repository's absolute path.
+
+```bash
+mkdir -p cmd/file-system-info-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,file-system-info_test.go,file-system-info.tsv} cmd/file-system-info-oracle/
+GOWORK=off go test ./cmd/file-system-info-oracle -run '^TestFileSystemInfo$' -v -count=1 -timeout=20s
+```
+
+From the managed repository root, run `dotnet run --project tests/Smb.Client.Tests -c Release` for the managed loopback case and `python3 tests/packaging/verify.py` for the separately compiled package consumer.
+
 ## Pinned Go file timestamp vectors
 
 `Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, DirFS stat and directory enumeration, and both timestamp setters. On Linux and macOS they also compare the local offsets from the Go vectors using the named zones. The New York vector covers 4 ns before and exactly at the April 1969 spring-forward and November 2024 fall-back transitions. The pre-epoch value truncates to the transition tick, but carries the earlier offset. The Kolkata vector includes signed sub-tick values around the Unix epoch. The tests also verify that constructing or copying a record preserves supplied offsets and that copies preserve sub-tick nanoseconds on untouched properties. Regenerate the vectors from the same checkout.
