@@ -11,6 +11,7 @@ internal static class KdcPreauthenticationTests
     {
         string reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         VerifyEncryptionTypeInfo(reference);
+        await AsExchangeSaltTests.RunAsync(reference);
         var fixtures = File.ReadLines(Path.Combine(reference, "kdc-preauthentication.txt"))
             .Select(line => line.Split(' ', 3))
             .ToDictionary(fields => (Model: fields[0], Presence: fields[1]), fields => Convert.FromHexString(fields[2]));

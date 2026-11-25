@@ -1,6 +1,5 @@
 using System.Formats.Asn1;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
@@ -861,22 +860,24 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             return keytab.GetEncryptionKey(principal, realm, version, hint.Type);
         if (string.IsNullOrEmpty(password))
             throw new KerberosException(KerberosErrorCode.NoKey, "The client has no password or keytab.");
-        string salt = string.IsNullOrEmpty(hint.Salt) ? principal.GetSalt(realm) : hint.Salt;
-        return (KerberosCryptography.StringToKey(hint.Type, password, salt, hint.Iterations), 0);
+        EncryptionKey key = hint.SaltBytes is { } salt
+            ? KerberosCryptography.StringToKey(hint.Type, password, salt.Span, hint.Iterations)
+            : KerberosCryptography.StringToKey(hint.Type, password, hint.Salt ?? principal.GetSalt(realm), hint.Iterations);
+        return (key, 0);
     }
 
     private static EncryptionTypeInfo? SelectEncryptionInfo(IReadOnlyList<PreauthenticationData> data, EncryptionType? desiredType)
     {
         foreach (PreauthenticationData entry in data.OrderByDescending(item => item.Type))
         {
-            if (entry.Type is not (19 or 11))
+            if (entry.Type is not (PA_ETYPE_INFO2 or PA_ETYPE_INFO))
                 continue;
             foreach (EncryptionTypeInfo hint in entry.DecodeEncryptionTypes())
                 if (!desiredType.HasValue || desiredType.Value == hint.Type)
                     return hint;
         }
-        byte[]? salt = data.FirstOrDefault(item => item.Type == 3)?.Value;
-        return salt is not null && desiredType.HasValue ? new(desiredType.Value, Encoding.UTF8.GetString(salt), null) : null;
+        byte[]? salt = data.FirstOrDefault(item => item.Type == PA_PW_SALT)?.Value;
+        return salt is not null && desiredType.HasValue ? new(desiredType.Value, null, null) { SaltBytes = salt } : null;
     }
 
     private static PrincipalName TgtPrincipal(string realm) => new(PrincipalNameType.ServiceInstance, new[] { "krbtgt", realm });

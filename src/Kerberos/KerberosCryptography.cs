@@ -116,15 +116,34 @@ public static class KerberosCryptography
         EncryptionType type, string password, string salt, uint? iterations = null)
     {
         EncryptionProfile profile = GetProfile(type);
+        // Triple DES encodes the joined text for callers of the string API.
+        if (profile == Des3)
+            return StringToKey(profile, password + salt, [], iterations);
+        if (profile == Rc4)
+            return StringToKey(profile, password, [], iterations);
+        if (IsSha2(profile))
+            salt ??= string.Empty;
+        return StringToKey(profile, password, Encoding.UTF8.GetBytes(salt), iterations);
+    }
+
+    internal static EncryptionKey StringToKey(EncryptionType type, string password, ReadOnlySpan<byte> salt, uint? iterations)
+        => StringToKey(GetProfile(type), password, salt, iterations);
+
+    private static EncryptionKey StringToKey(EncryptionProfile profile, string password, ReadOnlySpan<byte> salt, uint? iterations)
+    {
+        EncryptionType type = profile.Type;
         if (profile == Rc4)
             return new(type, LegacyKerberosCrypto.Rc4StringToKey(password));
         if (profile == Des3)
         {
             if (iterations.HasValue)
                 throw new ArgumentException("Triple DES string-to-key parameters must be empty.", nameof(iterations));
-            byte[] combined = Encoding.UTF8.GetBytes(password + salt);
+            int passwordSize = Encoding.UTF8.GetByteCount(password);
+            byte[] combined = new byte[checked(passwordSize + salt.Length)];
             try
             {
+                Encoding.UTF8.GetBytes(password, combined);
+                salt.CopyTo(combined.AsSpan(passwordSize));
                 byte[] seed = RandomToKey(type, NFold(combined, profile.SeedSize));
                 try { return new(type, DeriveKey(type, seed, "kerberos"u8)); }
                 finally { CryptographicOperations.ZeroMemory(seed); }
@@ -135,8 +154,17 @@ public static class KerberosCryptography
             }
         }
 
-        byte[] initial = DerivePbkdf2(type, password, IsSha2(profile) ? Sha2Salt(profile, salt) : salt,
-            iterations ?? (uint)profile.DefaultIterations);
+        if (IsSha2(profile))
+        {
+            string prefix = Sha2Salt(profile, string.Empty);
+            int prefixSize = Encoding.UTF8.GetByteCount(prefix);
+            byte[] prefixedSalt = new byte[checked(prefixSize + salt.Length)];
+            Encoding.UTF8.GetBytes(prefix, prefixedSalt);
+            salt.CopyTo(prefixedSalt.AsSpan(prefixSize));
+            salt = prefixedSalt;
+        }
+
+        byte[] initial = DerivePbkdf2(profile, password, salt, iterations ?? (uint)profile.DefaultIterations);
         try { return new(type, DeriveKey(type, initial, "kerberos"u8)); }
         finally { CryptographicOperations.ZeroMemory(initial); }
     }
@@ -146,8 +174,14 @@ public static class KerberosCryptography
         EncryptionProfile profile = GetProfile(type);
         if (profile.DefaultIterations == 0)
             throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The profile does not derive keys using PBKDF2.");
-        return Rfc2898DeriveBytes.Pbkdf2(password, Encoding.UTF8.GetBytes(salt),
-            checked((int)Math.Max(iterations, 1)), profile.Hash, profile.KeySize);
+        return DerivePbkdf2(profile, password, Encoding.UTF8.GetBytes(salt), iterations);
+    }
+
+    private static byte[] DerivePbkdf2(EncryptionProfile profile, string password, ReadOnlySpan<byte> salt, uint iterations)
+    {
+        int iterationCount = checked((int)Math.Max(iterations, 1));
+        ArgumentNullException.ThrowIfNull(password);
+        return Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), salt, iterationCount, profile.Hash, profile.KeySize);
     }
 
     public static uint ParseIterationParameters(string parameters)
