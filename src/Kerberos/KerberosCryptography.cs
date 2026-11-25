@@ -40,7 +40,12 @@ public static class KerberosCryptography
     private static readonly byte[] AesIv = new byte[16];
     private static readonly byte[] DesIv = new byte[8];
 
-    public static EncryptionProfile GetProfile(EncryptionType type) => type switch
+    public static EncryptionProfile GetProfile(EncryptionType type) => FindProfile(type) ??
+        throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported encryption type {(int)type}.");
+
+    internal static bool IsSupported(EncryptionType type) => FindProfile(type) is not null;
+
+    private static EncryptionProfile? FindProfile(EncryptionType type) => type switch
     {
         EncryptionType.Des3CbcSha1 => Des3,
         EncryptionType.Aes128CtsHmacSha1 => Aes128Sha1,
@@ -48,7 +53,7 @@ public static class KerberosCryptography
         EncryptionType.Aes128CtsHmacSha256 => Aes128Sha2,
         EncryptionType.Aes256CtsHmacSha384 => Aes256Sha2,
         EncryptionType.Rc4Hmac => Rc4,
-        _ => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported encryption type {(int)type}.")
+        _ => null
     };
 
     public static EncryptionProfile GetChecksumProfile(int type) => type switch

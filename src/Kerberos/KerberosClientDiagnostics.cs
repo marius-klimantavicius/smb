@@ -88,8 +88,7 @@ public sealed partial class KerberosClient
 
         var available = keytab.Entries.Where(entry => entry.Realm == Realm).Select(entry => (int)entry.Key.Type).ToHashSet();
         KerberosLibraryDefaults defaults = configuration.Defaults;
-        var initialTypes = KerberosConfiguration.JsonEncryptionTypeIds(defaults.DefaultInitialTicketEncryptionTypes, defaults.AllowWeakCrypto);
-        foreach (EncryptionType type in initialTypes ?? [])
+        foreach (EncryptionType type in defaults.GetInitialTicketTypes())
             if (!available.Contains((int)type))
                 errors.Add(FormattableString.Invariant($"default_tkt_enctypes specifies {(int)type} but this enctype is not available in the client's keytab"));
         foreach (int type in defaults.PreferredPreauthenticationTypes)

@@ -272,6 +272,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         if (request.Preauthentication.Any(data => data.Type != PA_PAC_REQUEST &&
             (type != KdcRequestType.Authentication || data.Type is not (PA_ENC_TIMESTAMP or PA_FX_COOKIE or PA_REQ_ENC_PA_REP))))
             throw new ArgumentException("The request includes unsupported preauthentication data.", nameof(request));
+        if (!body.EncryptionTypes.Any(KerberosCryptography.IsSupported))
+            throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, "The request has no supported ticket encryption types.");
         return request;
     }
 
@@ -842,7 +844,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private KdcRequest CreateTgsRequestTemplate(PrincipalName service, string realm, bool renewal, Ticket? verifyingTicket = null)
         => KdcRequest.CreateTgsRequestTemplate(realm, configuration, Principal, service, renewal,
-            options.TimeProvider, verifyingTicket);
+            options.TimeProvider, requireSupportedEncryptionTypes: true, verifyingTicket);
 
     private void VerifyReply(KdcRequest request, KdcReply reply, KdcReplyPart part)
         => reply.VerifyRequestBindings(request, part, Principal, configuration.Defaults.ClockSkew, options.TimeProvider);

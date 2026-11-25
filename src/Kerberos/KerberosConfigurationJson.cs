@@ -7,9 +7,6 @@ namespace Smb.Kerberos;
 
 public sealed partial record KerberosConfiguration
 {
-    private static readonly HashSet<string> WeakEncryptionTypes = new(
-        SplitFields(KerberosLibraryDefaults.WeakEncryptionTypes), StringComparer.Ordinal);
-
     /// <summary>Returns the configuration as gokrb5-compatible JSON.</summary>
     /// <exception cref="OverflowException">A duration exceeds the signed 64-bit nanosecond range.</exception>
     public string ToJson()
@@ -37,8 +34,8 @@ public sealed partial record KerberosConfiguration
                 defaults.DefaultRealm,
                 DefaultTGSEnctypes = defaults.DefaultServiceTicketEncryptionTypes,
                 DefaultTktEnctypes = defaults.DefaultInitialTicketEncryptionTypes,
-                DefaultTGSEnctypeIDs = JsonEncryptionTypeIds(defaults.DefaultServiceTicketEncryptionTypes, defaults.AllowWeakCrypto),
-                DefaultTktEnctypeIDs = JsonEncryptionTypeIds(defaults.DefaultInitialTicketEncryptionTypes, defaults.AllowWeakCrypto),
+                DefaultTGSEnctypeIDs = defaults.DefaultServiceTicketEncryptionTypeIds,
+                DefaultTktEnctypeIDs = defaults.DefaultInitialTicketEncryptionTypeIds,
                 DNSCanonicalizeHostname = defaults.DnsCanonicalizeHostname,
                 DNSLookupKDC = defaults.DnsLookupKdc,
                 DNSLookupRealm = defaults.DnsLookupRealm,
@@ -51,7 +48,7 @@ public sealed partial record KerberosConfiguration
                 KDCTimeSync = defaults.KdcTimeSync,
                 defaults.NoAddresses,
                 PermittedEnctypes = defaults.PermittedEncryptionTypes,
-                PermittedEnctypeIDs = JsonEncryptionTypeIds(defaults.PermittedEncryptionTypes, defaults.AllowWeakCrypto),
+                PermittedEnctypeIDs = defaults.PermittedEncryptionTypeIds,
                 PreferredPreauthTypes = defaults.PreferredPreauthenticationTypes,
                 defaults.Proxiable,
                 RDNS = defaults.ReverseDns,
@@ -79,12 +76,6 @@ public sealed partial record KerberosConfiguration
     }
 
     private static IReadOnlyList<string>? NullIfEmpty(IReadOnlyList<string> values) => values.Count == 0 ? null : values;
-
-    internal static IReadOnlyList<EncryptionType>? JsonEncryptionTypeIds(IReadOnlyList<string> names, bool allowWeak)
-    {
-        var ids = KerberosLibraryDefaults.ResolveEncryptionTypes(allowWeak ? names : names.Where(name => !WeakEncryptionTypes.Contains(name)));
-        return ids.Count == 0 ? null : ids;
-    }
 
     private static string FormatAddress(IPAddress address)
     {

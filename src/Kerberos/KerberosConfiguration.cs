@@ -38,6 +38,47 @@ public sealed record KerberosLibraryDefaults
     public IReadOnlyList<string> DefaultServiceTicketEncryptionTypes { get; init; } = DefaultTypes;
     public IReadOnlyList<string> DefaultInitialTicketEncryptionTypes { get; init; } = DefaultTypes;
     public IReadOnlyList<string> PermittedEncryptionTypes { get; init; } = DefaultTypes;
+
+    private readonly bool hasServiceTicketEncryptionTypeIds;
+    private readonly bool hasInitialTicketEncryptionTypeIds;
+    private readonly bool hasPermittedEncryptionTypeIds;
+
+    /// <summary>Gets the service ticket encryption type IDs in preference order.</summary>
+    /// <remarks>By default the IDs follow the corresponding names. An explicit value, including null or an empty list, is independent of the names.</remarks>
+    public IReadOnlyList<EncryptionType>? DefaultServiceTicketEncryptionTypeIds
+    {
+        get => hasServiceTicketEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(DefaultServiceTicketEncryptionTypes);
+        init
+        {
+            field = SnapshotEncryptionTypeIds(value);
+            hasServiceTicketEncryptionTypeIds = true;
+        }
+    }
+
+    /// <summary>Gets the initial ticket encryption type IDs in preference order.</summary>
+    /// <remarks>By default the IDs follow the corresponding names. An explicit value, including null or an empty list, is independent of the names.</remarks>
+    public IReadOnlyList<EncryptionType>? DefaultInitialTicketEncryptionTypeIds
+    {
+        get => hasInitialTicketEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(DefaultInitialTicketEncryptionTypes);
+        init
+        {
+            field = SnapshotEncryptionTypeIds(value);
+            hasInitialTicketEncryptionTypeIds = true;
+        }
+    }
+
+    /// <summary>Gets the permitted encryption type IDs in configuration order.</summary>
+    /// <remarks>By default the IDs follow the corresponding names. An explicit value, including null or an empty list, is independent of the names.</remarks>
+    public IReadOnlyList<EncryptionType>? PermittedEncryptionTypeIds
+    {
+        get => hasPermittedEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(PermittedEncryptionTypes);
+        init
+        {
+            field = SnapshotEncryptionTypeIds(value);
+            hasPermittedEncryptionTypeIds = true;
+        }
+    }
+
     public bool DnsCanonicalizeHostname { get; init; } = true;
     public bool DnsLookupKdc { get; init; }
     public bool DnsLookupRealm { get; init; }
@@ -119,9 +160,20 @@ public sealed record KerberosLibraryDefaults
 
     private static long ToNanoseconds(TimeSpan duration) => checked(duration.Ticks * TimeSpan.NanosecondsPerTick);
 
-    public IReadOnlyList<EncryptionType> GetInitialTicketTypes() => ResolveEncryptionTypes(DefaultInitialTicketEncryptionTypes);
-    public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => ResolveEncryptionTypes(DefaultServiceTicketEncryptionTypes);
-    public IReadOnlyList<EncryptionType> GetPermittedTypes() => ResolveEncryptionTypes(PermittedEncryptionTypes);
+    public IReadOnlyList<EncryptionType> GetInitialTicketTypes() => DefaultInitialTicketEncryptionTypeIds ?? [];
+    public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => DefaultServiceTicketEncryptionTypeIds ?? [];
+    public IReadOnlyList<EncryptionType> GetPermittedTypes() => PermittedEncryptionTypeIds ?? [];
+
+    private static readonly HashSet<string> WeakEncryptionTypeNames = new(WeakEncryptionTypes.Split(' '), StringComparer.Ordinal);
+
+    private IReadOnlyList<EncryptionType>? ResolveConfigurationEncryptionTypeIds(IReadOnlyList<string> names)
+    {
+        var ids = ResolveEncryptionTypes(AllowWeakCrypto ? names : names.Where(name => !WeakEncryptionTypeNames.Contains(name)));
+        return ids.Count == 0 ? null : ids;
+    }
+
+    private static IReadOnlyList<EncryptionType>? SnapshotEncryptionTypeIds(IReadOnlyList<EncryptionType>? ids) =>
+        ids is null ? null : Array.AsReadOnly(ids.ToArray());
 
     public static IReadOnlyList<EncryptionType> ResolveEncryptionTypes(IEnumerable<string> names)
     {

@@ -170,6 +170,7 @@ CredentialJsonTests.Run();
 CredentialTimeTests.Run();
 ConfigurationInputTests.Run();
 await ConfigurationJsonTests.RunAsync();
+await ConfigurationEnctypeTests.RunAsync();
 await ConfigurationEndpointOrderTests.RunAsync();
 
 const string configurationText = """
