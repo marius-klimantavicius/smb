@@ -1,11 +1,46 @@
 # SMB read and write benchmark
 
-The Go driver opens four SMB sessions with NTLMv2, creates one file per session, and alternates fixed-size writes and reads at offset zero. It verifies every read against the input bytes. It measures individual request latency and aggregate throughput including the end-of-run teardown. The same executable talks to both servers.
+## Separate authenticated reads and writes
 
-Build the driver from a checkout of `hirochachacha/go-smb2` at `82da9adcf15307deb147fbe4a0732d0e0b657e2c` with Go 1.22.2. Set `port_repo` to the absolute path of this repository before changing directory to the Go checkout.
+Run from this repository on Linux with Git, Go and the .NET 10 SDK. The Go checkouts must contain the commits pinned in the porting plan. The runner builds clean Git snapshots, starts one server at a time on an OS-assigned loopback port, and removes its temporary builds and shares at exit. The managed revision defaults to `HEAD`.
 
 ```sh
-go build -o /tmp/smb-read-write "$port_repo/tests/performance/GoReadWrite/main.go"
+tests/performance/run-read-write.sh /path/to/go-smb-server /path/to/go-smb2 04f72a1dc5a1905985e5b5efbbb14787384a17d6
+```
+
+The recorded run used Linux 6.8.0-138-generic x86-64 on an AMD Ryzen 9 7950X with 32 logical CPUs and ext4 temporary shares. It built the Go `ntlm-auth` example at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` with Go 1.26.0 and the C# `Smb.Host ntlm-auth` mode at `04f72a1dc5a1905985e5b5efbbb14787384a17d6` in Release with .NET SDK 10.0.114 and runtime 10.0.14. The same driver binary built with Go 1.22.2 and go-smb2 `82da9adcf15307deb147fbe4a0732d0e0b657e2c` uses the examples' synthetic `WORKGROUP\alice` account over NTLMv2.
+
+- The runner starts fresh processes for each trial and alternates server order. Each server runs four cases in order, 4 KiB read, 4 KiB write, 1 MiB read, then 1 MiB write. A warmup with 512 operations per session at 4 KiB or 16 at 1 MiB precedes each timed case.
+- Each case runs four concurrent authenticated sessions with one TCP connection, one file and one outstanding operation per session. The driver uses sequential, payload-aligned offsets, with 4,096 calls per session at 4 KiB and 128 at 1 MiB. The read phase uses files seeded over SMB before timing. The write phase starts with empty files and extends them through buffered writes.
+- The driver verifies the exact length and every byte of each read against deterministic data containing a per-offset marker. After a write phase finishes, it reads back and checks every written range over SMB. It closes each handle, removes its file, unmounts the share and closes TCP. The pinned Go server's LOGOFF reply fails the Go client's signature check, so the driver ends sessions by disconnecting TCP.
+- Each server run probes both payload sizes separately before timing. The driver inspects the negotiate response and the READ and WRITE headers in both directions. Each probe observed SMB 3.0.2, client and server security mode `0x0001` (signing enabled), session flags `0x0000` (authenticated and unencrypted), and one signed request and reply for each operation at the full payload size. The Go client also verifies the signatures of the replies.
+
+Latency uses wall time around the client's `ReadAt` or `WriteAt` call, including client, loopback TCP and server processing. Aggregate payload throughput divides the total read or written bytes by elapsed wall time from releasing the four workers to the last worker finishing. That interval includes read comparisons and loop overhead. Setup, read seeding, write readback, the wire probe and teardown are outside the measured interval. The workload exercises warmed, buffered filesystem I/O and times writes through the SMB acknowledgment.
+
+Throughput and latency columns show medians of five trials. Parentheses give the observed minimum and maximum. Each trial computes nearest-rank latency percentiles across all four sessions, with 16,384 calls at 4 KiB or 512 at 1 MiB. [Per-trial output](Results/read-write-04f72a1.txt)
+
+| Operation | Payload | Server | MiB/s | p50 (µs) | p95 (µs) | p99 (µs) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Read | 4 KiB | Go | 303.5 (276.4–317.1) | 48.1 | 71.3 | 106.8 (97.2–120.4) |
+| Read | 4 KiB | C# | 260.7 (251.8–278.0) | 55.9 | 81.3 | 119.0 (107.2–132.4) |
+| Write | 4 KiB | Go | 291.6 (258.2–304.0) | 49.8 | 75.1 | 108.7 (101.6–124.3) |
+| Write | 4 KiB | C# | 278.8 (273.1–301.4) | 52.4 | 75.8 | 121.5 (115.4–137.3) |
+| Read | 1 MiB | Go | 1,051.8 (1,034.8–1,072.2) | 3,406.3 | 5,030.9 | 6,063.4 (5,710.4–6,162.4) |
+| Read | 1 MiB | C# | 1,415.7 (959.2–1,510.8) | 2,630.0 | 3,319.4 | 4,373.9 (3,909.6–7,314.0) |
+| Write | 1 MiB | Go | 965.2 (915.4–1,001.6) | 3,859.9 | 5,423.6 | 6,088.6 (6,004.8–6,171.1) |
+| Write | 1 MiB | C# | 1,187.8 (1,145.4–1,211.2) | 3,261.0 | 4,028.2 | 4,416.1 (4,213.3–4,787.9) |
+
+## Historical mixed transfers
+
+The original driver opens four SMB sessions with NTLMv2, creates one file per session, and alternates fixed-size writes and reads at offset zero. It verifies every read against the input bytes. It measures combined request latency and aggregate throughput including the end-of-run teardown. The same executable talks to both servers.
+
+Build the original driver from a checkout of `hirochachacha/go-smb2` at `82da9adcf15307deb147fbe4a0732d0e0b657e2c` with Go 1.22.2. Set `port_repo` to the absolute path of this repository before changing directory to the Go checkout.
+
+```sh
+mixed_src=$(mktemp -d)
+git -C "$port_repo" show b8f15a8a552b7b31a9ed9826e8f2d14e37855bfb:tests/performance/GoReadWrite/main.go > "$mixed_src/main.go"
+GOTOOLCHAIN=go1.22.2 go build -o /tmp/smb-read-write "$mixed_src/main.go"
+rm -r "$mixed_src"
 ```
 
 Run the `ntlm-auth` or `encrypted` example from `sonroyaalmerol/go-smb-server` at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and the corresponding managed host mode, one at a time. Give each server an empty temporary directory and an unused loopback port.
