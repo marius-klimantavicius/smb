@@ -10,6 +10,8 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Metadata and rename", Metadata),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Directory enumeration", Enumeration),
+    ("Directory enumeration during file changes", EnumerationMutation),
+    ("Directory enumeration after replacing the directory", EnumerationDirectoryReplacement),
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with short source", Copy),
@@ -171,6 +173,80 @@ static void Enumeration()
     created.Close();
     backend.Remove("listing");
     Check(!Directory.Exists(Path.Combine(root.Path, "listing")));
+}
+
+static void EnumerationMutation()
+{
+    using var root = new ScratchDirectory();
+    foreach (string name in new[] { "c", "b", "a" })
+        File.WriteAllText(Path.Combine(root.Path, name), "1");
+    var backend = new LocalBackend(root.Path);
+    IHandle directory = backend.Open(new("", CreateDisposition.Open));
+    try
+    {
+        var listing = directory.Enumerate("*");
+        var first = new List<(string Name, long Size)>();
+        using (var iterator = listing.GetEnumerator())
+        {
+            Check(iterator.MoveNext());
+            first.Add((iterator.Current.Name, iterator.Current.Size));
+            File.WriteAllText(Path.Combine(root.Path, "b"), "123");
+            File.Delete(Path.Combine(root.Path, "c"));
+            File.WriteAllText(Path.Combine(root.Path, "d"), "1234");
+            while (iterator.MoveNext())
+                first.Add((iterator.Current.Name, iterator.Current.Size));
+        }
+
+        (string, long)[] expected = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
+            ? [("a", 1), ("b", 3)]
+            : [("a", 1), ("b", 1), ("c", 1)];
+        Check(first.SequenceEqual(expected));
+        Check(listing.Select(entry => (entry.Name, entry.Size)).SequenceEqual([("a", 1L), ("b", 3L), ("d", 4L)]));
+    }
+    finally
+    {
+        directory.Close();
+    }
+}
+
+static void EnumerationDirectoryReplacement()
+{
+    if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+        return;
+
+    using var root = new ScratchDirectory();
+    using var outside = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    string path = Path.Combine(root.Path, "listing");
+    Directory.CreateDirectory(path);
+    File.WriteAllText(Path.Combine(path, "a"), "1");
+    File.WriteAllText(Path.Combine(path, "b"), "1");
+    IHandle directory = backend.Open(new("listing", CreateDisposition.Open));
+    try
+    {
+        var listing = directory.Enumerate("*");
+        using (var iterator = listing.GetEnumerator())
+        {
+            Check(iterator.MoveNext() && iterator.Current.Name == "a");
+            Directory.Move(path, Path.Combine(root.Path, "moved"));
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "a"), "123");
+            File.WriteAllText(Path.Combine(path, "b"), "1234");
+            Check(!iterator.MoveNext());
+        }
+
+        using var replacement = listing.GetEnumerator();
+        Check(replacement.MoveNext() && replacement.Current.Size == 3);
+        Directory.Move(path, Path.Combine(root.Path, "replacement"));
+        File.WriteAllText(Path.Combine(outside.Path, "b"), "outside");
+        Directory.CreateSymbolicLink(path, outside.Path);
+        Throws<UnauthorizedAccessException>(() => replacement.MoveNext());
+        Directory.Delete(path);
+    }
+    finally
+    {
+        directory.Close();
+    }
 }
 
 static void FilePatterns()

@@ -462,37 +462,85 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {
-            FileInfo[] entries;
-            lock (backend._paths)
+            SafeFileHandle? listingDirectory = null;
+            var snapshot = new List<ListingEntry>();
+            string directoryPath;
+            UnixIdentity? directoryIdentity = null;
+            try
             {
-                CheckOpen();
-                var (_, directoryPath, _) = backend.ResolveSharePath(originalPath);
-                var directory = new FileSystemEnumerable<FileInfo?>(directoryPath, DescribeEntry,
-                    new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
-                entries = directory.OfType<FileInfo>().ToArray();
+                lock (backend._paths)
+                {
+                    CheckOpen();
+                    (_, directoryPath, _) = backend.ResolveSharePath(originalPath);
+                    var directoryEntries = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry,
+                        new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
+                    using var entries = directoryEntries.GetEnumerator();
+                    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                    {
+                        // A trailing separator requires a directory even if the path changed after opening the scan.
+                        string pathWithSeparator = Path.EndsInDirectorySeparator(directoryPath)
+                            ? directoryPath : directoryPath + Path.DirectorySeparatorChar;
+                        listingDirectory = OpenDirectory(pathWithSeparator);
+                        directoryIdentity = ReadUnixEntry(listingDirectory, "")?.Identity;
+                    }
+
+                    while (entries.MoveNext())
+                    {
+                        if (entries.Current is { } entry)
+                            snapshot.Add(entry);
+                    }
+                }
+
+                snapshot.Sort((left, right) => CompareNames(left.Name, right.Name));
+                Predicate<string>? matches = null;
+                foreach (ListingEntry entry in snapshot)
+                {
+                    if (pattern.Length > 0)
+                        matches ??= FilePattern.Compile(pattern);
+                    if (matches is not null && !matches(entry.Name))
+                        continue;
+
+                    UnixEntry? current = null;
+                    if (directoryIdentity.HasValue)
+                    {
+                        lock (backend._paths)
+                        {
+                            // The original share path may have been redirected or replaced while the iterator was suspended.
+                            var (_, currentPath, _) = backend.ResolveSharePath(originalPath);
+                            if (currentPath != directoryPath || ReadUnixEntry(null, currentPath)?.Identity != directoryIdentity)
+                                yield break;
+                            if (!entry.HasMetadata)
+                                current = ReadUnixEntry(listingDirectory, entry.Name);
+                        }
+                    }
+                    if (entry.HasMetadata)
+                        yield return Describe(entry.Name, entry.Size, entry.IsDirectory, entry.LastWrite);
+                    else if (current is { IsLink: false } info)
+                        yield return Describe(entry.Name, info.Size, info.IsDirectory, info.LastWrite);
+                }
+            }
+            finally
+            {
+                listingDirectory?.Dispose();
             }
 
-            Array.Sort(entries, (left, right) => CompareNames(left.Name, right.Name));
-            Predicate<string>? matches = null;
-            foreach (FileInfo entry in entries)
+            ListingEntry? SnapshotEntry(ref FileSystemEntry entry)
             {
-                if (pattern.Length > 0)
-                    matches ??= FilePattern.Compile(pattern);
-                if (matches is null || matches(entry.Name))
-                    yield return entry;
+                bool link = entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
+                if (link && backend.ResolveRelativeSymbolicLink(entry.ToFullPath()) is null)
+                    return null;
+
+                // Windows stores metadata in each directory record. Preserve the existing
+                // link metadata and policy before we match names on either platform.
+                string entryName = entry.FileName.ToString();
+                return link || !directoryIdentity.HasValue
+                    ? new ListingEntry(entryName, entry.Length, entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory && !link, true)
+                    : new ListingEntry(entryName);
             }
         }
 
-        private FileInfo? DescribeEntry(ref FileSystemEntry entry)
-        {
-            string name = entry.FileName.ToString();
-            bool link = entry.Attributes.HasFlag(FileAttributes.ReparsePoint);
-            if (link && backend.ResolveRelativeSymbolicLink(entry.ToFullPath()) is null)
-                return null;
-            // Go's directory enumeration reports the link entry. Stat on an open handle
-            // reports the target because the backend already opened it for that handle.
-            return Describe(name, entry.Length, entry.IsDirectory && !link, entry.LastWriteTimeUtc);
-        }
+        private readonly record struct ListingEntry(string Name, long Size = 0, DateTime LastWrite = default,
+            bool IsDirectory = false, bool HasMetadata = false);
 
         private void CheckOpen() => ObjectDisposedException.ThrowIf(_closed, this);
     }
@@ -541,6 +589,75 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return new SafeFileHandle(descriptor, ownsHandle: true);
     }
 
+    // The BCL does not expose Unix device/inode identity or the size of a directory
+    // by path. Use no-follow stat relative to the listing directory for fresh metadata.
+    private static UnixEntry? ReadUnixEntry(SafeFileHandle? directory, string path)
+    {
+        bool linux = OperatingSystem.IsLinux();
+        int descriptor = directory is null ? (linux ? -100 : -2) : (int)directory.DangerousGetHandle();
+        if (linux)
+        {
+            const int noFollow = 0x100;
+            const int emptyPath = 0x1000;
+            const uint basicStats = 0x7ff;
+            try
+            {
+                if (Statx(descriptor, path, noFollow | emptyPath, basicStats, out var stat) == 0)
+                    return new(new(stat.DeviceMajor, stat.DeviceMinor, stat.Inode), stat.Mode, stat.Size,
+                        stat.ModifiedSeconds, stat.ModifiedNanoseconds);
+            }
+            catch (EntryPointNotFoundException) { } // Older libc versions may lack statx.
+        }
+        else
+        {
+            const int noFollow = 0x20;
+            bool x64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;
+            DarwinStat stat;
+            int result;
+            if (path.Length == 0)
+                result = x64 ? FStatDarwinX64(descriptor, out stat) : FStatDarwinArm64(descriptor, out stat);
+            else
+                result = x64 ? FStatAtDarwinX64(descriptor, path, out stat, noFollow)
+                    : FStatAtDarwinArm64(descriptor, path, out stat, noFollow);
+            if (result == 0)
+                return new(new(stat.Device, 0, stat.Inode), stat.Mode, stat.Size,
+                    stat.ModifiedSeconds, stat.ModifiedNanoseconds);
+        }
+        return null;
+    }
+
+    private readonly record struct UnixIdentity(uint DeviceMajor, uint DeviceMinor, ulong Inode);
+
+    private readonly record struct UnixEntry(UnixIdentity Identity, ushort Mode, long Size, long ModifiedSeconds, long ModifiedNanoseconds)
+    {
+        public bool IsDirectory => (Mode & 0xf000) == 0x4000;
+        public bool IsLink => (Mode & 0xf000) == 0xa000;
+        public DateTimeOffset LastWrite => DateTimeOffset.FromUnixTimeSeconds(ModifiedSeconds).AddTicks(ModifiedNanoseconds / 100);
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    private struct LinuxStatx
+    {
+        [FieldOffset(0x1c)] public ushort Mode;
+        [FieldOffset(0x20)] public ulong Inode;
+        [FieldOffset(0x28)] public long Size;
+        [FieldOffset(0x70)] public long ModifiedSeconds;
+        [FieldOffset(0x78)] public uint ModifiedNanoseconds;
+        [FieldOffset(0x88)] public uint DeviceMajor;
+        [FieldOffset(0x8c)] public uint DeviceMinor;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    private struct DarwinStat
+    {
+        [FieldOffset(0)] public uint Device;
+        [FieldOffset(4)] public ushort Mode;
+        [FieldOffset(8)] public ulong Inode;
+        [FieldOffset(48)] public long ModifiedSeconds;
+        [FieldOffset(56)] public long ModifiedNanoseconds;
+        [FieldOffset(96)] public long Size;
+    }
+
     private static bool IsWindowsSymbolicLink(string path)
     {
         const uint openExisting = 3;
@@ -586,6 +703,24 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int OpenUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    [DllImport("libc", EntryPoint = "statx")]
+    private static extern int Statx(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        int flags, uint mask, out LinuxStatx result);
+
+    [DllImport("libc", EntryPoint = "fstat$INODE64")]
+    private static extern int FStatDarwinX64(int descriptor, out DarwinStat result);
+
+    [DllImport("libc", EntryPoint = "fstat")]
+    private static extern int FStatDarwinArm64(int descriptor, out DarwinStat result);
+
+    [DllImport("libc", EntryPoint = "fstatat$INODE64")]
+    private static extern int FStatAtDarwinX64(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        out DarwinStat result, int flags);
+
+    [DllImport("libc", EntryPoint = "fstatat")]
+    private static extern int FStatAtDarwinArm64(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+        out DarwinStat result, int flags);
 
     [DllImport("libc", EntryPoint = "rename", SetLastError = true)]
     private static extern int RenameUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path,
