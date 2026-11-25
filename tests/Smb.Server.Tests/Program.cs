@@ -36,6 +36,7 @@ if (args is ["--serve-go-fixture", var directory])
     ("Custom backend failures preserve the connection", BackendFailures),
     ("Lock ranges and oplock breaks", Locks),
     ("Change notifications, cancel and tree teardown", Notifications),
+    ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
     ("IPC, SRVSVC and FSCTL validation", Pipes),
     ("Handle cleanup on disconnect and shutdown", Cleanup),
     ("Listener-only shutdown preserves open sessions", ListenerShutdown),

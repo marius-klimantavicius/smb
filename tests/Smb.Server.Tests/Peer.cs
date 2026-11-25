@@ -187,13 +187,14 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
         return SendAsync(CmdLock, body, expectedStatus: expectedStatus);
     }
 
-    public Task<Reply> NotifyAsync(WireId fileId)
+    public Task<Reply> NotifyAsync(WireId fileId, ChangeNotifyFilter filter = ChangeNotifyFilter.FileName,
+        uint maximumLength = 4096)
     {
         byte[] body = new byte[32];
         WriteUInt16LittleEndian(body, 32);
-        WriteUInt32LittleEndian(body.AsSpan(4), 4096);
+        WriteUInt32LittleEndian(body.AsSpan(4), maximumLength);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
-        WriteUInt32LittleEndian(body.AsSpan(24), (uint)ChangeNotifyFilter.FileName);
+        WriteUInt32LittleEndian(body.AsSpan(24), (uint)filter);
         return SendAsync(CmdChangeNotify, body, expectedStatus: StatusPending);
     }
 

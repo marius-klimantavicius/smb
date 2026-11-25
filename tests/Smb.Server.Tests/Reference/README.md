@@ -21,3 +21,11 @@ The `PORT_TIMESTAMP` rows contain the case name, input FILETIME, callback Unix s
 ## Directory change notifications
 
 Copy `change_notify_test.go` into `smb/server` in the pinned Go checkout and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortNotifyDirectoryChanges$' -v ./smb/server`. It starts a local reference server and uses a temporary directory for each case. The repository's `compare-pinned-go.sh` runs the same seven cases against the managed server. The fixture checks asynchronous status, IDs, credits, filter behavior, and the exact final body for output buffers above, at, and below one record's size. It also logs delivery time from subscription.
+
+Copy `change_notify_batches_test.go` into the same package to check mixed batches and first-record frequencies.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstRecordBias)$' -v ./smb/server
+```
+
+The bias fixture measures 100,000 fresh snapshots at both nine and fifteen entries with room for one record. On linux/amd64, the first inserted name appeared first in about 31% and 16% of trials, respectively. The managed loopback suite compares the distributions within a sampling tolerance and checks membership after table splits. Individual orders vary with the map hash and iterator offsets. The managed layout draws independent random hashes for each snapshot to reproduce the selection distribution across platforms.

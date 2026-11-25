@@ -1,10 +1,12 @@
 // Copy into smb/server at d07dc723a2926177b4bc20c806d95cb2c3b1c70a, then run
-// GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotifyBatches$' -v ./smb/server
+// GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstRecordBias)$' -v ./smb/server
 package server
 
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
+	"math"
 	"slices"
 	"testing"
 
@@ -128,4 +130,47 @@ func notifyBatchMatches(got, want []notifyEvent, large bool) bool {
 	}
 	first := slices.Index(want, got[0])
 	return first >= 0 && slices.Equal(got, append(slices.Clone(want[first:]), want[:first]...))
+}
+
+func TestPortChangeNotifyFirstRecordBias(t *testing.T) {
+	const trials = 100000
+	// Measured with Go 1.26.0 on linux/amd64. Nine entries leave the small map;
+	// fifteen entries reinsert the occupied slots of the initial two-group table.
+	references := [][]float64{
+		{0.311, 0.172, 0.110, 0.081, 0.072, 0.065, 0.063, 0.064, 0.062},
+		{0.157, 0.125, 0.101, 0.083, 0.072, 0.060, 0.052, 0.047, 0.044, 0.041, 0.042, 0.045, 0.048, 0.052, 0.032},
+	}
+	ctx := context.Background()
+	for _, reference := range references {
+		backend := newMemBackend()
+		byRecord := make(map[string]int)
+		for i := range reference {
+			name := fmt.Sprintf("file-%04d", i)
+			if _, err := backend.Open(ctx, vfs.OpenOptions{Path: name, Disposition: vfs.DispositionCreate}); err != nil {
+				t.Fatal(err)
+			}
+			byRecord[string(buildChangeNotifyBody([]notifyEvent{{1, name}}, 30))] = i
+		}
+		dir, err := backend.Open(ctx, vfs.OpenOptions{Disposition: vfs.DispositionOpen})
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts := make([]int, len(reference))
+		for range trials {
+			current := snapshotEntries(dir, ctx)
+			body := buildChangeNotifyBody(diffEntries(nil, current, FileNotifyChangeFileName), 30)
+			i, ok := byRecord[string(body)]
+			if !ok {
+				t.Fatalf("unexpected first record: %x", body)
+			}
+			counts[i]++
+		}
+		for i, want := range reference {
+			rate := float64(counts[i]) / trials
+			if math.Abs(rate-want) > 0.01 {
+				t.Fatalf("size=%d index=%d got %.3f, expected approximately %.3f", len(reference), i, rate, want)
+			}
+		}
+		t.Logf("size=%d first-record counts in %d fresh maps: %v", len(reference), trials, counts)
+	}
 }
