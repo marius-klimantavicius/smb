@@ -57,6 +57,10 @@ public sealed class CredentialCache
         return new(version, principal, headers.AsReadOnly(), entries.AsReadOnly());
     }
 
+    /// <summary>Returns a new identity for the cache's default principal.</summary>
+    public KerberosCredentials GetClientCredentials()
+        => new(DefaultPrincipal.Principal, DefaultPrincipal.Realm, Guid.Empty);
+
     public bool Contains(PrincipalName service) => GetEntry(service) is not null;
 
     public CredentialCacheEntry? GetEntry(PrincipalName service)

@@ -25,9 +25,14 @@ public sealed partial record KerberosConfiguration
     public string ToJson()
     {
         KerberosLibraryDefaults defaults = Defaults;
-        byte[] options = defaults.KdcDefaultOptionBytes ?? new byte[4];
-        if (defaults.KdcDefaultOptionBytes is null)
-            BinaryPrimitives.WriteUInt32BigEndian(options, defaults.KdcDefaultOptions.Value);
+        KerberosFlags flags = defaults.KdcDefaultOptions;
+        ReadOnlyMemory<byte> options = flags.ToByteArray();
+        int optionBitLength = flags.BitLength;
+        if (defaults.KdcDefaultOptionByteCount is int shortLength)
+        {
+            options = options[..shortLength];
+            optionBitLength = shortLength * 8;
+        }
 
         var configuration = new
         {
@@ -52,7 +57,7 @@ public sealed partial record KerberosConfiguration
                 defaults.IgnoreAcceptorHostname,
                 defaults.K5LoginAuthoritative,
                 defaults.K5LoginDirectory,
-                KDCDefaultOptions = new { Bytes = options, BitLength = options.Length * 8 },
+                KDCDefaultOptions = new { Bytes = options, BitLength = optionBitLength },
                 KDCTimeSync = defaults.KdcTimeSync,
                 defaults.NoAddresses,
                 PermittedEnctypes = defaults.PermittedEncryptionTypes,
@@ -73,7 +78,7 @@ public sealed partial record KerberosConfiguration
                 AdminServer = NullIfEmpty(realm.AdminServers),
                 realm.DefaultDomain,
                 KDC = NullIfEmpty(realm.Kdcs),
-                KPasswdServer = realm.DefaultPasswordServerJsonValues ?? NullIfEmpty(realm.PasswordServers),
+                KPasswdServer = NullIfEmpty(realm.GetPasswordServersForJson()),
                 MasterKDC = NullIfEmpty(realm.MasterKdcs)
             }),
             DomainRealm = DomainRealms.OrderBy(entry => Encoding.UTF8.GetBytes(entry.Key), Utf8ByteOrder)

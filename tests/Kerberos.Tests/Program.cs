@@ -51,6 +51,7 @@ bytes = Fixture("encrypted-reply-part");
 var kdcReplyPart = KdcReplyPart.Decode(bytes);
 Equal(42u, kdcReplyPart.Nonce);
 Bytes(bytes, kdcReplyPart.Encode());
+KerberosFlagTests.Run();
 bytes = Fixture("krb-error");
 Bytes(bytes, KerberosErrorMessage.Decode(bytes).Encode());
 bytes = Fixture("krb-safe");
@@ -79,6 +80,7 @@ KerberosOperationError operationError = originalError.Add(KerberosOperationError
 Equal("[Root cause: Encoding_Error] KRBMessage_Handling_Error: read failed < invalid value", operationError.Message);
 
 var cache = CredentialCache.Decode(Fixture("ccache"));
+CredentialCacheIdentityTests.Run();
 Equal((byte)4, cache.Version);
 Equal("testuser1", cache.DefaultPrincipal.Principal.ToString());
 Equal("TEST.GOKRB5", cache.DefaultPrincipal.Realm);
@@ -158,6 +160,7 @@ Equal(5, gobCredential.Attributes["list"][2].GetInt32());
 Equal(8, gobCredential.Attributes["nested"].GetProperty("List")[1].GetInt32());
 CredentialGobMetadataTests.Run(Fixture("credential-metadata-gob"));
 await ConfigurationJsonTests.RunAsync();
+await ConfigurationEndpointOrderTests.RunAsync();
 
 const string configurationText = """
     [libdefaults]

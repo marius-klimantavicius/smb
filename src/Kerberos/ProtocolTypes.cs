@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Formats.Asn1;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -366,16 +367,106 @@ public sealed record AuthorizationData(int Type, byte[] Data)
     }
 }
 
+/// <summary>A Kerberos bit string whose first 32 bits are exposed as an unsigned integer.</summary>
 public readonly record struct KerberosFlags(uint Value)
 {
-    public bool IsSet(int index) => index is >= 0 and < 32 && (Value & (0x8000_0000u >> index)) != 0;
+    private const int StandardBitLength = 32;
+    private readonly byte[]? extension;
+    private readonly int extendedBitLength;
+
+    /// <summary>Gets the length of the bit string, including any extension bits.</summary>
+    public int BitLength => extension is null ? StandardBitLength : extendedBitLength;
+
+    internal int ByteLength => sizeof(uint) + (extension?.Length ?? 0);
+
+    /// <summary>Copies a bit string in ASN.1 bit order and zero-extends shorter values to 32 bits.</summary>
+    public KerberosFlags(ReadOnlySpan<byte> bytes, int bitLength) : this(ReadValue(bytes))
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(bitLength);
+        if (bytes.Length != (bitLength + 7L) / 8)
+            throw new ArgumentException("The byte count must match the bit length.", nameof(bytes));
+        int unusedBits = (8 - bitLength % 8) % 8;
+        if (unusedBits != 0 && (bytes[^1] & ((1 << unusedBits) - 1)) != 0)
+            throw new ArgumentException("Unused bits must be zero.", nameof(bytes));
+        if (bitLength > StandardBitLength)
+        {
+            extension = bytes[sizeof(uint)..].ToArray();
+            extendedBitLength = bitLength;
+        }
+    }
+
+    private KerberosFlags(uint value, byte[] extension, int bitLength) : this(value)
+    {
+        this.extension = extension;
+        extendedBitLength = bitLength;
+    }
+
+    /// <summary>Returns a copy of the bytes in ASN.1 bit order with zero padding in the final byte.</summary>
+    public byte[] ToByteArray()
+    {
+        byte[] bytes = new byte[ByteLength];
+        CopyTo(bytes);
+        return bytes;
+    }
+
+    internal void CopyTo(Span<byte> bytes)
+    {
+        BinaryPrimitives.WriteUInt32BigEndian(bytes, Value);
+        extension.AsSpan().CopyTo(bytes[sizeof(uint)..]);
+    }
+
+    public bool IsSet(int index)
+    {
+        if (index < 0 || index >= BitLength)
+            return false;
+
+        return index < StandardBitLength
+            ? (Value & (0x8000_0000u >> index)) != 0
+            : (extension![(index - StandardBitLength) / 8] & (0x80 >> (index % 8))) != 0;
+    }
 
     public KerberosFlags With(int index, bool set = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, 32);
-        uint mask = 0x8000_0000u >> index;
-        return new(set ? Value | mask : Value & ~mask);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, BitLength);
+        if (index < StandardBitLength)
+        {
+            uint mask = 0x8000_0000u >> index;
+            return this with { Value = set ? Value | mask : Value & ~mask };
+        }
+
+        byte[] bytes = extension!.ToArray();
+        int offset = (index - StandardBitLength) / 8;
+        int bit = 0x80 >> (index % 8);
+        bytes[offset] = (byte)(set ? bytes[offset] | bit : bytes[offset] & ~bit);
+        return new(Value, bytes, BitLength);
+    }
+
+    public bool Equals(KerberosFlags other)
+        => Value == other.Value && extendedBitLength == other.extendedBitLength &&
+           extension.AsSpan().SequenceEqual(other.extension);
+
+    public override int GetHashCode()
+    {
+        if (extension is null)
+            return Value.GetHashCode();
+
+        var hash = new HashCode();
+        hash.Add(Value);
+        hash.Add(extendedBitLength);
+        hash.AddBytes(extension);
+        return hash.ToHashCode();
+    }
+
+    private static uint ReadValue(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length >= sizeof(uint))
+            return BinaryPrimitives.ReadUInt32BigEndian(bytes);
+
+        Span<byte> padded = stackalloc byte[sizeof(uint)];
+        padded.Clear();
+        bytes.CopyTo(padded);
+        return BinaryPrimitives.ReadUInt32BigEndian(padded);
     }
 }
 

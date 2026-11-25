@@ -29,9 +29,18 @@ internal static class ConfigurationJsonTests
         {
             Defaults = populated.Defaults with { DnsLookupKdc = false }
         };
-        IReadOnlyList<KerberosEndpoint> passwordServers = await managed.GetPasswordEndpointsAsync("EXAMPLE.TEST", true);
-        if (passwordServers.Count != 2 || !passwordServers.Contains(new("2001:db8::10", 464)))
-            throw new InvalidOperationException("The managed password servers lost the IPv6 admin server address.");
+        for (int i = 0; i < 32; i++)
+        {
+            IReadOnlyList<KerberosEndpoint> passwordServers = await managed.GetPasswordEndpointsAsync("EXAMPLE.TEST", true);
+            if (passwordServers.Count != 2 || !passwordServers.Contains(new("2001:db8::10", 464)))
+                throw new InvalidOperationException("The managed password servers lost the IPv6 admin server address.");
+            using var managedJson = JsonDocument.Parse(managed.ToJson());
+            var expectedPasswordJson = passwordServers.Reverse()
+                .Select(endpoint => endpoint.Host == "2001:db8::10" ? "[2001:464" : endpoint.ToString());
+            if (!expectedPasswordJson.SequenceEqual(managedJson.RootElement.GetProperty("Realms")[0]
+                    .GetProperty("KPasswdServer").EnumerateArray().Select(host => host.GetString())))
+                throw new InvalidOperationException("The IPv6 admin server JSON did not follow the stored password endpoint order.");
+        }
 
         var updated = populated with
         {

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net;
@@ -52,7 +51,7 @@ public sealed record KerberosLibraryDefaults
         init
         {
             field = value;
-            KdcDefaultOptionBytes = null;
+            KdcDefaultOptionByteCount = null;
         }
     } = new(0x10);
     public int KdcTimeSync { get; init; } = 1;
@@ -83,11 +82,11 @@ public sealed record KerberosLibraryDefaults
     public int UdpPreferenceLimit { get; init; } = 1465;
     public bool VerifyApplicationRequestNoFail { get; init; }
 
-    // krb5.conf can carry nanoseconds and option bytes beyond the managed properties' precision or width.
+    // Keep the original precision of durations and the width of legacy short options for Go-compatible JSON.
     internal long? ClockSkewNanoseconds { get; init; }
     internal long? RenewLifetimeNanoseconds { get; init; }
     internal long? TicketLifetimeNanoseconds { get; init; }
-    internal byte[]? KdcDefaultOptionBytes { get; init; }
+    internal int? KdcDefaultOptionByteCount { get; init; }
 
     public IReadOnlyList<EncryptionType> GetInitialTicketTypes() => ResolveEncryptionTypes(DefaultInitialTicketEncryptionTypes);
     public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => ResolveEncryptionTypes(DefaultServiceTicketEncryptionTypes);
@@ -141,22 +140,72 @@ public sealed record KerberosLibraryDefaults
 
 public sealed record KerberosRealmConfiguration(string Name)
 {
-    public IReadOnlyList<string> Kdcs { get; init; } = [];
+    private EndpointOrder kdcs = EndpointOrder.Empty;
+    private EndpointOrder passwordServers = EndpointOrder.Empty;
+
+    public IReadOnlyList<string> Kdcs
+    {
+        get => Volatile.Read(ref kdcs).Hosts;
+        init => kdcs = new(Array.AsReadOnly(value.ToArray()));
+    }
     public IReadOnlyList<string> AdminServers { get; init; } = [];
     public IReadOnlyList<string> PasswordServers
     {
-        get;
-        init
-        {
-            field = value;
-            DefaultPasswordServerJsonValues = null;
-        }
-    } = [];
+        get => Volatile.Read(ref passwordServers).Hosts;
+        init => passwordServers = new(Array.AsReadOnly(value.ToArray()));
+    }
     public IReadOnlyList<string> MasterKdcs { get; init; } = [];
     public string DefaultDomain { get; init; } = string.Empty;
 
     // The Go parser's fallback splits the admin server at its first colon, even for IPv6.
-    internal IReadOnlyList<string>? DefaultPasswordServerJsonValues { get; init; }
+    internal IReadOnlyList<string>? DefaultPasswordServerJsonValues
+    {
+        init => passwordServers = passwordServers with { JsonHosts = value };
+    }
+
+    internal IReadOnlyList<string> GetPasswordServersForJson()
+    {
+        EndpointOrder order = Volatile.Read(ref passwordServers);
+        return order.JsonHosts ?? order.Hosts;
+    }
+
+    internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref kdcs, 88);
+    internal KerberosEndpoint[]? OrderPasswordServers() => OrderEndpoints(ref passwordServers, 464);
+
+    private static KerberosEndpoint[]? OrderEndpoints(ref EndpointOrder current, int defaultPort)
+    {
+        EndpointOrder order = Volatile.Read(ref current);
+        int count = order.Hosts.Count;
+        if (count == 0)
+            return null;
+        if (count == 1)
+            return [KerberosEndpoint.Parse(order.Hosts[0].TrimEnd(), defaultPort)];
+
+        int[] indices = Enumerable.Range(0, count).ToArray();
+        Random.Shared.Shuffle(indices);
+        var endpoints = new KerberosEndpoint[count];
+        var hosts = new string[count];
+        var jsonHosts = order.JsonHosts is null ? null : new string[count];
+        for (int index = 0; index < count; index++)
+        {
+            int preferenceIndex = indices[index];
+            int storedIndex = count - 1 - preferenceIndex;
+            string host = order.Hosts[index];
+            endpoints[preferenceIndex] = KerberosEndpoint.Parse(host.TrimEnd(), defaultPort);
+            hosts[storedIndex] = host;
+            if (jsonHosts is not null)
+                jsonHosts[storedIndex] = order.JsonHosts![index];
+        }
+
+        // Publish a complete reverse preference order for readers and record copies.
+        Volatile.Write(ref current, new(Array.AsReadOnly(hosts), jsonHosts));
+        return endpoints;
+    }
+
+    private sealed record EndpointOrder(IReadOnlyList<string> Hosts, IReadOnlyList<string>? JsonHosts = null)
+    {
+        internal static readonly EndpointOrder Empty = new([]);
+    }
 }
 
 public enum KerberosConfigurationError { Invalid, UnsupportedDirective }
@@ -299,9 +348,8 @@ public sealed partial record KerberosConfiguration
     public async ValueTask<IReadOnlyList<KerberosEndpoint>> GetKdcEndpointsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
     {
         realm = string.IsNullOrEmpty(realm) ? Defaults.DefaultRealm : realm;
-        IReadOnlyList<string> hosts = Realms.LastOrDefault(entry => entry.Name == realm)?.Kdcs ?? [];
-        if (hosts.Count > 0)
-            return Shuffle(hosts, 88);
+        if (Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcs() is { } endpoints)
+            return endpoints;
         if (!Defaults.DnsLookupKdc)
             throw new KerberosException(KerberosErrorCode.Generic, $"No KDCs defined for realm {realm}.");
         var results = await DnsServiceDiscovery.LookupAsync("kerberos", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
@@ -320,12 +368,11 @@ public sealed partial record KerberosConfiguration
             if (discovered.Count > 0)
                 return discovered;
         }
-        else
+        else if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
         {
-            KerberosRealmConfiguration? configured = Realms.FirstOrDefault(entry => entry.Name == realm);
-            if (configured is { PasswordServers.Count: > 0 })
-                return Shuffle(configured.PasswordServers, 464);
-            if (configured is { AdminServers.Count: > 0 })
+            if (configured.OrderPasswordServers() is { } passwordEndpoints)
+                return passwordEndpoints;
+            if (configured.AdminServers.Count > 0)
             {
                 KerberosEndpoint[] endpoints = configured.AdminServers.Select(host => KerberosEndpoint.Parse(host, 0))
                     .Where(host => host.Port != 0).Select(host => host with { Port = 464 }).ToArray();
@@ -338,13 +385,6 @@ public sealed partial record KerberosConfiguration
         }
 
         throw new KerberosException(KerberosErrorCode.Generic, $"No password servers defined for realm {realm}.");
-    }
-
-    private static KerberosEndpoint[] Shuffle(IReadOnlyList<string> hosts, int defaultPort)
-    {
-        var values = hosts.Select(host => KerberosEndpoint.Parse(host.TrimEnd(), defaultPort)).ToArray();
-        Random.Shared.Shuffle(values);
-        return values;
     }
 
     private static KerberosRealmConfiguration ParseRealm(string name, List<KeyValuePair<string, string>> settings)
@@ -413,7 +453,11 @@ public sealed partial record KerberosConfiguration
                 return defaults with { TicketLifetime = FromNanoseconds(ticket), TicketLifetimeNanoseconds = ticket };
             case "kdc_default_options":
                 byte[] bytes = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
-                return defaults with { KdcDefaultOptions = ParseOptions(bytes), KdcDefaultOptionBytes = bytes };
+                return defaults with
+                {
+                    KdcDefaultOptions = new(bytes, checked(bytes.Length * 8)),
+                    KdcDefaultOptionByteCount = bytes.Length < sizeof(uint) ? bytes.Length : null
+                };
         }
 
         return key switch
@@ -575,14 +619,6 @@ public sealed partial record KerberosConfiguration
         if (!int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value > max)
             throw new FormatException($"Invalid Kerberos number {input}.");
         return value;
-    }
-
-    private static KerberosFlags ParseOptions(ReadOnlySpan<byte> input)
-    {
-        Span<byte> flags = stackalloc byte[4];
-        flags.Clear();
-        input[..Math.Min(input.Length, flags.Length)].CopyTo(flags);
-        return new(BinaryPrimitives.ReadUInt32BigEndian(flags));
     }
 
     private sealed class IpAddressJsonConverter : JsonConverter<IPAddress>

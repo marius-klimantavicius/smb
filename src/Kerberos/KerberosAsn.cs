@@ -108,14 +108,13 @@ public static class KerberosAsn
         return Encoding.UTF8.GetString(value[offset..]);
     }
 
-    internal static KerberosFlags ReadFlags(AsnReader reader, int tag)
+    internal static KerberosFlags ReadFlags(AsnReader reader, int tag) => Read(reader, tag, static field =>
     {
-        byte[] bytes = Read(reader, tag, static field => field.ReadBitString(out _));
-        Span<byte> flags = stackalloc byte[sizeof(uint)];
-        flags.Clear();
-        bytes.AsSpan(0, Math.Min(bytes.Length, flags.Length)).CopyTo(flags);
-        return new(BinaryPrimitives.ReadUInt32BigEndian(flags));
-    }
+        if (!field.TryReadPrimitiveBitString(out int unusedBits, out ReadOnlyMemory<byte> bytes))
+            throw new AsnContentException("Expected a primitive Kerberos BIT STRING.");
+        int bitLength = checked((int)(bytes.Length * 8L - unusedBits));
+        return new KerberosFlags(bytes.Span, bitLength);
+    });
 
     internal static AsnReader ReadApplication(ReadOnlyMemory<byte> encoding, int tag, bool allowPadding = false)
     {
@@ -175,10 +174,12 @@ public static class KerberosAsn
 
     internal static void WriteFlags(AsnWriter writer, int tag, KerberosFlags value)
     {
-        Span<byte> bytes = stackalloc byte[sizeof(uint)];
-        BinaryPrimitives.WriteUInt32BigEndian(bytes, value.Value);
+        int length = value.ByteLength;
+        Span<byte> bytes = length == sizeof(uint) ? stackalloc byte[sizeof(uint)] : new byte[length];
+        value.CopyTo(bytes);
+        int unusedBits = (8 - value.BitLength % 8) % 8;
         using (writer.PushSequence(Context(tag)))
-            writer.WriteBitString(bytes);
+            writer.WriteBitString(bytes, unusedBits);
     }
 
     internal static byte[] Wrap(byte tag, ReadOnlySpan<byte> contents)

@@ -6,6 +6,7 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | --- | --- |
 | `authenticator`, `ticket`, `ap-req`, `ap-rep`, `ap-reply-part` | `test/testdata/test_vectors.go`, the corresponding `MarshaledKRB5*` constants |
 | `as-request`, `as-reply`, `tgs-request`, `tgs-reply`, `encrypted-reply-part`, `krb-error` | Same file, `MarshaledKRB5{as_req,as_rep,tgs_req,tgs_rep,enc_kdc_rep_part,error}` |
+| `kerberos-flags.txt` | `kerberos_flags_oracle.go` checks 32-, 33-, 37-, 40-, 64- and 73-bit flag fields with the pinned Go AS-REQ, TGS-REQ, AP-REQ and encrypted KDC reply codecs. Each row contains the model, bit length, flag bytes, original DER and DER after Go clears bit 1 and sets bit 2. |
 | `krb-safe`, `krb-priv`, `krb-priv-part`, `krb-cred`, `typed-data` | Same file, `MarshaledKRB5{safe,priv,enc_priv_part,cred,typed_data}` |
 | `service-keytab`, `pac-keytab`, `ccache` | Same file, `HTTP_KEYTAB`, `KEYTAB_SYSHTTP_TEST_GOKRB5`, `CCACHE_TEST` |
 | `pac`, `pac-logon-ms`, `pac-logon-trust`, `pac-claims-*` | Same file, `MarshaledPAC_AD_WIN2K_PAC` and the corresponding `MarshaledPAC_Kerb_Validation_Info_*` and `MarshaledPAC_ClientClaimsInfo*` constants |
@@ -20,8 +21,10 @@ The static hex fixtures come from gokrb5 v8.4.4 at commit 47cd2e7744531465a983bf
 | `credentials-gob` | `credentials_oracle.go` emits a Go credential snapshot and can independently decode a managed snapshot |
 | `credential-metadata-gob` | `credential_metadata_oracle.go` verifies registered application metadata in Go. Set `KERBEROS_TEST_WRITE_METADATA_GOB` when running the managed checks to write a C#-authored snapshot and a Go-fixture round trip, then pass each output path to the Go oracle. |
 | `legacy-formats.txt` | `legacy_formats_oracle.go` generates fixtures and validates them with the pinned Go keytab and FILE cache parsers. It captures Go's noncanonical v1 keytab re-encoding separately. |
+| `ccache-identity.txt` | `ccache_identity_oracle.go` generates a FILE v4 cache containing a multi-component default principal and emits Go's JSON and gob identity snapshots. Set `KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB` to a file path when running the managed checks and pass that path to the oracle to verify the C#-authored gob in Go. |
 | `http-cookies.txt` | `http_cookie_oracle.go` emits Gorilla-compatible cookies and can independently decode a managed HTTP session cookie |
 | `configuration-default.json`, `configuration-populated.json` | `configuration_oracle.go` emits `config.Config.JSON` from the pinned Go module. The default fixture substitutes portable placeholders for the process account's UID and home directory. The populated fixture loads `configuration-populated.conf`. |
+| `configuration-endpoint-order.conf` | The shared fixture for `configuration_endpoint_order_oracle.go` and the managed configuration tests. Both check that the selected realm's public list and JSON follow the reverse of each returned preference order. |
 
 To regenerate the cryptographic oracle, use the pinned Go working tree and Go 1.22.2, where the reference runner can supply deterministic fixture randomness.
 
@@ -31,6 +34,22 @@ GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run \
 ```
 
 Run `configuration_oracle.go` from the same pinned module with no arguments for the default fixture or pass the absolute path to `configuration-populated.conf` for the populated fixture. Redirect standard output to the corresponding JSON file.
+
+Regenerate the flag fixtures from the pinned Go module.
+
+```sh
+go -C /path/to/gokrb5/v8 run \
+  /path/to/smb/tests/Kerberos.Tests/Reference/kerberos_flags_oracle.go \
+  > tests/Kerberos.Tests/Reference/kerberos-flags.txt
+```
+
+Check configured endpoint ordering against the pinned Go module.
+
+```sh
+go -C /path/to/gokrb5/v8 run \
+  /path/to/smb/tests/Kerberos.Tests/Reference/configuration_endpoint_order_oracle.go \
+  /path/to/smb/tests/Kerberos.Tests/Reference/configuration-endpoint-order.conf
+```
 
 Run the offline checks from the repository root.
 

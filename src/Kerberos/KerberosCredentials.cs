@@ -32,22 +32,29 @@ public sealed class KerberosCredentials
         : this(new PrincipalName(PrincipalNameType.Principal, username), realm) { }
 
     public KerberosCredentials(PrincipalName principal, string realm)
+        : this(principal, realm, new Guid(RandomNumberGenerator.GetBytes(16), bigEndian: true))
+    {
+        DisplayName = Username;
+        Human = true;
+    }
+
+    internal KerberosCredentials(PrincipalName principal, string realm, Guid sessionId)
     {
         Username = principal.ToString();
-        DisplayName = Username;
         Realm = realm;
         Principal = principal;
+        SessionId = sessionId;
     }
 
     public string Username { get; set; }
-    public string DisplayName { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
     public string Realm { get; set; }
     public PrincipalName Principal { get; set; }
     public bool Authenticated { get; set; }
-    public bool Human { get; set; } = true;
+    public bool Human { get; set; }
     public DateTimeOffset AuthTime { get; set; }
     public DateTimeOffset ValidUntil { get; set; }
-    public Guid SessionId { get; internal set; } = new(RandomNumberGenerator.GetBytes(16), bigEndian: true);
+    public Guid SessionId { get; internal set; }
     public bool HasPassword => !string.IsNullOrEmpty(password);
     public bool HasKeytab => keytab?.Entries.Count > 0;
     public IReadOnlyDictionary<string, JsonElement> Attributes => new ReadOnlyDictionary<string, JsonElement>(attributes);
@@ -151,15 +158,15 @@ public sealed class KerberosCredentials
     {
         CredentialSnapshot snapshot = JsonSerializer.Deserialize<CredentialSnapshot>(encoded)
             ?? throw new FormatException("Kerberos credentials payload is empty.");
-        var credentials = new KerberosCredentials(new PrincipalName(snapshot.PrincipalType, snapshot.PrincipalComponents), snapshot.Realm)
+        var credentials = new KerberosCredentials(new PrincipalName(snapshot.PrincipalType, snapshot.PrincipalComponents),
+            snapshot.Realm, snapshot.SessionId)
         {
             Username = snapshot.Username,
             DisplayName = snapshot.DisplayName,
             Authenticated = snapshot.Authenticated,
             Human = snapshot.Human,
             AuthTime = snapshot.AuthTime,
-            ValidUntil = snapshot.ValidUntil,
-            SessionId = snapshot.SessionId
+            ValidUntil = snapshot.ValidUntil
         };
         credentials.SetAttributes(snapshot.Attributes);
         foreach ((string key, bool value) in snapshot.Authorization)
@@ -170,8 +177,10 @@ public sealed class KerberosCredentials
     public string ToJson() => JsonSerializer.Serialize(new
     {
         Username, DisplayName, Realm, Keytab = HasKeytab, Password = HasPassword,
-        ValidUntil = ValidUntil.UtcDateTime, Authenticated, Human, AuthTime = AuthTime.UtcDateTime, SessionID = SessionId
+        ValidUntil = ValidUntil.UtcDateTime, Authenticated, Human, AuthTime = AuthTime.UtcDateTime, SessionID = GoSessionId
     }, new JsonSerializerOptions { WriteIndented = true });
+
+    internal string GoSessionId => SessionId == Guid.Empty ? string.Empty : SessionId.ToString("D");
 
     internal (string? Password, Keytab? Keytab) Secret => (HasPassword ? password : null, HasKeytab ? keytab : null);
 
