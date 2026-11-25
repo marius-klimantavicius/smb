@@ -55,7 +55,7 @@ Matching Windows error codes establish the result of this access attempt. Succes
 
 The Release C# transport tests, 30 Go-generated wire vectors, signing and encryption fixtures, NTLMv2 and SPNEGO fixtures, and initial Kerberos reference checks passed on both Windows builds. VFS checks covered metadata, rename, directory handle lifetime, copying, and IPC. The first VFS retest skipped Windows link creation. Each result applies to the tested component revision.
 
-The subsequent VFS run attempted Windows link creation on both guests. Both passed the link policy, directory-handle lifetime, same-file copy, and SRVSVC tests. Six server test groups also passed on both guests, covering session isolation and signing, compound and file operations, locks and oplocks, change notifications, IPC and FSCTLs, and handle cleanup.
+The subsequent VFS run attempted Windows link creation on both guests. Later checks on Linux and both guests opened an administrator-created relative link within the share and verified its listing metadata. Through SMB on Linux, the pinned Go client read identical target bytes via such a link from both the Go and C# hosts. Both passed the link policy, directory-handle lifetime, same-file copy, and SRVSVC tests. Six server test groups also passed on both guests, covering session isolation and signing, compound and file operations, locks and oplocks, change notifications, IPC and FSCTLs, and handle cleanup.
 
 ### KDC and server tests
 

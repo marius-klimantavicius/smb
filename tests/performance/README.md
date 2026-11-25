@@ -23,13 +23,15 @@ Run the following from a separate shell after each server starts. Repeat with `-
 /tmp/smb-read-write -addr 127.0.0.1:1445 -size 1048576 -count 35
 ```
 
+The pinned Go client signs unencrypted requests for this authenticated user under both the default policy and the signing-required policy. The flag changes the negotiated requirement.
+
 One paired loopback run used Linux x86-64 kernel 6.8.0-138, an AMD Ryzen 9 7950X, and the .NET 10.0.114 SDK. The two managed runs used the same host and server binaries with their respective transport and cryptography assemblies.
 
 | Mode | Payload | Go MiB/s | Managed baseline MiB/s | Managed optimized MiB/s | Go p99 | Managed baseline p99 | Managed optimized p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Unsigned | 4 KiB | 286.0 | 73.8 | 183.7 | 122 µs | 340 µs | 227 µs |
-| Unsigned | 64 KiB | 946.1 | 232.3 | 963.4 | 424 µs | 3.34 ms | 519 µs |
-| Unsigned | 1 MiB | 1045.6 | 382.3 | 1186.3 | 6.16 ms | 17.48 ms | 8.53 ms |
+| Default signing policy | 4 KiB | 286.0 | 73.8 | 183.7 | 122 µs | 340 µs | 227 µs |
+| Default signing policy | 64 KiB | 946.1 | 232.3 | 963.4 | 424 µs | 3.34 ms | 519 µs |
+| Default signing policy | 1 MiB | 1045.6 | 382.3 | 1186.3 | 6.16 ms | 17.48 ms | 8.53 ms |
 | Client-required signing | 4 KiB | 275.0 | 72.8 | 185.3 | 128 µs | 321 µs | 169 µs |
 | Client-required signing | 64 KiB | 912.0 | 219.5 | 922.5 | 450 µs | 3.37 ms | 486 µs |
 | Client-required signing | 1 MiB | 1055.6 | 336.9 | 1226.3 | 6.70 ms | 17.15 ms | 8.45 ms |
