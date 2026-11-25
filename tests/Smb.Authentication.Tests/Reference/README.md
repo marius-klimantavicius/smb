@@ -1,0 +1,29 @@
+# NTLMv2 authentication reference fixtures
+
+The client fixtures use go-smb2 v1.1.0 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. The server fixtures use go-smb-server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. Both runners create an isolated synthetic identity and set test entropy. The client runs against challenge inputs with the same test timestamp and different key exchange flags. The server uses its real clock for the local authentication check. That clock does not affect the printed server vectors.
+
+Copy [the client oracle](client/port_auth_oracle_test.go) into the root of a clean checkout of the pinned client and run this command there.
+
+```sh
+GOTOOLCHAIN=go1.22.2 go test -v -run '^TestPortAuthClientOracle$' .
+```
+
+Copy [the server oracle](server/port_auth_oracle_test.go) into `smb/ntlmssp` in a clean checkout of the pinned server and run this command from the repository root.
+
+```sh
+GODEBUG=cryptocustomrand=1 GOTOOLCHAIN=go1.26.0 go test -v -run '^TestPortAuthServerOracle$' ./smb/ntlmssp
+```
+
+Save the hexadecimal output rows in [port-auth-vectors.txt](port-auth-vectors.txt). Run the managed comparisons and rejection tests from the port repository root.
+
+```sh
+dotnet run --configuration Release --project tests/Smb.Authentication.Tests/Smb.Authentication.Tests.csproj
+```
+
+## Scope and compatibility
+
+`Smb.Authentication` covers NTLMv2 client credentials, per-exchange server authentication, explicit guest access, and the SPNEGO messages used for SMB login. MD4 and RC4 are local NTLM-specific implementations. The library uses .NET APIs for HMAC-MD5, randomness, ASN.1, and fixed-time comparisons. The fixture programs use synthetic data created for this port.
+
+The managed parser requires a valid ASN.1 envelope and consistent NTLMv2 field boundaries. It checks the authenticate MIC when the client declares one and requires Extended Session Security for NTLMv2. The client checks the final SPNEGO state when the server supplies a completion token. These are stricter than the permissive paths in the pinned Go code. The NTLM server keeps the pinned Go encoding behavior for supplementary Unicode code points.
+
+The authenticated key is available to the calling SMB connection for SMB signing and encryption. RC4 in this library serves NTLM key exchange and NTLM message signatures. Credential forwarding and relay are outside this implementation.

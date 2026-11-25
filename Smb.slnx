@@ -1,10 +1,12 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Smb.Authentication/Smb.Authentication.csproj" />
     <Project Path="src/Smb.Cryptography/Smb.Cryptography.csproj" />
     <Project Path="src/Smb.Transport/Smb.Transport.csproj" />
     <Project Path="src/Smb.Wire/Smb.Wire.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Smb.Authentication.Tests/Smb.Authentication.Tests.csproj" />
     <Project Path="tests/Smb.Cryptography.Tests/Smb.Cryptography.Tests.csproj" />
     <Project Path="tests/Smb.Transport.Tests/Smb.Transport.Tests.csproj" />
     <Project Path="tests/Smb.Wire.Tests/Smb.Wire.Tests.csproj" />
