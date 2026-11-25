@@ -118,9 +118,16 @@ public sealed record PrincipalName(PrincipalNameType Type, IReadOnlyList<string>
 
 public sealed record EncryptionKey(EncryptionType Type, [property: JsonIgnore] byte[] Value)
 {
-    public static EncryptionKey Generate(EncryptionType type) => KerberosCryptography.GenerateKey(type);
+    /// <inheritdoc cref="Generate(IEncryptionType)"/>
+    public static EncryptionKey Generate(EncryptionType type) => Generate(KerberosCryptography.GetProfile(type));
 
-    public static EncryptionKey Generate(IEncryptionType profile) => KerberosCryptography.GenerateKey(profile);
+    /// <summary>Creates a key by sampling <see cref="IEncryptionType.ReportedKeySize"/> cryptographically random bytes.</summary>
+    /// <remarks>Use <see cref="KerberosCryptography.GenerateKey(IEncryptionType)"/> to generate a protocol key.</remarks>
+    public static EncryptionKey Generate(IEncryptionType profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return new(profile.Type, RandomNumberGenerator.GetBytes(profile.ReportedKeySize));
+    }
 
     public static EncryptionKey Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
 

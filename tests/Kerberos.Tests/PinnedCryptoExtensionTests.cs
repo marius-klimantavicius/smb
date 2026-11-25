@@ -36,7 +36,8 @@ internal static partial class PinnedCryptoTests
         const uint usage = 42;
         IEncryptionType profile = new AesGcmTestProfile();
         ReadOnlySpan<byte> message = "extension test"u8;
-        EncryptionKey key = EncryptionKey.Generate(profile);
+        Equal(name, "default reported key size", profile.KeySize, profile.ReportedKeySize);
+        EncryptionKey key = KerberosCryptography.GenerateKey(profile);
         Equal(name, "key type", profile.Type, key.Type);
         Equal(name, "key size", profile.KeySize, key.Value.Length);
 

@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -62,6 +63,7 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
     throw new InvalidOperationException("Unexpected Kerberos mechanism token identifiers.");
 
 CheckCryptoPrimitives();
+CheckKeyGeneration(args[0]);
 CheckPasswordKeys(args[0]);
 await CheckClientConfigAsync(args[0]);
 return await CheckMetadataAndLogging(args[0]);
@@ -265,6 +267,41 @@ static void CheckCryptoPrimitives()
         throw new InvalidOperationException("Unexpected RFC 8009 string-to-key parameters.");
 }
 
+static void CheckKeyGeneration(string fixtures)
+{
+    EncryptionType[] builtIns =
+    [
+        EncryptionType.Des3CbcSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Aes256CtsHmacSha1,
+        EncryptionType.Aes128CtsHmacSha256, EncryptionType.Aes256CtsHmacSha384, EncryptionType.Rc4Hmac
+    ];
+    string[] actual = new string[builtIns.Length + 1];
+    for (int i = 0; i < builtIns.Length; i++)
+    {
+        EncryptionType type = builtIns[i];
+        actual[i] = Describe(EncryptionKey.Generate(type));
+        if (Describe(EncryptionKey.Generate(KerberosCryptography.GetProfile(type))) != actual[i])
+            throw new InvalidOperationException($"Key generation overloads differ for {type}.");
+    }
+
+    var external = new ExternalKeyGenerationProfile();
+    var externalKey = Describe(EncryptionKey.Generate(external));
+    actual[^1] = FormattableString.Invariant($"{externalKey} {external.RandomToKeyCalls}");
+    if (!actual.SequenceEqual(File.ReadLines(Path.Combine(fixtures, "encryption-key-generation.txt"))))
+        throw new InvalidOperationException("Generated key types, lengths or random-to-key calls differ from pinned Go.");
+
+    string protocolKey = Describe(KerberosCryptography.GenerateKey(external));
+    if (protocolKey != FormattableString.Invariant($"{(int)external.Type} {external.KeySize}") ||
+        external.RandomToKeyCalls != 1)
+        throw new InvalidOperationException("Protocol key generation did not use the external profile's random-to-key operation.");
+
+    static string Describe(EncryptionKey key)
+    {
+        int length = key.Value.Length;
+        CryptographicOperations.ZeroMemory(key.Value);
+        return FormattableString.Invariant($"{(int)key.Type} {length}");
+    }
+}
+
 static async Task<int> CheckMetadataAndLogging(string fixtures)
 {
     const int lmOwf = PacNtlmSupplementalCredentialFlagIndex.LmOwf;
@@ -412,4 +449,44 @@ sealed class ExternalToken(byte[] payload) : ContextOnlyToken, IGssContextToken
 {
     public override byte[] Encode() => payload;
     public IGssContextToken Decode(ReadOnlyMemory<byte> encoding) => new ExternalToken(encoding.ToArray());
+}
+
+sealed class ExternalKeyGenerationProfile : IEncryptionType
+{
+    public EncryptionType Type => (EncryptionType)(-1111);
+    public int KeySize => 32;
+    public int ReportedKeySize => 11;
+    public int KeySeedBits => 128;
+    public int RandomToKeyCalls { get; private set; }
+
+    public byte[] RandomToKey(ReadOnlySpan<byte> seed)
+    {
+        RandomToKeyCalls++;
+        if (seed.Length != KeySeedBits / 8)
+            throw new InvalidOperationException("Unexpected external profile seed length.");
+        return SHA256.HashData(seed);
+    }
+
+    public int ChecksumType => throw new NotSupportedException();
+    public string DefaultParameters => throw new NotSupportedException();
+    public int IntegrityBits => throw new NotSupportedException();
+    public int MessageBlockSize => throw new NotSupportedException();
+    public int CipherBlockBits => throw new NotSupportedException();
+    public int ConfounderSize => throw new NotSupportedException();
+    public HashAlgorithmName Hash => throw new NotSupportedException();
+    public byte[] StringToKey(string password, string salt, string? parameters) => throw new NotSupportedException();
+    public byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => throw new NotSupportedException();
+    public byte[] DeriveRandom(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => throw new NotSupportedException();
+    public (byte[] NextIv, byte[] Ciphertext) EncryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
+        => throw new NotSupportedException();
+    public (byte[] NextIv, byte[] Ciphertext) EncryptMessage(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message, uint usage)
+        => throw new NotSupportedException();
+    public byte[] DecryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data) => throw new NotSupportedException();
+    public byte[] DecryptMessage(ReadOnlySpan<byte> key, ReadOnlySpan<byte> ciphertext, uint usage)
+        => throw new NotSupportedException();
+    public bool VerifyIntegrity(ReadOnlySpan<byte> key, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> plaintext, uint usage)
+        => throw new NotSupportedException();
+    public byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage) => throw new NotSupportedException();
+    public bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
+        => throw new NotSupportedException();
 }

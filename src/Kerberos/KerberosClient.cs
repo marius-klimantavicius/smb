@@ -483,7 +483,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         KerberosAuthenticator authenticator = KerberosAuthenticator.Create(service.ClientRealm, service.Client, options.TimeProvider) with
         {
             Checksum = Spnego.AuthenticatorChecksum(flags),
-            Subkey = useSubkey ? EncryptionKey.Generate(service.SessionKey.Type) : null
+            Subkey = useSubkey ? KerberosCryptography.GenerateKey(service.SessionKey.Type) : null
         };
         var appOptions = default(KerberosFlags).With(2, flags.HasFlag(GssContextFlags.Mutual));
         ApplicationRequest request = ApplicationRequest.Create(service.Ticket, service.SessionKey, authenticator, appOptions);

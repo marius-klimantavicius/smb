@@ -49,7 +49,9 @@ internal static partial class PinnedCryptoTests
             Equal(name, "message block bytes", test.MessageBlock, profile.MessageBlockSize);
             Equal(name, "hash", test.Hash, profile.Hash);
             Equal(name, "default string-to-key parameters", test.Parameters, profile.DefaultParameters);
-            Equal(name, "generated protocol key size", test.Key, EncryptionKey.Generate(profile).Value.Length);
+            EncryptionKey key = KerberosCryptography.GenerateKey(profile);
+            try { Equal(name, "generated protocol key size", test.Key, key.Value.Length); }
+            finally { CryptographicOperations.ZeroMemory(key.Value); }
         }
         Equal("iteration parameters", "parse high bit", 0x80000000u,
             KerberosCryptography.ParseIterationParameters("80000000"));

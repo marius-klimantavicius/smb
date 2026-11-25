@@ -43,4 +43,8 @@ public interface IEncryptionType
 
     byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage);
     bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage);
+
+    /// <summary>Gets the byte count used by <see cref="EncryptionKey.Generate(IEncryptionType)"/>.</summary>
+    /// <remarks>Defaults to <see cref="KeySize"/>, the byte count of a protocol key.</remarks>
+    int ReportedKeySize => KeySize;
 }

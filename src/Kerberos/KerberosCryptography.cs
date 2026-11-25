@@ -105,8 +105,10 @@ public static class KerberosCryptography
         _ => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported checksum type {type}.")
     };
 
+    /// <inheritdoc cref="GenerateKey(IEncryptionType)"/>
     public static EncryptionKey GenerateKey(EncryptionType type) => GenerateKey(GetProfile(type));
 
+    /// <summary>Creates a protocol key by passing a cryptographically random seed to the profile's random-to-key operation.</summary>
     public static EncryptionKey GenerateKey(IEncryptionType profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
