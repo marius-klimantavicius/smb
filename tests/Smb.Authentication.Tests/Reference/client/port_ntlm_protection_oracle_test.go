@@ -100,6 +100,18 @@ func TestPortNtlmProtectionOracle(t *testing.T) {
 	}
 	printBytes("protection-sealed-client", sealed)
 
+	const sealingFlags = defaultFlags | NTLMSSP_NEGOTIATE_SEAL
+	for _, fromClient := range []bool{true, false} {
+		sender := protectionSession(fromClient, sealingFlags, key)
+		receiver := protectionSession(!fromClient, sealingFlags, key)
+		protected, _ := sender.Seal(nil, message, 11)
+		_, next, err := receiver.Unseal(nil, protected, 11)
+		if err == nil || err.Error() != "signature mismatch" || next != 0 {
+			t.Fatalf("sealed round trip fromClient=%t: sequence %d, error %v", fromClient, next, err)
+		}
+		fmt.Printf("sealed round trip fromClient=%t: sequence %d, error %v\n", fromClient, next, err)
+	}
+
 	legacy := protectionSession(true, NTLMSSP_NEGOTIATE_SIGN|NTLMSSP_NEGOTIATE_DATAGRAM|NTLMSSP_NEGOTIATE_LM_KEY, key)
 	tag, next = legacy.Sum(message, 0x11223344)
 	if next != 0x11223344 {

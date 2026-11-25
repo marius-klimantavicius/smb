@@ -5,15 +5,15 @@ namespace Smb.Client;
 internal static class Msrpc
 {
     internal const int FragmentSize = 4280;
-    internal const int HeaderSize = 16;
+    internal const int ResponseHeaderSize = 24;
+    internal const byte FirstFragment = 1;
+    internal const byte LastFragment = 2;
 
+    private const int HeaderSize = 16;
     private const byte Request = 0;
     private const byte Response = 2;
     private const byte Bind = 11;
     private const byte BindAck = 12;
-    private const byte FirstFragment = 1;
-    private const byte LastFragment = 2;
-    private const int ResponseHeaderSize = 24;
     private const string BindAckFormat = "bind ack response";
     private const string ShareEnumFormat = "net share enum response";
 
@@ -34,10 +34,10 @@ internal static class Msrpc
         return packet;
     }
 
-    internal static void ValidateBindAck(ReadOnlySpan<byte> packet, uint callId)
+    internal static MsrpcBindAck DecodeBindAck(ReadOnlySpan<byte> packet, uint callId)
     {
-        if (GetFragmentLength(packet, BindAck, callId, BindAckFormat) != packet.Length ||
-            packet.Length < 28 || (packet[3] & (FirstFragment | LastFragment)) != (FirstFragment | LastFragment))
+        var header = DecodeHeader(packet, BindAck, callId, BindAckFormat);
+        if (header.FragmentLength != packet.Length || packet.Length < 28 || !header.First || !header.Last)
             throw Broken(BindAckFormat);
 
         int resultList = Align4(26 + U16(packet[24..]));
@@ -47,41 +47,45 @@ internal static class Msrpc
         ReadOnlySpan<byte> result = packet[(resultList + 4)..];
         if (U16(result) != 0 || new Guid(result[4..20]) != NdrSyntax || U32(result[20..]) != 2)
             throw Broken(BindAckFormat);
+
+        return new(header, U16(packet[16..]), U16(packet[18..]), U32(packet[20..]));
     }
 
     internal static byte[] EncodeShareEnum(uint callId, string serverName, uint level = 1)
     {
-        byte[] name = Utf16(serverName);
-        int container = Align4(40 + name.Length + 2);
+        int nameLength = Utf16ByteCount(serverName);
+        int container = Align4(40 + nameLength + 2);
         byte[] packet = CreatePdu(container + 28, Request, callId);
         Put32(packet.AsSpan(16), (uint)(packet.Length - ResponseHeaderSize));
         Put16(packet.AsSpan(22), 15);
         Put32(packet.AsSpan(24), 0x20000);
-        uint count = (uint)(name.Length / 2 + 1);
+        uint count = (uint)(nameLength / 2 + 1);
         Put32(packet.AsSpan(28), count);
         Put32(packet.AsSpan(36), count);
-        name.CopyTo(packet.AsSpan(40));
+        Utf16(serverName, packet.AsSpan(40, nameLength));
         Put32(packet.AsSpan(container), level);
-        Put32(packet.AsSpan(container + 4), level);
+        Put32(packet.AsSpan(container + 4), 1); // The pinned request always uses a level-one container.
         Put32(packet.AsSpan(container + 8), 0x20004);
         Put32(packet.AsSpan(container + 20), uint.MaxValue);
         return packet;
     }
 
-    internal static int GetResponseFragmentLength(ReadOnlySpan<byte> packet, uint callId)
+    internal static MsrpcResponseHeader DecodeResponseHeader(ReadOnlySpan<byte> packet, uint callId)
     {
-        int length = GetFragmentLength(packet, Response, callId, ShareEnumFormat);
-        if (length < ResponseHeaderSize || length > FragmentSize)
+        var header = DecodeHeader(packet, Response, callId, ShareEnumFormat);
+        if (packet.Length < ResponseHeaderSize || header.FragmentLength < ResponseHeaderSize ||
+            header.FragmentLength > FragmentSize)
             throw Broken(ShareEnumFormat);
-        return length;
+        return new(header, U32(packet[16..]), U16(packet[20..]), packet[22]);
     }
 
-    internal static bool AppendResponse(MemoryStream stub, ReadOnlySpan<byte> fragment, bool first)
+    internal static bool AppendResponse(MemoryStream stub, ReadOnlySpan<byte> fragment, MsrpcResponseHeader response,
+        bool first)
     {
-        if (((fragment[3] & FirstFragment) != 0) != first || U16(fragment[20..]) != 0)
+        if (response.Header.First != first || response.ContextId != 0)
             throw Broken(ShareEnumFormat);
         stub.Write(fragment[ResponseHeaderSize..]);
-        return (fragment[3] & LastFragment) != 0;
+        return response.Header.Last;
     }
 
     internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub)
@@ -146,12 +150,16 @@ internal static class Msrpc
         return packet;
     }
 
-    private static int GetFragmentLength(ReadOnlySpan<byte> packet, byte type, uint callId, string format)
+    private static MsrpcHeader DecodeHeader(ReadOnlySpan<byte> packet, byte type, uint callId, string format)
     {
-        if (packet.Length < HeaderSize || packet[0] != 5 || packet[1] != 0 || packet[2] != type ||
-            U32(packet[4..]) != 0x10 || U16(packet[10..]) != 0 || U32(packet[12..]) != callId)
+        if (packet.Length < HeaderSize)
             throw Broken(format);
-        return U16(packet[8..]);
+        var header = new MsrpcHeader(packet[0], packet[1], packet[2], packet[3], U32(packet[4..]), U16(packet[8..]),
+            U16(packet[10..]), U32(packet[12..]));
+        if (header.Version != 5 || header.VersionMinor != 0 || header.PacketType != type ||
+            header.DataRepresentation != 0x10 || header.AuthLength != 0 || header.CallId != callId)
+            throw Broken(format);
+        return header;
     }
 
     private static uint ReadUInt32(ref ReadOnlySpan<byte> stub)
@@ -185,3 +193,15 @@ internal static class Msrpc
 
     private static int Align4(int offset) => (offset + 3) & ~3;
 }
+
+internal readonly record struct MsrpcHeader(byte Version, byte VersionMinor, byte PacketType, byte PacketFlags,
+    uint DataRepresentation, ushort FragmentLength, ushort AuthLength, uint CallId)
+{
+    internal bool First => (PacketFlags & Msrpc.FirstFragment) != 0;
+    internal bool Last => (PacketFlags & Msrpc.LastFragment) != 0;
+}
+
+internal readonly record struct MsrpcBindAck(MsrpcHeader Header, ushort MaxXmitFrag, ushort MaxRecvFrag,
+    uint AssociationGroupId);
+
+internal readonly record struct MsrpcResponseHeader(MsrpcHeader Header, uint AllocHint, ushort ContextId, byte CancelCount);

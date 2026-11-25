@@ -1,5 +1,7 @@
 # SMB client fixtures
 
+The internal package accounting includes a NuGet-only consumer that runs the pinned standalone Go example workflow against both SMB hosts. [Package mapping and reproduction](../../docs/go-smb2-internal-accounting.md)
+
 Run the offline checks with the .NET 10 SDK.
 
 ```sh

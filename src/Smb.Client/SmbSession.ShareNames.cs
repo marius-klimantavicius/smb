@@ -19,7 +19,7 @@ public sealed partial class SmbSession
                 uint callId = ClientWire.U32(RandomNumberGenerator.GetBytes(4));
                 var (ack, _) = await pipe.IoctlAsync(FSCTLPipeTransceive, Msrpc.EncodeBind(callId),
                     Msrpc.FragmentSize, scope.Context).ConfigureAwait(false);
-                Msrpc.ValidateBindAck(ack.Span, callId);
+                _ = Msrpc.DecodeBindAck(ack.Span, callId);
 
                 callId = unchecked(callId + 1);
                 var (output, status) = await pipe.IoctlAsync(FSCTLPipeTransceive,
@@ -57,16 +57,24 @@ public sealed partial class SmbSession
         bool canRead = status == ClientWire.BufferOverflow;
         while (true)
         {
-            if (pending.Length < Msrpc.HeaderSize && canRead)
+            if (pending.Length < Msrpc.ResponseHeaderSize && canRead)
             {
                 buffer ??= new byte[Msrpc.FragmentSize];
                 pending.CopyTo(buffer);
-                int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length), 0, cancellation)
-                    .ConfigureAwait(false);
-                pending = buffer.AsMemory(0, pending.Length + read);
+                int filled = pending.Length;
+                while (filled < Msrpc.ResponseHeaderSize)
+                {
+                    int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(filled), 0, cancellation)
+                        .ConfigureAwait(false);
+                    if (read == 0)
+                        throw ClientWire.Broken("net share enum response");
+                    filled += read;
+                }
+                pending = buffer.AsMemory(0, filled);
             }
 
-            int length = Msrpc.GetResponseFragmentLength(pending.Span, callId);
+            MsrpcResponseHeader response = Msrpc.DecodeResponseHeader(pending.Span, callId);
+            int length = response.Header.FragmentLength;
             if (pending.Length < length)
             {
                 if (!canRead)
@@ -85,7 +93,7 @@ public sealed partial class SmbSession
                 pending = buffer.AsMemory(0, length);
             }
 
-            bool last = Msrpc.AppendResponse(stub, pending.Span[..length], first);
+            bool last = Msrpc.AppendResponse(stub, pending.Span[..length], response, first);
             pending = pending[length..];
             if (last)
             {

@@ -51,6 +51,8 @@ internal static class ClientWire
     internal static void Put64(Span<byte> bytes, ulong value) => BinaryPrimitives.WriteUInt64LittleEndian(bytes, value);
     internal static int Align8(int size) => (size + 7) & ~7;
 
+    internal static int Utf16ByteCount(string value) => Encoding.Unicode.GetByteCount(value);
+    internal static int Utf16(string value, Span<byte> destination) => Encoding.Unicode.GetBytes(value, destination);
     internal static byte[] Utf16(string value) => Encoding.Unicode.GetBytes(value);
     internal static string Utf16(ReadOnlySpan<byte> bytes)
     {

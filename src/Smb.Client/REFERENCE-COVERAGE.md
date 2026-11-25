@@ -44,11 +44,11 @@ The pinned client's `Write` and `WriteString` add their `-1` result to the start
 | --- | --- |
 | `smb2` | `Smb.Client` public APIs, private connection and credit account, and operation-specific request and reply bodies. `IAuthenticationInitiator` and `NtlmInitiator` are in `Smb.Authentication`. |
 | `internal/erref` | `SmbStatus.GetName` and `GetMessage` read the 1,791 unique NTSTATUS records from the pinned table. `SmbResponseException.Status` keeps the numeric status. `mkntstatus.go` has an `ignore` build tag and is a generator outside the Go runtime. |
-| `internal/msrpc` | `Msrpc.EncodeBind` and `EncodeShareEnum` write the two request types. `ValidateBindAck` and the response-fragment and NDR readers consume Bind ACK and share enumeration replies. The client aggregates fragments and returns decoded share names. |
-| `internal/utf16le` | `ClientWire.Utf16` encodes and decodes little-endian UTF-16, including surrogate pairs. The encoder's returned byte array carries the encoded length. The reader drops a single terminal NUL as the Go client does. |
+| `internal/msrpc` | `Msrpc.EncodeBind` and `EncodeShareEnum` write the two request types. `DecodeBindAck`, `DecodeResponseHeader` and the NDR readers consume Bind ACK and share enumeration replies. The client aggregates fragments and returns decoded share names. |
+| `internal/utf16le` | `ClientWire.Utf16ByteCount` counts encoded bytes. `ClientWire.Utf16` encodes into caller memory or a new array and decodes little-endian UTF-16, including surrogate pairs. The reader drops a single terminal NUL as the Go client does. |
 | `internal/ntlm` | `Smb.Authentication.NtlmInitiator` writes negotiate and authenticate messages, and reads a challenge. `NtlmServer` reads negotiate and authenticate, and returns the challenge. `NtlmSession` owns the exported session key and mechanism signatures. |
 | `internal/spnego` | `Smb.Authentication.SpnegoInitiator` runs the normal exchange. `SpnegoToken` owns the ASN.1 request, response and mechanism list encoding and decoding. |
-| `internal/crypto/ccm` and `internal/crypto/cmac` | `Smb.Cryptography.SmbTransformCipher` and `AesCcmFallback` write and authenticate CCM transforms. `AesCmac` and `SmbSigner` compute and verify signatures. `SmbKeyDerivation` and `SmbPreauthentication` implement the connection and session helpers. |
+| `internal/crypto/ccm` and `internal/crypto/cmac` | `Smb.Cryptography.Ccm`, `CcmBlockCipher` and `SmbTransformCipher` write and authenticate CCM transforms. `Cmac`, `AesCmac` and `SmbSigner` compute and verify signatures. `SmbKeyDerivation` and `SmbPreauthentication` implement the connection and session helpers. |
 | `transport.go` | `Smb.Transport.DirectTcpConnection` reads length-prefixed frames and writes the prefix and payload. `DirectTcpFrame` owns the borrowed frame. The SMB client copies a successful READ to caller memory during frame processing. |
 
 ## Build tags and defaults
