@@ -1,5 +1,7 @@
 # Server backend error reference fixture
 
+The [pinned Go test inventory](upstream-tests.md) maps all 40 upstream server-repository tests and 11 benchmarks to the managed assertions, fixtures, and remaining gaps.
+
 Copy `backend_error_test.go` into `smb/server` in a temporary writable checkout of go-smb-server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and run the following from that checkout.
 
 ```sh
