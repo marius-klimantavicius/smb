@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 
 namespace Smb.Kerberos;
@@ -95,11 +96,12 @@ public sealed class Keytab
     public (EncryptionKey Key, uint KeyVersion) GetEncryptionKey(
         PrincipalName principal, string realm, uint keyVersion, EncryptionType type)
     {
+        // gokrb5 starts the timestamp comparison at 0001-01-01T00:00:00Z.
         KeytabEntry? newest = null;
         foreach (KeytabEntry entry in entries)
         {
             if (entry.Realm == realm && entry.Key.Type == type && (entry.KeyVersion == keyVersion || keyVersion == 0)
-                && (newest is null || entry.Timestamp > newest.Timestamp) && entry.Principal.Matches(principal))
+                && entry.Timestamp > (newest?.Timestamp ?? DateTimeOffset.MinValue) && entry.Principal.Matches(principal))
             {
                 newest = entry;
             }
@@ -107,7 +109,7 @@ public sealed class Keytab
 
         if (newest is null || newest.Key.Value.Length == 0)
             throw new KerberosException(KerberosErrorCode.NoKey,
-                $"No matching keytab entry for {principal}@{realm}, key version {keyVersion}, type {(int)type}.");
+                FormattableString.Invariant($"matching key not found in keytab. Looking for {QuotePrincipal(principal)} realm: {realm} kvno: {keyVersion} etype: {(int)type}"));
         return (new(newest.Key.Type, newest.Key.Value.ToArray()), newest.KeyVersion);
     }
 
@@ -152,6 +154,36 @@ public sealed class Keytab
             record.Position = 0;
             record.CopyTo(stream);
         }
+    }
+
+    private static string QuotePrincipal(PrincipalName principal)
+    {
+        // Go's %q leaves printable Unicode in place and escapes other runes.
+        var quoted = new StringBuilder("\"");
+        foreach (Rune rune in principal.ToString().EnumerateRunes())
+        {
+            quoted.Append(rune.Value switch
+            {
+                '"' => "\\\"",
+                '\\' => "\\\\",
+                '\a' => "\\a",
+                '\b' => "\\b",
+                '\f' => "\\f",
+                '\n' => "\\n",
+                '\r' => "\\r",
+                '\t' => "\\t",
+                '\v' => "\\v",
+                < ' ' or 0x7f => FormattableString.Invariant($"\\x{rune.Value:x2}"),
+                ' ' => " ",
+                _ when Rune.GetUnicodeCategory(rune) is UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator
+                    or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Control or UnicodeCategory.Format
+                    or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned
+                    => rune.IsBmp ? FormattableString.Invariant($"\\u{rune.Value:x4}")
+                        : FormattableString.Invariant($"\\U{rune.Value:x8}"),
+                _ => rune.ToString()
+            });
+        }
+        return quoted.Append('"').ToString();
     }
 
     private bool UseLittleEndian => Version == 1 && BitConverter.IsLittleEndian;

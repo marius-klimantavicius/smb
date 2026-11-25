@@ -256,6 +256,7 @@ Bytes(Convert.FromHexString("100000000000000000000000000000000000000030000000"),
     Spnego.AuthenticatorChecksum(GssContextFlags.Integrity | GssContextFlags.Confidentiality).Value);
 
 KeytabJsonTests.Run();
+KeytabSelectionTests.Run();
 Keytab keytab = Keytab.Decode(Fixture("pac-keytab"));
 var (serviceKey, keyVersion) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2,
     EncryptionType.Aes256CtsHmacSha1);
