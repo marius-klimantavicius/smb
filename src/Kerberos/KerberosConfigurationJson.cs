@@ -21,7 +21,8 @@ public sealed partial record KerberosConfiguration
             optionBitLength = shortLength * 8;
         }
 
-        var configuredRealms = Realms;
+        var configuredRealms = Volatile.Read(ref realms);
+        var configuredDomainRealms = Volatile.Read(ref domainRealms);
         var configuration = new
         {
             LibDefaults = new
@@ -60,7 +61,7 @@ public sealed partial record KerberosConfiguration
                 UDPPreferenceLimit = defaults.UdpPreferenceLimit,
                 VerifyAPReqNofail = defaults.VerifyApplicationRequestNoFail
             },
-            Realms = configuredRealms.Count == 0 ? null : configuredRealms.Select(realm => new
+            Realms = configuredRealms?.Select(realm => new
             {
                 Realm = realm.Name,
                 AdminServer = NullIfEmpty(realm.AdminServers),
@@ -69,8 +70,8 @@ public sealed partial record KerberosConfiguration
                 KPasswdServer = NullIfEmpty(realm.GetPasswordServersForJson()),
                 MasterKDC = NullIfEmpty(realm.MasterKdcs)
             }),
-            DomainRealm = GoJson.OrderByKey(DomainRealms)
-                .ToDictionary(entry => entry.Key, entry => entry.Value)
+            DomainRealm = configuredDomainRealms is null ? null :
+                GoJson.OrderByKey(configuredDomainRealms).ToDictionary(entry => entry.Key, entry => entry.Value)
         };
 
         return GoJson.SerializeIndented(configuration);

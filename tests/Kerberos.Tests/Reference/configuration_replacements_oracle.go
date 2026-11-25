@@ -45,10 +45,15 @@ func main() {
 	count, _, err := cfg.GetKDCs(current, true)
 	must(count == 0 && err != nil, "removed realm still has a KDC")
 
-	// The managed empty realm list projects to a nil Go slice in configuration JSON.
 	cfg.Realms = nil
 	cfg.DomainRealm = make(config.DomainRealm)
-	check(cl, "clear", "", "", "")
+	check(cl, "nil realms, empty map", "", "", "")
+	cfg.Realms = []config.Realm{}
+	check(cl, "empty realms, empty map", "", "", "")
+	cfg.DomainRealm = nil
+	check(cl, "empty realms, nil map", "", "", "")
+	cfg.Realms = nil
+	check(cl, "nil realms, nil map", "", "", "")
 }
 
 func check(cl *client.Client, stage, realm, kdc, passwordServer string) {

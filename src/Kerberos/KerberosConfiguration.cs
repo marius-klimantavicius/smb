@@ -324,10 +324,12 @@ public sealed partial record KerberosConfiguration
         RegexOptions.CultureInvariant);
     internal static JsonSerializerOptions JsonOptions { get; } = new() { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
-    private KerberosLibraryDefaults defaults = new();
-    private IReadOnlyList<KerberosRealmConfiguration> realms = [];
-    private IReadOnlyDictionary<string, string> domainRealms =
+    private static readonly IReadOnlyDictionary<string, string> EmptyDomainRealms =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
+
+    private KerberosLibraryDefaults defaults = new();
+    private IReadOnlyList<KerberosRealmConfiguration>? realms;
+    private IReadOnlyDictionary<string, string>? domainRealms = EmptyDomainRealms;
 
     public KerberosLibraryDefaults Defaults
     {
@@ -335,15 +337,21 @@ public sealed partial record KerberosConfiguration
         init => defaults = value;
     }
 
+    /// <summary>Gets the configured realms, using an empty list for a nil realm list.</summary>
+    /// <remarks>Assign null to represent a nil list in <see cref="ToJson"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public IReadOnlyList<KerberosRealmConfiguration> Realms
     {
-        get => Volatile.Read(ref realms);
+        get => Volatile.Read(ref realms) ?? [];
         init => realms = value;
     }
 
+    /// <summary>Gets the host and domain mappings, using an empty dictionary for a nil map.</summary>
+    /// <remarks>Assign null to represent a nil map in <see cref="ToJson"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public IReadOnlyDictionary<string, string> DomainRealms
     {
-        get => Volatile.Read(ref domainRealms);
+        get => Volatile.Read(ref domainRealms) ?? EmptyDomainRealms;
         init => domainRealms = value;
     }
 
@@ -356,21 +364,19 @@ public sealed partial record KerberosConfiguration
         Volatile.Write(ref this.defaults, defaults);
     }
 
-    /// <summary>Replaces the realms on this configuration. An empty sequence clears the list.</summary>
-    /// <remarks>The read-only snapshot preserves the supplied order and duplicate names.</remarks>
-    public void SetRealms(IEnumerable<KerberosRealmConfiguration> realms)
+    /// <summary>Replaces the realms on this configuration.</summary>
+    /// <remarks>The read-only snapshot preserves order and duplicate names. Null serializes as null and an empty sequence as [].</remarks>
+    public void SetRealms(IEnumerable<KerberosRealmConfiguration>? realms)
     {
-        ArgumentNullException.ThrowIfNull(realms);
-        Volatile.Write(ref this.realms, Array.AsReadOnly(realms.ToArray()));
+        Volatile.Write(ref this.realms, realms is null ? null : Array.AsReadOnly(realms.ToArray()));
     }
 
-    /// <summary>Replaces the host and domain mappings on this configuration. An empty sequence clears the map.</summary>
-    /// <remarks>The read-only snapshot uses the supplied keys verbatim with ordinal comparison.</remarks>
-    public void SetDomainRealms(IEnumerable<KeyValuePair<string, string>> mappings)
+    /// <summary>Replaces the host and domain mappings on this configuration.</summary>
+    /// <remarks>The read-only snapshot uses verbatim keys with ordinal comparison. Null serializes as null and an empty sequence as {}.</remarks>
+    public void SetDomainRealms(IEnumerable<KeyValuePair<string, string>>? mappings)
     {
-        ArgumentNullException.ThrowIfNull(mappings);
-        var entries = new Dictionary<string, string>(mappings, StringComparer.Ordinal);
-        Volatile.Write(ref domainRealms, new ReadOnlyDictionary<string, string>(entries));
+        Volatile.Write(ref domainRealms, mappings is null ? null :
+            new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(mappings, StringComparer.Ordinal)));
     }
 
     /// <summary>Sets the default realm on this configuration. An empty name clears it.</summary>
@@ -393,12 +399,12 @@ public sealed partial record KerberosConfiguration
     {
         ArgumentNullException.ThrowIfNull(hostOrDomain);
         ArgumentNullException.ThrowIfNull(realm);
-        IReadOnlyDictionary<string, string> current;
+        IReadOnlyDictionary<string, string>? current;
         IReadOnlyDictionary<string, string> updated;
         do
         {
-            current = DomainRealms;
-            var entries = new Dictionary<string, string>(current, StringComparer.Ordinal) { [hostOrDomain] = realm };
+            current = Volatile.Read(ref domainRealms);
+            var entries = new Dictionary<string, string>(current ?? EmptyDomainRealms, StringComparer.Ordinal) { [hostOrDomain] = realm };
             updated = new ReadOnlyDictionary<string, string>(entries);
         }
         while (Interlocked.CompareExchange(ref domainRealms, updated, current) != current);
@@ -664,7 +670,12 @@ public sealed partial record KerberosConfiguration
             realms.Clear();
         if (hasLegacyDirective)
             warning = new(KerberosConfigurationError.UnsupportedDirective, LegacyRealmWarning);
-        return new() { Defaults = defaults, Realms = realms.AsReadOnly(), DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms) };
+        return new()
+        {
+            Defaults = defaults,
+            Realms = realms.Count == 0 ? null : realms.AsReadOnly(),
+            DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms)
+        };
     }
 
     private static KerberosConfigurationException InvalidSectionLine(string section, string line, string? detail = null, Exception? cause = null)

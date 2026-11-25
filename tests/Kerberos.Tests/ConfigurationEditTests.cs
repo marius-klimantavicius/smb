@@ -79,6 +79,8 @@ internal static class ConfigurationEditTests
         {
             string[] fields = line.Split('\t');
             string stage = fields[0];
+            var before = config with { };
+            string beforeJson = config.ToJson();
             switch (stage)
             {
                 case "initial":
@@ -106,13 +108,18 @@ internal static class ConfigurationEditTests
                         throw new InvalidOperationException("Replacing the configuration values changed a prior copy.");
                     await CheckEndpointAsync(config.GetKdcEndpointsAsync(current, tcp: true), string.Empty);
                     break;
-                case "clear":
-                    var before = config with { };
-                    config.SetRealms([]);
+                case "nil realms, empty map":
+                    config.SetRealms(null);
                     config.SetDomainRealms([]);
-                    if (config.Realms.Count != 0 || config.DomainRealms.Count != 0 || before.Realms.Single() != second ||
-                        before.ResolveRealm(Host) != current || !ReferenceEquals(client.Config, config))
-                        throw new InvalidOperationException("Clearing the collections changed a captured snapshot or configuration reference.");
+                    break;
+                case "empty realms, empty map":
+                    config.SetRealms([]);
+                    break;
+                case "empty realms, nil map":
+                    config.SetDomainRealms(null);
+                    break;
+                case "nil realms, nil map":
+                    config.SetRealms(null);
                     break;
                 default:
                     throw new InvalidOperationException($"Unexpected replacement fixture stage {stage}.");
@@ -128,7 +135,26 @@ internal static class ConfigurationEditTests
             string json = config.ToJson();
             if (!Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))).Equals(fields[4], StringComparison.Ordinal))
                 throw new InvalidOperationException($"Configuration JSON differs from pinned Go output at {stage}.");
+            if (before.ToJson() != beforeJson || !ReferenceEquals(client.Config, config))
+                throw new InvalidOperationException($"A replacement changed a captured snapshot or configuration reference at {stage}.");
+            if (fields[2].Length == 0)
+                CheckEmptyCollections(config, initial, stage, json);
             await CheckClientAsync(client, json, fields[2]);
+        }
+    }
+
+    private static void CheckEmptyCollections(KerberosConfiguration config, KerberosConfiguration populated, string stage, string expectedJson)
+    {
+        IReadOnlyList<KerberosRealmConfiguration>? realms = stage.StartsWith("nil realms", StringComparison.Ordinal) ? null : [];
+        IReadOnlyDictionary<string, string>? mappings = stage.EndsWith("nil map", StringComparison.Ordinal)
+            ? null : new Dictionary<string, string>();
+        var initialized = new KerberosConfiguration { Defaults = config.Defaults, Realms = realms, DomainRealms = mappings };
+        var copied = config with { };
+        var replaced = populated with { Defaults = config.Defaults, Realms = realms, DomainRealms = mappings };
+        foreach (var value in new[] { config, initialized, copied, replaced })
+        {
+            if (value.Realms.Count != 0 || value.DomainRealms.Count != 0 || value.ToJson() != expectedJson)
+                throw new InvalidOperationException($"An empty collection was unavailable or changed JSON at {stage}.");
         }
     }
 
@@ -180,6 +206,7 @@ internal static class ConfigurationEditTests
             Defaults = new() { DefaultRealm = EditedRealm },
             Realms = [first]
         };
+        config.SetDomainRealms(null);
         string[] firstEndpoints = first.Kdcs.Order(StringComparer.Ordinal).ToArray();
         string[] secondEndpoints = second.Kdcs.Order(StringComparer.Ordinal).ToArray();
         var originalHosts = first.Kdcs;

@@ -2,4 +2,7 @@ initial	HOST.TEST	kdc.current.test:88	admin.current.test:464	24a7b87671b842cf3c2
 insert	CURRENT.TEST	duplicate.test:1088	admin.current.test:464	0de835f56ca1b20b238110443fa55e6bd2b7a8854a0515b14f462d2953b51045
 reorder	CURRENT.TEST	kdc.current.test:88	duplicate.test:1464	a0481c59bac67a4a4338cf2b53e27fc4c3d6f563fb4a56411918258e9dd8925b
 remove and switch default	CURRENT.TEST	backup.test:2088	backup.test:2464	4eb3444e617bd47402cf3a3ea43d915ab141ddbd34c0759c1402c3b44af056f0
-clear				0c01042b9391d22d32a4debd9dccff5ed9a0422a279bd977bae9e34900bd6185
+nil realms, empty map				0c01042b9391d22d32a4debd9dccff5ed9a0422a279bd977bae9e34900bd6185
+empty realms, empty map				04fda8b1ed09cf72a508af52412948ee07ac1274b80912d2ece14e382d79cd1a
+empty realms, nil map				ba7562693f4fb4b90539e311d43fc08daeaca10a72ffa4b761b691f1cef3f063
+nil realms, nil map				21a7f57608b6d246f78ee30ddea7ed189c8152c7a206fd7557dc5ff2ed33cdf0

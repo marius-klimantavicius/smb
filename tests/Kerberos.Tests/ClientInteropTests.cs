@@ -154,7 +154,7 @@ internal static class ClientInteropTests
             UdpPreferenceLimit = tcpOnly ? 1 : new KerberosLibraryDefaults().UdpPreferenceLimit,
             DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256]
         },
-        Realms = endpoint is null ? [] : [new(Realm) { Kdcs = [endpoint] }]
+        Realms = endpoint is null ? null : [new(Realm) { Kdcs = [endpoint] }]
     };
 
     private static async Task LoginAsync(KerberosClient client, CancellationToken token)
