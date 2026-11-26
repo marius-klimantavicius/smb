@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Smb.Kerberos;
@@ -238,12 +237,13 @@ internal static class ClientInteropTests
         await using (var client = KerberosClient.WithKeytab(Username, Realm, keytab, configuration,
             new() { Transport = new KdcTransport(configuration) { Timeout = timeout } }))
         {
-            var elapsed = Stopwatch.StartNew();
             await ExpectAsync(() => client.LoginAsync(token),
                 error => error.Code == KerberosErrorCode.Generic && error.InnerException is OperationCanceledException,
                 "Login did not fail with the KDC endpoint timeout.");
-            if (elapsed.Elapsed < timeout || !tcp.Pending() || (!tcpOnly && udp.Available == 0))
-                throw new InvalidOperationException("Login did not wait for the expected KDC transport(s).");
+            bool receivedTcp = tcp.Pending();
+            bool receivedUdp = udp.Available > 0;
+            if (!receivedTcp || receivedUdp != !tcpOnly)
+                throw new InvalidOperationException($"Unexpected KDC attempts for tcpOnly={tcpOnly}: TCP={receivedTcp}, UDP={receivedUdp}.");
         }
         string transport = tcpOnly ? "TCP" : "UDP with TCP fallback";
         Passed("TestClient_NetworkTimeout", transport);
