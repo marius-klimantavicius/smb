@@ -277,7 +277,7 @@ static void LocalOperations()
     Check(file.ReadWithError(3, buffer) == (0, HandleReadExtensions.EndOfFile));
     Check(file.ReadWithError(3, []) == (0, (Exception?)null));
     Throws<ArgumentOutOfRangeException>(() => file.ReadWithResult(-1, []));
-    if (OperatingSystem.IsLinux())
+    if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
     {
         string path = Path.Combine(root.Path, "outer", "inner", "data");
         var canceled = new CancellationToken(canceled: true);
@@ -286,15 +286,8 @@ static void LocalOperations()
             var (bytesRead, readError) = file.ReadWithError(-1, request, canceled);
             var write = file.WriteWithResult(-1, request, canceled);
             Check(bytesRead == 0 && write.BytesWritten == 0 && request.All(value => value == 0xa5));
-            CheckNegativeOffset("readat", readError);
-            CheckNegativeOffset("writeat", write.Error);
-        }
-
-        void CheckNegativeOffset(string operation, Exception? error)
-        {
-            if (error is not ArgumentOutOfRangeException { ParamName: "offset", ActualValue: -1L } ||
-                !error.Message.StartsWith($"{operation} {path}: negative offset", StringComparison.Ordinal))
-                throw new InvalidOperationException($"Unexpected {operation} error for {path}.", error);
+            CheckNegativeOffset("readat", path, readError);
+            CheckNegativeOffset("writeat", path, write.Error);
         }
     }
     file.Close();
@@ -310,6 +303,14 @@ static void LocalOperations()
         Throws<UnauthorizedAccessException>(() => backend.Mkdir("outer/inner"));
         Check(!Directory.Exists(Path.Combine(outside.Path, "inner")));
     }
+}
+
+static void CheckNegativeOffset(string operation, string path, Exception? error)
+{
+    if (error is not ArgumentOutOfRangeException { ParamName: "offset", ActualValue: -1L } ||
+        ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
+            !error.Message.StartsWith($"{operation} {path}: negative offset", StringComparison.Ordinal)))
+        throw new InvalidOperationException($"Unexpected {operation} error for {path}.", error);
 }
 
 static void RecursivePathComponents()
@@ -511,8 +512,8 @@ static void ClosedLocalHandle()
     Check(handle.Write(long.MaxValue, []) == 0);
     foreach (byte[] bytes in new[] { Array.Empty<byte>(), buffer })
     {
-        Check(Throws<ArgumentOutOfRangeException>(() => handle.Read(-1, bytes)).ParamName == "offset");
-        Check(Throws<ArgumentOutOfRangeException>(() => handle.Write(-1, bytes)).ParamName == "offset");
+        CheckNegativeOffset("readat", source, Throws<ArgumentOutOfRangeException>(() => handle.Read(-1, bytes)));
+        CheckNegativeOffset("writeat", source, Throws<ArgumentOutOfRangeException>(() => handle.Write(-1, bytes)));
     }
     IHandle appendHandle = backend.Open(new("parent/source", CreateDisposition.Open, append: true));
     appendHandle.Close();

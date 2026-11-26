@@ -234,7 +234,7 @@ func TestPortLocalReadAndMkdir(t *testing.T) {
 			t.Fatalf("read at %d with size %d = %d, %v", tc.offset, tc.size, n, err)
 		}
 	}
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
 		path := filepath.Join(root, filepath.FromSlash(name))
