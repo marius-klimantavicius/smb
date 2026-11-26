@@ -2,7 +2,9 @@
 
 ## Release decision · 2026-11-26
 
-**Full parity remains open.** The owner prioritizes matching pinned Go behavior. A native SMB client that stops at the same stage on both project hosts counts as a reproduced upstream limit. Successful native file service beyond that stage is deferred. A different status, request, or externally observable outcome on the C# port still warrants a parity comparison. Full pinned Kerberos API parity also remains open because the release assembly lacks the public contracts listed below. The source pins are go-smb-server `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, hirochachacha/go-smb2 v1.1.0 `82da9adcf15307deb147fbe4a0732d0e0b657e2c` and gokrb5/v8 v8.4.4 `47cd2e7744531465a983bf457bac38e6ad8f4684`. [Source archives and hashes](upstream-baseline.md#source-integrity)
+**Initial SMB port accepted at `2a9dea1`.** The last two agent results are on `main`. The Windows file-offset fix matched pinned Go on Windows Server 2022 and 2025 NTFS and Linux ext4. All eight positive-credit constructor cases now run in the pinned Go comparison. The combined revision passed the eight Go cases, 35 managed VFS checks and 23 managed server checks. The next release target is signed native Windows redirector I/O against the C# server. The known differences below remain part of the compatibility record. [VFS regression](../tests/Smb.Server.Vfs.Tests/Reference/ordinary_operations_test.go) · [Constructor replay](../tests/Smb.Server.Tests/Reference/negotiation_limits_test.go) · [Windows baseline](interop/windows-native.md)
+
+Standalone Kerberos public parity remains open. The source pins are go-smb-server `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, hirochachacha/go-smb2 v1.1.0 `82da9adcf15307deb147fbe4a0732d0e0b657e2c` and gokrb5/v8 v8.4.4 `47cd2e7744531465a983bf457bac38e6ad8f4684`. [Source archives and hashes](upstream-baseline.md#source-integrity)
 
 ### Remaining SMB port work
 

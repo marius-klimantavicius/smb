@@ -28,7 +28,9 @@ These observations describe the starting baseline. Subsequent container, Windows
 - The standalone client surface includes the dialer and negotiator, initiator and NTLM, sessions, share enumeration and mounts, the filesystem adapter, remote files and metadata, links, directory matching and enumeration, file convenience operations, and error types. Inventory its actual negotiation, signing and encryption paths and compare it to an independent Samba server so server gaps cannot mask client omissions.
 - Podman is installed and reports `crun`. .NET SDKs 8, 9 and 10 are present. The Windows Server 2022 and 2025 runbook is at [VM.md](/mnt/storage/VM.md). Live Windows interoperability remains a release gate.
 
-For the current SMB parity pass, compare each native-client workflow against the pinned Go host under the same settings. Preserve shared failures and record their first failing stage alongside the independent server control. The owner defers compatibility changes solely intended to make inherited failures succeed. [Release disposition](docs/release-checklist.md)
+For the initial SMB port, compare each native-client workflow against the pinned Go host under the same settings and record shared failures alongside the independent server control. The initial port reached the owner’s acceptance milestone at `2a9dea1` with the Windows regular-file offset fix and the repeatable positive-credit server constructor comparison. Keep the known differences in the [release checklist](docs/release-checklist.md).
+
+After that milestone, prioritize native Windows redirector file access against the C# server. Verify an authenticated, signed UNC connection on Windows Server 2022 and 2025, then create, write, flush, reopen, compare bytes with the backing file, delete and disconnect. Record the first failing stage until the entire transfer succeeds. A subsequent BindFlt test can use that share to exercise the owner's file-binding workflow. [Existing redirector evidence](docs/interop/windows-native.md)
 
 ## Architecture and dependencies
 
