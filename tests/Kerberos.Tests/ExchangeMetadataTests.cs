@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -95,15 +96,17 @@ internal static class ExchangeMetadataTests
 
         await using var addressClient = CreateClient(options with { DisablePaFxFast = true });
         var address = new HostAddress(2, [192, 0, 2, 10]);
+        var ipv6 = HostAddress.FromIpAddress(IPAddress.Parse("2001:db8::10"));
         KdcRequest addressed = addressClient.CreateAsRequest();
-        addressed = addressed with { Body = addressed.Body with { Nonce = 44, Addresses = [address] } };
+        addressed = addressed with { Body = addressed.Body with { Nonce = 44, Addresses = [address, ipv6, address] } };
         KdcExchangeResult addressExchange = await addressClient.AsExchangeAsync(addressed, cancellationToken: cancellation);
         KdcReplyMetadata addressMetadata = RequireMetadata(addressExchange, 44);
         Compare("addressed", addressExchange, addressMetadata, addressMetadata.AuthTime,
             addressed.Body.Till, addressed.Body.RenewUntil!.Value);
-        addressMetadata.Addresses.Single().Address[0] ^= 1;
-        if (address.Address[0] != 192 || addressExchange.Request.Body.Addresses.Single().Address[0] != 192)
-            throw new InvalidOperationException("Editing a reply address changed the request.");
+        addressMetadata.Addresses[0].Address[0] ^= 1;
+        if (address.Address[0] != 192 || addressExchange.Request.Body.Addresses[0].Address[0] != 192 ||
+            addressMetadata.Addresses[2].Address[0] != 192)
+            throw new InvalidOperationException("Editing a reply address changed the request or another reply address.");
 
         Console.WriteLine("Kerberos AS and TGS metadata matched the pinned Go client on issued MIT replies. Reply rejection and ownership checks passed.");
 
@@ -128,7 +131,8 @@ internal static class ExchangeMetadataTests
                 endOffset = Offset(part.EndTime, end),
                 renewOffset = Offset(part.RenewUntil, renew),
                 addresses = part.Addresses.Select(address => new { type = address.Type, bytes = Convert.ToHexStringLower(address.Address) }),
-                hasPreauthentication = part.HasPreauthentication
+                hasPreauthentication = part.HasPreauthentication,
+                preauthenticationTypes = part.Preauthentication.Select(item => item.Type)
             })!;
             if (!JsonNode.DeepEquals(expected[scenario], actual))
                 throw new InvalidOperationException($"The {scenario} metadata differed from pinned Go. Expected {expected[scenario]} but observed {actual}.");

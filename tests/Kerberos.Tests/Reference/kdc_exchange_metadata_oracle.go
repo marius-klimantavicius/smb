@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"time"
 
@@ -50,7 +51,9 @@ func main() {
 
 	addressClient := client.NewWithPassword("testuser1", realm, "passwordvalue", cfg, client.DisablePAFXFAST(true))
 	defer addressClient.Destroy()
-	addressReq, addressed := authenticate(addressClient, 44, []types.HostAddress{{AddrType: 2, Address: []byte{192, 0, 2, 10}}})
+	ipv4 := types.HostAddress{AddrType: 2, Address: []byte{192, 0, 2, 10}}
+	ipv6 := types.HostAddress{AddrType: 24, Address: net.ParseIP("2001:db8::10").To16()}
+	addressReq, addressed := authenticate(addressClient, 44, []types.HostAddress{ipv4, ipv6, ipv4})
 	defer clear(addressed.DecryptedEncPart.Key.KeyValue)
 
 	check(json.NewEncoder(os.Stdout).Encode(map[string]any{
@@ -82,21 +85,26 @@ func metadata(part messages.EncKDCRepPart, nonce int, auth, end, renew time.Time
 	for _, address := range part.CAddr {
 		addresses = append(addresses, map[string]any{"type": address.AddrType, "bytes": hex.EncodeToString(address.Address)})
 	}
+	paTypes := make([]int32, 0, len(part.EncPAData))
+	for _, pa := range part.EncPAData {
+		paTypes = append(paTypes, pa.PADataType)
+	}
 	return map[string]any{
-		"nonceOffset":          part.Nonce - nonce,
-		"serviceRealm":         part.SRealm,
-		"serviceType":          part.SName.NameType,
-		"serviceComponents":    part.SName.NameString,
-		"flagLength":           part.Flags.BitLength,
-		"flags":                hex.EncodeToString(part.Flags.Bytes),
-		"lastRequests":         last,
-		"keyExpiration":        relative(part.KeyExpiration, time.Unix(0, 0)),
-		"authOffset":           relative(part.AuthTime, auth),
-		"startOffset":          relative(part.StartTime, auth),
-		"endOffset":            relative(part.EndTime, end),
-		"renewOffset":          relative(part.RenewTill, renew),
-		"addresses":            addresses,
-		"hasPreauthentication": part.EncPAData != nil,
+		"nonceOffset":            part.Nonce - nonce,
+		"serviceRealm":           part.SRealm,
+		"serviceType":            part.SName.NameType,
+		"serviceComponents":      part.SName.NameString,
+		"flagLength":             part.Flags.BitLength,
+		"flags":                  hex.EncodeToString(part.Flags.Bytes),
+		"lastRequests":           last,
+		"keyExpiration":          relative(part.KeyExpiration, time.Unix(0, 0)),
+		"authOffset":             relative(part.AuthTime, auth),
+		"startOffset":            relative(part.StartTime, auth),
+		"endOffset":              relative(part.EndTime, end),
+		"renewOffset":            relative(part.RenewTill, renew),
+		"addresses":              addresses,
+		"hasPreauthentication":   part.EncPAData != nil,
+		"preauthenticationTypes": paTypes,
 	}
 }
 
