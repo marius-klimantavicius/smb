@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading.Channels;
 using Smb.Authentication;
 using Smb.Server;
 using Smb.Server.Vfs;
@@ -94,25 +95,25 @@ internal static class Logging
             logger.Switch.Level = level;
             logger.Listeners.Clear();
             logger.Listeners.Add(collector);
-            var legacy = new ConcurrentQueue<string>();
+            var legacy = Channel.CreateUnbounded<string>();
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await using var server = CreateServer(logger, legacy.Enqueue);
+            await using var server = CreateServer(logger, message => legacy.Writer.TryWrite(message));
 
             Task listening = server.ListenAndServeAsync(stop.Token);
             var address = server.LocalEndPoint!;
+            await ExpectLogAsync($"SMB server listening on {address}");
             byte[] malformed = new byte[4 + WireConstants.HeaderSize];
             malformed[3] = WireConstants.HeaderSize;
             await SendAndDisconnectAsync(address, malformed, stop.Token);
             await SendAndDisconnectAsync(address, new byte[] { 0, 0, 0, 4, 0xfd, (byte)'S', (byte)'M', (byte)'B' }, stop.Token);
+            // The client can receive EOF before ServeAsync invokes the close callback.
+            await ExpectLogAsync("SMB connection closed (InvalidDataException)");
             await SendAndDisconnectAsync(address, new byte[] { 0, 0 }, stop.Token);
+            await ExpectLogAsync("SMB connection closed (EndOfStreamException)");
 
             await stop.CancelAsync();
             await listening;
-            Check(legacy.SequenceEqual([
-                $"SMB server listening on {address}",
-                "SMB connection closed (InvalidDataException)",
-                "SMB connection closed (EndOfStreamException)"
-            ]));
+            Check(!legacy.Reader.TryRead(out _));
             var events = collector.Events.ToArray();
             Check(events.Length == (level == SourceLevels.Verbose ? 5 : level == SourceLevels.Information ? 1 : 0));
             if (level != SourceLevels.Off)
@@ -126,6 +127,13 @@ internal static class Logging
                     error.Message == "transport: read frame header: unexpected EOF");
             }
             logger.Close();
+
+            async Task ExpectLogAsync(string expected)
+            {
+                string actual = await legacy.Reader.ReadAsync(stop.Token);
+                if (actual != expected)
+                    throw new InvalidOperationException($"Expected log '{expected}', received '{actual}'.");
+            }
         }
     }
 
