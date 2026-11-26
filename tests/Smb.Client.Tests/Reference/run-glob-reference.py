@@ -26,6 +26,7 @@ PATTERNS = (
 )
 INPUT_DIGEST = "22b5200a65a9d1d7b765fb7e7830fb293eb088ebbc5002f475a4b97b4e3ac3d4"
 GO_DIGEST = "636d276977858b2c44673a1f0c608f3f3d476f4008fb092cb438b944d00155fd"
+GO_SHAPE_DIGEST = "f31614302ab8e9a9a21e8f407550fb2262a27fe690a52146bfa63ec322e9434c"
 SIBLING_ERROR = r"readdir docs\notes1: response error: The object name is invalid."
 
 
@@ -89,6 +90,7 @@ else:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("samba_image", help="local Ubuntu Samba 4.19.5 fixture image")
+    parser.add_argument("--preserve-shape", action="store_true", help="compare nil and empty results separately")
     args = parser.parse_args()
     queries = list(cases())
     inputs = json_lines(queries)
@@ -107,23 +109,36 @@ def main():
         managed = harness["build_consumer"](work, harness["REPO"], HERE / "GlobResults.cs.txt")
         with samba(work, args.samba_image) as port:
             def observe(command):
-                output = subprocess.check_output([*command, port], input=inputs, text=True, timeout=120)
+                options = ["--preserve-shape"] if args.preserve_shape else []
+                output = subprocess.check_output([*command, port, *options], input=inputs, text=True, timeout=120)
                 return [json.loads(line) for line in output.splitlines()]
 
             go = observe([probe])
             dotnet = observe(["dotnet", managed])
 
-    expected_differences = 0
+    sibling_errors = 0
+    sibling_empty_results = 0
     for query, reference, result in zip(queries, go, dotnet, strict=True):
-        if query[1].endswith("notes[1]") and reference == SIBLING_ERROR:
-            expected_differences += 1
-            reference = []
+        if query[1].endswith("notes[1]"):
+            if reference == SIBLING_ERROR:
+                sibling_errors += 1
+                reference = None if args.preserve_shape else []
+            elif args.preserve_shape and reference == []:
+                sibling_empty_results += 1
+                reference = None
         if result != reference:
             raise ValueError(f"{query}: expected {reference!r}, got {result!r}")
-    if hashlib.sha256(json_lines(go).encode()).hexdigest() != GO_DIGEST or expected_differences != 8:
+    digest = GO_SHAPE_DIGEST if args.preserve_shape else GO_DIGEST
+    expected_empty = 16 if args.preserve_shape else 0
+    observed_digest = hashlib.sha256(json_lines(go).encode()).hexdigest()
+    if observed_digest != digest or (sibling_errors, sibling_empty_results) != (8, expected_empty):
         raise ValueError("Go reference results differ from the original Samba capture")
-    print(f"{len(queries)} cases: {len(queries) - expected_differences} equal results, "
-          f"{expected_differences} verified sibling-containment differences.")
+    differences = sibling_errors + sibling_empty_results
+    print(f"{len(queries)} cases: {len(queries) - differences} equal results, "
+          f"{differences} verified sibling-containment differences.")
+    if args.preserve_shape:
+        print(f"Go returned {sibling_errors} sibling lookup errors and {sibling_empty_results} explicit empty slices "
+              "where the managed API returned null.")
 
 
 if __name__ == "__main__":

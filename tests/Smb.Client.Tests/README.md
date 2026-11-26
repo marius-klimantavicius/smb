@@ -190,6 +190,36 @@ python3 tests/Smb.Client.Tests/Reference/run-glob-reference.py kernel-cifs-samba
 
 The eight offline root cases map to `SmbPath` and mount parsing (`TestBase`, `TestDir`, `TestValidateMountPath`, `TestSimplifyPattern`, `TestMatch`), the partial-stream copy fixtures (`TestCopyBufferPartialRead`), and the separately maintained crypto suites (`TestSign`, `TestKDF`). The remaining 13 named cases run in the Go internal crypto, NTLM and SPNEGO packages. [Managed path and packet checks](Program.cs) · [Glob and RPC checks](HelperTests.cs) · [Copy checks](CopyResultTests.cs) · [Cancellation checks](DeadlineTests.cs)
 
+### Nil and empty glob results
+
+By default the 940-case Samba probe maps Go nil results to an empty JSON list. The scripted SMB 2.1 peer checks the raw Go slice and the managed `GlobOrNullAsync` result in seven cases each on a share and its `DirFS("docs")` adapter. [Pinned Go fixture](Reference/glob-shape_test.go) · [Managed fixture](DirFsGlobTests.cs)
+
+| Peer behavior | Go result | `GlobOrNullAsync` result |
+| --- | --- | --- |
+| Literal lookup reports `STATUS_OBJECT_NAME_NOT_FOUND` | Nil | Null |
+| Empty directory listing or all listed names fail the pattern, followed by `STATUS_NO_MORE_FILES` | Nil | Null |
+| Relevant directory query reports `STATUS_NO_SUCH_FILE`, including after an earlier sibling matched | Empty slice | Empty list |
+| The wildcard directory prefix itself yields an empty slice and there are no directories to search | Nil | Null |
+| Two names match the pattern | Sorted paths, relative on DirFS | Same paths |
+
+The managed fixture also verifies that `GlobAsync` returns a non-null list, both entry points enforce rooted containment, and the nullable API still reports bad patterns and directory read errors.
+
+The packaged Samba replay with `--preserve-shape` matched 916 of 940 raw results. In the bracketed-root cases, containment accounts for the eight previously observed directory read errors and 16 additional cases where Go returned an empty slice after looking in the sibling. The managed view returned null in those 24 cases. The runner checks the raw Go results against a separate digest.
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-glob-reference.py --preserve-shape kernel-cifs-samba:4.19.5
+```
+
+From a disposable checkout of pinned go-smb2 v1.1.0, use the repository's absolute path as `port_root`.
+
+```sh
+mkdir -p cmd/glob-oracle
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,directory-page-error_test.go,glob-shape_test.go} cmd/glob-oracle/
+GOTOOLCHAIN=go1.22.2 go test ./cmd/glob-oracle -run '^TestGlobResultShape$' -v -count=1
+```
+
+Run the managed fixture from the port with `dotnet run --project tests/Smb.Client.Tests -c Release`.
+
 ### Peer-granted credit limits
 
 With a top-level `"max_credit_balance": 1` in `client_conf.json`, the pinned Go suite on Samba 4.22.10 at SMB 3.0 returned 27 passes and eight `STATUS_INVALID_PARAMETER` failures. `TestReaddir`, `TestDirFS`, `TestGlobFS`, `TestRemoveAll`, and `TestGlob` failed at QUERY_DIRECTORY, `TestFile` and `TestChmod` failed at QUERY_INFO, and `TestSymlink` failed at GET_REPARSE_POINT. With `SMB_CLIENT_MAX_CREDITS=1`, the managed Samba profile passed the corresponding operations at every dialect from SMB 2.0.2 through 3.1.1. The wire fixture checks advertised windows as a client configured for up to 16 credits retains its initial grants and receives one or two credits on subsequent replies. [Managed wire checks](ResponseBufferTests.cs) · [SMB credit calculation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/18183100-026a-46e1-87a4-46013d534b9c)

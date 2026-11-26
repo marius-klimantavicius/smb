@@ -58,6 +58,8 @@ internal static partial class ResponseBufferTests
         await ExpectMatchesAsync(normal.GlobAsync("../notes1/a.txt", token));
         await ExpectMatchesAsync(normal.GlobAsync("../notes1/*.txt", token));
         await ExpectMatchesAsync(normal.GlobAsync("/../notes1/*.txt", token));
+        await ExpectShapeAsync(normal.GlobOrNullAsync("../notes1/*.txt", token), null);
+        await ExpectShapeAsync(brackets.GlobOrNullAsync("*.txt", token), null);
         await peer.ExpectNoMessageAsync();
 
         const string wildcardRoot = @"parent\α*[📄]*";
@@ -103,6 +105,52 @@ internal static partial class ResponseBufferTests
             await ExpectMatchesAsync(glob);
         }
 
+        foreach (bool rooted in new[] { false, true })
+        {
+            Task<IReadOnlyList<string>?> Apply(string pattern) => rooted
+                ? normal.GlobOrNullAsync(pattern, token)
+                : share.GlobOrNullAsync(@"docs\" + pattern, token);
+
+            var shaped = Apply("missing.txt");
+            Message missingLiteral = await peer.ReceiveAsync(CmdCreate, token);
+            if (ClientRequestWire.DecodeCreate(missingLiteral.Body).Name != @"docs\missing.txt")
+                throw new InvalidOperationException("Expected a literal lookup in docs.");
+            await peer.RespondErrorAsync(missingLiteral, StatusObjectNameNotFound, token);
+            await ExpectShapeAsync(shaped, null);
+
+            shaped = Apply("*.txt");
+            await RespondDirectoryAsync("docs", "*.txt");
+            await ExpectShapeAsync(shaped, null);
+
+            shaped = Apply("[a].txt");
+            await RespondDirectoryAsync("docs", "?.txt", ["b.txt"]);
+            await ExpectShapeAsync(shaped, null);
+
+            shaped = Apply("missing*.txt");
+            await RespondDirectoryAsync("docs", "missing*.txt", status: StatusNoSuchFile);
+            await ExpectShapeAsync(shaped, []);
+
+            shaped = Apply("*/hit.txt");
+            await RespondDirectoryAsync("docs", "*", ["z-empty", "a-found"]);
+            await RespondDirectoryAsync(@"docs\a-found", "hit.txt", ["hit.txt"]);
+            await RespondDirectoryAsync(@"docs\z-empty", "hit.txt", status: StatusNoSuchFile);
+            await ExpectShapeAsync(shaped, []);
+
+            shaped = Apply("missing*/hit.txt");
+            await RespondDirectoryAsync("docs", "missing*", status: StatusNoSuchFile);
+            await ExpectShapeAsync(shaped, null);
+
+            shaped = Apply("[a-z].txt");
+            await RespondDirectoryAsync("docs", "?.txt", ["b.txt", "a.txt"]);
+            await ExpectShapeAsync(shaped, rooted ? ["a.txt", "b.txt"] : [@"docs\a.txt", @"docs\b.txt"]);
+
+            await ExpectBadPatternAsync(Apply("["));
+            shaped = Apply("*.txt");
+            await RespondDirectoryAsync("docs", "*.txt", status: StatusAccessDenied);
+            await ExpectPathErrorAsync(shaped, "readdir", "docs", error =>
+                error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
+        }
+
         async Task RespondDirectoryAsync(string path, string pattern, string[]? names = null,
             uint status = StatusNoMoreFiles)
         {
@@ -132,6 +180,16 @@ internal static partial class ResponseBufferTests
             IReadOnlyList<string> actual = await result;
             if (!actual.SequenceEqual(expected))
                 throw new InvalidOperationException($"Expected [{string.Join(", ", expected)}], got [{string.Join(", ", actual)}].");
+        }
+
+        static async Task ExpectShapeAsync(Task<IReadOnlyList<string>?> result, string[]? expected)
+        {
+            IReadOnlyList<string>? actual = await result;
+            if (expected is null ? actual is not null : actual is null || !actual.SequenceEqual(expected))
+                throw new InvalidOperationException($"Expected {Describe(expected)}, got {Describe(actual)}.");
+
+            static string Describe(IReadOnlyList<string>? matches) =>
+                matches is null ? "null" : $"[{string.Join(", ", matches)}]";
         }
 
         static async Task ExpectBadPatternAsync(Task result)

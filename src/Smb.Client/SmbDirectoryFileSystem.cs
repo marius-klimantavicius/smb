@@ -32,6 +32,11 @@ public sealed class SmbDirectoryFileSystem
     public Task<IReadOnlyList<string>> GlobAsync(string pattern, CancellationToken cancellationToken = default) =>
         share.GlobRootedAsync(root, pattern, cancellationToken);
 
+    /// <summary>Lists matches relative to this directory and preserves Go's nil glob result as null.</summary>
+    /// <remarks>See <see cref="SmbShare.GlobOrNullAsync"/> for when an empty list is returned.</remarks>
+    public Task<IReadOnlyList<string>?> GlobOrNullAsync(string pattern, CancellationToken cancellationToken = default) =>
+        share.GlobRootedOrNullAsync(root, pattern, cancellationToken);
+
     private static async Task<SmbFile> OpenDirectoryEntryAsync(Task<SmbFile> opening)
     {
         SmbFile file = await opening.ConfigureAwait(false);

@@ -31,6 +31,7 @@ func main() {
 	}
 	defer share.Umount()
 
+	preserveShape := len(os.Args) > 2 && os.Args[2] == "--preserve-shape"
 	input, output := bufio.NewScanner(os.Stdin), json.NewEncoder(os.Stdout)
 	for input.Scan() {
 		var query [3]string
@@ -48,7 +49,7 @@ func main() {
 		var result interface{} = matches
 		if err != nil {
 			result = err.Error()
-		} else if matches == nil {
+		} else if matches == nil && !preserveShape {
 			result = []string{}
 		}
 		if err := output.Encode(result); err != nil {
