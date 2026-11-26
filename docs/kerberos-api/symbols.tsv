@@ -1231,8 +1231,8 @@ service	MaxClockSkew	func	v8/service/settings.go:111	surface	KerberosServiceOpti
 service	NewKRB5BasicAuthenticator	func	v8/service/authenticator.go:16	surface	KerberosBasicAuthenticator.ctor	src/Kerberos/KerberosBasicAuthenticator.cs:9	Supply the service principal and configured KerberosService separately.
 service	NewSettings	func	v8/service/settings.go:26	surface	KerberosServiceOptions.ctor	src/Kerberos/KerberosService.cs:7	Pass the keytab separately to the KerberosService constructor.
 service	RequireHostAddr	func	v8/service/settings.go:38	surface	KerberosServiceOptions.RequireHostAddress	src/Kerberos/KerberosService.cs:13	Supply the service option at construction.
-service	SName	func	v8/service/settings.go:129	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:190	servicePrincipal parameter selects the basic-authentication service.
-service	SessionManager	func	v8/service/settings.go:143	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:90	Pass the session provider as the sessions argument on the HTTP boundary.
+service	SName	func	v8/service/settings.go:129	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:191	servicePrincipal parameter selects the basic-authentication service.
+service	SessionManager	func	v8/service/settings.go:143	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:91	Pass the session provider as the sessions argument on the HTTP boundary.
 service	SessionMgr	type	v8/service/settings.go:160	exact	IKerberosHttpSessionStore	src/Kerberos/IKerberosHttpSessionStore.cs:8	Stores byte values under caller-selected keys in the HTTP session.
 service	SessionMgr.Get	interface method	v8/service/settings.go:162	exact	IKerberosHttpSessionStore.GetAsync	src/Kerberos/IKerberosHttpSessionStore.cs:11	Stores byte values under caller-selected keys in the HTTP session.
 service	SessionMgr.New	interface method	v8/service/settings.go:161	exact	IKerberosHttpSessionStore.SetAsync	src/Kerberos/IKerberosHttpSessionStore.cs:14	Stores byte values under caller-selected keys in the HTTP session.
@@ -1244,16 +1244,16 @@ service	Settings.KeytabPrincipal	method	v8/service/settings.go:103	exact	Kerbero
 service	Settings.Logger	method	v8/service/settings.go:88	exact	KerberosServiceOptions.Logger	src/Kerberos/KerberosService.cs:16	—
 service	Settings.MaxClockSkew	method	v8/service/settings.go:119	exact	KerberosServiceOptions.MaxClockSkew	src/Kerberos/KerberosService.cs:9	—
 service	Settings.RequireHostAddr	method	v8/service/settings.go:45	exact	KerberosServiceOptions.RequireHostAddress	src/Kerberos/KerberosService.cs:13	—
-service	Settings.SName	method	v8/service/settings.go:136	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:190	servicePrincipal parameter selects the basic-authentication service. Retain the supplied value to read it back.
-service	Settings.SessionManager	method	v8/service/settings.go:150	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:90	Pass the session provider as the sessions argument on the HTTP boundary. Retain the supplied value to read it back.
+service	Settings.SName	method	v8/service/settings.go:136	surface	KerberosHttp.AuthenticateBasicAsync	src/Kerberos/KerberosHttp.cs:191	servicePrincipal parameter selects the basic-authentication service. Retain the supplied value to read it back.
+service	Settings.SessionManager	method	v8/service/settings.go:150	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:91	Pass the session provider as the sessions argument on the HTTP boundary. Retain the supplied value to read it back.
 service	VerifyAPREQ	func	v8/service/APExchange.go:12	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:100	KerberosAcceptance carries authenticated credentials, ticket and authenticator metadata, and the verified PAC when present. Go returns a success flag, credentials and an error.
-spnego	Client	type	v8/spnego/http.go:30	exact	KerberosHttpClient	src/Kerberos/KerberosHttp.cs:249	—
-spnego	Client.Client	embedded	v8/spnego/http.go:31	surface	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:267	Inject and retain an HttpClient. The wrapper keeps a private reference. See promoted selectors in README.
-spnego	Client.Do	method	v8/spnego/http.go:82	exact	KerberosHttpClient.SendAsync	src/Kerberos/KerberosHttp.cs:278	Follows the first nine redirects over the client lifetime. On a repeated bare Negotiate challenge for an already authenticated request, managed returns the response and Go retries.
-spnego	Client.Get	method	v8/spnego/http.go:126	exact	KerberosHttpClient.GetAsync	src/Kerberos/KerberosHttp.cs:375	—
-spnego	Client.Head	method	v8/spnego/http.go:150	exact	KerberosHttpClient.HeadAsync	src/Kerberos/KerberosHttp.cs:378	—
-spnego	Client.Post	method	v8/spnego/http.go:135	exact	KerberosHttpClient.PostAsync	src/Kerberos/KerberosHttp.cs:381	—
-spnego	Client.PostForm	method	v8/spnego/http.go:145	exact	KerberosHttpClient.PostFormAsync	src/Kerberos/KerberosHttp.cs:384	—
+spnego	Client	type	v8/spnego/http.go:30	exact	KerberosHttpClient	src/Kerberos/KerberosHttp.cs:250	—
+spnego	Client.Client	embedded	v8/spnego/http.go:31	surface	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:268	Inject and retain an HttpClient. The wrapper keeps a private reference. See promoted selectors in README.
+spnego	Client.Do	method	v8/spnego/http.go:82	exact	KerberosHttpClient.SendAsync	src/Kerberos/KerberosHttp.cs:279	Follows the first nine redirects over the client lifetime. On a repeated bare Negotiate challenge for an already authenticated request, managed returns the response and Go retries.
+spnego	Client.Get	method	v8/spnego/http.go:126	exact	KerberosHttpClient.GetAsync	src/Kerberos/KerberosHttp.cs:376	—
+spnego	Client.Head	method	v8/spnego/http.go:150	exact	KerberosHttpClient.HeadAsync	src/Kerberos/KerberosHttp.cs:379	—
+spnego	Client.Post	method	v8/spnego/http.go:135	exact	KerberosHttpClient.PostAsync	src/Kerberos/KerberosHttp.cs:382	—
+spnego	Client.PostForm	method	v8/spnego/http.go:145	exact	KerberosHttpClient.PostFormAsync	src/Kerberos/KerberosHttp.cs:385	—
 spnego	HTTPHeaderAuthRequest	const	v8/spnego/http.go:238	exact	KerberosHttp.AuthorizationHeader	src/Kerberos/KerberosHttp.cs:39	—
 spnego	HTTPHeaderAuthResponse	const	v8/spnego/http.go:240	exact	KerberosHttp.AuthenticateHeader	src/Kerberos/KerberosHttp.cs:40	—
 spnego	HTTPHeaderAuthResponseValueKey	const	v8/spnego/http.go:242	exact	KerberosHttp.Scheme	src/Kerberos/KerberosHttp.cs:38	—
@@ -1294,7 +1294,7 @@ spnego	NegTokenResp.SupportedMech	field	v8/spnego/negotiationToken.go:49	exact	S
 spnego	NegTokenResp.Unmarshal	method	v8/spnego/negotiationToken.go:182	exact	SpnegoResponseToken.Decode	src/Kerberos/Spnego.cs:112	—
 spnego	NegTokenResp.Verify	method	v8/spnego/negotiationToken.go:199	exact	SpnegoResponseToken.Verify	src/Kerberos/Spnego.cs:117	—
 spnego	NegTokenTarg	type	v8/spnego/negotiationToken.go:64	surface	SpnegoResponseToken	src/Kerberos/Spnego.cs:108	Defined Go response type shares the underlying fields. See selector notes.
-spnego	NewClient	func	v8/spnego/http.go:55	exact	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:267	—
+spnego	NewClient	func	v8/spnego/http.go:55	exact	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:268	—
 spnego	NewKRB5TokenAPREQ	func	v8/spnego/krb5Token.go:164	surface	ApplicationRequest.Create	src/Kerberos/ApplicationMessages.cs:229	Supply a constructed authenticator with Spnego.AuthenticatorChecksum and the AP flags, then wrap in KerberosMechanismToken.
 spnego	NewNegTokenInitKRB5	func	v8/spnego/negotiationToken.go:289	surface	SpnegoInitialToken.FromKerberos	src/Kerberos/Spnego.cs:35	Supply the KerberosMechanismToken for the caller’s issued ticket.
 spnego	SPNEGO	type	v8/spnego/spnego.go:18	exact	SpnegoMechanism	src/Kerberos/SpnegoMechanism.cs:6	—
@@ -1304,7 +1304,7 @@ spnego	SPNEGO.InitSecContext	method	v8/spnego/spnego.go:51	exact	SpnegoMechanism
 spnego	SPNEGO.Log	method	v8/spnego/spnego.go:93	surface	SpnegoMechanism.Log	src/Kerberos/SpnegoMechanism.cs:27	Writes to the configured logger using invariant composite format arguments. Go uses printf formatting. The initiator has no service logger.
 spnego	SPNEGO.OID	method	v8/spnego/spnego.go:41	exact	SpnegoMechanism.Oid	src/Kerberos/SpnegoMechanism.cs:23	—
 spnego	SPNEGOClient	func	v8/spnego/spnego.go:25	surface	SpnegoMechanism.ctor	src/Kerberos/SpnegoMechanism.cs:12	Choose the initiator or acceptor constructor.
-spnego	SPNEGOKRB5Authenticate	func	v8/spnego/http.go:248	exact	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:90	—
+spnego	SPNEGOKRB5Authenticate	func	v8/spnego/http.go:248	exact	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:91	—
 spnego	SPNEGOService	func	v8/spnego/spnego.go:34	surface	SpnegoMechanism.ctor	src/Kerberos/SpnegoMechanism.cs:20	Choose the initiator or acceptor constructor.
 spnego	SPNEGOToken	type	v8/spnego/spnego.go:100	exact	SpnegoToken	src/Kerberos/Spnego.cs:242	—
 spnego	SPNEGOToken.Context	method	v8/spnego/spnego.go:201	surface	GssContextResult.Context	src/Kerberos/GssContext.cs:117	Read Context from the Verify result.
