@@ -28,6 +28,8 @@ These observations describe the starting baseline. Subsequent container, Windows
 - The standalone client surface includes the dialer and negotiator, initiator and NTLM, sessions, share enumeration and mounts, the filesystem adapter, remote files and metadata, links, directory matching and enumeration, file convenience operations, and error types. Inventory its actual negotiation, signing and encryption paths and compare it to an independent Samba server so server gaps cannot mask client omissions.
 - Podman is installed and reports `crun`. .NET SDKs 8, 9 and 10 are present. The Windows Server 2022 and 2025 runbook is at [VM.md](/mnt/storage/VM.md). Live Windows interoperability remains a release gate.
 
+For the current SMB parity pass, compare each native-client workflow against the pinned Go host under the same settings. Preserve shared failures and record their first failing stage alongside the independent server control. The owner defers compatibility changes solely intended to make inherited failures succeed. [Release disposition](docs/release-checklist.md)
+
 ## Architecture and dependencies
 
 Propose `net10.0` for the initial port. The installed .NET 10 reference pack includes `System.IO.Pipelines`; a web host dependency is unnecessary for the raw TCP transport. Use comparable BCL types and APIs when their behavior matches Go. Start with sockets, `BinaryPrimitives`, `Span<T>` and `ReadOnlySequence<T>`, BCL filesystem and stream APIs, and BCL cryptography where differential tests establish equivalent bytes and errors. Use numeric widths, endian behavior, time handling, path semantics, and cancellation mapping explicitly. Keep representation differences at the boundary so Windows and Linux can use the same wire and auth logic.
