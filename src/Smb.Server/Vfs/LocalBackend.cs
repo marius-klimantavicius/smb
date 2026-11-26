@@ -49,7 +49,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             string root = Root;
             string originalPath = SharePath(root, options.Path);
-            var (entryPath, path, followedLink) = ResolveSharePath(root, originalPath);
+            var (entryPath, path, followedLink) = ResolveSharePath(root, originalPath, checkUnixOpenParents: !OperatingSystem.IsWindows());
             var disposition = (CreateDisposition)options.Disposition;
             FileAttributes? attributes = GetAttributes(path);
             if (followedLink && (attributes is null || options.Append ||
@@ -222,21 +222,28 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return fullPath;
     }
 
-    private static (string EntryPath, string TargetPath, bool FollowedLink) ResolveSharePath(string root, string fullPath)
+    private static (string EntryPath, string TargetPath, bool FollowedLink) ResolveSharePath(
+        string root, string fullPath, bool checkUnixOpenParents = false)
     {
-        CheckPath(root);
+        FileAttributes? attributes = CheckPath(root);
         string entry = root;
         string target = root;
         bool followedLink = false;
         foreach (string part in fullPath[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
+            // Unix open and mkdir distinguish a missing ancestor from traversal through a file.
+            if (checkUnixOpenParents && attributes.HasValue && !attributes.Value.HasFlag(FileAttributes.Directory))
+                throw new IOException("A component of the path is not a directory.");
             entry = Path.Combine(target, part);
             target = entry;
-            if (IsReparsePoint(entry))
+            attributes = GetAttributes(entry);
+            if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.ReparsePoint))
             {
                 if (followedLink)
                     throw DeniedLink();
                 target = ResolveRelativeSymbolicLink(root, entry) ?? throw DeniedLink();
+                if (checkUnixOpenParents)
+                    attributes = GetAttributes(target);
                 followedLink = true;
             }
         }
@@ -339,24 +346,24 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    private static void CheckPath(string path)
+    private static FileAttributes? CheckPath(string path)
     {
         // Walk from the filesystem root so the configured root and its parents are also checked.
         string volume = Path.GetPathRoot(path)!;
         string current = volume;
+        FileAttributes? attributes = FileAttributes.Directory;
         foreach (string part in path[volume.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             current = Path.Combine(current, part);
-            if (IsReparsePoint(current))
+            attributes = GetAttributes(current);
+            if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.ReparsePoint))
                 throw DeniedReparsePoint();
         }
+        return attributes;
     }
 
     private static UnauthorizedAccessException DeniedReparsePoint() =>
         new("Share paths cannot open links or reparse points.");
-
-    private static bool IsReparsePoint(string path) =>
-        GetAttributes(path) is FileAttributes attributes && attributes.HasFlag(FileAttributes.ReparsePoint);
 
     private static FileAttributes? GetAttributes(string path)
     {

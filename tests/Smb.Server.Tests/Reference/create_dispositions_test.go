@@ -23,6 +23,39 @@ func TestPortCreateDispositions(t *testing.T) {
 		mustWrite(t, fc, request)
 		return readReply(t, fc)
 	}
+	t.Run("parent-component", func(t *testing.T) {
+		dir, err := os.MkdirTemp(root, "create-parent-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(dir)
+		parent := filepath.Join(dir, "file")
+		if err := os.WriteFile(parent, []byte(seed), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, ancestor := range []string{"file", "missing"} {
+			// A failed Unix path traversal returns ENOTDIR for a file and ENOENT
+			// for a missing parent. Windows uses ERROR_PATH_NOT_FOUND for both.
+			want := uint32(wire.StatusObjectNameNotFound)
+			if ancestor == "file" && runtime.GOOS != "windows" {
+				want = wire.StatusAccessDenied
+			}
+			name := filepath.Base(dir) + "/" + ancestor + "/leaf"
+			for disposition := uint32(0); disposition <= wire.FileOverwriteIf; disposition++ {
+				for _, options := range []uint32{0, wire.FileDirectoryFile} {
+					req := buildCreate(session, tree, name, disposition)
+					binary.LittleEndian.PutUint32(req[wire.HeaderSize+40:], options)
+					h, reply := exchange(t, req)
+					if h.Status != want || !bytes.Equal(reply[wire.HeaderSize:], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+						t.Errorf("%s disposition %d options %x: status %x, want %x, body %x", ancestor, disposition, options, h.Status, want, reply[wire.HeaderSize:])
+					}
+				}
+			}
+		}
+		if got, err := os.ReadFile(parent); err != nil || string(got) != seed {
+			t.Fatalf("parent file changed: %q %v", got, err)
+		}
+	})
 	for _, tc := range []struct {
 		name                                         string
 		disposition, action, whenAbsent, whenPresent uint32
