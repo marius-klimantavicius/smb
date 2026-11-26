@@ -220,8 +220,12 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     SmbPreauthentication.Update(preauthentication, command.Span);
                 // These fixed-field Go parsers count one unused buffer byte in their minimum.
                 // A nonfinal command has that byte in the frame. Signing still covers the command alone.
-                if (next != 0 && (header.Command, command.Length) is
-                    (CmdRead, HeaderSize + 48) or (CmdQueryInfo, HeaderSize + 40))
+                if (next != 0 && (header.Command, command.Length) switch
+                    {
+                        (CmdRead, HeaderSize + 48) or (CmdQueryInfo, HeaderSize + 40) => true,
+                        (CmdIoctl, HeaderSize + 56) => ReadUInt32LittleEndian(command.Span[(HeaderSize + 28)..]) == 0, // InputCount
+                        _ => false
+                    })
                     command = message.Slice(offset, command.Length + 1);
                 if (related && FileIdOffset(header.Command) is >= 0 and var fileIdOffset &&
                     command.Length >= fileIdOffset + 16)
