@@ -114,3 +114,84 @@ open seek-current 10
 closed seek-end seek probe.txt C0000128
 closed sync sync probe.txt C0000128
 closed seek-current 10
+
+Windows candidate recheck at 23b57be | 2026-11-26
+
+Managed revision 23b57be9b7c35cf09bf58507ab0b08254e76868c includes
+pending-credit and file-loan refund changes and default logging from 1bdcab6.
+The guests were Windows Server 2022 Datacenter Evaluation 20348.587 and
+Windows Server 2025 Standard Evaluation 26100.32230, both Server Core x64.
+The run used the 2022 fallback disk and private 2025 disk and firmware copies
+described in windows-release-37296c0.md, with disposable overlays, restricted
+IPv4 user networking, and per-guest loopback SSH forwards. Client and server
+SMB configuration snapshots matched before and after the live runs.
+
+Offline Release executables
+
+.NET SDK 10.0.114 published the archived candidate self-contained for win-x64
+with runtime 10.0.14 (CoreCLR 10.0.1426.52326). Both guests ran the binaries
+from a read-only ISO with a writable temporary working directory.
+
+Executable                                      2022 exit   2025 exit
+Kerberos.CacheConsumer.Tests                        0           0
+Kerberos.ConfigurationConsumer.Tests                0           0
+Kerberos.Tests                                      0           0
+Smb.Authentication.Tests                            0           0
+Smb.Client.Consumer.Tests                           0           0
+Smb.Client.Tests                                    0           0
+Smb.Cryptography.Tests                              0           0
+Smb.Host.Tests                                      0           0
+Smb.Server.Tests                                    0           0
+Smb.Server.Vfs.Tests                                0           0
+Smb.Transport.Tests                                 0           0
+Smb.Wire.Tests                                      0           0
+Smb.Cryptography.Tests (DOTNET_EnableHWIntrinsic=0)  0           0
+
+The signed SMB 2.1 consumer cases passed the interim and final grants for one
+pending READ and the loan refunds after a missing CREATE, EOF READ and denied
+WRITE. The server suite passed default stderr logging, callback output and
+TraceSource filtering. The host suite passed the single startup line and
+quiet clean disconnect checks for all eight host modes.
+
+The first ISO contained the Windows apphost pack under the dotnet directory.
+Smb.Host.Tests could not launch its child process on either guest. The full
+10.0.14 Windows runtime archive supplied dotnet.exe, which was selected with
+DOTNET_HOST_PATH. The full suite was rerun on both guests with that ISO.
+
+Signed I/O against the native Windows shares
+
+Each guest ran the managed client and go-smb2 v1.1.0
+(82da9adcf15307deb147fbe4a0732d0e0b657e2c, Go 1.26.0 windows/amd64)
+against its own temporary NTFS share. Both clients required signing and
+authenticated with NTLM as the fixture's local account. A loopback relay
+to TCP 445 recorded SMB headers and command metadata. Both clients and
+each relay exited zero for all twelve sessions.
+
+Observed SMB header fields matched for both clients on both guests. In each
+session, NEGOTIATE selected SMB 3.1.1 (0x0311) with server security mode
+0x0001. The two SESSION_SETUP requests asked for 126 credits and the replies
+granted 1 and 126. The final SESSION_SETUP reply was signed. All subsequent
+requests and replies from TREE_CONNECT through LOGOFF were signed and
+unencrypted. The native server granted the requested credits on every
+post-setup reply, including EOF and closed-file errors. The 1 MiB READ and
+WRITE each requested and received 16 credits. Other post-setup requests had
+a charge, request and grant of one credit. Message IDs advanced by each
+request's charge. Windows sent no STATUS_PENDING in these live sessions.
+
+Workflow                               Requests   Replies   Sessions
+Sequential and positional I/O              17        17         4
+Seek and sync                               9         9         4
+Same-handle copy in both directions        13        13         4
+
+Counts are per session from TREE_CONNECT through LOGOFF. All 156 requests
+and 156 replies in those ranges carried the signed flag. File I/O and
+seek/sync reproduced the counts, positions, hashes and statuses above.
+Open-handle FLUSH succeeded. Each standalone same-handle copy direction
+completed the resume-key and COPYCHUNK calls, reported 20 bytes copied at
+position 20, and produced a 40-byte NTFS file with SHA-256
+73033217a6c66c5b5991e085de141fafa226518254bbbc43353c1913a68d6545.
+
+The live runner held both process handles until it collected their exit
+codes and enabled open-handle sync in the reused Go seek probe. The final
+run verified the file contents on NTFS and removed the temporary files,
+share and account. Both disposable guests were shut down.
