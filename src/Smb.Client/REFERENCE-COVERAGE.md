@@ -40,6 +40,8 @@ The pinned client's `Write` and `WriteString` add their `-1` result to the start
 
 ## Recursive creation and removal
 
+The paired trace lists each CREATE's path, desired access, attributes, share access, disposition, options and returned NTSTATUS. SET_INFO includes its information class. [Recorded requests and results](../../tests/Smb.Client.Tests/Reference/recursive-operations-samba.txt)
+
 On Linux x64, go-smb2 v1.1.0 (Go 1.22.2) and a consumer of the managed `Smb.Client` package (.NET SDK 10.0.114) agreed in 13 cases on disposable writable and read-only Samba 4.19.5 shares over SMB 3.0 with NTLM. Each case started with the same locally seeded files and directories for both clients. The comparison checked the result, the operation and normalized path on errors, the order and reply status of each CREATE, CLOSE, QUERY_DIRECTORY, and SET_INFO, the CREATE access, attributes, sharing, disposition, and options, and the resulting paths, modes, and file contents on disk. [Pinned recursive operations](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/all.go)
 
 | Input | Observed result and order |
