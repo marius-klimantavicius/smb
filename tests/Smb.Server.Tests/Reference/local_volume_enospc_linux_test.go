@@ -1,0 +1,145 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"errors"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+
+	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
+	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
+)
+
+const enospcBlock = 4096
+
+func enospcVolume(t *testing.T) (string, []byte) {
+	t.Helper()
+	root := os.Getenv("SMB_ENOSPC_ROOT")
+	if root == "" {
+		t.Fatal("run this fixture with compare-local-volume-enospc.sh")
+	}
+	expected := bytes.Repeat([]byte{0x53}, 3*enospcBlock)
+	copy(expected[enospcBlock:], bytes.Repeat([]byte{0x61}, enospcBlock))
+	copy(expected[2*enospcBlock:], bytes.Repeat([]byte{0x62}, enospcBlock))
+	return root, expected
+}
+
+func checkEnospcBytes(t *testing.T, root string, want []byte) {
+	t.Helper()
+	got, err := os.ReadFile(filepath.Join(root, "data"))
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("disk: got %d bytes, want %d exact bytes, read error %v", len(got), len(want), err)
+	}
+}
+
+func TestPortLocalVolumeEnospcDirect(t *testing.T) {
+	root, expected := enospcVolume(t)
+	ctx := context.Background()
+	backend, err := vfs.NewLocalBackend(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := backend.Open(ctx, vfs.OpenOptions{Path: "data", Disposition: vfs.DispositionOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := h.Close(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	checkStored := func(length int) {
+		t.Helper()
+		info, err := h.Stat(ctx)
+		if err != nil || info.Size != int64(length) {
+			t.Fatalf("Stat size=%d, want %d; error=%v", info.Size, length, err)
+		}
+		checkEnospcBytes(t, root, expected[:length])
+	}
+	if n, err := h.Write(ctx, 0, expected[:enospcBlock]); n != enospcBlock || err != nil {
+		t.Fatalf("seed: count=%d error=%v", n, err)
+	}
+	checkStored(enospcBlock)
+	checkFull := func(phase string, offset int) {
+		t.Helper()
+		n, err := h.Write(ctx, int64(offset), expected[offset:])
+		checkStored(2 * enospcBlock)
+		var pathErr *os.PathError
+		if !errors.Is(err, syscall.ENOSPC) || !errors.As(err, &pathErr) || pathErr.Op != "write" ||
+			pathErr.Path != filepath.Join(root, "data") || n != 0 {
+			t.Fatalf("%s: count=%d, want 0 and write PathError wrapping ENOSPC, got %T %v", phase, n, err, err)
+		}
+		t.Logf("%s: %T, errno=%d, count=%d, stored=%d, exact bytes verified", phase, err, syscall.ENOSPC, n, 2*enospcBlock)
+	}
+	// Go 1.26.0's os.File.WriteAt checks the pwrite error before adding its count.
+	checkFull("partial", enospcBlock)
+	checkFull("zero progress", 2*enospcBlock)
+	if err := backend.Remove(ctx, "filler"); err != nil {
+		t.Fatal(err)
+	}
+	n, err := h.Write(ctx, 2*enospcBlock, expected[2*enospcBlock:])
+	if n != enospcBlock || err != nil {
+		t.Fatalf("retry: count=%d error=%v", n, err)
+	}
+	checkStored(3 * enospcBlock)
+	t.Logf("retry: count=%d, stored=%d, exact bytes verified", n, 3*enospcBlock)
+}
+
+func TestPortLocalVolumeEnospcWire(t *testing.T) {
+	root, expected := enospcVolume(t)
+	fc, _, session, tree := localDiskFixtureAt(t, root)
+	messageID := uint64(3)
+	exchange := func(req []byte, status uint32) []byte {
+		t.Helper()
+		binary.LittleEndian.PutUint64(req[24:], messageID)
+		mustWrite(t, fc, req)
+		h, reply := readReply(t, fc)
+		if h.Status != status || h.MessageId != messageID || h.Command != binary.LittleEndian.Uint16(req[12:]) {
+			t.Fatalf("command %d: status %#x, message %d, want %#x and %d", h.Command, h.Status, h.MessageId, status, messageID)
+		}
+		messageID++
+		return reply[wire.HeaderSize:]
+	}
+	opened := exchange(buildCreate(session, tree, "data", wire.FileOpen), wire.StatusSuccess)
+	if len(opened) < 80 {
+		t.Fatalf("short CREATE response: %d bytes", len(opened))
+	}
+	id := [16]byte(opened[64:80])
+	write := func(phase string, offset int, data []byte, status uint32) {
+		t.Helper()
+		got := exchange(buildWrite(session, tree, id, uint64(offset), data), status)
+		want := []byte{9, 0, 0, 0, 0, 0, 0, 0}
+		if status == wire.StatusSuccess {
+			want = wire.WriteResponseAppend(nil, uint32(len(data)))
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("%s WRITE body: %x, want %x", phase, got, want)
+		}
+		t.Logf("%s WRITE: status=0x%08x, body=%x", phase, status, got)
+	}
+	read := func(length int) {
+		t.Helper()
+		body := exchange(buildRead(session, tree, id, 0, uint32(length)), wire.StatusSuccess)
+		if len(body) != 16+length || binary.LittleEndian.Uint32(body[4:]) != uint32(length) ||
+			!bytes.Equal(body[16:], expected[:length]) {
+			t.Fatalf("READ: want %d exact bytes, got a %d-byte response body", length, len(body))
+		}
+		checkEnospcBytes(t, root, expected[:length])
+		t.Logf("stored=%d, exact bytes verified over SMB and on disk", length)
+	}
+	write("seed", 0, expected[:enospcBlock], wire.StatusSuccess)
+	write("partial", enospcBlock, expected[enospcBlock:], wire.StatusAccessDenied)
+	read(2 * enospcBlock)
+	write("zero progress", 2*enospcBlock, expected[2*enospcBlock:], wire.StatusAccessDenied)
+	read(2 * enospcBlock)
+	if err := os.Remove(filepath.Join(root, "filler")); err != nil {
+		t.Fatal(err)
+	}
+	write("retry", 2*enospcBlock, expected[2*enospcBlock:], wire.StatusSuccess)
+	read(3 * enospcBlock)
+	exchange(buildClose(session, tree, id), wire.StatusSuccess)
+}

@@ -32,6 +32,28 @@ A custom disk backend also attempted nonrecursive removal of a delete-pending di
 
 The same replay at `2c00122` passed against the managed and pinned Go servers on native NTFS on Windows Server 2022 (20348.587) and 2025 (26100.32230). Each reproduced the collision, rejected the retired handle, read back the original marker and removed the directory after it became empty.
 
+## Local-volume ENOSPC
+
+Run the paired replay on Linux with 4 KiB pages, unprivileged user and mount namespaces, Go 1.26.0, and the .NET 10 SDK.
+
+```sh
+tests/Smb.Server.Tests/compare-local-volume-enospc.sh
+```
+
+The runner verifies and extracts the pinned go-smb-server archive and builds both implementations before mounting scratch space. It creates a fresh 1 MiB tmpfs in a private mount namespace for each of the four runs. After verifying all 256 pages are free, it writes a 254-page filler. A successful 4,096-byte seed WRITE to `data` leaves one page of free space. An 8,192-byte WRITE at offset 4,096 crosses the capacity boundary. A second WRITE of the remaining page at offset 8,192 runs against the full volume. Removing the filler lets that exact request succeed on the original handle. The seed, first payload page and second payload page use distinct repeated bytes (`53`, `61`, `62` in hex). [Runner](../compare-local-volume-enospc.sh) · [Pinned Go replay](local_volume_enospc_linux_test.go) · [Managed direct replay](../../Smb.Server.Vfs.Tests/LocalVolumeEnospc.cs)
+
+Observed on Linux x64 `6.8.0-138-generic` with pinned go-smb-server `d07dc723`, Go `1.26.0`, and managed `a046c1c` with SDK `10.0.114` and runtime `10.0.14`.
+
+| WRITE | Go public `vfs.Handle.Write` | Managed public `IHandle.Write` | Stored bytes on both |
+| --- | --- | --- | --- |
+| 8,192 bytes at offset 4,096 with one page free | Count 0, `*os.PathError` with operation `write` and `errors.Is(err, syscall.ENOSPC)` | `System.IO.IOException`, `HResult` 28, count unavailable | 8,192 bytes, seed plus the first 4,096 bytes of the request |
+| 4,096 bytes at offset 8,192 with zero pages free | Count 0, same error | Same exception and HResult, count unavailable | 8,192 bytes, byte-for-byte identical to the prior readback |
+| Retry at offset 8,192 after removing the filler | Count 4,096, nil error | Count 4,096 | 12,288 bytes, all three pages verified |
+
+The Go count represents the value returned by `os.File.WriteAt`, which checks the error from its internal positional write before adding that call's count. Both runs verified the completed prefix through handle `Stat` and a separate disk read. [Pinned local backend](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/vfs.go#L221-L223) · [Go 1.26.0 `WriteAt`](https://github.com/golang/go/blob/go1.26.0/src/os/file.go#L239-L261)
+
+On loopback SMB 3.0.2, both LocalBackend shares returned `STATUS_ACCESS_DENIED` (`0xc0000022`) and the eight-byte error body `09 00 00 00 00 00 00 00` for both failed WRITEs. That body has no WRITE count field. READ on the same FileId and the backing file both returned the exact 8,192 bytes after each failed WRITE. The retry returned `STATUS_SUCCESS` with WRITE count 4,096. READ and the backing file then returned all 12,288 bytes. [SMB replay](local_volume_enospc_linux_test.go)
+
 ## Listener and logging
 
 Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run:

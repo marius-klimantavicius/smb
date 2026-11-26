@@ -7,6 +7,12 @@ using Smb.Server.Vfs;
 using Filetime = Smb.Wire.Filetime;
 using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
 
+if (args is ["--check-local-volume-enospc", var scratch])
+{
+    LocalVolumeEnospc.Run(scratch);
+    return;
+}
+
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),

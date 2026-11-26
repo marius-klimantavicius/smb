@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+
+if [[ $(uname -s) != Linux || $(getconf PAGESIZE) != 4096 ]] ||
+    ! unshare --user --map-root-user --mount --propagation private true; then
+    echo 'This fixture requires Linux with 4 KiB pages and a private user and mount namespace.' >&2
+    exit 1
+fi
+
+module=github.com/sonroyaalmerol/go-smb-server
+version=v0.2.1-0.20260715123731-d07dc723a292
+digest=fd3844ffb7b65c92490017a23fb6aa6cafe4f1fd3e83e22ce5c2ab6af208bbf0
+export GOTOOLCHAIN=go1.26.0
+cd "$stage"
+archive=$(go mod download -json "$module@$version" | python3 -c 'import json, sys; print(json.load(sys.stdin)["Zip"])')
+printf '%s  %s\n' "$digest" "$archive" | sha256sum --check
+unzip -q "$archive"
+cd "$stage/$module@$version"
+cp "$repo/tests/Smb.Server.Tests/Reference/"{directory_pages_test.go,local_volume_enospc_linux_test.go} smb/server/
+go test -c -o "$stage/server.test" ./smb/server
+
+for project in Smb.Server.Vfs.Tests Smb.Server.Tests; do
+    dotnet build "$repo/tests/$project/$project.csproj" -c Release --nologo --artifacts-path "$stage/managed"
+done
+
+unshare --user --map-root-user --mount --propagation private bash -s -- "$stage" <<'PRIVATE_MOUNT'
+set -euo pipefail
+stage=$1
+scratch="$stage/volume"
+host_pid=
+mkdir "$scratch"
+cleanup() {
+    if [[ -n $host_pid ]]; then
+        kill "$host_pid" 2>/dev/null || true
+        wait "$host_pid" 2>/dev/null || true
+    fi
+    if mountpoint -q "$scratch"; then
+        umount "$scratch"
+    fi
+}
+trap cleanup EXIT
+
+prepare_volume() {
+    mount -t tmpfs -o size=1M,nr_inodes=64,nodev,nosuid,noexec tmpfs "$scratch"
+    if [[ $(findmnt -n -o FSTYPE --mountpoint "$scratch") != tmpfs ||
+          $(stat -f -c '%S %b %a' "$scratch") != '4096 256 256' ]]; then
+        echo 'Expected a fresh 1 MiB tmpfs before allocating filler.' >&2
+        exit 1
+    fi
+    dd if=/dev/zero of="$scratch/filler" bs=4096 count=254 status=none
+    touch "$scratch/data"
+    if [[ $(stat -f -c '%a' "$scratch") != 2 ]]; then
+        echo 'Expected exactly two free pages before writing the seed.' >&2
+        exit 1
+    fi
+    echo "$1 on fresh 1 MiB tmpfs (two free pages before seed)"
+}
+
+export SMB_ENOSPC_ROOT="$scratch" SMB_FIXTURE_ENDPOINT=
+test_bin="$stage/server.test"
+managed="$stage/managed/bin"
+
+prepare_volume 'Pinned Go direct VFS'
+"$test_bin" -test.v -test.timeout=20s -test.run='^TestPortLocalVolumeEnospcDirect$'
+umount "$scratch"
+
+prepare_volume 'Managed direct VFS'
+dotnet "$managed/Smb.Server.Vfs.Tests/release/Smb.Server.Vfs.Tests.dll" --check-local-volume-enospc "$scratch"
+umount "$scratch"
+
+prepare_volume 'Pinned Go SMB WRITE'
+"$test_bin" -test.v -test.timeout=20s -test.run='^TestPortLocalVolumeEnospcWire$'
+umount "$scratch"
+
+prepare_volume 'Managed SMB WRITE'
+dotnet "$managed/Smb.Server.Tests/release/Smb.Server.Tests.dll" --serve-go-fixture "$scratch" >"$stage/host.log" 2>&1 &
+host_pid=$!
+for ((attempt=0; attempt<100; attempt++)); do
+    SMB_FIXTURE_ENDPOINT=$(sed -n 's/^SMB server listening on //p' "$stage/host.log")
+    if [[ -n $SMB_FIXTURE_ENDPOINT ]] || ! kill -0 "$host_pid" 2>/dev/null; then
+        break
+    fi
+    sleep 0.1
+done
+if [[ -z $SMB_FIXTURE_ENDPOINT ]]; then
+    cat "$stage/host.log" >&2
+    exit 1
+fi
+"$test_bin" -test.v -test.timeout=20s -test.run='^TestPortLocalVolumeEnospcWire$'
+PRIVATE_MOUNT

@@ -19,11 +19,17 @@ import (
 
 func localDiskFixture(t *testing.T) (*transport.FramedConn, string, uint64, uint32) {
 	t.Helper()
+	return localDiskFixtureAt(t, "")
+}
+
+func localDiskFixtureAt(t *testing.T, root string) (*transport.FramedConn, string, uint64, uint32) {
+	t.Helper()
 	endpoint := os.Getenv("SMB_FIXTURE_ENDPOINT")
-	var root string
 	var client net.Conn
 	if endpoint == "" {
-		root = t.TempDir()
+		if root == "" {
+			root = t.TempDir()
+		}
 		backend, err := vfs.NewLocalBackend(root)
 		if err != nil {
 			t.Fatal(err)
@@ -32,7 +38,9 @@ func localDiskFixture(t *testing.T) (*transport.FramedConn, string, uint64, uint
 		client, peer = newPipeConns()
 		t.Cleanup(serveOn(newTestServer(backend), peer))
 	} else {
-		root = os.Getenv("SMB_FIXTURE_ROOT")
+		if root == "" {
+			root = os.Getenv("SMB_FIXTURE_ROOT")
+		}
 		if root == "" {
 			t.Fatal("missing fixture root")
 		}
