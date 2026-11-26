@@ -128,7 +128,7 @@ internal static class FilePattern
                     if (token == '\\' && allowEscape)
                     {
                         if (chunk.IsEmpty)
-                            throw BadPattern(originalPattern);
+                            throw new BadPatternException(originalPattern);
                         token = chunk[0];
                         chunk = chunk[1..];
                     }
@@ -169,11 +169,11 @@ internal static class FilePattern
     private static int ReadClassRune(ref ReadOnlySpan<byte> chunk, bool allowEscape, string originalPattern)
     {
         if (chunk.IsEmpty || chunk[0] is (byte)'-' or (byte)']')
-            throw BadPattern(originalPattern);
+            throw new BadPatternException(originalPattern);
         if (chunk[0] == '\\' && allowEscape)
             chunk = chunk[1..];
         if (Rune.DecodeFromUtf8(chunk, out Rune rune, out int length) != OperationStatus.Done || length == chunk.Length)
-            throw BadPattern(originalPattern);
+            throw new BadPatternException(originalPattern);
 
         chunk = chunk[length..];
         return rune.Value;
@@ -186,6 +186,8 @@ internal static class FilePattern
         return status == OperationStatus.Done ? rune.Value : Rune.ReplacementChar.Value;
     }
 
-    private static ArgumentException BadPattern(string pattern) =>
-        new($"vfs: bad search pattern \"{pattern}\": syntax error in pattern", nameof(pattern));
+    private sealed class BadPatternException(string pattern) : ArgumentException(null, nameof(pattern))
+    {
+        public override string Message { get; } = $"vfs: bad search pattern {GoText.Quote(pattern)}: syntax error in pattern";
+    }
 }

@@ -13,6 +13,30 @@ import (
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
 )
 
+func TestPortLocalPatternDiagnostic(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "entry"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	backend, err := vfs.NewLocalBackend(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := backend.Open(ctx, vfs.OpenOptions{Disposition: vfs.DispositionOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close(ctx)
+	for _, err := range dir.Enumerate(ctx, "[é\"\t\n") {
+		if !errors.Is(err, filepath.ErrBadPattern) || err.Error() != "vfs: bad search pattern \"[é\\\"\\t\\n\": syntax error in pattern" {
+			t.Fatalf("unexpected pattern error: %v", err)
+		}
+		return
+	}
+	t.Fatal("expected a pattern error")
+}
+
 func TestPortLocalPartialTimestamps(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()

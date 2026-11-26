@@ -746,6 +746,9 @@ static void FilePatterns()
         Check(directory.Enumerate("*[�]").Any(entry => entry.Name == "é"));
         File.WriteAllText(Path.Combine(root.Path, "z"), "");
         Throws<ArgumentException>(() => directory.Enumerate("z*[").ToArray());
+        var error = Throws<ArgumentException>(() => directory.Enumerate("[é\"\t\n").ToArray());
+        Check(error.ParamName == "pattern");
+        Check(error.Message == """vfs: bad search pattern "[é\"\t\n": syntax error in pattern""");
     }
     finally
     {
