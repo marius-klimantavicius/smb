@@ -135,6 +135,12 @@ public sealed record EncryptionKey(EncryptionType Type, [property: JsonIgnore] b
 
     internal static EncryptionKey Read(AsnReader parent)
     {
+        var (type, bytes) = ReadValue(parent);
+        return new(type, bytes.ToArray());
+    }
+
+    internal static (EncryptionType Type, ReadOnlyMemory<byte> Value) ReadValue(AsnReader parent)
+    {
         AsnReader sequence = parent.ReadSequence();
         var type = (EncryptionType)KerberosAsn.ReadInt(sequence, 0);
         AsnReader value = KerberosAsn.ReadField(sequence, 1);
@@ -142,7 +148,7 @@ public sealed record EncryptionKey(EncryptionType Type, [property: JsonIgnore] b
         if (!value.TryReadPrimitiveOctetString(out ReadOnlyMemory<byte> bytes))
             throw new AsnContentException("Expected the encryption key as a primitive octet string.");
         value.ThrowIfNotEmpty();
-        return new(type, bytes.ToArray());
+        return (type, bytes);
     }
 
     internal void Write(AsnWriter writer)
@@ -254,6 +260,9 @@ public sealed record HostAddress(int Type, byte[] Address)
     /// <summary>Decodes a DER HostAddresses sequence in wire order.</summary>
     public static IReadOnlyList<HostAddress> DecodeSequence(ReadOnlyMemory<byte> encoding)
         => KerberosAsn.Decode(encoding, ReadSequence);
+
+    internal static IReadOnlyList<HostAddress>? ReadOptionalSequence(AsnReader reader, int tag)
+        => KerberosAsn.HasField(reader, tag) ? KerberosAsn.Read(reader, tag, ReadSequence) : null;
 
     /// <summary>Encodes a DER HostAddresses sequence. A null or empty list yields an empty sequence.</summary>
     public static byte[] EncodeSequence(IReadOnlyList<HostAddress>? addresses)
@@ -392,10 +401,20 @@ public sealed record AuthorizationData(int Type, byte[] Data)
 
     private static AuthorizationData Read(AsnReader parent)
     {
+        var (type, value) = ReadValue(parent);
+        return new(type, value.ToArray());
+    }
+
+    private static (int Type, ReadOnlyMemory<byte> Data) ReadValue(AsnReader parent)
+    {
         AsnReader entry = parent.ReadSequence();
-        var result = new AuthorizationData(KerberosAsn.ReadInt(entry, 0), KerberosAsn.ReadOctets(entry, 1));
+        int type = KerberosAsn.ReadInt(entry, 0);
+        AsnReader value = KerberosAsn.ReadField(entry, 1);
+        if (!value.TryReadPrimitiveOctetString(out ReadOnlyMemory<byte> bytes))
+            throw new AsnContentException("Expected a primitive authorization data octet string.");
+        value.ThrowIfNotEmpty();
         entry.ThrowIfNotEmpty();
-        return result;
+        return (type, bytes);
     }
 
     private void Write(AsnWriter writer)
@@ -408,12 +427,22 @@ public sealed record AuthorizationData(int Type, byte[] Data)
     }
 
     internal static IReadOnlyList<AuthorizationData> ReadSequence(AsnReader parent)
+        => ReadEntries(parent.ReadSequence());
+
+    internal static IReadOnlyList<AuthorizationData> ReadEntries(AsnReader sequence)
     {
         var items = new List<AuthorizationData>();
-        AsnReader sequence = parent.ReadSequence();
         while (sequence.HasData)
             items.Add(Read(sequence));
         return items.AsReadOnly();
+    }
+
+    internal static IReadOnlyList<int> ReadTypes(AsnReader sequence)
+    {
+        var types = new List<int>();
+        while (sequence.HasData)
+            types.Add(ReadValue(sequence).Type);
+        return types.AsReadOnly();
     }
 
     internal static void WriteSequence(AsnWriter writer, IReadOnlyList<AuthorizationData> data)

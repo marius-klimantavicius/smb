@@ -115,11 +115,82 @@ CheckKeyGeneration(args[0]);
 CheckPasswordKeys(args[0]);
 CheckProfileSalts(args[0]);
 CheckProfileHashFactory();
+CheckStandaloneProtocolCodecs(args[0]);
 await CheckConfigurationListsAsync(args[0]);
 await CheckClientConfigAsync(args[0]);
 await CheckHttpTransportAsync(client);
 await CheckHttpRedirectCallbackAsync(client);
 return await CheckMetadataAndLogging(args[0]);
+
+static void CheckStandaloneProtocolCodecs(string fixtures)
+{
+    var time = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+    var flags = new KerberosFlags([0x80, 0, 0, 0, 8], 37);
+    var key = new EncryptionKey((EncryptionType)(-123), [0, 0xff]);
+    var service = new PrincipalName(PrincipalNameType.ServiceInstance, "HTTP/host.port.test");
+    const string realm = "PORT.TEST";
+    var first = new HostAddress(2, [192, 0, 2, 1]);
+    HostAddress[] populated = [first, new(20, [0, 0xff]), first];
+    foreach (string line in File.ReadLines(Path.Combine(fixtures, "standalone-protocol-codecs.txt")).Where(line => !line.StartsWith('#')))
+    {
+        string[] row = line.Split('\t');
+        string state = row[1];
+        byte[] der = Convert.FromHexString(row[2]);
+        HostAddress[]? addresses = state switch { "empty" => [], "addresses-only" or "populated" => populated, _ => null };
+        switch (row[0])
+        {
+            case "ticket-part":
+                var ticket = KerberosTicketPartMetadata.Decode(der);
+                bool hasOptionalTimes = state == "populated";
+                bool hasAuthorization = state is "empty" or "authorization-only" or "populated";
+                int[] types = state is "authorization-only" or "populated" ? [1, -7, 1] : [];
+                if (ticket.Flags != flags || ticket.KeyType != key.Type || ticket.ClientRealm != realm ||
+                    ticket.Client.Type != PrincipalNameType.Principal || !ticket.Client.Components.SequenceEqual(new[] { "alice", "" }) ||
+                    ticket.Transited.Type != -1 || ticket.AuthTime != time || ticket.EndTime != time.AddHours(1) ||
+                    ticket.EncodedStartTime != (hasOptionalTimes ? time.AddSeconds(1) : null) ||
+                    ticket.StartTime != (hasOptionalTimes ? time.AddSeconds(1) : time) ||
+                    ticket.RenewUntil != (hasOptionalTimes ? time.AddHours(2) : null) ||
+                    ticket.HasAuthorizationData != hasAuthorization || !ticket.AuthorizationDataTypes.SequenceEqual(types))
+                    throw new InvalidOperationException($"Unexpected standalone ticket metadata for {state}.");
+                Array.Clear(der);
+                Bytes([0, 0xff, 0x80], ticket.Transited.Contents);
+                CheckAddresses(ticket.HasAddresses, ticket.Addresses);
+                break;
+            case "kdc-request-body":
+                var body = new KdcRequestBody(realm, time.AddHours(1), 42, [EncryptionType.Aes128CtsHmacSha1])
+                {
+                    Options = flags, Addresses = addresses
+                };
+                Bytes(der, body.Encode());
+                var decodedBody = KdcRequestBody.Decode(der);
+                CheckAddresses(decodedBody.HasAddresses, decodedBody.Addresses);
+                Bytes(der, decodedBody.Encode());
+                foreach (KdcRequestType kind in new[] { KdcRequestType.Authentication, KdcRequestType.TicketGranting })
+                {
+                    var request = KdcRequest.Decode(new KdcRequest(kind, body).Encode());
+                    CheckAddresses(request.Body.HasAddresses, request.Body.Addresses);
+                    Bytes(der, request.Body.Encode());
+                }
+                break;
+            case "kdc-reply-part":
+                var reply = new KdcReplyPart(key, 42, flags, time, time.AddHours(1), realm, service) { Addresses = addresses };
+                Bytes(der, reply.Encode());
+                var decodedReply = KdcReplyPart.Decode(der);
+                CheckAddresses(decodedReply.HasAddresses, decodedReply.Addresses);
+                Bytes(der, decodedReply.Encode());
+                break;
+            default:
+                throw new InvalidOperationException($"Unexpected standalone protocol vector {row[0]}.");
+        }
+
+        void CheckAddresses(bool present, IReadOnlyList<HostAddress> actual)
+        {
+            if (present != (addresses is not null) || actual.Count != (addresses?.Length ?? 0) ||
+                (addresses is not null && !actual.Zip(addresses).All(pair => pair.First.Matches(pair.Second))))
+                throw new InvalidOperationException($"Unexpected address sequence for {row[0]} {state}.");
+        }
+    }
+}
 
 static async Task CheckHttpTransportAsync(KerberosClient kerberos)
 {

@@ -68,7 +68,7 @@ public sealed class KerberosCredentialInfoMetadata
     internal static KerberosCredentialInfoMetadata Read(AsnReader reader)
     {
         AsnReader sequence = reader.ReadSequence();
-        var result = new KerberosCredentialInfoMetadata(KerberosAsn.Read(sequence, 0, ReadKeyType))
+        var result = new KerberosCredentialInfoMetadata(KerberosAsn.Read(sequence, 0, static field => EncryptionKey.ReadValue(field).Type))
         {
             ClientRealm = ReadRealm(sequence, 1),
             Client = KerberosAsn.HasField(sequence, 2) ? KerberosAsn.Read(sequence, 2, PrincipalName.Read) : null,
@@ -83,18 +83,6 @@ public sealed class KerberosCredentialInfoMetadata
         };
         sequence.ThrowIfNotEmpty();
         return result;
-    }
-
-    private static EncryptionType ReadKeyType(AsnReader field)
-    {
-        AsnReader key = field.ReadSequence();
-        var type = (EncryptionType)KerberosAsn.ReadInt(key, 0);
-        AsnReader value = KerberosAsn.ReadField(key, 1);
-        if (!value.TryReadPrimitiveOctetString(out _))
-            throw new AsnContentException("Expected a primitive encryption key octet string.");
-        value.ThrowIfNotEmpty();
-        key.ThrowIfNotEmpty();
-        return type;
     }
 
     private static string ReadRealm(AsnReader sequence, int tag) => KerberosAsn.HasField(sequence, tag)

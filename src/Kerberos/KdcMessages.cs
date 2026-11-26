@@ -126,12 +126,25 @@ public enum KdcRequestType { Authentication = 10, TicketGranting = 12 }
 
 public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonce, IReadOnlyList<EncryptionType> EncryptionTypes)
 {
+    private IReadOnlyList<HostAddress>? addresses;
+
     public KerberosFlags Options { get; init; }
     public PrincipalName? Client { get; init; }
     public PrincipalName? Service { get; init; }
     public DateTimeOffset? From { get; init; }
     public DateTimeOffset? RenewUntil { get; init; }
-    public IReadOnlyList<HostAddress> Addresses { get; init; } = [];
+
+    /// <summary>Gets the client addresses. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
+    [AllowNull]
+    public IReadOnlyList<HostAddress> Addresses
+    {
+        get => addresses ?? [];
+        init => addresses = value;
+    }
+
+    /// <summary>Whether the addresses field is present, including an empty sequence.</summary>
+    public bool HasAddresses => addresses is not null;
+
     public EncryptedData? EncryptedAuthorizationData { get; init; }
     public IReadOnlyList<Ticket> AdditionalTickets { get; init; } = [];
 
@@ -162,6 +175,9 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
         if (renewal)
             flags = flags.With(KerberosIana.FlagIndex.Renew);
 
+        IReadOnlyList<HostAddress> addresses = defaults.NoAddresses ? []
+            : [.. HostAddress.GetLocalAddresses(), .. defaults.ExtraAddresses.Select(HostAddress.FromIpAddress)];
+
         // The pinned AS request constructor uses 48 hours whenever renewal is configured.
         return new(realm, now.Add(defaults.TicketLifetimeForRequest), (uint)RandomNumberGenerator.GetInt32(int.MaxValue), types)
         {
@@ -169,7 +185,7 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
             Client = client,
             Service = service,
             RenewUntil = hasRenewLifetime ? now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetimeForRequest) : null,
-            Addresses = defaults.NoAddresses ? [] : [.. HostAddress.GetLocalAddresses(), .. defaults.ExtraAddresses.Select(HostAddress.FromIpAddress)]
+            Addresses = addresses.Count == 0 ? null : addresses
         };
     }
 
@@ -207,8 +223,7 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
                 items.Add((EncryptionType)checked((int)list.ReadInteger()));
             return items.AsReadOnly();
         });
-        IReadOnlyList<HostAddress> addresses = KerberosAsn.HasField(sequence, 9)
-            ? KerberosAsn.Read(sequence, 9, HostAddress.ReadSequence) : [];
+        IReadOnlyList<HostAddress>? addresses = HostAddress.ReadOptionalSequence(sequence, 9);
         EncryptedData? encrypted = KerberosAsn.HasField(sequence, 10)
             ? KerberosAsn.Read(sequence, 10, EncryptedData.Read) : null;
         IReadOnlyList<Ticket> additional = KerberosAsn.HasField(sequence, 11)
@@ -241,8 +256,8 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
             using (writer.PushSequence())
                 foreach (EncryptionType type in EncryptionTypes)
                     writer.WriteInteger((int)type);
-            if (Addresses.Count != 0)
-                KerberosAsn.Write(writer, 9, field => HostAddress.WriteSequence(field, Addresses));
+            if (addresses is { } clientAddresses)
+                KerberosAsn.Write(writer, 9, field => HostAddress.WriteSequence(field, clientAddresses));
             if (EncryptedAuthorizationData is not null)
                 KerberosAsn.Write(writer, 10, EncryptedAuthorizationData.Write);
             if (AdditionalTickets.Count != 0)
@@ -574,13 +589,24 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
 {
     private int applicationTag = KerberosIana.ApplicationTag.EncASRepPart;
     private int encodingApplicationTag = KerberosIana.ApplicationTag.EncASRepPart;
+    private IReadOnlyList<HostAddress>? addresses;
     private IReadOnlyList<PreauthenticationData>? preauthentication;
 
     public IReadOnlyList<KdcLastRequest> LastRequests { get; init; } = [];
     public DateTimeOffset? KeyExpiration { get; init; }
     public DateTimeOffset? StartTime { get; init; }
     public DateTimeOffset? RenewUntil { get; init; }
-    public IReadOnlyList<HostAddress> Addresses { get; init; } = [];
+
+    /// <summary>Gets the client addresses. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
+    [AllowNull]
+    public IReadOnlyList<HostAddress> Addresses
+    {
+        get => addresses ?? [];
+        init => addresses = value;
+    }
+
+    /// <summary>Whether the addresses field is present, including an empty sequence.</summary>
+    public bool HasAddresses => addresses is not null;
 
     /// <summary>Gets the encrypted PA-DATA entries. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
     [AllowNull]
@@ -629,8 +655,8 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
             KerberosAsn.WriteTime(writer, 8, RenewUntil.Value);
         KerberosAsn.WriteString(writer, 9, ServiceRealm);
         KerberosAsn.Write(writer, 10, Service.Write);
-        if (Addresses.Count > 0)
-            KerberosAsn.Write(writer, 11, field => HostAddress.WriteSequence(field, Addresses));
+        if (addresses is { } clientAddresses)
+            KerberosAsn.Write(writer, 11, field => HostAddress.WriteSequence(field, clientAddresses));
         PreauthenticationData.WriteOptionalSequence(writer, 12, preauthentication);
     });
 
@@ -662,8 +688,7 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
         DateTimeOffset? renew = KerberosAsn.ReadOptionalTime(sequence, 8);
         string realm = KerberosAsn.ReadString(sequence, 9);
         PrincipalName service = KerberosAsn.Read(sequence, 10, PrincipalName.Read);
-        IReadOnlyList<HostAddress> addresses = KerberosAsn.HasField(sequence, 11)
-            ? KerberosAsn.Read(sequence, 11, HostAddress.ReadSequence) : [];
+        IReadOnlyList<HostAddress>? addresses = HostAddress.ReadOptionalSequence(sequence, 11);
         var data = PreauthenticationData.ReadOptionalSequence(sequence, 12);
         sequence.ThrowIfNotEmpty();
         // Copy the session key only after validating the rest of the decrypted reply.

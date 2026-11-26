@@ -8,6 +8,7 @@ internal static class MessageCodecTests
         CheckApplicationReplyError();
         CheckProtectedBodies();
         CheckTransitedEncoding();
+        CheckTicketPartStructure();
     }
 
     private static void CheckApplicationReplyError()
@@ -99,6 +100,30 @@ internal static class MessageCodecTests
             Equal(expected.Type, decoded.Type);
             Equal(Convert.ToHexString(expected.Contents), Convert.ToHexString(decoded.Contents));
             Equal(Convert.ToHexString(der), Convert.ToHexString(decoded.Encode()));
+        }
+    }
+
+    private static void CheckTicketPartStructure()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "standalone-protocol-codecs.txt");
+        string fixture = File.ReadLines(path).Single(line => line.StartsWith("ticket-part\tpopulated\t", StringComparison.Ordinal));
+        byte[] der = Convert.FromHexString(fixture.Split('\t')[2]);
+        byte[] trailing = [.. der, 0];
+        Throws<AsnContentException>(() => KerberosTicketPartMetadata.Decode(trailing));
+        Throws<AsnContentException>(() => KerberosTicketPartMetadata.Decode(der.AsMemory(0, der.Length - 1)));
+
+        RejectWrongOctetStringTag("A104040200FFA20B"); // Required ticket key
+        RejectWrongOctetStringTag("A1020400300B"); // Empty authorization data entry
+
+        void RejectWrongOctetStringTag(string field)
+        {
+            byte[] malformed = der.ToArray();
+            int offset = malformed.AsSpan().IndexOf(Convert.FromHexString(field));
+            if (offset < 0)
+                throw new InvalidOperationException("The ticket fixture does not contain the expected field.");
+            malformed[offset + 2] = 0x03;
+            Throws<AsnContentException>(() => KerberosTicketPartMetadata.Decode(malformed));
+            Throws<AsnContentException>(() => EncryptedTicketPart.Decode(malformed));
         }
     }
 

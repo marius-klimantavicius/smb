@@ -91,9 +91,18 @@ internal sealed record EncryptedTicketPart(
 {
     internal static EncryptedTicketPart Decode(ReadOnlyMemory<byte> encoding)
     {
-        AsnReader sequence = KerberosAsn.ReadApplication(encoding, 3, allowPadding: true);
+        WireFields fields = Read(encoding, allowPadding: true);
+        IReadOnlyList<AuthorizationData> data = fields.AuthorizationData is { } entries
+            ? Smb.Kerberos.AuthorizationData.ReadEntries(entries) : [];
+        return new(fields.Flags, new(fields.KeyType, fields.KeyValue.ToArray()), fields.ClientRealm, fields.Client,
+            fields.Transited, fields.AuthTime, fields.StartTime, fields.EndTime, fields.RenewUntil, fields.Addresses ?? [], data);
+    }
+
+    internal static WireFields Read(ReadOnlyMemory<byte> encoding, bool allowPadding)
+    {
+        AsnReader sequence = KerberosAsn.ReadApplication(encoding, KerberosIana.ApplicationTag.EncTicketPart, allowPadding);
         KerberosFlags flags = KerberosAsn.ReadFlags(sequence, 0);
-        EncryptionKey key = KerberosAsn.Read(sequence, 1, EncryptionKey.Read);
+        var (keyType, keyValue) = KerberosAsn.Read(sequence, 1, EncryptionKey.ReadValue);
         string realm = KerberosAsn.ReadString(sequence, 2);
         PrincipalName client = KerberosAsn.Read(sequence, 3, PrincipalName.Read);
         TransitedEncoding transited = KerberosAsn.Read(sequence, 4, TransitedEncoding.Read);
@@ -101,13 +110,17 @@ internal sealed record EncryptedTicketPart(
         DateTimeOffset? startTime = KerberosAsn.ReadOptionalTime(sequence, 6);
         DateTimeOffset endTime = KerberosAsn.ReadTime(sequence, 7);
         DateTimeOffset? renew = KerberosAsn.ReadOptionalTime(sequence, 8);
-        IReadOnlyList<HostAddress> addresses = KerberosAsn.HasField(sequence, 9)
-            ? KerberosAsn.Read(sequence, 9, HostAddress.ReadSequence) : [];
-        IReadOnlyList<AuthorizationData> data = KerberosAsn.HasField(sequence, 10)
-            ? KerberosAsn.Read(sequence, 10, Smb.Kerberos.AuthorizationData.ReadSequence) : [];
+        IReadOnlyList<HostAddress>? addresses = HostAddress.ReadOptionalSequence(sequence, 9);
+        AsnReader? authorizationData = KerberosAsn.HasField(sequence, 10)
+            ? KerberosAsn.Read(sequence, 10, static field => field.ReadSequence()) : null;
         sequence.ThrowIfNotEmpty();
-        return new(flags, key, realm, client, transited, authTime, startTime, endTime, renew, addresses, data);
+        return new(flags, keyType, keyValue, realm, client, transited, authTime, startTime, endTime, renew,
+            addresses, authorizationData);
     }
+
+    internal readonly record struct WireFields(KerberosFlags Flags, EncryptionType KeyType, ReadOnlyMemory<byte> KeyValue,
+        string ClientRealm, PrincipalName Client, TransitedEncoding Transited, DateTimeOffset AuthTime, DateTimeOffset? StartTime,
+        DateTimeOffset EndTime, DateTimeOffset? RenewUntil, IReadOnlyList<HostAddress>? Addresses, AsnReader? AuthorizationData);
 }
 
 public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, DateTimeOffset Time, int Microseconds)
