@@ -410,7 +410,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         // The Go server checks each sentinel across the entire error chain in this order.
         if (HasCause<FileNotFoundException>(error) || HasCause<DirectoryNotFoundException>(error))
             return StatusObjectNameNotFound;
-        if (HasCause<ObjectNameCollisionException>(error))
+        if (HasCause<IOException>(error, IsNameCollision))
             return StatusObjectNameCollision;
         if (HasCause<UnauthorizedAccessException>(error))
             return StatusAccessDenied;
@@ -419,14 +419,29 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         return HasCause<EndOfStreamException>(error) ? StatusEndOfFile : StatusAccessDenied;
     }
 
-    private static bool HasCause<T>(Exception? error) where T : Exception
+    private static bool IsNameCollision(IOException error)
+    {
+        const int unixFileExists = 17; // EEXIST
+        const int windowsFileExists = unchecked((int)0x80070050);
+        const int windowsAlreadyExists = unchecked((int)0x800700b7);
+        return error is ObjectNameCollisionException || (OperatingSystem.IsWindows()
+            ? error.HResult is windowsFileExists or windowsAlreadyExists
+            : error.HResult == unixFileExists);
+    }
+
+    private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception
     {
         while (error is not null)
         {
-            if (error is T)
+            if (error is T cause && (matches is null || matches(cause)))
                 return true;
             if (error is AggregateException group)
-                return group.InnerExceptions.Any(HasCause<T>);
+            {
+                foreach (var inner in group.InnerExceptions)
+                    if (HasCause(inner, matches))
+                        return true;
+                return false;
+            }
             error = error.InnerException;
         }
         return false;

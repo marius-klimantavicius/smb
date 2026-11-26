@@ -21,9 +21,20 @@ import (
 
 type contextualErrorBackend struct{}
 
-func (contextualErrorBackend) Open(_ context.Context, opts vfs.OpenOptions) (vfs.Handle, error) {
+func (contextualErrorBackend) Open(ctx context.Context, opts vfs.OpenOptions) (vfs.Handle, error) {
 	var cause error
 	switch opts.Path {
+	case "transceive":
+		pipes := vfs.NewPipeBackend()
+		var calls byte
+		pipes.Register(opts.Path, func(input []byte) []byte {
+			calls++
+			if bytes.Equal(input, []byte{0}) {
+				return nil
+			}
+			return append(append([]byte{calls}, input...), 0xa5)
+		})
+		return pipes.Open(ctx, opts)
 	case "write-results":
 		return &portWriteResultHandle{file: []byte("........\x00"), returnZero: true, failAfterPrefix: true}, nil
 	case "byte-names":
@@ -34,6 +45,30 @@ func (contextualErrorBackend) Open(_ context.Context, opts vfs.OpenOptions) (vfs
 		cause = fs.ErrNotExist
 	case "exists":
 		cause = fs.ErrExist
+	case "native-exists", "wrapped-native-exists", "denied-native-exists", "missing-native-exists":
+		file, err := os.CreateTemp("", "smb-existing-*")
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(file.Name())
+		if err := file.Close(); err != nil {
+			return nil, err
+		}
+		reopened, err := os.OpenFile(file.Name(), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+		if err == nil {
+			reopened.Close()
+			return nil, errors.New("exclusive creation unexpectedly replaced the existing file")
+		}
+		switch opts.Path {
+		case "native-exists":
+			return nil, err
+		case "wrapped-native-exists":
+			cause = err
+		case "denied-native-exists":
+			cause = errors.Join(fs.ErrPermission, err)
+		case "missing-native-exists":
+			cause = errors.Join(err, fs.ErrNotExist)
+		}
 	case "permission":
 		cause = fs.ErrPermission
 	case "closed":
@@ -124,6 +159,20 @@ func TestPortWrappedBackendStatus(t *testing.T) {
 		path   string
 		status uint32
 	}{
+		{"native-exists", wire.StatusObjectNameCollision},
+		{"wrapped-native-exists", wire.StatusObjectNameCollision},
+		{"denied-native-exists", wire.StatusObjectNameCollision},
+		{"missing-native-exists", wire.StatusObjectNameNotFound},
+	} {
+		body := send(buildCreate(session, tree, tc.path, wire.FileCreate), uint64(i+3), tc.status)
+		if !bytes.Equal(body, []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+			t.Fatalf("CREATE %s: error body %x", tc.path, body)
+		}
+	}
+	for i, tc := range []struct {
+		path   string
+		status uint32
+	}{
 		{"missing", wire.StatusObjectNameNotFound},
 		{"missing-directory", wire.StatusObjectNameNotFound},
 		{"exists", wire.StatusObjectNameCollision},
@@ -135,7 +184,7 @@ func TestPortWrappedBackendStatus(t *testing.T) {
 		{"multiple-closed", wire.StatusInvalidHandle},
 		{"unknown", wire.StatusAccessDenied},
 	} {
-		send(buildCreate(session, tree, tc.path, wire.FileOpen), uint64(i+3), tc.status)
+		send(buildCreate(session, tree, tc.path, wire.FileOpen), uint64(i+7), tc.status)
 	}
 
 	opened := send(buildCreate(session, tree, "read-status", wire.FileOpen), 20, wire.StatusSuccess)
@@ -306,4 +355,50 @@ func TestPortBackendWriteAndFlush(t *testing.T) {
 	write(6, "g", wire.StatusEndOfFile, 0)
 	read("ABCDEFG.", 11)
 	exchange(buildClose(session, tree, fid), wire.StatusSuccess)
+}
+
+func TestPortPipeTransceiveLimits(t *testing.T) {
+	session, tree, send := openBackendFixture(t)
+	fid := [16]byte(send(buildCreate(session, tree, "transceive", wire.FileOpen), 3, wire.StatusSuccess)[64:80])
+	endian := binary.LittleEndian
+	messageID := uint64(4)
+	input := []byte{0x31, 0, 0xfe}
+	for _, tc := range []struct {
+		limit         uint32
+		input, output []byte
+	}{
+		{0, input, []byte{1, 0x31, 0, 0xfe, 0xa5}},
+		{4, input, []byte{2, 0x31, 0, 0xfe, 0xa5}},
+		{5, input, []byte{3, 0x31, 0, 0xfe, 0xa5}},
+		{6, input, []byte{4, 0x31, 0, 0xfe, 0xa5}},
+		{4096, []byte{0}, nil}, // A successful transaction can have an empty output buffer.
+		{2, nil, []byte{6, 0xa5}},
+	} {
+		hdr := wire.NewHeader(wire.CmdIoctl)
+		hdr.SessionId, hdr.TreeId, hdr.Credit = session, tree, 1
+		body := make([]byte, 56+max(1, len(tc.input)))
+		endian.PutUint16(body, 57)
+		endian.PutUint32(body[4:], wire.FSCTLPipeTransceive)
+		copy(body[8:24], fid[:])
+		if len(tc.input) > 0 {
+			endian.PutUint32(body[24:], wire.HeaderSize+56)
+			endian.PutUint32(body[28:], uint32(len(tc.input)))
+			copy(body[56:], tc.input)
+		}
+		endian.PutUint32(body[44:], tc.limit) // MaxOutputResponse
+		endian.PutUint32(body[48:], 1)        // SMB2_0_IOCTL_IS_FSCTL
+		got := send(append(hdr.Append(nil), body...), messageID, wire.StatusSuccess)
+		// The pinned parser propagates MaxOutputResponse to the response flags.
+		want := wire.IoctlResponseAppend(nil, wire.FSCTLPipeTransceive, fid, nil, tc.output, tc.limit)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("PIPE_TRANSCEIVE limit %d input %x: got %x, want %x", tc.limit, tc.input, got, want)
+		}
+		messageID++
+		got = send(buildRead(session, tree, fid, 0, 8), messageID, wire.StatusEndOfFile)
+		if !bytes.Equal(got, []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+			t.Fatalf("READ after PIPE_TRANSCEIVE limit %d: %x", tc.limit, got)
+		}
+		messageID++
+	}
+	send(buildClose(session, tree, fid), messageID, wire.StatusSuccess)
 }

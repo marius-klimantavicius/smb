@@ -188,13 +188,13 @@ if [[ $(uname -s) == Linux ]]; then
 fi
 echo "Verifying disk and in-memory file operations against the pinned Go server."
 SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
-    go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortBackendCloseErrors|TestPortShareRegistration"
+    go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortPipeTransceiveLimits|TestPortBackendCloseErrors|TestPortShareRegistration"
 
 start_host close-errors "$test_host" --serve-go-close-errors
 SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortBackendCloseErrors
 
 start_host backend-errors "$test_host" --serve-go-backend-errors
-SMB_FIXTURE_ENDPOINT="$endpoint" go_test 'TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush'
+SMB_FIXTURE_ENDPOINT="$endpoint" go_test 'TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortPipeTransceiveLimits'
 
 # The numbered roots keep even canonically equivalent share names on distinct directories.
 share_names=('docs' 'Docs' 'docs' 'Café' $'Cafe\u0301' 'ipc$' 'IPC$')

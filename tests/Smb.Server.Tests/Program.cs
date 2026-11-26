@@ -297,6 +297,9 @@ static async Task BackendFailures()
     await using var client = await Peer.ConnectGuestAsync(server);
     await client.TreeConnectAsync("share");
     await client.SendAsync(CmdCreate, Peer.CreateBody("retryable", FileOpen), expectedStatus: StatusAccessDenied);
+    foreach (string name in new[] { "native-exists", "wrapped-native-exists", "denied-native-exists" })
+        await client.SendAsync(CmdCreate, Peer.CreateBody(name, FileCreate), expectedStatus: StatusObjectNameCollision);
+    await client.SendAsync(CmdCreate, Peer.CreateBody("missing-native-exists", FileCreate), expectedStatus: StatusObjectNameNotFound);
     await client.SendAsync(CmdCreate, Peer.CreateBody("multiple-missing", FileOpen), expectedStatus: StatusObjectNameNotFound);
     await client.SendAsync(CmdCreate, Peer.CreateBody("closed", FileOpen), expectedStatus: StatusInvalidHandle);
 
@@ -516,10 +519,15 @@ internal sealed class CustomErrorBackend : IBackend
         options.Path switch
         {
             "write-results" => new WriteResultHandle(),
+            "transceive" => OpenCountingPipe(options, cancellationToken),
             "retryable" => throw new CustomBackendException(),
             "missing" => throw Context(new FileNotFoundException()),
             "missing-directory" => throw Context(new DirectoryNotFoundException()),
             "exists" => throw Context(new ObjectNameCollisionException(options.Path)),
+            "native-exists" => throw ExclusiveCreateError(),
+            "wrapped-native-exists" => throw Context(ExclusiveCreateError()),
+            "denied-native-exists" => throw Context(new AggregateException(new UnauthorizedAccessException(), ExclusiveCreateError())),
+            "missing-native-exists" => throw Context(new AggregateException(ExclusiveCreateError(), new FileNotFoundException())),
             "permission" => throw Context(new UnauthorizedAccessException()),
             "closed" => throw Context(new ObjectDisposedException(options.Path)),
             "eof" => throw Context(new EndOfStreamException()),
@@ -534,6 +542,28 @@ internal sealed class CustomErrorBackend : IBackend
         };
 
     private static IOException Context(Exception cause) => new("Opening backend file failed.", new IOException("Storage error.", cause));
+
+    private static IOException ExclusiveCreateError()
+    {
+        using var root = new Scratch();
+        string path = Path.Combine(root.Path, "existing");
+        File.WriteAllText(path, "seed");
+        try { using var file = File.Open(path, FileMode.CreateNew); }
+        catch (IOException error) { return error; }
+        throw new InvalidOperationException("Exclusive creation unexpectedly replaced the existing file.");
+    }
+
+    private static IHandle OpenCountingPipe(OpenOptions options, CancellationToken cancellationToken)
+    {
+        var pipes = new PipeBackend();
+        byte calls = 0;
+        pipes.Register(options.Path, input =>
+        {
+            calls++;
+            return input is [0] ? null : [calls, .. input, 0xa5];
+        });
+        return pipes.Open(options, cancellationToken);
+    }
 
     private sealed class Handle(string path) : IReadResultHandle, IPipeProcessor
     {
