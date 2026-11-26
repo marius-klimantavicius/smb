@@ -180,7 +180,7 @@ public sealed partial class SmbFile : Stream
                     new(0, (uint)amount, unchecked((ulong)(offset + sent)), fileId, 0, 0, 0, 0, 0, default, default), default);
                 uint count = await share.ExchangeFileAsync(CmdWrite, packet, cancellation,
                     static response => ClientResponseWire.DecodeWrite(response.Accept(CmdWrite).Span).Count, amount,
-                    writeBuffer: buffer.Slice(sent, amount), dataHandle: this)
+                    writeBuffer: buffer.Slice(sent, amount), requestHandle: this)
                     .ConfigureAwait(false);
                 // The Go-style APIs retry a successful zero-byte write at the same offset.
                 if (count > U32(packet.Body()[4..]) || (count == 0 && !retryEmptyWrite))
@@ -420,9 +420,7 @@ public sealed partial class SmbFile : Stream
 
                 try
                 {
-                    // go-smb2 encodes its cleared file ID as zero after a successful close.
-                    WireId fileId = state == HandleState.Closed ? default : id;
-                    foreach (SmbFileStat entry in await QueryDirectoryPageAsync(fileId, "*", cancellation).ConfigureAwait(false))
+                    foreach (SmbFileStat entry in await QueryDirectoryPageAsync("*", cancellation).ConfigureAwait(false))
                         directoryEntries.Enqueue(entry);
                 }
                 catch (SmbResponseException exception) when (exception.Status == StatusNoMoreFiles)
@@ -601,21 +599,20 @@ public sealed partial class SmbFile : Stream
     internal Task<IReadOnlyList<SmbFileStat>> QueryDirectoryAsync(string pattern, OperationCancellation token)
     {
         EnsureOpen();
-        return QueryDirectoryPageAsync(id, pattern, token);
+        return QueryDirectoryPageAsync(pattern, token);
     }
 
-    private async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryPageAsync(WireId fileId, string pattern,
-        OperationCancellation token)
+    private async Task<IReadOnlyList<SmbFileStat>> QueryDirectoryPageAsync(string pattern, OperationCancellation token)
     {
         int size = MaxTransactSize;
-        byte[] packet = ClientRequestWire.EncodeQueryDirectory(FileDirectoryInformation, 0, 0, fileId,
+        byte[] packet = ClientRequestWire.EncodeQueryDirectory(FileDirectoryInformation, 0, 0, id,
             (uint)size, pattern);
 
         return await share.ExchangeFileAsync(CmdQueryDirectory, packet, token, static response =>
         {
             ReadOnlyMemory<byte> output = InfoBuffer(response.Accept(CmdQueryDirectory), "query directory response");
             return DirectoryEntries(output.Span);
-        }, size).ConfigureAwait(false);
+        }, size, requestHandle: this).ConfigureAwait(false);
     }
 
     internal async Task<(ReadOnlyMemory<byte> Output, uint Status)> IoctlAsync(uint control,
@@ -742,7 +739,7 @@ public sealed partial class SmbFile : Stream
                     {
                         response.Accept(CmdRead);
                         return response.ReadLength;
-                    }, amount, readBuffer: destination, dataHandle: this).ConfigureAwait(false);
+                    }, amount, readBuffer: destination, requestHandle: this).ConfigureAwait(false);
                 }
                 catch (SmbResponseException error) when (error.Status == StatusEndOfFile && (!rawErrors || count != 0))
                 {
@@ -768,11 +765,18 @@ public sealed partial class SmbFile : Stream
             throw new SmbInternalException($"payload size {payloadSize} exceeds max transact size {MaxTransactSize}");
     }
 
-    // Go takes the READ/WRITE file ID after borrowing the credits for each chunk.
-    internal void ClearClosedDataFileId(Span<byte> body)
+    // go-smb2 samples the handle after acquiring credit for each data chunk or directory page.
+    internal void ClearClosedFileId(ushort command, Span<byte> body)
     {
-        if (state != HandleState.Open)
-            body.Slice(ClientRequestWire.DataFileIdOffset, 16).Clear();
+        if (state == HandleState.Open)
+            return;
+        int offset = command switch
+        {
+            CmdRead or CmdWrite => ClientRequestWire.DataFileIdOffset,
+            CmdQueryDirectory => ClientRequestWire.DirectoryFileIdOffset,
+            _ => throw new InvalidOperationException("Unexpected command for a deferred file ID.")
+        };
+        body.Slice(offset, 16).Clear();
     }
 
     private WireId GetFileId(bool allowClosed)

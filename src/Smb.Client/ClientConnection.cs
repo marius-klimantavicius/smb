@@ -146,7 +146,7 @@ internal sealed class ClientConnection : IAsyncDisposable
 
     internal async ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet, OperationCancellation cancellation,
         uint treeId = 0, uint shareFlags = 0, ushort requestCredits = 0, int payloadSize = 0,
-        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? dataHandle = null)
+        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null)
     {
         CancellationToken token = cancellation.Token;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, ended.Token);
@@ -157,7 +157,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             // The handshake and lifecycle commands charge one on the wire without borrowing from the local balance.
             if (command is not (CmdNegotiate or CmdSessionSetup or CmdTreeConnect or CmdTreeDisconnect or CmdLogoff or CmdClose))
                 borrowed = await credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
-            dataHandle?.ClearClosedDataFileId(packet.Body());
+            requestHandle?.ClearClosedFileId(command, packet.Body());
             ushort charge = Math.Max((ushort)1, borrowed);
             await writeGate.WaitAsync(operation.Token).ConfigureAwait(false);
             byte[] toSend;

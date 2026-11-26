@@ -83,6 +83,7 @@ internal static class ClientRequestWire
     }
 
     internal const int DataFileIdOffset = 16;
+    internal const int DirectoryFileIdOffset = 8;
 
     internal static byte[] EncodeRead(ClientReadRequest fields, ReadOnlySpan<byte> channelInformation)
     {
@@ -285,7 +286,7 @@ internal static class ClientRequestWire
         uint fileIndex, WireId fileId, uint outputBufferLength, string pattern)
     {
         byte[] name = Utf16(pattern);
-        byte[] packet = ClientFileWire.WithId(33, 32 + Math.Max(1, name.Length), 8, fileId);
+        byte[] packet = ClientFileWire.WithId(33, 32 + Math.Max(1, name.Length), DirectoryFileIdOffset, fileId);
         Span<byte> bytes = packet.Body();
         bytes[2] = fileInformationClass;
         bytes[3] = flags;

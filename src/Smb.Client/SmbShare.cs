@@ -702,19 +702,19 @@ public sealed partial class SmbShare : IAsyncDisposable
 
     internal ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet,
         OperationCancellation cancellation, int payloadSize = 0,
-        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? dataHandle = null)
+        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null)
     {
         if (tree.DisconnectState == SmbTree.State.Disposed)
             throw new SmbResponseException(StatusNetworkNameDeleted) { IsLocalTreeDisposal = true };
         return tree.Connection.ExchangeAsync(command, packet, cancellation, tree.Id, tree.Flags,
-            payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer, dataHandle: dataHandle);
+            payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer, requestHandle: requestHandle);
     }
 
     internal async ValueTask<T> ExchangeFileAsync<T>(ushort command, byte[] packet, OperationCancellation cancellation,
         Func<ClientResponse, T> decode, int payloadSize = 0, Memory<byte> readBuffer = default,
-        ReadOnlyMemory<byte> writeBuffer = default, SmbFile? dataHandle = null)
+        ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null)
     {
-        ClientResponse response = await ExchangeAsync(command, packet, cancellation, payloadSize, readBuffer, writeBuffer, dataHandle)
+        ClientResponse response = await ExchangeAsync(command, packet, cancellation, payloadSize, readBuffer, writeBuffer, requestHandle)
             .ConfigureAwait(false);
         // The receiver already applied the peer's grant. A failed file exchange also returns its original loan.
         bool succeeded = false;
