@@ -571,3 +571,68 @@ func TestWholeFileCanceledIO(t *testing.T) {
 		})
 	}
 }
+
+// A supplied connection can report a filesystem error unrelated to the remote path.
+type missingSourceConn struct{ net.Conn }
+
+func (c missingSourceConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err == io.EOF {
+		return n, os.ErrNotExist
+	}
+	return n, err
+}
+
+func TestRemoveAllWithMissingTransportSource(t *testing.T) {
+	client, server := deadlinePair(t)
+	go func() {
+		handshake(server)
+		receive(server, w.SMB2_CREATE)
+		server.Close()
+	}()
+	dialer := deadlineDialer()
+	session, err := dialer.Dial(missingSourceConn{client})
+	check(err)
+	share, err := session.Mount("fixture")
+	check(err)
+	err = share.RemoveAll("target")
+	path, ok := err.(*os.PathError)
+	if !ok || path.Op != "stat" || path.Path != "target" || os.IsNotExist(err) {
+		t.Fatalf("RemoveAll returned %v, want stat transport error", err)
+	}
+	transport, ok := path.Err.(*smb.TransportError)
+	if !ok || transport.Err != os.ErrNotExist {
+		t.Fatalf("stat cause = %v, want original error in TransportError", path.Err)
+	}
+}
+
+func TestRemoteFileErrorPredicates(t *testing.T) {
+	client, server := deadlinePair(t)
+	go handshake(server)
+	dialer := deadlineDialer()
+	session, err := dialer.Dial(client)
+	check(err)
+	share, err := session.Mount("fixture")
+	check(err)
+	for _, status := range []erref.NtStatus{erref.STATUS_OBJECT_NAME_COLLISION, erref.STATUS_OBJECT_NAME_NOT_FOUND,
+		erref.STATUS_OBJECT_PATH_NOT_FOUND, erref.STATUS_ACCESS_DENIED, erref.STATUS_CANNOT_DELETE, erref.STATUS_NO_SUCH_FILE} {
+		go func() { reply(server, receive(server, w.SMB2_CREATE), 1, status, &w.ErrorResponse{}) }()
+		_, err := share.Open("target")
+		path, ok := err.(*os.PathError)
+		if !ok {
+			t.Fatalf("open: got %v, want path error", err)
+		}
+		for _, e := range []error{path, path.Err, &os.LinkError{Op: "rename", Old: "target", New: "other", Err: path.Err}} {
+			if os.IsExist(e) != (status == erref.STATUS_OBJECT_NAME_COLLISION) ||
+				os.IsNotExist(e) != (status == erref.STATUS_OBJECT_NAME_NOT_FOUND || status == erref.STATUS_OBJECT_PATH_NOT_FOUND) ||
+				os.IsPermission(e) != (status == erref.STATUS_ACCESS_DENIED || status == erref.STATUS_CANNOT_DELETE) {
+				t.Fatalf("unexpected classification of %v for %v", e, status)
+			}
+		}
+		for _, e := range []error{&smb.TransportError{Err: path.Err}, &os.PathError{Op: "open", Path: "target", Err: path}} {
+			if os.IsExist(e) || os.IsNotExist(e) || os.IsPermission(e) {
+				t.Fatalf("unexpected classification through %T for %v", e, status)
+			}
+		}
+	}
+}

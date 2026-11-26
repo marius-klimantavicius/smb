@@ -261,7 +261,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             await RemoveCoreAsync(name, cancellation).ConfigureAwait(false);
         }
-        catch (SmbPathException error) when (CausedBy<UnauthorizedAccessException>(error))
+        catch (SmbPathException error) when (SmbFileErrors.IsPermission(error))
         {
             try
             {
@@ -293,7 +293,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch (SmbPathException error) when (!IsRequestCancellation(error, requestToken))
         {
-            if (IsMissing(error))
+            if (SmbFileErrors.IsNotExist(error))
                 return;
             initial = error;
         }
@@ -303,7 +303,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             metadata = await StatCoreAsync(path, false, cancellation).ConfigureAwait(false);
         }
-        catch (SmbPathException error) when (IsMissing(error))
+        catch (SmbPathException error) when (SmbFileErrors.IsNotExist(error))
         {
             return;
         }
@@ -316,7 +316,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             directory = await OpenFileCoreAsync(path, SmbOpenFlags.ReadOnly, 0, cancellation).ConfigureAwait(false);
         }
-        catch (SmbPathException error) when (IsMissing(error))
+        catch (SmbPathException error) when (SmbFileErrors.IsNotExist(error))
         {
             return;
         }
@@ -366,7 +366,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch (SmbPathException error) when (!IsRequestCancellation(error, requestToken))
         {
-            if (!IsMissing(error))
+            if (!SmbFileErrors.IsNotExist(error))
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first ?? error);
         }
     }
@@ -859,9 +859,6 @@ public sealed partial class SmbShare : IAsyncDisposable
         SmbPath.Validate(operation, normalized, allowAbsolute);
         return normalized;
     }
-
-    internal static bool IsMissing(Exception error) =>
-        CausedBy<FileNotFoundException>(error) || CausedBy<DirectoryNotFoundException>(error);
 
     internal static bool IsOperationError(Exception error) => error is IOException or UnauthorizedAccessException or
         OperationCanceledException;

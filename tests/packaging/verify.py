@@ -191,7 +191,8 @@ finally
     await share.RemoveAsync(name, token);
 }
 SmbReadFileResult removed = await share.DirFS(".").ReadFileWithResultAsync(name, token);
-if (removed.Data is not null || removed.Error is not { Operation: "open", Path: name })
+if (removed.Data is not null || removed.Error is not { Operation: "open", Path: name } ||
+    !SmbFileErrors.IsNotExist(removed.Error))
     throw new InvalidOperationException("The packaged DirFS result lost the open failure.");
 await share.UnmountAsync(token);
 await session.LogoffAsync(token);

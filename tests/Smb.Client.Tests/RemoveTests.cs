@@ -1,10 +1,68 @@
+using System.Net.Sockets;
 using Smb.Client;
+using Smb.Transport;
 using Smb.Wire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
 internal static partial class ResponseBufferTests
 {
+    private sealed class MissingSourceStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
+    {
+        internal FileNotFoundException ReadError { get; } = new("Fixture source is missing.");
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await base.ReadAsync(buffer, cancellationToken);
+            return read == 0 && !buffer.IsEmpty ? throw ReadError : read;
+        }
+    }
+
+    private static async Task TestFileErrorPredicatesAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        foreach (uint status in new[] { StatusObjectNameCollision, StatusObjectNameNotFound, StatusObjectPathNotFound,
+                                        StatusAccessDenied, CannotDelete, StatusNoSuchFile })
+        {
+            Task open = share.OpenAsync("target", token);
+            await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, token), status, token);
+            try
+            {
+                await open;
+                throw new InvalidOperationException($"Expected open failure for {status:x8}.");
+            }
+            catch (SmbPathException error)
+            {
+                var expected = (status == StatusObjectNameCollision, status is StatusObjectNameNotFound or StatusObjectPathNotFound,
+                                status is StatusAccessDenied or CannotDelete);
+                Exception cause = error.InnerException!;
+                var link = new SmbLinkException("rename", "target", "other", cause);
+                if (Classify(error) != expected || Classify(cause) != expected || Classify(link) != expected ||
+                    Classify(new SmbTransportException(cause)) != default ||
+                    Classify(new SmbPathException("open", "target", error)) != default)
+                    throw new InvalidOperationException($"Wrong file error classification for {status:x8}.");
+            }
+        }
+
+        static (bool Exists, bool Missing, bool Denied) Classify(Exception error) =>
+            (SmbFileErrors.IsExist(error), SmbFileErrors.IsNotExist(error), SmbFileErrors.IsPermission(error));
+    }
+
+    private static async Task TestRemoveAllTransportErrorAsync(CancellationToken token)
+    {
+        var (socket, server) = await Peer.OpenPairAsync(token);
+        var stream = new MissingSourceStream(socket);
+        var client = new ClientConnection(new DirectTcpConnection(stream, DirectTcpRole.Client), 1);
+        await using var peer = new Peer(client, server);
+        SmbShare share = await peer.MountAsync(token);
+        Task removal = share.RemoveAllAsync("target", token);
+        await peer.ReceiveAsync(CmdCreate, token);
+        await peer.CloseTransportAsync();
+        await ExpectPathErrorAsync(removal, "stat", "target", cause =>
+            cause is SmbTransportException transport && ReferenceEquals(transport.Cause, stream.ReadError));
+    }
+
     private static async Task TestRemoveAllCancellationAsync(CancellationToken guard)
     {
         await using Peer peer = await Peer.CreateAsync(guard);

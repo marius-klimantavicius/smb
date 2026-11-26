@@ -5,6 +5,18 @@ public static class SmbFileErrors
 {
     private const string InvalidArgumentMessage = "invalid argument";
 
+    /// <summary>Recognizes an existing-file error as Go's os.IsExist does.</summary>
+    public static bool IsExist(Exception? error) => UnderlyingFileError(error) is SmbAlreadyExistsException;
+
+    /// <summary>Recognizes a missing file or directory as Go's os.IsNotExist does.</summary>
+    public static bool IsNotExist(Exception? error) => UnderlyingFileError(error) is FileNotFoundException or DirectoryNotFoundException;
+
+    /// <summary>Recognizes a filesystem permission error as Go's os.IsPermission does.</summary>
+    public static bool IsPermission(Exception? error) => UnderlyingFileError(error) is UnauthorizedAccessException;
+
+    private static Exception? UnderlyingFileError(Exception? error) =>
+        error is SmbPathException or SmbLinkException ? error.InnerException : error;
+
     /// <summary>Returns true for the go-smb2 equivalent of os.ErrInvalid, including path and link wrappers.</summary>
     public static bool IsInvalidArgument(Exception? error)
     {
