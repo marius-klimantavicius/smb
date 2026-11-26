@@ -104,6 +104,8 @@ a unique `-Tag` for each mapping and use `-SeedIsZero 1` for Samba or
 .\windows-native-probe.ps1 -Endpoint 10.0.2.102 -User 'WORKGROUP\alice' -Password secret -Tag samba -SeedIsZero 1
 ```
 
+For a signed-transfer acceptance run, pass `-RequireSigned`. When the machine running the probe has direct access to the server's backing directory, also pass `-BackingDirectory` with its filesystem path. The probe compares all 4,096 bytes through that path before deleting the UNC file and checks that the backing file disappears. For a server on another machine, verify the bytes on that machine during the transfer.
+
 ## Original native probes
 
 Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230 ran the same native share probe against Go `d07dc723`, C# Release `4618261`, and Samba 4.22.10. Both guests were Server Core. Each used a disposable qcow2 overlay and a restricted QEMU network with explicit TCP 445 forwards to loopback fixtures. [VM runbook](/mnt/storage/VM.md) · [Console and protocol log](windows-native.txt)
