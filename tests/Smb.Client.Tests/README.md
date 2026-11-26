@@ -448,6 +448,38 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-clo
 GOWORK=off go test ./cmd/symlink-targets-oracle -run '^TestSymlinkTargets$' -v -count=1 -timeout=20s
 ```
 
+## Pinned Go symlink resolution and path errors
+
+Go `82da9ad` and the managed client at `6ddfd48` agreed on 23 public results against the same scripted SMB 2.1 peer. It checks the alias and resolved CREATE paths on the mounted tree for `alias.lnk` → `target.txt`, `raccourci-é\漢😀.txt` → `données\漢😀.txt`, and `missing.lnk` → `absent.txt`. The Unicode link points to an in-share directory. The reply measures `\漢😀.txt` in UTF-16 bytes, including the surrogate pair for `😀`. Both clients send the full suffix on the retry. [Go peer and comparison](Reference/symlink-path-errors_test.go) · [Managed public API probe](Reference/SymlinkPathErrors.cs.txt) · [Symbolic Link Error Response](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/f15ae37d-a787-4bf2-9940-025a8c9c0022)
+
+| Public operation | Result in both clients |
+| --- | --- |
+| Share stat | Returns the resolved basename and size 7. A denied CLOSE reports `stat` on the input alias. |
+| Share truncate | Sends size 5 in `FILE_END_OF_FILE_INFORMATION` for the resolved handle. A denied SET_INFO or CLOSE reports `truncate` on the input alias. |
+| Handle stat and close | The handle name is the full resolved path. Stat returns the resolved basename and size 5. Denied QUERY_INFO and CLOSE report `stat` and `close` on the resolved path. Close can be retried on the same handle. |
+| Missing target | The resolved CREATE returns `STATUS_OBJECT_NAME_NOT_FOUND`. Share stat, truncate and open report their respective operations on `missing.lnk`. |
+
+The peer returns `STATUS_ACCESS_DENIED` for the ordinary operation errors. Go exposes `os.ErrPermission` and `os.ErrNotExist` inside `os.PathError`. Managed code exposes `UnauthorizedAccessException` and `FileNotFoundException` inside `SmbPathException`, each carrying the original status in an inner `SmbResponseException`. [CLOSE status codes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/f2b4183a-29c2-4fc0-a5de-fe290408f68c) · [QUERY_INFO status codes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/abb48417-27e5-4a16-82e0-3e5981db97e8) · [SET_INFO status codes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/194c56d2-7fdc-4640-a2be-8bea6f8d177a)
+
+Run from the managed repository root with `go_checkout` set to an absolute path to a disposable Go checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`.
+
+```bash
+port_root=$(pwd)
+scratch=$(mktemp -d)
+reference="$port_root/tests/Smb.Client.Tests/Reference"
+dotnet new console --framework net10.0 --no-restore --output "$scratch/consumer" --name Probe
+cp "$reference/SymlinkPathErrors.cs.txt" "$scratch/consumer/Program.cs"
+dotnet add "$scratch/consumer/Probe.csproj" reference "$port_root/src/Smb.Client/Smb.Client.csproj"
+dotnet build "$scratch/consumer/Probe.csproj" -c Release
+(
+    cd "$go_checkout" || exit 1
+    mkdir -p cmd/symlink-path-errors
+    cp "$reference/"{generate-read-file.go,file-close_test.go,symlink-path-errors_test.go} cmd/symlink-path-errors/
+    GOWORK=off SMB_SYMLINK_PATH_CONSUMER="$scratch/consumer/bin/Release/net10.0/Probe.dll" \
+        go test ./cmd/symlink-path-errors -run '^TestSymlinkPathErrors$' -v -count=1 -timeout=30s
+)
+```
+
 ## Pinned Go file modes
 
 The pinned Go client and an independent NuGet consumer read identical CREATE, QUERY_DIRECTORY, and FILE_ALL_INFORMATION metadata from a scripted SMB 2.1 peer. The comparison checks path stat, lstat, directory entries and open-handle stat against Go's `FileStat.Mode()`. It compares the unsigned value and its four little-endian bytes, along with the raw attributes, Unix permissions, and directory and symlink flags. The 64 observations cover all eight combinations of read-only, directory, and reparse-point attributes, both alone and with all other attribute bits set. The probes also compare the SHA-256 of the mode bytes for all 262,144 attribute masks through `0x3ffff`, covering every bit defined by either client. [Go fixture](Reference/file-modes_test.go) · [NuGet consumer](Reference/FileModes.cs.txt) · [Public mapping](../../src/Smb.Client/README.md#file-modes)

@@ -1,0 +1,65 @@
+using Smb.Authentication;
+using Smb.Client;
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+CancellationToken token = deadline.Token;
+using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
+var dialer = new Dialer
+{
+    Initiator = initiator,
+    MaxCreditBalance = 1,
+    Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }
+};
+await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
+await using SmbShare share = await session.MountAsync("fixture", token);
+
+foreach (string alias in args[1..^1])
+{
+    Console.WriteLine(alias);
+    PrintStat("share-stat", await share.StatAsync(alias, token));
+    await PrintErrorAsync("share-stat-close", () => share.StatAsync(alias, token));
+    await share.TruncateAsync(alias, 5, token);
+    Console.WriteLine("share-truncate\tok");
+    await PrintErrorAsync("share-truncate-set", () => share.TruncateAsync(alias, 5, token));
+    await PrintErrorAsync("share-truncate-close", () => share.TruncateAsync(alias, 5, token));
+
+    await using SmbFile file = await share.OpenAsync(alias, token);
+    Console.WriteLine($"handle-name\t{file.Name}");
+    PrintStat("handle-stat", await file.StatAsync(token));
+    await PrintErrorAsync("handle-stat-query", () => file.StatAsync(token));
+    await PrintErrorAsync("handle-close", () => file.CloseAsync(token));
+    await file.CloseAsync(token);
+    Console.WriteLine("handle-close-retry\tok");
+}
+
+string missing = args[^1];
+await PrintErrorAsync("missing-stat", () => share.StatAsync(missing, token));
+await PrintErrorAsync("missing-truncate", () => share.TruncateAsync(missing, 5, token));
+await PrintErrorAsync("missing-open", () => share.OpenAsync(missing, token));
+await share.UnmountAsync(token);
+await session.LogoffAsync(token);
+
+static void PrintStat(string label, SmbFileStat stat) =>
+    Console.WriteLine($"{label}\tok\t{stat.Name}\t{stat.Size}");
+
+static async Task PrintErrorAsync(string label, Func<Task> operation)
+{
+    const uint accessDenied = 0xc0000022;
+    const uint objectNameNotFound = 0xc0000034;
+    try
+    {
+        await operation();
+    }
+    catch (SmbPathException error)
+    {
+        string cause = error.InnerException switch
+        {
+            UnauthorizedAccessException { InnerException: SmbResponseException { Status: accessDenied } } => "denied",
+            FileNotFoundException { InnerException: SmbResponseException { Status: objectNameNotFound } } => "missing",
+            _ => throw new InvalidOperationException($"{label} returned an unexpected cause.", error)
+        };
+        Console.WriteLine($"{label}\t{error.Operation}\t{error.Path}\t{cause}");
+        return;
+    }
+    throw new InvalidOperationException($"{label} unexpectedly succeeded.");
+}
