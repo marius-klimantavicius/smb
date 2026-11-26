@@ -274,6 +274,7 @@ Expect("stream-reused", "true"); // The Go reference reuses its previous slice's
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 await VerifyCoalescedFrames(streamInput, timeout.Token);
 await VerifyRetry(streamInput, timeout.Token);
+await VerifyClientCallerBuffer(timeout.Token);
 
 foreach (var (label, length) in new[]
 {
@@ -594,6 +595,32 @@ async Task VerifyRetry(byte[] bytes, CancellationToken cancellationToken)
     await finish;
     await pipe.Writer.CompleteAsync();
     await Throws<DirectTcpEndOfStreamException>(() => connection.ReadRequiredMessageAsync(cancellationToken).AsTask());
+}
+
+static async Task VerifyClientCallerBuffer(CancellationToken cancellationToken)
+{
+    byte[] storage = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    var destination = storage.AsMemory(1, 4);
+    byte[] frames = [0, 0, 0, 0, 0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4];
+    using var input = new MemoryStream(frames, writable: false);
+    await using (var connection = new DirectTcpConnection(input, DirectTcpRole.Client, leaveOpen: true))
+    {
+        Equal(0, await connection.ReadMessageIntoAsync(Memory<byte>.Empty, cancellationToken), "empty caller-buffer frame");
+        Equal(3, await connection.ReadMessageIntoAsync(destination, cancellationToken), "caller-buffer frame length");
+        Equal("ff010203ffff", Hex(storage), "caller-buffer frame and unused bytes");
+    }
+    byte[] following = new byte[5];
+    await input.ReadExactlyAsync(following, cancellationToken);
+    Equal("0000000104", Hex(following), "caller-buffer stream handoff");
+
+    byte[] truncated = [0, 0, 0, 4, 1, 2, 3];
+    await using var partial = new DirectTcpConnection(new MemoryStream(truncated), DirectTcpRole.Client);
+    Array.Fill(storage, (byte)0xff);
+    var error = await Throws<EndOfStreamException>(() => partial.ReadMessageIntoAsync(destination, cancellationToken).AsTask());
+    Equal(typeof(EndOfStreamException), error.GetType(), "caller-buffer short body error");
+    Equal("ff010203ffff", Hex(storage), "caller-buffer prefix retained on EOF");
+    await Throws<DirectTcpEndOfStreamException>(() => partial.ReadMessageIntoAsync(destination, cancellationToken).AsTask());
+    Equal("ff010203ffff", Hex(storage), "clean EOF leaves caller buffer alone");
 }
 
 static string MapDeclaration(string line)

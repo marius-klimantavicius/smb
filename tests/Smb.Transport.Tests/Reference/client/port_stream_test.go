@@ -33,9 +33,13 @@ func TestPortStreamCalls(t *testing.T) {
 		if err != nil || size != len(expected) {
 			t.Fatalf("body size: %d, %v", size, err)
 		}
-		body := make([]byte, size)
+		storage := bytes.Repeat([]byte{0xff}, size+3)
+		body := storage[1 : 1+size]
 		if n, err := framer.Read(body); err != nil || n != size || !bytes.Equal(body, expected) {
 			t.Fatalf("client body: %d, %x, %v", n, body, err)
+		}
+		if storage[0] != 0xff || !bytes.Equal(storage[1+size:], []byte{0xff, 0xff}) {
+			t.Fatalf("unused caller storage: %x", storage)
 		}
 		if index == 1 && !bytes.Equal(conn.input, []byte{0, 0, 0, 1, 4}) {
 			t.Fatalf("unread connection bytes after one full body: %x", conn.input)
@@ -65,12 +69,13 @@ func TestPortReadEndOfStream(t *testing.T) {
 		input       []byte
 		size, count int
 		want        error
+		prefix      []byte
 	}{
-		{"no header", nil, -1, 0, io.EOF},
-		{"partial header", []byte{0, 0, 0}, -1, 0, io.ErrUnexpectedEOF},
-		{"no body", []byte{0, 0, 0, 3}, 3, -1, io.EOF},
-		{"partial body", []byte{0, 0, 0, 3, 1}, 3, -1, io.ErrUnexpectedEOF},
-		{"empty frame", []byte{0, 0, 0, 0}, 0, 0, nil},
+		{"no header", nil, -1, 0, io.EOF, nil},
+		{"partial header", []byte{0, 0, 0}, -1, 0, io.ErrUnexpectedEOF, nil},
+		{"no body", []byte{0, 0, 0, 4}, 4, -1, io.EOF, nil},
+		{"partial body", []byte{0, 0, 0, 4, 1, 2, 3}, 4, -1, io.ErrUnexpectedEOF, []byte{1, 2, 3}},
+		{"empty frame", []byte{0, 0, 0, 0}, 0, 0, nil, nil},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			framer := direct(&portStreamConn{input: test.input})
@@ -82,14 +87,17 @@ func TestPortReadEndOfStream(t *testing.T) {
 				if err != nil {
 					t.Fatalf("header: %v", err)
 				}
-				body := make([]byte, size)
+				storage := bytes.Repeat([]byte{0xff}, size+2)
+				body := storage[1 : 1+size]
 				var count int
 				count, err = framer.Read(body)
 				if count != test.count {
 					t.Fatalf("body count = %d, want %d", count, test.count)
 				}
-				if test.want == io.ErrUnexpectedEOF && !bytes.Equal(body, []byte{1, 0, 0}) {
-					t.Fatalf("partial body = %x", body)
+				want := bytes.Repeat([]byte{0xff}, len(storage))
+				copy(want[1:], test.prefix)
+				if !bytes.Equal(storage, want) {
+					t.Fatalf("caller storage = %x, want %x", storage, want)
 				}
 			}
 			if err != test.want {

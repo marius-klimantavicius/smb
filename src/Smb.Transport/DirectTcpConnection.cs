@@ -113,7 +113,24 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     public ValueTask<DirectTcpFrame?> ReadMessageAsync(CancellationToken cancellationToken = default)
         => ReadMessageCoreAsync(required: false, cancellationToken);
 
-    private async ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken)
+    /// <summary>Reads a required frame into caller-owned memory and returns its payload length.</summary>
+    /// <remarks>
+    /// Only received payload bytes are written. A truncated body leaves its received prefix in the destination.
+    /// Keep the destination available to the read until the operation completes.
+    /// After cancellation, retry with any sufficiently large destination or use a lease read to resume the frame.
+    /// If the destination is too small, the parsed header is retained for a retry and the destination is unchanged.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The destination is shorter than the declared payload.</exception>
+    /// <exception cref="DirectTcpEndOfStreamException">The input ended before the first byte of the current header or body.</exception>
+    /// <exception cref="EndOfStreamException">The input ended after a partial header or a partial body.</exception>
+    public ValueTask<int> ReadMessageIntoAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
+        => ReadMessageCoreAsync(required: true, destination, static (_, length) => length, cancellationToken);
+
+    private ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken)
+        => ReadMessageCoreAsync(required, destination: null, static (frame, _) => frame, cancellationToken);
+
+    private async ValueTask<TResult> ReadMessageCoreAsync<TResult>(bool required, Memory<byte>? destination,
+        Func<DirectTcpFrame?, int, TResult> complete, CancellationToken cancellationToken)
     {
         using var operation = LinkCancellation(ref cancellationToken);
         if (!_readGate.Wait(0))
@@ -124,6 +141,20 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             {
                 if (_frame is not null)
                     throw new InvalidOperationException("Dispose the outstanding frame before reading another.");
+            }
+
+            if (destination is { } retryDestination)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_headerBytes == HeaderLength && retryDestination.Length < _bodyLength)
+                    throw DestinationTooSmall();
+
+                if (_body is { } partial)
+                {
+                    partial.AsSpan(0, _bodyBytes).CopyTo(retryDestination.Span);
+                    ArrayPool<byte>.Shared.Return(partial);
+                    _body = null;
+                }
             }
 
             while (true)
@@ -167,34 +198,49 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                                 : "invalid transport format");
                         }
                         _bodyLength = (int)BinaryPrimitives.ReadUInt32BigEndian(_header);
+                        if (destination is { } target && target.Length < _bodyLength)
+                        {
+                            _input.AdvanceTo(buffer.Start, buffer.Start);
+                            throw DestinationTooSmall();
+                        }
                     }
                 }
 
                 if (_headerBytes == HeaderLength)
                 {
-                    if (_body is null && buffer.Length >= _bodyLength)
+                    if (destination is null && _body is null && buffer.Length >= _bodyLength)
                     {
                         var payload = buffer.Slice(0, _bodyLength);
                         ResetReadState();
-                        return HoldFrame(payload);
+                        return complete(HoldFrame(payload), 0);
                     }
 
                     int count = (int)Math.Min(buffer.Length, _bodyLength - _bodyBytes);
                     if (count > 0)
                     {
-                        EnsurePartialBuffer(_bodyBytes + count);
-                        buffer.Slice(0, count).CopyTo(_body.AsSpan(_bodyBytes));
+                        Span<byte> target;
+                        if (destination is { } callerBuffer)
+                        {
+                            target = callerBuffer.Span[_bodyBytes..];
+                        }
+                        else
+                        {
+                            EnsurePartialBuffer(_bodyBytes + count);
+                            target = _body.AsSpan(_bodyBytes);
+                        }
+                        buffer.Slice(0, count).CopyTo(target);
                         _bodyBytes += count;
                         buffer = buffer.Slice(count);
                     }
 
                     if (_bodyBytes == _bodyLength)
                     {
-                        var body = _body!;
+                        var body = _body;
                         int length = _bodyLength;
                         ResetReadState();
                         _input.AdvanceTo(buffer.Start, buffer.Start);
-                        return HoldFrame(new ReadOnlySequence<byte>(body, 0, length), body);
+                        var frame = body is null ? null : HoldFrame(new ReadOnlySequence<byte>(body, 0, length), body);
+                        return complete(frame, length);
                     }
                 }
 
@@ -210,7 +256,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                             ? $"transport: read frame {part}: EOF"
                             : "EOF");
                     if (betweenFrames)
-                        return null;
+                        return complete(null, 0);
 
                     throw new EndOfStreamException(_role == DirectTcpRole.Server
                         ? $"transport: read frame {part}: unexpected EOF"
@@ -218,11 +264,21 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 }
             }
         }
+        catch (OperationCanceledException) when (destination.HasValue && _body is null && _bodyBytes > 0)
+        {
+            // The caller can change or release its buffer once the canceled operation finishes.
+            EnsurePartialBuffer(_bodyBytes);
+            destination.Value.Span[.._bodyBytes].CopyTo(_body);
+            throw;
+        }
         finally
         {
             _readGate.Release();
         }
     }
+
+    private ArgumentException DestinationTooSmall() =>
+        new($"The destination must have room for the {_bodyLength}-byte payload.", "destination");
 
     /// <inheritdoc cref="WriteMessageAsync(ReadOnlySequence{byte}, CancellationToken)"/>
     public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
