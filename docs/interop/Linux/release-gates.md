@@ -110,6 +110,20 @@ Each libsmb2 stat sent a signed CREATE, QUERY_INFO and CLOSE compound with messa
 
 The experimental build added an eight-byte SMB2 ERROR body when a previous operation in the compound failed. Both signing profiles then completed the stat call with the errors in the table. The pinned Go server emits a 64-byte header for each skipped command. The release port preserves that wire format. A separate replay opens a missing file and checks exactly where the skipped CLOSE starts, its length and the IDs it echoes. [Shared wire fixture](../../../tests/Smb.Server.Tests/Reference/directory_pages_test.go)
 
+### Signed compound stat after the request parser fix
+
+At `c2d7d7d`, libsmb2 v6.0.0 ran a signed SMB 3.0.2 NTLMv2 stat against the managed server on a temporary disk share. For an existing 2,097,152-byte file it returned exit 1 in 68 ms and reported that QUERY_INFO extended into the next chained response. For an absent file it returned exit 1 in 5 ms while parsing the SMB2 ERROR body. Both requests completed within the timeout. The standalone and compound parser controls ran against both project servers. [Compound replay](../../../tests/Smb.Server.Tests/Reference/README.md#successful-related-file-compounds)
+
+A second run at `1f73a2f` recorded each response header and inspected the returned file size:
+
+| Signed stat target | CREATE / QUERY_INFO / CLOSE status | Command start offsets | NextCommand values |
+| --- | --- | --- | --- |
+| Managed, existing file | SUCCESS / SUCCESS / SUCCESS | 0 / 160 / 320 | 160 / 160 / 0 |
+| Managed, absent file | OBJECT_NAME_NOT_FOUND on all three | 0 / 72 / 136 | 72 / 64 / 0 |
+| Pinned Go, either path | ACCESS_DENIED on all three | 0 / 64 / 128 | 64 / 64 / 0 |
+
+For the existing file, the 84-byte information buffer contained the correct size. It began at byte 232 of the frame, 72 bytes into QUERY_INFO. Both encoders write the frame offset. libsmb2 interprets 232 relative to QUERY_INFO, so its calculated end of 316 exceeds that command’s 160-byte extent. For the absent file, CREATE included the eight-byte error body. The following QUERY_INFO and CLOSE were header-only skipped replies. The client encountered the CLOSE header while reading the missing QUERY_INFO error body. [Pinned response encoder](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/wire/fileops.go#L369-L381) · [Managed response encoder](../../../src/Smb.Wire/WireResponses.cs) · [libsmb2 boundary check](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/smb2-cmd-query-info.c#L365-L391)
+
 ### Linux kernel CIFS
 
 The diskless Ubuntu guest used kernel `6.8.0-138-generic`, CIFS module `2.47`, `mount.cifs` 7.0, and QEMU/KVM 8.2.2. The repository runner exercised `151cda4` with matched and server-required signing and `18efb96` with server-required signing, using the Samba 4.19.5 image above. The SMB 3.0.2 guest required signing with `sec=ntlmsspi` and used `cache=none`. On both project hosts, the raw NTLMSSP NEGOTIATE received a wrapped challenge and the guest stopped with errno 22 before AUTHENTICATE with either fixture password. Samba answered with a raw challenge, rejected the incorrect password with `STATUS_LOGON_FAILURE` and errno 13, and completed the signed create, 2 MiB write, readback, matching hash, deletion and unmount with the correct password. The companion signed `smbclient` tree session passed on all three hosts in each run. All backends were empty, the guest unloaded CIFS, and the six reserved loopback listeners closed. [Guest and userspace control runner](run-kernel-cifs.sh) · [Guest mount and file checks](kernel-cifs-init.sh)
