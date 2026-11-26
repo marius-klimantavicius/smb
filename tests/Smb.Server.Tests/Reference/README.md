@@ -104,3 +104,25 @@ The pinned server counts the output buffer offset from the start of the whole SM
 The missing-file compound opens a nonexistent child and requests a related CLOSE. Both servers return `STATUS_OBJECT_NAME_NOT_FOUND` for each command. The skipped CLOSE starts at offset 72, occupies exactly 64 bytes, and echoes the all-ones session and tree IDs supplied by the caller. The managed signing-required test verifies the signatures of both response segments with the established session key.
 
 The same fixture reads `abc` from a local file. Both hosts report data offset 80 for standalone READ. Following a 72-byte ECHO, both report 152 from the frame start. The same assertion runs against both hosts.
+
+## Successful related file compounds
+
+Run the managed fixture with `dotnet run --project tests/Smb.Server.Tests -c Release`. To replay against Go, copy `file_compounds_test.go` into `smb/server` in a writable checkout of the pinned revision `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. From that checkout, run:
+
+```sh
+SMB_COMPOUND_TEST_HOST=/absolute/path/to/tests/Smb.Server.Tests/bin/Release/net10.0/Smb.Server.Tests.dll \
+  GOTOOLCHAIN=go1.26.0 go test -count=1 -timeout=30s -run '^TestPortSuccessfulFileCompounds$' -v ./smb/server
+```
+
+The same NTLMv2 SMB 3.0.2 peer runs both workflows on disposable loopback shares. The common successful replay sends unsigned compound requests after authentication with concrete session and tree IDs. WRITE, READ, and CLOSE inherit the CREATE FileId from an all-ones placeholder. QUERY_INFO carries the concrete FileId for Go compatibility.
+
+| Workflow | Response starts | `NextCommand` values | Zero padding | Frame-relative data offset and count |
+| --- | --- | --- | --- | --- |
+| CREATE / WRITE / QUERY_INFO / CLOSE | 0, 160, 240, 336 | 160, 80, 96, 0 | 7, 0, 0, 0 | QUERY_INFO 312, 24 bytes |
+| CREATE / READ / CLOSE | 0, 160, 248 | 160, 88, 0 | 7, 3, 0 | READ 240, 5 bytes |
+
+Every response in the successful replay returns `STATUS_SUCCESS` and carries its request's command and message ID and the mounted session and tree IDs. WRITE writes five binary bytes at file offset two. QUERY_INFO and CLOSE report a seven-byte file, and disk verification includes the two zero bytes preceding the write. READ requests 16 bytes at offset two and returns the five bytes. The final CLOSE deletes the file, and each closed FileId returns `STATUS_INVALID_HANDLE` when reused.
+
+On the managed baseline `2c3987d`, CREATE and WRITE matched Go. QUERY_INFO was the first file-operation status difference in the common replay. C# returned `STATUS_INVALID_PARAMETER` for its 40-byte body. After correcting that minimum, the 48-byte READ body exposed the same difference. The managed parsers now accept each complete fixed body with an empty optional buffer and still check the advertised StructureSize of 41 or 49. [QUERY_INFO request](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d623b2f7-a5cd-4639-8cc9-71fa7d9f9ba9) [READ request](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/320f04f3-1b28-45cd-aaa1-9e5aed810dca)
+
+With signing required, C# completes both workflows using all-ones session, tree, and FileId placeholders and verifies every reply signature over the transmitted command including its padding. Go returns `STATUS_ACCESS_DENIED` at the first CREATE of both signed replays because it verifies the first signature over the remaining frame. The common replay also shows that Go's final CLOSE signature verifies as transmitted. Its preceding signatures verify against the response bytes before Go updated `NextCommand` and added padding. Two unsigned controls isolate Go's inheritance differences. An all-ones QUERY_INFO FileId produces `STATUS_INVALID_HANDLE` after a successful WRITE, and all-ones header IDs produce `STATUS_USER_SESSION_DELETED` at READ. [Pinned compound handler](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go#L301-L438)

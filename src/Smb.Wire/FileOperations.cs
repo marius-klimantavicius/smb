@@ -128,8 +128,10 @@ public sealed class ReadRequest
     public void Parse(ReadOnlyMemory<byte> message)
     {
         var bytes = message.Span;
-        if (bytes.Length < HeaderSize + 49)
-            throw new WireFormatException($"wire: read needs {HeaderSize + 49} bytes");
+        // StructureSize includes the first byte of the optional channel information.
+        const int fixedSize = 48;
+        if (bytes.Length < HeaderSize + fixedSize)
+            throw new WireFormatException($"wire: read needs {HeaderSize + fixedSize} bytes");
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 49)
@@ -210,8 +212,10 @@ public sealed class QueryInfoRequest
     public void Parse(ReadOnlyMemory<byte> message)
     {
         var bytes = message.Span;
-        if (bytes.Length < HeaderSize + 41)
-            throw new WireFormatException($"wire: query_info needs {HeaderSize + 41} bytes");
+        // StructureSize includes the first byte of the optional input buffer.
+        const int fixedSize = 40;
+        if (bytes.Length < HeaderSize + fixedSize)
+            throw new WireFormatException($"wire: query_info needs {HeaderSize + fixedSize} bytes");
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 41)

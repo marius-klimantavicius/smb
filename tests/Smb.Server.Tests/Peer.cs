@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Net;
 using System.Net.Sockets;
 using Smb.Cryptography;
 using Smb.Server;
@@ -17,12 +18,15 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
     public uint TreeId { get; set; }
     public SmbSigner? Signer { get; set; }
 
-    public static async Task<Peer> ConnectAsync(SmbServer server)
+    public static Task<Peer> ConnectAsync(SmbServer server) =>
+        ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."));
+
+    public static async Task<Peer> ConnectAsync(EndPoint endpoint)
     {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
-            await socket.ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."));
+            await socket.ConnectAsync(endpoint);
             return new Peer(new DirectTcpConnection(socket, DirectTcpRole.Client));
         }
         catch

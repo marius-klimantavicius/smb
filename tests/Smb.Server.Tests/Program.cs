@@ -21,6 +21,12 @@ if (args is ["--check-go-kerberos-acceptor"])
     return;
 }
 
+if (args is ["--check-go-file-compounds", var endpoint, var root])
+{
+    await CompoundFiles.CompareGoAsync(IPEndPoint.Parse(endpoint), root);
+    return;
+}
+
 IBackend? fixtureBackend = args switch
 {
     ["--serve-go-fixture", var directory] => new LocalBackend(directory),
@@ -46,6 +52,7 @@ if (fixtureBackend is not null)
     ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
+    ("Successful NTLMv2 file compounds with and without required signing", CompoundFiles.RunAsync),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),
     ("Read results and edited metadata from a local backend wrapper", BackendContract.RunAsync),
     ("Delete on close through a contained directory link", AliasDeleteOnClose),

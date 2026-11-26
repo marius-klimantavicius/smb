@@ -122,12 +122,13 @@ var closeRequest = new CloseRequest();
 closeRequest.Parse(closePacket);
 Equal((CloseFlagPostQueryAttrib, (byte)15), (closeRequest.Flags, closeRequest.FileId[15]));
 
-var readPacket = Packet(49, 49, []);
+var readPacket = Packet(48, 49, []);
 U32(readPacket, HeaderSize + 4, 100);
 U32(readPacket, HeaderSize + 12, 1);
 var readRequest = new ReadRequest();
 readRequest.Parse(readPacket);
 Equal((100u, 1UL << 32), (readRequest.Length, readRequest.Offset));
+Throws<WireFormatException>(() => readRequest.Parse(readPacket.AsMemory(..^1)));
 var writePacket = Packet(49, 49, data);
 U16(writePacket, HeaderSize + 2, HeaderSize + 49);
 U32(writePacket, HeaderSize + 4, (uint)data.Length);
@@ -143,11 +144,12 @@ var queryDirectory = new QueryDirectoryRequest();
 queryDirectory.Parse(directoryPacket);
 Equal("dir/file.txt", Utf16FromBytes(queryDirectory.FileName.Span));
 
-var queryInfoPacket = Packet(41, 41, []);
+var queryInfoPacket = Packet(40, 41, []);
 ((ReadOnlySpan<byte>)id).CopyTo(queryInfoPacket.AsSpan(HeaderSize + 24));
 var queryInfo = new QueryInfoRequest();
 queryInfo.Parse(queryInfoPacket);
 Equal((0x03020100u, 0x07060504u, (byte)15), (queryInfo.AdditionalInfo, queryInfo.Flags, queryInfo.FileId[15]));
+Throws<WireFormatException>(() => queryInfo.Parse(queryInfoPacket.AsMemory(..^1)));
 var setInfoPacket = Packet(33, 33, data);
 U32(setInfoPacket, HeaderSize + 4, (uint)data.Length);
 U16(setInfoPacket, HeaderSize + 8, HeaderSize + 33);
