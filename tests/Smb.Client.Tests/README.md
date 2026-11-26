@@ -378,6 +378,8 @@ GOWORK=off go test ./cmd/offset-boundary-oracle \
 
 ## Pinned Go directory iteration
 
+Run `python3 tests/Smb.Client.Tests/Reference/run-client-example.py --directory-reads` from the repository root to compare alternating name and metadata reads on one open handle. The pinned Go client and a fresh NuGet consumer each report 38 observations against the same local share. The fixture checks entry order and sizes, the final short page, positive-count EOF, empty zero- and negative-count reads, and whether replacing entries in a returned list affects later reads.
+
 The probe exercises `File.Readdir`, `File.Readdirnames`, and `fs.ReadDirFile.ReadDir` through `DirFS.Open` against an authenticated loopback share. All three returned cached entries after explicit close or cancellation of the opening share context. A read requiring another page returned `*os.PathError` with operation `readdir` and path `entries`. After close, the Go client queried with a zero file ID and the host responded with `STATUS_INVALID_HANDLE`. After cancellation, the cause was `*smb2.ContextError` with `context.Canceled`. In both cases the two buffered entries were still available after the failed reads. With EOF already known, positive counts returned `io.EOF` and nonpositive counts returned an empty result, including for an empty directory. [Go probe](Reference/probe-go-directory-buffer.go) · [Pinned iteration](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1267-L1325)
 
 To repeat, start a managed host from the repository root with fixture credentials and four files that fit in one directory response.
