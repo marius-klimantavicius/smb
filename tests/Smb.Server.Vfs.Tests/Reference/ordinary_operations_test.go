@@ -466,6 +466,35 @@ func TestPortPipeHandlerReplacement(t *testing.T) {
 	}
 }
 
+func TestPortPipeResponsePresence(t *testing.T) {
+	ctx := t.Context()
+	backend := vfs.NewPipeBackend()
+	var reply []byte
+	backend.Register("service", func(input []byte) []byte {
+		input[0]++
+		return reply
+	})
+	handle, err := backend.Open(ctx, vfs.OpenOptions{Path: "service"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close(ctx)
+	pipe := handle.(vfs.PipeProcessor)
+	request := []byte{7}
+	if pipe.ProcessPipe(ctx, request) != nil {
+		t.Fatal("expected nil response")
+	}
+	reply = []byte{}
+	if got := pipe.ProcessPipe(ctx, request); got == nil || len(got) != 0 {
+		t.Fatal("expected non-nil empty response")
+	}
+	reply = []byte{9}
+	got := pipe.ProcessPipe(ctx, request)
+	if len(got) != 1 || &got[0] != &reply[0] || request[0] != 7 {
+		t.Fatal("unexpected response storage or caller input")
+	}
+}
+
 func TestPortMissingPipeNames(t *testing.T) {
 	backend := vfs.NewPipeBackend()
 	for _, tc := range []struct{ path, quoted string }{

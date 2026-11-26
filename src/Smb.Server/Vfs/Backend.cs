@@ -182,6 +182,10 @@ public interface ICopier
 public interface IPipeProcessor
 {
     byte[] ProcessPipe(ReadOnlySpan<byte> input, CancellationToken cancellationToken = default);
+
+    /// <summary>Returns the handler's response, preserving a null response when the handler supplies one.</summary>
+    byte[]? ProcessPipeOrNull(ReadOnlySpan<byte> input, CancellationToken cancellationToken = default) =>
+        ProcessPipe(input, cancellationToken);
 }
 
 public sealed class ObjectNameCollisionException(string path) : IOException($"The path '{path}' already exists.");

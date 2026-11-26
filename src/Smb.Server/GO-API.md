@@ -61,7 +61,7 @@ The server looks through `InnerException` and all causes of an `AggregateExcepti
 | `Renamer`, `Renamer.Rename` | `IRenamer`, `IRenamer.Rename(newPath, replaceIfExists)`. SMB rename requires a supporting handle. |
 | `Mkdirer`, `Mkdirer.Mkdir` | `IMkdirer`, `IMkdirer.Mkdir(path)`, callable directly. Both servers dispatch SMB directory CREATE through the backend's open method with `CreateDir` set. |
 | `Copier`, `Copier.CopyChunk` | `ICopier`, `ICopier.CopyChunk(sourcePath, sourceOffset, destinationOffset, length)`, callable directly. Both servers lack `FSCTL_SRV_COPYCHUNK` dispatch. |
-| `PipeProcessor`, `PipeProcessor.ProcessPipe` | `IPipeProcessor`, `IPipeProcessor.ProcessPipe(ReadOnlySpan<byte>)`, returning `byte[]`. PIPE_TRANSCEIVE requires a supporting handle. |
+| `PipeProcessor`, `PipeProcessor.ProcessPipe` | `IPipeProcessor.ProcessPipeOrNull` returns a named-pipe handler’s original response array and preserves Go’s distinction between nil and an empty slice. `ProcessPipe` returns an empty array for a null reply. Both use the same callback with a copy of the caller’s input. PIPE_TRANSCEIVE requires a supporting handle. |
 
 ### Open options and metadata
 

@@ -303,6 +303,21 @@ using Smb.Authentication;
 using Smb.Kerberos;
 using Smb.Server;
 using Smb.Server.Vfs;
+var pipeBackend = new PipeBackend();
+byte[] pipeReply = null;
+pipeBackend.Register("service", input => { input[0]++; return pipeReply; });
+var pipeHandle = pipeBackend.Open(new("service", CreateDisposition.Open));
+var processor = (IPipeProcessor)pipeHandle;
+byte[] pipeRequest = [7];
+if (processor.ProcessPipeOrNull(pipeRequest) is not null || processor.ProcessPipe(pipeRequest).Length != 0)
+    throw new InvalidOperationException("Expected the nullable pipe result to preserve null.");
+foreach (byte[] response in new byte[][] { [], [9] })
+{
+    pipeReply = response;
+    if (!ReferenceEquals(processor.ProcessPipeOrNull(pipeRequest), response) || pipeRequest[0] != 7)
+        throw new InvalidOperationException("Unexpected pipe response ownership or caller input.");
+}
+pipeHandle.Close();
 var entry = new Smb.Server.Vfs.FileInfo("plain", 42, false, 0, default, default, default, default);
 byte[] raw = [0xe2, 0x82, 0x41];
 var rawEntry = entry.WithUtf8Name(raw);
