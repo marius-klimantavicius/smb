@@ -49,7 +49,7 @@ func TestPortDirectoryPages(t *testing.T) {
 	defer os.RemoveAll(directory)
 	names := []string{"a.txt", "b.txt", "é.txt"}
 	for _, name := range names {
-		if err := os.WriteFile(filepath.Join(directory, name), nil, 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte("abc"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -159,6 +159,38 @@ func TestPortDirectoryPages(t *testing.T) {
 	}
 	t.Run("filesystem information", func(t *testing.T) {
 		checkFilesystemInformation(t, fc, session, tree, id)
+	})
+	t.Run("read offsets", func(t *testing.T) {
+		open := buildCreate(session, tree, filepath.Base(directory)+"/a.txt", wire.FileOpen)
+		endian.PutUint64(open[24:], 2000)
+		mustWrite(t, fc, open)
+		hdr, msg := readReply(t, fc)
+		if hdr.Status != wire.StatusSuccess || len(msg) < 144 {
+			t.Fatalf("open status %x, response length %d", hdr.Status, len(msg))
+		}
+		var fileID [16]byte
+		copy(fileID[:], msg[128:144])
+		for i, compound := range []bool{false, true} {
+			req := buildRead(session, tree, fileID, 0, 32)
+			endian.PutUint64(req[24:], uint64(2002+2*i))
+			hdr, msg, base := sendQuery(t, fc, session, tree, req, compound)
+			if hdr.Command != wire.CmdRead || hdr.Status != wire.StatusSuccess || len(msg) != base+80+3 {
+				t.Fatalf("READ command %d status %x, length %d", hdr.Command, hdr.Status, len(msg))
+			}
+			body := msg[base+64:]
+			if endian.Uint32(body[4:]) != 3 || !bytes.Equal(body[16:], []byte("abc")) {
+				t.Fatalf("READ payload = %x", body)
+			}
+			offset := int(endian.Uint16(body[2:]))
+			want := base + 80
+			if endpoint != "" {
+				want = 80 // The managed server measures READ data offsets from their command header.
+			}
+			if offset != want {
+				t.Errorf("READ offset %d, want %d", offset, want)
+			}
+			t.Logf("READ: bytes 3, offset %d, header at %d", offset, base)
+		}
 	})
 }
 

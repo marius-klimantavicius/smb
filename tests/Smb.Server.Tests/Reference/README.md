@@ -57,3 +57,5 @@ Copy `directory_pages_test.go` into `smb/server` at the pinned revision. Run `GO
 The fixture opens one directory with three files. It checks the record chain, names, lengths, and end-of-enumeration status across retry, restart, and reopen. A 73-byte budget yields no entries. A retry with 74 bytes returns one padded 80-byte record. The multibyte name `é.txt` requires a budget of 76 bytes for the same 80-byte record. Successful enumeration marks the handle finished, even if only the first entry fit.
 
 The pinned server counts the output buffer offset from the start of the whole SMB response for both QUERY_DIRECTORY and QUERY_INFO. Each command reports 72 alone and 144 following a 72-byte ECHO response. Clients interpreting the latter field relative to the second SMB header see an offset 72 bytes past the payload start. The port preserves this upstream behavior.
+
+The same fixture reads `abc` from a local file. Both hosts report data offset 80 for standalone READ. Following ECHO, the pinned server reports 152 from the frame start and the managed server reports 80 from the READ header.
