@@ -45,12 +45,14 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         byte[] preauth = SmbPreauthentication.CreateClientHash();
         SmbDialect specified = negotiator.SpecifiedDialect;
+        int negotiateGrants = 0;
         ClientResponse response;
         while (true)
         {
             byte[] packet = negotiator.CreateRequest(specified);
             response = await ExchangeAsync(CmdNegotiate, packet, token).ConfigureAwait(false);
             Parameters = negotiator.Decode(response.Accept(CmdNegotiate), specified);
+            negotiateGrants += response.Header.Credit;
             if ((ushort)Parameters.Dialect != DialectWildcard)
             {
                 if (Parameters.UsePreauthentication)
@@ -69,7 +71,8 @@ internal sealed class ClientConnection : IAsyncDisposable
         var spnego = new SpnegoInitiator(mechanism);
         byte[] initial = AuthenticationToken(spnego.Negotiate);
         byte[] setup = CreateSetup(initial);
-        response = await ExchangeAsync(CmdSessionSetup, setup, token, requestCredits: credits.InitialRequest)
+        response = await ExchangeAsync(CmdSessionSetup, setup, token,
+            requestCredits: credits.InitialSessionSetupRequest(negotiateGrants))
             .ConfigureAwait(false);
         if (response.Header.Status != StatusMoreProcessingRequired)
             throw new SmbInvalidResponseException(
@@ -585,7 +588,9 @@ internal sealed class CreditAccount(ushort maximum)
     private readonly SemaphoreSlim available = new(1, maximum);
     private ushort opening;
 
-    internal ushort InitialRequest => (ushort)(maximum - available.CurrentCount);
+    // The reference includes the startup credit and every completed NEGOTIATE grant in the request calculation.
+    // Each managed exchange still borrows its charge from the available credits.
+    internal ushort InitialSessionSetupRequest(int negotiateGrants) => (ushort)Math.Max(1, maximum - 1 - negotiateGrants);
 
     internal async ValueTask<ushort> LoanAsync(int payloadSize, uint capabilities, CancellationToken token)
     {

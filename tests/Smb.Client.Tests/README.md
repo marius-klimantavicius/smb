@@ -14,7 +14,28 @@ The loopback checks exercise cancellation with one credit, including requests th
 
 Both clients reused one dialer across four independently authenticated connections. The first configuration offered SMB 2.1, required signing, and used the default credit balance of 128. The second offered SMB 2.0.2, enabled signing, used a credit balance of seven, and authenticated a different account. The supplied GUID's 16 bytes were identical on two connections. The two dials with an empty GUID setting sent distinct generated GUIDs and left that setting empty. The scripted peers verified signed LOGOFF requests and returned signed replies. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs)
 
-With one credit granted for NEGOTIATE, Go requested 126 and five credits on the initial SESSION_SETUP, while .NET requested 127 and six. Go retains its opening credit during negotiation. The managed consumer also edits the settings while a NEGOTIATE reply is pending, verifies the active dial retains its original settings, and checks rejection of a corrupted SESSION_SETUP signature. [Pinned credit account](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L14-L26) · [Pinned negotiate send](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L105-L114)
+The managed consumer edits the settings while a NEGOTIATE reply is outstanding, verifies the active dial uses its original settings, and checks rejection of a corrupted SESSION_SETUP signature.
+
+### Handshake credit requests
+
+Go starts its credit account at one and sends NEGOTIATE and both SESSION_SETUP requests without borrowing from it. At the first SESSION_SETUP it subtracts its capped balance from the configured maximum. For ordinary replies this gives `max(1, maximum - 1 - sum of NEGOTIATE grants)` after the fallback to a one-credit request. Each request then adds the shortfall from the preceding response, if any. The managed client uses the same request calculation and debits one available credit for each handshake exchange. [Pinned credit account](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L14-L26) · [NEGOTIATE and sequence reset](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L104-L148) · [SESSION_SETUP](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L22-L122) · [Request defaults and shortfall](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L412-L428)
+
+Both clients sent a charge of one on each request and asked for one credit on each NEGOTIATE. The previous managed build asked for 127 and six credits on the first SESSION_SETUP in the first two cases. The updated scripted exchanges produced the following requests.
+
+| Maximum balance | NEGOTIATE grants | SESSION_SETUP reply grants | First SESSION_SETUP | Final SESSION_SETUP | LOGOFF |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 128 (default) | 1 | 1, 1 | 126 | 126 | 126 |
+| 7 | 1 | 1, 1 | 5 | 5 | 5 |
+| 128 (default) | 4 | 3, 2 | 123 | 121 | 120 |
+| 7 | 4 | 2, 1 | 2 | 1 | 1 |
+| 7 | 9 | 2, 1 | 1 | 1 | 1 |
+| 7 | 1, 2 (wildcard retry) | 2, 1 | 3 | 2 | 2 |
+| 7 | 2, 0 (wildcard retry) | 2, 1 | 5 | 4 | 4 |
+| 1 | 1 | 1, 1 | 1 | 1 | 1 |
+
+With a balance of one and a zero-credit SESSION_SETUP challenge, Go sent the final SESSION_SETUP with a charge of one and a request for two. The managed dial waited for an available credit and returned a cancellation error when the caller canceled. The peer observed connection closure before any final SESSION_SETUP. In the wildcard exchanges Go used message IDs `0, 1, 1, 2, 3` through LOGOFF because it reset its sequence after the second NEGOTIATE. The managed client used `0, 1, 2, 3, 4`.
+
+The wire checks passed on Linux with Go 1.22.2 and .NET SDK 10.0.114. The .NET consumer also passed when rebuilt outside the repository using only a fresh local NuGet feed. The live Samba 4.22.10 profile passed at all five dialects with `SMB_CLIENT_MAX_CREDITS=1`.
 
 Run the separately compiled public API consumer from this repository's root.
 
@@ -28,7 +49,7 @@ Run the reference fixture from a disposable go-smb2 checkout at `82da9adcf15307d
 mkdir -p cmd/dialer-reconfiguration
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/dialer-reconfiguration_test.go" cmd/dialer-reconfiguration/
-GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialerReconfiguration$' -v -count=1 -timeout=20s
+GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialer(Reconfiguration|CreditRequests)$' -v -count=1 -timeout=20s
 ```
 
 ## Interoperability
