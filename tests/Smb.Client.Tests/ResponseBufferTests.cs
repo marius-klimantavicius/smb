@@ -49,6 +49,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestFileIoResultCancellationAndTransportAsync);
         await RunScenarioAsync(TestCopyResultsAsync);
         await RunScenarioAsync(TestCrossConnectionCopyAsync);
+        await RunScenarioAsync(TestServerCopyDuringSeekAsync);
         await RunScenarioAsync(TestSameHandleCopyAsync);
         await RunScenarioAsync(TestDirectoryAdapterCopyDispatchAsync);
         await RunScenarioAsync(TestCopyContextAsync);

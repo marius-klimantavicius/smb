@@ -109,16 +109,18 @@ public sealed partial class SmbFile
     private async Task<SmbCopyResult?> CopyOnServerAsync(SmbFile destination, OperationCancellation cancellation,
         bool standalone, CancellationToken requestToken)
     {
-        SmbFile first = lockOrder < destination.lockOrder ? this : destination;
+        // Standalone copies serialize the source and take a snapshot of the destination position.
+        // Stream copies hold both handles for the full operation.
+        bool lockDestination = !standalone && !ReferenceEquals(this, destination);
+        SmbFile first = lockDestination && destination.lockOrder < lockOrder ? destination : this;
         SmbFile second = ReferenceEquals(first, this) ? destination : this;
-        bool separateHandles = !ReferenceEquals(first, second);
         OperationCancellation lockCancellation = standalone ? requestToken : cancellation;
         try
         {
             await first.sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
             try
             {
-                if (separateHandles)
+                if (lockDestination)
                     await second.sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
                 try
                 {
@@ -128,7 +130,7 @@ public sealed partial class SmbFile
                 }
                 finally
                 {
-                    if (separateHandles)
+                    if (lockDestination)
                         second.sequential.Release();
                 }
             }
@@ -163,11 +165,11 @@ public sealed partial class SmbFile
         }
         ClientCopyResumeKey sourceKey = ClientCopyWire.DecodeResumeKey(key);
 
-        long sourceOffset = position;
+        long sourceOffset = FilePosition;
         long remaining = await GetLengthAsync(token, allowClosed).ConfigureAwait(false);
-        position = remaining;
+        FilePosition = remaining;
         // Go reads the target position after seeking the source to EOF, including when they alias.
-        long targetOffset = destination.position;
+        long targetOffset = destination.FilePosition;
 
         long total = 0;
         const int chunk = 1024 * 1024;

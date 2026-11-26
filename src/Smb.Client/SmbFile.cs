@@ -63,6 +63,13 @@ public sealed partial class SmbFile : Stream
     private int MaxReadSize => share.MaximumPayload(share.Parameters.MaxReadSize);
     private int MaxWriteSize => share.MaximumPayload(share.Parameters.MaxWriteSize);
 
+    // The sequential gate protects updates. Standalone server copies can read the destination without that gate.
+    private long FilePosition
+    {
+        get => Volatile.Read(ref position);
+        set => Volatile.Write(ref position, value);
+    }
+
     public override int Read(byte[] buffer, int offset, int count) =>
         ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
 
@@ -82,15 +89,15 @@ public sealed partial class SmbFile : Stream
         await AcquireAsync("read", requestToken is { } token ? token : cancellation).ConfigureAwait(false);
         try
         {
-            var result = await ReadAtCoreAsync(position, buffer.Length, buffer, null, cancellation, allowClosed)
+            var result = await ReadAtCoreAsync(FilePosition, buffer.Length, buffer, null, cancellation, allowClosed)
                 .ConfigureAwait(false);
-            position = unchecked(position + result.Count);
+            FilePosition = unchecked(FilePosition + result.Count);
             return result;
         }
-        catch (ArgumentOutOfRangeException error) when (position < 0)
+        catch (ArgumentOutOfRangeException error) when (FilePosition < 0)
         {
             // The reference read returns -1 for a negative starting offset.
-            position = unchecked(position - 1);
+            FilePosition = unchecked(FilePosition - 1);
             throw new SmbPathException("read", Name, error);
         }
         finally
@@ -131,14 +138,14 @@ public sealed partial class SmbFile : Stream
         await AcquireAsync("write", requestToken is { } token ? token : cancellation).ConfigureAwait(false);
         try
         {
-            int count = await WriteAtCoreAsync(buffer, position, cancellation, allowClosed, retryEmptyWrite).ConfigureAwait(false);
-            position = unchecked(position + count);
+            int count = await WriteAtCoreAsync(buffer, FilePosition, cancellation, allowClosed, retryEmptyWrite).ConfigureAwait(false);
+            FilePosition = unchecked(FilePosition + count);
             return count;
         }
         catch (SmbPathException)
         {
             // go-smb2 applies the write's -1 result to the sequential position on error.
-            position = unchecked(position - 1);
+            FilePosition = unchecked(FilePosition - 1);
             throw;
         }
         finally
@@ -252,15 +259,16 @@ public sealed partial class SmbFile : Stream
             else
                 ObjectDisposedException.ThrowIf(state == HandleState.Disposed, this);
 
-            position = origin switch
+            long newPosition = origin switch
             {
                 SeekOrigin.Begin => offset,
-                SeekOrigin.Current => position + offset,
+                SeekOrigin.Current => FilePosition + offset,
                 SeekOrigin.End => await GetLengthAsync(cancellation, allowClosed: !requireOpen).ConfigureAwait(false) + offset,
                 _ when requireOpen => throw new ArgumentOutOfRangeException(nameof(origin)),
                 _ => throw new SmbFileErrors.InvalidRange(nameof(origin))
             };
-            return position;
+            FilePosition = newPosition;
+            return newPosition;
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception) ||
             (!requireOpen && exception is ArgumentOutOfRangeException { ParamName: nameof(origin) }))
