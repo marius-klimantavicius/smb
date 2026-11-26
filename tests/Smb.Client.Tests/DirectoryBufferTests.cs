@@ -1,7 +1,8 @@
 using System.Buffers;
+using System.Buffers.Binary;
+using System.Text;
 using Smb.Client;
 using Smb.Wire;
-using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
 internal static partial class ResponseBufferTests
@@ -141,7 +142,9 @@ internal static partial class ResponseBufferTests
                 ? share.WithContext(cancellation.Token).ReadDirectoryAsync("entries")
                 : share.ReadDirectoryAsync("entries", cancellation.Token);
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
-            await RespondPageAsync("b.txt", "a.txt");
+            await RespondPageAsync(".", "..");
+            await RespondPageAsync("\U00010000", ".hidden");
+            await RespondPageAsync("\uE000", "a");
             await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusNoMoreFiles, token);
             Message close = await peer.ReceiveAsync(CmdClose, token);
             cancellation.Cancel();
@@ -150,7 +153,7 @@ internal static partial class ResponseBufferTests
             else if (listing.IsCompleted)
                 throw new InvalidOperationException("Per-call cancellation interrupted the directory's deferred close.");
             await peer.RespondErrorAsync(close, StatusAccessDenied, token);
-            ExpectNames((await listing).Select(static entry => entry.Name), "a.txt", "b.txt");
+            ExpectNames((await listing).Select(static entry => entry.Name), ".hidden", "a", "\uE000", "\U00010000");
         }
 
         using var globContext = new CancellationTokenSource();
@@ -178,9 +181,17 @@ internal static partial class ResponseBufferTests
             int previous = -1;
             foreach (string name in names)
             {
-                int offset = AppendFileDirInfo(entries, new Smb.Wire.FileInfo { Name = name });
+                // The peer supplies actual UTF-16LE, including surrogate pairs.
+                int offset = entries.WrittenCount;
+                int nameBytes = Encoding.Unicode.GetByteCount(name);
+                int size = (FileDirInfoMinSize + nameBytes + 7) & ~7;
+                Span<byte> record = entries.GetSpan(size)[..size];
+                record.Clear();
+                BinaryPrimitives.WriteUInt32LittleEndian(record[60..], (uint)nameBytes);
+                Encoding.Unicode.GetBytes(name, record[FileDirInfoMinSize..]);
+                entries.Advance(size);
                 if (previous >= 0)
-                    SetNextEntryOffset(entries, previous, offset);
+                    FileSystemInformation.SetNextEntryOffset(entries, previous, offset);
                 previous = offset;
             }
             Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);

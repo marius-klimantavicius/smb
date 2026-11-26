@@ -9,18 +9,35 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	smb "github.com/hirochachacha/go-smb2"
 	"github.com/hirochachacha/go-smb2/internal/erref"
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
+	"github.com/hirochachacha/go-smb2/internal/utf16le"
 )
 
 type pageNames []byte
 
 func (p pageNames) Encode(out []byte) { copy(out, p) }
 func (p pageNames) Size() int         { return len(p) }
+
+func directoryPage(names ...string) pageNames {
+	var page pageNames
+	for i, name := range names {
+		nameBytes := utf16le.EncodeStringToBytes(name)
+		record := make([]byte, (64+len(nameBytes)+7)&^7)
+		if i+1 < len(names) {
+			binary.LittleEndian.PutUint32(record, uint32(len(record)))
+		}
+		binary.LittleEndian.PutUint32(record[60:], uint32(len(nameBytes)))
+		copy(record[64:], nameBytes)
+		page = append(page, record...)
+	}
+	return page
+}
 
 func TestDirectoryPageErrorsAndClose(t *testing.T) {
 	client, peer := net.Pipe()
@@ -47,25 +64,19 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 			})
 		}
 		open(1)
-		// Two 72-byte directory records, each with one UTF-16 code unit.
-		page := make(pageNames, 144)
-		binary.LittleEndian.PutUint32(page, 72)
-		for i, name := range []byte{'b', 'a'} {
-			offset := i * 72
-			binary.LittleEndian.PutUint32(page[offset+60:], 2)
-			page[offset+64] = name
-		}
+		page := directoryPage("b", "a")
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: page})
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
-		recovery := append(pageNames(nil), page...)
-		recovery[64], recovery[72+64] = 'c', 'd'
+		recovery := directoryPage("c", "d")
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: recovery})
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
 		reply(peer, receive(peer, w.SMB2_CLOSE), 1, 0, &w.CloseResponse{
 			CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
 		})
 		open(2)
-		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: page})
+		for _, p := range []pageNames{directoryPage(".", ".."), directoryPage("𐀀", ".hidden"), directoryPage("\uE000", "a")} {
+			reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: p})
+		}
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
 		closeRequest := receive(peer, w.SMB2_CLOSE)
 		cancel()
@@ -118,8 +129,12 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 	check(directory.Close())
 	all, err := share.WithContext(ctx).ReadDir("listing")
 	close(listed)
-	if err != nil || len(all) != 2 || all[0].Name() != "a" || all[1].Name() != "b" {
-		t.Fatalf("ReadDir with canceled CLOSE = %v, %v", all, err)
+	var names []string
+	for _, st := range all {
+		names = append(names, st.Name())
+	}
+	if err != nil || !reflect.DeepEqual(names, []string{".hidden", "a", "\uE000", "𐀀"}) {
+		t.Fatalf("ReadDir with canceled CLOSE = %v, %v", names, err)
 	}
 	matches, err := share.WithContext(globCtx).Glob("listing\\*")
 	close(globbed)
