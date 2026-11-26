@@ -74,6 +74,8 @@ Starting with `abcdef`, both disk backends shrink the file to three bytes, grow 
 
 ## Locking and oplocks
 
+The SMB 3.0.2 comparison at `bc01904` verified signed oplock acknowledgements and encrypted oplock breaks and change notifications under the corresponding required-protection policies. With signing optional, both project hosts completed signed directory watches with unsigned final replies. Candidate `5a6b7ac` signed those completions and kept unsigned watches unsigned. This differs from the pinned Go result. The managed server also canceled outstanding watches on handle, tree and session teardown, where Go kept them pending. [Managed notifications](../../../src/Smb.Server/ServerNotifications.cs) · [Managed session policy](../../../docs/server-auth-api.md)
+
 Run the same SMB 3.0.2 fixture against the pinned Go checkout and the managed server on disposable loopback disk shares.
 
 ```sh
