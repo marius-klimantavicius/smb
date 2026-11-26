@@ -422,11 +422,18 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private static bool IsNameCollision(IOException error)
     {
         const int unixFileExists = 17; // EEXIST
+        const int linuxDirectoryNotEmpty = 39; // ENOTEMPTY
+        const int darwinDirectoryNotEmpty = 66; // ENOTEMPTY
         const int windowsFileExists = unchecked((int)0x80070050);
         const int windowsAlreadyExists = unchecked((int)0x800700b7);
-        return error is ObjectNameCollisionException || (OperatingSystem.IsWindows()
-            ? error.HResult is windowsFileExists or windowsAlreadyExists
-            : error.HResult == unixFileExists);
+        const int windowsDirectoryNotEmpty = unchecked((int)0x80070091);
+        if (error is ObjectNameCollisionException)
+            return true;
+        if (OperatingSystem.IsWindows())
+            return error.HResult is windowsFileExists or windowsAlreadyExists or windowsDirectoryNotEmpty;
+        return error.HResult == unixFileExists ||
+            (OperatingSystem.IsLinux() && error.HResult == linuxDirectoryNotEmpty) ||
+            (OperatingSystem.IsMacOS() && error.HResult == darwinDirectoryNotEmpty);
     }
 
     private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception

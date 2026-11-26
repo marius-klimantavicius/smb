@@ -31,6 +31,7 @@ IShare[]? fixtureShares = args switch
 {
     ["--serve-go-fixture", var directory] => [new DiskShare("share", new LocalBackend(directory))],
     ["--serve-go-backend-errors"] => [new DiskShare("share", new CustomErrorBackend())],
+    ["--serve-go-nonrecursive-remove", var removeRoot] => [new DiskShare("share", new NonrecursiveRemoveBackend(removeRoot))],
     ["--serve-go-close-errors"] => [new DiskShare("share", new CloseFailureBackend())],
     ["--serve-go-memory-fixture"] => [new DiskShare("share", new MemoryBackend())],
     ["--serve-go-share-roots", .. var pairs] when pairs.Length > 0 && pairs.Length % 2 == 0 =>

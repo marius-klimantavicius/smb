@@ -54,3 +54,18 @@ internal sealed class CloseFailureBackend : IBackend, IRemover
             inner.Enumerate(pattern, cancellationToken);
     }
 }
+
+internal sealed class NonrecursiveRemoveBackend(string root) : IBackend, IRemover
+{
+    private readonly LocalBackend files = new(root);
+
+    public IHandle Open(OpenOptions options, CancellationToken cancellationToken) => files.Open(options, cancellationToken);
+
+    public void Remove(string path, CancellationToken cancellationToken)
+    {
+        if (path == "populated")
+            Directory.Delete(Path.Combine(root, "populated"), recursive: false);
+        else
+            files.Remove(path, cancellationToken);
+    }
+}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -152,4 +154,53 @@ func TestPortBackendCloseErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+type portNonrecursiveRemoveBackend struct {
+	*vfs.LocalBackend
+}
+
+func (b portNonrecursiveRemoveBackend) Remove(ctx context.Context, path string) error {
+	if path == "populated" {
+		return os.Remove(filepath.Join(b.Root, "populated"))
+	}
+	return b.LocalBackend.Remove(ctx, path)
+}
+
+func TestPortNonrecursiveDirectoryRemove(t *testing.T) {
+	local, err := vfs.NewLocalBackend(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, tree, send := openBackendFixture(t, portNonrecursiveRemoveBackend{local})
+	open := func(name string, disposition, options uint32, messageID uint64) [16]byte {
+		t.Helper()
+		req := buildCreate(session, tree, name, disposition)
+		binary.LittleEndian.PutUint32(req[wire.HeaderSize+40:], options)
+		return [16]byte(send(req, messageID, wire.StatusSuccess)[64:80])
+	}
+
+	dir := open("populated", wire.FileOpenIf, wire.FileDirectoryFile|wire.FileDeleteOnClose, 3)
+	marker := open("populated/marker", wire.FileOverwriteIf, 0, 4)
+	send(buildWrite(session, tree, marker, 0, []byte("seed")), 5, wire.StatusSuccess)
+	send(buildClose(session, tree, marker), 6, wire.StatusSuccess)
+
+	for _, tc := range []struct {
+		id     uint64
+		status uint32
+	}{{7, wire.StatusObjectNameCollision}, {8, wire.StatusInvalidHandle}} {
+		got := send(buildClose(session, tree, dir), tc.id, tc.status)
+		if !bytes.Equal(got, []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+			t.Fatalf("CLOSE message %d: unexpected error body %x", tc.id, got)
+		}
+	}
+	marker = open("populated/marker", wire.FileOpen, wire.FileDeleteOnClose, 9)
+	got := send(buildRead(session, tree, marker, 0, 4), 10, wire.StatusSuccess)
+	if len(got) != 20 || binary.LittleEndian.Uint32(got[4:]) != 4 || string(got[16:]) != "seed" {
+		t.Fatalf("marker data after failed directory removal: %x", got)
+	}
+	send(buildClose(session, tree, marker), 11, wire.StatusSuccess)
+	dir = open("populated", wire.FileOpen, wire.FileDirectoryFile|wire.FileDeleteOnClose, 12)
+	send(buildClose(session, tree, dir), 13, wire.StatusSuccess)
+	send(buildCreate(session, tree, "populated", wire.FileOpen), 14, wire.StatusObjectNameNotFound)
 }

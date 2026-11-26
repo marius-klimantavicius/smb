@@ -128,14 +128,14 @@ func (portReadStatusHandle) Read(_ context.Context, offset int64, p []byte) (int
 	}
 }
 
-func openBackendFixture(t *testing.T) (uint64, uint32, func([]byte, uint64, uint32) []byte) {
+func openBackendFixture(t *testing.T, backend vfs.Backend) (uint64, uint32, func([]byte, uint64, uint32) []byte) {
 	t.Helper()
 	client, peer := newPipeConns()
 	t.Cleanup(func() { client.Close() })
 	if err := client.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(serveOn(newTestServer(contextualErrorBackend{}), peer))
+	t.Cleanup(serveOn(newTestServer(backend), peer))
 	fc := transport.NewFramedConn(client)
 	negotiate(t, fc)
 	session := sessionSetup(t, fc)
@@ -154,7 +154,7 @@ func openBackendFixture(t *testing.T) (uint64, uint32, func([]byte, uint64, uint
 }
 
 func TestPortWrappedBackendStatus(t *testing.T) {
-	session, tree, send := openBackendFixture(t)
+	session, tree, send := openBackendFixture(t, contextualErrorBackend{})
 	for i, tc := range []struct {
 		path   string
 		status uint32
@@ -204,7 +204,7 @@ func TestPortWrappedBackendStatus(t *testing.T) {
 }
 
 func TestPortBackendDirectoryNames(t *testing.T) {
-	session, tree, send := openBackendFixture(t)
+	session, tree, send := openBackendFixture(t, contextualErrorBackend{})
 	req := buildCreate(session, tree, "byte-names", wire.FileOpen)
 	endian := binary.LittleEndian
 	endian.PutUint32(req[wire.HeaderSize+40:], wire.FileDirectoryFile)
@@ -298,7 +298,7 @@ func (h *portWriteResultHandle) Close(context.Context) error {
 }
 
 func TestPortBackendWriteAndFlush(t *testing.T) {
-	session, tree, send := openBackendFixture(t)
+	session, tree, send := openBackendFixture(t, contextualErrorBackend{})
 	fid := [16]byte(send(buildCreate(session, tree, "write-results", wire.FileOpen), 3, wire.StatusSuccess)[64:80])
 	id := uint64(4)
 	exchange := func(request []byte, status uint32) []byte {
@@ -358,7 +358,7 @@ func TestPortBackendWriteAndFlush(t *testing.T) {
 }
 
 func TestPortPipeTransceiveLimits(t *testing.T) {
-	session, tree, send := openBackendFixture(t)
+	session, tree, send := openBackendFixture(t, contextualErrorBackend{})
 	fid := [16]byte(send(buildCreate(session, tree, "transceive", wire.FileOpen), 3, wire.StatusSuccess)[64:80])
 	endian := binary.LittleEndian
 	messageID := uint64(4)

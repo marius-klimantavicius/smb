@@ -188,7 +188,11 @@ if [[ $(uname -s) == Linux ]]; then
 fi
 echo "Verifying disk and in-memory file operations against the pinned Go server."
 SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
-    go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortPipeTransceiveLimits|TestPortBackendCloseErrors|TestPortShareRegistration"
+    go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortPipeTransceiveLimits|TestPortBackendCloseErrors|TestPortNonrecursiveDirectoryRemove|TestPortShareRegistration"
+
+mkdir "$fixture/nonrecursive"
+start_host nonrecursive "$test_host" --serve-go-nonrecursive-remove "$fixture/nonrecursive"
+SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortNonrecursiveDirectoryRemove
 
 start_host close-errors "$test_host" --serve-go-close-errors
 SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortBackendCloseErrors
