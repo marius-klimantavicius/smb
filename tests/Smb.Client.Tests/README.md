@@ -254,6 +254,8 @@ The unmodified go-smb2 suite at `82da9adcf15307deb147fbe4a0732d0e0b657e2c` produ
 
 A replay with the managed host at `7ee4f92` reproduced all 35 outcomes, 33 supplemental observations, and both filesystem snapshots from the checked-in comparison.
 
+At `fdcb697`, all named outcomes and diagnostics again matched on both project disk and memory hosts. The memory replay verified the same leftover names against the historical revision. Samba passed all 35 ordinary cases and reproduced the SRVSVC signing failure under both required-signing policies. [Per-case results and cleanup](Reference/named-suite-fdcb697.md)
+
 Run from the repository root on Linux with Python 3.12+, Git, Go with the 1.26.0 toolchain, and the .NET 10 SDK. Pass two Git repositories containing the pinned Go commits and a new output directory.
 
 ```sh
