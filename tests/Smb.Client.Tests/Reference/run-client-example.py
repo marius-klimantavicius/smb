@@ -395,7 +395,7 @@ exec smbd -s /fixture/smb.conf --foreground --no-process-group --debug-stdout
         subprocess.run(["podman", "rm", "--force", "--ignore", container], capture_output=True, timeout=15)
 
 
-async def trace_client(command, target, arguments, proxy):
+async def trace_client(command, target, arguments, proxy, stdin=None):
     observed = asyncio.get_running_loop().create_future()
 
     async def observe_connection(reader, writer):
@@ -407,9 +407,43 @@ async def trace_client(command, target, arguments, proxy):
     async with await asyncio.start_server(observe_connection, "127.0.0.1", 0) as relay:
         port = str(relay.sockets[0].getsockname()[1])
         result = await asyncio.to_thread(
-            subprocess.run, [*command, port, *arguments], text=True, capture_output=True, timeout=20)
+            subprocess.run, [*command, port, *arguments], input=stdin, text=True, capture_output=True, timeout=20)
         wire = await asyncio.wait_for(observed, timeout=5)
     return result, wire
+
+
+async def check_custom_account(host, client, program, port, account, root, proxy):
+    user = account["username"]
+    arguments = ["custom-auth", account["domain"], user]
+    label = f"{client} client on {host} host as {user}"
+    result, wire = await trace_client(program, port, arguments, proxy, account["password"])
+    setup = "SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000"
+    logoff = UNVERIFIED if host == "go" else ""
+    if (result.returncode or result.stdout != "Hello world!\n" or result.stderr.strip() != logoff or
+            wire["response", setup] != 1 or any(root.iterdir())):
+        raise RuntimeError(f"{label}: {result}, share {list(root.iterdir())}, wire {wire}")
+    print(f"{label}: readback matched, empty share, logoff {logoff or 'succeeded'}", flush=True)
+
+    result, wire = await trace_client(program, port, arguments, proxy, account["password"] + "-incorrect")
+    rejection = "SESSION_SETUP signed=False status=0xc000006d"
+    tree_requested = any(direction == "request" and event.startswith("TREE_CONNECT ") for direction, event in wire)
+    if (result.returncode != 1 or result.stdout or wire["response", rejection] != 1 or
+            tree_requested or any(root.iterdir())):
+        raise RuntimeError(f"{label} with wrong password: {result}, share {list(root.iterdir())}, wire {wire}")
+    print(f"{label}: wrong password rejected at SESSION_SETUP (0xc000006d), empty share", flush=True)
+
+
+def run_custom_auth(scratch, clients, hosts, users_file):
+    proxy = runpy.run_path(str(REPO / "docs/interop/Linux/observe.py"))["proxy"]
+    accounts = json.loads(users_file.read_text())
+    for host, command in hosts.items():
+        root = scratch / f"custom-auth-{host}"
+        root.mkdir()
+        with listen([*command, "-addr", "127.0.0.1:0", "-dir", str(root), "-users", str(users_file)],
+                    scratch / f"{host}.log") as port:
+            for account in accounts:
+                for client, program in clients.items():
+                    asyncio.run(check_custom_account(host, client, program, port, account, root, proxy))
 
 
 def run_directory_pages(scratch, clients, hosts):
@@ -605,6 +639,7 @@ def version(command, **options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     matrix = parser.add_mutually_exclusive_group()
+    matrix.add_argument("--custom-auth", action="store_true", help="verify both hosts with the pinned JSON accounts")
     matrix.add_argument("--directory-pages", action="store_true", help="verify large listings against both servers and Samba")
     matrix.add_argument("--directory-reads", action="store_true", help="compare mixed directory reads on a local share")
     matrix.add_argument("--matrix", type=Path, help="write the per-dialect results and server logs to a new directory")
@@ -646,7 +681,8 @@ def main():
         host_dll = managed_server / "bin" / "Release" / "net10.0" / "Smb.Host.dll"
         consumer = build_consumer(scratch, repo)
         clients = {"go": [str(go_client)], "managed": ["dotnet", str(consumer)]}
-        managed_host = ["dotnet", str(host_dll), "ntlm-auth"]
+        mode = "custom-auth" if args.custom_auth else "ntlm-auth"
+        managed_host = ["dotnet", str(host_dll), mode]
         if args.directory_reads:
             run_directory_reads(scratch, clients, managed_host)
             return 0
@@ -654,13 +690,15 @@ def main():
         server_env = go_env("go1.26.0")
         server = download(SERVER, SERVER_REVISION, SERVER_ZIP_SHA256, server_env, scratch)
         go_server = scratch / "go-server"
-        server_source = str(FIXTURE / "dialect-server.go") if args.matrix else "./examples/ntlm-auth"
+        server_source = str(FIXTURE / "dialect-server.go") if args.matrix else f"./examples/{mode}"
         run(["go", "build", "-mod=readonly", "-o", str(go_server), server_source], cwd=server, env=server_env)
         hosts = {"go": [str(go_server)], "managed": managed_host}
         if args.matrix:
             report = run_matrix(scratch, args.matrix, clients, hosts, revision, args.handshake_audit)
             if args.verify:
                 return verify_matrix(report)
+        elif args.custom_auth:
+            run_custom_auth(scratch, clients, hosts, server / "examples/custom-auth/users.json")
         elif args.directory_pages:
             run_directory_pages(scratch, clients, hosts)
         else:

@@ -1,4 +1,6 @@
-# In-memory example reference fixture
+# Host example reference fixtures
+
+## In-memory backend
 
 Run `dotnet run --project tests/Smb.Host.Tests -c Release` from this repository. To repeat the upstream comparison, copy `memory_backend_test.go` and `memory_enumeration_test.go` into `examples/mem-backend` in a temporary writable checkout of go-smb-server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. Run the following from that Go checkout.
 
@@ -12,8 +14,27 @@ The enumeration tests obtain the sequence before creating files and reuse it aft
 
 The timestamp oracle checks that the memory example preserves exact SET_INFO last-write timestamps in all four fields, including out-of-range times, and preserves the existing timestamp for a zero FILETIME. The managed tests run those cases over Direct TCP and check the timestamps returned by QUERY_INFO, CREATE, CLOSE, and QUERY_DIRECTORY.
 
+## Custom authentication
+
 Copy `custom_auth_test.go` into `examples/custom-auth` in the same pinned checkout and run the following to check credential parsing and first-match lookup.
 
 ```sh
 GOTOOLCHAIN=go1.26.0 go test -run '^TestFileCredentialsPortOracle$' -count=1 -v ./examples/custom-auth
 ```
+
+For the end-to-end check, run the following from the managed repository root with Python 3, Go and the .NET 10 SDK.
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py --custom-auth
+```
+
+The runner builds the pinned Go `examples/custom-auth` executable and the managed `Smb.Host custom-auth` mode. Both receive the same `-users` file from the checksum-verified Go module, a private temporary share directory and an ephemeral IPv4 loopback port. The pinned Go client and packaged managed client each use the default dialect offer and connect once with the JSON password and once with an incorrect password for each account. [Runner](../../Smb.Client.Tests/Reference/run-client-example.py)
+
+On 2026-11-26, managed revision `f1cd3a17995610ec968a8c842256876fc6c1265d` (.NET SDK 10.0.114) and Go server `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` (Go 1.26.0) produced the following results with `WORKGROUP\alice` and `WORKGROUP\bob`.
+
+| Host | Correct passwords (four sessions per host) | Incorrect passwords (four attempts per host) |
+| --- | --- | --- |
+| Pinned Go | Both clients wrote and read back the exact 12 bytes of `Hello world!`, closed and deleted the file, and disconnected the tree. Both reported `invalid response error: unverified packet returned` at LOGOFF. | All four received `STATUS_LOGON_FAILURE` (`0xc000006d`) at SESSION_SETUP, before TREE_CONNECT. |
+| Managed | Both clients completed the same file operations, tree disconnect and LOGOFF. | All four received the same SESSION_SETUP rejection before TREE_CONNECT. |
+
+Every successful SESSION_SETUP response was signed with session flags zero. The runner found the backing directory empty after each of the 16 connections.

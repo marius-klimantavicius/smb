@@ -26,9 +26,15 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	dialer := smb2.Dialer{Initiator: &smb2.NTLMInitiator{
-		User: "alice", Password: "secret", Domain: "WORKGROUP",
-	}}
+	account := &smb2.NTLMInitiator{User: "alice", Password: "secret", Domain: "WORKGROUP"}
+	if len(os.Args) == 5 && os.Args[2] == "custom-auth" {
+		password, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return err
+		}
+		account = &smb2.NTLMInitiator{Domain: os.Args[3], User: os.Args[4], Password: string(password)}
+	}
+	dialer := smb2.Dialer{Initiator: account}
 	pages := len(os.Args) == 3 && os.Args[2] == "directory-pages"
 	reads := len(os.Args) == 3 && os.Args[2] == "directory-reads"
 	if pages || reads {

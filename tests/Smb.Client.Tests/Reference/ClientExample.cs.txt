@@ -9,7 +9,9 @@ try
 {
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     CancellationToken token = deadline.Token;
-    using var initiator = new NtlmInitiator("alice", "secret", "WORKGROUP");
+    using var initiator = args is [_, "custom-auth", var domain, var user]
+        ? new NtlmInitiator(user, Console.In.ReadToEnd(), domain)
+        : new NtlmInitiator("alice", "secret", "WORKGROUP");
     var dialer = new Dialer
     {
         Initiator = initiator,
