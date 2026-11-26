@@ -82,10 +82,12 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 		cancel()
 		<-listed
 		reply(peer, closeRequest, 1, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
-		open(3)
-		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: directoryPage("z.txt", "é.txt")})
-		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
-		reply(peer, receive(peer, w.SMB2_CLOSE), 1, erref.STATUS_INVALID_HANDLE, &w.ErrorResponse{})
+		for _, id := range []byte{3, 6} {
+			open(id)
+			reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: directoryPage("z.txt", "é.txt")})
+			reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
+			reply(peer, receive(peer, w.SMB2_CLOSE), 1, erref.STATUS_INVALID_HANDLE, &w.ErrorResponse{})
+		}
 		open(4) // Stat checks that listing is a directory.
 		reply(peer, receive(peer, w.SMB2_CLOSE), 1, 0, &w.CloseResponse{
 			CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
@@ -143,6 +145,10 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 	all, err = share.ReadDir("listing")
 	if all != nil || !errors.As(err, &path) || path.Op != "readdir" || path.Path != "listing" || !errors.Is(err, os.ErrPermission) {
 		t.Fatalf("ReadDir with failed query and CLOSE = %v, %v; want nil and a readdir permission error", all, err)
+	}
+	rooted, err := fs.ReadDir(share.DirFS("listing"), ".")
+	if rooted != nil || !errors.As(err, &path) || path.Op != "readdir" || path.Path != "listing" || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("fs.ReadDir with failed query and CLOSE = %v, %v; want nil and a readdir permission error", rooted, err)
 	}
 	matches, err := share.WithContext(globCtx).Glob("listing\\*")
 	close(globbed)
