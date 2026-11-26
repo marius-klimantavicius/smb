@@ -17,6 +17,18 @@ The diskless KVM guest ran Ubuntu kernel `6.8.0-138-generic`, CIFS module 2.47, 
 
 On both repository hosts the guest logged `blob signature incorrect` and stopped before NTLMSSP AUTHENTICATE or TREE_CONNECT. On the signed Samba control the observer saw signed requests and successful signed replies for TREE_CONNECT, CREATE, WRITE, FLUSH, READ, QUERY_INFO, and SET_INFO. FLUSH also received an unsigned interim `STATUS_PENDING`. The encrypted control exchanged transforms in both directions. The guest unloaded CIFS and powered down, and the execution host kept CIFS unloaded. [Guest runner](run-kernel-cifs.sh) · [Guest commands](kernel-cifs-init.sh)
 
+### Runner verification at `3f73b46`
+
+The runner reports one outcome per target. A file-service pass requires a rejected wrong password, a successful mount with the correct password, every guest file stage through unmount, and the corresponding signed commands or two-way encrypted traffic on that connection. The runner also accepts the documented Go or C# mount failure when both password attempts stop on the wrapped Type 2 challenge and the kernel reports the matching session-setup error twice. Samba must complete the file workflow. A zero exit means all three outcomes matched these checks and cleanup succeeded. [Result checker](check-kernel-cifs.py)
+
+On 2026-11-26, the diskless guest repeated the matched-signing, managed-required-signing, and encrypted profiles against managed `3f73b46` and the pinned Go and Samba hosts above. Samba completed file service in all three. Both project hosts stopped at the documented challenge in each profile. Replaying the saved matched-signing and encrypted guest and wire logs reproduced those outcomes. Four additional positive controls substituted a complete, target-labelled Samba capture for either project host in each profile. The checker accepted those and rejected all 100 altered transcripts covering wrong-password success, file-stage failures or missing stages, unrelated mount errors, missing or changed per-connection wire evidence, and incomplete guest output.
+
+To replay a runner transcript, save the block between `=== Guest kernel mount probes ===` and `=== Kernel guest SMB headers ===` as `guest.log`. Save the SMB headers that follow as `wire.log`, stopping before the smbclient tree controls. Use `encrypt` for the encrypted profile.
+
+```sh
+python3 docs/interop/Linux/check-kernel-cifs.py sign guest.log wire.log
+```
+
 ## smbclient
 
 | Profile | Pinned Go | Managed | Samba control |

@@ -328,18 +328,5 @@ if [[ -n $remaining ]]; then backends_empty=false; fi
 echo "Host CIFS state after guest exit"
 host_cifs
 
-grep -q '^guest checks complete$' "$fixture/guest.log"
-grep -q '^RESULT Samba pass$' "$fixture/guest.log"
-grep -q '^RESULT Go ' "$fixture/guest.log"
-grep -q '^RESULT CSharp ' "$fixture/guest.log"
-grep -q '^30146:.* response: SESSION_SETUP signed=False status=0xc000006d$' "$fixture/guest-wire.log"
-if [[ $protection == encrypt ]]; then
-    grep -q '^30146:.* request: ENCRYPTED_TRANSFORM$' "$fixture/guest-wire.log"
-    grep -q '^30146:.* response: ENCRYPTED_TRANSFORM$' "$fixture/guest-wire.log"
-else
-    for command in TREE_CONNECT CREATE WRITE FLUSH READ QUERY_INFO SET_INFO; do
-        grep -q "^30146:.* request: $command signed=True" "$fixture/guest-wire.log"
-        grep -q "^30146:.* response: $command signed=True status=0x00000000" "$fixture/guest-wire.log"
-    done
-fi
+python3 "$here/check-kernel-cifs.py" "$protection" "$fixture/guest.log" "$fixture/guest-wire.log"
 "$backends_empty"
