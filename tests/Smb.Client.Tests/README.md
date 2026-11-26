@@ -435,7 +435,7 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/context-deadline_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/mkdir-close_test.go" cmd/context-deadline-oracle/
-go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile|MkdirCloseCancellation|MetadataCloseContext|WholeFileCloseContext)$' -v -count=1 -timeout=20s
+go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile|MkdirCloseCancellation|MetadataCloseContext|WholeFileCloseContext|WholeFileCanceledIO)$' -v -count=1 -timeout=20s
 ```
 
 The metadata fixture withholds the final CLOSE reply after successful stat, lstat, truncate, and timestamp requests. Canceling the opening share ends the call in both clients, with the normalized path and operation preserved. Lstat reports the closing error as `stat`. The peer then sends the late reply and the original share remains usable. A separate managed check cancels only the call token during CLOSE and confirms that stat completes when the reply arrives. [Managed fixture](MetadataCloseContextTests.cs)
@@ -443,6 +443,8 @@ The metadata fixture withholds the final CLOSE reply after successful stat, lsta
 The same metadata comparison cancels pending CLOSE after a successful symbolic-link request, a refused symbolic-link request with delete cleanup, and a refused truncate. Both clients report the original operation and path. A prior server refusal keeps precedence. The directory comparison verifies that canceling during a glob’s final CLOSE returns the sorted paths collected before EOF.
 
 The whole-file fixture cancels the share after the peer receives CLOSE. Both clients return collected bytes after EOF, report a `close` path error after a successful write, and preserve an earlier read or write error. A failed read still returns the completed prefix. The managed cases also cancel the per-call token during CLOSE after successful I/O. [Go fixture](Reference/context-deadline_test.go) · [Managed fixture](WholeFileCloseContextTests.cs)
+
+Canceling the share while a second READ or a retried WRITE is pending returns the original path error before the peer replies. Both clients preserve the completed read prefix. The Go probe receives TREE_DISCONNECT as the next request, and the managed peer checks that per-call cancellation on a live share still sends CLOSE.
 
 The directory case returns a missing-file status from the first stat and a name collision from mkdir. When the share is canceled during the follow-up Lstat, both clients report the original mkdir collision. An explicitly canceled .NET per-call token still reports cancellation from the interrupted stat.
 

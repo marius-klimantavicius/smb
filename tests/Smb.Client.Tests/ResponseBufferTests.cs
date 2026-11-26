@@ -609,10 +609,14 @@ internal static partial class ResponseBufferTests
             await peer.RespondCreateAsync(token);
             byte[] prefix = [1, 2];
             await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 512, token), prefix, token);
-            await peer.ReceiveReadAsync(2, 510, token);
+            Message pending = await peer.ReceiveReadAsync(2, 510, token);
             cancellation.Cancel();
-            await peer.RespondCloseAsync(token);
-            await ExpectCanceledAsync(read);
+            if (!cancelShare)
+                await peer.RespondCloseAsync(token);
+            await ExpectPathErrorAsync(read.WaitAsync(token), "read", "remote.bin", error =>
+                error is SmbContextException canceled && canceled.CancellationToken == cancellation.Token);
+            await peer.ExpectNoMessageAsync();
+            await peer.RespondErrorAsync(pending, StatusAccessDenied, token);
             if (read.Exception?.InnerException is not SmbPathException error ||
                 !error.PartialData.Span.SequenceEqual(prefix))
                 throw new InvalidOperationException("The canceled whole-file read did not expose the completed data.");
@@ -685,9 +689,11 @@ internal static partial class ResponseBufferTests
             await peer.RespondWriteAsync(0, [1], 0, token);
             Message retry = await peer.ReceiveWriteAsync(0, [1], token);
             cancellation.Cancel();
-            await peer.RespondCloseAsync(token);
-            await ExpectPathErrorAsync(write, "write", "remote.bin", error => error is SmbContextException canceled &&
+            if (!cancelShare)
+                await peer.RespondCloseAsync(token);
+            await ExpectPathErrorAsync(write.WaitAsync(token), "write", "remote.bin", error => error is SmbContextException canceled &&
                 canceled.CancellationToken == cancellation.Token);
+            await peer.ExpectNoMessageAsync();
             await peer.RespondAsync(retry, ClientResponseWire.EncodeWrite(1, 0), token);
         }
 

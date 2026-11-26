@@ -582,7 +582,6 @@ public sealed partial class SmbShare : IAsyncDisposable
         int completed = 0;
         using var scope = new CancellationScope(context, cancellationToken);
         SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
-        OperationCancellation closeContext = context;
         try
         {
             long capacity = GetInitialReadFileCapacity(file.InitialStat.Size);
@@ -597,7 +596,6 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch (SmbPathException error)
         {
-            closeContext = CleanupAfterFailure(error);
             // A failed logical read can have filled several SMB chunks. Go returns the preceding windows.
             if (completed != 0)
                 error.PartialData = output.WrittenSpan[..completed].ToArray();
@@ -605,7 +603,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         finally
         {
-            await file.TryCloseAsync(closeContext).ConfigureAwait(false);
+            await file.TryCloseAsync(context).ConfigureAwait(false);
         }
     }
 
@@ -628,9 +626,9 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             await file.WriteCoreAsync(data, scope.Context, retryEmptyWrite: true).ConfigureAwait(false);
         }
-        catch (Exception error)
+        catch
         {
-            await file.TryCloseAsync(CleanupAfterFailure(error)).ConfigureAwait(false);
+            await file.TryCloseAsync(context).ConfigureAwait(false);
             throw;
         }
         await file.CloseAsync().ConfigureAwait(false);

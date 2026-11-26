@@ -451,3 +451,55 @@ func TestWholeFileCloseContext(t *testing.T) {
 		})
 	}
 }
+
+func TestWholeFileCanceledIO(t *testing.T) {
+	for _, op := range []string{"read", "write"} {
+		t.Run(op, func(t *testing.T) {
+			client, server := deadlinePair(t)
+			go handshake(server)
+			dialer := deadlineDialer()
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			view := share.WithContext(ctx)
+			result := make(chan error, 1)
+			var data []byte
+			go func() {
+				var err error
+				if op == "read" {
+					data, err = view.ReadFile(file)
+				} else {
+					err = view.WriteFile(file, []byte{42}, 0666)
+				}
+				result <- err
+			}()
+
+			serveOpen(server)
+			var command uint16 = w.SMB2_WRITE
+			if op == "read" {
+				command = w.SMB2_READ
+				reply(server, receive(server, command), 1, 0, &w.ReadResponse{Data: []byte{42}})
+			} else {
+				reply(server, receive(server, command), 1, 0, &w.WriteResponse{Count: 0})
+			}
+			pending := receive(server, command)
+			cancel()
+			select {
+			case err = <-result:
+				assertContextError(t, err, false, op)
+			case <-time.After(3 * time.Second):
+				t.Fatal("whole-file operation still waiting after share cancellation")
+			}
+			if op == "read" && (len(data) != 1 || data[0] != 42) {
+				t.Fatalf("ReadFile returned %v after cancellation", data)
+			}
+			reply(server, pending, 1, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
+			go func() { result <- share.Umount() }()
+			reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+			check(<-result)
+		})
+	}
+}

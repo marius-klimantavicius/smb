@@ -47,6 +47,8 @@ An expired deadline can prevent a request from being sent or end the local wait 
 
 When an append open succeeds, the client queries the file length to set the initial position. If the opening share’s context is canceled during that query, `OpenFileAsync` returns the handle at position zero, matching go-smb2. Canceling the explicit per-call token during the query closes the handle and reports cancellation.
 
+During whole-file reads and writes, deferred CLOSE uses the opening share context. Share cancellation returns the original I/O error promptly. The server can retain the open handle until tree disconnect. Canceling only the .NET call token allows the live share to finish cleanup. A failed whole-file read exposes its completed prefix through `SmbPathException.PartialData`.
+
 ## Reference API
 
 The pinned root `smb2` package declares 112 public symbols with Go 1.16 or later. This includes 14 named types, four aliases, 58 receiver methods, five interface methods, 25 fields, two functions, two constants, and two variables. The `go1.16` build constraint adds `Share.DirFS`, bringing the total from 111 to 112. The .NET 10 package always exposes the adapter.
