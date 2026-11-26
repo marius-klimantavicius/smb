@@ -4,8 +4,14 @@ using Smb.Client;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
+if (args is ["filesystem-reference", ..])
+{
+    await NamedFilesystemTests.RunAsync(args[1..]);
+    return;
+}
+
 if (args.Length != 0 && !string.Equals(args[0], "interop", StringComparison.Ordinal))
-    throw new ArgumentException("Expected 'interop' or no arguments.");
+    throw new ArgumentException("Expected 'interop', 'filesystem-reference', or no arguments.");
 
 TestStatus();
 TestPath();

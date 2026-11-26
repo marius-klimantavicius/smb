@@ -61,6 +61,13 @@ func main() {
 	defer session.Logoff()
 	share := must(session.Mount(cfg.Tree.Share1)).WithContext(ctx)
 	defer share.Umount()
+	if len(os.Args) == 2 && os.Args[1] == "--list-root" {
+		names := directoryNames(must(share.ReadDir(".")))
+		if err := json.NewEncoder(os.Stdout).Encode(names); err != nil {
+			panic(err)
+		}
+		return
+	}
 	second := must(session.Mount(cfg.Tree.Share2)).WithContext(ctx)
 	defer second.Umount()
 
@@ -82,12 +89,7 @@ func main() {
 	}
 	list := func(name, dir string) {
 		entries, err := share.ReadDir(dir)
-		names := make([]string, 0, len(entries))
-		for _, entry := range entries {
-			names = append(names, entry.Name())
-		}
-		sort.Strings(names)
-		record(name, names, err)
+		record(name, directoryNames(entries), err)
 	}
 	info := func(name string, fi os.FileInfo, err error) {
 		if err != nil {
@@ -157,4 +159,13 @@ func main() {
 	if err := encoder.Encode(results); err != nil {
 		panic(err)
 	}
+}
+
+func directoryNames(entries []os.FileInfo) []string {
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	sort.Strings(names)
+	return names
 }

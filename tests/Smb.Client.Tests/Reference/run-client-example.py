@@ -344,10 +344,17 @@ def run_default(scratch, clients, hosts):
 
 
 @contextmanager
-def samba(fixture, policy, log):
+def samba(fixture, policy, log, *, shares=None, startup_timeout=60):
     fixture.mkdir()
     signing = "mandatory" if policy == "server-signing" else "auto"
     encryption = "required" if policy == "encryption" else "off"
+    if shares is None:
+        shares = """[share]
+    path = /fixture/share
+    read only = no
+    guest ok = no
+    valid users = alice
+"""
     (fixture / "smb.conf").write_text(f"""[global]
     server role = standalone server
     netbios name = FILESRV
@@ -358,12 +365,7 @@ def samba(fixture, policy, log):
     server signing = {signing}
     server smb encrypt = {encryption}
     server smb3 encryption algorithms = AES-128-CCM
-[share]
-    path = /fixture/share
-    read only = no
-    guest ok = no
-    valid users = alice
-""")
+{shares}""")
     start = f"""
 apk add --no-cache samba-server={SAMBA_PACKAGE} samba-common-tools={SAMBA_PACKAGE}
 smbd --version
@@ -380,7 +382,7 @@ exec smbd -s /fixture/smb.conf --foreground --no-process-group --debug-stdout
         port = int(binding.removeprefix("127.0.0.1:"))
         probe = runpy.run_path(str(REPO / "tests/Smb.Server.Tests/compare-native-negotiate.py"))
         request = probe["negotiate_request"](probe["ALL_OFFERS"], 1)
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + startup_timeout
         while (time.monotonic() < deadline and
                version(["podman", "inspect", "--format", "{{.State.Running}}", container]) == "true"):
             try:

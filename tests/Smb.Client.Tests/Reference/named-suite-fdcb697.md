@@ -2,6 +2,8 @@
 
 The unmodified go-smb2 v1.1.0 suite reproduced every ordinary named outcome and diagnostic on both project hosts and on Samba. The disk and memory examples continue to differ at directory creation, enumeration, and cleanup. The replay found no managed-only ordinary regression.
 
+The paired client replay compares the same ordinary filesystem checks with the managed client. [Managed and Go client comparison](named-filesystem-comparison.md)
+
 ## Pass, fail, and skip counts
 
 All 35 named tests ran per invocation at SMB 3.0 with NTLMv2 and the upstream default credit balance. The suite has 14 live cases and 21 offline cases. The entries below are pass / fail / skip.
