@@ -134,6 +134,10 @@ internal static class CompoundFiles
         CheckClose(CheckSegment(peer, response, read[2], ref start, 60, pinnedGo, last: true));
         Check(!File.Exists(path), "related CLOSE applied delete-on-close");
         await peer.CloseAsync(secondId, StatusInvalidHandle);
+
+        // With no following header the same fixed bodies are one byte below the pinned minimum.
+        await peer.SendAsync(CmdRead, read[1][HeaderSize..], signed: sign, expectedStatus: StatusInvalidParameter);
+        await peer.SendAsync(CmdQueryInfo, write[2][HeaderSize..], signed: sign, expectedStatus: StatusInvalidParameter);
         await DisconnectAsync(peer);
         Console.WriteLine(pinnedGo ? "Pinned Go completed both file compounds" :
             $"Managed server completed both file compounds (request signing {sign})");
