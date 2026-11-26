@@ -58,6 +58,18 @@ The Go count represents the value returned by `os.File.WriteAt`, which checks th
 
 On loopback SMB 3.0.2, both LocalBackend shares returned `STATUS_ACCESS_DENIED` (`0xc0000022`) and the eight-byte error body `09 00 00 00 00 00 00 00` for both failed WRITEs. That body has no WRITE count field. READ on the same FileId and the backing file both returned the exact 8,192 bytes after each failed WRITE. The retry returned `STATUS_SUCCESS` with WRITE count 4,096. READ and the backing file then returned all 12,288 bytes. [SMB replay](local_volume_enospc_linux_test.go)
 
+## Linux file-size-limit WRITE
+
+Run the paired SMB 3.0.2 replay on Linux with `prlimit`, Go 1.26.0, and the .NET 10 SDK.
+
+```sh
+tests/Smb.Server.Tests/compare-local-volume-enospc.sh --file-size-limit
+```
+
+The runner creates a fresh local share and disposable process for each server. Each server has a 1,024-byte `RLIMIT_FSIZE` and ignores `SIGXFSZ` so a write at the boundary returns `EFBIG`. The managed limit takes effect after CoreCLR starts and before the client connects. [Runner](../compare-local-volume-enospc.sh)
+
+On Linux x64 `6.8.0-138-generic`, pinned Go `d07dc723` and managed `5328f22` with .NET runtime `10.0.14` both returned `STATUS_ACCESS_DENIED` (`0xc0000022`) with error body `09 00 00 00 00 00 00 00` for a five-byte WRITE at offset 1,021 and a two-byte WRITE at offset 1,024. The first request stored `abc` after the `seed` bytes and a zero-filled gap. The second preserved all 1,024 bytes. A retry of `de` at offset 1,022 on the original FileId returned `STATUS_SUCCESS` with WRITE count 2, changing the final three bytes to `ade`. The fixture verified each full file image through SMB READ and a separate disk read, then closed the original FileId. [SMB replay](local_volume_enospc_linux_test.go)
+
 ## Listener and logging
 
 Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run:

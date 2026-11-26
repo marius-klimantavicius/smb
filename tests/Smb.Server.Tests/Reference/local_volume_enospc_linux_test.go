@@ -29,7 +29,7 @@ func enospcVolume(t *testing.T) (string, []byte) {
 	return root, expected
 }
 
-func checkEnospcBytes(t *testing.T, root string, want []byte) {
+func checkLocalWriteBytes(t *testing.T, root string, want []byte) {
 	t.Helper()
 	got, err := os.ReadFile(filepath.Join(root, "data"))
 	if err != nil || !bytes.Equal(got, want) {
@@ -59,7 +59,7 @@ func TestPortLocalVolumeEnospcDirect(t *testing.T) {
 		if err != nil || info.Size != int64(length) {
 			t.Fatalf("Stat size=%d, want %d; error=%v", info.Size, length, err)
 		}
-		checkEnospcBytes(t, root, expected[:length])
+		checkLocalWriteBytes(t, root, expected[:length])
 	}
 	if n, err := h.Write(ctx, 0, expected[:enospcBlock]); n != enospcBlock || err != nil {
 		t.Fatalf("seed: count=%d error=%v", n, err)
@@ -102,6 +102,47 @@ func TestPortLocalVolumeEnospcDirect(t *testing.T) {
 
 func TestPortLocalVolumeEnospcWire(t *testing.T) {
 	root, expected := enospcVolume(t)
+	write, read := localWriteFixture(t, root)
+	write("seed", 0, expected[:enospcBlock], wire.StatusSuccess)
+	write("partial", enospcBlock, expected[enospcBlock:], wire.StatusAccessDenied)
+	read(expected[:2*enospcBlock])
+	write("zero progress", 2*enospcBlock, expected[2*enospcBlock:], wire.StatusAccessDenied)
+	read(expected[:2*enospcBlock])
+	if err := os.Remove(filepath.Join(root, "filler")); err != nil {
+		t.Fatal(err)
+	}
+	write("retry", 2*enospcBlock, expected[2*enospcBlock:], wire.StatusSuccess)
+	read(expected)
+}
+
+func TestPortLocalFileSizeLimitWire(t *testing.T) {
+	root := os.Getenv("SMB_FILE_SIZE_LIMIT_ROOT")
+	if root == "" {
+		t.Fatal("run this fixture with compare-local-volume-enospc.sh --file-size-limit")
+	}
+	const limit = 1024
+	const prefix = 3
+	seed := []byte("seed")
+	payload := []byte("abcde")
+	overflow := payload[prefix:]
+	retryOffset := limit - len(overflow)
+	expected := make([]byte, limit)
+	copy(expected, seed)
+	copy(expected[limit-prefix:], payload[:prefix])
+
+	write, read := localWriteFixture(t, root)
+	write("seed", 0, seed, wire.StatusSuccess)
+	write("partial", limit-prefix, payload, wire.StatusAccessDenied)
+	read(expected)
+	write("zero progress", limit, overflow, wire.StatusAccessDenied)
+	read(expected)
+	write("within-limit retry", retryOffset, overflow, wire.StatusSuccess)
+	copy(expected[retryOffset:], overflow)
+	read(expected)
+}
+
+func localWriteFixture(t *testing.T, root string) (write func(phase string, offset int, data []byte, status uint32), read func(expected []byte)) {
+	t.Helper()
 	fc, _, session, tree := localDiskFixtureAt(t, root)
 	messageID := uint64(3)
 	exchange := func(req []byte, status uint32) []byte {
@@ -120,7 +161,12 @@ func TestPortLocalVolumeEnospcWire(t *testing.T) {
 		t.Fatalf("short CREATE response: %d bytes", len(opened))
 	}
 	id := [16]byte(opened[64:80])
-	write := func(phase string, offset int, data []byte, status uint32) {
+	t.Cleanup(func() {
+		if !t.Failed() {
+			exchange(buildClose(session, tree, id), wire.StatusSuccess)
+		}
+	})
+	write = func(phase string, offset int, data []byte, status uint32) {
 		t.Helper()
 		got := exchange(buildWrite(session, tree, id, uint64(offset), data), status)
 		want := []byte{9, 0, 0, 0, 0, 0, 0, 0}
@@ -132,25 +178,16 @@ func TestPortLocalVolumeEnospcWire(t *testing.T) {
 		}
 		t.Logf("%s WRITE: status=0x%08x, body=%x", phase, status, got)
 	}
-	read := func(length int) {
+	read = func(expected []byte) {
 		t.Helper()
+		length := len(expected)
 		body := exchange(buildRead(session, tree, id, 0, uint32(length)), wire.StatusSuccess)
 		if len(body) != 16+length || binary.LittleEndian.Uint32(body[4:]) != uint32(length) ||
-			!bytes.Equal(body[16:], expected[:length]) {
+			!bytes.Equal(body[16:], expected) {
 			t.Fatalf("READ: want %d exact bytes, got a %d-byte response body", length, len(body))
 		}
-		checkEnospcBytes(t, root, expected[:length])
+		checkLocalWriteBytes(t, root, expected)
 		t.Logf("stored=%d, exact bytes verified over SMB and on disk", length)
 	}
-	write("seed", 0, expected[:enospcBlock], wire.StatusSuccess)
-	write("partial", enospcBlock, expected[enospcBlock:], wire.StatusAccessDenied)
-	read(2 * enospcBlock)
-	write("zero progress", 2*enospcBlock, expected[2*enospcBlock:], wire.StatusAccessDenied)
-	read(2 * enospcBlock)
-	if err := os.Remove(filepath.Join(root, "filler")); err != nil {
-		t.Fatal(err)
-	}
-	write("retry", 2*enospcBlock, expected[2*enospcBlock:], wire.StatusSuccess)
-	read(3 * enospcBlock)
-	exchange(buildClose(session, tree, id), wire.StatusSuccess)
+	return write, read
 }
