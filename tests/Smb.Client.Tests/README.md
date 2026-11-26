@@ -228,6 +228,8 @@ Run the managed cases with `dotnet run --project tests/Smb.Client.Tests -c Relea
 
 The Go and managed loopback scenarios check protocol EOF, successful empty and short reads, EOF and access errors after a completed chunk, and the bytes retained in the destination buffer. They also check invalid offsets, short and zero-count write retries, disk-full errors, the sequential position, and zero file IDs after explicit close. The managed cases also cover disposal, per-call cancellation, and the distinction between SMB EOF and transport EOF. [Go fixture](Reference/file-io-results_test.go) · [Managed fixture](FileIoResultTests.cs)
 
+The copy-after-close probe also checks cleared file IDs on READ, WRITE and the resume-key request. With `STATUS_INVALID_HANDLE`, both clients report a count of zero for buffered copies and `-1` for a server-side copy, with the corresponding path or link error. [Managed copy assertions](CopyResultTests.cs)
+
 From a disposable checkout of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, set `port_root` to the managed repository root and run the fixtures.
 
 ```sh

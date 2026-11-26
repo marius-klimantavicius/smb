@@ -102,6 +102,8 @@ After a successful `SmbFile.CloseAsync`, `StatAsync`, `StatFileSystemAsync`, `Tr
 
 `SmbCopyResult.BytesCopied` counts bytes from completed stream writes. A failed server-side copy reports `-1` and an `SmbLinkException`. On success, `SmbCopyResult.Error` is null. Argument validation and cancellation throw exceptions.
 
+After an explicit `CloseAsync`, the standalone copy methods use a zero file ID for requests on the closed handle. A peer rejection during buffered copying appears as a read or write path error, and a peer rejection during server-side copying appears as a copy link error. `Stream.CopyToAsync` requires an open handle, and stream disposal prevents further SMB copy requests from that handle.
+
 `SmbShare.ReadFileAsync` and `SmbDirectoryFileSystem.ReadFileAsync` return the file contents through EOF. If a read fails, including when canceled, `SmbPathException.PartialData` exposes the bytes from completed read windows. A read window can span several SMB READ requests. A failure discards bytes received in that window. The property is empty when no data was completed, such as when the file could not be opened.
 
 After a completed READ returns an SMB error, the client counts the credits granted in the reply. The pinned Go client also refunds its local charge for the failed READ. Under a tight credit limit, the next EOF probe can therefore request different byte counts on the two clients.

@@ -114,12 +114,12 @@ public sealed partial class SmbFile : Stream
     }
 
     internal async ValueTask<int> WriteCoreAsync(ReadOnlyMemory<byte> buffer, OperationCancellation cancellation,
-        CancellationToken? requestToken = null, bool standalone = false)
+        CancellationToken? requestToken = null, bool allowClosed = false, bool retryEmptyWrite = false)
     {
         await AcquireAsync("write", requestToken is { } token ? token : cancellation).ConfigureAwait(false);
         try
         {
-            int count = await WriteAtCoreAsync(buffer, position, cancellation, standalone).ConfigureAwait(false);
+            int count = await WriteAtCoreAsync(buffer, position, cancellation, allowClosed, retryEmptyWrite).ConfigureAwait(false);
             position = unchecked(position + count);
             return count;
         }
@@ -143,11 +143,11 @@ public sealed partial class SmbFile : Stream
     }
 
     private async ValueTask<int> WriteAtCoreAsync(ReadOnlyMemory<byte> buffer, long offset,
-        OperationCancellation cancellation, bool standalone = false)
+        OperationCancellation cancellation, bool allowClosed = false, bool retryEmptyWrite = false)
     {
         if (offset < 0)
         {
-            if (standalone)
+            if (allowClosed)
                 ObjectDisposedException.ThrowIf(state == HandleState.Disposed, this);
             throw new SmbPathException("write", Name,
                 new ArgumentOutOfRangeException(nameof(offset), offset, "The file offset must be non-negative."));
@@ -155,7 +155,7 @@ public sealed partial class SmbFile : Stream
 
         try
         {
-            WireId fileId = GetFileId(allowClosed: standalone);
+            WireId fileId = GetFileId(allowClosed);
             int sent = 0;
             while (sent < buffer.Length)
             {
@@ -171,7 +171,7 @@ public sealed partial class SmbFile : Stream
                     .ConfigureAwait(false);
                 uint count = ClientResponseWire.DecodeWrite(response.Accept(CmdWrite).Span).Count;
                 // The result APIs follow go-smb2 by retrying a successful zero-byte write.
-                if (count > U32(packet.Body()[4..]) || (count == 0 && !standalone))
+                if (count > U32(packet.Body()[4..]) || (count == 0 && !retryEmptyWrite))
                     throw Broken("write response");
                 sent += (int)count;
             }
@@ -511,13 +511,14 @@ public sealed partial class SmbFile : Stream
     }
 
     internal async Task<(ReadOnlyMemory<byte> Output, uint Status)> IoctlAsync(uint control,
-        ReadOnlyMemory<byte> input, int maxOutput, OperationCancellation token, bool admitOverflow = false)
+        ReadOnlyMemory<byte> input, int maxOutput, OperationCancellation token, bool admitOverflow = false,
+        bool allowClosed = false)
     {
-        EnsureOpen();
+        WireId fileId = GetFileId(allowClosed);
         int payload = Math.Max(input.Length, maxOutput);
         CheckTransactSize(payload);
 
-        byte[] packet = ClientRequestWire.EncodeIoctl(new(control, id, 0, 0, 0, 0, 0, (uint)maxOutput, 1, input));
+        byte[] packet = ClientRequestWire.EncodeIoctl(new(control, fileId, 0, 0, 0, 0, 0, (uint)maxOutput, 1, input));
 
         ClientResponse response = await share.ExchangeAsync(CmdIoctl, packet, token, payload).ConfigureAwait(false);
         ClientIoctlResponse ioctl = ClientResponseWire.DecodeIoctl(response.Accept(CmdIoctl, admitOverflow));

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -141,6 +142,56 @@ func TestStandaloneFileReadWithCanceledContext(t *testing.T) {
 		t.Fatalf("canceled read = %d, %v, %v", n, err, b)
 	}
 	checkOffsetPosition(t, f, 0)
+}
+
+func TestStandaloneCopyAfterClose(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		serveCloseHandle(server, id, 0)
+		cleared := &w.FileId{}
+		serveResultRead(server, cleared, 3, 2, "", erref.STATUS_INVALID_HANDLE)
+		serveResultWrite(server, cleared, 3, "ab", 0, erref.STATUS_INVALID_HANDLE)
+		target := serveOpen(server)
+		packet := receive(server, w.SMB2_IOCTL)
+		request := w.IoctlRequestDecoder(packet.Data())
+		if request.IsInvalid() || request.CtlCode() != w.FSCTL_SRV_REQUEST_RESUME_KEY || *request.FileId().Decode() != *cleared {
+			panic("expected resume key request with a cleared file ID")
+		}
+		reply(server, packet, 1, erref.STATUS_INVALID_HANDLE, &w.ErrorResponse{})
+		serveCloseHandle(server, target, 0)
+	})
+	f, err := share.OpenFile(file, os.O_RDWR, 0)
+	check(err)
+	check(f.Close())
+	_, err = f.Seek(3, io.SeekStart)
+	check(err)
+	checkPath := func(n int64, err error, operation string) {
+		t.Helper()
+		path, ok := err.(*os.PathError)
+		if n != 0 || !ok || path.Op != operation || path.Path != file {
+			t.Fatalf("copy %s = %d, %v", operation, n, err)
+		}
+		if status, ok := path.Err.(*smb.ResponseError); !ok || status.Code != uint32(erref.STATUS_INVALID_HANDLE) {
+			t.Fatalf("copy %s cause = %v", operation, path.Err)
+		}
+	}
+	n, err := f.WriteTo(io.Discard)
+	checkPath(n, err, "read")
+	checkOffsetPosition(t, f, 3)
+	n, err = f.ReadFrom(bytes.NewBufferString("ab"))
+	checkPath(n, err, "write")
+	checkOffsetPosition(t, f, 2)
+	target, err := share.Create("copy-target.bin")
+	check(err)
+	n, err = f.WriteTo(target)
+	link, ok := err.(*os.LinkError)
+	if n != -1 || !ok || link.Op != "copy" || link.Old != file || link.New != "copy-target.bin" {
+		t.Fatalf("server copy = %d, %v", n, err)
+	}
+	if status, ok := link.Err.(*smb.ResponseError); !ok || status.Code != uint32(erref.STATUS_INVALID_HANDLE) {
+		t.Fatalf("server copy cause = %v", link.Err)
+	}
+	check(target.Close())
 }
 
 func serveResultRead(server net.Conn, id *w.FileId, offset uint64, length uint32, data string, status erref.NtStatus) {

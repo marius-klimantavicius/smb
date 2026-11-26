@@ -107,6 +107,77 @@ internal static partial class ResponseBufferTests
         Task close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
+
+        await TestCopiesAfterCloseAsync(peer, share, file, token);
+    }
+
+    private static async Task TestCopiesAfterCloseAsync(Peer peer, SmbShare share, SmbFile file, CancellationToken token)
+    {
+        await file.SeekAsync(3, SeekOrigin.Begin, token);
+        using var output = new MemoryStream();
+        Task<SmbCopyResult> copying = file.WriteToWithResultAsync(output, token);
+        Message request = await ReceiveCopyRequestAsync(peer, copying, CmdRead, token);
+        ClientReadRequest read = ClientRequestWire.DecodeRead(request.Body.Span);
+        if (read.FileId != default || read.Offset != 3)
+            throw new InvalidOperationException("Expected READ at the current position with a cleared file ID.");
+        await peer.RespondErrorAsync(request, StatusInvalidHandle, token);
+        CheckClosedCopy(await copying, 0, "read", file.Name);
+        CheckCopyCount(await file.SeekAsync(0, SeekOrigin.Current, token), 3);
+
+        using var input = new MemoryStream(CopyData);
+        copying = file.ReadFromWithResultAsync(input, token);
+        request = await ReceiveCopyRequestAsync(peer, copying, CmdWrite, token);
+        ClientWriteRequest write = ClientRequestWire.DecodeWrite(request.Body);
+        if (write.FileId != default || write.Offset != 3 || !write.Data.Span.SequenceEqual(CopyData))
+            throw new InvalidOperationException("Expected WRITE at the current position with a cleared file ID.");
+        await peer.RespondErrorAsync(request, StatusInvalidHandle, token);
+        CheckClosedCopy(await copying, 0, "write", file.Name);
+        CheckCopyCount(await file.SeekAsync(0, SeekOrigin.Current, token), 2);
+
+        Task<SmbFile> opened = share.CreateAsync("copy-target.bin", token);
+        await peer.RespondCreateAsync(token);
+        SmbFile destination = await opened;
+        copying = file.WriteToWithResultAsync(destination, token);
+        request = await ReceiveCopyRequestAsync(peer, copying, CmdIoctl, token);
+        ClientIoctlRequest ioctl = ClientRequestWire.DecodeIoctl(request.Body);
+        if (ioctl.FileId != default || ioctl.ControlCode != FSCTLSrvRequestResumeKey)
+            throw new InvalidOperationException("Expected a resume key request with a cleared file ID.");
+        await peer.RespondErrorAsync(request, StatusInvalidHandle, token);
+        SmbCopyResult serverCopy = await copying;
+        if (serverCopy.BytesCopied != -1 || serverCopy.Error is not SmbLinkException
+            { Operation: "copy", InnerException: SmbResponseException { Status: StatusInvalidHandle } })
+            throw new InvalidOperationException("Expected a server-copy link error with count -1.", serverCopy.Error);
+
+        Task close = destination.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
+        await ExpectDisposedAsync(file.CopyToAsync(output, CopyReadSize, token));
+        await file.DisposeAsync();
+        await ExpectDisposedAsync(file.WriteToWithResultAsync(output, token));
+
+        static void CheckClosedCopy(SmbCopyResult result, long count, string operation, string name)
+        {
+            if (result.BytesCopied != count || result.Error is not SmbPathException
+                { InnerException: SmbResponseException { Status: StatusInvalidHandle } } error ||
+                error.Operation != operation || error.Path != name)
+                throw new InvalidOperationException($"Expected a {operation} path error with count {count}.", result.Error);
+        }
+
+        static async Task ExpectDisposedAsync(Task copy)
+        {
+            try { await copy; }
+            catch (ObjectDisposedException) { return; }
+            throw new InvalidOperationException("Expected the copy to require an open handle.");
+        }
+    }
+
+    private static async Task<Message> ReceiveCopyRequestAsync(Peer peer, Task<SmbCopyResult> copying,
+        ushort command, CancellationToken token)
+    {
+        Task<Message> receiving = peer.ReceiveAsync(command, token);
+        if (await Task.WhenAny(receiving, copying) == copying)
+            throw new InvalidOperationException("The copy ended before sending its request.", (await copying).Error);
+        return await receiving;
     }
 
     private static async Task RespondToCopyWritesAsync(Peer peer, byte[] data, CancellationToken token)

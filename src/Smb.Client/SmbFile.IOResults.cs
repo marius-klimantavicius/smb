@@ -56,7 +56,7 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            return new(await WriteCoreAsync(buffer, scope.Context, cancellationToken, standalone: true)
+            return new(await WriteCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true, retryEmptyWrite: true)
                 .ConfigureAwait(false), null);
         }
         catch (SmbPathException error) when (IsResultError(error, cancellationToken))
@@ -74,7 +74,8 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            return new(await WriteAtCoreAsync(buffer, offset, scope.Context, standalone: true).ConfigureAwait(false), null);
+            return new(await WriteAtCoreAsync(buffer, offset, scope.Context, allowClosed: true, retryEmptyWrite: true)
+                .ConfigureAwait(false), null);
         }
         catch (SmbPathException error) when (IsResultError(error, cancellationToken))
         {
