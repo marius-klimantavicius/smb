@@ -450,6 +450,8 @@ GOWORK=off go test ./cmd/symlink-targets-oracle -run '^TestSymlinkTargets$' -v -
 
 The pinned Go client and an independent NuGet consumer read identical CREATE, QUERY_DIRECTORY, and FILE_ALL_INFORMATION metadata from a scripted SMB 2.1 peer. The comparison checks path stat, lstat, directory entries and open-handle stat against Go's `FileStat.Mode()`. It compares the unsigned value and its four little-endian bytes, along with the raw attributes, Unix permissions, and directory and symlink flags. The 64 observations cover all eight combinations of read-only, directory, and reparse-point attributes, both alone and with all other attribute bits set. The probes also compare the SHA-256 of the mode bytes for all 262,144 attribute masks through `0x3ffff`, covering every bit defined by either client. [Go fixture](Reference/file-modes_test.go) · [NuGet consumer](Reference/FileModes.cs.txt) · [Public mapping](../../src/Smb.Client/README.md#file-modes)
 
+The same comparison edits all 16 directory entries after the handle closes. Go edits the `*smb.FileStat` returned by `DirEntry.Info().Sys()` and reads it again through the original entry. C# applies a record copy through `UpdateFrom` and reads the entry through the original list. Both observe the edited names, type bits, sizes, four signed Unix nanosecond values, and the supplied modification-time offset. The scripted peer expects no metadata request during the edits. The managed check also restores the source record and verifies that the destination keeps its own copy of the edited values.
+
 Set `go_checkout` to a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. From this repository root, run the comparison with Go and the .NET 10 SDK.
 
 ```bash

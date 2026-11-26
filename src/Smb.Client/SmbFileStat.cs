@@ -10,11 +10,20 @@ public sealed record SmbFileStat(
     DateTimeOffset LastWriteTime,
     DateTimeOffset ChangeTime)
 {
-    // Each DateTimeOffset already stores whole 100 ns ticks. Keep only the signed remainder.
-    private sbyte creationTimeRemainder;
-    private sbyte lastAccessTimeRemainder;
-    private sbyte lastWriteTimeRemainder;
-    private sbyte changeTimeRemainder;
+    private string name = Name;
+    private long endOfFile = EndOfFile;
+    private long allocationSize = AllocationSize;
+    private FileAttributes attributes = FileAttributes;
+    private DateTimeOffset creation = CreationTime;
+    private DateTimeOffset access = LastAccessTime;
+    private DateTimeOffset write = LastWriteTime;
+    private DateTimeOffset change = ChangeTime;
+
+    // Store only the signed sub-tick remainder for each timestamp.
+    private sbyte creationRemainder;
+    private sbyte accessRemainder;
+    private sbyte writeRemainder;
+    private sbyte changeRemainder;
 
     internal SmbFileStat(string name, long endOfFile, long allocationSize, FileAttributes fileAttributes,
         long creationTimeUnixNanoseconds, long lastAccessTimeUnixNanoseconds, long lastWriteTimeUnixNanoseconds,
@@ -27,88 +36,98 @@ public sealed record SmbFileStat(
         ChangeTimeUnixNanoseconds = changeTimeUnixNanoseconds;
     }
 
+    public string Name
+    {
+        get => name;
+        init => name = value;
+    }
+
+    public long EndOfFile
+    {
+        get => endOfFile;
+        init => endOfFile = value;
+    }
+
+    public long AllocationSize
+    {
+        get => allocationSize;
+        init => allocationSize = value;
+    }
+
+    public FileAttributes FileAttributes
+    {
+        get => attributes;
+        init => attributes = value;
+    }
+
     public DateTimeOffset CreationTime
     {
-        get;
-        init
-        {
-            field = value;
-            creationTimeRemainder = 0;
-        }
-    } = CreationTime;
+        get => creation;
+        init => (creation, creationRemainder) = (value, 0);
+    }
 
     public DateTimeOffset LastAccessTime
     {
-        get;
-        init
-        {
-            field = value;
-            lastAccessTimeRemainder = 0;
-        }
-    } = LastAccessTime;
+        get => access;
+        init => (access, accessRemainder) = (value, 0);
+    }
 
     public DateTimeOffset LastWriteTime
     {
-        get;
-        init
-        {
-            field = value;
-            lastWriteTimeRemainder = 0;
-        }
-    } = LastWriteTime;
+        get => write;
+        init => (write, writeRemainder) = (value, 0);
+    }
 
     public DateTimeOffset ChangeTime
     {
-        get;
-        init
-        {
-            field = value;
-            changeTimeRemainder = 0;
-        }
-    } = ChangeTime;
+        get => change;
+        init => (change, changeRemainder) = (value, 0);
+    }
 
     /// <summary>Gets or initializes the creation time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
     public long CreationTimeUnixNanoseconds
     {
-        get => ClientFiletime.ToUnixNanoseconds(CreationTime) + creationTimeRemainder;
-        init
-        {
-            CreationTime = ClientFiletime.ToDateTimeOffset(value);
-            creationTimeRemainder = (sbyte)(value % 100);
-        }
+        get => ClientFiletime.ToUnixNanoseconds(creation) + creationRemainder;
+        init => (creation, creationRemainder) = FromNanoseconds(value);
     }
 
     /// <summary>Gets or initializes the last access time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
     public long LastAccessTimeUnixNanoseconds
     {
-        get => ClientFiletime.ToUnixNanoseconds(LastAccessTime) + lastAccessTimeRemainder;
-        init
-        {
-            LastAccessTime = ClientFiletime.ToDateTimeOffset(value);
-            lastAccessTimeRemainder = (sbyte)(value % 100);
-        }
+        get => ClientFiletime.ToUnixNanoseconds(access) + accessRemainder;
+        init => (access, accessRemainder) = FromNanoseconds(value);
     }
 
     /// <summary>Gets or initializes the last write time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
     public long LastWriteTimeUnixNanoseconds
     {
-        get => ClientFiletime.ToUnixNanoseconds(LastWriteTime) + lastWriteTimeRemainder;
-        init
-        {
-            LastWriteTime = ClientFiletime.ToDateTimeOffset(value);
-            lastWriteTimeRemainder = (sbyte)(value % 100);
-        }
+        get => ClientFiletime.ToUnixNanoseconds(write) + writeRemainder;
+        init => (write, writeRemainder) = FromNanoseconds(value);
     }
 
     /// <summary>Gets or initializes the change time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
     public long ChangeTimeUnixNanoseconds
     {
-        get => ClientFiletime.ToUnixNanoseconds(ChangeTime) + changeTimeRemainder;
-        init
-        {
-            ChangeTime = ClientFiletime.ToDateTimeOffset(value);
-            changeTimeRemainder = (sbyte)(value % 100);
-        }
+        get => ClientFiletime.ToUnixNanoseconds(change) + changeRemainder;
+        init => (change, changeRemainder) = FromNanoseconds(value);
+    }
+
+    private static (DateTimeOffset Time, sbyte Remainder) FromNanoseconds(long value) =>
+        (ClientFiletime.ToDateTimeOffset(value), (sbyte)(value % 100));
+
+    /// <summary>Copies all metadata onto this instance, including exact timestamps and their offsets.</summary>
+    /// <remarks>Other references to this entry see the edits. This is a local operation.</remarks>
+    public void UpdateFrom(SmbFileStat source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        name = source.name;
+        endOfFile = source.endOfFile;
+        allocationSize = source.allocationSize;
+        attributes = source.attributes;
+        (creation, creationRemainder) = (source.creation, source.creationRemainder);
+        (access, accessRemainder) = (source.access, source.accessRemainder);
+        (write, writeRemainder) = (source.write, source.writeRemainder);
+        (change, changeRemainder) = (source.change, source.changeRemainder);
     }
 
     public long Size => EndOfFile;
@@ -136,7 +155,10 @@ public sealed record SmbFileStat(
 
     /// <summary>Gets the permissions and type bits in Go's <c>os.FileMode</c> format.</summary>
     /// <remarks>The directory bit (0x80000000) and symbolic link bit (0x08000000) can both be set.</remarks>
-    public uint GoFileMode => (uint)Mode |
+    public uint GoFileMode => (uint)Mode | GoFileType;
+
+    /// <summary>Gets the type bits returned by Go’s directory entry Type method.</summary>
+    public uint GoFileType =>
         (IsDirectory ? 0x8000_0000U : 0U) |
         (IsSymbolicLink ? 0x0800_0000U : 0U);
 }

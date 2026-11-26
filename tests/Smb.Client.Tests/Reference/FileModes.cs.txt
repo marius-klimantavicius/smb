@@ -23,10 +23,36 @@ foreach (string name in args[1..])
     PrintStat("handle", await file.StatAsync(token));
 }
 
+IReadOnlyList<SmbFileStat> entries;
 await using (SmbFile directory = await share.DirFS("").OpenAsync("listing", token))
 {
-    foreach (SmbFileStat entry in await directory.ReadDirectoryAsync(cancellationToken: token))
+    entries = await directory.ReadDirectoryAsync(cancellationToken: token);
+    foreach (SmbFileStat entry in entries)
         PrintStat("entry", entry);
+}
+for (int i = 0; i < entries.Count; i++)
+{
+    SmbFileStat entry = entries[i];
+    var original = entry with { };
+    var edited = entry with
+    {
+        Name = entry.Name + "-edited",
+        FileAttributes = entry.FileAttributes ^ (FileAttributes.ReadOnly | FileAttributes.Directory | FileAttributes.ReparsePoint),
+        EndOfFile = 17, AllocationSize = 512,
+        CreationTimeUnixNanoseconds = 101, LastAccessTimeUnixNanoseconds = -101,
+        LastWriteTime = DateTimeOffset.UnixEpoch.ToOffset(TimeSpan.FromHours(3)).AddTicks(4),
+        ChangeTimeUnixNanoseconds = -205
+    };
+    entry.UpdateFrom(edited);
+    if (entry != edited || entry.GetHashCode() != edited.GetHashCode())
+        throw new InvalidOperationException("Metadata copy was incomplete.");
+    edited.UpdateFrom(original);
+    if (entry == original || edited != original || !ReferenceEquals(entry, entries[i]))
+        throw new InvalidOperationException("Unexpected metadata aliasing.");
+    SmbFileStat again = entries[i];
+    Console.WriteLine($"edit\t{again.Name}\t{again.GoFileType:x8}\t{again.Size}\t{again.AllocationSize}\t" +
+        $"{again.CreationTimeUnixNanoseconds}\t{again.LastAccessTimeUnixNanoseconds}\t{again.ModificationTimeUnixNanoseconds}\t" +
+        $"{(int)again.ModificationTime.Offset.TotalSeconds}\t{again.ChangeTimeUnixNanoseconds}");
 }
 
 await share.UnmountAsync(token);

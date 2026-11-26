@@ -72,7 +72,7 @@ func TestFileModes(t *testing.T) {
 			t.Fatalf("observation %d differs\nGo:  %s\n.NET: %s", i+1, line, got[i])
 		}
 	}
-	t.Logf("%d wire observations and the exhaustive mode byte digest agree", len(attributes)*4)
+	t.Logf("%d wire observations, %d local directory entry edits and the exhaustive mode byte digest agree", len(attributes)*4, len(attributes))
 }
 
 func modeName(attributes uint32) string { return fmt.Sprintf("mode-%08x", attributes) }
@@ -128,6 +128,26 @@ func goFileModes(address string, names []string) string {
 		printStat("entry", info, nil)
 	}
 	check(directory.Close())
+	for _, entry := range entries {
+		info, err := entry.Info()
+		check(err)
+		stat := info.Sys().(*smb.FileStat)
+		stat.FileName += "-edited"
+		stat.FileAttributes ^= w.FILE_ATTRIBUTE_READONLY | w.FILE_ATTRIBUTE_DIRECTORY | w.FILE_ATTRIBUTE_REPARSE_POINT
+		stat.EndOfFile, stat.AllocationSize = 17, 512
+		stat.CreationTime, stat.LastAccessTime = time.Unix(0, 101), time.Unix(0, -101)
+		stat.LastWriteTime = time.Unix(0, 400).In(time.FixedZone("example", 3*3600))
+		stat.ChangeTime = time.Unix(0, -205)
+		again, err := entry.Info()
+		check(err)
+		if again != info || entry.IsDir() != info.IsDir() {
+			panic("directory entry lost its metadata reference")
+		}
+		_, offset := again.ModTime().Zone()
+		fmt.Fprintf(&output, "edit\t%s\t%08x\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
+			entry.Name(), uint32(entry.Type()), again.Size(), stat.AllocationSize, stat.CreationTime.UnixNano(),
+			stat.LastAccessTime.UnixNano(), again.ModTime().UnixNano(), offset, stat.ChangeTime.UnixNano())
+	}
 	check(share.Umount())
 	check(session.Logoff())
 
