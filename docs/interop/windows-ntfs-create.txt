@@ -1,0 +1,22 @@
+SMB regular-file CREATE comparison on native NTFS
+Managed baseline aac1705; candidate 960d2ef (fix dd9b17e); pinned Go d07dc723 with Go 1.26.0
+
+Microsoft Windows [Version 10.0.20348.587]
+fixture filesystem=NTFS
+pinned Go: exit=0 passed=12
+baseline exit=1 passed=9 failed=create/existing=false,supersede/existing=false,supersede/existing=true
+create_dispositions_test.go:70: WRITE status c0000022, expected one byte
+create_dispositions_test.go:70: WRITE status c0000022, expected one byte
+create_dispositions_test.go:70: WRITE status c0000022, expected one byte
+candidate exit=0 passed=12 failed=
+VFS Release checks passed: 21
+
+Microsoft Windows [Version 10.0.26100.32230]
+fixture filesystem=NTFS
+pinned Go: exit=0 passed=12
+baseline exit=1 passed=9 failed=create/existing=false,supersede/existing=false,supersede/existing=true
+create_dispositions_test.go:70: WRITE status c0000022, expected one byte
+create_dispositions_test.go:70: WRITE status c0000022, expected one byte
+create_dispositions_test.go:70: WRITE status c0000022, expected one byte
+candidate exit=0 passed=12 failed=
+VFS Release checks passed: 21
