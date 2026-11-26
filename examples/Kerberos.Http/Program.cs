@@ -7,8 +7,12 @@ using Smb.Kerberos;
 const string usage = """
     server LISTEN_URI SERVICE_KEYTAB [--keytab-principal PRINCIPAL] [--cookie-name NAME]
         [--insecure-cookie] [--show-ad] [--no-sessions]
-    client URL KRB5_CONF USER REALM CLIENT_KEYTAB [--spn SPN] [--kdc ENDPOINT] [--twice] [--fast] [--preemptive]
-    renew KRB5_CONF USER REALM CLIENT_KEYTAB SERVICE_PRINCIPAL [--kdc ENDPOINT] [--interval DURATION] [--count COUNT]
+    client URL KRB5_CONF USER REALM CLIENT_KEYTAB
+        [--spn SPN] [--kdc ENDPOINT] [--twice] [--fast] [--preemptive] [--body-only]
+    demo LISTEN_URI KRB5_CONF REALM SERVICE_KEYTAB SPN FIRST_USER FIRST_KEYTAB SECOND_USER SECOND_KEYTAB
+        [--show-ad] [--keytab-principal PRINCIPAL] [--kdc ENDPOINT] [--no-fast]
+    renew KRB5_CONF USER REALM CLIENT_KEYTAB SERVICE_PRINCIPAL
+        [--kdc ENDPOINT] [--interval DURATION] [--count COUNT] [--quiet]
     Server keys are supplied as base64 in KERBEROS_HTTP_SIGNING_KEY and KERBEROS_HTTP_ENCRYPTION_KEY.
     If neither is supplied, the server generates new keys on each launch.
     """;
@@ -28,6 +32,11 @@ try
             break;
         case ["client", string url, string configuration, string username, string realm, string keytab, .. var options]:
             await RequestAsync(url, configuration, username, realm, keytab, options, stop.Token);
+            break;
+        case ["demo", string prefix, string configuration, string realm, string keytab, string spn,
+            string firstUser, string firstKeytab, string secondUser, string secondKeytab, .. var options]:
+            await DemoAsync(prefix, configuration, realm, keytab, spn, [(firstUser, firstKeytab), (secondUser, secondKeytab)],
+                options, stop.Token);
             break;
         case ["renew", string configuration, string username, string realm, string keytab, string servicePrincipal, .. var options]:
             await RenewAsync(configuration, username, realm, keytab, servicePrincipal, options, stop.Token);
@@ -56,24 +65,44 @@ static async Task ServeAsync(string prefix, string keytab, string[] arguments, C
     var options = ParseOptions(arguments, ["--keytab-principal", "--cookie-name"], ["--insecure-cookie", "--show-ad", "--no-sessions"]);
     bool showAd = options.ContainsKey("--show-ad");
     bool insecure = options.ContainsKey("--insecure-cookie");
+    bool useSessions = !options.ContainsKey("--no-sessions");
     Uri listenUri = new(prefix);
     if (listenUri.Scheme != "https" && (listenUri.Scheme != "http" || !listenUri.IsLoopback ||
-        !insecure && !options.ContainsKey("--no-sessions")) || insecure && !listenUri.IsLoopback)
+        !insecure && useSessions) || insecure && !listenUri.IsLoopback)
         throw new ArgumentException("Use an HTTPS listener or enable --insecure-cookie for loopback HTTP.");
 
-    var service = new KerberosService(Keytab.Load(keytab), new()
-    {
-        KeytabPrincipal = options.GetValueOrDefault("--keytab-principal"),
-        Logger = Console.Error.WriteLine
-    });
-    KerberosCookieSessions? sessions = options.ContainsKey("--no-sessions")
-        ? null
-        : CreateSessions(options.GetValueOrDefault("--cookie-name") ?? "gokrb5", insecure);
+    var service = LoadService(keytab, options.GetValueOrDefault("--keytab-principal"));
+    KerberosCookieSessions? sessions = useSessions
+        ? CreateSessions(options.GetValueOrDefault("--cookie-name") ?? "gokrb5", insecure)
+        : null;
 
-    using var listener = new HttpListener();
-    listener.Prefixes.Add(listenUri.AbsoluteUri.TrimEnd('/') + "/");
-    listener.Start();
+    using var listener = StartListener(listenUri);
     Console.Error.WriteLine($"Listening on {listenUri}");
+    await ServeRequestsAsync(listener, service, sessions, showAd, token);
+}
+
+static KerberosService LoadService(string keytab, string? principal)
+    => new(Keytab.Load(keytab), new() { KeytabPrincipal = principal, Logger = Console.Error.WriteLine });
+
+static HttpListener StartListener(Uri listenUri)
+{
+    var listener = new HttpListener();
+    try
+    {
+        listener.Prefixes.Add(listenUri.AbsoluteUri.TrimEnd('/') + "/");
+        listener.Start();
+        return listener;
+    }
+    catch
+    {
+        listener.Close();
+        throw;
+    }
+}
+
+static async Task ServeRequestsAsync(HttpListener listener, KerberosService service, KerberosCookieSessions? sessions,
+    bool showAd, CancellationToken token)
+{
     while (!token.IsCancellationRequested)
     {
         HttpListenerContext context = await listener.GetContextAsync().WaitAsync(token);
@@ -138,24 +167,80 @@ static async Task WriteIdentityAsync(HttpListenerResponse response, KerberosIden
 static async Task RequestAsync(string url, string config, string username, string realm, string keytab,
     string[] arguments, CancellationToken token)
 {
-    var options = ParseOptions(arguments, ["--spn", "--kdc"], ["--twice", "--fast", "--preemptive"]);
+    var options = ParseOptions(arguments, ["--spn", "--kdc"], ["--twice", "--fast", "--preemptive", "--body-only"]);
     KerberosConfiguration configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
-    using var kerberos = KerberosClient.WithKeytab(username, realm, Keytab.Load(keytab), configuration, new()
-    {
-        DisablePaFxFast = !options.ContainsKey("--fast"),
-        Logger = Console.Error.WriteLine
-    });
+    using var kerberos = LoadClient(username, realm, keytab, configuration, disableFast: !options.ContainsKey("--fast"));
     await kerberos.LoginAsync(token);
-    string? spn = options.GetValueOrDefault("--spn");
+
+    await SendRequestsAsync(url, kerberos, options.GetValueOrDefault("--spn"),
+        count: options.ContainsKey("--twice") ? 2 : 1, preemptive: options.ContainsKey("--preemptive"),
+        options.ContainsKey("--body-only") ? ResponseOutput.BodyOnly : ResponseOutput.StatusAndBody, token);
+}
+
+static async Task DemoAsync(string prefix, string config, string realm, string keytab, string spn,
+    (string Username, string Keytab)[] identities, string[] arguments, CancellationToken token)
+{
+    var options = ParseOptions(arguments, ["--keytab-principal", "--kdc"], ["--show-ad", "--no-fast"]);
+    Uri listenUri = new(prefix);
+    if (!listenUri.IsLoopback || listenUri.Scheme is not ("http" or "https"))
+        throw new ArgumentException("Use a loopback HTTP or HTTPS URI for the embedded HTTP demo.");
+
+    bool showAd = options.ContainsKey("--show-ad");
+    bool disableFast = showAd || options.ContainsKey("--no-fast");
+    KerberosConfiguration configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
+    if (!showAd)
+        configuration = configuration with { Defaults = configuration.Defaults with { NoAddresses = true } };
+
+    var service = LoadService(keytab, options.GetValueOrDefault("--keytab-principal"));
+    bool insecure = listenUri.Scheme == "http";
+    KerberosCookieSessions? sessions = showAd ? CreateSessions("gokrb5", insecure) : null;
+    using var listener = StartListener(listenUri);
+    string url = listener.Prefixes.Single();
+    if (showAd)
+        Console.WriteLine($"Listening on {url}");
+
+    using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+    Task server = ServeRequestsAsync(listener, service, sessions, showAd, stop.Token);
+    Task requests = RequestIdentitiesAsync();
+    await Task.WhenAny(server, requests);
+    stop.Cancel();
+    try { await Task.WhenAll(server, requests); }
+    catch (OperationCanceledException) when (requests.IsCompletedSuccessfully) { }
+
+    async Task RequestIdentitiesAsync()
+    {
+        foreach (var (username, clientKeytab) in identities)
+        {
+            using var client = LoadClient(username, realm, clientKeytab, configuration, disableFast);
+            await client.LoginAsync(stop.Token);
+            await SendRequestsAsync(url, client, spn, count: showAd ? 2 : 1,
+                preemptive: !showAd, ResponseOutput.Labelled, stop.Token);
+        }
+    }
+}
+
+static KerberosClient LoadClient(string username, string realm, string keytab, KerberosConfiguration configuration,
+    bool disableFast)
+    => KerberosClient.WithKeytab(username, realm, Keytab.Load(keytab), configuration,
+        new() { DisablePaFxFast = disableFast, Logger = Console.Error.WriteLine });
+
+static async Task SendRequestsAsync(string url, KerberosClient kerberos, string? spn, int count, bool preemptive,
+    ResponseOutput output, CancellationToken token)
+{
     using var client = new KerberosHttpClient(kerberos, spn);
-    int requests = options.ContainsKey("--twice") ? 2 : 1;
-    for (int i = 0; i < requests; i++)
+    for (int i = 0; i < count; i++)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        if (options.ContainsKey("--preemptive"))
+        if (preemptive)
             await KerberosHttp.SetAuthorizationAsync(request, kerberos, spn, token);
         using HttpResponseMessage response = await client.SendAsync(request, token);
-        Console.WriteLine($"HTTP {(int)response.StatusCode}");
+        if (output == ResponseOutput.Labelled)
+        {
+            Console.WriteLine($"Response Code: {(int)response.StatusCode}");
+            Console.WriteLine("Response Body:");
+        }
+        else if (output == ResponseOutput.StatusAndBody)
+            Console.WriteLine($"HTTP {(int)response.StatusCode}");
         Console.WriteLine(await response.Content.ReadAsStringAsync(token));
         response.EnsureSuccessStatusCode();
     }
@@ -164,7 +249,8 @@ static async Task RequestAsync(string url, string config, string username, strin
 static async Task RenewAsync(string config, string username, string realm, string keytab, string servicePrincipal,
     string[] arguments, CancellationToken token)
 {
-    var options = ParseOptions(arguments, ["--kdc", "--interval", "--count"], []);
+    var options = ParseOptions(arguments, ["--kdc", "--interval", "--count"], ["--quiet"]);
+    bool quiet = options.ContainsKey("--quiet");
     var interval = KerberosConfiguration.ParseDuration(options.GetValueOrDefault("--interval") ?? "5m");
     if (interval <= TimeSpan.Zero)
         throw new ArgumentException("The renewal example interval must be positive.");
@@ -177,17 +263,18 @@ static async Task RenewAsync(string config, string username, string realm, strin
     }
 
     KerberosConfiguration configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
-    await using var client = KerberosClient.WithKeytab(username, realm, Keytab.Load(keytab), configuration,
-        new() { DisablePaFxFast = true, Logger = Console.Error.WriteLine });
+    await using var client = LoadClient(username, realm, keytab, configuration, disableFast: true);
     await client.LoginAsync(token);
-    using var timer = new PeriodicTimer(interval);
-    int attempts = 0;
-    do
+    while (true)
     {
         try
         {
             KerberosServiceTicket ticket = await client.GetServiceTicketAsync(servicePrincipal, token);
-            try { Console.WriteLine($"{ticket.Ticket.Service}@{ticket.Ticket.Realm} expires at {ticket.EndTime:O}"); }
+            try
+            {
+                if (!quiet)
+                    Console.WriteLine($"{ticket.Ticket.Service}@{ticket.Ticket.Realm} expires at {ticket.EndTime:O}");
+            }
             finally { CryptographicOperations.ZeroMemory(ticket.SessionKey.Value); }
         }
         catch (KerberosException exception)
@@ -196,9 +283,10 @@ static async Task RenewAsync(string config, string username, string realm, strin
                 throw;
             Console.Error.WriteLine(exception.Message);
         }
-        attempts++;
+        if (count.HasValue && --count == 0)
+            return;
+        await Task.Delay(interval, token);
     }
-    while ((!count.HasValue || attempts < count.Value) && await timer.WaitForNextTickAsync(token));
 }
 
 static KerberosConfiguration ConfigureClient(string path, string realm, string? endpoint)
@@ -232,4 +320,11 @@ static Dictionary<string, string?> ParseOptions(string[] input, string[] values,
             throw new ArgumentException($"Duplicate option {name}.");
     }
     return options;
+}
+
+enum ResponseOutput
+{
+    StatusAndBody,
+    BodyOnly,
+    Labelled
 }
