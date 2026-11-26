@@ -194,7 +194,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         SmbFileStat? current = null;
         try
         {
-            current = await StatCoreAsync(path, true, cancellation, closeContext: context).ConfigureAwait(false);
+            current = await StatCoreAsync(path, true, cancellation).ConfigureAwait(false);
         }
         catch (SmbPathException error) when (error.InnerException is SmbContextException cause &&
             (cause.IsTimeout || (context.Token.IsCancellationRequested && !requestToken.IsCancellationRequested)))
@@ -235,7 +235,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             try
             {
-                if ((await StatCoreAsync(path, false, cancellation, closeContext: context).ConfigureAwait(false)).IsDirectory)
+                if ((await StatCoreAsync(path, false, cancellation).ConfigureAwait(false)).IsDirectory)
                     return;
             }
             catch (SmbPathException retryError) when (!IsRequestCancellation(retryError, requestToken))
@@ -265,7 +265,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             try
             {
-                await ChmodCoreAsync(name, DefaultFileMode, cancellation, closeContext: context).ConfigureAwait(false);
+                await ChmodCoreAsync(name, DefaultFileMode, cancellation, errorCleanupContext: context).ConfigureAwait(false);
             }
             catch (SmbPathException retryError) when (!IsRequestCancellation(retryError, requestToken))
             {
@@ -301,7 +301,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         SmbFileStat metadata;
         try
         {
-            metadata = await StatCoreAsync(path, false, cancellation, closeContext: context).ConfigureAwait(false);
+            metadata = await StatCoreAsync(path, false, cancellation).ConfigureAwait(false);
         }
         catch (SmbPathException error) when (IsMissing(error))
         {
@@ -534,7 +534,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     }
 
     private async Task ChmodCoreAsync(string name, UnixFileMode permissions, OperationCancellation cancellation,
-        OperationCancellation closeContext = default)
+        OperationCancellation errorCleanupContext = default)
     {
         name = ValidatePath("chmod", name);
         try
@@ -545,7 +545,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.ChmodCoreAsync(permissions, cancellation).ConfigureAwait(false);
                 return 0;
-            }, closeContext).ConfigureAwait(false);
+            }, errorCleanupContext).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -763,15 +763,14 @@ public sealed partial class SmbShare : IAsyncDisposable
         return await StatCoreAsync(name, follow, scope.Context).ConfigureAwait(false);
     }
 
-    private async Task<SmbFileStat> StatCoreAsync(string name, bool follow, OperationCancellation token,
-        OperationCancellation closeContext = default)
+    private async Task<SmbFileStat> StatCoreAsync(string name, bool follow, OperationCancellation token)
     {
         name = ValidatePath(follow ? "stat" : "lstat", name);
         try
         {
             SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, follow ? 0 : OpenReparsePoint, follow,
                 token).ConfigureAwait(false);
-            await file.CloseHandleAsync(closeContext).ConfigureAwait(false);
+            await file.CloseHandleAsync(context).ConfigureAwait(false);
             return file.InitialStat;
         }
         catch (Exception exception) when (IsOperationError(exception))
@@ -814,8 +813,8 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
     }
 
-    private static async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action,
-        OperationCancellation closeContext = default)
+    private async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action,
+        OperationCancellation errorCleanupContext = default)
     {
         T result;
         try
@@ -824,10 +823,10 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch
         {
-            await file.TryCloseAsync(closeContext).ConfigureAwait(false);
+            await file.TryCloseAsync(errorCleanupContext).ConfigureAwait(false);
             throw;
         }
-        await file.CloseHandleAsync(closeContext).ConfigureAwait(false);
+        await file.CloseHandleAsync(context).ConfigureAwait(false);
         return result;
     }
 

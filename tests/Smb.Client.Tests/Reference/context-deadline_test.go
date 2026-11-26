@@ -257,3 +257,57 @@ func assertContextError(t *testing.T, err error, timeout bool, operation string)
 	}
 	t.Logf("ContextError.Err=%v, Timeout()=%t", cause.Err, cause.Timeout())
 }
+
+func TestMetadataCloseContext(t *testing.T) {
+	client, server := deadlinePair(t)
+	go handshake(server)
+	dialer := deadlineDialer()
+	session, err := dialer.Dial(client)
+	check(err)
+	share, err := session.Mount("fixture")
+	check(err)
+	for _, operation := range []string{"stat", "lstat", "truncate", "chtimes"} {
+		t.Run(operation, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			view := share.WithContext(ctx)
+			result := make(chan error, 1)
+			go func() {
+				var err error
+				switch operation {
+				case "stat":
+					_, err = view.Stat(file)
+				case "lstat":
+					_, err = view.Lstat(file)
+				case "truncate":
+					err = view.Truncate(file, 4)
+				case "chtimes":
+					err = view.Chtimes(file, time.Unix(1000, 0), time.Unix(2000, 0))
+				}
+				result <- err
+			}()
+			id := serveOpen(server)
+			if operation == "truncate" || operation == "chtimes" {
+				reply(server, receive(server, w.SMB2_SET_INFO), 1, 0, &w.SetInfoResponse{})
+			}
+			pending := receive(server, w.SMB2_CLOSE)
+			if *w.CloseRequestDecoder(pending.Data()).FileId().Decode() != *id {
+				t.Fatal("CLOSE used a different file ID")
+			}
+			cancel()
+			errorOp := operation
+			if operation == "lstat" {
+				errorOp = "stat"
+			}
+			assertContextError(t, <-result, false, errorOp)
+			now := &w.Filetime{}
+			reply(server, pending, 1, 0, &w.CloseResponse{
+				CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+			})
+		})
+	}
+	done := make(chan error, 1)
+	go func() { done <- share.Umount() }()
+	reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+	check(<-done)
+}
