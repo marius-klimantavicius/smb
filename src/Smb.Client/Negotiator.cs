@@ -22,12 +22,21 @@ public sealed class Negotiator
     private static readonly SmbDialect[] DefaultDialects =
         [SmbDialect.Smb311, SmbDialect.Smb302, SmbDialect.Smb300, SmbDialect.Smb210, SmbDialect.Smb202];
 
+    private int specifiedDialect;
+
     public bool RequireMessageSigning { get; set; }
 
     /// <summary>The client GUID, or <see cref="Guid.Empty"/> to generate fresh wire bytes for each negotiate request.</summary>
     public Guid ClientGuid { get; set; }
 
-    public SmbDialect SpecifiedDialect { get; set; }
+    public SmbDialect SpecifiedDialect
+    {
+        get => (SmbDialect)Volatile.Read(ref specifiedDialect);
+        set => Volatile.Write(ref specifiedDialect, (int)value);
+    }
+
+    internal void RememberWildcardFallback(SmbDialect offered) =>
+        Interlocked.CompareExchange(ref specifiedDialect, (int)SmbDialect.Smb210, (int)offered);
 
     internal Negotiator Copy() => (Negotiator)MemberwiseClone();
 

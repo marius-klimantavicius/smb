@@ -64,13 +64,16 @@ await CheckGrantsAsync(7, new(2, 1, 1, [4], ChallengeGrant: 2));
 await CheckGrantsAsync(7, new(1, 1, 1, [9], ChallengeGrant: 2));
 await CheckGrantsAsync(7, new(3, 2, 2, [1, 2], ChallengeGrant: 2));
 await CheckGrantsAsync(7, new(5, 4, 4, [2, 0], ChallengeGrant: 2));
+await CheckGrantsAsync(7, new(3, 2, 2, [1, 1, 1], ChallengeGrant: 2));
+await CheckGrantsAsync(7, new(3, 2, 2, [1, 2], ChallengeGrant: 2), editDuringFallback: true);
 await CheckGrantsAsync(1, new(1, 1, 1, [1]));
 using (var cancelCreditWait = CancellationTokenSource.CreateLinkedTokenSource(token))
     await CheckGrantsAsync(1, new(1, 2, 2, [1], ChallengeGrant: 0), cancelCreditWait);
 
 Console.WriteLine("SMB dialer consumer checks passed");
 
-Task<Guid> CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTokenSource? cancelCreditWait = null)
+async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTokenSource? cancelCreditWait = null,
+    bool editDuringFallback = false)
 {
     var offered = credits.NegotiateGrants.Length == 1 ? SmbDialect.Smb210 : SmbDialect.Smb202;
     var creditDialer = new Dialer
@@ -79,9 +82,18 @@ Task<Guid> CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTok
         Negotiator = new Negotiator { SpecifiedDialect = offered, RequireMessageSigning = true },
         Initiator = firstUser
     };
-    return CheckDialAsync(first with { Credits = credits }, listener =>
+    await CheckDialAsync(first with { Credits = credits }, listener =>
         creditDialer.ConnectAsync("127.0.0.1", Port(listener), cancelCreditWait?.Token ?? token),
+        duringNegotiation: editDuringFallback ? () => creditDialer.Negotiator.SpecifiedDialect = SmbDialect.Smb300 : null,
         cancelCreditWait: cancelCreditWait);
+    if (credits.NegotiateGrants.Length > 1)
+    {
+        SmbDialect next = editDuringFallback ? SmbDialect.Smb300 : SmbDialect.Smb210;
+        Require(creditDialer.Negotiator.SpecifiedDialect == next, "dialer dialect after wildcard response");
+        if (!editDuringFallback)
+            await CheckDialAsync(first with { Credits = new(5, 5, 5, [1]) },
+                listener => creditDialer.ConnectAsync("127.0.0.1", Port(listener), token));
+    }
 }
 
 async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<SmbSession>> start,
@@ -106,13 +118,14 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         var request = new NegotiateRequest();
         request.Parse(packet.AsMemory(HeaderSize));
         bool wildcard = round + 1 < credits.NegotiateGrants.Length;
-        var offered = wildcard ? SmbDialect.Smb202 : expected.Dialect;
+        var offered = wildcard && round == 0 ? SmbDialect.Smb202 : expected.Dialect;
         Require(request.Dialects is [var dialect] && dialect == (ushort)offered, "offered dialect");
         Require(request.SecurityMode == securityMode, "NEGOTIATE signing mode");
         WireId clientGuid = request.ClientGuid;
         wireGuid = new((ReadOnlySpan<byte>)clientGuid);
         Require(wireGuid != Guid.Empty && (expected.ClientGuid == Guid.Empty || wireGuid == expected.ClientGuid), "wire GUID");
-        duringNegotiation?.Invoke();
+        if (round == 0)
+            duringNegotiation?.Invoke();
 
         var response = new NegotiateResponse
         {
@@ -125,6 +138,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         await RespondAsync(negotiate, response.Append, grant: credits.NegotiateGrants[round]);
     }
 
+    nextMessageId = 1;
     var credentials = new MemoryCredentials();
     credentials.Add("FIXTURE", expected.User, expected.Password);
     var acceptor = new NtlmServer(credentials, "FIXTURE");

@@ -111,7 +111,8 @@ public sealed class Dialer
     {
         IAuthenticationInitiator initiator = Initiator ?? throw new SmbInternalException("Initiator is empty");
         ushort maxCredits = MaxCreditBalance;
-        return new(maxCredits == 0 ? (ushort)128 : maxCredits, negotiator.Copy(), initiator);
+        Negotiator configured = negotiator;
+        return new(maxCredits == 0 ? (ushort)128 : maxCredits, configured.Copy(), configured, initiator);
     }
 
     private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName,
@@ -121,7 +122,8 @@ public sealed class Dialer
         try
         {
             using NtlmInitiator? ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
-            await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation)
+            await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation,
+                    settings.ConfiguredNegotiator)
                 .ConfigureAwait(false);
             return new SmbSession(connection, serverName, default);
         }
@@ -132,5 +134,6 @@ public sealed class Dialer
         }
     }
 
-    private readonly record struct DialSettings(ushort MaxCredits, Negotiator Negotiator, IAuthenticationInitiator Initiator);
+    private readonly record struct DialSettings(ushort MaxCredits, Negotiator Negotiator, Negotiator ConfiguredNegotiator,
+        IAuthenticationInitiator Initiator);
 }

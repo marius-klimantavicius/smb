@@ -63,13 +63,14 @@ func TestDialerCreditRequests(t *testing.T) {
 		{"small-several-grants", 7, dialCredits{[]uint16{4}, 2, 2, 1, 1, 1}},
 		{"balance-filled", 7, dialCredits{[]uint16{9}, 1, 2, 1, 1, 1}},
 		{"wildcard-retry", 7, dialCredits{[]uint16{1, 2}, 3, 2, 2, 1, 2}},
+		{"two-wildcards", 7, dialCredits{[]uint16{1, 1, 1}, 3, 2, 2, 1, 2}},
 		{"wildcard-retry-zero-grant", 7, dialCredits{[]uint16{2, 0}, 5, 2, 4, 1, 4}},
 		{"single-credit", 1, dialCredits{[]uint16{1}, 1, 1, 1, 1, 1}},
 		{"zero-credit-challenge", 1, dialCredits{[]uint16{1}, 1, 0, 2, 1, 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			offered := w.SMB210
-			if len(tc.credits.negotiateGrants) == 2 {
+			if len(tc.credits.negotiateGrants) > 1 {
 				offered = w.SMB202
 			}
 			dialer := smb.Dialer{
@@ -78,6 +79,13 @@ func TestDialerCreditRequests(t *testing.T) {
 				Initiator:        first,
 			}
 			checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, tc.credits, [16]byte{}, first)
+			if len(tc.credits.negotiateGrants) > 1 {
+				if dialer.Negotiator.SpecifiedDialect != w.SMB210 {
+					t.Fatalf("dialer dialect after wildcard: %x", dialer.Negotiator.SpecifiedDialect)
+				}
+				checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED,
+					dialCredits{[]uint16{1}, 5, 1, 5, 1, 5}, [16]byte{}, first)
+			}
 		})
 	}
 }
@@ -117,7 +125,10 @@ func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing ui
 			request := w.NegotiateRequestDecoder(negotiate.Data())
 			offered, selected := dialect, dialect
 			if round+1 < len(credits.negotiateGrants) {
-				offered, selected = w.SMB202, w.SMB2
+				selected = w.SMB2
+				if round == 0 {
+					offered = w.SMB202
+				}
 			}
 			if dialects := request.Dialects(); len(dialects) != 1 || dialects[0] != offered || request.SecurityMode() != signing {
 				t.Errorf("negotiate dialects %x, signing mode %d", dialects, request.SecurityMode())

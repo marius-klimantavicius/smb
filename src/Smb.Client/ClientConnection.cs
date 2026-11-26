@@ -41,7 +41,8 @@ internal sealed class ClientConnection : IAsyncDisposable
     internal bool IsGuest => (sessionFlags & SessionFlagIsGuest) != 0;
     internal bool EncryptData => (sessionFlags & SessionFlagEncryptData) != 0;
 
-    internal async Task EstablishAsync(Negotiator negotiator, IAuthenticationInitiator mechanism, OperationCancellation token)
+    internal async Task EstablishAsync(Negotiator negotiator, IAuthenticationInitiator mechanism, OperationCancellation token,
+        Negotiator? configuredNegotiator = null)
     {
         byte[] preauth = SmbPreauthentication.CreateClientHash();
         SmbDialect specified = negotiator.SpecifiedDialect;
@@ -52,7 +53,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             byte[] packet = negotiator.CreateRequest(specified);
             response = await ExchangeAsync(CmdNegotiate, packet, token).ConfigureAwait(false);
             Parameters = negotiator.Decode(response.Accept(CmdNegotiate), specified);
-            negotiateGrants += response.Header.Credit;
+            negotiateGrants = Math.Min(ushort.MaxValue, negotiateGrants + response.Header.Credit);
             if ((ushort)Parameters.Dialect != DialectWildcard)
             {
                 if (Parameters.UsePreauthentication)
@@ -63,11 +64,12 @@ internal sealed class ClientConnection : IAsyncDisposable
                 break;
             }
 
-            if (specified == SmbDialect.Smb210)
-                throw new SmbInvalidResponseException("unexpected dialect returned");
+            configuredNegotiator?.RememberWildcardFallback(specified);
             specified = SmbDialect.Smb210;
         }
 
+        // Negotiation is complete with no requests outstanding. The reference starts SESSION_SETUP at ID 1.
+        nextMessageId = 1;
         var spnego = new SpnegoInitiator(mechanism);
         byte[] initial = AuthenticationToken(spnego.Negotiate);
         byte[] setup = CreateSetup(initial);

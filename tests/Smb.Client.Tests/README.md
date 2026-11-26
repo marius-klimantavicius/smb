@@ -30,10 +30,11 @@ Both clients sent a charge of one on each request and asked for one credit on ea
 | 7 | 4 | 2, 1 | 2 | 1 | 1 |
 | 7 | 9 | 2, 1 | 1 | 1 | 1 |
 | 7 | 1, 2 (wildcard retry) | 2, 1 | 3 | 2 | 2 |
+| 7 | 1, 1, 1 (two wildcard retries) | 2, 1 | 3 | 2 | 2 |
 | 7 | 2, 0 (wildcard retry) | 2, 1 | 5 | 4 | 4 |
 | 1 | 1 | 1, 1 | 1 | 1 | 1 |
 
-With a balance of one and a zero-credit SESSION_SETUP challenge, Go sent the final SESSION_SETUP with a charge of one and a request for two. The managed dial waited for an available credit and returned a cancellation error when the caller canceled. The peer observed connection closure before any final SESSION_SETUP. In the wildcard exchanges Go used message IDs `0, 1, 1, 2, 3` through LOGOFF because it reset its sequence after the second NEGOTIATE. The managed client used `0, 1, 2, 3, 4`.
+With a balance of one and a zero-credit SESSION_SETUP challenge, Go sent the final SESSION_SETUP with a charge of one and a request for two. The managed dial waited for an available credit and returned a cancellation error when the caller canceled. The peer observed connection closure before any final SESSION_SETUP. After one wildcard, both clients use message IDs `0, 1, 1, 2, 3` through LOGOFF. After two wildcards, both use `0, 1, 2, 1, 2, 3`. The subsequent connection offers SMB 2.1 directly. The managed fixture also changes the configured dialect during a retry and checks that the caller’s later selection takes effect on the dialer.
 
 The wire checks passed on Linux with Go 1.22.2 and .NET SDK 10.0.114. The .NET consumer also passed when rebuilt outside the repository using only a fresh local NuGet feed. The live Samba 4.22.10 profile passed at all five dialects with `SMB_CLIENT_MAX_CREDITS=1`.
 
