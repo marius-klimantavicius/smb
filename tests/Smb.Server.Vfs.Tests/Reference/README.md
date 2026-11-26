@@ -97,6 +97,27 @@ dotnet run --project tests/Smb.Server.Tests -c Release
 
 The fixtures verify operation, original path and closed reason after explicit close, including cases where the original path is missing or has been replaced. They compare the disposed results with open-file EOF, missing-path metadata errors and negative offsets, and read fresh data and metadata by path between calls. For Windows, use the cross-compile and self-contained publish commands below, with `'-test.run=^TestPortLocalClosedHandle$'` for the Go executable. [Comparison and results](../../../docs/ordinary-smb-api-behavior.md#closed-local-handles)
 
+## Linux positional I/O on directory handles
+
+Copy `local_directory_io_linux_test.go` into `smb/vfs` in the pinned checkout. Run the Go command there and the managed command from this repository's root.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -race -run '^TestPortLinuxLocalDirectoryIO$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release -- --check-linux-directory-io
+```
+
+On Linux x64 ext4, both fixtures opened `parent/./directory` in a temporary share and repeated the same requests after close. No request transferred bytes or modified the buffer.
+
+| Request | Result |
+| --- | --- |
+| Negative offset with either buffer size | `readat` or `writeat` reports a negative offset and the absolute opening path before buffer length or disposal is checked. The managed exception remains an `ArgumentOutOfRangeException` for `offset`. |
+| Empty buffer and nonnegative offset | Success with zero bytes, before the handle's closed state is checked. |
+| Open handle at offset zero with two bytes | `read` reports `EISDIR` (21) and `write` reports `EBADF` (9), both with the absolute opening path. |
+| Open handle at the largest signed offset with two bytes | `read` reports `EINVAL` (22) and `write` still reports `EBADF` (9). |
+| Closed handle at a nonnegative offset with two bytes | `read` or `write` reports the closed handle and opening path. The error has no native code. |
+
+On managed baseline `e0eceee`, a nonempty read at offset zero threw a generic `IOException` and the write threw `UnauthorizedAccessException`. Both errors omitted the native code and opening path. The managed fixture checks the native errno in `IOException.HResult` and the operation and path in its message. The write result exposes zero bytes alongside that exception. [Go fixture](local_directory_io_linux_test.go) · [Managed fixture](../LinuxDirectoryIo.cs)
+
 ## Windows file and directory metadata
 
 Copy `local_metadata_windows_test.go` into `smb/vfs` in the pinned checkout. Run the first command in that checkout on an NTFS volume with Go 1.26.0. Run the second from the managed repository with .NET 10.

@@ -13,6 +13,13 @@ if (args is ["--check-local-volume-enospc", var scratch])
     return;
 }
 
+if (args is ["--check-linux-directory-io"])
+{
+    LinuxDirectoryIo.Run();
+    Console.WriteLine("PASS Linux positional I/O on local directory handles");
+    return;
+}
+
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),
@@ -22,6 +29,7 @@ if (args is ["--check-local-volume-enospc", var scratch])
     ("Metadata and rename", Metadata),
     ("Removing a file with another handle open", LocalRemoveSharing),
     ("Local error identity and path operations after close", ClosedLocalHandle),
+    ("Linux positional I/O on local directory handles", LinuxDirectoryIo.Run),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Local SET_INFO timestamp boundaries", SetInfoTimestampBoundaries.Run),
     ("Windows local file and directory metadata", WindowsLocalMetadata),

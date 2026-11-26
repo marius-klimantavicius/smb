@@ -450,28 +450,47 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
-            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            CheckOffset(offset, "readat");
             if (buffer.IsEmpty)
                 return default;
             CheckOpen("read");
-            if (file is null)
+            if (file is null && !OperatingSystem.IsLinux())
                 throw new IOException("Cannot read a directory as a file.");
-            int count = ReadAt(file.SafeFileHandle, buffer, offset);
-            return new(count, count < buffer.Length);
+            try
+            {
+                int count = ReadAt(file?.SafeFileHandle ?? directory!, buffer, offset);
+                return new(count, count < buffer.Length);
+            }
+            catch (IOException error) when (file is null)
+            {
+                throw DirectoryIoError("read", error);
+            }
         }
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {
             if (append)
                 throw new IOException("Invalid use of write at offset on a file opened for append.");
-            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            CheckOffset(offset, "writeat");
             if (buffer.IsEmpty)
                 return 0;
             CheckOpen("write");
-            if (file is null || readOnlyHandle)
+            if (readOnlyHandle || (file is null && !OperatingSystem.IsLinux()))
                 throw new UnauthorizedAccessException("The handle is read-only.");
-            WriteAt(file.SafeFileHandle, buffer, offset, originalPath);
-            return buffer.Length;
+            try
+            {
+                WriteAt(file?.SafeFileHandle ?? directory!, buffer, offset, originalPath);
+                return buffer.Length;
+            }
+            catch (UnauthorizedAccessException error) when (file is null && error.InnerException is IOException nativeError)
+            {
+                // On Linux the runtime wraps EBADF from the read-only directory descriptor.
+                throw DirectoryIoError("write", nativeError);
+            }
+            catch (IOException error) when (file is null)
+            {
+                throw DirectoryIoError("write", error);
+            }
         }
 
         public void Close(CancellationToken cancellationToken)
@@ -758,6 +777,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             public string Name => NameValue as string ?? "";
             public byte[]? NativeName => NameValue as byte[];
         }
+
+        private void CheckOffset(long offset, string operation)
+        {
+            if (offset >= 0)
+                return;
+            if (file is null && OperatingSystem.IsLinux())
+                throw new ArgumentOutOfRangeException(nameof(offset), offset, $"{operation} {originalPath}: negative offset");
+            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        }
+
+        private IOException DirectoryIoError(string operation, IOException error) =>
+            new($"{operation} {originalPath}: {error.Message}", error.HResult);
 
         private void CheckOpen(string operation, int? nativeErrorCode = null)
         {
