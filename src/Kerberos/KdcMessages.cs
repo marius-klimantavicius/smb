@@ -466,9 +466,30 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
             throw new KerberosException(KerberosErrorCode.ClockSkew, "The KDC clock difference exceeds the configured tolerance.");
     }
 
-    internal KdcReplyPart Decrypt(EncryptionKey key)
+    /// <summary>Authenticates and decrypts the encrypted part of a TGS reply with the session key used for the request.</summary>
+    /// <param name="sessionKey">The established session key used to authenticate the TGS request.</param>
+    /// <returns>A decoded reply part whose key, address and PA-DATA bytes belong to the caller.</returns>
+    /// <remarks>Use <see cref="VerifyTgsReply"/> with the original request to check the reply bindings.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="sessionKey"/> is null.</exception>
+    /// <exception cref="KerberosException">The reply type, encryption type, or ciphertext integrity check fails.</exception>
+    /// <exception cref="AsnContentException">The authenticated reply part contains malformed ASN.1.</exception>
+    public KdcReplyPart DecryptTgsReplyPart(EncryptionKey sessionKey)
     {
-        byte[] plain = KerberosCryptography.Decrypt(EncryptedPart, key, RequestType == KdcRequestType.Authentication ? 3u : 8u);
+        ArgumentNullException.ThrowIfNull(sessionKey);
+        if (RequestType != KdcRequestType.TicketGranting)
+            throw new KerberosException(KerberosErrorCode.MessageType, "Expected a TGS reply.");
+        if (EncryptedPart.Type != sessionKey.Type)
+            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The reply and session key have different encryption types.");
+
+        return Decrypt(sessionKey, KerberosIana.KeyUsage.TGS_REP_ENCPART_SESSION_KEY);
+    }
+
+    internal KdcReplyPart DecryptAsReplyPart(EncryptionKey key)
+        => Decrypt(key, KerberosIana.KeyUsage.AS_REP_ENCPART);
+
+    private KdcReplyPart Decrypt(EncryptionKey key, uint usage)
+    {
+        byte[] plain = KerberosCryptography.Decrypt(EncryptedPart, key, usage);
         try { return KdcReplyPart.Decode(plain); }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }

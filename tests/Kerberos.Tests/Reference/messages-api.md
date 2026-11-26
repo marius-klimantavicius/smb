@@ -16,8 +16,8 @@ An arrow maps a Go field or method to its managed counterpart. A member listed o
 | `KDCReqFields` | `KdcRequest`. `PVNO → Version`, `MsgType → (int)Type`, `PAData → Preauthentication`, `ReqBody → Body`, `Renewal`. `Body.Options.IsSet(KerberosIana.FlagIndex.Renew)` represents renewal on the wire. The `Renewal` metadata defaults to false when decoded and controls the renewal options used when constructing an ordinary TGS referral. | |
 | `KDCReqBody` | `KdcRequestBody`. `KDCOptions → Options`, `CName → Client`, `Realm`, `SName → Service`, `From`, `Till`, `RTime → RenewUntil`, `Nonce` as `uint`, `EType → EncryptionTypes`, `Addresses`, `EncAuthData → EncryptedAuthorizationData`, `AdditionalTickets`. | `Marshal → Encode`, `Unmarshal → Decode`. |
 | `ASRep` | `KdcReply` with `RequestType = KdcRequestType.Authentication`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `DecryptEncPart → KerberosClient.DecryptAsReply` returns the validated decoded part for the configured client's own ordinary AS reply. `Verify → KerberosClient.VerifyAsReply`. |
-| `TGSRep` | `KdcReply` with `RequestType = KdcRequestType.TicketGranting`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `DecryptEncPart` is internal as `KdcReply.Decrypt`. Public composition uses `KerberosCryptography.Decrypt` with usage 8 and `KdcReplyPart.Decode`. `Verify → KdcReply.VerifyTgsReply` checks a caller-supplied request and decrypted reply part. When the request omits the client, callers supply the already authenticated client principal. The regular TGS exchange uses the same binding checks. |
-| `KDCRepFields` | `KdcReply`. `PVNO → Version`, `MsgType → (int)RequestType + 1`, `PAData → Preauthentication`, `CRealm → ClientRealm`, `CName → Client`, `Ticket`, `EncPart → EncryptedPart`. After a successful client exchange, `KdcExchangeResult.ReplyMetadata` projects the validated metadata of `DecryptedEncPart` and the client handles the session key through its ticket state. | |
+| `TGSRep` | `KdcReply` with `RequestType = KdcRequestType.TicketGranting`. Embedded `KDCRepFields` is flattened onto the record. | `Marshal → Encode`, `Unmarshal → Decode` and inspect `RequestType`. `DecryptEncPart → KdcReply.DecryptTgsReplyPart` returns a separate `KdcReplyPart`. `Verify → KdcReply.VerifyTgsReply` checks a caller-supplied request and decrypted reply part. When the request omits the client, callers supply the authenticated client principal. The regular TGS exchange uses the same decryption and binding checks. |
+| `KDCRepFields` | `KdcReply`. `PVNO → Version`, `MsgType → (int)RequestType + 1`, `PAData → Preauthentication`, `CRealm → ClientRealm`, `CName → Client`, `Ticket`, `EncPart → EncryptedPart`. `KdcExchangeResult.ReplyMetadata` projects the validated metadata of `DecryptedEncPart` after a successful exchange. Standalone AS or TGS decryption returns the full part separately. | |
 | `EncKDCRepPart` | `KdcReplyPart` is the full codec model. `KdcReplyMetadata` exposes `LastReqs → LastRequests`, `Nonce` as `uint`, `KeyExpiration`, `Flags`, `AuthTime`, `StartTime`, `EndTime`, `RenewTill → RenewUntil`, `SRealm → ServiceRealm`, `SName → Service`, `CAddr → Addresses`, and `EncPAData → Preauthentication`. It also provides the decoded `ApplicationTag` and the PA-DATA presence flag `HasPreauthentication`. | `Marshal → KdcReplyPart.Encode`, `Unmarshal → KdcReplyPart.Decode`. Re-encoding a decoded reply writes tag 25. An explicit `ApplicationTag` assignment selects the output tag. |
 | `LastReq` | `KdcLastRequest`. `LRType → Type`, `LRValue → Time`. | |
 | `KRBCred` | `KerberosCredentialMessage`. `PVNO → Version`, `MsgType → KRB_CRED`, `Tickets`, `EncPart → EncryptedPart`. Gap for `DecryptedEncPart`. | `Unmarshal → Decode`. Gap for `DecryptEncPart` with usage 14 and typed credential metadata. `KerberosCryptography.Decrypt` exposes the plaintext bytes for a supplied key. |
@@ -84,6 +84,14 @@ The pinned Go and managed clients each obtain a TGT, a service ticket, and an ad
 
 The offline synthetic AS and TGS replies cover omitted, present-empty, and populated encrypted PA-DATA. The NuGet consumer also verifies the populated case with a distinct outer PA-DATA entry and checks that mutating one result leaves the other result's bytes intact. [Go oracle](kdc_preauthentication_oracle.go), [offline exchanges](../ServiceCacheMetadataTests.cs), [package consumer](../../packaging/KerberosConsumer.cs)
 
+### Standalone TGS reply decryption
+
+Call `reply.DecryptTgsReplyPart(sessionKey)` with the established session key that authenticated the ordinary TGS request. The managed method checks that the reply advertises the session key's encryption type. Both peers select the encryption profile from the supplied key, verify ciphertext integrity with key usage 8 before decoding, and accept encrypted-part application tags 25 and 26. The managed method returns a fresh `KdcReplyPart` owning its key, addresses and PA-DATA bytes. Go assigns the decoded part to `TGSRep.DecryptedEncPart`. [Pinned Go method](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/messages/KDCRep.go#L304-L317)
+
+The managed method throws `MessageType` for an AS reply and `BadIntegrity` for an enctype mismatch, wrong AES key, or modified AES ciphertext. ASN.1 errors from authenticated plaintext propagate from `KdcReplyPart.Decode`. Use `VerifyTgsReply` with the original request after decrypting.
+
+The NuGet-only consumer imports a fresh ordinary TGT and requests a service ticket from a disposable MIT KDC. It compares the returned service key with the normal client's cached ticket and checks request binding. It compares the full decoded part with the pinned Go decryptor on the same reply and verifies wrong-key rejection in both libraries. Offline cases exercise both application tags, key usage, malformed plaintext and independent result ownership. [NuGet consumer](../../packaging/KerberosConsumer.cs) · [Go oracle](tgs_reply_decrypt_oracle.go) · [Offline assertions](../TgsReplyVerificationTests.cs)
+
 ### Standalone TGS reply verification
 
 Call `reply.VerifyTgsReply(request, decryptedPart, configuration)` with the request as sent and the authenticated plaintext decoded from that reply. When the request omits its client name, pass the authenticated client principal as `client`. `configuration.Defaults.ClockSkew` determines the time tolerance. The optional `clock` defaults to `TimeProvider.System`.
@@ -113,7 +121,7 @@ The oracle freezes Go's clock with `testing/synctest` and calls the pinned `Tick
 ## Follow-up scope
 
 - Expose the decrypted ticket model, direct and keytab-based ticket decryption, PAC extraction and keytab-backed ticket issuance.
-- Add standalone AP request authenticator decryption and AS and TGS reply decryption.
+- Add standalone AP request authenticator decryption and AS reply decryption.
 - Add KRB-CRED credential-part decoding, its per-ticket metadata and caller-key decryption.
 
 ## Reproduce
@@ -157,6 +165,20 @@ For the live TGS factory check, obtain a fresh TGT in each of two FILE caches fo
 ```sh
 dotnet run --project "$probe_dir/managed" --configuration Release -- \
   --live-tgs "$krb5_conf" "$client_cache" "$recipient_cache" "$service_principal"
+```
+
+For standalone TGS reply decryption, use the fixture's host-side KDC endpoint in `krb5_conf`, a fresh MIT FILE cache containing only the client's TGT in `client_cache`, and a registered service principal in `service_principal`. The disposable `TEST.GOKRB5` realm and its fixture principals are listed in the [MIT fixture runner](../verify-pinned-client.sh).
+
+```sh
+go -C "$probe_dir/gokrb5/v8" build -mod=readonly -o "$probe_dir/tgs-reply-oracle" \
+  "$reference/tgs_reply_decrypt_oracle.go"
+export NUGET_PACKAGES="$probe_dir/package-cache"
+dotnet pack "$repo/src/Kerberos" -c Release -o "$probe_dir/feed" -p:PackageVersion=0.0.0-tgs-local
+dotnet new console --output "$probe_dir/packaged" --framework net10.0 --no-restore
+cp "$repo/tests/packaging/KerberosConsumer.cs" "$probe_dir/packaged/Program.cs"
+dotnet add "$probe_dir/packaged" package Kerberos --version 0.0.0-tgs-local --source "$probe_dir/feed"
+dotnet run --project "$probe_dir/packaged" --configuration Release --no-restore -- \
+  --live-tgs-reply "$krb5_conf" "$client_cache" "$service_principal" "$probe_dir/tgs-reply-oracle"
 ```
 
 The pinned `go test ./messages`, the offline `Kerberos.Tests` Release runner, and both probes ran with Go 1.22.2 and .NET SDK 10.0.114 on Linux. The coverage table reflects the source audit plus these selected comparisons.

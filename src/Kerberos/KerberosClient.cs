@@ -929,7 +929,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 grantingTicket.SessionKey, options.TimeProvider);
 
             KdcReply reply = await SendAsync(transport, realm, request, cancellationToken).ConfigureAwait(false);
-            KdcReplyPart part = reply.Decrypt(grantingTicket.SessionKey);
+            KdcReplyPart part = reply.DecryptTgsReplyPart(grantingTicket.SessionKey);
             AcquiredTicket acquired;
             IReadOnlyList<string> components;
             try

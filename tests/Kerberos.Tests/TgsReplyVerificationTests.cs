@@ -1,5 +1,7 @@
+using System.Formats.Asn1;
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosErrorCode;
+using static Smb.Kerberos.KerberosIana.KeyUsage;
 
 internal static class TgsReplyVerificationTests
 {
@@ -33,6 +35,7 @@ internal static class TgsReplyVerificationTests
             .Select(line => line.Split('\t', 3)).ToDictionary(fields => fields[0]);
 
         Check("valid");
+        CheckDecryption();
         Check("client-name", BadMatch, response: reply with { Client = otherClient });
         Check("client-name-type", response: reply with { Client = client with { Type = PrincipalNameType.ServiceInstance } });
         Check("ticket-realm", BadMatch, response: reply with { Ticket = ticket with { Realm = otherRealm } });
@@ -82,6 +85,66 @@ internal static class TgsReplyVerificationTests
         if (goResults.Count != 0)
             throw new InvalidOperationException("A pinned Go TGS verification case was not tested.");
 
+        void CheckDecryption()
+        {
+            var sessionKey = new EncryptionKey(encryptionType, new byte[16]);
+            KdcReplyPart expected = part with
+            {
+                Key = new(encryptionType, Enumerable.Repeat((byte)0x42, 16).ToArray()),
+                Preauthentication = [new(165, [0x33])]
+            };
+
+            foreach (int tag in new[] { KerberosIana.ApplicationTag.EncASRepPart, KerberosIana.ApplicationTag.EncTGSRepPart })
+            {
+                byte[] der = (expected with { ApplicationTag = tag }).Encode();
+                KdcReply response = EncryptReply(der, TGS_REP_ENCPART_SESSION_KEY);
+                byte[] replyDer = response.Encode();
+                KdcReplyPart first = response.DecryptTgsReplyPart(sessionKey);
+                KdcReplyPart second = response.DecryptTgsReplyPart(sessionKey);
+                response.VerifyTgsReply(request, first, configuration, clock: clock);
+                first.Key.Value[0] ^= 1;
+                first.Addresses[0].Address[0] ^= 1;
+                first.Preauthentication[0].Value[0] ^= 1;
+                if (first.ApplicationTag != tag || second.ApplicationTag != tag ||
+                    !der.AsSpan().SequenceEqual((second with { ApplicationTag = tag }).Encode()) ||
+                    !replyDer.AsSpan().SequenceEqual(response.Encode()) || sessionKey.Value.Any(value => value != 0))
+                    throw new InvalidOperationException("TGS reply decryption changed an input or shared result bytes.");
+            }
+
+            byte[] validDer = expected.Encode();
+            KdcReply valid = EncryptReply(validDer, TGS_REP_ENCPART_SESSION_KEY);
+            ExpectError("decrypt AS reply", MessageType, () =>
+                (valid with { RequestType = KdcRequestType.Authentication }).DecryptTgsReplyPart(sessionKey));
+            ExpectError("decrypt with mismatched enctype", BadIntegrity, () =>
+                (valid with { EncryptedPart = valid.EncryptedPart with { Type = EncryptionType.Aes256CtsHmacSha1 } })
+                    .DecryptTgsReplyPart(sessionKey));
+            ExpectError("decrypt with wrong key", BadIntegrity, () => valid.DecryptTgsReplyPart(expected.Key));
+            ExpectError("decrypt with short key", BadIntegrity, () => valid.DecryptTgsReplyPart(sessionKey with { Value = [0] }));
+            ExpectError("decrypt with authenticator subkey usage", BadIntegrity, () =>
+                EncryptReply(validDer, TGS_REP_ENCPART_AUTHENTICATOR_SUB_KEY).DecryptTgsReplyPart(sessionKey));
+            valid.EncryptedPart.Cipher[^1] ^= 1;
+            ExpectError("decrypt with modified ciphertext", BadIntegrity, () => valid.DecryptTgsReplyPart(sessionKey));
+            try
+            {
+                _ = EncryptReply([0x7A, 0], TGS_REP_ENCPART_SESSION_KEY).DecryptTgsReplyPart(sessionKey);
+                throw new InvalidOperationException("Expected malformed authenticated ASN.1 to fail decoding.");
+            }
+            catch (AsnContentException)
+            {
+            }
+            try
+            {
+                _ = valid.DecryptTgsReplyPart(null!);
+                throw new InvalidOperationException("Expected a null session key to be rejected.");
+            }
+            catch (ArgumentNullException error) when (error.ParamName == "sessionKey")
+            {
+            }
+
+            KdcReply EncryptReply(byte[] der, uint usage)
+                => reply with { EncryptedPart = KerberosCryptography.Encrypt(der, sessionKey, usage) };
+        }
+
         void Check(string name, KerberosErrorCode? expected = null, KdcRequest? sent = null, KdcReply? response = null,
             KdcReplyPart? decryptedPart = null)
         {
@@ -103,7 +166,7 @@ internal static class TgsReplyVerificationTests
         try { verify(); }
         catch (KerberosException error) when (error.Code == expected) { return; }
         if (expected is not null)
-            throw new InvalidOperationException($"Expected {expected} from TGS verification for {name}.");
+            throw new InvalidOperationException($"Expected {expected} for TGS case {name}.");
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

@@ -184,8 +184,7 @@ static async Task CheckLiveTgsAsync(KerberosConfiguration configuration, Credent
     async Task<KdcReply> ExchangeAsync(KdcRequest request, PrincipalName expectedService)
     {
         KdcReply reply = KdcReply.Decode(await transport.ExchangeAsync(realm, request.Encode()));
-        KdcReplyPart part = KdcReplyPart.Decode(KerberosCryptography.Decrypt(reply.EncryptedPart, client.SessionKey,
-            TGS_REP_ENCPART_SESSION_KEY));
+        KdcReplyPart part = reply.DecryptTgsReplyPart(client.SessionKey);
         reply.VerifyTgsReply(request, part, configuration);
         if (!reply.Ticket.Service.Matches(expectedService) || reply.Ticket.Realm != realm)
             throw new InvalidDataException("The KDC returned a ticket for an unexpected service.");

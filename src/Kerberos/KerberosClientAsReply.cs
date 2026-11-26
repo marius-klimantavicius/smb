@@ -81,7 +81,7 @@ public sealed partial class KerberosClient
         (EncryptionKey key, _) = GetLongTermKey(reply.Client, reply.ClientRealm, reply.EncryptedPart.KeyVersion, parameters);
         try
         {
-            KdcReplyPart part = reply.Decrypt(key);
+            KdcReplyPart part = reply.DecryptAsReplyPart(key);
             try
             {
                 VerifyReply(configuration, request, reply, part);

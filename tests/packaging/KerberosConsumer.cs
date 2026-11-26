@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Globalization;
 using System.IO;
@@ -16,6 +17,12 @@ using System.Threading.Tasks;
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
+
+if (args is ["--live-tgs-reply", string configPath, string cachePath, string spn, string oraclePath])
+{
+    await CheckLiveTgsReplyAsync(configPath, cachePath, spn, oraclePath);
+    return 0;
+}
 
 Bytes([0xFF], KerberosAsn.MarshalLengthBytes(-1));
 bool is32Bit = IntPtr.Size == sizeof(int);
@@ -92,6 +99,59 @@ CheckProfileHashFactory();
 await CheckConfigurationListsAsync(args[0]);
 await CheckClientConfigAsync(args[0]);
 return await CheckMetadataAndLogging(args[0]);
+
+static async Task CheckLiveTgsReplyAsync(string configPath, string cachePath, string spn, string oraclePath)
+{
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    CancellationToken cancellation = deadline.Token;
+    var configuration = KerberosConfiguration.Parse(File.ReadAllText(configPath));
+    var cache = Smb.Kerberos.CredentialCache.Load(cachePath);
+    string realm = cache.DefaultPrincipal.Realm;
+    EncryptionKey sessionKey = cache.GetEntry(new(PrincipalNameType.ServiceInstance, $"krbtgt/{realm}"))?.SessionKey
+        ?? throw new InvalidOperationException("Expected a TGT from the disposable MIT realm.");
+    using var client = KerberosClient.FromCredentialCache(cache, configuration, new() { AutoRenewTickets = false });
+    var principal = new PrincipalName(PrincipalNameType.Principal, spn);
+    KdcExchangeResult exchange = await client.GenerateAndExchangeTgsAsync(principal, realm, cancellationToken: cancellation);
+    KdcReplyPart part = exchange.Reply.DecryptTgsReplyPart(sessionKey);
+    KerberosServiceTicket issued = await client.GetCachedTicketAsync(spn, cancellation)
+        ?? throw new InvalidOperationException("The live exchange did not cache a service ticket.");
+    byte[] invalidKey = sessionKey.Value.ToArray();
+    byte[] clearDer = part.Encode();
+    try
+    {
+        exchange.Reply.VerifyTgsReply(exchange.Request, part, configuration, client.Principal);
+        if (!issued.Ticket.Service.Matches(principal) || !part.Service.Matches(principal) ||
+            part.ServiceRealm != realm || part.Nonce != exchange.Request.Body.Nonce ||
+            issued.SessionKey.Type != part.Key.Type ||
+            !CryptographicOperations.FixedTimeEquals(issued.SessionKey.Value, part.Key.Value))
+            throw new InvalidOperationException("The decrypted TGS reply differs from the issued service ticket.");
+
+        invalidKey[0] ^= 1;
+        Throws<KerberosException>(() => exchange.Reply.DecryptTgsReplyPart(sessionKey with { Value = invalidKey }),
+            error => error.Code == KerberosErrorCode.BadIntegrity);
+
+        var start = new ProcessStartInfo(oraclePath) { RedirectStandardInput = true, RedirectStandardOutput = true };
+        start.ArgumentList.Add(cachePath);
+        using Process oracle = Process.Start(start) ?? throw new InvalidOperationException("Could not start the Go reference.");
+        Task<string> output = oracle.StandardOutput.ReadToEndAsync(cancellation);
+        await oracle.StandardInput.BaseStream.WriteAsync(exchange.Reply.Encode(), cancellation);
+        oracle.StandardInput.Close();
+        await oracle.WaitForExitAsync(cancellation);
+        string fingerprint = (await output).Trim();
+        if (oracle.ExitCode != 0 || fingerprint != Convert.ToHexStringLower(SHA256.HashData(clearDer)))
+            throw new InvalidOperationException("The packaged client and pinned Go reference disagreed on the live TGS reply.");
+
+        Console.WriteLine("The NuGet client and pinned Go matched on the MIT TGS reply. Both rejected the wrong session key.");
+    }
+    finally
+    {
+        CryptographicOperations.ZeroMemory(clearDer);
+        CryptographicOperations.ZeroMemory(invalidKey);
+        CryptographicOperations.ZeroMemory(part.Key.Value);
+        CryptographicOperations.ZeroMemory(issued.SessionKey.Value);
+        CryptographicOperations.ZeroMemory(sessionKey.Value);
+    }
+}
 
 static async Task CheckConfigurationListsAsync(string fixtures)
 {
@@ -253,6 +313,16 @@ static async Task CheckClientConfigAsync(string fixtures)
     KdcExchangeResult grant = await tgsExchange;
     CheckPreauthentication(grant);
     authentication.ReplyMetadata!.Preauthentication[0].Value[0] ^= 1;
+    CheckPreauthentication(grant);
+    KdcReplyPart decrypted = grant.Reply.DecryptTgsReplyPart(fixture.Key);
+    grant.Reply.VerifyTgsReply(grant.Request, decrypted, replacement, exchangeClient.Principal, clock);
+    Bytes(fixture.Key.Value, decrypted.Key.Value);
+    decrypted.Key.Value[0] ^= 1;
+    decrypted.Preauthentication[0].Value[0] ^= 1;
+    KdcReplyPart repeated = grant.Reply.DecryptTgsReplyPart(fixture.Key);
+    Bytes(fixture.Key.Value, repeated.Key.Value);
+    Bytes(PreauthenticationData.EncodeSequence(fixture.Preauthentication),
+        PreauthenticationData.EncodeSequence(repeated.Preauthentication));
     CheckPreauthentication(grant);
 
     byte[] EncodeReply(KdcRequest request, EncryptionKey key, uint usage, int tag)
