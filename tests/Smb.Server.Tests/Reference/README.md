@@ -104,6 +104,23 @@ On private NTFS overlays for Windows Server 2022 (20348.587) and 2025 (26100.322
 
 Both Windows guests also passed all 22 managed VFS checks and 14 managed server checks. On Linux, both servers allowed rename and unlink with the second handle open, and surviving file handles stayed readable. All four Linux fixture cases passed against both servers, along with the managed VFS, server, host and offline client suites.
 
+## Exact-name and case-only rename on NTFS
+
+The fixture opens an ordinary file or directory named `item` with delete access and all three SMB share flags. It sends one `FILE_RENAME_INFORMATION` request per open. The following SET_INFO replies were identical on native Windows Server 2022 (20348.587) and Server 2025 (26100.32230), for both files and directories. Each run used a private NTFS directory on a disposable guest overlay. [Fixture](rename_case_windows_test.go)
+
+| Target | ReplaceIfExists | Pinned Go `d07dc723` | Managed `07849dd` | Managed with fix |
+| --- | --- | --- | --- | --- |
+| `item` | false | `0xC0000035` | `0xC0000035` | `0xC0000035` |
+| `item` | true | `0xC0000022` | `0x00000000` | `0xC0000022` |
+| `ITEM` | false | `0xC0000035` | `0xC0000035` | `0xC0000035` |
+| `ITEM` | true | `0xC0000022` | `0xC0000022` | `0xC0000022` |
+
+Without replacement, the existing destination returns `STATUS_OBJECT_NAME_COLLISION`. With replacement, the requesting handle's native sharing mode denies the rename (`STATUS_ACCESS_DENIED`). The managed exact-name shortcut previously returned `STATUS_SUCCESS`. After SET_INFO, READ returned the seed bytes or QUERY_INFO reported a directory on the original file ID. CLOSE succeeded and parent enumeration found the original spelling in all eight cases.
+
+A direct VFS control closed the handle before calling its path-based Rename. On both servers and both guests, either target spelling collided without replacement. With replacement, both calls succeeded and NTFS enumeration showed the requested spelling. A managed control on a 293-character path received a sharing violation while another opener remained, then succeeded and retained the file contents after that opener closed. The existing Linux `TestPortRenameOpenFile` also passed all four cases against both servers, including subsequent renames using the original path.
+
+To reproduce, overlay `rename_case_windows_test.go` and `directory_pages_test.go` into the pinned Go checkout's `smb/server` package and build with `GOOS=windows GOARCH=amd64 GOTOOLCHAIN=go1.26.0 go test -c -o oracle.exe ./smb/server` (add `-overlay <overlay.json>` when using a Go overlay). In the Windows guest, run `.\oracle.exe '-test.v' '-test.run=^TestPortWindowsRenameCase$'` against Go. For the managed replay, start the published win-x64 `Smb.Server.Tests.exe --serve-go-fixture <private-NTFS-directory>`, set `SMB_FIXTURE_ROOT` to that directory and `SMB_FIXTURE_ENDPOINT` to the printed loopback endpoint, then repeat the same command.
+
 ## Tree replies and open-handle metadata
 
 The standalone tree replay checks nine responses. Both hosts report disk type for the configured disk share and the built-in `IPC$` share, with share flags `0x30`, capabilities zero and maximal access `0x001f01ff`. Share lookup is case-sensitive. Repeating a successful disconnect returns `STATUS_NETWORK_NAME_DELETED`. The replay compares the response bodies and IDs, and leaves signature verification to the signed-session fixtures. [Tree replies](tree_replies_test.go)

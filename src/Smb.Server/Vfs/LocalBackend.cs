@@ -515,6 +515,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     File.GetAttributes(source);
                     if (!replaceIfExists)
                         throw new ObjectNameCollisionException(newPath);
+                    if (OperatingSystem.IsWindows() && linkPath is null)
+                        RenameSameWindowsPath(source);
                     return;
                 }
                 CheckPath(destination);
@@ -743,6 +745,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         public uint Tag;
     }
 
+    private static void RenameSameWindowsPath(string path)
+    {
+        // Directory.Move rejects identical paths before NTFS can check delete sharing.
+        // Use the extended form of long absolute paths regardless of the process's long-path policy.
+        if (path.Length >= 260 && !path.StartsWith(@"\\?\", StringComparison.Ordinal) &&
+            !path.StartsWith(@"\\.\", StringComparison.Ordinal))
+            path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+
+        const uint moveFileReplaceExisting = 1;
+        if (!MoveFileEx(path, path, moveFileReplaceExisting))
+            Marshal.ThrowExceptionForHR(Marshal.GetHRForLastWin32Error(), new IntPtr(-1));
+    }
+
     private static void MoveUnixDirectory(string path, string destination)
     {
         if (RenameUnix(path, destination) == 0)
@@ -760,6 +775,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string path, uint access, FileShare share, IntPtr security,
         uint creation, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool MoveFileEx(string source, string destination, uint flags);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
