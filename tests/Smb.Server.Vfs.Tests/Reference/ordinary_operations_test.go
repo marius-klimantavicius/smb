@@ -209,19 +209,20 @@ func TestPortRecursivePathComponents(t *testing.T) {
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("nested directory entries: %v, %v", entries, err)
 	}
-	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-		for _, path := range []string{"marker", "marker/child", "marker/child/leaf"} {
-			if err := backend.Mkdir(ctx, path); !errors.Is(err, syscall.ENOTDIR) {
-				t.Errorf("Mkdir(%q): %v, want ENOTDIR", path, err)
-			}
+	for _, path := range []string{"marker", "marker/child", "marker/child/leaf"} {
+		if err := backend.Mkdir(ctx, path); !errors.Is(err, syscall.ENOTDIR) {
+			t.Errorf("Mkdir(%q): %v, want ENOTDIR", path, err)
 		}
-		for _, path := range []string{"marker/child", "marker/child/leaf"} {
-			if _, err := backend.Open(ctx, vfs.OpenOptions{Path: path, Disposition: vfs.DispositionOpen}); !errors.Is(err, syscall.ENOTDIR) {
-				t.Errorf("Open(%q): %v, want ENOTDIR", path, err)
-			}
-			if err := backend.Remove(ctx, path); !errors.Is(err, syscall.ENOTDIR) {
-				t.Errorf("Remove(%q): %v, want ENOTDIR", path, err)
-			}
+	}
+	for _, path := range []string{"marker/child", "marker/child/leaf"} {
+		if _, err := backend.Open(ctx, vfs.OpenOptions{Path: path, Disposition: vfs.DispositionOpen}); !errors.Is(err, syscall.ENOTDIR) {
+			t.Errorf("Open(%q): %v, want ENOTDIR", path, err)
+		}
+		err := backend.Remove(ctx, path)
+		if runtime.GOOS == "windows" {
+			check(err)
+		} else if !errors.Is(err, syscall.ENOTDIR) {
+			t.Errorf("Remove(%q): %v, want ENOTDIR", path, err)
 		}
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "marker")); err != nil || string(data) != "keep" {

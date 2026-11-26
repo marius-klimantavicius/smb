@@ -133,7 +133,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             else if (attributes.HasValue)
                 File.Delete(entry);
             else if (!OperatingSystem.IsWindows())
-                CheckUnixDirectoryAncestors(parent);
+                CheckDirectoryAncestors(parent);
         }
     }
 
@@ -142,23 +142,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         lock (_paths)
         {
             string fullPath = Resolve(Root, path);
-            if (OperatingSystem.IsWindows())
-            {
-                Directory.CreateDirectory(fullPath);
-                return;
-            }
-
-            // Directory.CreateDirectory applies its explicit Unix mode only to the final component.
+            // Like MkdirAll, stop at the first existing ancestor and create each missing component.
+            // This also applies the requested Unix permissions to every new directory.
             var missing = new Stack<string>();
-            CheckUnixDirectoryAncestors(fullPath, missing);
-            if (missing.Count == 0)
-                CreateDirectory(fullPath);
+            CheckDirectoryAncestors(fullPath, missing);
             while (missing.TryPop(out string? directory))
                 CreateDirectory(directory);
         }
     }
 
-    private static void CheckUnixDirectoryAncestors(string path, Stack<string>? missing = null)
+    private static void CheckDirectoryAncestors(string path, Stack<string>? missing = null)
     {
         FileAttributes? attributes;
         while ((attributes = GetAttributes(path)) is null)
@@ -166,14 +159,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             missing?.Push(path);
             path = Path.GetDirectoryName(path)!;
         }
-        // On Unix, File.GetAttributes reports a missing path for children of regular files as well.
+        // File.GetAttributes can report a missing path for children of a regular file.
         ThrowIfNotDirectory(path, attributes);
     }
 
     private static void ThrowIfNotDirectory(string path, FileAttributes? attributes)
     {
-        if (attributes.HasValue && !attributes.Value.HasFlag(FileAttributes.Directory))
-            throw new IOException($"'{path}' is not a directory.", 20); // ENOTDIR
+        if (!attributes.HasValue || attributes.Value.HasFlag(FileAttributes.Directory))
+            return;
+        string message = $"'{path}' is not a directory.";
+        if (OperatingSystem.IsWindows())
+            throw new DirectoryNotFoundException(message); // Go maps ENOTDIR to ERROR_PATH_NOT_FOUND.
+        throw new IOException(message, 20); // Unix ENOTDIR
     }
 
     public void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length,

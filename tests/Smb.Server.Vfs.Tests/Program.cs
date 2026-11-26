@@ -191,15 +191,16 @@ static void RecursivePathComponents()
     backend.Remove("nested/parent");
     backend.Remove("nested/parent");
     Check(!Directory.EnumerateFileSystemEntries(Path.Combine(root, "nested")).Any());
-    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+    int notDirectory = OperatingSystem.IsWindows() ? unchecked((int)0x80070003) : 20;
+    foreach (string path in new[] { "marker", "marker/child", "marker/child/leaf" })
+        Check(Throws<IOException>(() => backend.Mkdir(path)).HResult == notDirectory);
+    foreach (string path in new[] { "marker/child", "marker/child/leaf" })
     {
-        foreach (string path in new[] { "marker", "marker/child", "marker/child/leaf" })
-            Check(Throws<IOException>(() => backend.Mkdir(path)).HResult == 20); // ENOTDIR
-        foreach (string path in new[] { "marker/child", "marker/child/leaf" })
-        {
-            Check(Throws<IOException>(() => backend.Open(new(path, CreateDisposition.Open))).HResult == 20);
-            Check(Throws<IOException>(() => backend.Remove(path)).HResult == 20);
-        }
+        Check(Throws<IOException>(() => backend.Open(new(path, CreateDisposition.Open))).HResult == notDirectory);
+        if (OperatingSystem.IsWindows())
+            backend.Remove(path);
+        else
+            Check(Throws<IOException>(() => backend.Remove(path)).HResult == notDirectory);
     }
 
     Throws<UnauthorizedAccessException>(() => backend.Remove(""));
