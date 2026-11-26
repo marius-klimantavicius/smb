@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -78,6 +79,16 @@ func TestPortLocalVolumeEnospcDirect(t *testing.T) {
 	// Go 1.26.0's os.File.WriteAt checks the pwrite error before adding its count.
 	checkFull("partial", enospcBlock)
 	checkFull("zero progress", 2*enospcBlock)
+	const end = 2 * enospcBlock
+	if err := backend.CopyChunk(ctx, "data", end-1, end, 2); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("copy with one source byte before EOF: want ENOSPC, got %v", err)
+	}
+	checkStored(end)
+	if err := backend.CopyChunk(ctx, "data", end, end, 2); err != io.EOF {
+		t.Fatalf("copy starting at EOF: want EOF, got %v", err)
+	}
+	checkStored(end)
+	t.Log("full-volume copy: one source byte returned ENOSPC; zero source bytes returned EOF")
 	if err := backend.Remove(ctx, "filler"); err != nil {
 		t.Fatal(err)
 	}

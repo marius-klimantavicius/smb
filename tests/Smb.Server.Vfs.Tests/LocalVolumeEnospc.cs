@@ -38,6 +38,26 @@ internal static class LocalVolumeEnospc
             CheckStored(block);
             CheckFull("partial", block, expected.AsSpan(block));
             CheckFull("zero progress", 2 * block, expected.AsSpan(2 * block));
+            const int end = 2 * block;
+            try
+            {
+                backend.CopyChunk(data, end - 1, end, 2);
+                throw new InvalidOperationException("Copying the last source byte onto a full volume succeeded.");
+            }
+            catch (IOException error) when (error.HResult == noSpace)
+            {
+                CheckStored(end);
+            }
+            try
+            {
+                backend.CopyChunk(data, end, end, 2);
+                throw new InvalidOperationException("Copying from EOF succeeded.");
+            }
+            catch (EndOfStreamException)
+            {
+                CheckStored(end);
+            }
+            Console.WriteLine("full-volume copy: one source byte returned ENOSPC; zero source bytes returned EOF");
             backend.Remove("filler");
             var retry = handle.WriteWithResult(2 * block, expected.AsSpan(2 * block));
             if (retry != new HandleWriteResult(block, null))

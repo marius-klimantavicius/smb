@@ -52,6 +52,8 @@ Observed on Linux x64 `6.8.0-138-generic` with pinned go-smb-server `d07dc723`, 
 
 The managed direct replay now calls the public `WriteWithResult` extension. It checks a zero count with `IOException` (errno 28) on each failed write and 4,096 with a null error on retry.
 
+At `8f99ea7`, both direct backends also copied two bytes to the first unallocated page while the volume was full. With the source one byte before EOF, writing that byte returned `ENOSPC`. Starting the source exactly at EOF returned EOF. Each case preserved all 8,192 bytes. This check uses the operating system for both reads and writes.
+
 The Go count represents the value returned by `os.File.WriteAt`, which checks the error from its internal positional write before adding that call's count. Both runs verified the completed prefix through handle `Stat` and a separate disk read. [Pinned local backend](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/vfs.go#L221-L223) · [Go 1.26.0 `WriteAt`](https://github.com/golang/go/blob/go1.26.0/src/os/file.go#L239-L261)
 
 On loopback SMB 3.0.2, both LocalBackend shares returned `STATUS_ACCESS_DENIED` (`0xc0000022`) and the eight-byte error body `09 00 00 00 00 00 00 00` for both failed WRITEs. That body has no WRITE count field. READ on the same FileId and the backing file both returned the exact 8,192 bytes after each failed WRITE. The retry returned `STATUS_SUCCESS` with WRITE count 4,096. READ and the backing file then returned all 12,288 bytes. [SMB replay](local_volume_enospc_linux_test.go)
