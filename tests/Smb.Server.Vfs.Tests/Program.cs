@@ -951,6 +951,13 @@ static void ShareLinks()
     IHandle back = backend.Open(new("tree/back.txt", CreateDisposition.Open));
     Check(back.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
     back.Close();
+    backend.Mkdir("alias-tree");
+    backend.Mkdir("alias-tree/new/nested");
+    Check(Directory.Exists(Path.Combine(directoryPath, "new", "nested")));
+    backend.CopyChunk("alias.txt", 0, 1, 2);
+    Check(File.ReadAllBytes(target).SequenceEqual(new byte[] { 1, 1, 2 }));
+    backend.CopyChunk("alias-tree/child.txt", 0, 1, 1);
+    Check(File.ReadAllBytes(Path.Combine(directoryPath, "child.txt")).SequenceEqual(new byte[] { 4, 4 }));
     string removable = Path.Combine(directoryPath, "remove.txt");
     File.WriteAllText(removable, "temporary file");
     backend.Remove("alias-tree/remove.txt");

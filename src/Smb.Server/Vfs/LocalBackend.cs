@@ -194,12 +194,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    private static string Resolve(string root, string path)
-    {
-        string fullPath = SharePath(root, path);
-        CheckPath(fullPath);
-        return fullPath;
-    }
+    private static string Resolve(string root, string path) =>
+        ResolveSharePath(root, SharePath(root, path)).TargetPath;
 
     private static string SharePath(string root, string path)
     {

@@ -1,6 +1,7 @@
 package vfs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -59,6 +60,29 @@ func TestPortInShareLinkMetadata(t *testing.T) {
 	child := filepath.Join(root, "tree", "child.txt")
 	if err := os.WriteFile(child, []byte{4}, 0644); err != nil {
 		t.Fatal(err)
+	}
+	for _, name := range []string{"alias-tree", "alias-tree/new/nested"} {
+		if err := backend.Mkdir(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if fi, err := os.Stat(filepath.Join(root, "tree", "new", "nested")); err != nil || !fi.IsDir() {
+		t.Fatalf("nested directory: %v, %v", fi, err)
+	}
+	for _, tc := range []struct {
+		name, target string
+		length       int64
+		want         []byte
+	}{
+		{"alias.txt", "regular.txt", 2, []byte{1, 1, 2}},
+		{"alias-tree/child.txt", "tree/child.txt", 1, []byte{4, 4}},
+	} {
+		if err := backend.CopyChunk(ctx, tc.name, 0, 1, tc.length); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(filepath.Join(root, tc.target)); err != nil || !bytes.Equal(data, tc.want) {
+			t.Fatalf("copy through %q: %x, %v", tc.name, data, err)
+		}
 	}
 	if err := backend.Remove(ctx, "alias-tree/child.txt"); err != nil {
 		t.Fatal(err)
