@@ -271,6 +271,23 @@ The missing-file compound opens a nonexistent child and requests a related CLOSE
 
 The same fixture reads `abc` from a local file. Both hosts report data offset 80 for standalone READ. Following a 72-byte ECHO, both report 152 from the frame start. The same assertion runs against both hosts.
 
+## Configured dialect and initial credit grant
+
+On Linux x64, eight fresh loopback listeners per implementation compared the public constructors at Go `d07dc723` and managed `4ecfe9e`. Every client offered 3.1.1, 2.1, 3.0.2, 2.0.2, and 3.0 in that order, with signing enabled, a zero credit charge, and one requested credit. Each Go constructor applied `WithDialect(0x0300)` and `WithMaxCredits(24)` before applying the values shown below. Each managed constructor used the listed final settings.
+
+| Dialect ceiling | Credit ceiling | Selected dialect or status on both servers | Granted |
+| --- | ---: | --- | ---: |
+| 0x0202 | 1 | 2.0.2 | 0 |
+| 0x0210 | 24 | 2.1 | 23 |
+| 0x0300 | 8,192 | 3.0 | 8,191 |
+| 0x0302 | 65,535 | 3.0.2 | 65,534 |
+| 0x0303 | 65,536 | 3.0.2 | 65,535 |
+| 0x0311 | 65,537 | 3.1.1 | 65,535 |
+| 0xffff | 4,294,967,295 | 3.1.1 | 65,535 |
+| 0x0201 | 1 | STATUS_NOT_SUPPORTED | 0 |
+
+The zero-credit ceiling is a separate source-level difference. When the initial balance of one exceeds the configured ceiling, Go subtracts using unsigned arithmetic. The managed implementation clamps the grant to zero. The table covers positive ceilings. Run `dotnet run --project tests/Smb.Server.Tests -c Release` to repeat the managed cases. [Managed fixture](../Program.cs) · [Pinned Go constructor and credit accounting](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go)
+
 ## Compound credit grants
 
 With the default credit ceiling, Go `d07dc723` and C# `48a06ff` replenished the credit charge separately for every command, including a skipped CLOSE. The SMB 3.0.2 guest fixture compares all eight response headers across three compounds and a subsequent ECHO. [Fixture](compound_credits_test.go)

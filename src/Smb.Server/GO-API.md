@@ -21,7 +21,7 @@ The managed lifecycle and options are in `Smb.Server`. Established connections s
 | `WithAuth` | `SmbServerOptions.Authentication`, an `Smb.Authentication.AuthenticatorFactory`. |
 | `WithShares` | `SmbServerOptions.Shares`. The constructor copies the ordered registrations before invoking share name getters. TREE_CONNECT selects the last registration with that exact name. Case and Unicode normalization forms are significant. A caller-supplied `IPC$` takes precedence over the default pipe share. [Mounted-share replay](../../tests/Smb.Server.Tests/Reference/share_registration_test.go) |
 | `WithLogger` | `SmbServerOptions.Logger`, an optional BCL `TraceSource` that receives `SmbServerLogEvent` records. The original `SmbServerOptions.Log` string callback also remains available. [Server logging](README.md#server-logging) |
-| `WithMaxCredits` | `SmbServerOptions.MaximumCredits`, default 8192. |
+| `WithMaxCredits` | `SmbServerOptions.MaximumCredits`, default 8192. Both servers start with one credit and cap the NEGOTIATE reply grant at 65,535. An explicit zero ceiling has a separate arithmetic difference. [Startup comparison](../../tests/Smb.Server.Tests/Reference/README.md#configured-dialect-and-initial-credit-grant) |
 | `WithEncryptionRequired` | `SmbServerOptions.RequireEncryption`, default `false`. |
 | `WithDialect` | `SmbServerOptions.MaximumDialect`, default `WireConstants.DialectSMB302`. Both select the highest recognized offer at or below the ceiling. |
 | `Server.ListenAndServe` | `SmbServer.ListenAndServeAsync(CancellationToken)`. Bind or accept failures surface as exceptions. |

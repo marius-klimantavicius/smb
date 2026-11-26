@@ -93,6 +93,7 @@ if (fixtureShares is not null)
 [
     ("Directory and notification codecs in caller-owned buffers", () => { CodecBufferTests.Run(); return Task.CompletedTask; }),
     ("TCP listen addresses and listener restart", ListenAddresses.RunAsync),
+    ("Configured dialect and initial credit grant", NegotiationLimits),
     ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
@@ -124,6 +125,49 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PARTIAL_PAC") == "1
 {
     await KerberosAdapterTests.VerifyPartialPacPolicyAsync();
     Console.WriteLine("PASS SMB Kerberos default and strict PAC policies");
+}
+
+static async Task NegotiationLimits()
+{
+    ushort[] offers = [DialectSMB311, DialectSMB21, DialectSMB302, DialectSMB202, DialectSMB30];
+    (ushort Ceiling, uint Credits, ushort? Selected, ushort Grant)[] cases =
+    [
+        (DialectSMB202, 1, DialectSMB202, 0),
+        (DialectSMB21, 24, DialectSMB21, 23),
+        (DialectSMB30, 8192, DialectSMB30, 8191),
+        (DialectSMB302, 65535, DialectSMB302, 65534),
+        (0x0303, 65536, DialectSMB302, 65535),
+        (DialectSMB311, 65537, DialectSMB311, 65535),
+        (ushort.MaxValue, uint.MaxValue, DialectSMB311, 65535),
+        (0x0201, 1, null, 0)
+    ];
+    foreach (var test in cases)
+    {
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new PipeBackend())],
+            Authentication = GuestAuthentication.CreateFactory(),
+            MaximumDialect = test.Ceiling,
+            MaximumCredits = test.Credits
+        });
+        using var stop = new CancellationTokenSource();
+        Task serving = server.ListenAndServeAsync(stop.Token);
+        try
+        {
+            await using var peer = await Peer.ConnectAsync(server);
+            var reply = await peer.NegotiateAsync(offers, SigningEnabled, default, 0,
+                test.Selected.HasValue ? StatusSuccess : StatusNotSupported);
+            Check(reply.Header.Credit == test.Grant);
+            if (test.Selected is ushort selected)
+                Check(ReadUInt16LittleEndian(reply.Body[4..]) == selected);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await serving;
+        }
+    }
 }
 
 static async Task Authentication()

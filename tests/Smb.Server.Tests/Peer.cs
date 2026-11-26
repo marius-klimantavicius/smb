@@ -56,7 +56,8 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public Task<Reply> NegotiateAsync(params ushort[] dialects) =>
         NegotiateAsync(dialects, 0, default, 0);
 
-    public Task<Reply> NegotiateAsync(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities)
+    public Task<Reply> NegotiateAsync(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities,
+        uint expectedStatus = StatusSuccess)
     {
         byte[] body = new byte[36 + 2 * dialects.Length];
         WriteUInt16LittleEndian(body, 36);
@@ -66,7 +67,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         ((ReadOnlySpan<byte>)clientGuid).CopyTo(body.AsSpan(12));
         for (int index = 0; index < dialects.Length; index++)
             WriteUInt16LittleEndian(body.AsSpan(36 + 2 * index), dialects[index]);
-        return SendAsync(CmdNegotiate, body);
+        return SendAsync(CmdNegotiate, body, expectedStatus: expectedStatus);
     }
 
     public async Task<Reply> SetupAsync(byte[] token, uint expectedStatus)
