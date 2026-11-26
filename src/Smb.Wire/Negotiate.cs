@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using static Smb.Wire.WireConstants;
 using static Smb.Wire.WireEncoding;
 
@@ -83,7 +84,22 @@ public sealed class NegotiateRequest
     public void Parse(ReadOnlyMemory<byte> body) => ParseWithDialectView(body);
 
     /// <summary>Parses the full offer and returns its dialects as a writable slice of the receiver's storage.</summary>
-    public Memory<ushort> ParseWithDialectView(ReadOnlyMemory<byte> body)
+    public Memory<ushort> ParseWithDialectView(ReadOnlyMemory<byte> body) => ParseCore(body, null);
+
+    /// <summary>Parses the request body and returns a writable payload slice for each context in wire order.</summary>
+    /// <remarks>
+    /// Each slice is bounded to the declared payload length, including empty payloads. Edits are visible in
+    /// the supplied body and its parsed <see cref="NegotiateContext.Data"/>. The returned slices stay with
+    /// that body when this request is parsed again. Keep the body storage available while using the slices.
+    /// </remarks>
+    public IReadOnlyList<Memory<byte>> ParseWithContextDataViews(Memory<byte> body)
+    {
+        var dataViews = new List<Memory<byte>>();
+        ParseCore(body, dataViews);
+        return dataViews;
+    }
+
+    private Memory<ushort> ParseCore(ReadOnlyMemory<byte> body, List<Memory<byte>>? dataViews)
     {
         var bytes = body.Span;
         if (bytes.Length < 36)
@@ -125,7 +141,7 @@ public sealed class NegotiateRequest
 
         long offset = (long)U32(bytes[28..32]) - HeaderSize;
         var count = offers.Span.Contains(DialectSMB311) ? U16(bytes[32..34]) : 0;
-        ParseContexts(body, bytes, offset, count);
+        ParseContexts(body, bytes, offset, count, dataViews);
         return offers;
     }
 
@@ -146,13 +162,14 @@ public sealed class NegotiateRequest
         _dialectCount = offers.Length;
     }
 
-    private void ParseContexts(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, long offset, int count)
+    private void ParseContexts(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, long offset, int count,
+        List<Memory<byte>>? dataViews)
     {
         if (_contextStorage is null && _contexts is IList<NegotiateContext> { IsReadOnly: false } writable)
         {
             writable.Clear();
             for (var i = 0; i < count; i++)
-                writable.Add(ReadContext(body, bytes, ref offset));
+                writable.Add(ReadContext(body, bytes, ref offset, dataViews));
             return;
         }
 
@@ -162,7 +179,7 @@ public sealed class NegotiateRequest
         {
             for (; parsed < count; parsed++)
             {
-                var context = ReadContext(body, bytes, ref offset);
+                var context = ReadContext(body, bytes, ref offset, dataViews);
                 if (parsed == storage.Count)
                 {
                     // Go's context is a type word followed by the three words of a byte slice.
@@ -184,7 +201,8 @@ public sealed class NegotiateRequest
         }
     }
 
-    private static NegotiateContext ReadContext(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, ref long offset)
+    private static NegotiateContext ReadContext(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, ref long offset,
+        List<Memory<byte>>? dataViews)
     {
         if (offset < 0 || offset + 8 > bytes.Length)
             throw new WireFormatException("wire: negotiate context header truncated");
@@ -197,7 +215,10 @@ public sealed class NegotiateRequest
             throw new WireFormatException("wire: negotiate context data truncated");
 
         offset = (end + 7) & ~7L;
-        return new(type, body.Slice((int)dataStart, length));
+        var data = body.Slice((int)dataStart, length);
+        // The parse entry point supplying dataViews takes a writable body.
+        dataViews?.Add(MemoryMarshal.AsMemory(data));
+        return new(type, data);
     }
 }
 

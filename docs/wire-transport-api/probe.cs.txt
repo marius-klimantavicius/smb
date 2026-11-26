@@ -144,6 +144,7 @@ VerifyGrowableRead("empty", [], 0);
 VerifyGrowableRead("growth", encoded, HeaderSize + 4);
 
 var body = Convert.FromHexString(examples["negotiate-body"][0]);
+VerifyContextDataViews(body);
 var negotiate = new NegotiateRequest();
 negotiate.Parse(body);
 body[54] = 0xAB;
@@ -303,6 +304,69 @@ await using (var connection = new DirectTcpConnection(output, DirectTcpRole.Serv
 }
 
 Console.WriteLine($"Checked {mappings.Length} API entries and the pinned packet and stream examples.");
+
+void VerifyContextDataViews(byte[] template)
+{
+    const int bodyStart = 3;
+    const int signingOffset = 88;
+    const int bodyLength = signingOffset + 16;
+    var storage = new byte[bodyStart + bodyLength + 2];
+    Array.Fill(storage, (byte)0xcc);
+    Memory<byte> first = storage.AsMemory(bodyStart, bodyLength);
+    first.Span.Clear();
+    template.AsSpan().CopyTo(first.Span);
+    WriteUInt16LittleEndian(first.Span[32..], 2);
+    WriteUInt16LittleEndian(first.Span[signingOffset..], CtxSigning);
+    WriteUInt16LittleEndian(first.Span[(signingOffset + 2)..], 4);
+    new byte[] { 1, 0, 1, 0 }.CopyTo(first[(signingOffset + 8)..]);
+
+    var request = new NegotiateRequest();
+    var retained = request.ParseWithContextDataViews(first);
+    Equal(2, retained.Count, "one writable view per context");
+    Equal(first.Slice(48, 38), retained[0], "preauthentication payload location and length");
+    Equal(first.Slice(signingOffset + 8, 4), retained[1], "signing payload location and length");
+    var preauth = retained[0];
+    var signing = retained[1];
+    preauth.Span[6] = 0xa1;
+    first.Span[55] = 0xa2;
+    signing.Span[2] = 2;
+    Expect("context-data-views", Hex(request.Contexts[0].Data.Span), Hex(request.Contexts[1].Data.Span), Hex(storage));
+
+    Memory<byte> second = template.ToArray();
+    List<NegotiateContext> entries = [.. request.Contexts];
+    request.Contexts = entries;
+    var current = request.ParseWithContextDataViews(second);
+    Equal(true, ReferenceEquals(entries, request.Contexts), "writable parse refills caller-owned context list");
+    Equal(2, retained.Count, "reparse preserves the prior view count");
+    Equal(1, current.Count, "one context in the second packet");
+    Equal(second.Slice(48, 38), current[0], "second packet supplies the current view");
+    Equal(preauth, retained[0], "retained view stays on the first packet");
+    preauth.Span[6] = 0xb1;
+    signing.Span[2] = 1;
+    current[0].Span[6] = 0xb2;
+    Expect("context-data-retained", Hex(preauth.Span), Hex(signing.Span), Hex(request.Contexts[0].Data.Span),
+        Hex(storage), Hex(second.Span));
+
+    Memory<byte> empty = first[..(signingOffset + 8)].ToArray();
+    WriteUInt16LittleEndian(empty.Span[(signingOffset + 2)..], 0);
+    var withEmpty = request.ParseWithContextDataViews(empty);
+    Equal(empty.Slice(signingOffset + 8, 0), withEmpty[1], "empty context points to its declared payload offset");
+    var legacy = template[..38];
+    legacy.AsSpan(28, 6).Clear();
+    WriteUInt16LittleEndian(legacy.AsSpan(36), DialectSMB302);
+    var noContexts = request.ParseWithContextDataViews(legacy);
+    Expect("context-data-empty", withEmpty.Count.ToString(), withEmpty[1].Length.ToString(), noContexts.Count.ToString());
+
+    try
+    {
+        request.ParseWithContextDataViews(first[..(signingOffset + 11)]);
+        throw new InvalidOperationException("Expected truncated NEGOTIATE data to fail.");
+    }
+    catch (WireFormatException error)
+    {
+        Expect("context-data-truncated", error.Message, request.Contexts.Count.ToString());
+    }
+}
 
 void VerifyContextViews()
 {

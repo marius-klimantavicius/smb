@@ -84,6 +84,7 @@ func main() {
 		body[54+i] = byte(i)
 	}
 	fmt.Printf("negotiate-body\t%x\n", body)
+	contextDataViewExamples(body)
 	var negotiate wire.NegotiateRequest
 	must(negotiate.Parse(body))
 	body[54] = 0xAB
@@ -242,6 +243,50 @@ func writeViewExample() {
 	must(req.Parse(packet))
 	data[2] = 'z'
 	fmt.Printf("write-view-retained\t%x\t%d\t%02x%02x\n", packet[offset:offset+3], len(req.Data), storage[2], storage[123])
+}
+
+func contextDataViewExamples(template []byte) {
+	const bodyStart = 3
+	const signingOffset = 88
+	const bodyLength = signingOffset + 16
+	storage := bytes.Repeat([]byte{0xcc}, bodyStart+bodyLength+2)
+	first := storage[bodyStart : bodyStart+bodyLength]
+	clear(first)
+	copy(first, template)
+	put16 := binary.LittleEndian.PutUint16
+	put16(first[32:], 2)
+	put16(first[signingOffset:], wire.CtxSigning)
+	put16(first[signingOffset+2:], 4)
+	copy(first[signingOffset+8:], []byte{1, 0, 1, 0})
+
+	var request wire.NegotiateRequest
+	must(request.Parse(first))
+	preauth, signing := request.Contexts[0].Data, request.Contexts[1].Data
+	preauth[6] = 0xa1
+	first[55] = 0xa2
+	signing[2] = 2
+	fmt.Printf("context-data-views\t%x\t%x\t%x\n", request.Contexts[0].Data, request.Contexts[1].Data, storage)
+
+	second := bytes.Clone(template)
+	must(request.Parse(second))
+	preauth[6] = 0xb1
+	signing[2] = 1
+	request.Contexts[0].Data[6] = 0xb2
+	fmt.Printf("context-data-retained\t%x\t%x\t%x\t%x\t%x\n",
+		preauth, signing, request.Contexts[0].Data, storage, second)
+
+	empty := bytes.Clone(first[:signingOffset+8])
+	put16(empty[signingOffset+2:], 0)
+	must(request.Parse(empty))
+	emptyCount, emptyLength := len(request.Contexts), len(request.Contexts[1].Data)
+	legacy := bytes.Clone(template[:38])
+	clear(legacy[28:34])
+	put16(legacy[36:], wire.DialectSMB302)
+	must(request.Parse(legacy))
+	fmt.Printf("context-data-empty\t%d\t%d\t%d\n", emptyCount, emptyLength, len(request.Contexts))
+
+	err := request.Parse(first[:signingOffset+11])
+	fmt.Printf("context-data-truncated\t%v\t%d\n", err, len(request.Contexts))
 }
 
 func contextViewExamples() {
