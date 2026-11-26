@@ -24,6 +24,10 @@ The same Go test prints four 60-byte CLOSE bodies, which the managed fixture che
 
 The ordinary CLOSE replay injects separate Stat, Close and Remove errors on delete-pending files. On both servers, a successful Stat followed by a failed Close returned the Close error, kept the file readable through its original FileId, and allowed another CLOSE. A failed Stat still invoked Close and suppressed a simultaneous Close error. Successful removal then returned a 60-byte CLOSE body with the requested post-query flag and zero metadata. A Remove error returned `STATUS_ACCESS_DENIED`, retired the FileId, and left the original bytes available to a fresh open. READ and CLOSE on every retired FileId returned `STATUS_INVALID_HANDLE`. A second open observed the backend Close call count throughout each case. [CLOSE replay](close_errors_test.go)
 
+A custom disk backend also attempted nonrecursive removal of a delete-pending directory containing a four-byte marker. On Linux, .NET 10 returned `IOException` with `HResult` 39 (`ENOTEMPTY`). At managed revision `f344fb7`, CLOSE reported `STATUS_ACCESS_DENIED`. The corrected server matches pinned Go's `STATUS_OBJECT_NAME_COLLISION`, followed by `STATUS_INVALID_HANDLE` on a second CLOSE. A fresh open read `seed` from the marker. Removing the marker allowed a fresh delete-on-close to remove the empty directory. [Nonrecursive directory replay](close_errors_test.go)
+
+The same replay at `2c00122` passed against the managed and pinned Go servers on native NTFS on Windows Server 2022 (20348.587) and 2025 (26100.32230). Each reproduced the collision, rejected the retired handle, read back the original marker and removed the directory after it became empty.
+
 ## Listener and logging
 
 Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run:
