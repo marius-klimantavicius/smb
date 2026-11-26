@@ -736,8 +736,14 @@ internal static partial class ResponseBufferTests
 
         // A successful transceive can carry a full RPC reply larger than the continuation READ window.
         const int nameCountOffset = 52;
-        const int nameUnits = 2300;
-        string longName = new('A', nameUnits - 1);
+        // With two extra RPC headers this produces the 4,280 / 4,280 / 108 byte
+        // fragment sizes observed on Windows Server 2022 and 2025.
+        const int nameUnits = 4272;
+        string longName = string.Create(nameUnits - 1, 0, static (name, _) =>
+        {
+            for (int i = 0; i < name.Length; i++)
+                name[i] = (char)('A' + i % 26);
+        });
         byte[] largeReply = new byte[response.Length + nameUnits * 2 - 4];
         response.AsSpan(0, nameCountOffset).CopyTo(largeReply);
         Put16(largeReply.AsSpan(8), (ushort)largeReply.Length);
@@ -747,6 +753,8 @@ internal static partial class ResponseBufferTests
         Utf16(longName, largeReply.AsSpan(nameCountOffset + 12, longName.Length * 2));
         response.AsSpan(response.Length - 12).CopyTo(largeReply.AsSpan(largeReply.Length - 12));
         await CheckListingAsync(largeReply, expectedName: longName);
+        await CheckListingAsync(largeReply, overflowPrefix: 1024, fragmentBoundary: Msrpc.FragmentSize,
+            expectedName: longName);
         await CheckListingAsync(largeReply[..^1], malformed: true);
         byte[] oversizedFragmentHeader = (byte[])response.Clone();
         Put16(oversizedFragmentHeader.AsSpan(8), (ushort)largeReply.Length);
@@ -851,13 +859,21 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException($"Expected an RPC PDU of type {type}.");
             uint callId = U32(request.Input.Span[12..]);
             Put32(reply.AsSpan(12), callId);
-            byte[]? lastFragment = null;
+            Queue<byte[]> continuations = new();
             if (fragmentBoundary != 0)
             {
-                lastFragment = [.. reply[..Msrpc.ResponseHeaderSize], .. reply[fragmentBoundary..]];
-                lastFragment[3] = Msrpc.LastFragment;
-                Put16(lastFragment.AsSpan(8), (ushort)lastFragment.Length);
-                Put32(lastFragment.AsSpan(16), (uint)(lastFragment.Length - Msrpc.ResponseHeaderSize));
+                int position = fragmentBoundary;
+                while (position < reply.Length)
+                {
+                    int remaining = reply.Length - position;
+                    int count = Math.Min(remaining, Msrpc.FragmentSize - Msrpc.ResponseHeaderSize);
+                    byte[] fragment = [.. reply[..Msrpc.ResponseHeaderSize], .. reply.AsSpan(position, count)];
+                    fragment[3] = count == remaining ? Msrpc.LastFragment : (byte)0;
+                    Put16(fragment.AsSpan(8), (ushort)fragment.Length);
+                    Put32(fragment.AsSpan(16), (uint)remaining);
+                    continuations.Enqueue(fragment);
+                    position += count;
+                }
                 reply = reply[..fragmentBoundary];
                 reply[3] = Msrpc.FirstFragment;
                 Put16(reply.AsSpan(8), (ushort)fragmentBoundary);
@@ -874,14 +890,19 @@ internal static partial class ResponseBufferTests
                     await peer.RespondErrorAsync(read, readStatus, token);
                     return callId;
                 }
-                if (lastFragment is null || overflowPrefix < fragmentBoundary)
+                if (overflowPrefix < reply.Length)
                 {
                     await peer.RespondReadAsync(read, reply[overflowPrefix..], token);
-                    if (lastFragment is null)
-                        return callId;
-                    read = await peer.ReceiveReadAsync(0, Msrpc.FragmentSize, token);
                 }
-                await peer.RespondReadAsync(read, lastFragment, token);
+                else
+                {
+                    await peer.RespondReadAsync(read, continuations.Dequeue(), token);
+                }
+                foreach (byte[] fragment in continuations)
+                {
+                    read = await peer.ReceiveReadAsync(0, Msrpc.FragmentSize, token);
+                    await peer.RespondReadAsync(read, fragment, token);
+                }
             }
             return callId;
         }

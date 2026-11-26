@@ -192,6 +192,8 @@ The runner builds from three Git archives and supplies only `client_conf.json` i
 
 A separate loopback comparison registered 80 disposable disk shares named `dept-000` through `dept-079`. Both servers returned a 56-byte BIND_ACK and a 4,932-byte enumeration reply in successful PIPE_TRANSCEIVE responses. Their RPC payloads matched after clearing the call IDs. The managed client initially rejected the enumeration reply because it exceeded the 4,280-byte continuation READ window. After the fix, both clients returned the expected empty list on both hosts and read the marker file through a direct mount of `dept-079`. The managed regression also checks that a truncated reply fails. [Managed client receive path](../../src/Smb.Client/SmbSession.ShareNames.cs) · [Regression](ResponseBufferTests.cs)
 
+The offline peer also reproduces the three RPC fragment sizes seen on native Windows Server 2022 and 2025. A 1,024-byte IOCTL prefix is followed by READ replies of 3,256, 4,280 and 108 bytes. A synthetic name spans both RPC boundaries so the test checks the reassembled contents through `ListShareNamesAsync`. The live Windows comparison enumerated 65 fixture shares and three built-in shares. [Windows results](../../docs/interop/windows-release-ca8fd93.md#native-windows-smb-server)
+
 The supplemental operation probe runs on separate shares with a few directories and files seeded locally. The two hosts returned identical observations and left identical disk contents. This comparison found no managed-only difference in the operations exercised. [Supplemental probe](Reference/probe-go-reference-operations.go)
 
 | Operation | Shared result on Linux |
