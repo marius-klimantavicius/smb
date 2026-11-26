@@ -29,7 +29,7 @@ git -C "$1" archive "$server_revision" | tar -x -C "$work/go"
 build_managed() {
     local variant=$1 revision=$2 harness="$work/$1/tests/performance/Components"
     mkdir -p "$harness"
-    git -C "$repo_dir" archive "$revision" src/Smb.Cryptography src/Smb.Wire notices | tar -x -C "$work/$variant"
+    git -C "$repo_dir" archive "$revision" src notices | tar -x -C "$work/$variant"
     cp -- "$performance_dir/Components/Components.csproj" "$performance_dir/Components/Program.cs" "$harness"
     dotnet build "$harness/Components.csproj" -c Release -p:RestoreLockedMode=true -o "$work/$variant-bin" --nologo >&2
 }

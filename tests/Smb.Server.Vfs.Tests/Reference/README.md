@@ -101,6 +101,8 @@ Go sorts the names before yielding any results. On Linux ext4, it reads metadata
 
 On Linux with `statx`, the managed listing retains native filename bytes when the BCL supplies a name containing U+FFFD. The ext4 fixture creates `e2 82 41`, `水🌲`, literal `��A`, and `ff`, with four distinct file sizes. Pinned Go and the managed backend return the original bytes in that order. The pattern `??A` matches both names displayed as `��A`, while the literal pattern matches only the valid UTF-8 name. Removing the literal name preserves the remaining order and metadata. A relative link with the byte name `ff 4c` reports the link entry's size. To replay Go, overlay the fixture into the pinned `smb/vfs` package and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLinuxDirectoryNameBytes$' ./smb/vfs`. [Go fixture](directory_names_linux_test.go) · [Managed fixture](../LinuxDirectoryNames.cs)
 
+A native Linux i386 probe at `919a0c0` checked the glibc 2.39 `readdir64` record offsets and reopened each of the four SMB disk fixture files by its original name bytes. The pinned Go VFS fixture also passed under `GOARCH=386`. Managed execution covered Linux x64. Darwin x64 and arm64 passed managed publishing and Go cross-compilation. Native APFS execution remains open.
+
 ## Filesystem search pattern fixtures
 
 The C# VFS runner reads `file-pattern.json`. From this directory, verify its expected results against the Go standard library on the current OS.
