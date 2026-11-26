@@ -276,8 +276,21 @@ internal static partial class ResponseBufferTests
         Task close = file.CloseAsync(guard);
         Message pending = await peer.ReceiveAsync(CmdClose, guard);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await ExpectContextAsync(copy.WaitAsync(guard), timeout: true);
         await ExpectContextAsync(close.WaitAsync(guard), timeout: true, "close");
+        if (copy.IsCompleted)
+            throw new InvalidOperationException("A share deadline interrupted the ordinary source stream.");
+        source.Ready.SetResult(1);
+        await ExpectContextAsync(copy.WaitAsync(guard), timeout: true, "write");
+
+        using var perCall = new CancellationTokenSource();
+        using var canceledSource = new WaitingCopySource();
+        Task<SmbCopyResult> canceledCopy = file.ReadFromWithResultAsync(canceledSource, perCall.Token);
+        await canceledSource.Started.Task.WaitAsync(guard);
+        perCall.Cancel();
+        try { await canceledCopy.WaitAsync(guard); }
+        catch (OperationCanceledException error) when (error.CancellationToken == perCall.Token) { }
+        if (!canceledCopy.IsCanceled)
+            throw new InvalidOperationException("The per-call token must cancel the pending ordinary stream read.");
 
         await peer.RespondErrorAsync(pending, StatusAccessDenied, guard);
         Task dispose = file.DisposeAsync().AsTask();
@@ -288,11 +301,13 @@ internal static partial class ResponseBufferTests
     private sealed class WaitingCopySource : MemoryStream
     {
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<int> Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            buffer.Span[0] = 1;
             Started.TrySetResult();
-            return new ValueTask<int>(new TaskCompletionSource<int>().Task.WaitAsync(cancellationToken));
+            return new ValueTask<int>(Ready.Task.WaitAsync(cancellationToken));
         }
     }
 
