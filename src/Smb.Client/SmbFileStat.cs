@@ -19,15 +19,12 @@ public sealed record SmbFileStat(
     internal SmbFileStat(string name, long endOfFile, long allocationSize, FileAttributes fileAttributes,
         long creationTimeUnixNanoseconds, long lastAccessTimeUnixNanoseconds, long lastWriteTimeUnixNanoseconds,
         long changeTimeUnixNanoseconds)
-        : this(name, endOfFile, allocationSize, fileAttributes, ClientFiletime.ToDateTimeOffset(creationTimeUnixNanoseconds),
-            ClientFiletime.ToDateTimeOffset(lastAccessTimeUnixNanoseconds),
-            ClientFiletime.ToDateTimeOffset(lastWriteTimeUnixNanoseconds),
-            ClientFiletime.ToDateTimeOffset(changeTimeUnixNanoseconds))
+        : this(name, endOfFile, allocationSize, fileAttributes, default(DateTimeOffset), default, default, default)
     {
-        creationTimeRemainder = (sbyte)(creationTimeUnixNanoseconds % 100);
-        lastAccessTimeRemainder = (sbyte)(lastAccessTimeUnixNanoseconds % 100);
-        lastWriteTimeRemainder = (sbyte)(lastWriteTimeUnixNanoseconds % 100);
-        changeTimeRemainder = (sbyte)(changeTimeUnixNanoseconds % 100);
+        CreationTimeUnixNanoseconds = creationTimeUnixNanoseconds;
+        LastAccessTimeUnixNanoseconds = lastAccessTimeUnixNanoseconds;
+        LastWriteTimeUnixNanoseconds = lastWriteTimeUnixNanoseconds;
+        ChangeTimeUnixNanoseconds = changeTimeUnixNanoseconds;
     }
 
     public DateTimeOffset CreationTime
@@ -70,17 +67,49 @@ public sealed record SmbFileStat(
         }
     } = ChangeTime;
 
-    /// <summary>Gets the creation time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
-    public long CreationTimeUnixNanoseconds => ClientFiletime.ToUnixNanoseconds(CreationTime) + creationTimeRemainder;
+    /// <summary>Gets or initializes the creation time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
+    public long CreationTimeUnixNanoseconds
+    {
+        get => ClientFiletime.ToUnixNanoseconds(CreationTime) + creationTimeRemainder;
+        init
+        {
+            CreationTime = ClientFiletime.ToDateTimeOffset(value);
+            creationTimeRemainder = (sbyte)(value % 100);
+        }
+    }
 
-    /// <summary>Gets the last access time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
-    public long LastAccessTimeUnixNanoseconds => ClientFiletime.ToUnixNanoseconds(LastAccessTime) + lastAccessTimeRemainder;
+    /// <summary>Gets or initializes the last access time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
+    public long LastAccessTimeUnixNanoseconds
+    {
+        get => ClientFiletime.ToUnixNanoseconds(LastAccessTime) + lastAccessTimeRemainder;
+        init
+        {
+            LastAccessTime = ClientFiletime.ToDateTimeOffset(value);
+            lastAccessTimeRemainder = (sbyte)(value % 100);
+        }
+    }
 
-    /// <summary>Gets the last write time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
-    public long LastWriteTimeUnixNanoseconds => ClientFiletime.ToUnixNanoseconds(LastWriteTime) + lastWriteTimeRemainder;
+    /// <summary>Gets or initializes the last write time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
+    public long LastWriteTimeUnixNanoseconds
+    {
+        get => ClientFiletime.ToUnixNanoseconds(LastWriteTime) + lastWriteTimeRemainder;
+        init
+        {
+            LastWriteTime = ClientFiletime.ToDateTimeOffset(value);
+            lastWriteTimeRemainder = (sbyte)(value % 100);
+        }
+    }
 
-    /// <summary>Gets the change time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
-    public long ChangeTimeUnixNanoseconds => ClientFiletime.ToUnixNanoseconds(ChangeTime) + changeTimeRemainder;
+    /// <summary>Gets or initializes the change time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
+    public long ChangeTimeUnixNanoseconds
+    {
+        get => ClientFiletime.ToUnixNanoseconds(ChangeTime) + changeTimeRemainder;
+        init
+        {
+            ChangeTime = ClientFiletime.ToDateTimeOffset(value);
+            changeTimeRemainder = (sbyte)(value % 100);
+        }
+    }
 
     public long Size => EndOfFile;
     public DateTimeOffset ModificationTime => LastWriteTime;

@@ -90,6 +90,16 @@ internal static partial class ResponseBufferTests
         var (statName, size, allocation, attributes, creation, access, write, change) = result;
         TimeSpan[] originalOffsets = [creation.Offset, access.Offset, write.Offset, change.Offset];
         CheckTimestamps(result with { Name = "copy" }, expected, $"record copy {label}", originalOffsets);
+        var assigned = new SmbFileStat(statName, size, allocation, attributes, default(DateTimeOffset), default, default, default)
+        {
+            CreationTimeUnixNanoseconds = expected[0],
+            LastAccessTimeUnixNanoseconds = expected[1],
+            LastWriteTimeUnixNanoseconds = expected[2],
+            ChangeTimeUnixNanoseconds = expected[3]
+        };
+        CheckTimestamps(assigned, expected, $"exact initializer {label}", originalOffsets);
+        CheckTimestamps(assigned with { LastWriteTimeUnixNanoseconds = long.MinValue, ChangeTimeUnixNanoseconds = long.MaxValue },
+            [expected[0], expected[1], long.MinValue, long.MaxValue], $"signed limits {label}", null);
         DateTimeOffset changed = DateTimeOffset.UnixEpoch.AddTicks(123).ToOffset(TimeSpan.FromMinutes(345));
         CheckTimestamps(result with { CreationTime = changed, LastWriteTime = changed },
             [12_300, expected[1], 12_300, expected[3]], $"creation and write copy {label}",
