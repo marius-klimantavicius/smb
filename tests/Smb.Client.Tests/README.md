@@ -494,6 +494,28 @@ dotnet build "$scratch/consumer/Probe.csproj" -c Release
 )
 ```
 
+## Pinned Go open flags
+
+The scripted SMB 2.1 peer compares the complete CREATE request body and public open result from both clients for 128 combinations of access and creation flags, each with permissions `0466` and `0200`. This includes the combined write-only and read-write bits, exclusive with and without create, truncate, append, and sync. For append, the peer returns a length above 4 GiB that differs from the size in CREATE and checks that the client queries FILE_STANDARD_INFORMATION on the new handle. Two additional cases return a denied or short length reply. Both clients return the handle at offset zero in those cases. Three failed CREATE replies check the normalized path and error cause for a missing name, a name collision, and access denial. The peer expects the next open or tree disconnect immediately after each failed CREATE. [Go fixture](Reference/open-flags_test.go) · [Managed consumer](Reference/OpenFlags.cs.txt)
+
+From the repository root, set `go_checkout` to a disposable go-smb2 v1.1.0 checkout and run the following commands with Bash.
+
+```bash
+scratch=$(mktemp -d)
+reference="$PWD/tests/Smb.Client.Tests/Reference"
+dotnet new console -n Probe -o "$scratch/consumer" --framework net10.0 --no-restore
+cp "$reference/OpenFlags.cs.txt" "$scratch/consumer/Program.cs"
+dotnet add "$scratch/consumer/Probe.csproj" reference "$PWD/src/Smb.Client/Smb.Client.csproj"
+dotnet build "$scratch/consumer/Probe.csproj" -c Release
+(
+    cd "$go_checkout" || exit 1
+    mkdir -p cmd/open-flags
+    cp "$reference/"{generate-read-file.go,file-close_test.go,open-flags_test.go} cmd/open-flags/
+    GOWORK=off SMB_OPEN_FLAGS_CONSUMER="$scratch/consumer/bin/Release/net10.0/Probe.dll" \
+        go test ./cmd/open-flags -run '^TestOpenFlags$' -v -count=1 -timeout=45s
+)
+```
+
 ## Pinned Go file modes
 
 The pinned Go client and an independent NuGet consumer read identical CREATE, QUERY_DIRECTORY, and FILE_ALL_INFORMATION metadata from a scripted SMB 2.1 peer. The comparison checks path stat, lstat, directory entries and open-handle stat against Go's `FileStat.Mode()`. It compares the unsigned value and its four little-endian bytes, along with the raw attributes, Unix permissions, and directory and symlink flags. The 64 observations cover all eight combinations of read-only, directory, and reparse-point attributes, both alone and with all other attribute bits set. The probes also compare the SHA-256 of the mode bytes for all 262,144 attribute masks through `0x3ffff`, covering every bit defined by either client. [Go fixture](Reference/file-modes_test.go) · [NuGet consumer](Reference/FileModes.cs.txt) · [Public mapping](../../src/Smb.Client/README.md#file-modes)

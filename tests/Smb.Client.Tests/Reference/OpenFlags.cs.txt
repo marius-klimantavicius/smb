@@ -1,0 +1,42 @@
+using Smb.Authentication;
+using Smb.Client;
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+CancellationToken token = deadline.Token;
+using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
+var dialer = new Dialer
+{
+    Initiator = initiator,
+    MaxCreditBalance = 1,
+    Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }
+};
+await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
+await using SmbShare share = await session.MountAsync("fixture", token);
+
+while (Console.ReadLine() is { } line)
+{
+    string[] input = line.Split('\t');
+    var flags = Enum.Parse<SmbOpenFlags>(input[0]);
+    var permissions = (UnixFileMode)int.Parse(input[1]);
+    SmbFile file;
+    try
+    {
+        file = await share.OpenFileAsync("./dir/file", flags, permissions, token);
+    }
+    catch (SmbPathException error)
+    {
+        string cause = error.InnerException switch
+        {
+            SmbAlreadyExistsException { Status: 0xc0000035 } => "file already exists",
+            FileNotFoundException { InnerException: SmbResponseException { Status: 0xc0000034 } } => "file does not exist",
+            UnauthorizedAccessException { InnerException: SmbResponseException { Status: 0xc0000022 } } => "permission denied",
+            _ => throw new InvalidOperationException("Unexpected open error.", error)
+        };
+        Console.WriteLine($"{error.Operation}\t{error.Path}\t{cause}");
+        continue;
+    }
+    Console.WriteLine($"{file.Name}\t{file.Position}");
+    await file.CloseAsync(token);
+}
+await share.UnmountAsync(token);
+await session.LogoffAsync(token);
