@@ -168,10 +168,11 @@ public sealed partial class SmbFile
 
         SmbFile? sourceFile = source as SmbFile;
         SmbFile? destinationFile = destination as SmbFile;
-        bool useFileCore = standalone || cancellation.Signal is not null;
-        using var readScope = new CancellationScope(standalone ? sourceFile?.share.Context ?? default : default, cancellation);
-        using var writeScope = new CancellationScope(standalone ? destinationFile?.share.Context ?? default : default, cancellation);
-        CancellationToken? requestToken = standalone ? cancellation.Token : null;
+        // Stream copies with a deadline already carry both handles' contexts.
+        bool combinedDeadline = !standalone && cancellation.Signal is not null;
+        using var readScope = new CancellationScope(combinedDeadline ? default : sourceFile?.share.Context ?? default, cancellation);
+        using var writeScope = new CancellationScope(combinedDeadline ? default : destinationFile?.share.Context ?? default, cancellation);
+        CancellationToken? requestToken = combinedDeadline ? null : cancellation.Token;
 
         byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
         long copied = 0;
@@ -181,11 +182,11 @@ public sealed partial class SmbFile
             {
                 Memory<byte> window = buffer.AsMemory(0, bufferSize);
                 int count;
-                if (sourceFile is not null && useFileCore)
+                if (sourceFile is not null)
                 {
                     var read = await sourceFile.ReadCoreAsync(window, readScope.Context, requestToken, allowClosed: standalone)
                         .ConfigureAwait(false);
-                    if (standalone && read.Count == 0 && !read.EndOfFile)
+                    if (read.Count == 0 && !read.EndOfFile)
                         continue;
                     count = read.Count;
                 }
@@ -193,7 +194,7 @@ public sealed partial class SmbFile
                     count = await source.ReadAsync(window, cancellation.Token).ConfigureAwait(false);
                 if (count == 0)
                     return new SmbCopyResult(copied, null);
-                if (destinationFile is not null && useFileCore)
+                if (destinationFile is not null)
                     await destinationFile.WriteCoreAsync(window[..count], writeScope.Context, requestToken,
                         allowClosed: standalone, retryEmptyWrite: standalone)
                         .ConfigureAwait(false);

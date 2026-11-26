@@ -238,6 +238,26 @@ func TestStandaloneCopyWithEmptyReplies(t *testing.T) {
 	check(f.Close())
 }
 
+func TestStreamCopyThroughEOF(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		serveResultRead(server, id, 0, 2, "a", 0)
+		serveResultRead(server, id, 1, 2, "", 0)
+		serveResultRead(server, id, 1, 2, "bc", 0)
+		serveResultRead(server, id, 3, 2, "", erref.STATUS_END_OF_FILE)
+		serveCloseHandle(server, id, 0)
+	})
+	f, err := share.Open(file)
+	check(err)
+	var output bytes.Buffer
+	n, err := io.Copy(&output, f)
+	if n != 3 || err != nil || output.String() != "abc" {
+		t.Fatalf("io.Copy = %d, %v, %q", n, err, output.String())
+	}
+	checkOffsetPosition(t, f, 3)
+	check(f.Close())
+}
+
 func TestStandaloneFileReadWithCanceledContext(t *testing.T) {
 	share := mountOffsetPeer(t, func(server net.Conn) { serveOpen(server) })
 	ctx, cancel := context.WithCancel(context.Background())

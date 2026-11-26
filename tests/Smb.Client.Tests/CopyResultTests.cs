@@ -35,6 +35,7 @@ internal static partial class ResponseBufferTests
         CheckCopyPosition(file, CopyReadSize);
 
         await TestCopyWithEmptyRepliesAsync(file, peer, token);
+        await TestStreamCopyThroughEofAsync(file, peer, token);
 
         file.Position = 0;
         using (var source = new ShortCopyReader(CopyData))
@@ -333,6 +334,37 @@ internal static partial class ResponseBufferTests
         CheckCopyPosition(file, 2 * CopyReadSize - 1);
         if (result.Error is not SmbPathException { Operation: "write", InnerException: SmbResponseException { Status: DiskFull } })
             throw new InvalidOperationException("Expected a copy write disk-full error.", result.Error);
+    }
+
+    private static async Task TestStreamCopyThroughEofAsync(SmbFile file, Peer peer, CancellationToken token)
+    {
+        file.Position = 0;
+        using var output = new MemoryStream();
+        Task copy = file.CopyToAsync(output, 2, token);
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 2, token), [(byte)'a'], token);
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(1, 2, token), [], token);
+        Task<Message> retry = peer.ReceiveReadAsync(1, 2, token);
+        if (await Task.WhenAny(copy, retry) == copy)
+        {
+            await copy;
+            throw new InvalidOperationException($"Stream.CopyToAsync stopped after {output.Length} byte(s) before SMB EOF.");
+        }
+        await peer.RespondReadAsync(await retry, "bc"u8.ToArray(), token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(3, 2, token), StatusEndOfFile, token);
+        await copy;
+        CheckCopyBytes(output.ToArray(), "abc"u8);
+        CheckCopyPosition(file, 3);
+
+        using var stop = new CancellationTokenSource();
+        copy = file.CopyToAsync(output, 2, stop.Token);
+        await peer.RespondReadAsync(await peer.ReceiveReadAsync(3, 2, token), [], token);
+        Message pending = await peer.ReceiveReadAsync(3, 2, token);
+        stop.Cancel();
+        await ExpectPathErrorAsync(copy.WaitAsync(token), "read", file.Name,
+            error => error is SmbContextException canceled && canceled.CancellationToken == stop.Token);
+        await peer.RespondReadAsync(pending, [(byte)'d'], token);
+        CheckCopyBytes(output.ToArray(), "abc"u8);
+        CheckCopyPosition(file, 3);
     }
 
     private static async Task RespondToCopyWritesAsync(Peer peer, byte[] data, CancellationToken token)
