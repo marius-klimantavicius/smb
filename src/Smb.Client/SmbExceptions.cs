@@ -3,6 +3,8 @@ namespace Smb.Client;
 public sealed class SmbTransportException(Exception? cause = null)
     : IOException(null, cause)
 {
+    public SmbTransportException() : this(null) { }
+
     /// <summary>The current transport error. InnerException retains the constructor argument.</summary>
     public Exception? Cause { get; set; } = cause;
     public override string Message => $"connection error: {Cause?.Message ?? "<nil>"}";
@@ -49,7 +51,7 @@ public sealed class SmbContextException : OperationCanceledException
     public SmbContextException() { }
 
     public SmbContextException(OperationCanceledException cause)
-        : base(cause.Message, cause, cause.CancellationToken)
+        : base(null, cause, cause.CancellationToken)
     {
         Cause = cause;
     }

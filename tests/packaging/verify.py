@@ -36,9 +36,13 @@ CONSUMERS = {
     "Smb.Client": r'''
 using System;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
+using System.Threading.Tasks;
 using Smb.Authentication;
 using Smb.Client;
+using Smb.Transport;
 
 using var auth = new NtlmInitiator(user: "package-test", password: "fixture");
 var dialer = new Dialer { Initiator = auth };
@@ -68,6 +72,7 @@ var transport = new SmbTransportException(invalidResponse);
 var pathError = new SmbPathException("stat", "file", transport);
 var linkError = new SmbLinkException("rename", "old", "new", transport);
 CheckMessage(new SmbTransportException(null), "connection error: <nil>");
+CheckMessage(Activator.CreateInstance<SmbTransportException>(), "connection error: <nil>");
 
 internalError.RawMessage = changed;
 invalidResponse.RawMessage = changed;
@@ -86,21 +91,21 @@ if (!ReferenceEquals(transport.InnerException, invalidResponse))
 var contextError = new SmbContextException();
 if (contextError.IsTimeout || contextError.Cause is not null)
     throw new InvalidOperationException("The empty context error must have no cause or timeout.");
-bool missingCauseRejected = false;
-try { _ = contextError.Message; }
-catch (InvalidOperationException) { missingCauseRejected = true; }
-if (!missingCauseRejected)
-    throw new InvalidOperationException("Reading a context error message requires a cause.");
+var wrappedContext = new SmbContextException(cause: contextError);
+var contextPath = new SmbPathException("open", "file", wrappedContext);
+CheckMissingCause(contextPath);
 foreach (var (next, timeoutExpected) in new (Exception, bool)[] {
     (SmbContextException.DeadlineExceeded, true), (new TimeoutException("context deadline exceeded"), false),
     (new IOException("wrapped: context deadline exceeded", SmbContextException.DeadlineExceeded), false),
     (SmbContextException.Canceled, false) })
 {
     contextError.Cause = next;
-    CheckMessage(contextError, next.Message);
-    if (contextError.IsTimeout != timeoutExpected)
+    CheckMessage(contextPath, "open file: " + next.Message);
+    if (contextError.IsTimeout != timeoutExpected || wrappedContext.IsTimeout)
         throw new InvalidOperationException("The context timeout must follow the current cause.");
 }
+contextError.Cause = null;
+CheckMissingCause(contextPath);
 internalError.RawMessage = "";
 invalidResponse.RawMessage = "";
 CheckMessage(internalError, "internal error: ");
@@ -123,11 +128,17 @@ if (response.Status != 0 || !ReferenceEquals(response.ErrorData, errorData))
 
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 CancellationToken token = timeout.Token;
+await CheckTransportEofAsync(dialer, token);
 using var fileAuth = new NtlmInitiator("alice", "secret", "WORKGROUP");
 await using SmbSession session = await new Dialer { Initiator = fileAuth }
     .ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
 await using SmbShare share = await session.MountAsync(@"\\127.0.0.1\share", token);
 const string name = "package-io.bin";
+using var canceled = new CancellationTokenSource();
+canceled.Cancel();
+using var expired = new SmbDeadline(DateTimeOffset.UnixEpoch);
+await CheckContextAsync(share.WithContext(canceled.Token), SmbContextException.Canceled, canceled.Token);
+await CheckContextAsync(share.WithDeadline(expired), SmbContextException.DeadlineExceeded);
 try
 {
     await using SmbFile file = await share.CreateAsync(name, token);
@@ -163,6 +174,61 @@ await share.UnmountAsync(token);
 await session.LogoffAsync(token);
 
 return 0;
+
+static async Task CheckTransportEofAsync(Dialer dialer, CancellationToken token)
+{
+    using var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    Task<SmbSession> dialing = dialer.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, token);
+    await using (var peer = new DirectTcpConnection(await listener.AcceptSocketAsync(token), DirectTcpRole.Server))
+    {
+        using DirectTcpFrame frame = await peer.ReadMessageAsync(token) ?? throw new EndOfStreamException();
+    }
+
+    try { await using SmbSession session = await dialing; }
+    catch (SmbTransportException error) when (error.Cause is EndOfStreamException eof && error.InnerException == eof)
+    {
+        CheckMessage(error, "connection error: EOF");
+        error.Cause = new IOException("replacement");
+        CheckMessage(error, "connection error: replacement");
+        error.Cause = null;
+        CheckMessage(error, "connection error: <nil>");
+        if (error.InnerException != eof)
+            throw new InvalidOperationException("Editing the transport error lost the original EOF.");
+        return;
+    }
+    throw new InvalidOperationException("Disconnecting during negotiation must report transport EOF.");
+}
+
+async Task CheckContextAsync(SmbShare view, Exception expected, CancellationToken? originalToken = null)
+{
+    try { await using SmbFile file = await view.OpenAsync(name).WaitAsync(token); }
+    catch (SmbPathException error) when (error is
+        { Operation: "open", Path: name, InnerException: SmbContextException context } &&
+        ReferenceEquals(context.Cause, expected) && context.InnerException is OperationCanceledException inner)
+    {
+        var operationToken = context.CancellationToken;
+        if (context.IsTimeout != ReferenceEquals(expected, SmbContextException.DeadlineExceeded) ||
+            operationToken != inner.CancellationToken || (originalToken is { } manual && operationToken != manual))
+            throw new InvalidOperationException("The path error lost its context timeout classification or token.");
+        CheckMessage(error, $"open {name}: {expected.Message}");
+        context.Cause = new IOException("replacement");
+        CheckMessage(error, $"open {name}: replacement");
+        context.Cause = null;
+        CheckMissingCause(error);
+        if (context.IsTimeout || context.InnerException != inner || context.CancellationToken != operationToken)
+            throw new InvalidOperationException("Editing the context error changed its original cancellation details.");
+        return;
+    }
+    throw new InvalidOperationException("Opening through a stopped context must report a path context error.");
+}
+
+static void CheckMissingCause(Exception error)
+{
+    try { _ = error.Message; }
+    catch (InvalidOperationException) { return; }
+    throw new InvalidOperationException("Reading a context error message requires a cause.");
+}
 
 static void CheckMessage(Exception error, string expected)
 {
