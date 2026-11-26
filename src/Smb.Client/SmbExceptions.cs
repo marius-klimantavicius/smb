@@ -7,6 +7,9 @@ public static class SmbErrors
     /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
     public static EndOfStreamException EndOfFile { get; } = new("EOF");
 
+    /// <summary>The transport cause when a frame header or payload ends after a partial read.</summary>
+    public static EndOfStreamException UnexpectedEndOfFile { get; } = new("unexpected EOF");
+
     /// <summary>The error returned when a counted writer accepts fewer bytes than requested and reports no error.</summary>
     /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
     public static IOException ShortWrite { get; } = new("short write");

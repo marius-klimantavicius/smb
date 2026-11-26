@@ -127,11 +127,19 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     public ValueTask<int> ReadMessageIntoAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
         => ReadMessageCoreAsync(required: true, destination, static (_, length) => length, cancellationToken);
 
+    // The SMB client wraps the Go EOF sentinels in its own transport error. A frame ending
+    // here must remain distinguishable from an exception thrown by a caller-supplied stream.
+    internal ValueTask<DirectTcpFrame> ReadRequiredMessageAsync(CancellationToken cancellationToken,
+        Func<bool, Exception> createEndOfStreamError) =>
+        ReadMessageCoreAsync(required: true, destination: null, static (frame, _) => frame!,
+            cancellationToken, createEndOfStreamError);
+
     private ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken)
         => ReadMessageCoreAsync(required, destination: null, static (frame, _) => frame, cancellationToken);
 
     private async ValueTask<TResult> ReadMessageCoreAsync<TResult>(bool required, Memory<byte>? destination,
-        Func<DirectTcpFrame?, int, TResult> complete, CancellationToken cancellationToken)
+        Func<DirectTcpFrame?, int, TResult> complete, CancellationToken cancellationToken,
+        Func<bool, Exception>? createEndOfStreamError = null)
     {
         using var operation = LinkCancellation(ref cancellationToken);
         if (!_readGate.Wait(0))
@@ -252,6 +260,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     bool noBytesInPart = betweenFrames || (_headerBytes == HeaderLength && _bodyBytes == 0);
                     string part = _headerBytes < HeaderLength ? "header" : "body";
                     ReleasePartialFrame();
+                    if (createEndOfStreamError is not null)
+                        throw createEndOfStreamError(noBytesInPart);
                     if (required && noBytesInPart)
                         throw new DirectTcpEndOfStreamException(_role == DirectTcpRole.Server
                             ? $"transport: read frame {part}: EOF"

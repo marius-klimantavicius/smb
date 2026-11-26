@@ -406,7 +406,7 @@ GOTOOLCHAIN=go1.26.0 go test -race -count=5 -v ./cmd/file-close-oracle \
 | Normal `ReadFile` cleanup | One CLOSE after EOF. |
 | `WriteFile` CLOSE fails after a successful WRITE | A `close` path error. A prior WRITE failure takes precedence. |
 | Sequential I/O with an already canceled share context | Empty I/O completes locally. A canceled nonempty WRITE moves the position back by one. |
-| Clean transport closure during a file read | A `read` path error whose transport cause reports `EOF`. A preceding SMB file EOF returns zero bytes and `io.EOF`; the managed `Stream` reports a zero count. |
+| Transport closure during a file read | The clients return zero bytes and a `read` path error wrapping the transport error. EOF between frames or immediately after the four-byte header wraps the shared EOF. EOF partway through a header or payload wraps the shared unexpected EOF. All four fixtures check the exact cause and preserve the file position and destination bytes. |
 
 The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
 

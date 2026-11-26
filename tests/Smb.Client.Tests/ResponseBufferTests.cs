@@ -47,6 +47,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestWriteStringRetriesAsync);
         await RunScenarioAsync(TestFileIoResultsAsync);
         await RunScenarioAsync(TestFileIoResultCancellationAndTransportAsync);
+        await RunScenarioAsync(TestFileReadAtTransportEndAsync);
         await RunScenarioAsync(TestCopyResultsAsync);
         await RunScenarioAsync(TestCrossConnectionCopyAsync);
         await RunScenarioAsync(TestServerCopyDuringSeekAsync);
@@ -1479,6 +1480,12 @@ internal static partial class ResponseBufferTests
             RespondAsync(request, ClientErrorWire.EncodeError(null), token, status, creditGrant: creditGrant);
 
         internal ValueTask CloseTransportAsync() => server.DisposeAsync();
+
+        internal async Task EndAfterFramePrefixAsync(byte[] prefix, CancellationToken token)
+        {
+            await server.UnderlyingStream!.WriteAsync(prefix, token);
+            await CloseTransportAsync();
+        }
 
         internal Task RespondAsync(Message request, byte[] packet, CancellationToken token, uint status = 0,
             ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0, ushort creditGrant = 1) =>

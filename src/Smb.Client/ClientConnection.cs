@@ -414,9 +414,9 @@ internal sealed class ClientConnection : IAsyncDisposable
                     handshake = null;
                 }
 
-                using DirectTcpFrame? frame = await transport.ReadMessageAsync(ended.Token).ConfigureAwait(false);
-                if (frame is null)
-                    throw new EndOfStreamException("EOF");
+                using DirectTcpFrame frame = await transport.ReadRequiredMessageAsync(ended.Token,
+                    static atStartOfPart => new SmbTransportException(
+                        atStartOfPart ? SmbErrors.EndOfFile : SmbErrors.UnexpectedEndOfFile)).ConfigureAwait(false);
 
                 ReadOnlySequence<byte> payload = frame.Payload;
                 if (payload.IsSingleSegment)

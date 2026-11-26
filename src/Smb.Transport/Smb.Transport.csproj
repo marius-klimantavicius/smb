@@ -6,6 +6,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Smb.Client" />
     <None Update="THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
     <None Include="../../notices/go-smb-server.LICENSE" Pack="true" PackagePath="licenses/" />
     <None Include="../../notices/go-smb2.LICENSE" Pack="true" PackagePath="licenses/" />

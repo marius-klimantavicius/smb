@@ -183,6 +183,33 @@ internal static partial class ResponseBufferTests
         }
     }
 
+    private static async Task TestFileReadAtTransportEndAsync(CancellationToken token)
+    {
+        (byte[] Prefix, bool CleanEof)[] endings =
+        [
+            ([], true), ([0, 0], false), ([0, 0, 0, 80], true), ([0, 0, 0, 80, 0xfe, 0x53], false)
+        ];
+        foreach (var (prefix, cleanEof) in endings)
+        {
+            await using Peer peer = await Peer.CreateAsync(token);
+            var share = await peer.MountAsync(token);
+            var opening = share.OpenAsync("end.bin", token);
+            await peer.RespondCreateAsync(token);
+            var file = await opening;
+            file.Position = 9;
+            byte[] destination = [42];
+            var read = file.ReadWithResultAsync(destination, token);
+            await peer.ReceiveReadAsync(9, 1, token);
+            await peer.EndAfterFramePrefixAsync(prefix, token);
+            Check(await read, 0, error => IsPath(error, file, "read", cause =>
+                cause is SmbTransportException { Cause: EndOfStreamException eof } &&
+                eof.Message == (cleanEof ? "EOF" : "unexpected EOF") &&
+                ReferenceEquals(eof, cleanEof ? SmbErrors.EndOfFile : SmbErrors.UnexpectedEndOfFile)));
+            if (file.Position != 9 || destination[0] != 42)
+                throw new InvalidOperationException("A transport disconnect changed the caller's file data or position.");
+        }
+    }
+
     private static async Task TestFileIoResultCancellationAndTransportAsync(CancellationToken token)
     {
         await using Peer peer = await Peer.CreateAsync(token);
@@ -214,7 +241,7 @@ internal static partial class ResponseBufferTests
         await peer.CloseTransportAsync();
         Check(await read, 0, error => IsPath(error, file, "read", cause =>
             cause is SmbTransportException { InnerException: EndOfStreamException { Message: "EOF" } eof } &&
-            !ReferenceEquals(eof, SmbErrors.EndOfFile)));
+            ReferenceEquals(eof, SmbErrors.EndOfFile)));
         if (file.Position != 0 || data[0] != 42)
             throw new InvalidOperationException("Transport EOF changed the read position or buffer.");
 
