@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"net"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -88,6 +89,79 @@ func TestPortTreeReplies(t *testing.T) {
 	header = wire.NewHeader(wire.CmdLogoff)
 	header.SessionId, header.Credit = session, 1
 	exchange("logoff", append(header.Append(nil), simpleBody...), wire.StatusSuccess, 0, simpleBody)
+}
+
+func TestPortDeletePendingTreeTeardown(t *testing.T) {
+	fc, root, session, tree := localDiskFixture(t)
+	dir, err := os.MkdirTemp(root, "tree-teardown-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	messageID := uint64(10)
+	exchange := func(packet []byte, wantStatus uint32) []byte {
+		t.Helper()
+		binary.LittleEndian.PutUint64(packet[24:], messageID)
+		mustWrite(t, fc, packet)
+		header, reply := readReply(t, fc)
+		if header.MessageId != messageID || header.Command != binary.LittleEndian.Uint16(packet[12:]) || header.Status != wantStatus {
+			t.Fatalf("message %d: got %+v, want status %#x", messageID, header, wantStatus)
+		}
+		messageID++
+		return reply
+	}
+	openPending := func(treeID uint32, name string) [16]byte {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		reply := exchange(buildCreate(session, treeID, filepath.Base(dir)+"/"+name, wire.FileOpen), wire.StatusSuccess)
+		if len(reply) < 144 {
+			t.Fatalf("short CREATE reply: %d", len(reply))
+		}
+		id := [16]byte(reply[128:144])
+		exchange(buildSetInfo(session, treeID, id, wire.FileDispositionInformation, []byte{1}), wire.StatusSuccess)
+		info := exchange(buildQueryInfo(session, treeID, id, wire.FileStandardInfoClass), wire.StatusSuccess)
+		if len(info) != 96 || info[92] != 1 {
+			t.Fatalf("%s: expected delete-pending in FILE_STANDARD_INFORMATION", name)
+		}
+		return id
+	}
+	control := openPending(tree, "explicit")
+	exchange(buildClose(session, tree, control), wire.StatusSuccess)
+	if _, err := os.Stat(filepath.Join(dir, "explicit")); !os.IsNotExist(err) {
+		t.Fatalf("file after explicit CLOSE: %v", err)
+	}
+
+	mounted := exchange(buildTreeConnect(session, `\\server\share`), wire.StatusSuccess)
+	other := binary.LittleEndian.Uint32(mounted[36:40])
+	if other == tree {
+		t.Fatal("two mounts returned the same tree ID")
+	}
+	disconnected := openPending(tree, "disconnect")
+	stillOpen := openPending(other, "logoff")
+	simple := func(command uint16, treeID uint32) []byte {
+		h := wire.NewHeader(command)
+		h.TreeId, h.SessionId, h.Credit = treeID, session, 1
+		return append(h.Append(nil), 4, 0, 0, 0)
+	}
+	exchange(simple(wire.CmdTreeDisconnect, tree), wire.StatusSuccess)
+	exchange(buildRead(session, tree, disconnected, 0, 1), wire.StatusNetworkNameDeleted)
+	read := exchange(buildRead(session, other, stillOpen, 0, 6), wire.StatusSuccess)
+	if len(read) != 86 || string(read[80:]) != "logoff" {
+		t.Fatal("unmount changed the surviving tree's open file")
+	}
+	exchange(simple(wire.CmdLogoff, 0), wire.StatusSuccess)
+	for _, name := range []string{"disconnect", "logoff"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(data) != name {
+			t.Fatalf("%s after teardown: %q, %v", name, data, err)
+		}
+	}
 }
 
 func TestPortNamedPipeTimestamps(t *testing.T) {

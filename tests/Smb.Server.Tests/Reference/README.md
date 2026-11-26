@@ -164,6 +164,8 @@ To reproduce, overlay `rename_case_windows_test.go` and `directory_pages_test.go
 
 ## Tree replies and open-handle metadata
 
+On a local disk share, explicit CLOSE removed a file marked delete-pending through SET_INFO. TREE_DISCONNECT and LOGOFF each left a separately marked file on disk with its original bytes. After TREE_DISCONNECT, a read on the retired tree returned `STATUS_NETWORK_NAME_DELETED`, while an already open handle on the second mount still read its file successfully. Both servers passed the same [disk teardown fixture](tree_replies_test.go).
+
 The standalone tree replay checks nine responses. Both hosts report disk type for the configured disk share and the built-in `IPC$` share, with share flags `0x30`, capabilities zero and maximal access `0x001f01ff`. Share lookup is case-sensitive. Repeating a successful disconnect returns `STATUS_NETWORK_NAME_DELETED`. The replay compares the response bodies and IDs, and leaves signature verification to the signed-session fixtures. [Tree replies](tree_replies_test.go)
 
 The named-pipe replay opens `srvsvc`, `\srvsvc` and `\PIPE\srvsvc` on the built-in IPC share. Go samples creation, write, access and change time in that order. The managed baseline sometimes returned an access time one or more FILETIME ticks earlier than its write time. The corrected CREATE, FILE_BASIC_INFORMATION query and CLOSE returned the same four times for the lifetime of each open. Equal timestamps are allowed at the clock's resolution. [Paired pipe fixture](tree_replies_test.go)

@@ -182,7 +182,7 @@ if [[ -n $locking_only ]]; then
     exit
 fi
 
-disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortAppendOpen|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortNamedPipeTimestamps|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl|TestPortSrvsvcExchanges|TestPortCompoundCredits'
+disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortAppendOpen|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortDeletePendingTreeTeardown|TestPortNamedPipeTimestamps|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl|TestPortSrvsvcExchanges|TestPortCompoundCredits'
 if [[ $(uname -s) == Linux ]]; then
     disk_cases+='|TestPortLinuxDiskDirectoryNames'
 fi
