@@ -1,0 +1,95 @@
+Windows release and SMB interoperability | 2026-11-26
+Managed 151cda444abda6c1d6c9f057146ff34ee5586d97
+Offline host logging test fix 131a94eb65005f65320dce813a3fc2effef505e5
+Go server d07dc723a2926177b4bc20c806d95cb2c3b1c70a
+Go client v1.1.0 / 82da9adcf15307deb147fbe4a0732d0e0b657e2c
+.NET SDK 10.0.114 | .NET win-x64 10.0.14 | Go 1.26.0 | QEMU 8.2.2
+Only console summaries and SMB header metadata are reproduced here.
+
+Windows Server 2022 20348.587 | Server Core x64
+  Redirector signing required=False; SMB1 feature disabled.
+  Offline Release
+    Kerberos.CacheConsumer.Tests: exit 0
+    Kerberos.ConfigurationConsumer.Tests: exit 0
+    Kerberos.Tests: exit 0
+    Smb.Authentication.Tests: exit 0
+    Smb.Client.Consumer.Tests: exit 0
+    Smb.Client.Tests: exit 0
+    Smb.Cryptography.Tests: exit 0
+    Smb.Host.Tests: exit 0
+    Smb.Server.Tests: exit 0
+    Smb.Server.Vfs.Tests: exit 0
+    Smb.Transport.Tests: exit 0
+    Smb.Wire.Tests: exit 0
+    Smb.Cryptography.Tests (DOTNET_EnableHWIntrinsic=0): exit 0
+  Standalone clients to Windows
+    io-go: client and observer exit 0, dialect 0x0311, mode 0x0001, 46/46 signed post-setup commands (request/reply)
+      reopen/read/remove: 4096 bytes, SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+      boundary write/read: 1048603 bytes; each copy direction: 20 bytes
+    io-managed: client and observer exit 0, dialect 0x0311, mode 0x0001, 41/41 signed post-setup commands (request/reply)
+      reopen/read/remove: 4096 bytes, SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+      boundary write/read: 1048603 bytes; each copy direction: 20 bytes
+    seek-go: client and observer exit 0, dialect 0x0311, mode 0x0001, 9/9 signed post-setup commands (request/reply)
+      open sync passed; closed sync returned STATUS_FILE_CLOSED
+    seek-managed: client and observer exit 0, dialect 0x0311, mode 0x0001, 9/9 signed post-setup commands (request/reply)
+      open sync passed; closed sync returned STATUS_FILE_CLOSED
+    Temporary NTFS share empty before removal.
+  Redirector to Samba 4.22.10 (mandatory signing)
+    samba-control: signed SMB 3.0.2, NTLM, 256-byte seed + 4096-byte readback, delete, unmap
+    samba-prime-go: signed SMB 3.0.2, NTLM, 256-byte seed + 4096-byte readback, delete, unmap
+    samba-prime-managed: signed SMB 3.0.2, NTLM, 256-byte seed + 4096-byte readback, delete, unmap
+    Matching readback SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c; Samba share retained only seed.bin.
+  Redirector to the repository hosts
+    10.0.2.100 go-fresh: Windows error 121, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+    10.0.2.101 managed-fresh: Windows error 121, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+    10.0.2.103 go-reused: Windows error 121, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+    10.0.2.104 managed-reused: Windows error 121, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+
+Windows Server 2025 26100.32230 | Server Core x64
+  Redirector signing required=True; SMB1 feature disabled.
+  Offline Release
+    Kerberos.CacheConsumer.Tests: exit 0
+    Kerberos.ConfigurationConsumer.Tests: exit 0
+    Kerberos.Tests: exit 0
+    Smb.Authentication.Tests: exit 0
+    Smb.Client.Consumer.Tests: exit 0
+    Smb.Client.Tests: exit 0
+    Smb.Cryptography.Tests: exit 0
+    Smb.Host.Tests: exit 0
+    Smb.Server.Tests: exit 0
+    Smb.Server.Vfs.Tests: exit 0
+    Smb.Transport.Tests: exit 0
+    Smb.Wire.Tests: exit 0
+    Smb.Cryptography.Tests (DOTNET_EnableHWIntrinsic=0): exit 0
+  Standalone clients to Windows
+    io-go: client and observer exit 0, dialect 0x0311, mode 0x0001, 46/46 signed post-setup commands (request/reply)
+      reopen/read/remove: 4096 bytes, SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+      boundary write/read: 1048603 bytes; each copy direction: 20 bytes
+    io-managed: client and observer exit 0, dialect 0x0311, mode 0x0001, 41/41 signed post-setup commands (request/reply)
+      reopen/read/remove: 4096 bytes, SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+      boundary write/read: 1048603 bytes; each copy direction: 20 bytes
+    seek-go: client and observer exit 0, dialect 0x0311, mode 0x0001, 9/9 signed post-setup commands (request/reply)
+      open sync passed; closed sync returned STATUS_FILE_CLOSED
+    seek-managed: client and observer exit 0, dialect 0x0311, mode 0x0001, 9/9 signed post-setup commands (request/reply)
+      open sync passed; closed sync returned STATUS_FILE_CLOSED
+    Temporary NTFS share empty before removal.
+  Redirector to Samba 4.22.10 (mandatory signing)
+    samba-control: signed SMB 3.0.2, NTLM, 256-byte seed + 4096-byte readback, delete, unmap
+    samba-prime-go: signed SMB 3.0.2, NTLM, 256-byte seed + 4096-byte readback, delete, unmap
+    samba-prime-managed: signed SMB 3.0.2, NTLM, 256-byte seed + 4096-byte readback, delete, unmap
+    Matching readback SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c; Samba share retained only seed.bin.
+  Redirector to the repository hosts
+    10.0.2.100 go-fresh: Windows error 64, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+    10.0.2.101 managed-fresh: Windows error 64, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+    10.0.2.103 go-reused: Windows error 64, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+    10.0.2.104 managed-reused: Windows error 64, net.exe exit 2
+      request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+
+Loopback direct SMB2 negotiate: PASS 18 exchanges, 6 matched pairs and 6 required-signing controls
