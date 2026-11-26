@@ -91,6 +91,87 @@ func TestPortLocalPartialTimestamps(t *testing.T) {
 	t.Logf("mtime before and after both partial updates = %d.%09d", want.Unix(), want.Nanosecond())
 }
 
+func TestPortLocalReadOnlyFileMutations(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("requires Linux")
+	}
+	ctx := t.Context()
+	root := t.TempDir()
+	backend, err := vfs.NewLocalBackend(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name        string
+		disposition uint32
+		createDir   bool
+		contents    string
+	}{
+		{"create", vfs.DispositionCreate, false, ""},
+		{"supersede", vfs.DispositionSupersede, false, ""},
+		{"existing", vfs.DispositionOpen, true, "abc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(root, tc.name)
+			if tc.createDir {
+				if err := os.WriteFile(path, []byte(tc.contents), 0400); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handle, err := backend.Open(ctx, vfs.OpenOptions{Path: "./" + tc.name, Disposition: tc.disposition, CreateDir: tc.createDir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer handle.Close(ctx)
+			renamed := path + "-renamed"
+			if err := os.Rename(path, renamed); err != nil {
+				t.Fatal(err)
+			}
+			buffer := make([]byte, len(tc.contents)+1)
+			if n, err := handle.Read(ctx, 0, buffer); n != len(tc.contents) || !errors.Is(err, io.EOF) || string(buffer[:n]) != tc.contents || buffer[n] != 0 {
+				t.Fatalf("read = %d, %v, %v", n, err, buffer)
+			}
+			if n, err := handle.Write(ctx, 0, nil); n != 0 || err != nil {
+				t.Fatalf("empty write = %d, %v", n, err)
+			}
+			checkError := func(err error, operation string, errno syscall.Errno) {
+				t.Helper()
+				var pathErr *os.PathError
+				if !errors.Is(err, errno) || !errors.As(err, &pathErr) || pathErr.Op != operation || pathErr.Path != path {
+					t.Fatalf("unexpected %s error: %v", operation, err)
+				}
+			}
+			for _, offset := range []int64{0, 1<<63 - 1} {
+				n, err := handle.Write(ctx, offset, []byte("x"))
+				if n != 0 {
+					t.Fatalf("write at %d = %d, %v", offset, n, err)
+				}
+				checkError(err, "write", syscall.EBADF)
+				t.Logf("write at %d = %d, %v", offset, n, err)
+			}
+			before, err := os.Stat(renamed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			setter := handle.(vfs.SetInfoer)
+			mtime := before.ModTime().Add(-24 * time.Hour)
+			attributes := uint32(0x02)
+			for _, length := range []int64{-1, 0, 1} {
+				err := setter.SetInfo(ctx, &vfs.SetInfoRequest{EndOfFile: &length, LastWriteTime: &mtime, Attributes: &attributes})
+				checkError(err, "truncate", syscall.EINVAL)
+				t.Logf("length %d = %v", length, err)
+			}
+			after, err := os.Stat(renamed)
+			if err != nil || after.Mode() != before.Mode() || !after.ModTime().Equal(before.ModTime()) {
+				t.Fatalf("unexpected metadata after failed truncates: %v, %v", after, err)
+			}
+			if disk, err := os.ReadFile(renamed); err != nil || string(disk) != tc.contents {
+				t.Fatalf("disk = %q, %v", disk, err)
+			}
+		})
+	}
+}
+
 func TestPortLocalReadAndMkdir(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()

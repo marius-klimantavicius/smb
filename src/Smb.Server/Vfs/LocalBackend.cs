@@ -502,7 +502,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 return 0;
             CheckOpen("write");
             if (readOnlyHandle || (file is null && !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()))
-                throw new UnauthorizedAccessException("The handle is read-only.");
+                throw ReadOnlyHandleError("write", 9); // EBADF
             try
             {
                 WriteAt(file?.SafeFileHandle ?? directory!, buffer, offset, originalPath);
@@ -510,7 +510,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             }
             catch (UnauthorizedAccessException error) when (file is null && OperatingSystem.IsWindows())
             {
-                throw new UnauthorizedAccessException(DirectoryIoMessage("write", error), error);
+                throw new UnauthorizedAccessException(IoMessage("write", error), error);
             }
             catch (UnauthorizedAccessException error) when (file is null && error.InnerException is IOException nativeError)
             {
@@ -561,7 +561,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 {
                     CheckOpen("truncate");
                     if (file is null || readOnlyHandle)
-                        throw new UnauthorizedAccessException("The handle is read-only.");
+                        throw ReadOnlyHandleError("truncate", 22); // EINVAL
                     try
                     {
                         RandomAccess.SetLength(file.SafeFileHandle, length);
@@ -818,9 +818,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
 
         private IOException DirectoryIoError(string operation, IOException error) =>
-            new(DirectoryIoMessage(operation, error), error.HResult);
+            new(IoMessage(operation, error), error.HResult);
 
-        private string DirectoryIoMessage(string operation, Exception error) =>
+        private UnauthorizedAccessException ReadOnlyHandleError(string operation, int errno)
+        {
+            if (!readOnlyHandle || !OperatingSystem.IsLinux())
+                return new("The handle is read-only.");
+
+            // The managed stream can be writable even when Go would open it with O_RDONLY.
+            var error = new Win32Exception(errno);
+            return new(IoMessage(operation, error), error);
+        }
+
+        private string IoMessage(string operation, Exception error) =>
             $"{operation} {originalPath}: {error.Message}";
 
         private void CheckOpen(string operation, int? nativeErrorCode = null)

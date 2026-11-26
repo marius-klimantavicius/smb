@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -42,6 +43,7 @@ if (args is ["--check-windows-directory-io"])
 [
     ("Local disk and create dispositions", Disk),
     ("New file access with a restrictive umask", CreateWithUmask),
+    ("Linux writes and truncation on read-only regular handles", LinuxReadOnlyFileMutations),
     ("Local read status and recursive directory operations", LocalOperations),
     ("Recursive Mkdir and Remove with missing and regular-file parents", RecursivePathComponents),
     ("Metadata and rename", Metadata),
@@ -62,7 +64,7 @@ if (args is ["--check-windows-directory-io"])
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with overlapping ranges and partial EOF", Copy),
     ("Local read and same-file copy with a partial read error", LocalPartialRead),
-    ("Linux file-size limit on same-file copy and handle extension", CopyChunkFileSizeLimit.Run),
+    ("Linux file-size limit on direct writes, same-file copy and handle extension", CopyChunkFileSizeLimit.Run),
     ("Local backend root replacement", RootReplacement),
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
@@ -169,6 +171,75 @@ static void CheckCreateAccess(IHandle handle)
     {
         Throws<UnauthorizedAccessException>(() => handle.Write(0, [5]));
         Throws<UnauthorizedAccessException>(() => setter.SetInfo(new() { EndOfFile = 1 }));
+    }
+}
+
+static void LinuxReadOnlyFileMutations()
+{
+    if (!OperatingSystem.IsLinux())
+        return;
+
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    (string Name, CreateDisposition Disposition, bool CreateDir, byte[] Contents)[] cases =
+    [
+        ("create", CreateDisposition.Create, false, []),
+        ("supersede", CreateDisposition.Supersede, false, []),
+        ("existing", CreateDisposition.Open, true, [1, 2, 3])
+    ];
+    foreach (var (name, disposition, createDir, contents) in cases)
+    {
+        string path = Path.Combine(root.Path, name);
+        if (createDir)
+        {
+            File.WriteAllBytes(path, contents);
+            File.SetUnixFileMode(path, UnixFileMode.UserRead);
+        }
+        IHandle handle = backend.Open(new("./" + name, disposition, createDir));
+        string renamed = path + "-renamed";
+        try
+        {
+            File.Move(path, renamed);
+            var buffer = new byte[contents.Length + 1];
+            Check(handle.ReadWithError(0, buffer) == (contents.Length, HandleReadExtensions.EndOfFile));
+            Check(buffer.AsSpan(0, contents.Length).SequenceEqual(contents) && buffer[^1] == 0);
+            Check(handle.WriteWithResult(0, []) == default);
+            foreach (long offset in new[] { 0L, long.MaxValue })
+            {
+                CheckIoError("write", 9, Throws<UnauthorizedAccessException>(() => handle.Write(offset, [5])));
+                var result = handle.WriteWithResult(offset, [5]);
+                Check(result.BytesWritten == 0 && result.Error is UnauthorizedAccessException);
+                CheckIoError("write", 9, (UnauthorizedAccessException)result.Error!);
+            }
+
+            var setter = (ISetInfoer)handle;
+            var mtime = File.GetLastWriteTimeUtc(renamed);
+            var mode = File.GetUnixFileMode(renamed);
+            foreach (long length in new[] { -1L, 0L, 1L })
+            {
+                var error = Throws<UnauthorizedAccessException>(() => setter.SetInfo(new()
+                {
+                    EndOfFile = length,
+                    LastWriteTime = mtime.AddDays(-1),
+                    Attributes = 0x02
+                }));
+                CheckIoError("truncate", 22, error);
+            }
+            Check(File.GetLastWriteTimeUtc(renamed) == mtime && File.GetUnixFileMode(renamed) == mode);
+        }
+        finally
+        {
+            handle.Close();
+        }
+        Check(File.ReadAllBytes(renamed).AsSpan().SequenceEqual(contents));
+
+        void CheckIoError(string operation, int errno, UnauthorizedAccessException error)
+        {
+            if (error.HResult != new UnauthorizedAccessException().HResult ||
+                error.InnerException is not Win32Exception nativeError || nativeError.NativeErrorCode != errno ||
+                error.Message != $"{operation} {path}: {nativeError.Message}")
+                throw new InvalidOperationException($"Unexpected {operation} error for {path}.", error);
+        }
     }
 }
 
