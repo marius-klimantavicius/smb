@@ -281,3 +281,26 @@ Capture SHA-256 digests
 
 - Owned connection `514c08b86ebffb7e6e249d9a1236d427c35c2e4ad1d56638e9b114d1918ea90e`
 - Caller-owned stream `56587398db05d96d1c7e8a439791a8488d96af039aefba1a86d00144db374cf9`
+
+## Integrated Linux SMB verification at `1ce3bd3`
+
+On 2026-11-26, a clean Git archive of `1ce3bd3d893a122b660e02c8b7b09aa329eed539` built in Release with zero warnings and errors. All nine SMB Release executables and the cryptography rerun with `DOTNET_EnableHWIntrinsic=0` exited zero on Linux x64 with kernel `6.8.0-138-generic`, ext4, .NET SDK 10.0.114, and runtime 10.0.14. The earlier fresh package verifier on the same source passed seven packages, three independent consumers, and both host layouts with all 22 license and notice files in each. [Release loop](../../../README.md#build-and-run) · [Packaging verifier](../../packaging/verify.py)
+
+Both live and offline authenticated loopback verifiers passed with the pinned Go peers and Samba 4.22.10. A separate comparison against the saved `47257f2` capture matched all 98 owned-connection records and all 49 caller-owned stream records, including completed stages, first errors, readback counts and hashes, sorted wire counts, and share residue. The caller-owned records also matched the managed subset of the new owned run. [Matrix settings and verification](#settings-and-verification)
+
+| Outcome | Owned connections | Caller-owned streams |
+| --- | ---: | ---: |
+| Exact readback, close, delete and unmount | 64 | 32 |
+| Completed LOGOFF | 56 | 28 |
+| Pinned Go server LOGOFF signature rejection after cleanup | 8 | 4 |
+| Final SESSION_SETUP signature rejection | 17 | 17 |
+| Signed TREE_CONNECT denial | 15 | 0 |
+| Encrypted TREE_CONNECT EOF | 2 | 0 |
+| Empty disposable shares | 98 | 49 |
+
+The ordinary profile accounted for 18 exact readbacks in 30 owned cases and nine in 15 caller-owned cases. Of those, 14 and seven respectively completed LOGOFF. Every readback matched the 12-byte `Hello world!` payload. Samba completed all 36 owned and 18 caller-owned workflows through LOGOFF. Both runs removed their disposable fixture directories and Samba containers.
+
+Capture SHA-256 digests
+
+- Owned connection `dd875a4b1810063691f099a4d64a7649f08c5959f3dc124df4adce2f738aa189`
+- Caller-owned stream `dc5f6658b319a62d7350d4fa727461f152bbf26e97dcaa83952ef44f23a5d886`
