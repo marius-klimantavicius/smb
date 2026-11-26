@@ -45,6 +45,55 @@ func TestPortRenameOpenFile(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
+		name          string
+		replaceParent bool
+		closeStatus   uint32
+	}{
+		{"missing-parent-on-close", false, wire.StatusSuccess},
+		{"regular-file-parent-on-close", true, wire.StatusAccessDenied},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parent := filepath.Join(dir, tc.name)
+			moved := parent + ".moved"
+			if err := os.Mkdir(parent, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(parent, "entry"), []byte("open data"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			req := buildCreate(session, tree, filepath.Base(dir)+"/"+tc.name+"/entry", wire.FileOpen)
+			binary.LittleEndian.PutUint32(req[wire.HeaderSize+40:], wire.FileDeleteOnClose)
+			created := exchange(t, req, wire.StatusSuccess)
+			if len(created) < 144 {
+				t.Fatalf("short CREATE: %d bytes", len(created))
+			}
+			id := [16]byte(created[128:144])
+			if err := os.Rename(parent, moved); err != nil {
+				t.Fatal(err)
+			}
+			if tc.replaceParent {
+				if err := os.WriteFile(parent, []byte("replacement"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			read := exchange(t, buildRead(session, tree, id, 0, 9), wire.StatusSuccess)
+			if len(read) != 89 || string(read[80:]) != "open data" {
+				t.Fatalf("open data mismatch: %x", read)
+			}
+			exchange(t, buildClose(session, tree, id), tc.closeStatus)
+			exchange(t, buildRead(session, tree, id, 0, 9), wire.StatusInvalidHandle)
+			if got, err := os.ReadFile(filepath.Join(moved, "entry")); err != nil || string(got) != "open data" {
+				t.Fatalf("moved entry: %q, %v", got, err)
+			}
+			if tc.replaceParent {
+				if got, err := os.ReadFile(parent); err != nil || string(got) != "replacement" {
+					t.Fatalf("replacement: %q, %v", got, err)
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
 		name                   string
 		rename, pending, clear bool
 	}{
