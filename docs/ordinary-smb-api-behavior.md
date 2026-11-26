@@ -14,6 +14,21 @@ All eleven managed Release executables, seven package checks, three independent 
 
 At `f7c9f8d`, the pinned Go client and fresh managed package agreed on local edits to 16 directory entries after close. `SmbFileStat.UpdateFrom` updates the shared metadata object, while a record copied with `with` keeps independent values. At `aa67a42`, both clients matched 38 alternating name and metadata reads on the same local share, including the final short page and count-dependent EOF. The package consumer also verified that writable `Cause` properties update reported SMB transport and context errors while `InnerException` retains the constructor cause. [Directory entry edits](../tests/Smb.Client.Tests/README.md#pinned-go-file-modes) · [Mixed directory reads](../tests/Smb.Client.Tests/README.md#pinned-go-directory-iteration) · [Client error contracts](../src/Smb.Client/README.md#reference-api)
 
+## Single-share mount paths
+
+At `b5d70f9`, go-smb2 v1.1.0 and the managed client agreed on 17 mount inputs per client on each of three disposable shares. The managed host served `share` and `Café-漢` in separate runs. Samba 4.19.5 served `Café-漢😀`. All runs used NTLMv2, SMB 3.0.2 and mandatory signing. Each of the 36 successful mounts verified file write, readback, delete and tree disconnect. All six sessions logged off successfully and the share roots were empty.
+
+| Input | Observed path and result |
+| --- | --- |
+| Bare name or repeated leading current-directory segments | Both clients prefixed the TCP peer address and port, sending `\\127.0.0.1:<port>\<share>`. |
+| Qualified name, including mixed separators, different server spelling, and Unicode | Both clients sent the same UTF-16LE bytes after separator normalization, keeping the supplied server spelling, share case and Unicode code points. `SmbShare.Path` returned the sent path. |
+| Trailing separator, extra component, missing UNC prefix or server, empty string or `.` | Each of the 54 invalid-input attempts failed locally, including forward-slash spellings tried with normalization disabled. Go returned `os.PathError` and C# returned `SmbPathException`. The operation was `mount`, the path was the value after normalization and any endpoint prefix, and the full diagnostic matched. |
+| Well-formed absent name, including a different case on the managed host and a decomposed Unicode spelling | Both clients sent TREE_CONNECT and surfaced the server's `STATUS_BAD_NETWORK_NAME` (`0xC00000CC`) directly as a response error, with matching diagnostic text. |
+
+An additional bare-name and UNC control registered `Café-漢😀` on the managed host. Both clients sent the same surrogate pair as in the Samba run and both received `STATUS_BAD_NETWORK_NAME`. The managed server's decoder replaces each surrogate code unit during share lookup. [Server share lookup](../src/Smb.Server/ServerCommands.cs#L229) · [UTF-16 decoder](../src/Smb.Wire/FileSystemInformation.cs#L24)
+
+The offline Release suite checks the exact TREE_CONNECT path bytes from public `DialAsync` and `MountAsync`, local error fields and message, remote status, and the returned share path and tree ID used to unmount. [Managed fixture](../tests/Smb.Client.Tests/MountPathsTests.cs) · [Pinned Mount](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L98) · [Pinned path validation](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/path.go#L89)
+
 ## Standalone client result representations
 
 | Area | Caller-visible result |
