@@ -72,7 +72,7 @@ func TestFileModes(t *testing.T) {
 			t.Fatalf("observation %d differs\nGo:  %s\n.NET: %s", i+1, line, got[i])
 		}
 	}
-	t.Logf("%d wire observations, %d local directory entry edits and the exhaustive mode byte digest agree", len(attributes)*4, len(attributes))
+	t.Logf("%d mode observations, stat before and after truncate, %d local directory entry edits and the exhaustive mode byte digest agree", len(attributes)*4, len(attributes))
 }
 
 func modeName(attributes uint32) string { return fmt.Sprintf("mode-%08x", attributes) }
@@ -104,15 +104,32 @@ func goFileModes(address string, names []string) string {
 		fmt.Fprintf(&output, "%s\t%s\t%08x\t%08x\t%x\t%03x\t%d\t%d\n", operation, info.Name(),
 			info.Sys().(*smb.FileStat).FileAttributes, uint32(mode), modeBytes, uint32(mode.Perm()), directory, symlink)
 	}
-	for _, name := range names {
+	for i, name := range names {
 		info, err := share.Stat(name)
 		printStat("stat", info, err)
 		info, err = share.Lstat(name)
 		printStat("lstat", info, err)
-		opened, err := share.Open(name)
+		flags := os.O_RDONLY
+		if i == 0 {
+			flags = os.O_RDWR
+		}
+		opened, err := share.OpenFile(name, flags, 0)
 		check(err)
 		info, err = opened.Stat()
 		printStat("handle", info, err)
+		if i == 0 {
+			before := info.Sys().(*smb.FileStat)
+			check(opened.Truncate(2049))
+			refreshed, err := opened.Stat()
+			check(err)
+			after := refreshed.Sys().(*smb.FileStat)
+			if before.Name() != name || after.Name() != name || before.Size() != 31 || before.AllocationSize != 512 ||
+				after.Size() != 2049 || after.AllocationSize != 4096 {
+				panic("unexpected open-handle stat results across truncate")
+			}
+			fmt.Fprintf(&output, "resize\t%s\t%d\t%d\t%s\t%d\t%d\n", before.Name(), before.Size(),
+				before.AllocationSize, after.Name(), after.Size(), after.AllocationSize)
+		}
 		check(opened.Close())
 	}
 	directory, err := share.DirFS("").Open("listing")
@@ -180,14 +197,7 @@ func serveFileModes(peer net.Conn, attributes []uint32) {
 			CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
 		})
 	}
-	for _, attr := range attributes {
-		open(attr, 0)
-		serveCloseHandle(peer, id, 0)
-		open(attr, w.FILE_OPEN_REPARSE_POINT)
-		serveCloseHandle(peer, id, 0)
-
-		// File.Stat reads the attribute word at offset 32 of FILE_ALL_INFORMATION.
-		open(0, w.FILE_SYNCHRONOUS_IO_NONALERT)
+	queryStat := func(attr uint32, size, allocation uint64) {
 		packet := receive(peer, w.SMB2_QUERY_INFO)
 		query := w.QueryInfoRequestDecoder(packet.Data())
 		if query.IsInvalid() || query.InfoType() != w.SMB2_0_INFO_FILE ||
@@ -196,7 +206,29 @@ func serveFileModes(peer net.Conn, attributes []uint32) {
 		}
 		all := make(modePayload, 96)
 		binary.LittleEndian.PutUint32(all[32:], attr)
+		binary.LittleEndian.PutUint64(all[40:], allocation)
+		binary.LittleEndian.PutUint64(all[48:], size)
 		reply(peer, packet, 1, 0, &w.QueryInfoResponse{Output: all})
+	}
+	for i, attr := range attributes {
+		open(attr, 0)
+		serveCloseHandle(peer, id, 0)
+		open(attr, w.FILE_OPEN_REPARSE_POINT)
+		serveCloseHandle(peer, id, 0)
+
+		// File.Stat reads the attribute word at offset 32 of FILE_ALL_INFORMATION.
+		open(0, w.FILE_SYNCHRONOUS_IO_NONALERT)
+		queryStat(attr, 31, 512)
+		if i == 0 {
+			packet := receive(peer, w.SMB2_SET_INFO)
+			req := w.SetInfoRequestDecoder(packet.Data())
+			if req.IsInvalid() || req.InfoType() != w.SMB2_0_INFO_FILE || req.FileInfoClass() != w.FileEndOfFileInformation ||
+				*req.FileId().Decode() != *id || req.BufferLength() != 8 || binary.LittleEndian.Uint64(packet[req.BufferOffset():]) != 2049 {
+				panic("expected a truncate to 2049 bytes on the same open handle")
+			}
+			reply(peer, packet, 1, 0, &w.SetInfoResponse{})
+			queryStat(attr, 2049, 4096)
+		}
 		serveCloseHandle(peer, id, 0)
 	}
 

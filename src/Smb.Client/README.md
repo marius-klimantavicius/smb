@@ -165,7 +165,7 @@ Calling `destination.ReadFromWithResultAsync(source)` with a source opened throu
 
 ## File modes
 
-`new SmbFileStat()` represents Go's zero-valued `FileStat`. Its name is empty, both sizes and attributes are zero, and all four timestamps are midnight UTC on January 1 of year 1. Callers can supply individual constructor arguments, for example `new SmbFileStat(Name: "docs", FileAttributes: FileAttributes.Directory)`.
+`new SmbFileStat()` represents Go's zero-valued `FileStat`. The public parameterless constructor also supports generic callers with a `new()` constraint. Its name is empty, both sizes and attributes are zero, and all four timestamps are midnight UTC on January 1 of year 1. Callers can supply individual constructor arguments, for example `new SmbFileStat(Name: "docs", FileAttributes: FileAttributes.Directory)`.
 
 `SmbFileStat.GoFileMode` combines the Unix permission bits with Go's `os.ModeDir` (`0x80000000`) for the SMB directory attribute and `os.ModeSymlink` (`0x08000000`) for the reparse-point attribute. Read-only entries have `0444` permissions and writable entries have `0666` (octal). The directory attribute adds `0111` in both cases. The type bits accumulate independently, so a directory reparse point has both bits and retains the execute permissions. All other SMB attributes leave the mode bits alone. The same projection applies to path stat and lstat, directory entries, and open-handle stat. [Pinned `FileStat.Mode`](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L2091-L2117) · [Packaged comparison](../../tests/Smb.Client.Tests/README.md#pinned-go-file-modes)
 

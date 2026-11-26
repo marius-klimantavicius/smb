@@ -19,8 +19,17 @@ foreach (string name in args[1..])
 {
     PrintStat("stat", await share.StatAsync(name, token));
     PrintStat("lstat", await share.LstatAsync(name, token));
-    await using SmbFile file = await share.OpenAsync(name, token);
-    PrintStat("handle", await file.StatAsync(token));
+    await using SmbFile file = name == args[1]
+        ? await share.OpenFileAsync(name, SmbOpenFlags.ReadWrite, cancellationToken: token)
+        : await share.OpenAsync(name, token);
+    var before = await file.StatAsync(token);
+    PrintStat("handle", before);
+    if (name == args[1])
+    {
+        await file.TruncateAsync(2049, token);
+        var after = await file.StatAsync(token);
+        Console.WriteLine($"resize\t{before.Name}\t{before.Size}\t{before.AllocationSize}\t{after.Name}\t{after.Size}\t{after.AllocationSize}");
+    }
 }
 
 IReadOnlyList<SmbFileStat> entries;
@@ -59,7 +68,7 @@ await share.UnmountAsync(token);
 await session.LogoffAsync(token);
 
 // Cover every combination through the highest attribute bit defined by either client (0x20000).
-var initial = new SmbFileStat();
+var initial = CreateZero<SmbFileStat>();
 PrintStat("zero", initial);
 if (initial.Size != 0 || initial.AllocationSize != 0 || initial.CreationTime != default ||
     initial.LastAccessTime != default || initial.ModificationTime != default || initial.ChangeTime != default)
@@ -71,6 +80,8 @@ for (int attributes = 0; attributes < 0x40000; attributes++)
     BinaryPrimitives.WriteUInt32LittleEndian(modes.AsSpan(attributes * sizeof(uint)), stat.GoFileMode);
 }
 Console.WriteLine($"constructed\t{Convert.ToHexStringLower(SHA256.HashData(modes))}");
+
+static T CreateZero<T>() where T : new() => new();
 
 static void PrintStat(string operation, SmbFileStat stat)
 {

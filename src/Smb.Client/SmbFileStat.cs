@@ -25,6 +25,9 @@ public sealed record SmbFileStat(
     private sbyte writeRemainder;
     private sbyte changeRemainder;
 
+    /// <summary>Creates the zero-valued file metadata returned by Go's <c>new(FileStat)</c>.</summary>
+    public SmbFileStat() : this(string.Empty) { }
+
     internal SmbFileStat(string name, long endOfFile, long allocationSize, FileAttributes fileAttributes,
         long creationTimeUnixNanoseconds, long lastAccessTimeUnixNanoseconds, long lastWriteTimeUnixNanoseconds,
         long changeTimeUnixNanoseconds)
