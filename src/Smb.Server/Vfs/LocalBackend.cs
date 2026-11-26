@@ -14,7 +14,8 @@ namespace Smb.Server.Vfs;
 /// A local process with write access can change paths independently of share synchronization.</remarks>
 public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 {
-    private const FileShare HandleSharing = FileShare.ReadWrite | FileShare.Delete;
+    // Go's Windows file and directory handles share reads and writes only.
+    private const FileShare HandleSharing = FileShare.ReadWrite;
     private const UnixFileMode FilePermissions = UnixFileMode.UserRead | UnixFileMode.UserWrite |
         UnixFileMode.GroupRead | UnixFileMode.OtherRead;
     private const UnixFileMode DirectoryPermissions = FilePermissions | UnixFileMode.UserExecute |
@@ -729,7 +730,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         const uint backupSemantics = 0x02000000;
         const int fileAttributeTagInfo = 9;
         const uint symbolicLinkTag = 0xa000000c;
-        using var handle = CreateFile(path, 0, HandleSharing, IntPtr.Zero, openExisting,
+        using var handle = CreateFile(path, 0, FileShare.ReadWrite | FileShare.Delete, IntPtr.Zero, openExisting,
             openReparsePoint | backupSemantics, IntPtr.Zero);
         return !handle.IsInvalid && GetFileInformationByHandleEx(handle, fileAttributeTagInfo, out var tagInfo, 8)
             && tagInfo.Tag == symbolicLinkTag;

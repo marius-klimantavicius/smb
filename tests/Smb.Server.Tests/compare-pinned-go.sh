@@ -81,7 +81,7 @@ if locking_only:
     sys.exit()
 
 for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go",
-             "rename_open_test.go", "file_compounds_test.go"):
+             "rename_open_test.go", "rename_delete_sharing_test.go", "file_compounds_test.go"):
     replacements[str(upstream / "smb/server" / name)] = str(reference / name)
 kerberos_test = "kerberos_acceptor_test.go"
 replacements[str(upstream / "smb/kerberos" / kerberos_test)] = str(reference / kerberos_test)
@@ -193,7 +193,7 @@ compare_locking
 SMB_COMPOUND_TEST_HOST="$test_host" go_test TestPortSuccessfulFileCompounds
 
 go_test TestPortNotifyDirectoryChanges
-go_test 'TestPortDirectoryPages|TestPortCreateDispositions|TestPortRenameOpenFile'
+go_test 'TestPortDirectoryPages|TestPortCreateDispositions|TestPortRenameOpenFile|TestPortRenameDeleteSharing'
 unset SMB_FIXTURE_ROOT
 
 echo "Replaying FILE_OPEN_IF cases with a fresh in-memory share for each test."

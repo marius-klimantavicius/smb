@@ -11,6 +11,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("New file access with a restrictive umask", CreateWithUmask),
     ("Local read status and recursive directory operations", LocalOperations),
     ("Metadata and rename", Metadata),
+    ("Removing a file with another handle open", LocalRemoveSharing),
     ("Local path operations after close", ClosedLocalHandle),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Local SET_INFO timestamp boundaries", SetInfoTimestampBoundaries.Run),
@@ -202,6 +203,12 @@ static void Metadata()
     var conflicting = backend.Open(new("parent/other", CreateDisposition.OverwriteIf));
     conflicting.Close();
     Throws<ObjectNameCollisionException>(() => ((IRenamer)file).Rename("ignored/other", false));
+    if (OperatingSystem.IsWindows())
+    {
+        Throws<IOException>(() => ((IRenamer)file).Rename("ignored/other", true));
+        Check(file.Stat().Name == "original" && file.Stat().Size == 2);
+        file.Close();
+    }
     ((IRenamer)file).Rename("ignored/other", true);
     Check(!File.Exists(Path.Combine(root.Path, "parent", "original")));
     using (var renamed = new FileStream(Path.Combine(root.Path, "parent", "other"), FileMode.Open,
@@ -211,8 +218,49 @@ static void Metadata()
         renamed.ReadExactly(content);
         Check(content.SequenceEqual(new byte[] { 4, 3 }));
     }
-    Check(file.Stat().Name == "original" && file.Stat().Size == 2);
-    file.Close();
+    if (!OperatingSystem.IsWindows())
+    {
+        Check(file.Stat().Name == "original" && file.Stat().Size == 2);
+        file.Close();
+    }
+}
+
+static void LocalRemoveSharing()
+{
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    string path = Path.Combine(root.Path, "file");
+    File.WriteAllText(path, "seed");
+    IHandle first = backend.Open(new("file", CreateDisposition.Open));
+    try
+    {
+        IHandle second = backend.Open(new("file", CreateDisposition.Open));
+        second.Close();
+
+        if (OperatingSystem.IsWindows())
+        {
+            Throws<IOException>(() => ((IRenamer)second).Rename("renamed", false));
+            Throws<IOException>(() => backend.Remove("file"));
+            Check(File.Exists(path));
+        }
+        else
+        {
+            backend.Remove("file");
+            Check(!File.Exists(path));
+        }
+
+        Span<byte> content = stackalloc byte[4];
+        Check(first.Read(0, content) == content.Length && content.SequenceEqual("seed"u8));
+    }
+    finally
+    {
+        first.Close();
+    }
+
+    if (OperatingSystem.IsWindows())
+        Check(File.ReadAllText(path) == "seed");
+    backend.Remove("file");
+    Check(!File.Exists(path));
 }
 
 static void ClosedLocalHandle()
@@ -711,14 +759,16 @@ static void DirectoryMetadata()
     backend.Mkdir("parent");
     string openPath = OperatingSystem.IsWindows() ? @"parent\original" : "parent/original";
     IHandle original = backend.Open(new(openPath, CreateDisposition.Open, createDir: true));
+    string sourcePath = Path.Combine(root.Path, "parent", "original");
+    string targetPath = Path.Combine(root.Path, "parent", "target");
     try
     {
         var stat = original.Stat();
         Check(stat.IsDir && stat.Name == "original");
-        string targetPath = Path.Combine(root.Path, "parent", "target");
         if (OperatingSystem.IsWindows())
         {
-            ((IRenamer)original).Rename("target", true);
+            Throws<IOException>(() => ((IRenamer)original).Rename("target", true));
+            Check(Directory.Exists(sourcePath) && !Directory.Exists(targetPath));
         }
         else
         {
@@ -726,21 +776,27 @@ static void DirectoryMetadata()
             string marker = Path.Combine(targetPath, "marker");
             File.WriteAllText(marker, "present");
             Throws<ObjectNameCollisionException>(() => ((IRenamer)original).Rename("target", true));
-            Check(File.Exists(marker) && Directory.Exists(Path.Combine(root.Path, "parent", "original")));
+            Check(File.Exists(marker) && Directory.Exists(sourcePath));
             File.Delete(marker);
             ((IRenamer)original).Rename("target", true);
+            Check(Directory.Exists(targetPath) && !Directory.Exists(sourcePath));
+            Check(original.Stat().IsDir && original.Stat().Name == "original");
+            backend.Remove("parent/target");
+            Check(original.Stat().IsDir && original.Stat().Name == "original");
         }
-
-        Check(Directory.Exists(targetPath) && !Directory.Exists(Path.Combine(root.Path, "parent", "original")));
-        Check(original.Stat().IsDir && original.Stat().Name == "original");
-        backend.Remove("parent/target");
-        Check(original.Stat().IsDir && original.Stat().Name == "original");
     }
     finally
     {
         original.Close();
     }
 
+    if (OperatingSystem.IsWindows())
+    {
+        ((IRenamer)original).Rename("target", true);
+        Check(Directory.Exists(targetPath) && !Directory.Exists(sourcePath));
+        backend.Remove("parent/target");
+        Check(!Directory.Exists(targetPath));
+    }
     Throws<UnauthorizedAccessException>(() => backend.Remove(""));
 }
 
@@ -816,7 +872,8 @@ static void RootReplacement()
         var modified = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
         ((ISetInfoer)oldFile).SetInfo(new() { LastWriteTime = modified });
         Check(File.GetLastWriteTimeUtc(Path.Combine(first, "file")) == modified.UtcDateTime);
-        ((IRenamer)oldFile).Rename("renamed", false);
+        if (!OperatingSystem.IsWindows())
+            ((IRenamer)oldFile).Rename("renamed", false);
 
         backend.Mkdir("../new/nested");
         backend.CopyChunk("../file", 0, 3, 2);
@@ -829,6 +886,8 @@ static void RootReplacement()
         oldRoot.Close();
     }
 
+    if (OperatingSystem.IsWindows())
+        ((IRenamer)oldFile).Rename("renamed", false);
     Check(File.ReadAllText(Path.Combine(first, "renamed")) == "a!c");
     Check(!Directory.Exists(Path.Combine(first, "new")) && File.Exists(Path.Combine(first, "remove")));
     Check(File.ReadAllText(Path.Combine(replacement, "file")) == "UVWUVZ");
