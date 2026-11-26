@@ -277,6 +277,26 @@ static void LocalOperations()
     Check(file.ReadWithError(3, buffer) == (0, HandleReadExtensions.EndOfFile));
     Check(file.ReadWithError(3, []) == (0, (Exception?)null));
     Throws<ArgumentOutOfRangeException>(() => file.ReadWithResult(-1, []));
+    if (OperatingSystem.IsLinux())
+    {
+        string path = Path.Combine(root.Path, "outer", "inner", "data");
+        var canceled = new CancellationToken(canceled: true);
+        foreach (byte[] request in new[] { Array.Empty<byte>(), new byte[] { 0xa5 } })
+        {
+            var (bytesRead, readError) = file.ReadWithError(-1, request, canceled);
+            var write = file.WriteWithResult(-1, request, canceled);
+            Check(bytesRead == 0 && write.BytesWritten == 0 && request.All(value => value == 0xa5));
+            CheckNegativeOffset("readat", readError);
+            CheckNegativeOffset("writeat", write.Error);
+        }
+
+        void CheckNegativeOffset(string operation, Exception? error)
+        {
+            if (error is not ArgumentOutOfRangeException { ParamName: "offset", ActualValue: -1L } ||
+                !error.Message.StartsWith($"{operation} {path}: negative offset", StringComparison.Ordinal))
+                throw new InvalidOperationException($"Unexpected {operation} error for {path}.", error);
+        }
+    }
     file.Close();
 
     Check(directory.Enumerate("*").Single().Name == "data");

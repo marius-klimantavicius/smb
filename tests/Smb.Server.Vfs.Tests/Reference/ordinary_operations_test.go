@@ -234,6 +234,27 @@ func TestPortLocalReadAndMkdir(t *testing.T) {
 			t.Fatalf("read at %d with size %d = %d, %v", tc.offset, tc.size, n, err)
 		}
 	}
+	if runtime.GOOS == "linux" {
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		path := filepath.Join(root, filepath.FromSlash(name))
+		checkOffset := func(operation string, n int, err error) {
+			t.Helper()
+			var pathErr *os.PathError
+			if n != 0 || !errors.As(err, &pathErr) || pathErr.Op != operation || pathErr.Path != path || pathErr.Err.Error() != "negative offset" {
+				t.Fatalf("%s at negative offset = %d, %v", operation, n, err)
+			}
+		}
+		for _, buffer := range [][]byte{nil, {0xa5}} {
+			n, err := file.Read(canceled, -1, buffer)
+			checkOffset("readat", n, err)
+			n, err = file.Write(canceled, -1, buffer)
+			checkOffset("writeat", n, err)
+			if len(buffer) > 0 && buffer[0] != 0xa5 {
+				t.Fatalf("buffer changed: %v", buffer)
+			}
+		}
+	}
 	if err := file.Close(ctx); err != nil {
 		t.Fatal(err)
 	}

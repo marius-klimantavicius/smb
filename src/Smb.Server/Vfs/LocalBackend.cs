@@ -812,7 +812,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             if (offset >= 0)
                 return;
-            if (file is null && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()))
+            if (OperatingSystem.IsLinux() || (file is null && OperatingSystem.IsWindows()))
                 throw new ArgumentOutOfRangeException(nameof(offset), offset, $"{operation} {originalPath}: negative offset");
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
         }
