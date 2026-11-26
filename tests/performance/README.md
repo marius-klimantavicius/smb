@@ -204,7 +204,7 @@ Each managed frame crosses a 64 KiB pause / 32 KiB resume pipe. The process-wide
 | 128 KiB | Default | 0 | 1109 | 496 | 2.84 | 10.00 | 20.34 |
 | 128 KiB | Supplied | | 1064 | 944 | | 10.03 | 18.07 |
 
-The optimized transport copies small stream frame bytes into one contiguous pipe write. A large stream payload goes directly from the caller buffer to the underlying stream after the header. Generic pipe writes copy each payload into pipe-owned memory. The receiver can lease complete frames without copying and uses a pooled, growing buffer when it needs to release partially read pipe data. The 128 KiB in-memory case crosses the configured pause threshold and is slower despite lower allocations. The loopback table measures the separate TCP path.
+The socket transport can combine a small header and payload in one write. An unwrapped `NetworkStream` can do the same. On a caller-supplied stream with observable write callbacks, the header and payload are delivered separately. A large contiguous stream payload goes directly from the caller buffer to the underlying stream after the header. Generic pipe writes copy each payload into pipe-owned memory. The receiver can lease complete frames without copying and uses a pooled, growing buffer when it needs to release partially read pipe data. The 128 KiB in-memory case crosses the configured pause threshold and is slower despite lower allocations. The loopback table measures the separate TCP path.
 
 On Linux x64 with .NET 10, allocating 100,000 `SmbFileStat` records with a shared filename took 14,400,000 bytes at revision `005ed03`. Storing only the signed nanosecond remainder alongside each of the four `DateTimeOffset` values reduced that to 11,200,000 bytes. Both runs warmed up with 12,000 records, assigned each record to a static field and measured `GC.GetAllocatedBytesForCurrentThread()` around the allocation loop. All four timestamp properties recovered the input exactly for 65,541 signed nanosecond values covering both 64-bit limits, sub-tick values, and a fixed-seed random sample.
 
@@ -278,12 +278,14 @@ dotnet run --project tests/Smb.Transport.Tests -c Release -- --measure-copies
 
 The harness checks identities of buffers delivered to the stream and leased from the pipe. A payload presented in a different buffer counts as copied. The fragment fixture fits in one assembly buffer and is consumed in two flushes. The observations exclude the generated four-byte headers, writes into the fixture input pipe, and copies inside the OS, BCL, and socket stack.
 
-| Boundary | Payload bytes | Baseline copied bytes | Optimized copied bytes | Baseline stream writes | Optimized stream writes |
+| Boundary | Payload bytes | Baseline copied bytes | Copied bytes at `689d9e8` | Baseline stream writes | Stream writes at `689d9e8` |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Small stream send | 256 | 256 | 256 | 2 | 1 |
-| Large stream send | 131072 | 131072 | 0 | 9 | 2 |
+| Small wrapped-stream send | 256 | 256 | 0 | 2 | 2 |
+| Large wrapped-stream send | 131072 | 131072 | 0 | 9 | 2 |
 | Two coalesced borrowed pipe frames | 768 | 0 | 0 | | |
 | Two fragments assembled behind pipe backpressure | 4096 | 4096 | 4096 | | |
+
+On Linux at `689d9e8`, both the Socket constructor and an exact `NetworkStream` sent a 256-byte payload plus its four-byte header in one system call. [Stream comparison](../Smb.Transport.Tests/Reference/README.md)
 
 The paired baselines support the following performance budgets for this workload. Allocation budgets allow for pooled asynchronous pipe bookkeeping and scheduling variation. The release runner reports timings without enforcing a time-based CI threshold.
 
