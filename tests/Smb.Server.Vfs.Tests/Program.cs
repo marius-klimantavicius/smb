@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using Smb.Server.Vfs;
 using Filetime = Smb.Wire.Filetime;
 using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
@@ -172,6 +173,17 @@ static void TimestampPrecision()
     setter.SetInfo(new());
     Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime && handle.Stat().LastWrite == time.AddHours(1));
 
+    if (Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+    {
+        using var diskHandle = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
+        setter.SetInfo(new() { LastWriteTimestamp = new FiletimeTimestamp(1704164645, 123456789) });
+        var initial = LocalFileTimes.ReadModifiedTime(diskHandle);
+        Check(initial.UnixSeconds == 1704164645);
+        if (OperatingSystem.IsLinux())
+            Check(initial.Nanoseconds == 123456789);
+        CheckPartialUpdates(diskHandle, initial);
+    }
+
     if (OperatingSystem.IsLinux() && Environment.Is64BitProcess)
     {
         using var diskHandle = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
@@ -186,7 +198,6 @@ static void TimestampPrecision()
             var expected = new FiletimeTimestamp(long.Parse(values[4]), diskNanoseconds);
             setter.SetInfo(new() { LastWriteTimestamp = Filetime.FiletimeToTime(ulong.Parse(values[1])) });
             Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
-            Check(handle.Stat().LastWrite == expected.ToDateTimeOffset());
 
             setter.SetInfo(new() { LastAccessTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(time)) });
             Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
@@ -198,6 +209,28 @@ static void TimestampPrecision()
         }
     }
     handle.Close();
+
+    void CheckPartialUpdates(SafeFileHandle diskHandle, FiletimeTimestamp expected)
+    {
+        setter.SetInfo(new() { LastAccessTime = time });
+        Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
+        Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime);
+
+        setter.SetInfo(new() { CreationTime = time });
+        Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
+        Check(File.GetLastAccessTimeUtc(path) == expected.ToDateTimeOffset().UtcDateTime);
+
+        CheckExactModifiedTime(handle.Stat(), expected);
+        var directory = backend.Open(new("", CreateDisposition.Open));
+        try { CheckExactModifiedTime(directory.Enumerate("timestamps").Single(), expected); }
+        finally { directory.Close(); }
+    }
+
+    static void CheckExactModifiedTime(Smb.Server.Vfs.FileInfo info, FiletimeTimestamp expected)
+    {
+        Check(info.LastWrite == expected.ToDateTimeOffset());
+        Check(info.CreationTimestamp == expected && info.LastAccessTimestamp == expected && info.LastWriteTimestamp == expected);
+    }
 }
 
 static void Enumeration()

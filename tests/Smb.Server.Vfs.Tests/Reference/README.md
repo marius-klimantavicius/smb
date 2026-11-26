@@ -23,6 +23,8 @@ Copy `ordinary_operations_test.go` into `smb/vfs` in the pinned checkout. Run th
 
 The fixtures cover local reads that fill the buffer, reads that return bytes with EOF, zero-length reads and writes, pipe reads before and after close, nonrecursive directory opens, recursive mkdir and removal, and the directory listing after close. They also verify that a partial same-file copy writes the available data before reporting EOF. The managed fixture checks that replacing the original directory with an out-of-share link still denies enumeration and directory creation.
 
+Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps$' -v ./smb/vfs` in the pinned checkout to verify that access-only and creation-only metadata updates retain the filesystem's current mtime. The managed command above also tests the exact handle and listing metadata and the two partial update forms on 64-bit Linux and macOS. [Platform evidence](../../../docs/ordinary-smb-api-behavior.md#macos-evidence)
+
 ## Named-pipe reads across Close
 
 Copy `pipe_concurrency_test.go` into `smb/vfs` in the pinned Go checkout. Run the Go fixture from that checkout and the managed fixture from this repository's root.

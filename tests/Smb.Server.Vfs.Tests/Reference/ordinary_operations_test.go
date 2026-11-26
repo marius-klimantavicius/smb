@@ -8,9 +8,62 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
 )
+
+func TestPortLocalPartialTimestamps(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	backend, err := vfs.NewLocalBackend(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "timestamps"
+	handle, err := backend.Open(ctx, vfs.OpenOptions{Path: name, Disposition: vfs.DispositionOverwriteIf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close(ctx)
+	write := time.Unix(1704164645, 123456789)
+	access := time.Unix(1704161045, 0)
+	path := filepath.Join(root, name)
+	if err := os.Chtimes(path, access, write); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := initial.ModTime()
+	setter := handle.(vfs.SetInfoer)
+	for _, update := range []*vfs.SetInfoRequest{{LastAccessTime: &access}, {CreationTime: &access}} {
+		if err := setter.SetInfo(ctx, update); err != nil {
+			t.Fatal(err)
+		}
+		info, err := handle.Stat(ctx)
+		if err != nil || !info.CreationTime.Equal(want) || !info.LastAccess.Equal(want) || !info.LastWrite.Equal(want) {
+			t.Fatalf("metadata after partial update = %+v, %v, want %v", info, err, want)
+		}
+	}
+	dir, err := backend.Open(ctx, vfs.OpenOptions{Disposition: vfs.DispositionOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close(ctx)
+	var found bool
+	for info, err := range dir.Enumerate(ctx, name) {
+		if err != nil || info.Name != name || !info.LastWrite.Equal(want) {
+			t.Fatalf("listing = %+v, %v, want %v", info, err, want)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatal("file absent from directory listing")
+	}
+	t.Logf("mtime before and after both partial updates = %d.%09d", want.Unix(), want.Nanosecond())
+}
 
 func TestPortLocalReadAndMkdir(t *testing.T) {
 	ctx := context.Background()

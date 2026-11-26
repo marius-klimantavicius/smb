@@ -4,6 +4,7 @@ using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using Smb.Wire;
 
 namespace Smb.Server.Vfs;
 
@@ -456,10 +457,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 if (file is not null)
                 {
                     var handle = file.SafeFileHandle;
-                    return Describe(name, RandomAccess.GetLength(handle), false, File.GetLastWriteTimeUtc(handle));
+                    return Describe(name, RandomAccess.GetLength(handle), false, LocalFileTimes.ReadModifiedTime(handle));
                 }
                 long size = OperatingSystem.IsWindows() ? 0 : RandomAccess.GetLength(directory!);
-                return Describe(name, size, true, File.GetLastWriteTimeUtc(directory!));
+                return Describe(name, size, true, LocalFileTimes.ReadModifiedTime(directory!));
             }
         }
 
@@ -698,7 +699,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         public bool IsDirectory => (Mode & 0xf000) == 0x4000;
         public bool IsLink => (Mode & 0xf000) == 0xa000;
-        public DateTimeOffset LastWrite => DateTimeOffset.FromUnixTimeSeconds(ModifiedSeconds).AddTicks(ModifiedNanoseconds / 100);
+        public FiletimeTimestamp LastWrite => new(ModifiedSeconds, (int)ModifiedNanoseconds);
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 256)]
@@ -794,4 +795,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite) =>
         new(name, length, directory, 0, lastWrite, lastWrite, lastWrite, DateTimeOffset.UtcNow);
+
+    private static FileInfo Describe(string name, long length, bool directory, FiletimeTimestamp lastWrite)
+    {
+        DateTimeOffset rounded = lastWrite.ToDateTimeOffset();
+        return new(name, length, directory, 0, rounded, rounded, rounded, DateTimeOffset.UtcNow)
+        {
+            CreationTimestamp = lastWrite,
+            LastAccessTimestamp = lastWrite,
+            LastWriteTimestamp = lastWrite
+        };
+    }
 }

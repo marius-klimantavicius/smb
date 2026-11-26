@@ -11,7 +11,9 @@ internal static class LocalFileTimes
 
     public static void Set(string path, SafeFileHandle handle, SetInfoRequest request)
     {
-        if (request.CreationTimestamp is null && request.LastAccessTimestamp is null && request.LastWriteTimestamp is null)
+        bool useUnixTimes = Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
+        if (!useUnixTimes && request.CreationTimestamp is null && request.LastAccessTimestamp is null &&
+            request.LastWriteTimestamp is null)
         {
             var modified = File.GetLastWriteTimeUtc(handle);
             File.SetLastAccessTimeUtc(path, request.LastAccessTime?.UtcDateTime ?? modified);
@@ -27,7 +29,7 @@ internal static class LocalFileTimes
 
         var access = Resolve(request.LastAccessTimestamp, request.LastAccessTime, modifiedTime);
         var write = Resolve(request.LastWriteTimestamp, request.LastWriteTime, modifiedTime);
-        if (Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+        if (useUnixTimes)
         {
             SetUnixTimes(path, access, write);
             return;
