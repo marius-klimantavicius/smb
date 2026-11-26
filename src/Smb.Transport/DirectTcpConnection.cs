@@ -19,12 +19,13 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     public const int ServerMaximumMessageLength = 16 << 20;
 
     private const int WriteChunkSize = 64 * 1024;
-    private const int SmallStreamWriteSize = 4096;
+    private const int SmallSocketPayloadSize = 4096;
     private const int SmallServerSocketFrameSize = 8 * 1024;
     private const int InitialPartialBufferSize = 64 * 1024;
     private readonly PipeReader _input;
     private readonly PipeWriter _output;
     private readonly bool _leavePipesOpen;
+    private readonly bool _splitStreamWrites;
     private readonly DirectTcpRole _role;
     private readonly SemaphoreSlim _readGate = new(1);
     private readonly SemaphoreSlim _writeGate = new(1);
@@ -58,11 +59,17 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     }
 
     /// <summary>Creates a connection from a stream. By default disposal closes the stream.</summary>
+    /// <remarks>
+    /// A wrapper or other caller-supplied stream receives separate header and body writes. An exact
+    /// <see cref="NetworkStream"/> can send a small frame in one write. The reader can buffer bytes
+    /// beyond a frame. With <paramref name="leaveOpen"/> set, disposal leaves the stream open at its current position.
+    /// </remarks>
     public DirectTcpConnection(Stream stream, DirectTcpRole role, bool leaveOpen = false)
         : this(PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true)),
             PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: leaveOpen)), role)
     {
         UnderlyingStream = stream;
+        _splitStreamWrites = stream.GetType() != typeof(NetworkStream);
     }
 
     /// <summary>Creates a connection from a connected TCP socket. By default disposal closes the socket.</summary>
@@ -209,6 +216,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
 
     /// <summary>Writes one frame and returns the number of bytes sent, including the header.</summary>
+    /// <remarks>A split stream write sends each nonempty body segment separately. A client frame with an
+    /// empty body still calls a caller-supplied stream that receives split writes.</remarks>
     /// <exception cref="FrameTooLargeException">
     /// The server payload exceeds <see cref="ServerMaximumMessageLength"/>. No bytes are written.
     /// </exception>
@@ -237,8 +246,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             // The frame budget includes the SMB and Direct-TCP headers as well as the file data.
             int smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server
                 ? SmallServerSocketFrameSize - HeaderLength
-                : SmallStreamWriteSize;
-            bool directStreamWrite = UnderlyingStream is not null && payload.Length > smallWriteSize;
+                : SmallSocketPayloadSize;
+            bool directStreamWrite = UnderlyingStream is not null && (_splitStreamWrites || payload.Length > smallWriteSize);
             string part = "header";
             try
             {
@@ -248,6 +257,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
                     part = "body";
                     // StreamPipeWriter sends each memory directly without an intermediate copy.
+                    if (payload.IsEmpty)
+                        await UnderlyingStream!.WriteAsync(ReadOnlyMemory<byte>.Empty, cancellationToken).ConfigureAwait(false);
                     foreach (var segment in payload)
                     {
                         if (!segment.IsEmpty)
