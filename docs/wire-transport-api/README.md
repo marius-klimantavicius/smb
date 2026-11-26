@@ -18,9 +18,9 @@ Each field maps to a public property on the named `Smb.Wire` type. Types and mem
 | `NegotiateContext` | `Type`, `Data` (init properties) | |
 | `NegotiateRequest` | `SecurityMode`, `Capabilities`, `ClientGuid`, `Dialects`, `Contexts` (collection differences below) | `Parse` of the body, or `ParseWithDialectView` for a writable dialect slice |
 | `NegotiateResponse` | `SecurityMode`, `DialectRevision`, `ServerGuid`, `Capabilities`, `MaxTransactSize`, `MaxReadSize`, `MaxWriteSize`, `SystemTime`, `ServerStartTime`, `SecurityBuffer`, `Contexts` | `Append` |
-| `SessionSetupRequest` | `Flags`, `SecurityMode`, `Capabilities`, `PreviousSessionId`, `SecurityBuffer` | `Parse` |
+| `SessionSetupRequest` | `Flags`, `SecurityMode`, `Capabilities`, `PreviousSessionId`, `SecurityBuffer` | `Parse` or `ParseWithSecurityBufferView` on a caller-owned packet |
 | `SessionSetupResponse` | `SessionFlags`, `SecurityBuffer` | `Append` |
-| `TreeConnectRequest` | `Flags`, `Path` | `Parse` |
+| `TreeConnectRequest` | `Flags`, `Path` | `Parse` or `ParseWithPathView` on a caller-owned packet |
 | `TreeConnectResponse` | `ShareType`, `ShareFlags`, `Capabilities`, `MaximalAccess` | `Append` |
 | `LogoffResponse` | | `Append` |
 | `TreeDisconnectResponse` | | `Append` |

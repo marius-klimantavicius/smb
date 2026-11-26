@@ -12,9 +12,18 @@ public sealed class SessionSetupRequest
     public ulong PreviousSessionId { get; set; }
     public ReadOnlyMemory<byte> SecurityBuffer { get; set; }
 
-    public void Parse(ReadOnlyMemory<byte> message)
+    public void Parse(ReadOnlyMemory<byte> message) => SecurityBuffer = message[ParseFields(message.Span)];
+
+    /// <summary>Parses the request and returns its security buffer in the caller's writable packet.</summary>
+    public Memory<byte> ParseWithSecurityBufferView(Memory<byte> message)
     {
-        var bytes = message.Span;
+        var field = message[ParseFields(message.Span)];
+        SecurityBuffer = field;
+        return field;
+    }
+
+    private Range ParseFields(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < HeaderSize + 24)
             throw new WireFormatException($"wire: session_setup needs {HeaderSize + 24} bytes, got {bytes.Length}");
         var body = bytes[HeaderSize..];
@@ -29,7 +38,7 @@ public sealed class SessionSetupRequest
         PreviousSessionId = U64(body[16..24]);
         if (securityOffset + securityLength > bytes.Length)
             throw new WireFormatException($"wire: session_setup security buffer out of range ({securityOffset}:{securityLength}, msg={bytes.Length})");
-        SecurityBuffer = message.Slice(securityOffset, securityLength);
+        return securityOffset..(securityOffset + securityLength);
     }
 }
 
@@ -57,9 +66,18 @@ public sealed class TreeConnectRequest
     public ushort Flags { get; set; }
     public ReadOnlyMemory<byte> Path { get; set; }
 
-    public void Parse(ReadOnlyMemory<byte> message)
+    public void Parse(ReadOnlyMemory<byte> message) => Path = message[ParseFields(message.Span)];
+
+    /// <summary>Parses the request and returns its encoded share path in the caller's writable packet.</summary>
+    public Memory<byte> ParseWithPathView(Memory<byte> message)
     {
-        var bytes = message.Span;
+        var field = message[ParseFields(message.Span)];
+        Path = field;
+        return field;
+    }
+
+    private Range ParseFields(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < HeaderSize + 8)
             throw new WireFormatException($"wire: tree_connect needs {HeaderSize + 8} bytes, got {bytes.Length}");
         var body = bytes[HeaderSize..];
@@ -71,7 +89,7 @@ public sealed class TreeConnectRequest
         var pathLength = (int)U16(body[6..8]);
         if (pathOffset + pathLength > bytes.Length)
             throw new WireFormatException("wire: tree_connect path out of range");
-        Path = message.Slice(pathOffset, pathLength);
+        return pathOffset..(pathOffset + pathLength);
     }
 }
 

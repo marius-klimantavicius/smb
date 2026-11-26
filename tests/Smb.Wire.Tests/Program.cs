@@ -176,6 +176,12 @@ U32(lockPacket, HeaderSize + 64, LockFlagSharedLock);
 var lockRequest = new LockRequest();
 lockRequest.Parse(lockPacket);
 Equal((5UL, 10UL, LockFlagSharedLock), (lockRequest.Locks[0].Offset, lockRequest.Locks[0].Length, lockRequest.Locks[0].Flags));
+var previousLocks = lockRequest.Locks;
+U32(lockPacket, HeaderSize + 48, 7);
+lockRequest.Parse(lockPacket);
+Equal((5UL, 7UL), (previousLocks[0].Offset, lockRequest.Locks[0].Offset));
+previousLocks[0].Length = 1;
+Equal(10UL, lockRequest.Locks[0].Length);
 
 var ioctlPacket = Packet(57, 57, data);
 U32(ioctlPacket, HeaderSize + 4, FSCTLPipeTransceive);
