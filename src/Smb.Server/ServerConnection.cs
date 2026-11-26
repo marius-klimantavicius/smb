@@ -405,14 +405,32 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         error is not (OutOfMemoryException or StackOverflowException or AccessViolationException or SEHException)
         && (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested);
 
-    private static uint ToStatus(Exception error) => error switch
+    private static uint ToStatus(Exception error)
     {
-        FileNotFoundException or DirectoryNotFoundException => StatusObjectNameNotFound,
-        ObjectNameCollisionException => StatusObjectNameCollision,
-        ObjectDisposedException => StatusInvalidHandle,
-        EndOfStreamException => StatusEndOfFile,
-        _ => StatusAccessDenied
-    };
+        // The Go server checks each sentinel across the entire error chain in this order.
+        if (HasCause<FileNotFoundException>(error) || HasCause<DirectoryNotFoundException>(error))
+            return StatusObjectNameNotFound;
+        if (HasCause<ObjectNameCollisionException>(error))
+            return StatusObjectNameCollision;
+        if (HasCause<UnauthorizedAccessException>(error))
+            return StatusAccessDenied;
+        if (HasCause<ObjectDisposedException>(error))
+            return StatusInvalidHandle;
+        return HasCause<EndOfStreamException>(error) ? StatusEndOfFile : StatusAccessDenied;
+    }
+
+    private static bool HasCause<T>(Exception? error) where T : Exception
+    {
+        while (error is not null)
+        {
+            if (error is T)
+                return true;
+            if (error is AggregateException group)
+                return group.InnerExceptions.Any(HasCause<T>);
+            error = error.InnerException;
+        }
+        return false;
+    }
 
     private static IEnumerable<Vfs.FileInfo> EnumerateBackend(IHandle handle, string pattern, CancellationToken cancellationToken)
     {

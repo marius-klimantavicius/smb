@@ -30,6 +30,7 @@ if (args is ["--check-go-file-compounds", var endpoint, var root])
 IBackend? fixtureBackend = args switch
 {
     ["--serve-go-fixture", var directory] => new LocalBackend(directory),
+    ["--serve-go-backend-errors"] => new CustomErrorBackend(),
     ["--serve-go-memory-fixture"] => new MemoryBackend(),
     _ => null
 };
@@ -292,6 +293,8 @@ static async Task BackendFailures()
     await using var client = await Peer.ConnectGuestAsync(server);
     await client.TreeConnectAsync("share");
     await client.SendAsync(CmdCreate, Peer.CreateBody("retryable", FileOpen), expectedStatus: StatusAccessDenied);
+    await client.SendAsync(CmdCreate, Peer.CreateBody("multiple-missing", FileOpen), expectedStatus: StatusObjectNameNotFound);
+    await client.SendAsync(CmdCreate, Peer.CreateBody("closed", FileOpen), expectedStatus: StatusInvalidHandle);
 
     var file = await client.CreateAsync("ordinary", FileOpen);
     var fileId = new WireId(file.Body[64..80]);
@@ -496,7 +499,26 @@ internal sealed class TrackingBackend : IBackend
 internal sealed class CustomErrorBackend : IBackend
 {
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default) =>
-        options.Path == "retryable" ? throw new CustomBackendException() : new Handle(options.Path);
+        options.Path switch
+        {
+            "retryable" => throw new CustomBackendException(),
+            "missing" => throw Context(new FileNotFoundException()),
+            "missing-directory" => throw Context(new DirectoryNotFoundException()),
+            "exists" => throw Context(new ObjectNameCollisionException(options.Path)),
+            "permission" => throw Context(new UnauthorizedAccessException()),
+            "closed" => throw Context(new ObjectDisposedException(options.Path)),
+            "eof" => throw Context(new EndOfStreamException()),
+            "multiple-missing" => throw Context(new AggregateException(new EndOfStreamException(),
+                new AggregateException(new ObjectNameCollisionException(options.Path), new FileNotFoundException()))),
+            "multiple-denied" => throw Context(new AggregateException(new ObjectDisposedException(options.Path),
+                new UnauthorizedAccessException())),
+            "multiple-closed" => throw Context(new AggregateException(new EndOfStreamException(),
+                new ObjectDisposedException(options.Path))),
+            "unknown" => throw Context(new CustomBackendException()),
+            _ => new Handle(options.Path)
+        };
+
+    private static IOException Context(Exception cause) => new("Opening backend file failed.", new IOException("Storage error.", cause));
 
     private sealed class Handle(string path) : IHandle, IPipeProcessor
     {

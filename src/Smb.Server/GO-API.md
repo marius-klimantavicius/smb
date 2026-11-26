@@ -46,6 +46,8 @@ The change filters are members of `Smb.Server.ChangeNotifyFilter` (`uint`). The 
 
 Managed types in this section are in `Smb.Server.Vfs`. Go passes `context.Context` first and returns `error`. The managed operations take an optional trailing `CancellationToken` and use exceptions for errors. Directory enumeration returns `IEnumerable<FileInfo>` and may throw while advancing the iterator. [Pinned VFS source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/vfs.go) [Managed contracts](Vfs/Backend.cs)
 
+The server looks through `InnerException` and all causes of an `AggregateException` when converting backend errors to SMB status codes. When several causes match, it gives priority to missing paths, name collisions, permission errors, closed handles, then EOF. Other backend errors return `STATUS_ACCESS_DENIED`. [Wire comparison](../../tests/Smb.Server.Tests/Reference/backend_status_test.go)
+
 ### Shares, handles, and optional operations
 
 | Go symbols | Managed entry points and behavior |
