@@ -16,6 +16,31 @@ The public byte separator predicate matches go-smb2 v1.1.0 on all 256 inputs. A 
 
 Four short text matches on Linux x64 with optimized .NET 10 Release code allocated zero bytes per call, down from 64–168 bytes at `afec665`. Across five paired runs on one CPU, the normalized pattern `./dir/?.csv` went from 60 to 47 ns per call. The Greek character-class case went from 68 to 72 ns. A 641-character pattern continued to allocate 1,344 bytes per call. The matcher uses a bounded stack buffer for each input of up to 128 UTF-16 code units. [Matcher](../../src/Smb.Client/SmbPath.Match.cs)
 
+## Dial transport ownership
+
+The managed loopback fixture ran seven outcomes with each of the connected `Socket`, default-owned `Stream`, and `Stream` with `leaveOpen: true` overloads. It also checked a successful NTLM dial and LOGOFF on a caller-owned stream, then read the peer's raw bytes. The `ConnectAsync` test verified that an unsupported dialect left the listener without a connection. At `dbba70b`, the failed NEGOTIATE consumed the first four bytes of `queued bytes` on a caller-owned stream, and the unsupported dialect disposed a default-owned stream. [Managed fixture](DialTransportOwnershipTests.cs)
+
+| Outcome | .NET default ownership | .NET `leaveOpen: true` | Pinned Go `DialContext` |
+| --- | --- | --- | --- |
+| Pre-canceled, canceled awaiting NEGOTIATE, canceled awaiting initial SESSION_SETUP | Socket and stream disposed before return. Peer saw EOF. | Caller read all bytes sent after the dial returned and could write back to the peer. | Connection stayed open. The SMB receiver consumed all three bytes written after the dial returned in each case. |
+| NEGOTIATE `STATUS_NOT_SUPPORTED`, initial SESSION_SETUP `STATUS_LOGON_FAILURE` | Socket and stream disposed before return. Peer saw EOF. | Caller read all bytes coalesced with the error reply and all bytes sent after return, then wrote back to the peer. | Connection stayed open. The SMB receiver consumed all three bytes written after return for each rejection. |
+| Missing initiator | Caller retained both transports and read all queued bytes. | Caller read all queued bytes and could continue direct I/O. | Returned `InternalError` with `Initiator is empty` before starting SMB I/O. The caller read all three post-return bytes. |
+| Unsupported configured dialect | Caller retained both transports and read all queued bytes. | Caller read all queued bytes and could continue direct I/O. | Returned `InternalError` with `unsupported dialect specified` after launching the SMB workers. The SMB receiver consumed all three post-return bytes. |
+
+The cancellation cases retained the original managed token and the `SmbContextException.Canceled` cause with `IsTimeout` false. Go reported `ContextError` wrapping `context.Canceled` with `Timeout()` false. In both clients the rejection outcomes reported the NEGOTIATE status through `SmbResponseException` or `ResponseError` and categorized initial SESSION_SETUP failure as an unexpected status through `SmbInvalidResponseException` or `InvalidResponseError`.
+
+Go's failed dial returns the error directly and leaves closing to the caller. The transport consumes exactly the bytes of each frame. Once started, the connection receiver loops over frames until a read error. Context cancellation ends the request wait while the receiver continues reading. Successful Go LOGOFF closes the connection. The managed dial validates its captured settings before attaching or opening a transport. It keeps the documented default ownership, and a caller-owned stream can be used directly after failed dial cleanup or after a successful session ends. [Pinned Go dial](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L42-L73) · [Go worker startup](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L90-L108) · [Go request wait and receiver](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L474-L591) · [Go LOGOFF](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L270-L284)
+
+On Linux x64 with .NET runtime 10.0.14, all 23 managed cases passed, as did all 12 offline Release test programs. Copy `Reference/generate-read-file.go` and `Reference/dial-transport-ownership_test.go` into `cmd/dial-ownership` in a writable copy of the pinned go-smb2 v1.1.0 module. All seven Go cases passed with Go 1.26.0 in the verbose run and across 20 race-detector repetitions. A `net.Pipe` write in the reference fixture completes only when its bytes have been consumed, which lets the fixture identify the active reader after return. [Go fixture](Reference/dial-transport-ownership_test.go) · [Module source integrity](../../docs/upstream-baseline.md#source-integrity)
+
+```sh
+dotnet run --project tests/Smb.Client.Tests -c Release
+
+# From the copied Go module
+GOTOOLCHAIN=go1.26.0 go test -count=1 -v ./cmd/dial-ownership
+GOTOOLCHAIN=go1.26.0 go test -race -count=20 ./cmd/dial-ownership
+```
+
 ## Dialer reconfiguration
 
 Both clients reused one dialer across four independently authenticated connections. The first configuration offered SMB 2.1, required signing, and used the default credit balance of 128. The second offered SMB 2.0.2, enabled signing, used a credit balance of seven, and authenticated a different account. The supplied GUID's 16 bytes were identical on two connections. The two dials with an empty GUID setting sent distinct generated GUIDs and left that setting empty. The scripted peers verified signed LOGOFF requests and returned signed replies. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs)

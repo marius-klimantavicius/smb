@@ -62,11 +62,14 @@ public sealed class Dialer
         }
     }
 
-    /// <summary>Authenticates on an established TCP socket. The session owns the socket.</summary>
+    /// <summary>Authenticates on an established TCP socket.</summary>
+    /// <remarks>After validation, the dial owns the socket and closes it on failure or cancellation.
+    /// The returned session owns the socket on success.</remarks>
     public Task<SmbSession> DialAsync(Socket socket, CancellationToken cancellationToken = default) =>
         DialSocketAsync(socket, cancellationToken);
 
     /// <summary>Authenticates on an established TCP socket using the given deadline context.</summary>
+    /// <inheritdoc cref="DialAsync(Socket, CancellationToken)" path="/remarks"/>
     public Task<SmbSession> DialWithDeadlineAsync(Socket socket, SmbDeadline deadline) =>
         DialSocketAsync(socket, GetDeadlineContext(deadline));
 
@@ -88,10 +91,15 @@ public sealed class Dialer
     }
 
     /// <summary>Authenticates on a duplex stream carrying Direct-TCP framing.</summary>
+    /// <remarks>After validation, the dial owns the stream unless <paramref name="leaveOpen"/> is true.
+    /// An owned stream closes on failure or cancellation and belongs to the returned session on success.
+    /// With <paramref name="leaveOpen"/> set, a failed dial leaves the stream open and releases its reader
+    /// before returning. The dial may already have consumed bytes from an in-flight SMB frame.</remarks>
     public Task<SmbSession> DialAsync(Stream stream, string serverName, bool leaveOpen = false,
         CancellationToken cancellationToken = default) => DialStreamAsync(stream, serverName, leaveOpen, cancellationToken);
 
     /// <summary>Authenticates on a duplex Direct-TCP stream using the given deadline context.</summary>
+    /// <inheritdoc cref="DialAsync(Stream, string, bool, CancellationToken)" path="/remarks"/>
     public Task<SmbSession> DialWithDeadlineAsync(Stream stream, string serverName, SmbDeadline deadline,
         bool leaveOpen = false) => DialStreamAsync(stream, serverName, leaveOpen, GetDeadlineContext(deadline));
 
@@ -102,7 +110,7 @@ public sealed class Dialer
         ArgumentException.ThrowIfNullOrEmpty(serverName);
         DialSettings settings = CaptureSettings();
         return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, settings,
-            cancellation);
+            cancellation, leaveOpen);
     }
 
     private static OperationCancellation GetDeadlineContext(SmbDeadline deadline)
@@ -116,13 +124,15 @@ public sealed class Dialer
         IAuthenticationInitiator initiator = Initiator ?? throw new SmbInternalException("Initiator is empty");
         ushort maxCredits = MaxCreditBalance;
         Negotiator configured = negotiator;
-        return new(maxCredits == 0 ? (ushort)128 : maxCredits, configured.Copy(), configured, initiator);
+        Negotiator options = configured.Copy();
+        Negotiator.ValidateDialect(options.SpecifiedDialect);
+        return new(maxCredits == 0 ? (ushort)128 : maxCredits, options, configured, initiator);
     }
 
     private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName,
-        DialSettings settings, OperationCancellation cancellation)
+        DialSettings settings, OperationCancellation cancellation, bool leaveOpen = false)
     {
-        var connection = new ClientConnection(transport, settings.MaxCredits);
+        var connection = new ClientConnection(transport, settings.MaxCredits, leaveOpen);
         try
         {
             using NtlmInitiator? ntlm = (settings.Initiator as NtlmInitiator)?.Clone();

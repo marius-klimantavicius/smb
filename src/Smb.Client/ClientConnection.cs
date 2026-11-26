@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
+using System.Threading.Channels;
 using Smb.Authentication;
 using Smb.Cryptography;
 using Smb.Transport;
@@ -18,6 +19,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     private readonly CancellationTokenSource ended = new();
     private readonly ConcurrentDictionary<ulong, OutstandingRequest> pending = new();
     private readonly CreditAccount credits;
+    private readonly Channel<OutstandingRequest>? handshakeReads;
     private readonly Task receiver;
     private readonly object disposeGate = new();
     private Task? disposeTask;
@@ -29,10 +31,13 @@ internal sealed class ClientConnection : IAsyncDisposable
     private bool authenticated;
     private ushort sessionFlags;
 
-    internal ClientConnection(DirectTcpConnection transport, ushort maxCredits)
+    internal ClientConnection(DirectTcpConnection transport, ushort maxCredits, bool leaveOpen = false)
     {
         this.transport = transport;
         credits = new CreditAccount(maxCredits);
+        // Read only requested handshake frames on a borrowed stream so a failed dial can hand it back.
+        if (leaveOpen)
+            handshakeReads = Channel.CreateUnbounded<OutstandingRequest>(new() { SingleReader = true, SingleWriter = true });
         receiver = ReceiveAsync();
     }
 
@@ -123,6 +128,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             return [];
         });
         Volatile.Write(ref authenticated, true);
+        handshakeReads?.Writer.TryComplete();
     }
 
     internal int MaximumPayload(uint serverLimit)
@@ -184,6 +190,8 @@ internal sealed class ClientConnection : IAsyncDisposable
                     readBuffer.IsEmpty ? 0 : U32(packet.Body()[4..]));
                 pending[header.MessageId] = request;
                 nextMessageId += charge;
+                if (command is CmdNegotiate or CmdSessionSetup)
+                    handshakeReads?.Writer.TryWrite(request);
             }
             catch
             {
@@ -376,8 +384,22 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         try
         {
+            ChannelReader<OutstandingRequest>? handshake = handshakeReads?.Reader;
+            OutstandingRequest? handshakeRequest = null;
             while (!ended.IsCancellationRequested)
             {
+                if (handshake is not null && (handshakeRequest is null || handshakeRequest.Completion.Task.IsCompleted))
+                {
+                    handshakeRequest = null;
+                    if (await handshake.WaitToReadAsync(ended.Token).ConfigureAwait(false))
+                    {
+                        handshake.TryRead(out handshakeRequest);
+                        continue;
+                    }
+                    // Authentication succeeded. Receive normally for the lifetime of the session.
+                    handshake = null;
+                }
+
                 using DirectTcpFrame? frame = await transport.ReadMessageAsync(ended.Token).ConfigureAwait(false);
                 if (frame is null)
                     throw new EndOfStreamException("EOF");

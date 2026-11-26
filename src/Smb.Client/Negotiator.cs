@@ -40,11 +40,15 @@ public sealed class Negotiator
 
     internal Negotiator Copy() => (Negotiator)MemberwiseClone();
 
-    internal byte[] CreateRequest(SmbDialect dialect)
+    internal static void ValidateDialect(SmbDialect dialect)
     {
         if (dialect != SmbDialect.Default && !DefaultDialects.Contains(dialect))
             throw new SmbInternalException("unsupported dialect specified");
+    }
 
+    internal byte[] CreateRequest(SmbDialect dialect)
+    {
+        ValidateDialect(dialect);
         SmbDialect[] dialects = dialect == SmbDialect.Default ? DefaultDialects : [dialect];
         Span<byte> guid = stackalloc byte[16];
         if (ClientGuid == Guid.Empty)

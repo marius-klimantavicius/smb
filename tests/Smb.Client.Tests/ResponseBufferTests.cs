@@ -52,6 +52,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestFileCloseDuringReadAsync);
         await RunScenarioAsync(TestAbandonedFilesAsync);
         await RunScenarioAsync(TestFileMetadataAfterCloseAsync);
+        await RunScenarioAsync(TestDialTransportOwnershipAsync);
         await RunScenarioAsync(TestDeadlinesAsync);
         await RunScenarioAsync(TestCanceledClientOperationsAsync);
         await RunScenarioAsync(TestFileTimesAsync);
@@ -1171,28 +1172,35 @@ internal static partial class ResponseBufferTests
 
         internal async Task<SmbSession> EstablishSessionAsync(CancellationToken token, uint ioLimit = MaxPayload)
         {
-            var credentials = new MemoryCredentials();
-            credentials.Add("FIXTURE", "local", "synthetic");
-            var acceptor = new NtlmServer(credentials, "FIXTURE");
             using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
             Task handshake = Client.EstablishAsync(new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, initiator, token);
-            Message negotiate = await ReceiveAsync(CmdNegotiate, token);
-            byte[] parameters = ClientResponseWire.EncodeNegotiate(
-                new(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
-                    MaxPayload, ioLimit, ioLimit, default, default, 0, 0, 0, default, default), null);
-            await RespondAsync(negotiate, parameters, token);
-
-            Message setup = await ReceiveAsync(CmdSessionSetup, token);
-            AcceptResult challenge = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
-            await RespondAsync(setup, ClientResponseWire.EncodeSessionSetup(0, challenge.OutputToken), token,
-                status: StatusMoreProcessingRequired, sessionId: SessionId);
-
-            setup = await ReceiveAsync(CmdSessionSetup, token);
-            AcceptResult completed = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
-            await RespondAsync(setup, ClientResponseWire.EncodeSessionSetup(0, completed.OutputToken), token, sessionId: SessionId);
+            await CompleteHandshakeAsync(server, token, ioLimit);
             await handshake;
 
             return new SmbSession(Client, "loopback", default);
+        }
+
+        internal static async Task CompleteHandshakeAsync(DirectTcpConnection server, CancellationToken token,
+            uint ioLimit = MaxPayload)
+        {
+            var credentials = new MemoryCredentials();
+            credentials.Add("FIXTURE", "local", "synthetic");
+            var acceptor = new NtlmServer(credentials, "FIXTURE");
+            Message negotiate = await ReceiveAsync(server, CmdNegotiate, token);
+            byte[] parameters = ClientResponseWire.EncodeNegotiate(
+                new(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
+                    MaxPayload, ioLimit, ioLimit, default, default, 0, 0, 0, default, default), null);
+            await RespondAsync(server, negotiate, parameters, token);
+
+            Message setup = await ReceiveAsync(server, CmdSessionSetup, token);
+            AcceptResult challenge = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
+            await RespondAsync(server, setup, ClientResponseWire.EncodeSessionSetup(0, challenge.OutputToken), token,
+                status: StatusMoreProcessingRequired, sessionId: SessionId);
+
+            setup = await ReceiveAsync(server, CmdSessionSetup, token);
+            AcceptResult completed = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
+            await RespondAsync(server, setup, ClientResponseWire.EncodeSessionSetup(0, completed.OutputToken), token,
+                sessionId: SessionId);
         }
 
         internal async Task<SmbShare> MountAsync(CancellationToken token, uint ioLimit = MaxPayload)
@@ -1214,7 +1222,9 @@ internal static partial class ResponseBufferTests
             return RespondAsync(tree, EncodeBody(treeResponse.Append), token, treeId: TreeId);
         }
 
-        internal async Task<Message> ReceiveAsync(ushort command, CancellationToken token)
+        internal Task<Message> ReceiveAsync(ushort command, CancellationToken token) => ReceiveAsync(server, command, token);
+
+        internal static async Task<Message> ReceiveAsync(DirectTcpConnection server, ushort command, CancellationToken token)
         {
             using DirectTcpFrame frame = await server.ReadMessageAsync(token) ?? throw new EndOfStreamException();
             byte[] packet = frame.Payload.ToArray();
@@ -1321,8 +1331,17 @@ internal static partial class ResponseBufferTests
 
         internal ValueTask CloseTransportAsync() => server.DisposeAsync();
 
-        internal async Task RespondAsync(Message request, byte[] packet, CancellationToken token, uint status = 0,
-            ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0, ushort creditGrant = 1)
+        internal Task RespondAsync(Message request, byte[] packet, CancellationToken token, uint status = 0,
+            ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0, ushort creditGrant = 1) =>
+            RespondAsync(server, request, packet, token, status, sessionId, treeId, asyncId, creditGrant);
+
+        internal static async Task RespondAsync(DirectTcpConnection server, Message request, byte[] packet,
+            CancellationToken token, uint status = 0, ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0,
+            ushort creditGrant = 1) =>
+            await server.WriteMessageAsync(EncodeResponse(request, packet, status, sessionId, treeId, asyncId, creditGrant), token);
+
+        internal static byte[] EncodeResponse(Message request, byte[] packet, uint status = 0, ulong? sessionId = null,
+            uint? treeId = null, ulong asyncId = 0, ushort creditGrant = 1)
         {
             Header response = Header.Create(request.Header.Command);
             response.Flags = FlagServerToRedir | (asyncId == 0 ? 0 : FlagAsyncCommand);
@@ -1333,7 +1352,7 @@ internal static partial class ResponseBufferTests
             response.TreeId = treeId ?? request.Header.TreeId;
             response.AsyncId = asyncId;
             response.EncodeAt(packet);
-            await server.WriteMessageAsync(packet, token);
+            return packet;
         }
 
         public async ValueTask DisposeAsync()
