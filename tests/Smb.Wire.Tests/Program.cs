@@ -57,7 +57,11 @@ VerifyNegotiateRequest();
 VerifyDialectViewGrowth();
 
 Vector("session", new SessionSetupResponse { SessionFlags = SessionFlagEncryptData, SecurityBuffer = data }.Append);
-Vector("tree", new TreeConnectResponse { ShareType = ShareTypeDisk, ShareFlags = 1, Capabilities = 2, MaximalAccess = 3 }.Append);
+var treeResponse = new TreeConnectResponse
+{
+    ShareType = ShareTypeDisk, ShareFlags = 0x8000, Capabilities = 8, MaximalAccess = 0x1F01FF
+};
+Vector("tree", treeResponse.Append);
 VerifyFixedResponse("tree-disconnect", new TreeDisconnectResponse().Append);
 VerifyFixedResponse("logoff", new LogoffResponse().Append);
 Vector("error", new ErrorResponse { ErrorContextCount = 1, ErrorData = data }.Append);
@@ -105,6 +109,8 @@ VerifyFixedResponse("lock", LockResponseAppend);
 Vector("ioctl", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, data, output, 1));
 Vector("ioctl-output-only", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, [], output, 1));
 Vector("ioctl-input-only", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, data, [], 1));
+VerifyFileRequests();
+VerifyTreeGrowth(treeResponse);
 
 var createName = Utf16ToBytes("dir/file.txt");
 var createPacket = Packet(57, 57, createName);
@@ -258,6 +264,70 @@ foreach (var (time, expected) in new[]
 Equal(false, new FiletimeTimestamp(-62135596800, -1).TryToDateTimeOffset(out _));
 Equal(false, new FiletimeTimestamp(253402300800, 0).TryToDateTimeOffset(out _));
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+
+void VerifyFileRequests()
+{
+    var create = LoadRequest("create-context-request");
+    var opened = new CreateRequest();
+    opened.Parse(create);
+    int nameStart = BinaryPrimitives.ReadUInt16LittleEndian(create.Span[(HeaderSize + 44)..]);
+    create.Span[nameStart] = (byte)'D';
+    Equal(vectors["create-context-fields"],
+        $"{opened.RequestedOplockLevel:X2}:{opened.DesiredAccess:X8}:{opened.FileAttributes:X8}:{opened.ShareAccess:X8}:" +
+        $"{opened.CreateDisposition:X8}:{opened.CreateOptions:X8}:{Convert.ToHexString(opened.Name.Span)}");
+
+    var query = LoadRequest("query-info-input-request");
+    var queried = new QueryInfoRequest();
+    queried.Parse(query);
+    query.Span[HeaderSize + 24] = 0xFF;
+    Equal(vectors["query-info-input-fields"],
+        $"{queried.InfoType:X2}:{queried.FileInfoClass:X2}:{queried.OutputBufferLength:X8}:" +
+        $"{queried.AdditionalInfo:X8}:{queried.Flags:X8}:{Hex(queried.FileId)}");
+
+    var set = LoadRequest("set-info-padded-request");
+    var updated = new SetInfoRequest();
+    updated.Parse(set);
+    int setOffset = BinaryPrimitives.ReadUInt16LittleEndian(set.Span[(HeaderSize + 8)..]);
+    set.Span[HeaderSize + 16] = 0xFF;
+    set.Span[setOffset + 16] = 0x03;
+    Equal(vectors["set-info-padded-fields"],
+        $"{updated.InfoType:X2}:{updated.FileInfoClass:X2}:{Hex(updated.FileId)}:{Convert.ToHexString(updated.Buffer.Span)}");
+
+    var write = LoadRequest("write-padded-request");
+    var written = new WriteRequest();
+    written.Parse(write);
+    int writeOffset = BinaryPrimitives.ReadUInt16LittleEndian(write.Span[(HeaderSize + 2)..]);
+    write.Span[HeaderSize + 16] = 0xFF;
+    write.Span[writeOffset] = (byte)'W';
+    Equal(vectors["write-padded-fields"],
+        $"{written.Length:X8}:{written.Offset:X16}:{Hex(written.FileId)}:{Convert.ToHexString(written.Data.Span)}");
+
+    Memory<byte> LoadRequest(string name)
+    {
+        const int prefix = 5;
+        byte[] packet = Bin(name);
+        byte[] storage = new byte[prefix + packet.Length];
+        packet.CopyTo(storage, prefix);
+        return storage.AsMemory(prefix);
+    }
+
+    static string Hex(WireId value) => Convert.ToHexString((ReadOnlySpan<byte>)value);
+}
+
+void VerifyTreeGrowth(TreeConnectResponse response)
+{
+    byte[] prefix = [0xA0, 0xB1, 0xC2];
+    foreach (int room in new[] { 1, 3, 7, 11, 15 })
+    {
+        var writer = new ArrayBufferWriter<byte>(prefix.Length + room);
+        var original = writer.GetMemory(writer.Capacity);
+        original.Span.Fill(0xFF);
+        writer.Write(prefix);
+        response.Append(writer);
+        Equal(vectors["tree"], Convert.ToHexString(writer.WrittenSpan), $"tree packet with {room} bytes free");
+        Equal(vectors[$"tree-growth-{room}"], Convert.ToHexString(original.Span), $"tree retained storage with {room} bytes free");
+    }
+}
 
 void VerifyFixedFileResponses()
 {

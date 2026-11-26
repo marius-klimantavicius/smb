@@ -84,14 +84,17 @@ public sealed class TreeConnectResponse
 
     public void Append(ArrayBufferWriter<byte> destination)
     {
-        const int size = 16;
-        var body = Reserve(destination, size);
-        Put16(body[..2], size);
-        body[2] = ShareType;
-        Put32(body[4..8], ShareFlags);
-        Put32(body[8..12], Capabilities);
-        Put32(body[12..16], MaximalAccess);
-        destination.Advance(size);
+        // Append each field in the reference order so earlier fields remain in retained storage if we grow.
+        Put16(destination.GetSpan(2), 16);
+        destination.Advance(2);
+        Put16(destination.GetSpan(2), ShareType);
+        destination.Advance(2);
+        Put32(destination.GetSpan(4), ShareFlags);
+        destination.Advance(4);
+        Put32(destination.GetSpan(4), Capabilities);
+        destination.Advance(4);
+        Put32(destination.GetSpan(4), MaximalAccess);
+        destination.Advance(4);
     }
 }
 

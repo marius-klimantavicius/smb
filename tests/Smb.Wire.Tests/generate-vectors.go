@@ -30,10 +30,11 @@ func main() {
 	showNegotiateRequest(id)
 
 	session := wire.SessionSetupResponse{SessionFlags: wire.SessionFlagEncryptData, SecurityBuffer: data}
-	tree := wire.TreeConnectResponse{ShareType: wire.ShareTypeDisk, ShareFlags: 1, Capabilities: 2, MaximalAccess: 3}
+	tree := wire.TreeConnectResponse{ShareType: wire.ShareTypeDisk, ShareFlags: 0x8000, Capabilities: 8, MaximalAccess: 0x1F01FF}
 	protocolError := wire.ErrorResponse{ErrorContextCount: 1, ErrorData: data}
 	show("session", session.Append(prefix()))
 	show("tree", tree.Append(prefix()))
+	showTreeGrowth(tree)
 	showFixedResponse("tree-disconnect", (wire.TreeDisconnectResponse{}).Append)
 	showFixedResponse("logoff", (wire.LogoffResponse{}).Append)
 	show("error", protocolError.Append(prefix()))
@@ -55,6 +56,7 @@ func main() {
 	show("ioctl", wire.IoctlResponseAppend(prefix(), wire.FSCTLPipeTransceive, id, data, []byte{1, 2}, 1))
 	show("ioctl-output-only", wire.IoctlResponseAppend(prefix(), wire.FSCTLPipeTransceive, id, nil, []byte{1, 2}, 1))
 	show("ioctl-input-only", wire.IoctlResponseAppend(prefix(), wire.FSCTLPipeTransceive, id, data, nil, 1))
+	showFileRequests(id)
 
 	basic := wire.FileBasicInformation{CreationTime: 4, LastAccessTime: 5, LastWriteTime: 6, ChangeTime: 7, FileAttributes: 10}
 	standard := wire.FileStandardInformation{AllocationSize: 8, EndOfFile: 9, NumberOfLinks: 11, DeletePending: 1, Directory: 1}
@@ -93,6 +95,116 @@ func main() {
 		fmt.Printf("filetime-parts-%d,%d %d\n", tc.seconds, tc.nanos,
 			wire.TimeToFiletime(time.Unix(tc.seconds, int64(tc.nanos))))
 	}
+}
+
+func showTreeGrowth(tree wire.TreeConnectResponse) {
+	prefix := []byte{0xA0, 0xB1, 0xC2}
+	for _, room := range []int{1, 3, 7, 11, 15} {
+		backing := bytes.Repeat([]byte{0xFF}, len(prefix)+room)
+		copy(backing, prefix)
+		if packet := tree.Append(backing[:len(prefix)]); !bytes.Equal(packet, tree.Append(bytes.Clone(prefix))) {
+			panic("tree response changed when growing")
+		}
+		show(fmt.Sprintf("tree-growth-%d", room), backing)
+	}
+}
+
+func showFileRequests(id [16]byte) {
+	request := func(command uint16, length int) []byte {
+		header := wire.NewHeader(command)
+		return append(header.Append(nil), make([]byte, length-wire.HeaderSize)...)
+	}
+	endian := binary.LittleEndian
+
+	name := wire.UTF16ToBytes("docs\\résumé.txt")
+	nameStart := wire.HeaderSize + 56
+	contextStart := (nameStart + len(name) + 7) &^ 7
+	create := request(wire.CmdCreate, contextStart+32)
+	body := create[wire.HeaderSize:]
+	endian.PutUint16(body, 57)
+	endian.PutUint32(body[24:], 0x00120089)
+	endian.PutUint32(body[28:], 0x20)
+	endian.PutUint32(body[32:], 7)
+	endian.PutUint32(body[36:], wire.FileOpen)
+	endian.PutUint32(body[40:], 0x40)
+	endian.PutUint16(body[44:], uint16(nameStart))
+	endian.PutUint16(body[46:], uint16(len(name)))
+	endian.PutUint32(body[48:], uint32(contextStart))
+	endian.PutUint32(body[52:], 32)
+	copy(create[nameStart:], name)
+	context := create[contextStart:]
+	endian.PutUint16(context[4:], 16)
+	endian.PutUint16(context[6:], 4)
+	endian.PutUint16(context[10:], 24)
+	endian.PutUint32(context[12:], 8)
+	copy(context[16:], "MxAc")
+	endian.PutUint64(context[24:], 132537600000000000)
+	var opened wire.CreateRequest
+	if err := opened.Parse(create); err != nil {
+		panic(err)
+	}
+	show("create-context-request", create)
+	create[nameStart] = 'D'
+	fmt.Printf("create-context-fields %02X:%08X:%08X:%08X:%08X:%08X:%X\n", opened.RequestedOplockLevel,
+		opened.DesiredAccess, opened.FileAttributes, opened.ShareAccess, opened.CreateDisposition, opened.CreateOptions, opened.Name)
+
+	eaName := []byte{0, 0, 0, 0, 6, 'a', 'u', 't', 'h', 'o', 'r', 0}
+	const queryOffset = 112
+	query := request(wire.CmdQueryInfo, queryOffset+len(eaName))
+	body = query[wire.HeaderSize:]
+	endian.PutUint16(body, 41)
+	body[2], body[3] = wire.InfoFile, 0x0F // FileFullEaInformation with a FILE_GET_EA_INFORMATION input.
+	endian.PutUint32(body[4:], 4096)
+	endian.PutUint16(body[8:], queryOffset)
+	endian.PutUint32(body[12:], uint32(len(eaName)))
+	copy(body[24:], id[:])
+	copy(query[queryOffset:], eaName)
+	var queried wire.QueryInfoRequest
+	if err := queried.Parse(query); err != nil {
+		panic(err)
+	}
+	show("query-info-input-request", query)
+	body[24] = 0xFF
+	fmt.Printf("query-info-input-fields %02X:%02X:%08X:%08X:%08X:%X\n", queried.InfoType, queried.FileInfoClass,
+		queried.OutputBufferLength, queried.AdditionalInfo, queried.Flags, queried.FileId)
+
+	basic := wire.FileBasicInformation{LastWriteTime: 132537600000000000, FileAttributes: 0x20}
+	const setOffset = 104
+	set := request(wire.CmdSetInfo, setOffset)
+	set = basic.Append(set)
+	body = set[wire.HeaderSize:]
+	endian.PutUint16(body, 33)
+	body[2], body[3] = wire.InfoFile, wire.FileBasicInfoClass
+	endian.PutUint32(body[4:], uint32(len(set)-setOffset))
+	endian.PutUint16(body[8:], setOffset)
+	copy(body[16:], id[:])
+	var updated wire.SetInfoRequest
+	if err := updated.Parse(set); err != nil {
+		panic(err)
+	}
+	show("set-info-padded-request", set)
+	body[16] = 0xFF
+	set[setOffset+16] = 0x03
+	fmt.Printf("set-info-padded-fields %02X:%02X:%X:%X\n", updated.InfoType, updated.FileInfoClass, updated.FileId, updated.Buffer)
+
+	payload := []byte("written bytes")
+	const writeOffset = 120
+	write := request(wire.CmdWrite, writeOffset+len(payload))
+	body = write[wire.HeaderSize:]
+	endian.PutUint16(body, 49)
+	endian.PutUint16(body[2:], writeOffset)
+	endian.PutUint32(body[4:], uint32(len(payload)))
+	endian.PutUint64(body[8:], 0x387654321)
+	copy(body[16:], id[:])
+	copy(write[writeOffset:], payload)
+	var written wire.WriteRequest
+	if err := written.Parse(write); err != nil {
+		panic(err)
+	}
+	show("write-padded-request", write)
+	body[16] = 0xFF
+	write[writeOffset] = 'W'
+	fmt.Printf("write-padded-fields %08X:%016X:%X:%X\n", written.Length, written.Offset, written.FileId, written.Data)
 }
 
 func showFixedFileResponses(id [16]byte) {
