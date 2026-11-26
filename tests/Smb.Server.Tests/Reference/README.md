@@ -70,6 +70,8 @@ The runner creates a fresh local share and disposable process for each server. E
 
 On Linux x64 `6.8.0-138-generic`, pinned Go `d07dc723` and managed `5328f22` with .NET runtime `10.0.14` both returned `STATUS_ACCESS_DENIED` (`0xc0000022`) with error body `09 00 00 00 00 00 00 00` for a five-byte WRITE at offset 1,021 and a two-byte WRITE at offset 1,024. The first request stored `abc` after the `seed` bytes and a zero-filled gap. The second preserved all 1,024 bytes. A retry of `de` at offset 1,022 on the original FileId returned `STATUS_SUCCESS` with WRITE count 2, changing the final three bytes to `ade`. The fixture verified each full file image through SMB READ and a separate disk read, then closed the original FileId. [SMB replay](local_volume_enospc_linux_test.go)
 
+The direct VFS comparison also checked the error seen by the caller. Both implementations reported `write <opening path>: file too large` for a failed write or copy and `truncate <opening path>: file too large` for a rejected length change. A copy opened through an in-share symbolic link reported the link's name. The managed `IOException.HResult` was 27 in all three cases. [Managed regression](../../Smb.Server.Vfs.Tests/CopyChunkFileSizeLimit.cs)
+
 ## Listener and logging
 
 Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run:

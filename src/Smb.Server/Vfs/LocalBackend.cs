@@ -192,7 +192,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         lock (_paths)
         {
-            string path = Resolve(Root, sourcePath, checkUnixOpenParents: !OperatingSystem.IsWindows());
+            string root = Root;
+            string originalPath = SharePath(root, sourcePath);
+            string path = ResolveSharePath(root, originalPath, checkUnixOpenParents: !OperatingSystem.IsWindows()).TargetPath;
             using var source = File.OpenHandle(path, FileMode.Open, FileAccess.Read, HandleSharing);
             using var destination = File.OpenHandle(path, FileMode.Open, FileAccess.Write, HandleSharing);
             if (length <= 0)
@@ -209,7 +211,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     if (count > 0)
                     {
                         ArgumentOutOfRangeException.ThrowIfNegative(destinationOffset);
-                        WriteAt(destination, buffer.AsSpan(0, count), destinationOffset, path);
+                        WriteAt(destination, buffer.AsSpan(0, count), destinationOffset, originalPath);
                     }
                     if (readError is not null)
                         ExceptionDispatchInfo.Throw(readError);
@@ -227,8 +229,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    private static string Resolve(string root, string path, bool checkUnixOpenParents = false) =>
-        ResolveSharePath(root, SharePath(root, path), checkUnixOpenParents).TargetPath;
+    private static string Resolve(string root, string path) =>
+        ResolveSharePath(root, SharePath(root, path)).TargetPath;
 
     private static string SharePath(string root, string path)
     {
@@ -432,12 +434,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
         catch (ArgumentOutOfRangeException error) when (OperatingSystem.IsLinux() && error.ParamName == "value")
         {
-            throw FileTooLarge(path);
+            throw FileTooLarge("write", path);
         }
     }
 
     // On Linux the runtime translates EFBIG to a file-length argument exception.
-    private static IOException FileTooLarge(string path) => new($"File too large: '{path}'.", 27);
+    private static IOException FileTooLarge(string operation, string path) =>
+        new($"{operation} {path}: file too large", 27);
 
     private static (int Count, Exception? Error) ReadAt(FileRead readFile, SafeFileHandle file, Span<byte> buffer, long offset)
     {
@@ -568,7 +571,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     }
                     catch (ArgumentOutOfRangeException error) when (OperatingSystem.IsLinux() && length >= 0 && error.ParamName == "value")
                     {
-                        throw FileTooLarge(originalPath);
+                        throw FileTooLarge("truncate", originalPath);
                     }
                 }
                 if (request.CreationTimestamp.HasValue || request.LastAccessTimestamp.HasValue ||

@@ -22,6 +22,9 @@ internal static class CopyChunkFileSizeLimit
         byte[] initial = [1, 2, 3, 4, 5];
         string path = Path.Combine(share.Path, name);
         File.WriteAllBytes(path, initial);
+        const string copyName = "copy-name";
+        string copyPath = Path.Combine(share.Path, copyName);
+        File.CreateSymbolicLink(copyPath, name);
         var backend = new LocalBackend(share.Path);
 
         CheckLimitCall(GetResourceLimit(FileSizeResource, out var original));
@@ -37,11 +40,12 @@ internal static class CopyChunkFileSizeLimit
             // before failing, and that failure takes precedence over source EOF.
             try
             {
-                backend.CopyChunk(name, 0, writeOffset, 8);
+                backend.CopyChunk(copyName, 0, writeOffset, 8);
                 throw new InvalidOperationException("Expected the destination write to exceed the limit.");
             }
-            catch (IOException error) when (error.HResult == FileTooLarge)
+            catch (IOException error)
             {
+                CheckFileTooLarge(error, "write", copyPath);
             }
 
             byte[] actual = File.ReadAllBytes(path);
@@ -60,8 +64,9 @@ internal static class CopyChunkFileSizeLimit
                     setter.SetInfo(new() { EndOfFile = limit + 1 });
                     throw new InvalidOperationException("Expected the extension to exceed the file-size limit.");
                 }
-                catch (IOException error) when (error.HResult == FileTooLarge)
+                catch (IOException error)
                 {
+                    CheckFileTooLarge(error, "truncate", path);
                 }
                 try
                 {
@@ -79,8 +84,9 @@ internal static class CopyChunkFileSizeLimit
 
                 // The pinned Go backend reports zero with EFBIG after storing the three-byte prefix.
                 HandleWriteResult write = handle.WriteWithResult(writeOffset, initial);
-                if (write.BytesWritten != 0 || write.Error is not IOException { HResult: FileTooLarge })
-                    throw new InvalidOperationException($"Expected zero bytes and EFBIG from the direct write, got {write}.");
+                if (write.BytesWritten != 0)
+                    throw new InvalidOperationException($"Expected zero bytes from the failed direct write, got {write.BytesWritten}.");
+                CheckFileTooLarge(write.Error, "write", path);
                 if (handle.Stat().Size != limit || !File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
                     throw new InvalidDataException("The direct write left unexpected bytes.");
 
@@ -106,6 +112,12 @@ internal static class CopyChunkFileSizeLimit
             if (result != 0)
                 throw new Win32Exception(limitError);
         }
+    }
+
+    private static void CheckFileTooLarge(Exception? error, string operation, string path)
+    {
+        if (error is not IOException { HResult: FileTooLarge } || error.Message != $"{operation} {path}: file too large")
+            throw new InvalidOperationException($"Expected {operation} on {path} to report EFBIG with the opening path.", error);
     }
 
     private static void CheckLimitCall(int result)
