@@ -184,3 +184,82 @@ Both hosts negotiated SMB 3.0.2 and passed exact readback of 32 signed bytes and
 ## Signed and encrypted READ and WRITE at `26bcc98`
 
 On Linux, libsmb2 v6.0.0 completed all six SMB 3.0.2 NTLMv2 transfers against managed `26bcc98`, Go `d07dc723`, and Samba 4.22.10. Each host ran once with signing and once with encryption. The observer recorded signed READ and WRITE requests and replies in the signing runs and SMB encryption transforms in both directions in the encryption runs. On each host the 2 MiB upload, flushed backing file and SMB readback matched SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. All six temporary shares were empty after teardown. [Client commands and content fixture](file-service-0cd490b.md#reproduction-and-cleanup)
+
+## Integrated SMB Release checks at `add417e`
+
+On 2026-11-26, the Linux x64 worktree at `add417e356dfe76fc70f24ab76f01fe8552eae3e` passed all nine SMB Release executables and the cryptography rerun with `DOTNET_EnableHWIntrinsic=0`. The run used kernel `6.8.0-138-generic`, .NET SDK `10.0.114`, and runtime `10.0.14`. The client suite ran the new mount-path fixture, including Unicode TREE_CONNECT path bytes and invalid path handling. The wire suite passed 79 pinned Go vectors. [Mount-path fixture](../../../tests/Smb.Client.Tests/MountPathsTests.cs)
+
+The standard verifier exited zero. Its locked Release solution build reported zero warnings and errors. It verified seven NuGet packages and the three fresh-feed consumers for `Kerberos`, `Smb.Client`, and `Smb.Server`. Both framework-dependent host layouts, the directory publish and the single-file bundle, passed the help smoke test and carried all 22 byte-matched notice and license files. [Packaging verifier](../../../tests/packaging/verify.py)
+
+Run from the candidate checkout. The packaging verifier builds the Release executables before the suite loop.
+
+```bash
+(
+    set -uo pipefail
+    git rev-parse HEAD
+    python3 tests/packaging/verify.py --configuration Release || exit $?
+    status=0
+    for suite in Authentication Client.Consumer Client Cryptography Host Server Server.Vfs Transport Wire; do
+        name="Smb.$suite.Tests"
+        dotnet "tests/$name/bin/Release/net10.0/$name.dll"
+        result=$?
+        printf '%s exit %s\n' "$name" "$result"
+        if (( result != 0 )); then status=1; fi
+    done
+    DOTNET_EnableHWIntrinsic=0 dotnet tests/Smb.Cryptography.Tests/bin/Release/net10.0/Smb.Cryptography.Tests.dll
+    result=$?
+    printf 'Software-only SMB cryptography exit %s\n' "$result"
+    if (( result != 0 )); then status=1; fi
+    exit "$status"
+)
+```
+
+A supplemental fresh-feed consumer confirmed the public parameterless `SmbFileStat` constructor by direct construction, a generic `new()` constraint, and reflection. All three calls returned an empty name, zero sizes and attributes, and four zero timestamps with UTC offsets. The restored .NET 10 package DLL matched the Release assembly byte for byte.
+
+```bash
+(
+set -e
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+for package in Smb.Authentication Smb.Cryptography Smb.Transport Smb.Wire Smb.Client; do
+    dotnet pack "src/$package" -c Release --no-build -o "$scratch/feed"
+done
+cat > "$scratch/Probe.csproj" <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Smb.Client" Version="1.0.0" />
+  </ItemGroup>
+</Project>
+EOF
+cat > "$scratch/Program.cs" <<'EOF'
+using System;
+using Smb.Client;
+
+var constructor = typeof(SmbFileStat).GetConstructor(Type.EmptyTypes)
+    ?? throw new InvalidOperationException("Missing public parameterless constructor.");
+CheckZero(new SmbFileStat());
+CheckZero(Create<SmbFileStat>());
+CheckZero((SmbFileStat)constructor.Invoke(null));
+Console.WriteLine("Packaged SmbFileStat constructor passed.");
+
+static T Create<T>() where T : new() => new T();
+
+static void CheckZero(SmbFileStat stat)
+{
+    if (stat.Name != "" || stat.Size != 0 || stat.EndOfFile != 0 ||
+        stat.AllocationSize != 0 || stat.FileAttributes != 0 ||
+        !stat.CreationTime.EqualsExact(default) || !stat.LastAccessTime.EqualsExact(default) ||
+        !stat.LastWriteTime.EqualsExact(default) || !stat.ChangeTime.EqualsExact(default))
+        throw new InvalidOperationException("Unexpected default file metadata.");
+}
+EOF
+dotnet restore "$scratch/Probe.csproj" --source "$scratch/feed" --packages "$scratch/cache"
+dotnet run --project "$scratch/Probe.csproj" -c Release --no-restore
+cmp src/Smb.Client/bin/Release/net10.0/Smb.Client.dll \
+    "$scratch/cache/smb.client/1.0.0/lib/net10.0/Smb.Client.dll"
+)
+```
