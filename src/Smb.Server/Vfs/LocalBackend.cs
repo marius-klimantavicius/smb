@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.IO.Enumeration;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
@@ -22,9 +23,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private const UnixFileMode DirectoryPermissions = FilePermissions | UnixFileMode.UserExecute |
         UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
     private readonly object _paths = new();
+    private readonly FileRead _readFile;
     private volatile string _root;
 
-    public LocalBackend(string root) => _root = NormalizeRoot(root);
+    public LocalBackend(string root) : this(root, RandomAccess.Read) { }
+
+    internal delegate int FileRead(SafeFileHandle file, Span<byte> buffer, long offset);
+
+    internal LocalBackend(string root, FileRead readFile)
+    {
+        _root = NormalizeRoot(root);
+        _readFile = readFile;
+    }
 
     /// <summary>The absolute share root for subsequent backend operations.</summary>
     /// <remarks>Assignments follow the constructor's path policy. Open handles retain their original share paths.</remarks>
@@ -78,7 +88,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 if (truncating || options.Append)
                     throw new IOException("Cannot open a directory with truncation or append flags.");
-                return new LocalHandle(_paths, root, originalPath, path, name, file: null, append: false, OpenDirectory(path), linkPath);
+                return new LocalHandle(_paths, root, originalPath, path, name, _readFile,
+                    file: null, append: false, OpenDirectory(path), linkPath);
             }
 
             bool append = options.Append && !truncating && disposition != CreateDisposition.Create;
@@ -103,7 +114,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 streamOptions.UnixCreateMode = FilePermissions;
 
             // Keep the original descriptor. Creation can succeed even when the umask excludes subsequent reads.
-            return new LocalHandle(_paths, root, originalPath, path, name, new FileStream(path, streamOptions),
+            return new LocalHandle(_paths, root, originalPath, path, name, _readFile, new FileStream(path, streamOptions),
                 append, linkPath: linkPath, readOnlyHandle: readOnlyHandle);
         }
     }
@@ -193,12 +204,15 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 {
                     int requested = (int)Math.Min(length, 65536);
                     ArgumentOutOfRangeException.ThrowIfNegative(sourceOffset);
-                    int count = ReadAt(source, buffer.AsSpan(0, requested), sourceOffset);
+                    var (count, readError) = ReadAt(_readFile, source, buffer.AsSpan(0, requested), sourceOffset);
+                    // A write of the available prefix takes precedence over the source error.
                     if (count > 0)
                     {
                         ArgumentOutOfRangeException.ThrowIfNegative(destinationOffset);
                         WriteAt(destination, buffer.AsSpan(0, count), destinationOffset, path);
                     }
+                    if (readError is not null)
+                        ExceptionDispatchInfo.Throw(readError);
                     if (count < requested)
                         throw new EndOfStreamException();
                     sourceOffset += count;
@@ -425,22 +439,32 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     // On Linux the runtime translates EFBIG to a file-length argument exception.
     private static IOException FileTooLarge(string path) => new($"File too large: '{path}'.", 27);
 
-    private static int ReadAt(SafeFileHandle file, Span<byte> buffer, long offset)
+    private static (int Count, Exception? Error) ReadAt(FileRead readFile, SafeFileHandle file, Span<byte> buffer, long offset)
     {
         int read = 0;
         while (!buffer.IsEmpty)
         {
-            int count = RandomAccess.Read(file, buffer, offset + read);
+            int count;
+            try
+            {
+                count = readFile(file, buffer, offset + read);
+            }
+            catch (Exception error) when (read > 0 && error is
+                (IOException or UnauthorizedAccessException or ObjectDisposedException or ArgumentOutOfRangeException))
+            {
+                return (read, error);
+            }
             if (count == 0)
                 break;
             read += count;
             buffer = buffer[count..];
         }
-        return read;
+        return (read, null);
     }
 
-    private sealed class LocalHandle(object paths, string root, string originalPath, string path, string name, FileStream? file,
-        bool append, SafeFileHandle? directory = null, string? linkPath = null, bool readOnlyHandle = false)
+    private sealed class LocalHandle(object paths, string root, string originalPath, string path, string name,
+        FileRead readFile, FileStream? file, bool append, SafeFileHandle? directory = null, string? linkPath = null,
+        bool readOnlyHandle = false)
         : IReadResultHandle, ISetInfoer, IRenamer
     {
         private volatile bool _closed;
@@ -458,10 +482,12 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 throw new IOException("Cannot read a directory as a file.");
             try
             {
-                int count = ReadAt(file?.SafeFileHandle ?? directory!, buffer, offset);
+                var (count, readError) = ReadAt(readFile, file?.SafeFileHandle ?? directory!, buffer, offset);
+                if (readError is not null)
+                    throw new HandleIoException(count, readError);
                 return new(count, count < buffer.Length);
             }
-            catch (IOException error) when (file is null)
+            catch (IOException error) when (file is null && error is not HandleIoException)
             {
                 throw DirectoryIoError("read", error);
             }

@@ -20,6 +20,15 @@ if (args is ["--check-linux-directory-io"])
     return;
 }
 
+if (args is ["--check-local-partial-read"])
+{
+    LocalOperations();
+    Copy();
+    LocalPartialRead();
+    Console.WriteLine("PASS Local reads and same-file copy with EOF and a partial read error");
+    return;
+}
+
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),
@@ -42,6 +51,7 @@ if (args is ["--check-linux-directory-io"])
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with overlapping ranges and partial EOF", Copy),
+    ("Local read and same-file copy with a partial read error", LocalPartialRead),
     ("Linux file-size limit on same-file copy and handle extension", CopyChunkFileSizeLimit.Run),
     ("Local backend root replacement", RootReplacement),
     ("Local share link policy", ShareLinks),
@@ -959,6 +969,60 @@ static void DirectoryMetadata()
         Check(!Directory.Exists(targetPath));
     }
     Throws<UnauthorizedAccessException>(() => backend.Remove(""));
+}
+
+static void LocalPartialRead()
+{
+    using var root = new ScratchDirectory();
+    const string name = "partial-read";
+    const long sourceOffset = 1;
+    const int requested = 4;
+    const int prefixLength = 2;
+    string path = Path.Combine(root.Path, name);
+    File.WriteAllBytes(path, [10, 20, 30, 40, 50, 60, 70, 80]);
+    var readError = new IOException("Scripted storage read failure.");
+    var backend = new LocalBackend(root.Path, ReadPrefixThenFail);
+
+    IHandle handle = backend.Open(new(name, CreateDisposition.Open));
+    try
+    {
+        byte[] buffer = [255, 255, 255, 255];
+        var partial = Throws<HandleIoException>(() => handle.Read(sourceOffset, buffer));
+        Check(partial.BytesTransferred == prefixLength && ReferenceEquals(partial.InnerException, readError));
+        Check(buffer.AsSpan().SequenceEqual(new byte[] { 20, 30, 255, 255 }));
+        Array.Fill(buffer, (byte)255);
+        var result = handle.ReadWithError(sourceOffset, buffer);
+        Check(result == (prefixLength, readError));
+        Check(buffer.AsSpan().SequenceEqual(new byte[] { 20, 30, 255, 255 }));
+        var firstRead = Throws<IOException>(() => handle.Read(sourceOffset + prefixLength, new byte[prefixLength]));
+        Check(ReferenceEquals(firstRead, readError));
+    }
+    finally
+    {
+        handle.Close();
+    }
+
+    var copy = Throws<IOException>(() => backend.CopyChunk(name, sourceOffset, 5, requested));
+    Check(ReferenceEquals(copy, readError));
+    byte[] expected = [10, 20, 30, 40, 50, 20, 30, 80];
+    Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(expected));
+
+    var writeError = Throws<ArgumentOutOfRangeException>(() => backend.CopyChunk(name, sourceOffset, -1, requested));
+    Check(writeError.ParamName == "destinationOffset");
+    var noPrefix = Throws<IOException>(() => backend.CopyChunk(name, sourceOffset + prefixLength, -1, prefixLength));
+    Check(ReferenceEquals(noPrefix, readError));
+    Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(expected));
+
+    int ReadPrefixThenFail(SafeFileHandle file, Span<byte> buffer, long offset)
+    {
+        if (offset == sourceOffset)
+        {
+            Check(buffer.Length == requested);
+            return RandomAccess.Read(file, buffer[..prefixLength], offset);
+        }
+        Check(offset == sourceOffset + prefixLength && buffer.Length == requested - prefixLength);
+        throw readError;
+    }
 }
 
 static void Copy()
