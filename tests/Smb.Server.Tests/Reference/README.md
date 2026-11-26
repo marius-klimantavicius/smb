@@ -164,6 +164,19 @@ The missing-file compound opens a nonexistent child and requests a related CLOSE
 
 The same fixture reads `abc` from a local file. Both hosts report data offset 80 for standalone READ. Following a 72-byte ECHO, both report 152 from the frame start. The same assertion runs against both hosts.
 
+## Compound credit grants
+
+With the default credit ceiling, Go `d07dc723` and C# `48a06ff` replenished the credit charge separately for every command, including a skipped CLOSE. The SMB 3.0.2 guest fixture compares all eight response headers across three compounds and a subsequent ECHO. [Fixture](compound_credits_test.go)
+
+| Commands | Credits requested | Charge and grant per command | NextCommand offsets |
+| --- | --- | --- | --- |
+| ECHO, ECHO | 8, 17 | 1, 1 | 72, 0 |
+| CREATE, WRITE, CLOSE | 7, 1, 5 | 1, 3, 1 | 160, 80, 0 |
+| Missing-file CREATE, skipped CLOSE | 9, 4 | 1, 1 | 72, 0 |
+| Subsequent ECHO | 12 | 1 | 0 |
+
+The 131,073-byte WRITE advanced the next message ID by three. CLOSE reported the written length and the backing file matched the input. Both parts of the missing-file compound returned `STATUS_OBJECT_NAME_NOT_FOUND`. Go set the signed flag on guest replies for recognized sessions. The managed guest replies were unsigned because its authenticator supplied no session key. The skipped CLOSE echoed all-ones session and tree IDs and was unsigned on both servers. [Comparison runner](../compare-pinned-go.sh)
+
 ## Successful related file compounds
 
 Run the managed fixture with `dotnet run --project tests/Smb.Server.Tests -c Release`. To replay against Go, copy `file_compounds_test.go` into `smb/server` in a writable checkout of the pinned revision `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. From that checkout, run:
