@@ -161,6 +161,8 @@ afterGrowth.Span[0] = DialectSMB311;
 Expect("dialect-segment-grown", DialectValues(initialView), DialectValues(inCapacity), DialectValues(slots),
     DialectValues(negotiate.DialectView));
 
+VerifyNegotiateResponse();
+
 var directory = new ArrayBufferWriter<byte>();
 var first = new Smb.Wire.FileInfo { Name = "notes.txt", EndOfFile = 72 };
 var second = new Smb.Wire.FileInfo { Name = "照片", EndOfFile = 42 };
@@ -293,6 +295,32 @@ void VerifyContextViews()
     }
 
     static string Describe(IReadOnlyList<NegotiateContext> contexts) => $"{contexts.Count}:{(char)contexts[0].Data.Span[0]}";
+}
+
+void VerifyNegotiateResponse()
+{
+    foreach (ushort dialect in new[] { DialectSMB302, DialectSMB311 })
+    {
+        int total = dialect == DialectSMB311 ? 104 : 67;
+        foreach (int room in new[] { total - 1, total, total + 12 })
+        {
+            var writer = new ArrayBufferWriter<byte>(2 + room);
+            writer.Write<byte>([1, 2]);
+            var tail = writer.GetMemory(room)[..room];
+            tail.Span.Fill(0xcc);
+            "sec"u8.CopyTo(tail.Span[4..]);
+            "abc"u8.CopyTo(tail.Span[56..]);
+            "xyz"u8.CopyTo(tail.Span[61..]);
+            var response = new NegotiateResponse
+            {
+                DialectRevision = dialect,
+                SecurityBuffer = tail.Slice(4, 3),
+                Contexts = new NegotiateContext[] { new(CtxNetname, tail.Slice(56, 3)), new(CtxTransport, tail.Slice(61, 3)) }
+            };
+            response.Append(writer);
+            Expect($"negotiate-response-{dialect:x4}-{room}", Hex(writer.WrittenSpan), Hex(tail.Span));
+        }
+    }
 }
 
 void VerifyResponseAppend(string name, int fixedSize, Action<ArrayBufferWriter<byte>, ReadOnlyMemory<byte>> append)

@@ -218,21 +218,23 @@ public sealed class NegotiateResponse
     public void Append(ArrayBufferWriter<byte> destination)
     {
         const int fixedSize = 64;
+        var contexts = Contexts;
+        int contextCount = contexts.Count;
         var total = checked(fixedSize + SecurityBuffer.Length);
         var contextOffset = 0;
         if (DialectRevision == DialectSMB311)
         {
             contextOffset = Align8(total);
             total = contextOffset;
-            foreach (var context in Contexts)
-                total = checked(total + Align8(8 + context.Data.Length));
+            for (int i = 0; i < contextCount; i++)
+                total = checked(total + Align8(8 + contexts[i].Data.Length));
         }
 
         var body = Reserve(destination, total);
         Put16(body[..2], 65);
         Put16(body[2..4], SecurityMode);
         Put16(body[4..6], DialectRevision);
-        Put16(body[6..8], (ushort)Contexts.Count);
+        Put16(body[6..8], (ushort)contextCount);
         var guid = ServerGuid;
         ((ReadOnlySpan<byte>)guid).CopyTo(body[8..24]);
         Put32(body[24..28], Capabilities);
@@ -248,8 +250,9 @@ public sealed class NegotiateResponse
         if (DialectRevision == DialectSMB311)
         {
             Put32(body[60..64], (uint)(HeaderSize + contextOffset));
-            foreach (var context in Contexts)
+            for (int i = 0; i < contextCount; i++)
             {
+                var context = contexts[i];
                 Put16(body[contextOffset..], context.Type);
                 Put16(body[(contextOffset + 2)..], (ushort)context.Data.Length);
                 context.Data.Span.CopyTo(body[(contextOffset + 8)..]);

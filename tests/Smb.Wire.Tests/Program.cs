@@ -53,6 +53,7 @@ Vector("negotiate-302", negotiate.Append);
 negotiate.DialectRevision = DialectSMB311;
 negotiate.Contexts = [new(CtxPreauthIntegrity, data), new(CtxSigning, new byte[] { 1, 0, 2, 0 })];
 Vector("negotiate-311", negotiate.Append);
+VerifyNegotiateBufferReuse(negotiate);
 
 VerifyNegotiateRequest();
 VerifyDialectViewGrowth();
@@ -638,6 +639,25 @@ static void VerifyNegotiateReuse(byte[] body)
     Fails("wire: negotiate context data truncated", () => request.Parse(body.AsMemory(0, 99)));
     Equal(1, request.Contexts.Count, "a truncated parse exposes only completed contexts");
     Equal(CtxSigning, contexts[1].Type, "a truncated parse leaves the unwritten context unchanged");
+}
+
+static void VerifyNegotiateBufferReuse(NegotiateResponse response)
+{
+    // Use the context collection type supplied by the server on the normal NEGOTIATE path.
+    response.Contexts = response.Contexts.ToList();
+    var buffer = new ArrayBufferWriter<byte>(256);
+    for (int i = 0; i < 256; i++)
+    {
+        buffer.ResetWrittenCount();
+        response.Append(buffer);
+    }
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    for (int i = 0; i < 256; i++)
+    {
+        buffer.ResetWrittenCount();
+        response.Append(buffer);
+    }
+    Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "encoding 256 SMB 3.1.1 responses into reused storage");
 }
 
 static void VerifyDialectViewGrowth()

@@ -45,6 +45,7 @@ func main() {
 	copy(wire.ReadResponseData(buffer, start), "xyz")
 	appended := wire.ReadResponseAppend(buffer[:start], wire.ReadResponseData(buffer, start)[:3])
 	fmt.Printf("read-append-overlap\t%x\n", appended)
+	negotiateResponseExamples()
 	responseAppendExamples("error", 8, func(dst, data []byte) []byte {
 		return (&wire.ErrorResponse{ErrorContextCount: 2, ErrorData: data}).Append(dst)
 	})
@@ -224,6 +225,34 @@ func contextViewExamples() {
 	fmt.Printf("context-segment-grown\t%d:%s\t%d:%s\t%d:%s\t%04x\t%s\t%04x\n",
 		len(initial), initial[0].Data, len(inCapacity), inCapacity[2].Data, len(afterGrowth), afterGrowth[0].Data,
 		slots[0].Type, slots[3].Data, slots[4].Type)
+}
+
+func negotiateResponseExamples() {
+	for _, dialect := range []uint16{wire.DialectSMB302, wire.DialectSMB311} {
+		total := 67
+		if dialect == wire.DialectSMB311 {
+			total = 104 // 64 fixed, three security bytes, padding, two aligned contexts.
+		}
+		for _, room := range []int{total - 1, total, total + 12} {
+			prefix := []byte{1, 2}
+			backing := bytes.Repeat([]byte{0xcc}, len(prefix)+room)
+			copy(backing, prefix)
+			tail := backing[len(prefix):]
+			copy(tail[4:], "sec")
+			copy(tail[56:], "abc")
+			copy(tail[61:], "xyz")
+			r := wire.NegotiateResponse{
+				DialectRevision: dialect,
+				SecurityBuffer:  tail[4:7],
+				Contexts: []wire.NegotiateContext{
+					{Type: wire.CtxNetname, Data: tail[56:59]},
+					{Type: wire.CtxTransport, Data: tail[61:64]},
+				},
+			}
+			response := r.Append(backing[:len(prefix)])
+			fmt.Printf("negotiate-response-%04x-%d\t%x\t%x\n", dialect, room, response, tail)
+		}
+	}
 }
 
 func responseAppendExamples(name string, fixed int, appendResponse func([]byte, []byte) []byte) {
