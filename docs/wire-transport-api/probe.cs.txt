@@ -72,6 +72,11 @@ long before = GC.GetAllocatedBytesForCurrentThread();
 ReserveAndCommit(destination);
 Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "caller-owned READ reservation allocations");
 
+VerifyGrowableRead("exact", encoded, reservedSize);
+VerifyGrowableRead("spare", encoded, reservedSize + 12);
+VerifyGrowableRead("empty", [], 0);
+VerifyGrowableRead("growth", encoded, HeaderSize + 4);
+
 var body = Convert.FromHexString(examples["negotiate-body"][0]);
 var negotiate = new NegotiateRequest();
 negotiate.Parse(body);
@@ -169,6 +174,47 @@ static void ReserveAndCommit(Memory<byte> buffer)
         var reservation = WireResponses.ReadResponseAlloc(buffer, HeaderSize, 8);
         "abc"u8.CopyTo(WireResponses.ReadResponseData(reservation, HeaderSize).Span);
         WireResponses.ReadResponseSetCount(reservation, HeaderSize, 3);
+    }
+}
+
+void VerifyGrowableRead(string name, ReadOnlySpan<byte> prefix, int capacity)
+{
+    const int guardSize = 3;
+    const int length = 8;
+    int start = prefix.Length;
+    int payloadOffset = start + 16;
+    var backing = new byte[capacity + 2 * guardSize];
+    backing.AsSpan().Fill(0xff);
+    Memory<byte> storage = capacity == 0 ? default : backing.AsMemory(guardSize, capacity);
+    prefix.CopyTo(storage.Span);
+    var original = storage;
+
+    var reservation = WireResponses.ReadResponseAlloc(ref storage, start, length);
+    Equal(storage[..(payloadOffset + length)], reservation, $"{name} reservation aliases current storage");
+    string initial = Hex(reservation.Span);
+    var data = WireResponses.ReadResponseData(reservation, start);
+    Equal(storage.Slice(payloadOffset, length), data, $"{name} payload aliases current storage");
+    "abcdefgh"u8.CopyTo(data.Span);
+    var committed = WireResponses.ReadResponseSetCount(reservation, start, 3);
+    Equal(storage[..(payloadOffset + 3)], committed, $"{name} commit aliases current storage");
+    Expect($"read-alloc-{name}", storage.Equals(original) ? "true" : "false", data.Length.ToString(),
+        initial, Hex(committed.Span), Hex(reservation.Span), Hex(original.Span));
+    Equal("ffffff", Hex(backing.AsSpan(0, guardSize)), $"{name} leading guard");
+    Equal("ffffff", Hex(backing.AsSpan(guardSize + capacity, guardSize)), $"{name} trailing guard");
+
+    GrowableReserveAndCommit(storage, start);
+    long before = GC.GetAllocatedBytesForCurrentThread();
+    GrowableReserveAndCommit(storage, start);
+    Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, $"{name} READ reuse allocations");
+}
+
+static void GrowableReserveAndCommit(Memory<byte> storage, int start)
+{
+    for (int i = 0; i < 1024; i++)
+    {
+        var reservation = WireResponses.ReadResponseAlloc(ref storage, start, 8);
+        "abc"u8.CopyTo(WireResponses.ReadResponseData(reservation, start).Span);
+        WireResponses.ReadResponseSetCount(reservation, start, 3);
     }
 }
 

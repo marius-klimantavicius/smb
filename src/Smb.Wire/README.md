@@ -9,13 +9,15 @@ This project ports the `smb/wire` package of `sonroyaalmerol/go-smb-server` at `
 | `ErrorResponse`, `NegotiateContext`, `NegotiateRequest`, `NegotiateResponse` | Same type names. |
 | Types in `session.go` and `fileops.go` | Same type and member names. The 16-byte GUID, file ID, and signature fields use `WireId`. |
 | Struct `Parse` and `Append` methods | `Parse` throws `WireFormatException` with the Go error text. `Append` extends the provided `ArrayBufferWriter<byte>`. |
-| `ReadResponseAppend`, `ReadResponseAlloc`, `ReadResponseData`, `ReadResponseSetCount` | Same names on `WireResponses`. Reserve writable storage, fill the data span, and commit the actual count before writing anything else to the same writer. |
+| `ReadResponseAppend`, `ReadResponseAlloc`, `ReadResponseData`, `ReadResponseSetCount` | Same names on `WireResponses`. Reserve writable storage, fill the payload, and commit the actual count. |
 | `WriteResponseAppend`, `QueryInfoResponseAppend`, `SetInfoResponseAppend`, `FlushResponseAppend`, `FileAllInformationAppend`, `LockResponseAppend`, `IoctlResponseAppend` | Same names on `WireResponses`. |
 | `FileInfo`, `UTF16FromBytes`, `UTF16ToBytes`, `AppendFileDirInfo`, `AppendFileIdBothDirInfo`, `SetNextEntryOffset` | `FileInfo` and static methods on `FileSystemInformation` with .NET-style `Utf16` casing. Directory append methods return the offset into the passed writer. |
 | `TimeToFiletime`, `FiletimeToTime` | Methods on `Filetime`. The inverse returns `FiletimeTimestamp`, which preserves the full Unix timestamp. Use `ToDateTimeOffset` or `TryToDateTimeOffset` for representable dates. |
 | `NTError`, `NewNTError`, `Error` | `NtStatusException`, its public constructor, and its `Message` property. |
 
 Variable-length request fields and negotiate context data borrow the supplied message through `ReadOnlyMemory<byte>`. Keep that memory available through the last use of a parsed field. The SMB 3.1.1 negotiate request receives the body alone. Session and file request parsers receive the entire SMB message.
+
+Pass `ref Memory<byte>` and a prefix length to `ReadResponseAlloc` to reuse caller-owned storage or replace it with a larger buffer containing the prefix. The returned view includes the entire reservation. `ReadResponseSetCount` returns the committed slice, and the storage variable retains its full capacity for reuse. With `ArrayBufferWriter<byte>`, commit the actual count before writing anything else to the writer.
 
 Set `NegotiateRequest.Dialects` and `Contexts` to construct a request model or replace its ordered offers after parsing. Use a `NegotiateContext` constructor or a `with` expression to supply a new context value. Assigning a collection keeps the supplied instance and its payloads. Parsing overwrites array entries and clears and refills writable context lists. Read-only context collections are replaced with a list. Parsed context `Data` views borrow the new message and reflect changes to its bytes.
 

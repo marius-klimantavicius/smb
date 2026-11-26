@@ -93,6 +93,7 @@ Vector("read-allocated", writer =>
     data.CopyTo(ReadResponseData(response.Span));
     ReadResponseSetCount(writer, response.Span, data.Length);
 });
+VerifyGrowableReadResponse();
 Vector("write", writer => WriteResponseAppend(writer, 5));
 Vector("query-info", writer => QueryInfoResponseAppend(writer, data));
 Vector("set-info", SetInfoResponseAppend);
@@ -225,6 +226,38 @@ Equal(1UL, Filetime.TimeToFiletime(wrapped));
 Equal(ulong.MaxValue, Filetime.TimeToFiletime(Filetime.FiletimeToTime(ulong.MaxValue)));
 Equal(vectors["filetime-nanos"], Filetime.TimeToFiletime(new FiletimeTimestamp(1, 567)).ToString());
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+
+void VerifyGrowableReadResponse()
+{
+    const int start = 3;
+    const int length = 8;
+    byte[] expected = Bin("read-allocated");
+    Memory<byte> storage = expected[..start];
+    var original = storage;
+
+    Throws<ArgumentOutOfRangeException>(() => ReadResponseAlloc(ref storage, -1, length));
+    Throws<ArgumentOutOfRangeException>(() => ReadResponseAlloc(ref storage, start + 1, length));
+    Throws<ArgumentOutOfRangeException>(() => ReadResponseAlloc(ref storage, start, -1));
+    Throws<OverflowException>(() => ReadResponseAlloc(ref storage, start, int.MaxValue - 16));
+    Equal(original, storage, "invalid READ reservations leave the supplied storage in place");
+    Equal(true, storage.Span.SequenceEqual(expected.AsSpan(0, start)), "invalid reservations preserve the prefix bytes");
+
+    var reservation = ReadResponseAlloc(ref storage, start, length);
+    data.CopyTo(ReadResponseData(reservation, start).Span);
+    string reserved = Convert.ToHexString(reservation.Span);
+    Throws<ArgumentOutOfRangeException>(() => ReadResponseSetCount(reservation, start, -1));
+    Throws<ArgumentOutOfRangeException>(() => ReadResponseSetCount(reservation, start, length + 1));
+    Equal(reserved, Convert.ToHexString(reservation.Span), "invalid counts preserve the entire reservation");
+    var committed = ReadResponseSetCount(reservation, start, data.Length);
+    Equal(true, committed.Span.SequenceEqual(expected), "READ commit after invalid counts matches the Go vector");
+
+    var grown = storage;
+    var empty = ReadResponseAlloc(ref storage, start, 0);
+    Equal(grown, storage, "shorter reservations reuse grown storage");
+    Equal(0, ReadResponseData(empty, start).Length, "zero-byte payload");
+    Throws<ArgumentOutOfRangeException>(() => ReadResponseSetCount(empty, start, 1));
+    Equal(empty, ReadResponseSetCount(empty, start, 0), "zero-byte commit");
+}
 
 void VerifyNegotiateRequest()
 {
@@ -403,6 +436,20 @@ static void Fails(string message, Action action)
     }
 
     throw new InvalidOperationException($"Expected wire failure {message}");
+}
+
+static void Throws<T>(Action action) where T : Exception
+{
+    try
+    {
+        action();
+    }
+    catch (T)
+    {
+        return;
+    }
+
+    throw new InvalidOperationException($"Expected {typeof(T).Name}");
 }
 
 static byte[] Packet(int fixedLength, ushort structureSize, ReadOnlySpan<byte> payload)

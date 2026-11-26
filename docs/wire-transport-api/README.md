@@ -48,7 +48,7 @@ The session and file-operation request parsers take the full SMB message. On reu
 | Go symbols | Public managed mapping |
 | --- | --- |
 | `NewHeader`, `NewNTError` | `Header.Create(ushort)`, `new NtStatusException(uint)` |
-| `ReadResponseAppend`, `ReadResponseAlloc`, `ReadResponseData`, `ReadResponseSetCount` | Same names on `WireResponses`. The `Memory<byte>` overloads expose the packet including its reserved payload immediately. `ReadResponseSetCount` returns a shorter slice of the same buffer. The `ArrayBufferWriter<byte>` overloads advance the writer by the actual count at commit. |
+| `ReadResponseAppend`, `ReadResponseAlloc`, `ReadResponseData`, `ReadResponseSetCount` | Same names on `WireResponses`. Pass storage by `ref` for automatic growth or by value for a fixed-capacity reservation. The memory overloads expose the reservation immediately and `ReadResponseSetCount` returns the committed slice. The `ArrayBufferWriter<byte>` overloads advance the writer by the actual count at commit. |
 | `WriteResponseAppend`, `QueryInfoResponseAppend`, `SetInfoResponseAppend`, `FlushResponseAppend`, `FileAllInformationAppend`, `LockResponseAppend`, `IoctlResponseAppend` | Same names on `WireResponses`. |
 | `UTF16FromBytes`, `UTF16ToBytes`, `AppendFileDirInfo`, `AppendFileIdBothDirInfo`, `SetNextEntryOffset` | On `FileSystemInformation`, with `Utf16` casing. Directory appenders return the entry offset in the writer. `SetNextEntryOffset` accepts the writer or a writable span. |
 | `TimeToFiletime`, `FiletimeToTime` | On `Filetime`. Encode either `DateTimeOffset` or `FiletimeTimestamp`. Decode to `FiletimeTimestamp`, with `TryToDateTimeOffset` for values in the .NET calendar. |
@@ -68,10 +68,28 @@ The session and file-operation request parsers take the full SMB message. On reu
 
 After you dispose a frame, a complete frame already buffered in the pipe is available to the next read while the writer is idle and open. This applies whether the previous payload was borrowed from the pipe or assembled across multiple reads.
 
+## Caller-owned READ responses
+
+Go passes a prefix slice to `ReadResponseAlloc`. In .NET, pass the writable storage by `ref` and give the prefix length as `start`. The storage can be a `Memory<byte>` slice, and its `Length` is the available capacity. Use `default` storage with `start` equal to zero to begin without a buffer.
+
+```csharp
+int start = WireConstants.HeaderSize;
+Memory<byte> storage = new byte[start];
+var header = Header.Create(WireConstants.CmdRead);
+header.Flags = WireConstants.FlagServerToRedir;
+header.EncodeAt(storage.Span);
+Memory<byte> reservation = WireResponses.ReadResponseAlloc(ref storage, start, 8);
+"abc"u8.CopyTo(WireResponses.ReadResponseData(reservation, start).Span);
+Memory<byte> packet = WireResponses.ReadResponseSetCount(reservation, start, 3);
+```
+
+The reservation includes the prefix, the 16-byte READ body, and the full reserved payload. Exact-fit and spare-capacity calls reuse the supplied memory. Growth allocates a new buffer, copies the prefix, and updates `storage`. Earlier views of the old buffer still refer to that buffer. Keep `storage` for later reservations and use `packet` as the committed packet view.
+
+The pinned Go oracle and the standalone NuGet consumer compare exact fit, spare capacity, empty storage, and growth with a prefix. They match the initial bytes, the writable payload length, the committed bytes, the earlier reservation view, and which backing storage received the writes. Both commit by updating the count in the READ body and returning the committed slice. Earlier views of that reservation keep their lengths and see the updated bytes. The managed `ReadResponseSetCount` accepts counts from zero through the reserved payload length and preserves the reservation when a count is invalid. The consumer also measures zero managed allocations for repeated reservations and commits once capacity is sufficient. [Pinned READ helpers](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/wire/fileops.go#L173-L193)
+
 ## Ordinary-use differences and priority
 
 - The pinned Go probe and the public managed consumer parse a valid SMB 3.1.1 request, replace the ordered dialect and context collections, and observe a salt edit through the context's data. In C#, construct each context with its type and borrowed payload. Callers that own the payload can edit it through their writable memory.
-- For immediate visibility, pass a caller-owned `Memory<byte>` with capacity for the prefix, the 16-byte READ body, and the reserved payload. Use the same prefix length for `ReadResponseAlloc`, `ReadResponseData`, and `ReadResponseSetCount`. Commit accepts counts up to the reserved payload length. Existing views keep their length and see the updated count in the READ body. The Go example reserves eight bytes and commits three. The separate .NET consumer verifies the bytes before and after commit, shared backing memory, a retry after an invalid count, and zero managed allocations when reserving and committing in a reused buffer. Go can grow its slice when the capacity is too small. Use the managed `ArrayBufferWriter<byte>` overload for automatic growth and commit-time visibility through `WrittenCount`.
 - Both `NTError.Error()` and `NtStatusException.Message` format the current value of the writable `Status` field or property. The consumer verifies the same exception before and after changing its status. Go also exposes `SMB2ProtocolId` as a writable package variable used by header creation, parsing, and encoding. The managed API fixes the ID to the standard SMB2 bytes.
 - The chained directory encoders produced the same entry offsets and exact bytes, including the last entry's zero offset. The filename converters matched for a name with CJK characters and an emoji, including the pinned truncation of the supplementary scalar. The pre-Unix FILETIME example preserves the pinned unsigned decode result in `FiletimeTimestamp` and round-trips its original value. This decoded timestamp exceeds the `DateTimeOffset` calendar.
 - The Go and managed consumers read the same fragmented READ and coalesced READ and ECHO frames and wrote the same framed ECHO bytes. The managed probe verifies cancellation and retry after a partial header and body, lease disposal, and a retained copy. `GetPayloadMemory()` borrows single-segment data directly and caches one pooled copy for a multi-segment frame. Use `Payload` to process a sequence without that copy. Keep the frame and connection alive through the last use of the view or any wire field parsed from it. For bytes that must outlive the frame or be writable, take a copy with `Payload.ToArray()`.
@@ -80,7 +98,7 @@ After you dispose a frame, a complete frame already buffered in the pipe is avai
 
 ## Regenerate
 
-Run in Bash from the managed repository root with .NET 10 and set `upstream` to a Git checkout containing the pinned commit. The inventory reads Git objects directly. The oracle imports packages from an archive of the same commit. The managed probe builds in a separate console project with public project references.
+Run in Bash from the managed repository root with .NET 10 and set `upstream` to a Git checkout containing the pinned commit. The inventory reads Git objects directly. The oracle imports packages from an archive of the same commit. The managed probe builds in a separate console project using freshly packed NuGet packages and an isolated package cache.
 
 ```sh
 set -e
@@ -90,16 +108,21 @@ upstream=/path/to/go-smb-server
 audit="$repo/docs/wire-transport-api"
 scratch=$(mktemp -d)
 revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
+version=1.0.0-audit
 
 GOTOOLCHAIN=go1.26.0 go run "$audit/inventory.go" "$upstream" > "$scratch/go-api.tsv"
 mkdir "$scratch/go"
 git --no-replace-objects -C "$upstream" archive "$revision" | tar -x -C "$scratch/go"
 (cd "$scratch/go" && GOTOOLCHAIN=go1.26.0 go run -mod=readonly "$audit/oracle.go") > "$scratch/examples.tsv"
 
+dotnet pack src/Smb.Wire/Smb.Wire.csproj --configuration Release --output "$scratch/packages" -p:PackageVersion="$version"
+dotnet pack src/Smb.Transport/Smb.Transport.csproj --configuration Release --output "$scratch/packages" -p:PackageVersion="$version"
 dotnet new console --output "$scratch/managed" --framework net10.0 --no-restore
 cp "$audit/probe.cs.txt" "$scratch/managed/Program.cs"
-dotnet add "$scratch/managed" reference "$repo/src/Smb.Wire/Smb.Wire.csproj" "$repo/src/Smb.Transport/Smb.Transport.csproj"
-dotnet run --project "$scratch/managed" --configuration Release -- \
+dotnet add "$scratch/managed" package Smb.Wire --version "$version" --no-restore
+dotnet add "$scratch/managed" package Smb.Transport --version "$version" --no-restore
+dotnet restore "$scratch/managed" --source "$scratch/packages" --packages "$scratch/nuget-cache"
+dotnet run --project "$scratch/managed" --configuration Release --no-restore -- \
   "$scratch/go-api.tsv" "$scratch/examples.tsv" "$scratch/mapped-api.tsv"
 ```
 

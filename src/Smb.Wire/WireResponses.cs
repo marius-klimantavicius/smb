@@ -49,9 +49,38 @@ public static class WireResponses
         return packet;
     }
 
+    /// <summary>
+    /// Reserves a READ body and payload after the first <paramref name="start"/> bytes of a
+    /// caller-owned buffer. If the reservation exceeds the buffer length, replaces
+    /// <paramref name="destination"/> with a new buffer containing the existing prefix.
+    /// </summary>
+    /// <param name="destination">Writable storage, or default memory for an empty prefix.</param>
+    /// <param name="start">The prefix length within the supplied storage.</param>
+    /// <param name="length">The number of payload bytes to reserve.</param>
+    /// <returns>A writable view containing the prefix, the 16-byte body, and the reserved payload.</returns>
+    public static Memory<byte> ReadResponseAlloc(ref Memory<byte> destination, int start, int length)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(start);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(start, destination.Length);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        var requiredLength = checked(start + ReadFixedSize + length);
+
+        var buffer = destination;
+        if (requiredLength > buffer.Length)
+        {
+            buffer = new byte[requiredLength];
+            destination[..start].CopyTo(buffer);
+        }
+
+        var packet = buffer[..requiredLength];
+        InitializeReadResponse(packet.Span[start..], start, length);
+        destination = buffer;
+        return packet;
+    }
+
     public static Span<byte> ReadResponseData(Span<byte> response) => response[ReadFixedSize..];
 
-    /// <summary>Gets the writable payload of a packet returned by the caller-owned buffer overload.</summary>
+    /// <summary>Gets the writable payload of a packet returned by a caller-owned buffer overload.</summary>
     public static Memory<byte> ReadResponseData(Memory<byte> packet, int start) => packet[start..][ReadFixedSize..];
 
     public static void ReadResponseSetCount(ArrayBufferWriter<byte> destination, Span<byte> response, int count)

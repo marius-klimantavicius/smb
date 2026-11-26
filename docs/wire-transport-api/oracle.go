@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -44,6 +45,10 @@ func main() {
 	copy(wire.ReadResponseData(buffer, start), "xyz")
 	appended := wire.ReadResponseAppend(buffer[:start], wire.ReadResponseData(buffer, start)[:3])
 	fmt.Printf("read-append-overlap\t%x\n", appended)
+	readReservationExample("exact", headerBytes, start+16+8)
+	readReservationExample("spare", headerBytes, start+16+8+12)
+	readReservationExample("empty", nil, 0)
+	readReservationExample("growth", headerBytes, start+4)
 
 	// One SMB 3.1.1 dialect and one preauthentication context (SHA-512, 32-byte salt).
 	body := make([]byte, 88)
@@ -104,6 +109,23 @@ func main() {
 	echo.SessionId = 7
 	echoMessage := append(echo.Append(nil), 4, 0, 0, 0)
 	transportExamples(read, echoMessage)
+}
+
+func readReservationExample(name string, prefix []byte, capacity int) {
+	var storage []byte
+	if capacity != 0 {
+		storage = bytes.Repeat([]byte{0xff}, capacity)
+		copy(storage, prefix)
+	}
+	start := len(prefix)
+	reserved := wire.ReadResponseAlloc(storage[:start:capacity], 8)
+	reused := len(storage) != 0 && &reserved[0] == &storage[0]
+	initial := fmt.Sprintf("%x", reserved)
+	data := wire.ReadResponseData(reserved, start)
+	copy(data, "abcdefgh")
+	committed := wire.ReadResponseSetCount(reserved, start, 3)
+	fmt.Printf("read-alloc-%s\t%t\t%d\t%s\t%x\t%x\t%x\n",
+		name, reused, len(data), initial, committed, reserved, storage)
 }
 
 func transportExamples(read, echo []byte) {
