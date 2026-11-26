@@ -42,6 +42,9 @@ func main() {
 	read = wire.ReadResponseSetCount(read, start, 3)
 	fmt.Printf("read\t%d\t%x\n", allocatedLength, read)
 	fmt.Printf("read-reserved-after-commit\t%x\n", reserved)
+	copy(wire.ReadResponseData(buffer, start), "xyz")
+	appended := wire.ReadResponseAppend(buffer[:start], wire.ReadResponseData(buffer, start)[:3])
+	fmt.Printf("read-append-overlap\t%x\n", appended)
 	responseAppendExamples("error", 8, func(dst, data []byte) []byte {
 		return (&wire.ErrorResponse{ErrorContextCount: 2, ErrorData: data}).Append(dst)
 	})
