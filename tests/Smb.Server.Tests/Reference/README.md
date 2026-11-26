@@ -98,6 +98,19 @@ On native NTFS, the Go server and managed `960d2ef` each passed all 12 cases on 
 
 For the native replay, build the Go test package described above with `GOOS=windows GOARCH=amd64 GOTOOLCHAIN=go1.26.0 go test -c -o oracle.exe ./smb/server` and publish `tests/Smb.Server.Tests` for `win-x64`. Run `oracle.exe '-test.v' '-test.run=^TestPortCreateDispositions$'` from PowerShell in the guest for the Go server. For the managed replay, start `Smb.Server.Tests.exe --serve-go-fixture <temporary-NTFS-directory>`, set `SMB_FIXTURE_ROOT` to that directory and `SMB_FIXTURE_ENDPOINT` to the printed loopback address, then run the same oracle again. The client uses the fixture's SMB connection for each operation and checks the resulting file directly on NTFS.
 
+## CREATE with FILE_DIRECTORY_FILE on Linux
+
+The same fixture checks all six dispositions with `FILE_DIRECTORY_FILE` set. On Linux x64 ext4, Go `d07dc723` and C# `9dd0cd6` matched in all 18 cases. Every request on an absent path left an empty directory on disk, including the four requests that returned an error. Every request on an existing directory preserved its child file and contents. [Fixture](create_dispositions_test.go)
+
+| Disposition | Absent path | Existing directory | Existing regular file containing `seed` |
+| --- | --- | --- | --- |
+| OPEN, OPEN_IF | Success, opened | Success, opened | Success, opened, kept `seed` |
+| CREATE | Name collision | Name collision | Name collision, kept `seed` |
+| SUPERSEDE, OVERWRITE_IF | Access denied | Access denied | Success, overwritten, truncated to zero |
+| OVERWRITE | Access denied | Access denied | Success, opened, truncated to zero |
+
+The fixture checks the CREATE action, attributes, allocation size and EOF against the resulting entry. Successful directory handles enumerated the child or returned `STATUS_NO_MORE_FILES` for a new empty directory. Successful regular-file handles read `seed` or reported EOF after truncation. WRITE returned `STATUS_ACCESS_DENIED` on each regular-file handle. All nine returned handles closed successfully.
+
 ## Rename and delete-on-close sharing
 
 Copy `rename_delete_sharing_test.go` and `directory_pages_test.go` into `smb/server` in the pinned checkout. Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -v -run '^TestPortRenameDeleteSharing$' ./smb/server` against Go. The repository's `compare-pinned-go.sh` replays the fixture against the managed server on Linux. For native Windows, use the same cross-compile and loopback procedure as the CREATE fixture with `'-test.run=^TestPortRenameDeleteSharing$'`. [Fixture](rename_delete_sharing_test.go)
