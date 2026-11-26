@@ -343,6 +343,10 @@ if (!ReferenceEquals(echoed, echoInput) || echoed is not [8] || pipeRequest[0] !
 if (echoProcessor.ProcessPipeOrNull([]) is not null || echoInput is not null)
     throw new InvalidOperationException("Expected an empty transaction to pass null to the echo callback.");
 echoHandle.Close();
+var cause = new System.IO.EndOfStreamException();
+var partialRead = new HandleIoException(2, cause);
+if (partialRead.BytesTransferred != 2 || !ReferenceEquals(partialRead.InnerException, cause))
+    return 1;
 var entry = new Smb.Server.Vfs.FileInfo("plain", 42, false, 0, default, default, default, default);
 if (new Smb.Server.Vfs.FileInfo { Name = "plain", Size = 42 } != entry ||
     new Smb.Server.Vfs.FileInfo().GetUtf8NameBytes().Length != 0)

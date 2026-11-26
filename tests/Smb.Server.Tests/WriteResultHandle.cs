@@ -26,7 +26,7 @@ internal sealed class WriteResultHandle : IHandle
         {
             failAfterPrefix = false;
             file[4] = buffer[0];
-            throw new IOException("Storage write failed.", new AggregateException(new EndOfStreamException(), new FileNotFoundException()));
+            throw new HandleIoException(1, new AggregateException(new EndOfStreamException(), new FileNotFoundException()));
         }
         if (offset == 6)
             throw new EndOfStreamException();

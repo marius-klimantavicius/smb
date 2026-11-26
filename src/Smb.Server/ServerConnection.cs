@@ -454,22 +454,25 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         };
     }
 
-    private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception
+    private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception =>
+        FindCause(error, matches) is not null;
+
+    private static T? FindCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception
     {
         while (error is not null)
         {
             if (error is T cause && (matches is null || matches(cause)))
-                return true;
+                return cause;
             if (error is AggregateException group)
             {
                 foreach (var inner in group.InnerExceptions)
-                    if (HasCause(inner, matches))
-                        return true;
-                return false;
+                    if (FindCause(inner, matches) is { } found)
+                        return found;
+                return null;
             }
             error = error.InnerException;
         }
-        return false;
+        return null;
     }
 
     private static IEnumerable<Vfs.FileInfo> EnumerateBackend(IHandle handle, string pattern, CancellationToken cancellationToken)

@@ -76,6 +76,8 @@ The local share can open existing files and directories through a relative symbo
 
 `LocalBackend` and `PipeBackend` handles implement the optional `IReadResultHandle` interface. Its `ReadWithResult` method exposes `BytesRead` and `IsEndOfFile` from the same read. A short local file read can carry data and EOF, and an idle pipe can return zero bytes while remaining open. The server calls `ReadWithResult` when available and falls back to `IHandle.Read` for other backends. An SMB READ returns available data on a short read and `STATUS_END_OF_FILE` when the count is zero.
 
+A custom handle can throw `HandleIoException(count, cause)` to report partial progress together with a storage error. For a READ whose cause includes `EndOfStreamException`, the server returns the reported prefix, even if the backend also reports another error. A zero-byte EOF returns `STATUS_END_OF_FILE`. Other read errors discard the staged bytes. WRITE maps the error to a status even when the backend already accepted a prefix. The backend's caller can inspect `BytesTransferred` and `InnerException`.
+
 ## Loopback checks
 
 Run the dependency-free server and VFS checks with `dotnet run --project tests/Smb.Server.Tests` and `dotnet run --project tests/Smb.Server.Vfs.Tests` from the repository root. To run the pinned Go tests against the C# endpoints, pass the pinned server checkout to `tests/Smb.Server.Tests/compare-pinned-go.sh`. The comparison uses Go 1.26.0, Python 3, temporary loopback shares, and a synthetic Kerberos keytab. It preserves the upstream packet sequences and assertions and overlays endpoint and backend seeding helpers.

@@ -404,7 +404,11 @@ internal sealed partial class ServerConnection
         catch (Exception error) when (IsBackendError(error, cancellationToken))
         {
             // READ handles EOF before translating other backend errors, even when several causes are present.
-            return Error(output, HasCause<EndOfStreamException>(error) ? StatusEndOfFile : ToStatus(error));
+            if (!HasCause<EndOfStreamException>(error))
+                return Error(output, ToStatus(error));
+            length = FindCause<HandleIoException>(error)?.BytesTransferred ?? 0;
+            if (length > data.Length)
+                return Error(output, StatusInvalidParameter);
         }
         if (length == 0)
             return Error(output, StatusEndOfFile);

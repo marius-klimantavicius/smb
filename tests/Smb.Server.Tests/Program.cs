@@ -375,6 +375,9 @@ static async Task BackendFailures()
     await client.ReadAsync(eofId, 8, offset: 3, expectedStatus: StatusObjectNameNotFound);
     var failedAfterCopy = await client.ReadAsync(eofId, 8, offset: 4, expectedStatus: StatusObjectNameNotFound);
     Check(failedAfterCopy.Body.Length == 8 && ReadUInt32LittleEndian(failedAfterCopy.Body[4..]) == 0);
+    await client.ReadAsync(eofId, 8, offset: 5, expectedStatus: StatusInvalidParameter);
+    var retryRead = await client.ReadAsync(eofId, 1);
+    Check(retryRead.Body[16..].SequenceEqual("a"u8));
     await client.CloseAsync(eofId);
 
     var directory = await client.CreateAsync("", FileOpen);
@@ -742,17 +745,23 @@ internal sealed class CustomErrorBackend : IBackend
         {
             if (path != "read-status")
                 return new(Read(offset, buffer, cancellationToken), false);
+            var missing = new FileNotFoundException();
             if (offset == 0)
             {
                 var final = "ab"u8[..Math.Min(2, buffer.Length)];
                 final.CopyTo(buffer);
-                return new(final.Length, true);
+                throw Context(new HandleIoException(final.Length, new AggregateException(missing, new EndOfStreamException())));
             }
-            var missing = new FileNotFoundException();
             if (offset == 2)
                 throw Context(new AggregateException(missing, new EndOfStreamException()));
+            if (offset == 5)
+                throw new HandleIoException(buffer.Length + 1, new EndOfStreamException());
             if (offset == 4)
-                "xy"u8[..Math.Min(2, buffer.Length)].CopyTo(buffer);
+            {
+                var prefix = "xy"u8[..Math.Min(2, buffer.Length)];
+                prefix.CopyTo(buffer);
+                throw new HandleIoException(prefix.Length, missing);
+            }
             throw Context(missing);
         }
 
