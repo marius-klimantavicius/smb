@@ -203,6 +203,21 @@ static void RecursivePathComponents()
             Check(Throws<IOException>(() => backend.Remove(path)).HResult == notDirectory);
     }
 
+    if (OperatingSystem.IsWindows())
+    {
+        var used = DriveInfo.GetDrives().Select(drive => char.ToUpperInvariant(drive.Name[0])).ToHashSet();
+        for (char letter = 'Z'; letter >= 'A'; letter--)
+        {
+            if (used.Contains(letter))
+                continue;
+            string missingRoot = $@"{letter}:\smb-vfs-{Guid.NewGuid():N}";
+            var unavailable = new LocalBackend(missingRoot);
+            var error = Throws<DirectoryNotFoundException>(() => unavailable.Mkdir("child/leaf"));
+            Check(error.HResult == unchecked((int)0x80070003) && error.Message.Contains(missingRoot, StringComparison.Ordinal));
+            break;
+        }
+    }
+
     Throws<UnauthorizedAccessException>(() => backend.Remove(""));
     Check(File.ReadAllText(Path.Combine(root, "marker")) == "keep");
     backend.Remove("marker");

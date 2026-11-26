@@ -156,8 +156,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         FileAttributes? attributes;
         while ((attributes = GetAttributes(path)) is null)
         {
+            string? parent = Path.GetDirectoryName(path);
+            if (parent is null)
+                throw new DirectoryNotFoundException(missing is { Count: > 0 } ? missing.Peek() : path);
             missing?.Push(path);
-            path = Path.GetDirectoryName(path)!;
+            path = parent;
         }
         // File.GetAttributes can report a missing path for children of a regular file.
         ThrowIfNotDirectory(path, attributes);
