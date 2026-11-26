@@ -25,6 +25,18 @@ The fixtures cover local reads that fill the buffer, reads that return bytes wit
 
 Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps$' -v ./smb/vfs` in the pinned checkout to verify that access-only and creation-only metadata updates retain the filesystem's current mtime. The managed command above also tests the exact handle and listing metadata and the two partial update forms on 64-bit Linux and macOS. [Platform evidence](../../../docs/ordinary-smb-api-behavior.md#macos-evidence)
 
+## Closed local handles
+
+Copy `local_closed_handle_test.go` into `smb/vfs` in the pinned Go checkout. Run the Go command from that checkout and the managed commands from this repository's root.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalClosedHandle$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
+dotnet run --project tests/Smb.Server.Tests -c Release
+```
+
+The fixtures use disposable files and read fresh data and metadata by path between calls. For Windows, use the cross-compile and self-contained publish commands below, with `'-test.run=^TestPortLocalClosedHandle$'` for the Go executable. [Comparison and results](../../../docs/ordinary-smb-api-behavior.md#closed-local-handles)
+
 ## Windows file and directory metadata
 
 Copy `local_metadata_windows_test.go` into `smb/vfs` in the pinned checkout. Run the first command in that checkout on an NTFS volume with Go 1.26.0. Run the second from the managed repository with .NET 10.

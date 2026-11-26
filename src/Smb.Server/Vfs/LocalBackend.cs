@@ -469,9 +469,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             ArgumentNullException.ThrowIfNull(request);
             lock (paths)
             {
-                CheckOpen();
                 if (request.EndOfFile.HasValue)
                 {
+                    CheckOpen();
                     if (file is null || !file.CanWrite)
                         throw new UnauthorizedAccessException("The handle is read-only.");
                     RandomAccess.SetLength(file.SafeFileHandle, request.EndOfFile.Value);
@@ -481,7 +481,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     request.LastAccessTime.HasValue || request.LastWriteTime.HasValue)
                 {
                     CheckPath(path);
-                    LocalFileTimes.Set(path, file?.SafeFileHandle ?? directory!, file is null, request);
+                    var handle = _closed ? null : file?.SafeFileHandle ?? directory;
+                    bool isDirectory = _closed && OperatingSystem.IsWindows()
+                        ? File.GetAttributes(path).HasFlag(FileAttributes.Directory)
+                        : file is null;
+                    LocalFileTimes.Set(path, handle, isDirectory, request);
                 }
                 if ((request.Attributes.GetValueOrDefault() & 0x02) != 0)
                 {
@@ -498,7 +502,6 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             lock (paths)
             {
-                CheckOpen();
                 if (path == root)
                     throw new UnauthorizedAccessException("The share root cannot be renamed.");
 
@@ -517,6 +520,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 string destination = Path.Combine(parent, destinationName);
                 if (source == destination)
                 {
+                    if (_closed)
+                        File.GetAttributes(source);
                     if (!replaceIfExists)
                         throw new ObjectNameCollisionException(newPath);
                     return;
@@ -525,9 +530,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 FileAttributes? attributes = GetAttributes(destination);
                 if (!replaceIfExists && attributes.HasValue)
                     throw new ObjectNameCollisionException(newPath);
+                // After close, the original path may identify a different kind of entry.
+                bool isDirectory = _closed ? File.GetAttributes(source).HasFlag(FileAttributes.Directory) : file is null;
                 if (linkPath is not null && !OperatingSystem.IsWindows())
                     MoveUnixDirectory(source, destination);
-                else if (file is not null)
+                else if (!isDirectory)
                     File.Move(source, destination, replaceIfExists);
                 else
                 {

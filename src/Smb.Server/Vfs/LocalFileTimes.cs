@@ -9,23 +9,23 @@ internal static class LocalFileTimes
 {
     private const long NanosecondsPerSecond = 1_000_000_000;
 
-    public static void Set(string path, SafeFileHandle handle, bool directory, SetInfoRequest request)
+    public static void Set(string path, SafeFileHandle? handle, bool directory, SetInfoRequest request)
     {
         bool useUnixTimes = Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
         if (!useUnixTimes && request.CreationTimestamp is null && request.LastAccessTimestamp is null &&
             request.LastWriteTimestamp is null)
         {
-            var modified = File.GetLastWriteTimeUtc(handle);
+            var modified = handle is null ? DateTime.UtcNow : File.GetLastWriteTimeUtc(handle);
             SetPathTimes(path, directory, request.LastAccessTime?.UtcDateTime ?? modified,
                 request.LastWriteTime?.UtcDateTime ?? modified);
             return;
         }
 
-        // The Go local backend uses the current mtime for both missing values.
+        // Go defaults both times to descriptor mtime, or to the current time after Close.
         FiletimeTimestamp modifiedTime = default;
         if ((request.LastAccessTimestamp is null && request.LastAccessTime is null) ||
             (request.LastWriteTimestamp is null && request.LastWriteTime is null))
-            modifiedTime = ReadModifiedTime(handle);
+            modifiedTime = handle is null ? FromDateTimeOffset(DateTimeOffset.UtcNow) : ReadModifiedTime(handle);
 
         var access = Resolve(request.LastAccessTimestamp, request.LastAccessTime, modifiedTime);
         var write = Resolve(request.LastWriteTimestamp, request.LastWriteTime, modifiedTime);

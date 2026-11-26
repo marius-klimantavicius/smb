@@ -10,6 +10,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local disk and create dispositions", Disk),
     ("Local read status and recursive directory operations", LocalOperations),
     ("Metadata and rename", Metadata),
+    ("Local path operations after close", ClosedLocalHandle),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Windows local file and directory metadata", WindowsLocalMetadata),
     ("Directory enumeration", Enumeration),
@@ -158,6 +159,122 @@ static void Metadata()
     }
     Check(file.Stat().Name == "original" && file.Stat().Size == 2);
     file.Close();
+}
+
+static void ClosedLocalHandle()
+{
+    using var root = new ScratchDirectory();
+    using var outside = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    backend.Mkdir("parent");
+    string parent = Path.Combine(root.Path, "parent");
+    string source = Path.Combine(parent, "source");
+    string target = Path.Combine(parent, "target");
+    File.WriteAllText(target, "other");
+    IHandle handle = backend.Open(new("parent/source", CreateDisposition.OverwriteIf));
+    Check(handle is not IDisposable && handle is not IAsyncDisposable);
+    Check(handle.Write(0, "disk"u8) == 4);
+    handle.Close();
+    Check(File.ReadAllText(source) == "disk");
+
+    var set = (ISetInfoer)handle;
+    var rename = (IRenamer)handle;
+    Throws<ObjectDisposedException>(() => handle.Stat());
+    Throws<ObjectDisposedException>(() => handle.Read(0, new byte[1]));
+    Throws<ObjectDisposedException>(() => handle.Write(0, "x"u8));
+    Throws<ObjectDisposedException>(() => handle.Read(-1, []));
+    Throws<ObjectDisposedException>(() => handle.Write(0, []));
+    Throws<ObjectDisposedException>(() => handle.Close());
+    Throws<ArgumentNullException>(() => set.SetInfo(null!));
+
+    var stamp = DateTimeOffset.FromUnixTimeSeconds(1704164645).AddTicks(1234567);
+    var access = stamp.AddHours(-1);
+    var write = stamp.AddHours(1);
+    File.SetLastAccessTimeUtc(source, stamp.UtcDateTime);
+    File.SetLastWriteTimeUtc(source, stamp.UtcDateTime);
+    var nativeCreation = File.GetCreationTimeUtc(source);
+    FileAttributes attributes = File.GetAttributes(source);
+    set.SetInfo(new());
+    set.SetInfo(new() { ChangeTime = write, Attributes = 0x01 });
+    Throws<ObjectDisposedException>(() => set.SetInfo(new() { EndOfFile = -1, LastWriteTime = write, Attributes = 0x02 }));
+    Check(new System.IO.FileInfo(source).Length == 4 && File.GetAttributes(source) == attributes);
+    Check(File.GetLastAccessTimeUtc(source) == stamp.UtcDateTime && File.GetLastWriteTimeUtc(source) == stamp.UtcDateTime);
+
+    var before = DateTime.UtcNow.AddSeconds(-1);
+    set.SetInfo(new() { LastAccessTime = access });
+    var actualWrite = File.GetLastWriteTimeUtc(source);
+    Check(actualWrite >= before && actualWrite <= DateTime.UtcNow.AddSeconds(1));
+    Check(File.GetLastAccessTimeUtc(source) == access.UtcDateTime);
+
+    File.SetLastAccessTimeUtc(source, stamp.UtcDateTime);
+    File.SetLastWriteTimeUtc(source, stamp.UtcDateTime);
+    before = DateTime.UtcNow.AddSeconds(-1);
+    set.SetInfo(new() { CreationTime = stamp });
+    var after = DateTime.UtcNow.AddSeconds(1);
+    var actualAccess = File.GetLastAccessTimeUtc(source);
+    actualWrite = File.GetLastWriteTimeUtc(source);
+    Check(actualAccess >= before && actualAccess <= after && actualWrite >= before && actualWrite <= after);
+    if (OperatingSystem.IsWindows())
+        Check(File.GetCreationTimeUtc(source) == nativeCreation);
+
+    set.SetInfo(new()
+    {
+        LastAccessTime = access,
+        LastWriteTimestamp = new FiletimeTimestamp(write.ToUnixTimeSeconds(), 123456700),
+        Attributes = 0x02
+    });
+    Check(File.GetLastAccessTimeUtc(source) == access.UtcDateTime && File.GetLastWriteTimeUtc(source) == write.UtcDateTime);
+    if (OperatingSystem.IsWindows())
+    {
+        Check(File.GetAttributes(source) == (attributes | FileAttributes.ReadOnly));
+        File.SetAttributes(source, attributes);
+    }
+    else
+    {
+        Check(File.GetUnixFileMode(source) == UnixFileMode.UserRead);
+        File.SetUnixFileMode(source, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
+    Throws<ObjectNameCollisionException>(() => rename.Rename("ignored/target", false));
+    Check(File.ReadAllText(target) == "other");
+    rename.Rename("ignored/target", true);
+    Check(!File.Exists(source) && File.ReadAllText(target) == "disk");
+    Throws<ObjectNameCollisionException>(() => rename.Rename("target", false));
+    Throws<FileNotFoundException>(() => rename.Rename("source", true));
+    Throws<FileNotFoundException>(() => set.SetInfo(new() { LastWriteTime = stamp }));
+    Throws<ObjectDisposedException>(() => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
+    set.SetInfo(new());
+    Check(File.ReadAllText(target) == "disk");
+
+    Directory.CreateDirectory(source);
+    File.WriteAllText(Path.Combine(source, "marker"), "fresh");
+    set.SetInfo(new() { LastWriteTime = stamp });
+    Check(Directory.GetLastWriteTimeUtc(source) == stamp.UtcDateTime && File.GetLastWriteTimeUtc(target) == write.UtcDateTime);
+    Throws<ObjectDisposedException>(() => handle.Stat());
+    IHandle directory = backend.Open(new("parent/source", CreateDisposition.Open));
+    directory.Close();
+    Check(directory.Enumerate("*").Single().Name == "marker");
+    rename.Rename("ignored/moved", false);
+    Check(!Directory.Exists(source) && File.ReadAllText(Path.Combine(parent, "moved", "marker")) == "fresh");
+    Throws<ObjectDisposedException>(() => directory.Stat());
+
+    IHandle rootHandle = backend.Open(new("", CreateDisposition.Open));
+    rootHandle.Close();
+    Throws<UnauthorizedAccessException>(() => ((IRenamer)rootHandle).Rename("moved-root", true));
+
+    if (!OperatingSystem.IsWindows())
+    {
+        string external = Path.Combine(outside.Path, "external");
+        File.WriteAllText(external, "outside");
+        var initialWrite = File.GetLastWriteTimeUtc(external);
+        File.CreateSymbolicLink(source, external);
+        Throws<UnauthorizedAccessException>(() => set.SetInfo(new() { LastWriteTime = stamp }));
+        Throws<UnauthorizedAccessException>(() => rename.Rename("ignored/escaped", false));
+        Throws<UnauthorizedAccessException>(() => ((ISetInfoer)directory).SetInfo(new() { Attributes = 0x02 }));
+        Throws<ObjectDisposedException>(() => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
+        Check(new System.IO.FileInfo(source).LinkTarget == external && File.GetLastWriteTimeUtc(external) == initialWrite);
+        Check(File.ReadAllText(external) == "outside");
+    }
 }
 
 static void TimestampPrecision()
