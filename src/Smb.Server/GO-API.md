@@ -19,7 +19,7 @@ The managed lifecycle and options are in `Smb.Server`. Established connections s
 | `Option` | `SmbServerOptions`, with initialization properties in place of option callbacks. |
 | `WithAddr` | `SmbServerOptions.Address` accepts a TCP listen string and takes precedence when non-null. `SmbServerOptions.EndPoint` accepts a pre-resolved `IPEndPoint` and defaults to wildcard port 445. [Listener configuration](README.md#listener-configuration) |
 | `WithAuth` | `SmbServerOptions.Authentication`, an `Smb.Authentication.AuthenticatorFactory`. |
-| `WithShares` | `SmbServerOptions.Shares`. Supply a single list containing all shares. |
+| `WithShares` | `SmbServerOptions.Shares`. Supply one ordered list. TREE_CONNECT selects the last registration with that exact name. Case and Unicode normalization forms are significant. A caller-supplied `IPC$` takes precedence over the default pipe share. [Mounted-share replay](../../tests/Smb.Server.Tests/Reference/share_registration_test.go) |
 | `WithLogger` | `SmbServerOptions.Logger`, an optional BCL `TraceSource` that receives `SmbServerLogEvent` records. The original `SmbServerOptions.Log` string callback also remains available. [Server logging](README.md#server-logging) |
 | `WithMaxCredits` | `SmbServerOptions.MaximumCredits`, default 8192. |
 | `WithEncryptionRequired` | `SmbServerOptions.RequireEncryption`, default `false`. |

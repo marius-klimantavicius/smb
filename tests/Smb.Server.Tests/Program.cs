@@ -27,19 +27,21 @@ if (args is ["--check-go-file-compounds", var endpoint, var root])
     return;
 }
 
-IBackend? fixtureBackend = args switch
+IShare[]? fixtureShares = args switch
 {
-    ["--serve-go-fixture", var directory] => new LocalBackend(directory),
-    ["--serve-go-backend-errors"] => new CustomErrorBackend(),
-    ["--serve-go-memory-fixture"] => new MemoryBackend(),
+    ["--serve-go-fixture", var directory] => [new DiskShare("share", new LocalBackend(directory))],
+    ["--serve-go-backend-errors"] => [new DiskShare("share", new CustomErrorBackend())],
+    ["--serve-go-memory-fixture"] => [new DiskShare("share", new MemoryBackend())],
+    ["--serve-go-share-roots", .. var pairs] when pairs.Length > 0 && pairs.Length % 2 == 0 =>
+        pairs.Chunk(2).Select(pair => new DiskShare(pair[0], new LocalBackend(pair[1]))).ToArray(),
     _ => null
 };
-if (fixtureBackend is not null)
+if (fixtureShares is not null)
 {
     await using var fixtureServer = new SmbServer(new SmbServerOptions
     {
         EndPoint = new(IPAddress.Loopback, 0),
-        Shares = [new DiskShare("share", fixtureBackend)],
+        Shares = fixtureShares,
         Authentication = GuestAuthentication.CreateFactory(),
         Log = Console.WriteLine
     });
