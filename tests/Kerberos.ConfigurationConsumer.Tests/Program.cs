@@ -85,6 +85,10 @@ static async Task CheckDirectAdminFallbackAsync()
     var hosts = await configuration.GetPasswordHostsAsync("ADMIN.TEST", tcp: false);
     CheckSequence(["2001:db8::1%eth0:464", ":464", "Bracketed.Host:464", "MiXeD.Admin.:464", "empty.test:464",
         "padded.test:464", "zero.test:464"], hosts.Order(StringComparer.Ordinal), "direct admin defaults");
+    var endpoints = await configuration.GetPasswordEndpointsAsync("ADMIN.TEST", tcp: false);
+    CheckSequence(["Bracketed.Host:464", "MiXeD.Admin.:464", "[2001:db8::1%eth0]:464", "empty.test:464",
+        "padded.test:464", "zero.test:464"], endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal),
+        "typed direct admin defaults");
     if (configuration.ToJson() != before)
         throw new InvalidOperationException("Direct admin fallback changed the configuration.");
 }

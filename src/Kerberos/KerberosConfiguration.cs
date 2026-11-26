@@ -835,15 +835,17 @@ public sealed partial record KerberosConfiguration
         {
             if (configured.OrderPasswordServers() is { } passwordEndpoints)
                 return passwordEndpoints;
-            if (configured.AdminServers.Count > 0)
+            List<KerberosEndpoint> adminEndpoints = [];
+            foreach (string endpoint in configured.AdminServers)
             {
-                KerberosEndpoint[] endpoints = configured.AdminServers.Select(host => KerberosEndpoint.Parse(host, 0))
-                    .Where(host => host.Port != 0).Select(host => host with { Port = 464 }).ToArray();
-                if (endpoints.Length > 0)
-                {
-                    Random.Shared.Shuffle(endpoints);
-                    return endpoints;
-                }
+                if (TryGetAdminHost(endpoint, out var host) && !host.IsEmpty)
+                    adminEndpoints.Add(new(host.ToString(), 464));
+            }
+            if (adminEndpoints.Count > 0)
+            {
+                KerberosEndpoint[] ordered = adminEndpoints.ToArray();
+                Random.Shared.Shuffle(ordered);
+                return ordered;
             }
         }
 
