@@ -584,6 +584,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         int completed = 0;
         using var scope = new CancellationScope(context, cancellationToken);
         SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
+        OperationCancellation closeContext = context;
         try
         {
             long capacity = GetInitialReadFileCapacity(file.InitialStat.Size);
@@ -596,15 +597,17 @@ public sealed partial class SmbShare : IAsyncDisposable
                 completed = output.WrittenCount;
             }
         }
-        catch (SmbPathException error) when (completed != 0)
+        catch (SmbPathException error)
         {
+            closeContext = WholeFileErrorCloseContext(error);
             // A failed logical read can have filled several SMB chunks. Go returns the preceding windows.
-            error.PartialData = output.WrittenSpan[..completed].ToArray();
+            if (completed != 0)
+                error.PartialData = output.WrittenSpan[..completed].ToArray();
             throw;
         }
         finally
         {
-            await file.TryCloseAsync().ConfigureAwait(false);
+            await file.TryCloseAsync(closeContext).ConfigureAwait(false);
         }
     }
 
@@ -647,13 +650,17 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             await file.WriteCoreAsync(data, scope.Context, retryEmptyWrite: true).ConfigureAwait(false);
         }
-        catch
+        catch (Exception error)
         {
-            await file.TryCloseAsync().ConfigureAwait(false);
+            await file.TryCloseAsync(WholeFileErrorCloseContext(error)).ConfigureAwait(false);
             throw;
         }
-        await file.DisposeAsync().ConfigureAwait(false);
+        await file.CloseAsync().ConfigureAwait(false);
     }
+
+    // If cancellation interrupted the I/O itself, still attempt to release the remote handle.
+    private OperationCancellation WholeFileErrorCloseContext(Exception error) =>
+        error is SmbPathException { InnerException: SmbContextException } ? default : context;
 
     public async Task<SmbFileSystemInfo> StatFileSystemAsync(string name, CancellationToken cancellationToken = default)
     {

@@ -311,3 +311,73 @@ func TestMetadataCloseContext(t *testing.T) {
 	reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
 	check(<-done)
 }
+
+func TestWholeFileCloseContext(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		write, ioFailed bool
+	}{
+		{"read", false, false}, {"read-error", false, true},
+		{"write", true, false}, {"write-error", true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, server := deadlinePair(t)
+			go handshake(server)
+			dialer := deadlineDialer()
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			view := share.WithContext(ctx)
+			result := make(chan error, 1)
+			var data []byte
+			go func() {
+				var err error
+				if test.write {
+					err = view.WriteFile(file, []byte{42}, 0666)
+				} else {
+					data, err = view.ReadFile(file)
+				}
+				result <- err
+			}()
+			serveOpen(server)
+			if test.write {
+				req := receive(server, w.SMB2_WRITE)
+				if test.ioFailed {
+					reply(server, req, 1, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
+				} else {
+					reply(server, req, 1, 0, &w.WriteResponse{Count: 1})
+				}
+			} else {
+				reply(server, receive(server, w.SMB2_READ), 1, 0, &w.ReadResponse{Data: []byte{42}})
+				status := erref.STATUS_END_OF_FILE
+				if test.ioFailed {
+					status = erref.STATUS_ACCESS_DENIED
+				}
+				reply(server, receive(server, w.SMB2_READ), 1, status, &w.ErrorResponse{})
+			}
+			receive(server, w.SMB2_CLOSE)
+			cancel()
+			err = <-result
+			if !test.write && (len(data) != 1 || data[0] != 42) {
+				t.Fatalf("ReadFile returned data %v", data)
+			}
+			if test.ioFailed {
+				op := "read"
+				if test.write {
+					op = "write"
+				}
+				var path *os.PathError
+				if !errors.As(err, &path) || path.Op != op || path.Path != file || !errors.Is(err, os.ErrPermission) {
+					t.Fatalf("unexpected %s error: %v", op, err)
+				}
+			} else if test.write {
+				assertContextError(t, err, false, "close")
+			} else {
+				check(err)
+			}
+		})
+	}
+}

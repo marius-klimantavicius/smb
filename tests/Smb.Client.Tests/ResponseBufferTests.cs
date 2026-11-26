@@ -23,6 +23,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestSessionLogoffRetryAsync);
         await RunScenarioAsync(TestLogoffCloseErrorAsync);
         await RunScenarioAsync(TestShareReadFileReferenceAsync);
+        await RunScenarioAsync(TestWholeFileCloseContextAsync);
         TestShareReadFileCapacity();
         await RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);
         await RunScenarioAsync(TestShareCleanupAsync);
@@ -553,9 +554,11 @@ internal static partial class ResponseBufferTests
         await using Peer peer = await Peer.CreateAsync(token);
         SmbShare share = await peer.MountAsync(token);
 
-        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        foreach (bool cancelShare in new[] { false, true })
         {
-            Task<byte[]> read = share.ReadFileAsync("remote.bin", cancellation.Token);
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            SmbShare view = cancelShare ? share.WithContext(cancellation.Token) : share;
+            Task<byte[]> read = view.ReadFileAsync("remote.bin", cancelShare ? default : cancellation.Token);
             await peer.RespondCreateAsync(token);
             byte[] prefix = [1, 2];
             await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 512, token), prefix, token);
@@ -609,9 +612,12 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException("Disposing the canceled share's file did not close it.");
         }
 
-        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        foreach (bool cancelShare in new[] { false, true })
         {
-            Task write = share.WriteFileAsync("remote.bin", new byte[] { 1 }, cancellationToken: cancellation.Token);
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            SmbShare view = cancelShare ? share.WithContext(cancellation.Token) : share;
+            Task write = view.WriteFileAsync("remote.bin", new byte[] { 1 },
+                cancellationToken: cancelShare ? default : cancellation.Token);
             await peer.RespondCreateAsync(token);
             await peer.RespondWriteAsync(0, [1], 0, token);
             Message retry = await peer.ReceiveWriteAsync(0, [1], token);

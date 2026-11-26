@@ -120,6 +120,8 @@ After an explicit `CloseAsync`, the standalone copy methods use a zero file ID f
 
 `SmbShare.ReadFileAsync` and `SmbDirectoryFileSystem.ReadFileAsync` return the file contents through EOF. If a read fails, including when canceled, `SmbPathException.PartialData` exposes the bytes from completed read windows. A read window can span several SMB READ requests. A failure discards bytes received in that window. The property is empty when no data was completed, such as when the file could not be opened.
 
+If the opening share’s context ends while a whole-file CLOSE is pending, `ReadFileAsync` returns the completed contents after EOF and `WriteFileAsync` reports a `close` path error after a successful write. An earlier read or write error takes precedence. Canceling only the per-call token during CLOSE allows cleanup to finish.
+
 After a READ returns an SMB error, both clients apply the peer's credit grant and refund the failed operation's borrowed credits up to the configured balance limit. This includes a READ that reports EOF.
 
 Large READ and WRITE requests are split to fit the credits available when each request is sent. Query and IOCTL output windows are capped by the same credit allowance and the negotiated transaction size. A request with an indivisible input larger than the allowance fails locally with `SmbInternalException` as its cause. In a one-credit Samba session, the 64 KiB windows let directory enumeration, file metadata and reparse queries succeed. The pinned Go client can advertise a larger output window than the credits cover, which Samba rejects.

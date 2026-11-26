@@ -419,10 +419,12 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/context-deadline_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/mkdir-close_test.go" cmd/context-deadline-oracle/
-go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile|MkdirCloseCancellation|MetadataCloseContext)$' -v -count=1 -timeout=20s
+go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile|MkdirCloseCancellation|MetadataCloseContext|WholeFileCloseContext)$' -v -count=1 -timeout=20s
 ```
 
 The metadata fixture withholds the final CLOSE reply after successful stat, lstat, truncate, and timestamp requests. Canceling the opening share ends the call in both clients, with the normalized path and operation preserved. Lstat reports the closing error as `stat`. The peer then sends the late reply and the original share remains usable. A separate managed check cancels only the call token during CLOSE and confirms that stat completes when the reply arrives. [Managed fixture](MetadataCloseContextTests.cs)
+
+The whole-file fixture cancels the share after the peer receives CLOSE. Both clients return collected bytes after EOF, report a `close` path error after a successful write, and preserve an earlier read or write error. A failed read still returns the completed prefix. The managed cases also cancel the per-call token during CLOSE after successful I/O. [Go fixture](Reference/context-deadline_test.go) · [Managed fixture](WholeFileCloseContextTests.cs)
 
 The directory case returns a missing-file status from the first stat and a name collision from mkdir. When the share is canceled during the follow-up Lstat, both clients report the original mkdir collision. An explicitly canceled .NET per-call token still reports cancellation from the interrupted stat.
 
