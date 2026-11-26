@@ -101,18 +101,21 @@ internal static partial class ResponseBufferTests
                     await close;
                 }
 
-                try
-                {
-                    await directory.ReadDirectoryAsync(1, token);
-                    throw new InvalidOperationException("A positive read after known EOF must report end of directory.");
-                }
-                catch (EndOfStreamException)
-                {
-                }
+                Task<EndOfStreamException> metadataEof = CaptureDirectoryEofAsync(directory.ReadDirectoryAsync(1, token));
+                Task<EndOfStreamException> namesEof = CaptureDirectoryEofAsync(directory.ReadDirectoryNamesAsync(1, token));
+                EndOfStreamException[] thrown = await Task.WhenAll(metadataEof, namesEof);
+                if (ReferenceEquals(thrown[0], thrown[1]) || thrown.Any(error => ReferenceEquals(error, SmbErrors.EndOfFile)))
+                    throw new InvalidOperationException("Each throwing directory read must throw its own EOF exception.");
 
                 var end = await directory.ReadDirectoryWithResultAsync(1, token);
-                if (end is not { Entries: null, Error: EndOfStreamException })
-                    throw new InvalidOperationException("Rooted metadata must report null entries with EOF.");
+                var endNames = await directory.ReadDirectoryNamesWithResultAsync(1, token);
+                if (end != new SmbDirectoryReadResult<SmbFileStat>(null, SmbErrors.EndOfFile) ||
+                    endNames != new SmbDirectoryReadResult<string>(null, SmbErrors.EndOfFile) || SmbErrors.EndOfFile.StackTrace is not null)
+                    throw new InvalidOperationException("Rooted metadata and names must return null entries with unthrown EOF.");
+                SmbContextException canceledResult = await ExpectDirectoryErrorAsync<SmbContextException>(
+                    directory.ReadDirectoryNamesWithResultAsync(1, canceled), path);
+                if (canceledResult.CancellationToken != canceled)
+                    throw new InvalidOperationException("A canceled directory result at EOF must report the per-call token.");
                 var remaining = await directory.ReadDirectoryNamesWithResultAsync(-1, token);
                 if (remaining is not { Entries.Count: 0, Error: null })
                     throw new InvalidOperationException("Reading all names at EOF must return an empty successful result.");
@@ -255,6 +258,19 @@ internal static partial class ResponseBufferTests
             if (closeHandle)
                 await peer.RespondCloseAsync(token);
             await disposal.WaitAsync(token);
+        }
+
+        static async Task<EndOfStreamException> CaptureDirectoryEofAsync(Task read)
+        {
+            try
+            {
+                await read;
+            }
+            catch (EndOfStreamException error)
+            {
+                return error;
+            }
+            throw new InvalidOperationException("A positive read after known EOF must report end of directory.");
         }
 
         static void ExpectNames(IEnumerable<string> actual, params string[] expected)

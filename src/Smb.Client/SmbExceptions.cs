@@ -1,5 +1,13 @@
 namespace Smb.Client;
 
+/// <summary>Shared errors for comparison with SMB operation results.</summary>
+public static class SmbErrors
+{
+    /// <summary>The EOF error returned by SMB file and directory result methods.</summary>
+    /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
+    public static EndOfStreamException EndOfFile { get; } = new("EOF");
+}
+
 public sealed class SmbTransportException(Exception? cause = null)
     : IOException(null, cause)
 {

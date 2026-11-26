@@ -28,6 +28,7 @@ func TestStandaloneFileResults(t *testing.T) {
 			serveResultWrite(server, id, offset, data, count, status)
 		}
 		read(7, 2, "", erref.STATUS_END_OF_FILE)
+		read(17, 2, "", erref.STATUS_END_OF_FILE)
 		read(17, 2, "", 0)
 		read(7, 2, "a", 0)
 		read(8, 2, "bc", 0)
@@ -93,7 +94,12 @@ func TestStandaloneFileResults(t *testing.T) {
 	result(-1, os.ErrInvalid)(f.ReadAt(window, -1))
 	pathResult(-1, "write", os.ErrInvalid, 0)(f.WriteAt(nil, -1))
 	position(7)
-	result(0, io.EOF)(f.Read(window))
+	n, eof := f.Read(window)
+	result(0, io.EOF)(n, eof)
+	if eof.Error() != "EOF" {
+		t.Fatalf("file EOF message = %q", eof.Error())
+	}
+	result(0, eof)(f.ReadAt(window, 17))
 	position(7)
 	memory("!!!!!")
 	result(0, nil)(f.ReadAt(window, 17))

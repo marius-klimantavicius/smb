@@ -377,7 +377,7 @@ public sealed partial class SmbFile : Stream
 
     /// <summary>Reads up to count entries and returns the entries and any error together.
     /// A nonpositive count reads all remaining entries.</summary>
-    /// <remarks>At end of directory a positive count returns an <see cref="EndOfStreamException"/> with an empty
+    /// <remarks>At end of directory a positive count returns <see cref="SmbErrors.EndOfFile"/> with an empty
     /// list for a file opened on the share, or null entries for a file opened through
     /// <see cref="SmbDirectoryFileSystem.OpenAsync"/>. A nonpositive count can return an empty list successfully.
     /// A failed query returns null entries and preserves buffered entries for a later read.
@@ -385,13 +385,14 @@ public sealed partial class SmbFile : Stream
     public async Task<SmbDirectoryReadResult<SmbFileStat>> ReadDirectoryWithResultAsync(int count = 0,
         CancellationToken cancellationToken = default)
     {
+        using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            return new(await ReadDirectoryAsync(count, cancellationToken).ConfigureAwait(false), null);
-        }
-        catch (EndOfStreamException error)
-        {
-            return new(OpenedThroughDirectoryAdapter ? null : Array.Empty<SmbFileStat>(), error);
+            IReadOnlyList<SmbFileStat>? entries = await ReadDirectoryEntriesAsync(count, scope.Context, cancellationToken)
+                .ConfigureAwait(false);
+            return entries is null
+                ? new(OpenedThroughDirectoryAdapter ? null : Array.Empty<SmbFileStat>(), SmbErrors.EndOfFile)
+                : new(entries, null);
         }
         catch (SmbPathException error) when (IsResultError(error, cancellationToken))
         {
@@ -400,7 +401,12 @@ public sealed partial class SmbFile : Stream
     }
 
     internal async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryCoreAsync(int count, OperationCancellation cancellation,
-        CancellationToken? requestToken = null)
+        CancellationToken? requestToken = null) =>
+        await ReadDirectoryEntriesAsync(count, cancellation, requestToken).ConfigureAwait(false)
+        ?? throw new EndOfStreamException("No more directory entries.");
+
+    private async Task<IReadOnlyList<SmbFileStat>?> ReadDirectoryEntriesAsync(int count, OperationCancellation cancellation,
+        CancellationToken? requestToken)
     {
         // Only a per-call cancellation can interrupt a public read that can finish from local state.
         OperationCancellation localCancellation = requestToken is { } token ? token : cancellation;
@@ -431,7 +437,7 @@ public sealed partial class SmbFile : Stream
 
             CheckCancellation("readdir", localCancellation);
             if (count > 0 && directoryEntries.Count == 0)
-                throw new EndOfStreamException("No more directory entries.");
+                return null;
             int amount = count <= 0 ? directoryEntries.Count : Math.Min(count, directoryEntries.Count);
             var result = new SmbFileStat[amount];
             for (int i = 0; i < result.Length; i++)

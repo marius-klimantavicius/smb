@@ -104,7 +104,7 @@ static async Task DirectoryReadResultsAsync(SmbShare share, CancellationToken to
             string cause = error switch
             {
                 null => "ok",
-                EndOfStreamException => "EOF",
+                EndOfStreamException eof when ReferenceEquals(eof, SmbErrors.EndOfFile) => eof.Message,
                 SmbPathException { InnerException: SmbResponseException response } path =>
                     $"{path.Operation} {path.Path} {response.Status:X8}",
                 _ => throw error

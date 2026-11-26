@@ -38,7 +38,20 @@ internal static partial class ResponseBufferTests
 
         var read = file.ReadWithResultAsync(window, token);
         await peer.RespondErrorAsync(await peer.ReceiveReadAsync(7, 2, token), StatusEndOfFile, token);
-        Check(await read, 0, error => error is EndOfStreamException);
+        var eof = await read;
+        if (eof != new SmbReadResult(0, SmbErrors.EndOfFile) || eof.Error is not EndOfStreamException { Message: "EOF" })
+            throw new InvalidOperationException("Sequential READ did not return the shared EOF error.");
+
+        read = file.ReadAtWithResultAsync(window, 17, token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(17, 2, token), StatusEndOfFile, token);
+        if (await read != eof)
+            throw new InvalidOperationException("Sequential and positional EOF results must compare equal.");
+
+        Stream stream = file;
+        var streamRead = stream.ReadAsync(window, token);
+        await peer.RespondErrorAsync(await peer.ReceiveReadAsync(7, 2, token), StatusEndOfFile, token);
+        if (await streamRead != 0)
+            throw new InvalidOperationException("Stream.ReadAsync must report EOF as zero bytes.");
         CheckPosition(7);
         CheckBuffer([42, 42, 42, 42, 42]);
 
@@ -200,7 +213,8 @@ internal static partial class ResponseBufferTests
         await peer.ReceiveReadAsync(0, 1, token);
         await peer.CloseTransportAsync();
         Check(await read, 0, error => IsPath(error, file, "read", cause =>
-            cause is SmbTransportException { InnerException: EndOfStreamException }));
+            cause is SmbTransportException { InnerException: EndOfStreamException { Message: "EOF" } eof } &&
+            !ReferenceEquals(eof, SmbErrors.EndOfFile)));
         if (file.Position != 0 || data[0] != 42)
             throw new InvalidOperationException("Transport EOF changed the read position or buffer.");
 

@@ -361,7 +361,7 @@ func printDirectoryResult(api, scenario string, count int, read directoryResultR
 	}
 	cause := "ok"
 	if err == io.EOF {
-		cause = "EOF"
+		cause = err.Error()
 	} else if err != nil {
 		var path *os.PathError
 		var response *smb2.ResponseError

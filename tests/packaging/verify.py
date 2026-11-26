@@ -155,8 +155,9 @@ try
         !readback.AsSpan().SequenceEqual(new byte[] { 1, 3, 0xc3, 0xa9, 42 }))
         throw new InvalidOperationException("Unexpected packaged positional read result, data or position.");
 
-    var (eofCount, eofError) = await file.ReadWithResultAsync(readback, token);
-    if (eofCount != 0 || eofError is not EndOfStreamException || file.Position != 4 ||
+    SmbReadResult eof = await file.ReadWithResultAsync(readback, token);
+    if (eof != new SmbReadResult(0, SmbErrors.EndOfFile) || eof.Error is not EndOfStreamException { Message: "EOF" } ||
+        await file.ReadAtWithResultAsync(readback, 4, token) != eof || file.Position != 4 ||
         await file.ReadWithResultAsync(Memory<byte>.Empty, token) != new SmbReadResult(0, null))
         throw new InvalidOperationException("Packaged read results did not distinguish EOF from empty success.");
 

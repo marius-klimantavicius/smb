@@ -90,7 +90,7 @@ public sealed partial class SmbFile
         WriteWithResultAsync(Encoding.UTF8.GetBytes(value), cancellationToken);
 
     private static SmbReadResult ReadResult(int count, bool endOfFile) =>
-        new(count, endOfFile ? new EndOfStreamException() : null);
+        new(count, endOfFile ? SmbErrors.EndOfFile : null);
 
     private static bool IsResultError(SmbPathException error, CancellationToken requestToken) =>
         !requestToken.IsCancellationRequested || !SmbShare.CausedBy<OperationCanceledException>(error);
