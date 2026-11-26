@@ -1,0 +1,112 @@
+Windows SMB release and interoperability evidence | 2026-11-26
+Managed revision 0cd490bb47b7e583ce56349e00501523975775e9
+Go host d07dc723a2926177b4bc20c806d95cb2c3b1c70a
+Go client v1.1.0 / 82da9adcf15307deb147fbe4a0732d0e0b657e2c
+.NET SDK 10.0.114 | .NET win-x64 10.0.14 | Go 1.26.0 | QEMU 8.2.2
+Excerpted console results and SMB header metadata
+
+Windows Server 2022 20348.587 | Server Core x64
+  Redirector RequireSecuritySignature=False | FS-SMB1 installed=False.
+  SMB Release executables
+    Smb.Authentication.Tests exit 0
+    Smb.Client.Consumer.Tests exit 0
+    Smb.Client.Tests exit 0
+    Smb.Cryptography.Tests exit 0
+    Smb.Host.Tests exit 0
+    Smb.Server.Tests exit 0
+    Smb.Server.Vfs.Tests exit 0
+    Smb.Transport.Tests exit 0
+    Smb.Wire.Tests exit 0
+    Smb.Cryptography.Tests with DOTNET_EnableHWIntrinsic=0 exit 0
+  Standalone clients to native Windows NTFS
+    io-go client and observer exit 0 | 46/46 signed post-setup commands (request/reply)
+      Reopened 4096-byte file SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c | deleted via signed SET_INFO (0x00000000).
+      Boundary write and readback 1048603 bytes | NTFS SHA-256 bfa84619a91a6b5ba0c16f48d76a5d9b4426739e530c4dec90d279d8006247d9.
+      Each same-handle copy returned 20 bytes | resulting 40-byte SHA-256 73033217a6c66c5b5991e085de141fafa226518254bbbc43353c1913a68d6545.
+      READ returned 0xc0000011 at EOF | post-close READ and WRITE returned 0xc0000128.
+    io-managed client and observer exit 0 | 41/41 signed post-setup commands (request/reply)
+      Reopened 4096-byte file SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c | deleted via signed SET_INFO (0x00000000).
+      Boundary write and readback 1048603 bytes | NTFS SHA-256 bfa84619a91a6b5ba0c16f48d76a5d9b4426739e530c4dec90d279d8006247d9.
+      Each same-handle copy returned 20 bytes | resulting 40-byte SHA-256 73033217a6c66c5b5991e085de141fafa226518254bbbc43353c1913a68d6545.
+      READ returned 0xc0000011 at EOF | post-close READ and WRITE returned 0xc0000128.
+    seek-go client and observer exit 0 | 9/9 signed post-setup commands (request/reply)
+      Open end-relative seek returned 10 and FLUSH succeeded | post-close QUERY_INFO and FLUSH returned 0xc0000128.
+    seek-managed client and observer exit 0 | 9/9 signed post-setup commands (request/reply)
+      Open end-relative seek returned 10 and FLUSH succeeded | post-close QUERY_INFO and FLUSH returned 0xc0000128.
+    Native share empty | temporary share, local account, fixture directory and archive removed.
+  Redirector to Samba 4.22.10 with mandatory signing
+    10.0.2.102 samba-control mapped, read 256-byte seed, wrote/flushed/reopened 4096 bytes, deleted and unmapped.
+    10.0.2.103 samba-prime-go mapped, read 256-byte seed, wrote/flushed/reopened 4096 bytes, deleted and unmapped.
+    10.0.2.104 samba-prime-managed mapped, read 256-byte seed, wrote/flushed/reopened 4096 bytes, deleted and unmapped.
+    All three readbacks SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c.
+    Samba fixture retained only seed.bin.
+  Redirector to both project hosts
+    10.0.2.100 go-fresh Windows error 121, net.exe exit 2.
+      TCP connections that sent the wrapper: 2 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    10.0.2.101 managed-fresh Windows error 121, net.exe exit 2.
+      TCP connections that sent the wrapper: 2 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    10.0.2.103 go-reused Windows error 121, net.exe exit 2.
+      TCP connections that sent the wrapper: 1 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    10.0.2.104 managed-reused Windows error 121, net.exe exit 2.
+      TCP connections that sent the wrapper: 1 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    Both project shares retained only seed.bin.
+  Parsed SMB policy snapshots matched after excluding PowerShell progress messages.
+  Shutdown command and QEMU exited 0 | private overlay and firmware copy removed.
+
+Windows Server 2025 26100.32230 | Server Core x64
+  Redirector RequireSecuritySignature=True | FS-SMB1 installed=False.
+  SMB Release executables
+    Smb.Authentication.Tests exit 0
+    Smb.Client.Consumer.Tests exit 0
+    Smb.Client.Tests exit 0
+    Smb.Cryptography.Tests exit 0
+    Smb.Host.Tests exit 0
+    Smb.Server.Tests exit 0
+    Smb.Server.Vfs.Tests exit 0
+    Smb.Transport.Tests exit 0
+    Smb.Wire.Tests exit 0
+    Smb.Cryptography.Tests with DOTNET_EnableHWIntrinsic=0 exit 0
+  Standalone clients to native Windows NTFS
+    io-go client and observer exit 0 | 46/46 signed post-setup commands (request/reply)
+      Reopened 4096-byte file SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c | deleted via signed SET_INFO (0x00000000).
+      Boundary write and readback 1048603 bytes | NTFS SHA-256 bfa84619a91a6b5ba0c16f48d76a5d9b4426739e530c4dec90d279d8006247d9.
+      Each same-handle copy returned 20 bytes | resulting 40-byte SHA-256 73033217a6c66c5b5991e085de141fafa226518254bbbc43353c1913a68d6545.
+      READ returned 0xc0000011 at EOF | post-close READ and WRITE returned 0xc0000128.
+    io-managed client and observer exit 0 | 41/41 signed post-setup commands (request/reply)
+      Reopened 4096-byte file SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c | deleted via signed SET_INFO (0x00000000).
+      Boundary write and readback 1048603 bytes | NTFS SHA-256 bfa84619a91a6b5ba0c16f48d76a5d9b4426739e530c4dec90d279d8006247d9.
+      Each same-handle copy returned 20 bytes | resulting 40-byte SHA-256 73033217a6c66c5b5991e085de141fafa226518254bbbc43353c1913a68d6545.
+      READ returned 0xc0000011 at EOF | post-close READ and WRITE returned 0xc0000128.
+    seek-go client and observer exit 0 | 9/9 signed post-setup commands (request/reply)
+      Open end-relative seek returned 10 and FLUSH succeeded | post-close QUERY_INFO and FLUSH returned 0xc0000128.
+    seek-managed client and observer exit 0 | 9/9 signed post-setup commands (request/reply)
+      Open end-relative seek returned 10 and FLUSH succeeded | post-close QUERY_INFO and FLUSH returned 0xc0000128.
+    Native share empty | temporary share, local account, fixture directory and archive removed.
+  Redirector to Samba 4.22.10 with mandatory signing
+    10.0.2.102 samba-control mapped, read 256-byte seed, wrote/flushed/reopened 4096 bytes, deleted and unmapped.
+    10.0.2.103 samba-prime-go mapped, read 256-byte seed, wrote/flushed/reopened 4096 bytes, deleted and unmapped.
+    10.0.2.104 samba-prime-managed mapped, read 256-byte seed, wrote/flushed/reopened 4096 bytes, deleted and unmapped.
+    All three readbacks SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c.
+    Samba fixture retained only seed.bin.
+  Redirector to both project hosts
+    10.0.2.100 go-fresh Windows error 64, net.exe exit 2.
+      TCP connections that sent the wrapper: 2 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    10.0.2.101 managed-fresh Windows error 64, net.exe exit 2.
+      TCP connections that sent the wrapper: 2 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    10.0.2.103 go-reused Windows error 64, net.exe exit 2.
+      TCP connections that sent the wrapper: 1 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    10.0.2.104 managed-reused Windows error 64, net.exe exit 2.
+      TCP connections that sent the wrapper: 1 | successful SMB replies: 0.
+      TCP connected | unanswered SMB_COM_NEGOTIATE offered NT LM 0.12,SMB 2.002,SMB 2.???.
+    Both project shares retained only seed.bin.
+  Parsed SMB policy snapshots matched after excluding PowerShell progress messages.
+  Shutdown command and QEMU exited 0 | private overlay and firmware copy removed.
+
+Direct SMB2 loopback comparison | PASS 18 exchanges, 6 matched pairs and 6 required-signing controls
