@@ -141,3 +141,42 @@ for revision in 151cda4 18efb96; do
 done
 docs/interop/Linux/run-kernel-cifs.sh 151cda4 smb-ad-client-fixture:ubuntu24 --matched-signing
 ```
+
+## Server, VFS and host replay at 0cd490b
+
+The server replay used managed revision `0cd490bb47b7e583ce56349e00501523975775e9` and its immediate parent `6b12ea09c74df6b2975f7a84214b14058323aa4d`. The Go checkout was pristine at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. Linux x86-64 kernel 6.8.0-138-generic, ext4, .NET SDK 10.0.114, .NET runtime 10.0.14, and Go 1.26.0 were used.
+
+```sh
+(
+    cd "$go_server"
+    export GOWORK=off GOTOOLCHAIN=go1.26.0
+    go test -count=1 -timeout=120s -json ./...
+    go test -count=1 -timeout=120s -json -tags integration ./...
+)
+GOWORK=off tests/Smb.Server.Tests/compare-pinned-go.sh "$go_server"
+for project in Smb.Server.Tests Smb.Server.Vfs.Tests Smb.Host.Tests; do
+    dotnet run --project "tests/$project" -c Release
+done
+```
+
+The pristine Go suites passed 38 default tests and 40 with integration, with zero failed or skipped test cases. The full comparison exited zero. It passed six upstream disk conversations, three in-memory conversations, both locking runs, all seven notify cases, all 12 existing and absent CREATE disposition cases, directory and information queries, the four rename cases, and the NTLM file replays. The Go disk fixtures also passed independently, including the mixed notification batch and first-record sampling checks. Both locking runs agreed on the oplock grant and downgrade, lock range outcomes, and reopen and isolation cases. Guest CREATE and oplock acknowledgment flags were `0x09` on Go and `0x01` on managed, as in the earlier locking record. The managed Release server, VFS and host runners each exited zero. The VFS runner guards its native Windows metadata case by OS. The supplemental Go VFS cases, filesystem pattern vectors, in-memory backend oracles, and custom-auth oracle passed. [Server fixtures](../../../tests/Smb.Server.Tests/Reference/README.md) · [VFS fixtures](../../../tests/Smb.Server.Vfs.Tests/Reference/README.md) · [Host fixtures](../../../tests/Smb.Host.Tests/Reference/README.md)
+
+### Open file rename and CLOSE
+
+Build each managed revision from a separate Git archive using `dotnet build tests/Smb.Server.Tests -c Release`. Overlay `directory_pages_test.go` and `rename_open_test.go` from the server reference directory into `smb/server` in the pinned Go checkout. Run the same oracle against Go in process and against each managed build started with `dotnet Smb.Server.Tests.dll --serve-go-fixture "$share"`. For the managed runs, set `SMB_FIXTURE_ROOT` to that temporary share and `SMB_FIXTURE_ENDPOINT` to the printed loopback address. From the pinned Go checkout, the oracle command is `GOWORK=off GOTOOLCHAIN=go1.26.0 go test -count=1 -timeout=30s -v -overlay "$overlay" -run '^TestPortRenameOpenFile$' ./smb/server`.
+
+| SET_INFO rename on the original FileId | Parent | Fixed managed and pinned Go |
+| --- | --- | --- |
+| Same existing name, replace disabled | `0xc0000035` | `0xc0000035` |
+| Same existing name, replace enabled | `0x00000000` | `0x00000000` |
+| Move to `.moved` | `0x00000000` | `0x00000000` |
+| Same original name after the move, replace disabled | `0xc0000035` | `0xc0000034` |
+| Same original name after the move, replace enabled | `0x00000000` | `0xc0000034` |
+
+The parent exited 1 with those four status mismatches across the renamed and renamed-pending cases. The fixed revision and Go each exited zero with all four cases passing. QUERY_INFO reported the payload size and exact DeletePending byte. Clearing FILE_DISPOSITION_INFORMATION returned success and changed the byte from 1 to 0. READ on the original FileId returned the exact seed, including after the move. CLOSE succeeded with the 60-byte body, flags zero, and allocation and end-of-file sizes equal to the seed length. A later READ on that FileId returned `STATUS_INVALID_HANDLE` (`0xc0000008`). CLOSE deleted the unmoved pending file, preserved the cleared file and its contents, and left both moved files at their new names with the original paths absent and the seed bytes intact. [Rename oracle](../../../tests/Smb.Server.Tests/Reference/rename_open_test.go)
+
+### NTLM file replay on the wire
+
+For the tagged replay, the two integration tests were redirected to disposable disk-share hosts through the loopback observer. Go used the pinned `examples/ntlm-auth` and `examples/encrypted` binaries. Managed used the corresponding public host modes with `--require-signing` for the signed capture. Both used the public examples' fixture domain `WORKGROUP`. Each replay ran `GOWORK=off GOTOOLCHAIN=go1.26.0 go test -count=1 -timeout=30s -v -tags integration -overlay "$overlay" -run '^TestIntegration_(ReferenceClient|Encrypted)$' ./smb/server`, selecting the case for the active host mode. [Observer](observe.py) · [Integration overlay](../../../tests/Smb.Server.Tests/compare-pinned-go.sh)
+
+Both hosts negotiated SMB 3.0.2 and passed exact readback of 32 signed bytes and 34 encrypted bytes. The signed captures each had one signed WRITE exchange and two signed READ exchanges, with success for the data and `STATUS_END_OF_FILE` for the final read. The encrypted captures reported SESSION_SETUP flags `0x0004` and used transforms for file I/O. The Go replay carried 13 request transforms and 12 response transforms, followed by a plaintext unsigned LOGOFF reply. The managed replay carried 13 transforms in each direction, including the LOGOFF reply. All four backing directories were empty at the end. [Recorded encrypted LOGOFF behavior](../../../tests/Smb.Client.Tests/Reference/dialect-matrix.md)

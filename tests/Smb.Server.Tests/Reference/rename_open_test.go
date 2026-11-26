@@ -60,7 +60,16 @@ func TestPortRenameOpenFile(t *testing.T) {
 			}
 			id := [16]byte(reply[128:144])
 
+			checkStandard := func(wantPending byte) {
+				t.Helper()
+				info := exchange(t, buildQueryInfo(session, tree, id, wire.FileStandardInfoClass), wire.StatusSuccess)
+				if len(info) != 96 || info[92] != wantPending ||
+					binary.LittleEndian.Uint64(info[80:]) != uint64(len(data)) {
+					t.Fatalf("unexpected FILE_STANDARD_INFORMATION for DeletePending=%d and size=%d: %x", wantPending, len(data), info)
+				}
+			}
 			if tc.clear {
+				checkStandard(1)
 				exchange(t, buildSetInfo(session, tree, id, wire.FileDispositionInformation, []byte{0}), wire.StatusSuccess)
 			}
 			if tc.rename {
@@ -80,16 +89,23 @@ func TestPortRenameOpenFile(t *testing.T) {
 				rename(name, false, wire.StatusObjectNameNotFound)
 				rename(name, true, wire.StatusObjectNameNotFound)
 			}
-			info := exchange(t, buildQueryInfo(session, tree, id, wire.FileStandardInfoClass), wire.StatusSuccess)
-			if len(info) != 96 || (info[92] != 0) != (tc.pending && !tc.clear) ||
-				binary.LittleEndian.Uint64(info[80:]) != uint64(len(data)) {
-				t.Fatal("unexpected FILE_STANDARD_INFORMATION")
+			if tc.pending && !tc.clear {
+				checkStandard(1)
+			} else {
+				checkStandard(0)
 			}
 			reply = exchange(t, buildRead(session, tree, id, 0, uint32(len(data))), wire.StatusSuccess)
 			if len(reply) < 80 || !bytes.Equal(data, reply[80:]) {
 				t.Fatal("file ID no longer reads the original bytes")
 			}
-			exchange(t, buildClose(session, tree, id), wire.StatusSuccess)
+			reply = exchange(t, buildClose(session, tree, id), wire.StatusSuccess)
+			if len(reply) != 124 || binary.LittleEndian.Uint16(reply[64:]) != 60 ||
+				binary.LittleEndian.Uint16(reply[66:]) != 0 ||
+				binary.LittleEndian.Uint64(reply[104:]) != uint64(len(data)) ||
+				binary.LittleEndian.Uint64(reply[112:]) != uint64(len(data)) {
+				t.Fatalf("unexpected CLOSE response for size %d: %x", len(data), reply)
+			}
+			exchange(t, buildRead(session, tree, id, 0, uint32(len(data))), wire.StatusInvalidHandle)
 
 			got, err := os.ReadFile(path)
 			if tc.rename || tc.pending && !tc.clear {
