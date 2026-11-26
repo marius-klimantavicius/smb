@@ -1,5 +1,13 @@
 # Native Windows SMB client
 
+## Whole-file I/O and timestamps at `8adc571`
+
+On 2026-11-26, Windows Server 2022 Datacenter Evaluation (20348.587) and Windows Server 2025 Standard Evaluation (26100.32230) each passed all nine SMB Release executables at `8adc571f0d09156100746629b445b8f521894f46`. Both Server Core x64 guests also passed the cryptography rerun with `DOTNET_EnableHWIntrinsic=0`. The run used .NET SDK 10.0.114, self-contained `win-x64` binaries and private overlays with read-only test media. Both guests shut down and their overlays were discarded. [Offline suite procedure](windows-release-37296c0.md#release-executables)
+
+The client suite exercised six cases with a scripted peer that held the CLOSE reply. Canceling the share context preserved completed reads, reported a close error after successful writes and preserved earlier I/O errors, including partial read data. Canceling the per-call token during CLOSE allowed successful reads and writes to finish. The wire suite passed 45 pinned Go vectors, including 11 raw Unix seconds/nanoseconds pairs. The server backend metadata and local SET_INFO timestamp tests also passed. [Whole-file CLOSE cases](../../tests/Smb.Client.Tests/WholeFileCloseContextTests.cs) · [Wire vectors](../../tests/Smb.Wire.Tests/go-wire-vectors.txt) · [Local timestamp tests](../../tests/Smb.Server.Vfs.Tests/Program.cs)
+
+A separate managed client authenticated to a temporary native NTFS share in each guest using NTLM and required signing. Both sessions negotiated unencrypted SMB 3.1.1. `WriteFileAsync` and `ReadFileAsync` round-tripped 65,537 bytes of `(17*i + 3) mod 256`, with SHA-256 `5ea07e7659785552529c03843e59b785822a318d92800a44ed2aa1dc4df61400`. An exclusive local NTFS reopen verified every byte and EOF. After setting the modification time to `1704164645123456789` Unix nanoseconds, SMB stat and NTFS both returned `1704164645123456700`. Deletion, tree disconnect and logoff succeeded on both guests. Each share was empty before the fixture removed the share, local account and directory.
+
 ## Release recheck at `7e6e63c`
 
 Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230
