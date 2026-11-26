@@ -319,14 +319,16 @@ On Linux x64, eight fresh loopback listeners per implementation compared the pub
 | --- | ---: | --- | ---: |
 | 0x0202 | 1 | 2.0.2 | 0 |
 | 0x0210 | 24 | 2.1 | 23 |
-| 0x0300 | 8,192 | 3.0 | 8,191 |
+| 0x0300 | 8,192 (default value) | 3.0 | 8,191 |
 | 0x0302 | 65,535 | 3.0.2 | 65,534 |
 | 0x0303 | 65,536 | 3.0.2 | 65,535 |
 | 0x0311 | 65,537 | 3.1.1 | 65,535 |
 | 0xffff | 4,294,967,295 | 3.1.1 | 65,535 |
 | 0x0201 | 1 | STATUS_NOT_SUPPORTED | 0 |
 
-The zero-credit ceiling is a separate source-level difference. When the initial balance of one exceeds the configured ceiling, Go subtracts using unsigned arithmetic. The managed implementation clamps the grant to zero. The table covers positive ceilings. Run `dotnet run --project tests/Smb.Server.Tests -c Release` to repeat the managed cases. [Managed fixture](../Program.cs) · [Pinned Go constructor and credit accounting](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go)
+The zero-credit ceiling is a separate source-level difference. When the initial balance of one exceeds the configured ceiling, Go subtracts using unsigned arithmetic. The managed implementation clamps the grant to zero. The table covers positive ceilings.
+
+Run `tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server` for the Go cases and `dotnet run --project tests/Smb.Server.Tests -c Release` for the managed cases. [Go fixture](negotiation_limits_test.go) · [Managed fixture](../Program.cs) · [Pinned Go constructor and credit accounting](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go)
 
 ## Compound credit grants
 

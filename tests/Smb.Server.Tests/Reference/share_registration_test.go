@@ -81,7 +81,7 @@ func TestPortShareNameGetters(t *testing.T) {
 					return listed
 				}}
 			}
-			endpoint := listenForShareRegistration(t, WithShares(
+			endpoint := listenOnLoopback(t, WithShares(
 				register("lookup-a", "listed-a", 0),
 				register(ipcName, "ipc$", 1),
 				register("lookup-b", "listed-b", 2),
@@ -220,7 +220,7 @@ func TestPortShareRegistrationOrder(t *testing.T) {
 			}
 			endpoint := test.endpoint
 			if endpoint == "" {
-				endpoint = listenForShareRegistration(t, options...)
+				endpoint = listenOnLoopback(t, options...)
 			}
 			client, err := net.DialTimeout("tcp", endpoint, 5*time.Second)
 			if err != nil {
@@ -278,7 +278,7 @@ func TestPortUnicodeDiskShareMount(t *testing.T) {
 			if endpoint == "" {
 				creds := ntlmssp.NewMemoryCredentials()
 				creds.Add(domain, user, password)
-				endpoint = listenForShareRegistration(t, WithShares(registeredDiskShare(t, test.registered, i)),
+				endpoint = listenOnLoopback(t, WithShares(registeredDiskShare(t, test.registered, i)),
 					WithAuth(ntlmssp.NewServer(creds, "FILESRV")), WithDialect(dialect))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -329,7 +329,7 @@ func TestPortUnicodeDiskShareMount(t *testing.T) {
 	}
 }
 
-func listenForShareRegistration(t *testing.T, options ...Option) string {
+func listenOnLoopback(t *testing.T, options ...Option) string {
 	t.Helper()
 	listening := make(chan string, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
@@ -359,14 +359,14 @@ func listenForShareRegistration(t *testing.T, options ...Option) string {
 					t.Error(err)
 				}
 			case <-time.After(5 * time.Second):
-				t.Error("share registration listener did not stop")
+				t.Error("loopback listener did not stop")
 			}
 		})
 		return endpoint
 	case err := <-done:
-		t.Fatalf("share registration listener exited: %v", err)
+		t.Fatalf("loopback listener exited: %v", err)
 	case <-time.After(5 * time.Second):
-		t.Fatal("share registration listener did not start")
+		t.Fatal("loopback listener did not start")
 	}
 	return ""
 }

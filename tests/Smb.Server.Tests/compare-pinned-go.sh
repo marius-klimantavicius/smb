@@ -57,7 +57,8 @@ if not mode:
                  "rename_open_test.go", "rename_delete_sharing_test.go", "file_compounds_test.go",
                  "query_info_handles_test.go", "tree_replies_test.go", "set_info_end_of_file_test.go",
                  "file_metadata_ioctl_test.go", "srvsvc_exchanges_test.go", "compound_credits_test.go", "backend_status_test.go",
-                 registration_test, "close_errors_test.go", "directory_names_linux_test.go", "codec_buffers_test.go"):
+                 registration_test, "close_errors_test.go", "directory_names_linux_test.go", "codec_buffers_test.go",
+                 "negotiation_limits_test.go"):
         replacements[str(upstream / "smb/server" / name)] = str(reference / name)
     (fixture / "go-native.json").write_text(json.dumps({"Replace": replacements}))
 
@@ -240,6 +241,9 @@ fi
 SMB_FIXTURE_OVERLAY="$fixture/go-native.json" go_test TestPortCodecBuffers
 grep '^codec-' "$fixture/go-test.log" > "$fixture/codec-buffers.tsv"
 diff -u "$repo/tests/Smb.Server.Tests/Reference/codec-buffers.tsv" "$fixture/codec-buffers.tsv"
+
+echo "Verifying configured dialect ceilings and initial credit grants against the pinned Go server."
+SMB_FIXTURE_OVERLAY="$fixture/go-native.json" go_test TestPortNegotiationLimits
 
 disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortAppendOpen|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortDeletePendingTreeTeardown|TestPortNamedPipeTimestamps|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl|TestPortSrvsvcExchanges|TestPortCompoundCredits'
 if [[ $(uname -s) == Linux ]]; then
