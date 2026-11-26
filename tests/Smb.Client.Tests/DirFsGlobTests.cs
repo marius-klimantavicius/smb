@@ -25,8 +25,8 @@ internal static partial class ResponseBufferTests
 
         // The slash after the configured root and the one in the pattern are separate components.
         glob = normal.GlobAsync("/a*/*.txt", token);
-        await RespondDirectoryAsync(@"docs\", "a*", "ab");
-        await RespondDirectoryAsync(@"docs\\ab", "*.txt", "a.txt");
+        await RespondDirectoryAsync(@"docs\", "a*", ["ab"]);
+        await RespondDirectoryAsync(@"docs\\ab", "*.txt", ["a.txt"]);
         await ExpectMatchesAsync(glob, @"\ab\a.txt");
 
         glob = normal.GlobAsync("/*[-].txt", token);
@@ -46,7 +46,7 @@ internal static partial class ResponseBufferTests
         await RespondDirectoryAsync("docs", "*?.txt");
         await ExpectMatchesAsync(glob);
         glob = normal.GlobAsync("*[-].txt", token);
-        await RespondDirectoryAsync("docs", "*?.txt", "a.txt");
+        await RespondDirectoryAsync("docs", "*?.txt", ["a.txt"]);
         await ExpectBadPatternAsync(glob);
 
         var brackets = share.DirFS("notes[1]");
@@ -63,12 +63,12 @@ internal static partial class ResponseBufferTests
         const string wildcardRoot = @"parent\α*[📄]*";
         var wildcard = share.DirFS(wildcardRoot);
         glob = wildcard.GlobAsync("child/α-?.txt", token);
-        await RespondDirectoryAsync(wildcardRoot, "child", "child");
-        await RespondDirectoryAsync(wildcardRoot + @"\child", "α-?.txt", "α-📄.txt");
+        await RespondDirectoryAsync(wildcardRoot, "child", ["child"]);
+        await RespondDirectoryAsync(wildcardRoot + @"\child", "α-?.txt", ["α-📄.txt"]);
         await ExpectMatchesAsync(glob, @"child\α-📄.txt");
 
         glob = wildcard.GlobAsync("", token);
-        await RespondDirectoryAsync(wildcardRoot, "", "child");
+        await RespondDirectoryAsync(wildcardRoot, "", ["child"]);
         await ExpectMatchesAsync(glob);
 
         glob = share.DirFS("bad*[-]").GlobAsync("*.txt", token);
@@ -83,7 +83,28 @@ internal static partial class ResponseBufferTests
         await peer.RespondErrorAsync(missing, StatusObjectNameNotFound, token);
         await ExpectMatchesAsync(glob);
 
-        async Task RespondDirectoryAsync(string path, string pattern, string? name = null, uint status = StatusNoMoreFiles)
+        foreach (bool rooted in new[] { false, true })
+        {
+            Task<IReadOnlyList<string>> Apply(string pattern) => rooted
+                ? normal.GlobAsync(pattern, token)
+                : share.GlobAsync(@"docs\" + pattern, token);
+
+            glob = Apply("?.txt");
+            await RespondDirectoryAsync("docs", "?.txt", ["𐀀.txt", "\uE000.txt", "é.txt"]);
+            await ExpectMatchesAsync(glob, rooted
+                ? ["é.txt", "\uE000.txt", "𐀀.txt"]
+                : [@"docs\é.txt", "docs\\\uE000.txt", @"docs\𐀀.txt"]);
+
+            // go-smb2 clears earlier matches when a later directory reports STATUS_NO_SUCH_FILE.
+            glob = Apply("*/hit.txt");
+            await RespondDirectoryAsync("docs", "*", ["z-empty", "a-found"]);
+            await RespondDirectoryAsync(@"docs\a-found", "hit.txt", ["hit.txt"]);
+            await RespondDirectoryAsync(@"docs\z-empty", "hit.txt", status: StatusNoSuchFile);
+            await ExpectMatchesAsync(glob);
+        }
+
+        async Task RespondDirectoryAsync(string path, string pattern, string[]? names = null,
+            uint status = StatusNoMoreFiles)
         {
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: path);
             await peer.RespondCloseAsync(token);
@@ -93,7 +114,7 @@ internal static partial class ResponseBufferTests
             fields.Parse(query.Packet);
             if (!fields.FileName.Span.SequenceEqual(Encoding.Unicode.GetBytes(pattern)))
                 throw new InvalidOperationException($"Expected a directory query for {pattern} in {path}.");
-            if (name is not null)
+            foreach (string name in names ?? [])
             {
                 byte[] encoded = Utf16(name);
                 byte[] entry = new byte[FileDirInfoMinSize + encoded.Length];
