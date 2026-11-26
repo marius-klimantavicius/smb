@@ -511,20 +511,29 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     throw DeniedLink();
 
                 string destination = Path.Combine(parent, destinationName);
+                if (source != destination)
+                    CheckPath(destination);
+                FileAttributes? attributes = GetAttributes(destination);
+                if (!replaceIfExists && attributes.HasValue)
+                    throw new ObjectNameCollisionException(newPath);
+                if (!OperatingSystem.IsWindows() &&
+                    (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory)
+                {
+                    // Go's os.Rename rejects an existing directory, even when empty. The source
+                    // lookup takes precedence, and two spellings of the same directory may rename it.
+                    File.GetAttributes(source);
+                    if (source == destination || ReadUnixEntry(null, source)?.Identity is not { } sourceId ||
+                        sourceId != ReadUnixEntry(null, destination)?.Identity)
+                        throw new ObjectNameCollisionException(newPath);
+                }
                 if (source == destination)
                 {
                     // A previous rename can leave this file ID open after its original path disappears.
                     File.GetAttributes(source);
-                    if (!replaceIfExists)
-                        throw new ObjectNameCollisionException(newPath);
                     if (OperatingSystem.IsWindows() && linkPath is null)
                         RenameSameWindowsPath(source);
                     return;
                 }
-                CheckPath(destination);
-                FileAttributes? attributes = GetAttributes(destination);
-                if (!replaceIfExists && attributes.HasValue)
-                    throw new ObjectNameCollisionException(newPath);
                 // After close, the original path may identify a different kind of entry.
                 bool isDirectory = _closed ? File.GetAttributes(source).HasFlag(FileAttributes.Directory) : file is null;
                 if (linkPath is not null && !OperatingSystem.IsWindows())
@@ -728,7 +737,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             }
             catch (EntryPointNotFoundException) { } // Older libc versions may lack statx.
         }
-        else
+        else if (OperatingSystem.IsMacOS())
         {
             const int noFollow = 0x20;
             bool x64 = RuntimeInformation.ProcessArchitecture == Architecture.X64;

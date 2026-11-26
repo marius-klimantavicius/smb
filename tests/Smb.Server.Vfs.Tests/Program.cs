@@ -783,8 +783,13 @@ static void DirectoryMetadata()
             Throws<ObjectNameCollisionException>(() => ((IRenamer)original).Rename("target", true));
             Check(File.Exists(marker) && Directory.Exists(sourcePath));
             File.Delete(marker);
+            Throws<ObjectNameCollisionException>(() => ((IRenamer)original).Rename("target", true));
+            Throws<ObjectNameCollisionException>(() => ((IRenamer)original).Rename("original", true));
+            Check(Directory.Exists(sourcePath) && Directory.Exists(targetPath));
+            Directory.Delete(targetPath);
             ((IRenamer)original).Rename("target", true);
             Check(Directory.Exists(targetPath) && !Directory.Exists(sourcePath));
+            Throws<FileNotFoundException>(() => ((IRenamer)original).Rename("target", true));
             Check(original.Stat().IsDir && original.Stat().Name == "original");
             backend.Remove("parent/target");
             Check(original.Stat().IsDir && original.Stat().Name == "original");

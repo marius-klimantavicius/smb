@@ -33,6 +33,16 @@ func TestPortRenameOpenFile(t *testing.T) {
 		messageID++
 		return reply
 	}
+	rename := func(t *testing.T, id [16]byte, target string, replace bool, status uint32) {
+		t.Helper()
+		encoded := wire.UTF16ToBytes(target)
+		body := make([]byte, 20, 20+len(encoded))
+		if replace {
+			body[0] = 1
+		}
+		binary.LittleEndian.PutUint32(body[16:], uint32(len(encoded)))
+		exchange(t, buildSetInfo(session, tree, id, wire.FileRenameInformation, append(body, encoded...)), status)
+	}
 
 	for _, tc := range []struct {
 		name                   string
@@ -73,21 +83,11 @@ func TestPortRenameOpenFile(t *testing.T) {
 				exchange(t, buildSetInfo(session, tree, id, wire.FileDispositionInformation, []byte{0}), wire.StatusSuccess)
 			}
 			if tc.rename {
-				rename := func(target string, replace bool, status uint32) {
-					t.Helper()
-					encoded := wire.UTF16ToBytes(target)
-					body := make([]byte, 20, 20+len(encoded))
-					if replace {
-						body[0] = 1
-					}
-					binary.LittleEndian.PutUint32(body[16:], uint32(len(encoded)))
-					exchange(t, buildSetInfo(session, tree, id, wire.FileRenameInformation, append(body, encoded...)), status)
-				}
-				rename(name, false, wire.StatusObjectNameCollision)
-				rename(name, true, wire.StatusSuccess)
-				rename(name+".moved", false, wire.StatusSuccess)
-				rename(name, false, wire.StatusObjectNameNotFound)
-				rename(name, true, wire.StatusObjectNameNotFound)
+				rename(t, id, name, false, wire.StatusObjectNameCollision)
+				rename(t, id, name, true, wire.StatusSuccess)
+				rename(t, id, name+".moved", false, wire.StatusSuccess)
+				rename(t, id, name, false, wire.StatusObjectNameNotFound)
+				rename(t, id, name, true, wire.StatusObjectNameNotFound)
 			}
 			if tc.pending && !tc.clear {
 				checkStandard(1)
@@ -121,6 +121,89 @@ func TestPortRenameOpenFile(t *testing.T) {
 					t.Fatalf("renamed file %q, %v", got, err)
 				}
 			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name      string
+		directory bool
+	}{
+		{"file-onto-directory", false},
+		{"directory-onto-directory", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := filepath.Join(dir, tc.name)
+			source := filepath.Join(root, "source")
+			moved := filepath.Join(root, "moved")
+			empty := filepath.Join(root, "empty")
+			occupied := filepath.Join(root, "occupied")
+			for _, path := range []string{empty, occupied} {
+				if err := os.MkdirAll(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sourceData := []byte("original bytes")
+			destinationData := []byte("destination bytes")
+			sourceContents, movedContents := source, moved
+			if tc.directory {
+				if err := os.Mkdir(source, 0700); err != nil {
+					t.Fatal(err)
+				}
+				sourceContents = filepath.Join(source, "marker.txt")
+				movedContents = filepath.Join(moved, "marker.txt")
+			}
+			occupiedContents := filepath.Join(occupied, "keep.txt")
+			if err := os.WriteFile(sourceContents, sourceData, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(occupiedContents, destinationData, 0600); err != nil {
+				t.Fatal(err)
+			}
+			checkContents := func(path string, want []byte) {
+				t.Helper()
+				got, err := os.ReadFile(path)
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("%s contains %q, want %q: %v", path, got, want, err)
+				}
+			}
+			checkDestinations := func() {
+				t.Helper()
+				if entries, err := os.ReadDir(empty); err != nil || len(entries) != 0 {
+					t.Fatalf("empty destination changed: %v, %v", entries, err)
+				}
+				if entries, err := os.ReadDir(occupied); err != nil || len(entries) != 1 {
+					t.Fatalf("occupied destination changed: %v, %v", entries, err)
+				}
+				checkContents(occupiedContents, destinationData)
+			}
+
+			req := buildCreate(session, tree, filepath.ToSlash(filepath.Join(filepath.Base(dir), tc.name, "source")), wire.FileOpen)
+			if tc.directory {
+				binary.LittleEndian.PutUint32(req[wire.HeaderSize+40:], wire.FileDirectoryFile)
+			}
+			reply := exchange(t, req, wire.StatusSuccess)
+			if len(reply) < 144 {
+				t.Fatalf("short CREATE: %d bytes", len(reply))
+			}
+			id := [16]byte(reply[128:144])
+
+			if tc.directory {
+				rename(t, id, "source", true, wire.StatusObjectNameCollision)
+			}
+			rename(t, id, "occupied", true, wire.StatusObjectNameCollision)
+			rename(t, id, "empty", true, wire.StatusObjectNameCollision)
+			checkContents(sourceContents, sourceData)
+			checkDestinations()
+
+			rename(t, id, "moved", true, wire.StatusSuccess)
+			if _, err := os.Lstat(source); !os.IsNotExist(err) {
+				t.Fatalf("expected original path to be absent after rename: %v", err)
+			}
+			rename(t, id, "empty", true, wire.StatusObjectNameNotFound)
+			rename(t, id, "empty", false, wire.StatusObjectNameCollision)
+			exchange(t, buildClose(session, tree, id), wire.StatusSuccess)
+			checkContents(movedContents, sourceData)
+			checkDestinations()
 		})
 	}
 }
