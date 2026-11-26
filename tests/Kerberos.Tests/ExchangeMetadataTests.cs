@@ -68,6 +68,20 @@ internal static class ExchangeMetadataTests
         KdcExchangeResult grant = await client.TgsExchangeAsync(tgs, cancellationToken: cancellation);
         KdcReplyMetadata tgsMetadata = RequireMetadata(grant, 43);
         Compare("tgs", grant, tgsMetadata, asMetadata.AuthTime, asMetadata.EndTime, tgs.Body.RenewUntil!.Value);
+
+        KdcReplyPart grantingPart = client.DecryptAsReply(authentication.Request, KdcReply.Decode(asReply));
+        try
+        {
+            KdcReplyPart standalone = grant.Reply.DecryptTgsReplyPart(grantingPart.Key);
+            try
+            {
+                grant.Reply.VerifyTgsReply(grant.Request, standalone, configuration, client.Principal);
+                Compare("tgs", grant, new(standalone), asMetadata.AuthTime, asMetadata.EndTime, tgs.Body.RenewUntil!.Value);
+            }
+            finally { CryptographicOperations.ZeroMemory(standalone.Key.Value); }
+        }
+        finally { CryptographicOperations.ZeroMemory(grantingPart.Key.Value); }
+
         byte[] ticket = grant.Reply.Ticket.Encode();
         grant.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
         byte[] flags = tgsMetadata.Flags.ToByteArray();
