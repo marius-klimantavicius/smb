@@ -76,7 +76,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 transferError = null;
                 ReadOnlyMemory<byte> response;
                 using (frame)
-                    response = await ProcessFrameAsync(frame.Payload, closing.Token).ConfigureAwait(false);
+                    response = await ProcessFrameAsync(frame, closing.Token).ConfigureAwait(false);
                 if (!response.IsEmpty)
                 {
                     transferError = (3, "write error");
@@ -115,47 +115,45 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         }
     }
 
-    private async ValueTask<ReadOnlyMemory<byte>> ProcessFrameAsync(ReadOnlySequence<byte> frame,
+    private async ValueTask<ReadOnlyMemory<byte>> ProcessFrameAsync(DirectTcpFrame frame,
         CancellationToken cancellationToken)
     {
-        if (frame.IsEmpty)
+        var payload = frame.Payload;
+        if (payload.IsEmpty)
             return ReadOnlyMemory<byte>.Empty;
 
-        byte packetType = PeekPacketType(frame);
-        if (frame.IsSingleSegment && packetType != 0xfd)
-            return await HandleAsync(frame.First, null, cancellationToken).ConfigureAwait(false);
+        bool encrypted = PeekPacketType(payload) == 0xfd;
+        if (payload.IsSingleSegment && !encrypted)
+            return await HandleAsync(payload.First, null, cancellationToken).ConfigureAwait(false);
 
-        int length = checked((int)frame.Length);
-        byte[] scratch = ArrayPool<byte>.Shared.Rent(length);
+        Memory<byte> buffer = frame.GetWritablePayloadMemory();
         try
         {
-            Memory<byte> message = scratch.AsMemory(0, length);
-            frame.CopyTo(message.Span);
+            if (!encrypted)
+                return await HandleAsync(buffer, null, cancellationToken).ConfigureAwait(false);
 
-            ulong? encryptedSession = null;
-            if (packetType == 0xfd)
+            ulong sessionId;
+            Memory<byte> message;
+            try
             {
-                try
-                {
-                    if (length < SmbTransformCipher.TransformHeaderSize)
-                        throw new InvalidDataException("SMB transform is shorter than its header.");
-                    encryptedSession = ReadUInt64LittleEndian(message.Span[44..]);
-                    if (sessions.GetValueOrDefault(encryptedSession.Value)?.Decryption is not { } decryption)
-                        throw new InvalidDataException("SMB transform refers to an unknown key.");
-                    message = decryption.Open(message);
-                }
-                catch (Exception error) when (error is InvalidDataException or CryptographicException)
-                {
-                    server.Trace(TraceEventType.Verbose, 6, "decrypt error", error: error);
-                    throw;
-                }
+                if (buffer.Length < SmbTransformCipher.TransformHeaderSize)
+                    throw new InvalidDataException("SMB transform is shorter than its header.");
+                sessionId = ReadUInt64LittleEndian(buffer.Span[44..]);
+                if (sessions.GetValueOrDefault(sessionId)?.Decryption is not { } decryption)
+                    throw new InvalidDataException("SMB transform refers to an unknown key.");
+                message = decryption.Open(buffer);
+            }
+            catch (Exception error) when (error is InvalidDataException or CryptographicException)
+            {
+                server.Trace(TraceEventType.Verbose, 6, "decrypt error", error: error);
+                throw;
             }
 
-            return await HandleAsync(message, encryptedSession, cancellationToken).ConfigureAwait(false);
+            return await HandleAsync(message, sessionId, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(scratch, clearArray: true);
+            CryptographicOperations.ZeroMemory(buffer.Span);
         }
     }
 
