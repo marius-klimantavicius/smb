@@ -360,12 +360,13 @@ internal static partial class ResponseBufferTests
         {
             await operation;
         }
-        catch (SmbContextException error) when (pathOperation is null && error.IsTimeout == timeout &&
+        catch (SmbContextException error) when (pathOperation is null && error.IsTimeout == timeout && SmbFileErrors.IsTimeout(error) == timeout &&
             error.Message == message && ReferenceEquals(error.Cause, expectedCause))
         {
             return;
         }
         catch (SmbPathException error) when (error.Operation == pathOperation && error.Path == path &&
+            error.IsTimeout == timeout && SmbFileErrors.IsTimeout(error) == timeout &&
             error.InnerException is SmbContextException cause && cause.IsTimeout == timeout &&
             cause.Message == message && ReferenceEquals(cause.Cause, expectedCause))
         {

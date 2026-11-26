@@ -186,7 +186,7 @@ The authenticated example workflow compares the pinned Go and packaged .NET clie
 | `TestReaddir` | `OpenAsync` and paged `ReadDirectoryAsync` / `ReadDirectoryNamesAsync`. The fixtures cover empty, final partial and exhausted pages, and both cached reads and page-fetch errors after `CloseAsync`. |
 | `TestFile` | `CreateAsync`, `Name`, sequential and positional I/O, `SeekAsync`, `StatAsync`, and truncate. The Samba runner checks a short read from the end and zero at EOF. The pinned hosts return the same short `FILE_ALL_INFORMATION` record to both clients. |
 | `TestSymlink` | `CreateSymbolicLinkAsync`, `LstatAsync`, `ReadLinkAsync`, and opening through a link. The Samba runner verifies root-relative targets and the SMB 3.1.1 context validation behavior. |
-| `TestIsXXX` | Exclusive-create collision, missing file, read-only file and share, ordinary cancellation, and expired deadline. Managed callers can inspect `SmbPathException.InnerException` and `SmbContextException.IsTimeout`. |
+| `TestIsXXX` | Exclusive-create collision, missing file, read-only file and share, ordinary cancellation, and expired deadline. `SmbFileErrors.IsExist`, `IsNotExist`, `IsPermission`, and `IsTimeout` classify the returned error. The deadline fixtures check the top-level error from dial, read, seek, and close. The package consumer also checks nested path, link, and transport errors against Go’s `os.IsTimeout` rules. |
 | `TestRename` | `RenameAsync` and readback at the new name. |
 | `TestChtimes` | `SetTimesAsync` and stat round-trip of the modification time. The loopback fixtures also compare raw access and modification timestamps. |
 | `TestChmod` | Open-handle `ChmodAsync` and `StatAsync` verify the transition from writable to read-only on Samba. |

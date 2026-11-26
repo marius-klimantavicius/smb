@@ -103,6 +103,9 @@ public sealed class SmbPathException(string operation, string path, Exception ca
     public string Path { get; } = path;
     public override string Message => $"{Operation} {Path}: {InnerException!.Message}";
 
+    /// <summary>Reports whether the path operation timed out.</summary>
+    public bool IsTimeout => SmbFileErrors.IsTimeout(this);
+
     /// <summary>Bytes from completed reads before a whole-file read failed. Empty when no such bytes are available.</summary>
     public ReadOnlyMemory<byte> PartialData { get; internal set; }
 }

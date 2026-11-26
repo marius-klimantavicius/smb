@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+
 namespace Smb.Client;
 
 /// <summary>Recognizes errors returned by the standalone file and share APIs.</summary>
@@ -13,6 +15,17 @@ public static class SmbFileErrors
 
     /// <summary>Recognizes a filesystem permission error as Go's os.IsPermission does.</summary>
     public static bool IsPermission(Exception? error) => UnderlyingFileError(error) is UnauthorizedAccessException;
+
+    /// <summary>Recognizes a timeout returned by a file or share operation, as Go's os.IsTimeout does.</summary>
+    public static bool IsTimeout(Exception? error)
+    {
+        error = UnderlyingFileError(error);
+        // Go's PathError forwards Timeout to its cause, including another PathError.
+        while (error is SmbPathException path)
+            error = path.InnerException;
+        return error is SmbContextException { IsTimeout: true } or TimeoutException
+            or SocketException { SocketErrorCode: SocketError.TimedOut or SocketError.WouldBlock };
+    }
 
     private static Exception? UnderlyingFileError(Exception? error) =>
         error is SmbPathException or SmbLinkException ? error.InnerException : error;

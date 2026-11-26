@@ -106,6 +106,7 @@ foreach (var (next, timeoutExpected) in new (Exception, bool)[] {
 }
 contextError.Cause = null;
 CheckMissingCause(contextPath);
+CheckTimeoutPredicates();
 internalError.RawMessage = "";
 invalidResponse.RawMessage = "";
 CheckMessage(internalError, "internal error: ");
@@ -198,6 +199,27 @@ await share.UnmountAsync(token);
 await session.LogoffAsync(token);
 
 return 0;
+
+static void CheckTimeoutPredicates()
+{
+    static SmbPathException PathError(Exception error) => new("read", "file", error);
+    static SmbLinkException LinkError(Exception error) => new("copy", "file", "other", error);
+    var deadline = new SmbContextException { Cause = SmbContextException.DeadlineExceeded };
+    foreach (Exception error in new Exception[] { deadline, SmbContextException.DeadlineExceeded,
+        PathError(deadline), LinkError(deadline), LinkError(PathError(deadline)), PathError(PathError(deadline)),
+        new SocketException((int)SocketError.TimedOut), new SocketException((int)SocketError.WouldBlock) })
+    {
+        if (!SmbFileErrors.IsTimeout(error))
+            throw new InvalidOperationException($"Missed timeout on {error.GetType().Name}.");
+    }
+    foreach (Exception error in new Exception[] { null, new SmbContextException { Cause = SmbContextException.Canceled },
+        PathError(LinkError(deadline)), LinkError(LinkError(deadline)), PathError(new SmbTransportException(deadline)),
+        new IOException("context deadline exceeded") })
+    {
+        if (SmbFileErrors.IsTimeout(error))
+            throw new InvalidOperationException($"Unexpected timeout on {error?.GetType().Name}.");
+    }
+}
 
 static async Task CheckCountedCopiesAsync(SmbFile file, CancellationToken token)
 {

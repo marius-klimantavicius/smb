@@ -289,6 +289,9 @@ func deadlineContext(during, timeout bool) (context.Context, context.CancelFunc)
 
 func assertContextError(t *testing.T, err error, timeout bool, operation string) {
 	t.Helper()
+	if os.IsTimeout(err) != timeout {
+		t.Fatalf("os.IsTimeout(%T) = %t, want %t", err, os.IsTimeout(err), timeout)
+	}
 	if operation != "" {
 		var path *os.PathError
 		if !errors.As(err, &path) || path.Op != operation || path.Path != file {
@@ -304,6 +307,24 @@ func assertContextError(t *testing.T, err error, timeout bool, operation string)
 		t.Fatalf("expected context cause %v and Timeout()=%t, got %v", want, timeout, err)
 	}
 	t.Logf("ContextError.Err=%v, Timeout()=%t", cause.Err, cause.Timeout())
+}
+
+func TestTimeoutPredicateWrappers(t *testing.T) {
+	path := func(err error) error { return &os.PathError{Op: "read", Path: file, Err: err} }
+	link := func(err error) error { return &os.LinkError{Op: "copy", Old: file, New: "other", Err: err} }
+	deadline := &smb.ContextError{Err: context.DeadlineExceeded}
+	for _, err := range []error{deadline, context.DeadlineExceeded, path(deadline), link(deadline),
+		link(path(deadline)), path(path(deadline)), syscall.ETIMEDOUT, syscall.EWOULDBLOCK} {
+		if !os.IsTimeout(err) {
+			t.Errorf("missed timeout on %T: %v", err, err)
+		}
+	}
+	for _, err := range []error{nil, &smb.ContextError{Err: context.Canceled}, path(link(deadline)),
+		link(link(deadline)), path(&smb.TransportError{Err: deadline}), errors.New("context deadline exceeded")} {
+		if os.IsTimeout(err) {
+			t.Errorf("unexpected timeout on %T: %v", err, err)
+		}
+	}
 }
 
 func TestMetadataCloseContext(t *testing.T) {
