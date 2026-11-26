@@ -46,14 +46,12 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         byte[] preauth = SmbPreauthentication.CreateClientHash();
         SmbDialect specified = negotiator.SpecifiedDialect;
-        int negotiateGrants = 0;
         ClientResponse response;
         while (true)
         {
             byte[] packet = negotiator.CreateRequest(specified);
             response = await ExchangeAsync(CmdNegotiate, packet, token).ConfigureAwait(false);
             Parameters = negotiator.Decode(response.Accept(CmdNegotiate), specified);
-            negotiateGrants = Math.Min(ushort.MaxValue, negotiateGrants + response.Header.Credit);
             if ((ushort)Parameters.Dialect != DialectWildcard)
             {
                 if (Parameters.UsePreauthentication)
@@ -74,7 +72,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         byte[] initial = AuthenticationToken(spnego.Negotiate);
         byte[] setup = CreateSetup(initial);
         response = await ExchangeAsync(CmdSessionSetup, setup, token,
-            requestCredits: credits.InitialSessionSetupRequest(negotiateGrants))
+            requestCredits: credits.InitialSessionSetupRequest())
             .ConfigureAwait(false);
         if (response.Header.Status != StatusMoreProcessingRequired)
             throw new SmbInvalidResponseException(
@@ -142,11 +140,14 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         CancellationToken token = cancellation.Token;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, ended.Token);
-        ushort charge = 0;
+        ushort borrowed = 0;
         OutstandingRequest? request = null;
         try
         {
-            charge = await credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
+            // The handshake charges one on the wire and leaves the startup balance available.
+            if (command is not (CmdNegotiate or CmdSessionSetup))
+                borrowed = await credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
+            ushort charge = Math.Max((ushort)1, borrowed);
             await writeGate.WaitAsync(operation.Token).ConfigureAwait(false);
             byte[] toSend;
             try
@@ -179,7 +180,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                     }
                 }
 
-                request = new OutstandingRequest(header.MessageId, command, treeId, header.Credit, charge, readBuffer,
+                request = new OutstandingRequest(header.MessageId, command, treeId, header.Credit, borrowed, readBuffer,
                     readBuffer.IsEmpty ? 0 : U32(packet.Body()[4..]));
                 pending[header.MessageId] = request;
                 nextMessageId += charge;
@@ -219,8 +220,8 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
         finally
         {
-            if (request is null && charge != 0)
-                credits.Grant(charge, charge);
+            if (request is null && borrowed != 0)
+                credits.Grant(borrowed, borrowed);
         }
     }
 
@@ -482,7 +483,7 @@ internal sealed class ClientConnection : IAsyncDisposable
 
             if (invalid is not null)
             {
-                credits.Grant(request.UnreturnedCharge, request.UnreturnedRequest);
+                credits.Grant(request.UnreturnedLoan, request.UnreturnedRequest);
                 request.Fail(invalid);
             }
             else
@@ -498,7 +499,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         lock (request.Gate)
         {
             if (pending.TryRemove(request.MessageId, out _))
-                credits.Grant(request.UnreturnedCharge, request.UnreturnedCharge);
+                credits.Grant(request.UnreturnedLoan, request.UnreturnedLoan);
             request.Cancel(cancellationToken);
         }
     }
@@ -524,14 +525,14 @@ internal sealed class ClientConnection : IAsyncDisposable
         error is SmbTransportException ? error : new SmbTransportException(error);
 
     private sealed class OutstandingRequest(
-        ulong messageId, ushort command, uint treeId, ushort requested, ushort charge, Memory<byte> readBuffer, uint readLength)
+        ulong messageId, ushort command, uint treeId, ushort requested, ushort borrowed, Memory<byte> readBuffer, uint readLength)
     {
         // A request's registry entry, credits, and borrowed caller buffer are retired under the same lock.
         internal object Gate { get; } = new();
         internal ulong MessageId { get; } = messageId;
         internal uint TreeId { get; } = treeId;
         internal ushort UnreturnedRequest { get; private set; } = requested;
-        internal ushort UnreturnedCharge { get; private set; } = charge;
+        internal ushort UnreturnedLoan { get; private set; } = borrowed;
         internal bool ReceivedPending { get; private set; }
         internal ulong AsyncId { get; private set; }
         internal TaskCompletionSource<ClientResponse> Completion { get; } =
@@ -542,7 +543,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             ReceivedPending = true;
             AsyncId = asyncId;
             UnreturnedRequest = (ushort)Math.Max(0, UnreturnedRequest - credits);
-            UnreturnedCharge = (ushort)Math.Max(0, UnreturnedCharge - credits);
+            UnreturnedLoan = (ushort)Math.Max(0, UnreturnedLoan - credits);
         }
 
         internal void Cancel(CancellationToken cancellationToken)
@@ -596,9 +597,7 @@ internal sealed class CreditAccount(ushort maximum)
     private readonly SemaphoreSlim available = new(1, maximum);
     private ushort opening;
 
-    // The reference includes the startup credit and every completed NEGOTIATE grant in the request calculation.
-    // Each managed exchange still borrows its charge from the available credits.
-    internal ushort InitialSessionSetupRequest(int negotiateGrants) => (ushort)Math.Max(1, maximum - 1 - negotiateGrants);
+    internal ushort InitialSessionSetupRequest() => (ushort)(maximum - available.CurrentCount);
 
     internal async ValueTask<ushort> LoanAsync(int payloadSize, uint capabilities, CancellationToken token)
     {

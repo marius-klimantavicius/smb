@@ -87,7 +87,7 @@ static void TestReparse()
 static async Task TestCreditsAsync()
 {
     var credits = new CreditAccount(16);
-    Equal((ushort)15, credits.InitialSessionSetupRequest(0), "initial credits to request before negotiation grants");
+    Equal((ushort)15, credits.InitialSessionSetupRequest(), "initial credits to request before negotiation grants");
     Equal((ushort)1, await credits.LoanAsync(131072, CapLargeMTU, default), "initial loan");
     using var canceled = new CancellationTokenSource();
     ValueTask<ushort> waiting = credits.LoanAsync(26, CapLargeMTU, canceled.Token);

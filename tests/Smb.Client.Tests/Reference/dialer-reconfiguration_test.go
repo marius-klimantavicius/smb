@@ -1,10 +1,13 @@
-// Run alongside generate-read-file.go in a disposable copy of go-smb2 v1.1.0.
+// Run alongside generate-read-file.go and file-close_test.go in a disposable copy of go-smb2 v1.1.0.
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/hirochachacha/go-smb2/internal/ntlm"
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
 	"github.com/hirochachacha/go-smb2/internal/spnego"
+	"github.com/hirochachacha/go-smb2/internal/utf16le"
 )
 
 func TestDialerReconfiguration(t *testing.T) {
@@ -24,9 +28,9 @@ func TestDialerReconfiguration(t *testing.T) {
 	zero := [16]byte{}
 	explicit := [16]byte{0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
 	template = smb.Negotiator{ClientGuid: explicit, SpecifiedDialect: w.SMB202}
-	defaultCredits := dialCredits{[]uint16{1}, 126, 1, 126, 1, 126}
-	smallCredits := dialCredits{[]uint16{1}, 5, 1, 5, 1, 5}
-	generated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first)
+	defaultCredits := dialCredits{[]uint16{1}, 126, 1, 126, 1, 126, 0}
+	smallCredits := dialCredits{[]uint16{1}, 5, 1, 5, 1, 5, 0}
+	generated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first, false)
 	if dialer.Negotiator.ClientGuid != zero {
 		t.Fatal("generated GUID was stored")
 	}
@@ -36,16 +40,16 @@ func TestDialerReconfiguration(t *testing.T) {
 	dialer.Negotiator.SpecifiedDialect = w.SMB202
 	dialer.Negotiator.RequireMessageSigning = false
 	dialer.Negotiator.ClientGuid = explicit
-	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second)
+	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second, false)
 
 	dialer.Negotiator = template
 	template.ClientGuid = zero
-	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second)
+	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second, false)
 
 	dialer.MaxCreditBalance = 0
 	dialer.Negotiator = smb.Negotiator{SpecifiedDialect: w.SMB210, RequireMessageSigning: true}
 	dialer.Initiator = first
-	regenerated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first)
+	regenerated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first, false)
 	if regenerated == generated || dialer.Negotiator.ClientGuid != zero {
 		t.Fatal("expected a fresh wire GUID and a zero stored GUID")
 	}
@@ -55,18 +59,23 @@ func TestDialerReconfiguration(t *testing.T) {
 func TestDialerCreditRequests(t *testing.T) {
 	first := &smb.NTLMInitiator{User: "first", Password: "first-password", Domain: "FIXTURE"}
 	for _, tc := range []struct {
-		name    string
-		balance uint16
-		credits dialCredits
+		name             string
+		balance          uint16
+		credits          dialCredits
+		cancelFinalSetup bool
 	}{
-		{"default-several-grants", 0, dialCredits{[]uint16{4}, 123, 3, 121, 2, 120}},
-		{"small-several-grants", 7, dialCredits{[]uint16{4}, 2, 2, 1, 1, 1}},
-		{"balance-filled", 7, dialCredits{[]uint16{9}, 1, 2, 1, 1, 1}},
-		{"wildcard-retry", 7, dialCredits{[]uint16{1, 2}, 3, 2, 2, 1, 2}},
-		{"two-wildcards", 7, dialCredits{[]uint16{1, 1, 1}, 3, 2, 2, 1, 2}},
-		{"wildcard-retry-zero-grant", 7, dialCredits{[]uint16{2, 0}, 5, 2, 4, 1, 4}},
-		{"single-credit", 1, dialCredits{[]uint16{1}, 1, 1, 1, 1, 1}},
-		{"zero-credit-challenge", 1, dialCredits{[]uint16{1}, 1, 0, 2, 1, 2}},
+		{"default-several-grants", 0, dialCredits{[]uint16{4}, 123, 3, 121, 2, 120, 0}, false},
+		{"small-several-grants", 7, dialCredits{[]uint16{4}, 2, 2, 1, 1, 1, 0}, false},
+		{"balance-filled", 7, dialCredits{[]uint16{9}, 1, 2, 1, 1, 1, 0}, false},
+		{"wildcard-retry", 7, dialCredits{[]uint16{1, 2}, 3, 2, 2, 1, 2, 0}, false},
+		{"two-wildcards", 7, dialCredits{[]uint16{1, 1, 1}, 3, 2, 2, 1, 2, 0}, false},
+		{"wildcard-retry-zero-grant", 7, dialCredits{[]uint16{2, 0}, 5, 2, 4, 1, 4, 0}, false},
+		{"single-credit", 1, dialCredits{[]uint16{1}, 1, 1, 1, 1, 1, 0}, false},
+		{"zero-credit-challenge", 1, dialCredits{[]uint16{1}, 1, 0, 2, 1, 2, 0}, false},
+		{"zero-grants-retain-startup-credit", 1, dialCredits{[]uint16{0}, 2, 0, 3, 0, 4, 1}, false},
+		{"oversized-grant-fills-balance", 7, dialCredits{[]uint16{9}, 1, 2, 1, 0, 2, 7}, false},
+		{"wildcard-zero-grant-before-retry", 7, dialCredits{[]uint16{0, 6}, 1, 0, 2, 0, 3, 7}, false},
+		{"cancel-final-setup", 1, dialCredits{[]uint16{1}, 1, 0, 2, 1, 2, 0}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			offered := w.SMB210
@@ -78,50 +87,72 @@ func TestDialerCreditRequests(t *testing.T) {
 				Negotiator:       smb.Negotiator{SpecifiedDialect: uint16(offered), RequireMessageSigning: true},
 				Initiator:        first,
 			}
-			checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, tc.credits, [16]byte{}, first)
+			checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, tc.credits, [16]byte{}, first,
+				tc.cancelFinalSetup)
 			if len(tc.credits.negotiateGrants) > 1 {
 				if dialer.Negotiator.SpecifiedDialect != w.SMB210 {
 					t.Fatalf("dialer dialect after wildcard: %x", dialer.Negotiator.SpecifiedDialect)
 				}
 				checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED,
-					dialCredits{[]uint16{1}, 5, 1, 5, 1, 5}, [16]byte{}, first)
+					dialCredits{[]uint16{1}, 5, 1, 5, 1, 5, 0}, [16]byte{}, first, false)
 			}
 		})
 	}
 }
 
 type dialCredits struct {
-	negotiateGrants []uint16
-	initialRequest  uint16
-	challengeGrant  uint16
-	finalRequest    uint16
-	finalGrant      uint16
-	logoffRequest   uint16
+	negotiateGrants       []uint16
+	initialRequest        uint16
+	challengeGrant        uint16
+	finalRequest          uint16
+	finalGrant            uint16
+	firstOperationRequest uint16
+	ioCredits             uint16
 }
 
 func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing uint16, credits dialCredits, guid [16]byte,
-	account *smb.NTLMInitiator) [16]byte {
+	account *smb.NTLMInitiator, cancelFinalSetup bool) [16]byte {
 	t.Helper()
+	const sessionID, treeID, fileOffset = 13, 17, 7
+	const sharePath, fileName = `\\fixture\share`, "credits.bin"
+	window := int(credits.ioCredits) * 65536
+	contents := make([]byte, window+3)
+	for i := range contents {
+		contents[i] = byte(17*i + 3)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	client, server := net.Pipe()
 	defer client.Close()
+	defer server.Close()
 	deadline := time.Now().Add(5 * time.Second)
 	check(client.SetDeadline(deadline))
 	check(server.SetDeadline(deadline))
 	observed := make(chan [16]byte, 1)
 	go func() {
-		defer server.Close()
 		var messageID uint64
-		checkHeader := func(packet w.PacketCodec, request uint16) {
-			if packet.MessageId() != messageID || packet.CreditCharge() != 1 || packet.CreditRequest() != request {
-				t.Errorf("command %d: message ID %d, charge %d, request %d, expected %d, 1, %d",
-					packet.Command(), packet.MessageId(), packet.CreditCharge(), packet.CreditRequest(), messageID, request)
+		checkHeader := func(packet w.PacketCodec, request, charge uint16) {
+			if packet.MessageId() != messageID || packet.CreditCharge() != charge || packet.CreditRequest() != request {
+				t.Errorf("command %d: message ID %d, charge %d, request %d, expected %d, %d, %d",
+					packet.Command(), packet.MessageId(), packet.CreditCharge(), packet.CreditRequest(), messageID, charge, request)
 			}
-			messageID++
+			messageID += uint64(charge)
+		}
+		checkHandshake := func(packet w.PacketCodec, request uint16, session uint64) {
+			checkHeader(packet, request, 1)
+			if packet.SessionId() != session || packet.TreeId() != 0 || packet.Flags() != 0 {
+				t.Errorf("command %d: session %d, tree %d, flags %d", packet.Command(), packet.SessionId(), packet.TreeId(), packet.Flags())
+			}
 		}
 		var wireGuid [16]byte
+		var capabilities uint32
+		if credits.ioCredits != 0 {
+			capabilities = w.SMB2_GLOBAL_CAP_LARGE_MTU
+		}
+		negotiateRequest := uint16(1)
 		for round, grant := range credits.negotiateGrants {
 			negotiate := receive(server, w.SMB2_NEGOTIATE)
-			checkHeader(negotiate, 1)
+			checkHandshake(negotiate, negotiateRequest, 0)
 			request := w.NegotiateRequestDecoder(negotiate.Data())
 			offered, selected := dialect, dialect
 			if round+1 < len(credits.negotiateGrants) {
@@ -139,14 +170,20 @@ func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing ui
 			}
 			reply(server, negotiate, grant, 0, &w.NegotiateResponse{
 				SecurityMode: w.SMB2_NEGOTIATE_SIGNING_ENABLED, DialectRevision: selected,
-				MaxTransactSize: 65536, MaxReadSize: 65536, MaxWriteSize: 65536,
+				Capabilities:    capabilities,
+				MaxTransactSize: 1024 * 1024, MaxReadSize: 1024 * 1024, MaxWriteSize: 1024 * 1024,
 				SystemTime: &w.Filetime{}, ServerStartTime: &w.Filetime{},
 			})
+			if grant < negotiateRequest {
+				negotiateRequest = 1 + negotiateRequest - grant
+			} else {
+				negotiateRequest = 1
+			}
 		}
 		messageID = 1 // The pin resets its sequence after successful negotiation, even after a retry.
 
 		setup := receive(server, w.SMB2_SESSION_SETUP)
-		checkHeader(setup, credits.initialRequest)
+		checkHandshake(setup, credits.initialRequest, 0)
 		initial := w.SessionSetupRequestDecoder(setup.Data())
 		if initial.SecurityMode() != byte(signing) {
 			t.Errorf("initial session setup signing mode %d", initial.SecurityMode())
@@ -160,11 +197,16 @@ func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing ui
 		challengeToken, err := spnego.EncodeNegTokenResp(1, spnego.NlmpOid, challenge, nil)
 		check(err)
 		reply(server, setup, credits.challengeGrant, erref.STATUS_MORE_PROCESSING_REQUIRED, &w.SessionSetupResponse{
-			PacketHeader: w.PacketHeader{SessionId: 13}, SecurityBuffer: challengeToken,
+			PacketHeader: w.PacketHeader{SessionId: sessionID}, SecurityBuffer: challengeToken,
 		})
 
 		setup = receive(server, w.SMB2_SESSION_SETUP)
-		checkHeader(setup, credits.finalRequest)
+		checkHandshake(setup, credits.finalRequest, sessionID)
+		if cancelFinalSetup {
+			cancel()
+			observed <- wireGuid
+			return
+		}
 		final := w.SessionSetupRequestDecoder(setup.Data())
 		if final.SecurityMode() != byte(signing) {
 			t.Errorf("final session setup signing mode %d", final.SecurityMode())
@@ -173,34 +215,132 @@ func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing ui
 		check(err)
 		check(acceptor.Authenticate(authenticate.ResponseToken))
 		sign := hmac.New(sha256.New, acceptor.Session().SessionKey())
-		reply(server, setup, credits.finalGrant, 0, &w.SessionSetupResponse{})
-
-		logoff := receive(server, w.SMB2_LOGOFF)
-		checkHeader(logoff, credits.logoffRequest)
-		signature := append([]byte(nil), logoff.Signature()...)
-		logoff.SetSignature(make([]byte, 16))
-		sign.Write(logoff)
-		if logoff.Flags()&w.SMB2_FLAGS_SIGNED == 0 || !hmac.Equal(signature, sign.Sum(nil)[:16]) {
-			t.Error("invalid LOGOFF signature")
+		receiveSigned := func(command, request, charge uint16, tree uint32) w.PacketCodec {
+			packet := receive(server, command)
+			checkHeader(packet, request, charge)
+			if packet.SessionId() != sessionID || packet.TreeId() != tree {
+				t.Errorf("command %d: session %d, tree %d", command, packet.SessionId(), packet.TreeId())
+			}
+			signature := append([]byte(nil), packet.Signature()...)
+			packet.SetSignature(make([]byte, 16))
+			sign.Reset()
+			sign.Write(packet)
+			if packet.Flags()&w.SMB2_FLAGS_SIGNED == 0 || !hmac.Equal(signature, sign.Sum(nil)[:16]) {
+				t.Errorf("invalid signature for command %d", command)
+			}
+			return packet
 		}
-		response := &w.LogoffResponse{PacketHeader: w.PacketHeader{
-			Flags: w.SMB2_FLAGS_SERVER_TO_REDIR | w.SMB2_FLAGS_SIGNED, MessageId: logoff.MessageId(),
-			SessionId: logoff.SessionId(), CreditRequestResponse: 1,
-		}}
-		frame := make([]byte, 4+response.Size())
-		binary.BigEndian.PutUint32(frame, uint32(response.Size()))
-		response.Encode(frame[4:])
-		sign.Reset()
-		sign.Write(frame[4:])
-		w.PacketCodec(frame[4:]).SetSignature(sign.Sum(nil))
-		_, err = server.Write(frame)
-		check(err)
+		replySigned := func(packet w.PacketCodec, grant uint16, response w.Packet) {
+			header := response.Header()
+			header.Flags = w.SMB2_FLAGS_SERVER_TO_REDIR | w.SMB2_FLAGS_SIGNED
+			header.Command, header.MessageId = packet.Command(), packet.MessageId()
+			header.SessionId, header.CreditRequestResponse = sessionID, grant
+			if header.TreeId == 0 {
+				header.TreeId = packet.TreeId()
+			}
+			frame := make([]byte, 4+response.Size())
+			binary.BigEndian.PutUint32(frame, uint32(response.Size()))
+			response.Encode(frame[4:])
+			if _, ok := response.(*w.ReadResponse); ok {
+				frame[4+64+2] = 64 + 16 // READ response data uses a header-relative offset.
+			}
+			sign.Reset()
+			sign.Write(frame[4:])
+			w.PacketCodec(frame[4:]).SetSignature(sign.Sum(nil))
+			_, err := server.Write(frame)
+			check(err)
+		}
+		replySigned(setup, credits.finalGrant, &w.SessionSetupResponse{})
+
+		logoffRequest := credits.firstOperationRequest
+		if credits.ioCredits != 0 {
+			tree := receiveSigned(w.SMB2_TREE_CONNECT, credits.firstOperationRequest, 1, 0)
+			if mount := w.TreeConnectRequestDecoder(tree.Data()); mount.Path() != sharePath {
+				t.Errorf("TREE_CONNECT path %q", mount.Path())
+			}
+			replySigned(tree, credits.firstOperationRequest, &w.TreeConnectResponse{
+				PacketHeader: w.PacketHeader{TreeId: treeID}, ShareType: w.SMB2_SHARE_TYPE_DISK,
+			})
+			create := receiveSigned(w.SMB2_CREATE, 1, 1, treeID)
+			open := w.CreateRequestDecoder(create.Data())
+			start := int(open.NameOffset())
+			name := utf16le.DecodeToString(create[start : start+int(open.NameLength())])
+			if name != fileName || open.CreateDisposition() != w.FILE_OVERWRITE_IF {
+				t.Errorf("CREATE path %q, disposition %d", name, open.CreateDisposition())
+			}
+			fileID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
+			now := &w.Filetime{}
+			replySigned(create, 1, &w.CreateResponse{FileId: fileID,
+				CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now})
+			chunks := []struct {
+				offset, length int
+				charge         uint16
+			}{{0, window, credits.ioCredits}, {window, 3, 1}}
+			for _, chunk := range chunks {
+				packet := receiveSigned(w.SMB2_WRITE, chunk.charge, chunk.charge, treeID)
+				write := w.WriteRequestDecoder(packet.Data())
+				dataStart := int(write.DataOffset())
+				if *write.FileId().Decode() != *fileID || write.Offset() != uint64(fileOffset+chunk.offset) ||
+					write.Length() != uint32(chunk.length) ||
+					!bytes.Equal(packet[dataStart:dataStart+chunk.length], contents[chunk.offset:chunk.offset+chunk.length]) {
+					t.Errorf("WRITE offset %d, length %d, handle or data mismatch", write.Offset(), write.Length())
+				}
+				replySigned(packet, chunk.charge, &w.WriteResponse{Count: uint32(chunk.length)})
+			}
+			for _, chunk := range chunks {
+				packet := receiveSigned(w.SMB2_READ, chunk.charge, chunk.charge, treeID)
+				read := w.ReadRequestDecoder(packet.Data())
+				if *read.FileId().Decode() != *fileID || read.Offset() != uint64(fileOffset+chunk.offset) ||
+					read.Length() != uint32(chunk.length) || read.MinimumCount() != 1 {
+					t.Errorf("READ offset %d, length %d, minimum count %d or handle mismatch", read.Offset(), read.Length(), read.MinimumCount())
+				}
+				replySigned(packet, chunk.charge, &w.ReadResponse{Data: contents[chunk.offset : chunk.offset+chunk.length]})
+			}
+			close := receiveSigned(w.SMB2_CLOSE, 1, 1, treeID)
+			if *w.CloseRequestDecoder(close.Data()).FileId().Decode() != *fileID {
+				t.Error("CLOSE file ID")
+			}
+			replySigned(close, 1, &w.CloseResponse{CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now})
+			replySigned(receiveSigned(w.SMB2_TREE_DISCONNECT, 1, 1, treeID), 1, &treeDisconnectResponse{})
+			logoffRequest = 1
+		}
+		replySigned(receiveSigned(w.SMB2_LOGOFF, logoffRequest, 1, 0), 1, &w.LogoffResponse{})
 		observed <- wireGuid
 	}()
 
-	session, err := dialer.Dial(client)
+	session, err := dialer.DialContext(ctx, client)
+	if cancelFinalSetup {
+		var contextError *smb.ContextError
+		if !errors.As(err, &contextError) || !errors.Is(contextError.Err, context.Canceled) {
+			t.Fatalf("expected cancellation waiting for the final SESSION_SETUP reply, got %v", err)
+		}
+		return <-observed
+	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	if credits.ioCredits != 0 {
+		share, err := session.Mount(sharePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := share.Create(fileName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := file.WriteAt(contents, fileOffset); err != nil || n != len(contents) {
+			t.Fatalf("wrote %d bytes: %v", n, err)
+		}
+		readback := make([]byte, len(contents))
+		if n, err := file.ReadAt(readback, fileOffset); err != nil || n != len(contents) || !bytes.Equal(readback, contents) {
+			t.Fatalf("read %d bytes: %v", n, err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := share.Umount(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := session.Logoff(); err != nil {
 		t.Fatal(err)

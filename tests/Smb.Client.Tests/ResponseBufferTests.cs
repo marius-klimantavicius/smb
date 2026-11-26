@@ -676,7 +676,8 @@ internal static partial class ResponseBufferTests
         await peer.RespondCreateAsync(token, creditGrant: 2, expectedPath: "link");
         Message ioctl = await peer.ReceiveAsync(CmdIoctl, token);
         ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(ioctl.Body);
-        AssertWindow(ioctl, request.MaxOutputResponse, credits: 2, 2 * bytesPerCredit);
+        // The four credits retained from the handshake grow to five after CREATE grants two.
+        AssertWindow(ioctl, request.MaxOutputResponse, credits: 5, 5 * bytesPerCredit);
         if (request.ControlCode != ClientFileWire.GetReparsePoint || !request.Input.IsEmpty)
             throw new InvalidOperationException("Expected a GET_REPARSE_POINT request without input data.");
         byte[] reparse = ClientFileWire.EncodeSymlink("target", "target", relative: true);

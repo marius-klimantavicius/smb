@@ -18,11 +18,11 @@ The managed consumer edits the settings while a NEGOTIATE reply is outstanding, 
 
 ### Handshake credit requests
 
-Go starts its credit account at one and sends NEGOTIATE and both SESSION_SETUP requests without borrowing from it. At the first SESSION_SETUP it subtracts its capped balance from the configured maximum. For ordinary replies this gives `max(1, maximum - 1 - sum of NEGOTIATE grants)` after the fallback to a one-credit request. Each request then adds the shortfall from the preceding response, if any. The managed client uses the same request calculation and debits one available credit for each handshake exchange. [Pinned credit account](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L14-L26) · [NEGOTIATE and sequence reset](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L104-L148) · [SESSION_SETUP](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L22-L122) · [Request defaults and shortfall](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L412-L428)
+Both clients start with one available credit and send NEGOTIATE and both SESSION_SETUP requests without borrowing from that balance. Each reply adds its grant up to the configured balance limit. The first SESSION_SETUP requests the difference between the maximum and the current balance, with a one-credit fallback when the balance is full. Each NEGOTIATE and the final SESSION_SETUP start with a one-credit request. Requests also carry forward any shortfall from the preceding reply. [Pinned credit account](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L14-L26) · [NEGOTIATE and sequence reset](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L104-L148) · [SESSION_SETUP](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L22-L122) · [Request defaults and shortfall](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L412-L428)
 
-Both clients sent a charge of one on each request and asked for one credit on each NEGOTIATE. The previous managed build asked for 127 and six credits on the first SESSION_SETUP in the first two cases. The updated scripted exchanges produced the following requests.
+Both clients sent a wire charge of one on each handshake request. The first NEGOTIATE always requested one credit. The retry requested two when the wildcard reply granted zero. The first request after login was LOGOFF or TREE_CONNECT.
 
-| Maximum balance | NEGOTIATE grants | SESSION_SETUP reply grants | First SESSION_SETUP | Final SESSION_SETUP | LOGOFF |
+| Maximum balance | NEGOTIATE grants | SESSION_SETUP reply grants | First SESSION_SETUP | Final SESSION_SETUP | First request after login |
 | ---: | --- | --- | ---: | ---: | ---: |
 | 128 (default) | 1 | 1, 1 | 126 | 126 | 126 |
 | 7 | 1 | 1, 1 | 5 | 5 | 5 |
@@ -33,10 +33,18 @@ Both clients sent a charge of one on each request and asked for one credit on ea
 | 7 | 1, 1, 1 (two wildcard retries) | 2, 1 | 3 | 2 | 2 |
 | 7 | 2, 0 (wildcard retry) | 2, 1 | 5 | 4 | 4 |
 | 1 | 1 | 1, 1 | 1 | 1 | 1 |
+| 1 | 1 | 0, 1 | 1 | 2 | 2 |
+| 1 | 0 | 0, 0 | 2 | 3 | 4 |
+| 7 | 9 | 2, 0 | 1 | 1 | 2 |
+| 7 | 0, 6 (wildcard retry) | 0, 0 | 1 | 2 | 3 |
 
-With a balance of one and a zero-credit SESSION_SETUP challenge, Go sent the final SESSION_SETUP with a charge of one and a request for two. The managed dial waited for an available credit and returned a cancellation error when the caller canceled. The peer observed connection closure before any final SESSION_SETUP. After one wildcard, both clients use message IDs `0, 1, 1, 2, 3` through LOGOFF. After two wildcards, both use `0, 1, 2, 1, 2, 3`. The subsequent connection offers SMB 2.1 directly. The managed fixture also changes the configured dialect during a retry and checks that the caller’s later selection takes effect on the dialer.
+Both clients completed the dial after a zero-credit challenge. At `b6fd388`, the managed client waited for a credit before sending the final request. A separate run canceled the updated dial while the final reply was outstanding and checked the original cancellation source. The managed peer also saw the transport close. Successful runs sent a signed final SESSION_SETUP reply. The managed consumer rejected a corrupted signature. Go enables its receiver's signature checks after SESSION_SETUP succeeds. [Pinned session activation](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L226-L250)
 
-The wire checks passed on Linux with Go 1.22.2 and .NET SDK 10.0.114. The .NET consumer also passed when rebuilt outside the repository using only a fresh local NuGet feed. The live Samba 4.22.10 profile passed at all five dialects with `SMB_CLIENT_MAX_CREDITS=1`.
+After one wildcard, both clients use message IDs `0, 1, 1, 2, 3` through LOGOFF. After two wildcards, both use `0, 1, 2, 1, 2, 3`. The subsequent connection offers SMB 2.1 directly. The managed fixture also changes the configured dialect during a retry and checks that the caller’s later selection takes effect on the dialer.
+
+In the last three cases, both clients completed signed positional WRITE and READ through the public APIs. The first chunk used the configured balance of one or seven credits and transferred 65,536 or 458,752 bytes, respectively. A second one-credit request transferred the final three bytes. The fixtures checked credit requests and charges, offsets, file handles, data, and message ID progression. Both clients reset the message ID to one after the final NEGOTIATE.
+
+The wire checks passed on Linux with Go 1.22.2 and .NET SDK 10.0.114. The managed consumer also passed when rebuilt outside the repository using only a fresh local NuGet feed. On Samba 4.22.10, the pinned Go example completed file I/O and cleanup at all five dialects. The managed Samba profile passed at all five dialects with `SMB_CLIENT_MAX_CREDITS=128` and `SMB_CLIENT_MAX_CREDITS=1`.
 
 Run the separately compiled public API consumer from this repository's root.
 
@@ -49,6 +57,7 @@ Run the reference fixture from a disposable go-smb2 checkout at `82da9adcf15307d
 ```sh
 mkdir -p cmd/dialer-reconfiguration
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/dialer-reconfiguration_test.go" cmd/dialer-reconfiguration/
 GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialer(Reconfiguration|CreditRequests)$' -v -count=1 -timeout=20s
 ```
@@ -117,7 +126,7 @@ The eight offline root cases map to `SmbPath` and mount parsing (`TestBase`, `Te
 
 ### Peer-granted credit limits
 
-With a top-level `"max_credit_balance": 1` in `client_conf.json`, the pinned Go suite on Samba 4.22.10 at SMB 3.0 returned 27 passes and eight `STATUS_INVALID_PARAMETER` failures. `TestReaddir`, `TestDirFS`, `TestGlobFS`, `TestRemoveAll`, and `TestGlob` failed at QUERY_DIRECTORY, `TestFile` and `TestChmod` failed at QUERY_INFO, and `TestSymlink` failed at GET_REPARSE_POINT. With `SMB_CLIENT_MAX_CREDITS=1`, the managed Samba profile passed the corresponding operations at every dialect from SMB 2.0.2 through 3.1.1. The wire fixture returns one or two credits to a client configured for up to 16 and checks that advertised windows follow the actual grants. [Managed wire checks](ResponseBufferTests.cs) · [SMB credit calculation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/18183100-026a-46e1-87a4-46013d534b9c)
+With a top-level `"max_credit_balance": 1` in `client_conf.json`, the pinned Go suite on Samba 4.22.10 at SMB 3.0 returned 27 passes and eight `STATUS_INVALID_PARAMETER` failures. `TestReaddir`, `TestDirFS`, `TestGlobFS`, `TestRemoveAll`, and `TestGlob` failed at QUERY_DIRECTORY, `TestFile` and `TestChmod` failed at QUERY_INFO, and `TestSymlink` failed at GET_REPARSE_POINT. With `SMB_CLIENT_MAX_CREDITS=1`, the managed Samba profile passed the corresponding operations at every dialect from SMB 2.0.2 through 3.1.1. The wire fixture checks advertised windows as a client configured for up to 16 credits retains its initial grants and receives one or two credits on subsequent replies. [Managed wire checks](ResponseBufferTests.cs) · [SMB credit calculation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/18183100-026a-46e1-87a4-46013d534b9c)
 
 ## Pinned go-smb2 suite against both servers
 
