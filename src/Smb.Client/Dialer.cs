@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using Smb.Authentication;
 using Smb.Transport;
@@ -78,7 +79,10 @@ public sealed class Dialer
     private static Task<SmbSession> DialConnectedSocketAsync(Socket socket, DialSettings settings,
         OperationCancellation cancellation)
     {
-        string server = socket.RemoteEndPoint?.ToString()
+        EndPoint? endpoint = socket.RemoteEndPoint;
+        if (endpoint is IPEndPoint { Address.IsIPv4MappedToIPv6: true } mapped)
+            endpoint = new IPEndPoint(mapped.Address.MapToIPv4(), mapped.Port);
+        string server = endpoint?.ToString()
             ?? throw new ArgumentException("The socket must already be connected.", nameof(socket));
         return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server, settings, cancellation);
     }

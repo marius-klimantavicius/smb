@@ -241,16 +241,23 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     async Task CheckLifecycleAsync()
     {
         WireId fileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
-        await CheckTreeAsync(treeId: 17, connectRequest: 1, connectGrant: 0, createRequest: 2);
-        await CheckTreeAsync(treeId: 18, connectRequest: 5, connectGrant: 1, createRequest: 5);
+        await CheckTreeAsync("./share", $@"\\127.0.0.1:{Port(listener)}\share",
+            treeId: 17, connectRequest: 1, connectGrant: 0, createRequest: 2);
+        await CheckTreeAsync("//fixture/Share", @"\\fixture\Share",
+            treeId: 18, connectRequest: 5, connectGrant: 1, createRequest: 5);
 
-        async Task CheckTreeAsync(uint treeId, ushort connectRequest, ushort connectGrant, ushort createRequest)
+        async Task CheckTreeAsync(string shareName, string expectedPath, uint treeId,
+            ushort connectRequest, ushort connectGrant, ushort createRequest)
         {
-            Task<SmbShare> mounting = session.MountAsync(@"\\fixture\share", token);
-            var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect, connectRequest);
+            Task<SmbShare> mounting = session.MountAsync(shareName, token);
+            var (tree, treePacket) = await ReceiveSignedAsync(CmdTreeConnect, connectRequest);
+            var mount = new TreeConnectRequest();
+            mount.Parse(treePacket);
+            Require(Encoding.Unicode.GetString(mount.Path.Span) == expectedPath, "normalized TREE_CONNECT path");
             await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
                 signer: signer, grant: connectGrant, tree: treeId);
             SmbShare share = await mounting;
+            Require(share.Path == expectedPath, "mounted share path");
 
             Task<SmbFile> creating = share.CreateAsync("credits.bin", token);
             var (create, _) = await ReceiveSignedAsync(CmdCreate, createRequest, tree: treeId);
