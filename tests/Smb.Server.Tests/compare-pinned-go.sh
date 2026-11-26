@@ -2,11 +2,11 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-if [[ $# != 1 && ( $# != 2 || $2 != --locking-only ) ]]; then
-    echo "Usage: $0 /path/to/pinned/go-smb-server [--locking-only]" >&2
+mode=${2:-}
+if [[ $# != 1 && ( $# != 2 || ( $mode != --locking-only && $mode != --share-registration-only ) ) ]]; then
+    echo "Usage: $0 /path/to/pinned/go-smb-server [--locking-only|--share-registration-only]" >&2
     exit 2
 fi
-locking_only=${2:-}
 upstream=$(cd "$1" && pwd)
 revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
 if [[ $(git -C "$upstream" rev-parse HEAD) != "$revision" ]]; then
@@ -26,32 +26,38 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$fixture/raw" "$fixture/plain" "$fixture/encrypted" "$fixture/kerberos" "$fixture/locking"
 
-if [[ -z $locking_only ]]; then
+if [[ -z $mode ]]; then
     dotnet build "$repo/src/Smb.Host/Smb.Host.csproj" -c Release --nologo --artifacts-path "$fixture/managed"
 fi
 dotnet build "$repo/tests/Smb.Server.Tests/Smb.Server.Tests.csproj" -c Release --nologo --artifacts-path "$fixture/managed"
 host="$fixture/managed/bin/Smb.Host/release/Smb.Host.dll"
 test_host="$fixture/managed/bin/Smb.Server.Tests/release/Smb.Server.Tests.dll"
 
-python3 - "$fixture" "$upstream" "$repo" "$locking_only" <<'PY'
+python3 - "$fixture" "$upstream" "$repo" "$mode" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 fixture, upstream, repo = map(Path, sys.argv[1:4])
-locking_only = bool(sys.argv[4])
+mode = sys.argv[4]
 reference = repo / "tests/Smb.Server.Tests/Reference"
+registration_test = "share_registration_test.go"
+if mode == "--share-registration-only":
+    replacements = {str(upstream / "smb/server" / registration_test): str(reference / registration_test)}
+    (fixture / "go-native.json").write_text(json.dumps({"Replace": replacements}))
+    sys.exit()
+
 locking_test = "locking_workflows_test.go"
 replacements = {str(upstream / "smb/server" / locking_test): str(reference / locking_test)}
 (fixture / "go-locking.json").write_text(json.dumps({"Replace": replacements}))
 
 
-if not locking_only:
+if not mode:
     for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go", "append_open_test.go",
                  "rename_open_test.go", "rename_delete_sharing_test.go", "file_compounds_test.go",
                  "query_info_handles_test.go", "tree_replies_test.go", "set_info_end_of_file_test.go",
                  "file_metadata_ioctl_test.go", "srvsvc_exchanges_test.go", "compound_credits_test.go", "backend_status_test.go",
-                 "share_registration_test.go", "close_errors_test.go", "directory_names_linux_test.go", "codec_buffers_test.go"):
+                 registration_test, "close_errors_test.go", "directory_names_linux_test.go", "codec_buffers_test.go"):
         replacements[str(upstream / "smb/server" / name)] = str(reference / name)
     (fixture / "go-native.json").write_text(json.dumps({"Replace": replacements}))
 
@@ -86,7 +92,7 @@ data = data.replace(
     '_ = os.WriteFile(filepath.Join(os.Getenv("SMB_FIXTURE_ROOT"), "new.txt"), []byte("new"), 0600)',
 )
 overlay("e2e_test.go", data)
-if locking_only:
+if mode == "--locking-only":
     (fixture / "overlay.json").write_text(json.dumps({"Replace": replacements}))
     sys.exit()
 
@@ -177,7 +183,34 @@ compare_locking() {
     SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortLockingWorkflows
 }
 
-if [[ -n $locking_only ]]; then
+compare_share_registration_order() {
+    local test=TestPortShareRegistrationOrder
+    local native="$fixture/go-native.json"
+    local -a roots=()
+    local name root marker=0
+    echo "Verifying ordered disk share registrations against the pinned Go server."
+    SMB_FIXTURE_OVERLAY="$native" SMB_SHARE_REGISTRATION_FORWARD= SMB_SHARE_REGISTRATION_REVERSED= go_test "$test"
+    for name in zeta docs Docs alpha Docs docs; do
+        root="$fixture/share-order-$marker"
+        mkdir "$root"
+        printf '%s' "$marker" > "$root/marker"
+        roots+=("$name" "$root")
+        marker=$((marker + 1))
+    done
+    # Three name/root pairs per batch, with the order inside each batch preserved.
+    start_host share-order-forward "$test_host" --serve-go-share-roots "${roots[@]}"
+    local forward=$endpoint
+    start_host share-order-reversed "$test_host" --serve-go-share-roots "${roots[@]:6}" "${roots[@]:0:6}"
+    echo "Replaying ordered disk share registrations against the managed server."
+    SMB_FIXTURE_OVERLAY="$native" SMB_SHARE_REGISTRATION_FORWARD="$forward" SMB_SHARE_REGISTRATION_REVERSED="$endpoint" go_test "$test"
+}
+
+if [[ $mode == --share-registration-only ]]; then
+    compare_share_registration_order
+    exit
+fi
+
+if [[ $mode == --locking-only ]]; then
     compare_locking
     exit
 fi
@@ -215,6 +248,7 @@ for i in "${!share_names[@]}"; do
 done
 start_host registration "$test_host" --serve-go-share-roots "${share_args[@]}"
 SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortShareRegistration
+compare_share_registration_order
 
 start_host raw "$test_host" --serve-go-fixture "$fixture/raw"
 export SMB_FIXTURE_ENDPOINT="$endpoint" SMB_FIXTURE_ROOT="$fixture/raw"

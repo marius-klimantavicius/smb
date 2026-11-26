@@ -182,6 +182,21 @@ A registered pipe handler returned its callback count with each nonempty reply. 
 
 The directory and open-handle fixtures check all 256 file and filesystem class values on both an ordinary file and a directory. Supported classes are also queried at each output-length boundary. On both servers the two fixtures compared 3,216 replies per server. Another 16 queries checked two simultaneous opens. Marking and then clearing delete-pending was visible through FILE_STANDARD_INFORMATION and FILE_ALL_INFORMATION only on the selected open. [Directory and class checks](directory_pages_test.go) · [Open-handle checks](query_info_handles_test.go)
 
+## Named disk share registration order
+
+The loopback replay uses two `WithShares` options on Go `d07dc723` and the equivalent ordered `SmbServerOptions.Shares` list on the managed server. Six disposable disk roots each contain a distinct marker. Both servers use the last registration for each exact spelling of `docs` and `Docs`. Reversing the batches changes both winning roots, while the default `IPC$` SRVSVC reply retains every registration in order, including both exact-name duplicates. The replay compares the complete enumeration body on both hosts. [Registration replay](share_registration_test.go)
+
+| Batch order | `docs` marker | `Docs` marker | SRVSVC names in order |
+| --- | --- | --- | --- |
+| Forward | `5` | `4` | `IPC$`, `zeta`, `docs`, `Docs`, `alpha`, `Docs`, `docs` |
+| Reversed | `1` | `2` | `IPC$`, `alpha`, `Docs`, `docs`, `zeta`, `docs`, `Docs` |
+
+Run the focused replay with a checkout of the pinned Go revision. The existing registration captures also record the empty-list result from the two public client decoders on the pinned SRVSVC payload. [Earlier registration captures](../../Smb.Server.Vfs.Tests/Reference/README.md#srvsvc-share-capture)
+
+```sh
+bash tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server --share-registration-only
+```
+
 ## Standalone NTLMv2 file and filesystem information
 
 The signed SMB 3.0.2 replay compares complete QUERY_INFO and SET_INFO response bodies and verifies their signatures. On both servers, the four supported file query classes report the current size and fixed file or directory attributes where applicable. Basic, all, and network-open information repeat the local modification time as creation, access, and write time and sample a fresh change time. File all information ends with 20 zero bytes after standard information. The three supported filesystem queries return the same volume, size, and filesystem attribute bytes on file and directory handles. The 13 other disk file query classes and five other volume query classes tested return `STATUS_INVALID_PARAMETER`. The seven unsupported disk file setters and both filesystem setters return `STATUS_NOT_SUPPORTED`. The original file contents stay intact. [Signed replay](../StandaloneInformation.cs) · [QUERY_INFO classes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d623b2f7-a5cd-4639-8cc9-71fa7d9f9ba9) · [SET_INFO classes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/ee9614c4-be54-4a3c-98f1-769a7032a0e4)
