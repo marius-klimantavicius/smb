@@ -244,19 +244,25 @@ internal static partial class ResponseBufferTests
     {
         await using Peer peer = await Peer.CreateAsync(guard);
         SmbSession session = await peer.EstablishSessionAsync(guard);
-        var clock = new DeadlineClock();
-        using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), timeProvider: clock);
-
-        Task<IReadOnlyList<string>> listing = session.WithDeadline(deadline).ListShareNamesAsync(guard);
-        Message mount = await peer.ReceiveAsync(CmdTreeConnect, guard);
-        await peer.RespondTreeConnectAsync(mount, guard);
-        await peer.RespondCreateAsync(guard, expectedPath: "srvsvc");
-        await peer.ReceiveAsync(CmdIoctl, guard);
-        clock.Advance(TimeSpan.FromSeconds(1));
-        await peer.RespondCloseAsync(guard);
-        Message disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, guard);
-        await peer.RespondAsync(disconnect, ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), guard);
-        await ExpectContextAsync(listing.WaitAsync(guard), timeout: true, "listSharenames", "srvsvc");
+        foreach (ushort pendingCommand in new[] { CmdCreate, CmdIoctl })
+        {
+            var clock = new DeadlineClock();
+            using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), timeProvider: clock);
+            Task<IReadOnlyList<string>> listing = session.WithDeadline(deadline).ListShareNamesAsync(guard);
+            Message mount = await peer.ReceiveAsync(CmdTreeConnect, guard);
+            await peer.RespondTreeConnectAsync(mount, guard);
+            if (pendingCommand == CmdIoctl)
+                await peer.RespondCreateAsync(guard, expectedPath: "srvsvc");
+            Message pending = await peer.ReceiveAsync(pendingCommand, guard);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Message disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, guard);
+            if (listing.IsCompleted)
+                throw new InvalidOperationException("Share enumeration returned before IPC$ was disconnected.");
+            await peer.RespondErrorAsync(pending, StatusAccessDenied, guard);
+            await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), guard);
+            await ExpectContextAsync(listing.WaitAsync(guard), timeout: true,
+                pendingCommand == CmdCreate ? "open" : "listSharenames", "srvsvc");
+        }
     }
 
     private static async Task TestDeadlineCopyAndCloseAsync(CancellationToken guard)

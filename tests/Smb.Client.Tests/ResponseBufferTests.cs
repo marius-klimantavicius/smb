@@ -705,6 +705,33 @@ internal static partial class ResponseBufferTests
         Put32(invalidNameOffset.AsSpan(56), 3); // The declared maximum name count is two.
         await CheckListingAsync(invalidNameOffset, malformed: true);
 
+        foreach (bool cancelSession in new[] { true, false })
+        {
+            using var cancellation = new CancellationTokenSource();
+            SmbSession view = cancelSession ? session.WithContext(cancellation.Token) : session;
+            Task<IReadOnlyList<string>> names = view.ListShareNamesAsync(cancelSession ? token : cancellation.Token);
+            Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
+            await peer.RespondTreeConnectAsync(mount, token);
+            await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
+            await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
+            await RespondPipeAsync(0, response);
+            Message close = await peer.ReceiveAsync(CmdClose, token);
+            cancellation.Cancel();
+            if (!cancelSession)
+            {
+                await peer.ExpectNoMessageAsync();
+                await peer.RespondAsync(close, Peer.EncodeBody(new CloseResponse().Append), token);
+            }
+            Message disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, token);
+            if (names.IsCompleted)
+                throw new InvalidOperationException("Share enumeration returned before IPC$ was disconnected.");
+            await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
+            if (!(await names).SequenceEqual(["A"]))
+                throw new InvalidOperationException("Cancellation during pipe cleanup lost the share list.");
+            if (cancelSession)
+                await peer.RespondErrorAsync(close, StatusAccessDenied, token);
+        }
+
         Task logoff = session.LogoffAsync(token);
         Message logoffRequest = await peer.ReceiveAsync(CmdLogoff, token);
         if (logoffRequest.Header.Status != 0 || U64(logoffRequest.Packet.Span[32..]) != 0 ||

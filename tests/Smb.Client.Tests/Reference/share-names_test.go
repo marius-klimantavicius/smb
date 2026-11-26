@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -21,6 +22,7 @@ type shareNamesRead struct {
 	incompleteSuccess bool
 	fragmentBoundary  int
 	status            erref.NtStatus
+	cancelDuring      uint16
 }
 
 func TestShareNamesAndLogoff(t *testing.T) {
@@ -29,6 +31,9 @@ func TestShareNamesAndLogoff(t *testing.T) {
 		read shareNamesRead
 	}{
 		{"complete", shareNamesRead{}},
+		{"cancel-open", shareNamesRead{cancelDuring: w.SMB2_CREATE}},
+		{"cancel-bind", shareNamesRead{cancelDuring: w.SMB2_IOCTL}},
+		{"cancel-close", shareNamesRead{cancelDuring: w.SMB2_CLOSE}},
 		{"overflow-prefix-8", shareNamesRead{prefix: 8}},
 		{"overflow-prefix-40", shareNamesRead{prefix: 40}},
 		{"incomplete-success", shareNamesRead{prefix: 48, incompleteSuccess: true}},
@@ -50,24 +55,12 @@ func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 	check(client.SetDeadline(deadline))
 	check(server.SetDeadline(deadline))
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	logoff := make(chan w.PacketCodec, 1)
 	go func() {
 		handshake(server)
-		now := &w.Filetime{}
-		fileID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
-		reply(server, receive(server, w.SMB2_CREATE), 1, 0, &w.CreateResponse{
-			FileId: fileID, CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
-		})
-		serveShareNamesPDU(server, fileID, 11, shareNamesRead{},
-			"05000c03100000003800000078563412d016d016b6530000000028000100000000000000"+
-				"045d888aeb1cc9119fe808002b10486002000000")
-		serveShareNamesPDU(server, fileID, 0, read,
-			"050002031000000050000000785634123800000000000700"+
-				"00000000000000000000020001000000040002000100000008000200"+
-				"02000000000000000200000041000000010000000000000005000000")
-		reply(server, receive(server, w.SMB2_CLOSE), 1, 0, &w.CloseResponse{
-			CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
-		})
+		serveShareListing(server, read, cancel)
 		reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
 		request := receive(server, w.SMB2_LOGOFF)
 		logoff <- request
@@ -83,8 +76,19 @@ func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, err := session.ListSharenames()
-	if read.status != 0 {
+	names, err := session.WithContext(ctx).ListSharenames()
+	if read.cancelDuring == w.SMB2_CREATE || read.cancelDuring == w.SMB2_IOCTL {
+		op := "listSharenames"
+		if read.cancelDuring == w.SMB2_CREATE {
+			op = "open"
+		}
+		var pathErr *os.PathError
+		var cause *smb.ContextError
+		if !errors.As(err, &pathErr) || pathErr.Op != op || pathErr.Path != "srvsvc" ||
+			!errors.As(err, &cause) || cause.Err != context.Canceled {
+			t.Fatalf("expected canceled %s on srvsvc, got %v", op, err)
+		}
+	} else if read.status != 0 {
 		pathErr, ok := err.(*os.PathError)
 		if !ok || pathErr.Op != "listSharenames" || pathErr.Path != "srvsvc" {
 			t.Fatalf("unexpected continuation error %v", err)
@@ -116,6 +120,36 @@ func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 		t.Fatalf("unexpected ordinary LOGOFF packet %x", []byte(request))
 	}
 	t.Logf("ListSharenames = %q, %v. Ordinary LOGOFF slots = %x, %x.", names, err, request[8:12], request[32:40])
+}
+
+func serveShareListing(server net.Conn, read shareNamesRead, cancel context.CancelFunc) {
+	if read.cancelDuring == w.SMB2_CREATE {
+		receive(server, w.SMB2_CREATE)
+		cancel()
+		return
+	}
+	fileID := serveOpen(server)
+	if read.cancelDuring == w.SMB2_IOCTL {
+		receive(server, w.SMB2_IOCTL)
+		cancel()
+		return
+	}
+	serveShareNamesPDU(server, fileID, 11, shareNamesRead{},
+		"05000c03100000003800000078563412d016d016b6530000000028000100000000000000"+
+			"045d888aeb1cc9119fe808002b10486002000000")
+	serveShareNamesPDU(server, fileID, 0, read,
+		"050002031000000050000000785634123800000000000700"+
+			"00000000000000000000020001000000040002000100000008000200"+
+			"02000000000000000200000041000000010000000000000005000000")
+	closeRequest := receive(server, w.SMB2_CLOSE)
+	if read.cancelDuring == w.SMB2_CLOSE {
+		cancel()
+		return
+	}
+	now := &w.Filetime{}
+	reply(server, closeRequest, 1, 0, &w.CloseResponse{
+		CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+	})
 }
 
 func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuation shareNamesRead, responseHex string) {

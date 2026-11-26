@@ -33,7 +33,8 @@ public sealed partial class SmbSession
             }
             finally
             {
-                await pipe.TryCloseAsync().ConfigureAwait(false);
+                // Go defers Close on the session-context pipe and Umount on the original IPC$ share.
+                await pipe.TryCloseAsync(context).ConfigureAwait(false);
             }
         }
         finally
