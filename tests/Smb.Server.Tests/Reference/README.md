@@ -72,7 +72,7 @@ The `PORT_TIMESTAMP` rows contain the case name, input FILETIME, callback Unix s
 
 ## SET_INFO end of file
 
-Starting with `abcdef`, both disk backends shrink the file to three bytes, grow it to eight with five zero bytes, then truncate it to zero. Both in-memory backends return success for the same requests and retain three bytes on the growth request. At each step the replay checks READ at offsets 0, 2, 3 and 8, partial reads and EOF, and allocation size and end of file in the post-query CLOSE response. The default comparison runs these fixtures on both pinned Go and the managed server. [Disk and memory replay](set_info_end_of_file_test.go)
+Writing `abcdef` at offset 0 and `xy` at offset 8 produces a 10-byte file with two zero bytes in the gap. SET_INFO shrinks it to `abc`. A request to grow it to eight bytes succeeds on disk with five zero bytes and succeeds in memory with the size still at three. A write at offset 9 then extends the file to 10 bytes with six zero bytes between `abc` and the new byte, including where the truncated data used to be. The final SET_INFO truncates it to zero. The default comparison checks WRITE counts, READ bytes and EOF, and the allocation size and end of file reported by QUERY_INFO and post-query CLOSE on pinned Go and the managed server. [Disk and memory replay](set_info_end_of_file_test.go)
 
 ## Locking and oplocks
 

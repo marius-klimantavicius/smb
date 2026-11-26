@@ -59,50 +59,75 @@ func checkSetInfoEndOfFile(t *testing.T, backend vfs.Backend, afterGrow string) 
 		return [16]byte(body[64:80])
 	}
 	writer := open(wire.FileOverwriteIf)
-	seed := []byte("abcdef")
-	if body := exchange(buildWrite(session, tree, writer, 0, seed), wire.StatusSuccess); endian.Uint32(body[4:]) != uint32(len(seed)) {
-		t.Fatalf("initial WRITE: %x", body)
+	write := func(offset uint64, data string) {
+		t.Helper()
+		body := exchange(buildWrite(session, tree, writer, offset, []byte(data)), wire.StatusSuccess)
+		if len(body) != 16 || endian.Uint32(body[4:]) != uint32(len(data)) {
+			t.Fatalf("WRITE at %d: %x, want count %d", offset, body, len(data))
+		}
 	}
+	resize := func(size uint64) {
+		t.Helper()
+		body := exchange(buildSetInfo(session, tree, writer, wire.FileEndOfFileInformation,
+			endian.AppendUint64(nil, size)), wire.StatusSuccess)
+		if !bytes.Equal(body, []byte{2, 0}) {
+			t.Fatalf("SET_INFO(%d): %x", size, body)
+		}
+	}
+	checkState := func(want string) {
+		t.Helper()
+		length := uint64(len(want))
+		info := exchange(buildQueryInfo(session, tree, writer, wire.FileStandardInfoClass), wire.StatusSuccess)
+		standard := wire.FileStandardInformation{AllocationSize: length, EndOfFile: length, NumberOfLinks: 1}
+		if len(info) != 32 || endian.Uint16(info[2:]) != wire.HeaderSize+8 || endian.Uint32(info[4:]) != 24 ||
+			!bytes.Equal(info[8:], standard.Append(nil)) {
+			t.Fatalf("QUERY_INFO: %x, want allocation and EOF %d", info, length)
+		}
+		for _, offset := range []uint64{0, 2, 3, 6, 8, 9, 10} {
+			req := buildRead(session, tree, writer, offset, 12)
+			if offset >= length {
+				exchange(req, wire.StatusEndOfFile)
+				continue
+			}
+			reply := exchange(req, wire.StatusSuccess)
+			remaining := want[offset:]
+			if len(reply) != 16+len(remaining) || endian.Uint32(reply[4:]) != uint32(len(remaining)) ||
+				reply[2] != wire.HeaderSize+16 || string(reply[16:]) != remaining {
+				t.Fatalf("READ(%d, 12) with size %d: %x, want %x", offset, length, reply, remaining)
+			}
+		}
+		t.Logf("QUERY_INFO allocation and EOF %d, READ bytes %x", length, want)
+	}
+	checkClose := func(closeID [16]byte, length uint64) {
+		t.Helper()
+		closeReq := buildClose(session, tree, closeID)
+		endian.PutUint16(closeReq[wire.HeaderSize+2:], wire.CloseFlagPostQueryAttrib)
+		closeBody := exchange(closeReq, wire.StatusSuccess)
+		if len(closeBody) != 60 || endian.Uint16(closeBody) != 60 || endian.Uint16(closeBody[2:]) != wire.CloseFlagPostQueryAttrib ||
+			endian.Uint64(closeBody[40:]) != length || endian.Uint64(closeBody[48:]) != length || endian.Uint32(closeBody[56:]) != 0x20 {
+			t.Fatalf("CLOSE: %x, want size %d and archive attribute", closeBody, length)
+		}
+	}
+
+	write(0, "abcdef")
+	write(8, "xy")
+	checkState("abcdef\x00\x00xy")
 	for _, step := range []struct {
 		size uint64
 		want string
 	}{
 		{3, "abc"},
 		{8, afterGrow},
-		{0, ""},
 	} {
-		// Keep the writer open throughout and also check an independent open's CLOSE.
-		closeID := writer
-		if step.size != 0 {
-			closeID = open(wire.FileOpen)
-		}
-		body := exchange(buildSetInfo(session, tree, writer, wire.FileEndOfFileInformation,
-			endian.AppendUint64(nil, step.size)), wire.StatusSuccess)
-		if !bytes.Equal(body, []byte{2, 0}) {
-			t.Fatalf("SET_INFO(%d): %x", step.size, body)
-		}
-		length := uint64(len(step.want))
-		for _, offset := range []uint64{0, 2, 3, 8} {
-			req := buildRead(session, tree, writer, offset, 8)
-			if offset >= length {
-				exchange(req, wire.StatusEndOfFile)
-				continue
-			}
-			reply := exchange(req, wire.StatusSuccess)
-			want := step.want[offset:]
-			if len(reply) != 16+len(want) || endian.Uint32(reply[4:]) != uint32(len(want)) ||
-				reply[2] != wire.HeaderSize+16 || string(reply[16:]) != want {
-				t.Fatalf("SET_INFO(%d), READ(%d, 8): %x, want %x", step.size, offset, reply, want)
-			}
-		}
-
-		closeReq := buildClose(session, tree, closeID)
-		endian.PutUint16(closeReq[wire.HeaderSize+2:], wire.CloseFlagPostQueryAttrib)
-		closeBody := exchange(closeReq, wire.StatusSuccess)
-		if len(closeBody) != 60 || endian.Uint16(closeBody) != 60 || endian.Uint16(closeBody[2:]) != wire.CloseFlagPostQueryAttrib ||
-			endian.Uint64(closeBody[40:]) != length || endian.Uint64(closeBody[48:]) != length || endian.Uint32(closeBody[56:]) != 0x20 {
-			t.Fatalf("SET_INFO(%d), CLOSE: %x, want size %d and archive attribute", step.size, closeBody, length)
-		}
-		t.Logf("SET_INFO(%d) read bytes %x, CLOSE allocation and EOF %d", step.size, step.want, length)
+		// Keep the writer open throughout and check that another open observes the resize.
+		observer := open(wire.FileOpen)
+		resize(step.size)
+		checkState(step.want)
+		checkClose(observer, uint64(len(step.want)))
 	}
+	write(9, "z")
+	checkState("abc\x00\x00\x00\x00\x00\x00z")
+	resize(0)
+	checkState("")
+	checkClose(writer, 0)
 }
