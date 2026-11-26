@@ -19,13 +19,14 @@ import (
 )
 
 type shareNamesRead struct {
-	prefix            int
-	incompleteSuccess bool
-	fragmentBoundary  int
-	status            erref.NtStatus
-	emptyRead         bool
-	emptyInitialRead  bool
-	cancelDuring      uint16
+	prefix              int
+	incompleteSuccess   bool
+	fragmentBoundary    int
+	status              erref.NtStatus
+	emptyRead           bool
+	emptyInitialRead    bool
+	closeAfterFirstRead bool
+	cancelDuring        uint16
 }
 
 func TestShareNamesAndLogoff(t *testing.T) {
@@ -42,6 +43,10 @@ func TestShareNamesAndLogoff(t *testing.T) {
 		{"incomplete-success", shareNamesRead{prefix: 48, incompleteSuccess: true}},
 		{"two-fragments", shareNamesRead{prefix: 40, fragmentBoundary: 56}},
 		{"complete-first-fragment", shareNamesRead{prefix: 68, fragmentBoundary: 68}},
+		{"empty-read-after-all-share-records", shareNamesRead{prefix: 68, fragmentBoundary: 68,
+			emptyInitialRead: true, closeAfterFirstRead: true}},
+		{"first-read-completes-share-records", shareNamesRead{prefix: 40, fragmentBoundary: 68, closeAfterFirstRead: true}},
+		{"empty-read-with-partial-trailer", shareNamesRead{prefix: 72, fragmentBoundary: 72, emptyInitialRead: true, closeAfterFirstRead: true}},
 		{"continuation-access-denied", shareNamesRead{prefix: 40, status: erref.STATUS_ACCESS_DENIED}},
 		{"continuation-eof", shareNamesRead{prefix: 40, status: erref.STATUS_END_OF_FILE}},
 		{"empty-continuation-without-rpc-header", shareNamesRead{prefix: 8, emptyRead: true}},
@@ -227,6 +232,9 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuat
 		packet := receiveRead(uint32(4280 - prefix))
 		if continuation.emptyInitialRead {
 			reply(conn, packet, 1, 0, &w.ReadResponse{})
+			if continuation.closeAfterFirstRead {
+				return
+			}
 			packet = receiveRead(4280)
 		}
 		if continuation.status != 0 {
@@ -240,6 +248,9 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuat
 		if boundary != 0 {
 			if prefix < boundary {
 				reply(conn, packet, 1, 0, &w.ReadResponse{Data: response[prefix:boundary]})
+				if continuation.closeAfterFirstRead {
+					return
+				}
 				packet = receiveRead(4280)
 			}
 			last := append(append([]byte{}, response[:24]...), response[boundary:]...)

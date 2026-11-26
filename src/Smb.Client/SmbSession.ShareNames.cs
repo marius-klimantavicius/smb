@@ -83,6 +83,9 @@ public sealed partial class SmbSession
                         assembled.Write(body.Span);
                         return Msrpc.DecodeShareNames(assembled.WrittenSpan);
                     }
+                    if (status == ClientWire.BufferOverflow && assembled is null && pending.IsEmpty &&
+                        Msrpc.TryDecodeShareNamesBeforeTrailer(body.Span) is { } names)
+                        return names;
                     assembled ??= new ArrayBufferWriter<byte>();
                     assembled.Write(body.Span);
                     continue;

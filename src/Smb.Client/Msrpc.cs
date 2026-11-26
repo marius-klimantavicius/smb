@@ -78,7 +78,23 @@ internal static class Msrpc
         return new(header, U32(packet[16..]), U16(packet[20..]), packet[22]);
     }
 
-    internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub)
+    internal static IReadOnlyList<string>? TryDecodeShareNamesBeforeTrailer(ReadOnlySpan<byte> stub)
+    {
+        // The Go client requires the fixed enumeration fields before checking the records.
+        if (stub.Length < 24)
+            return null;
+        try
+        {
+            return DecodeShareNames(stub, allowPartialTrailer: true);
+        }
+        catch (SmbInvalidResponseException)
+        {
+            // A string or its descriptor can straddle fragments. Validate the assembled reply later.
+            return null;
+        }
+    }
+
+    internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub, bool allowPartialTrailer = false)
     {
         uint level = ReadUInt32(ref stub);
         if (level > 1 || ReadUInt32(ref stub) != level)
@@ -116,9 +132,17 @@ internal static class Msrpc
             }
         }
 
+        // All names and comments have been consumed. At most the total count, optional resume
+        // handle and Windows result can follow when the RPC trailer spans fragments.
+        if (allowPartialTrailer && stub.Length < 12)
+            return names;
         _ = ReadUInt32(ref stub); // Total entries
         if (ReadUInt32(ref stub) != 0)
+        {
+            if (allowPartialTrailer && stub.Length < 8)
+                return names;
             _ = ReadUInt32(ref stub); // Resume handle
+        }
         _ = ReadUInt32(ref stub); // The pinned client returns the names regardless of the Windows result.
         if (!stub.IsEmpty)
             throw Broken(ShareEnumFormat);

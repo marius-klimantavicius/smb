@@ -791,6 +791,13 @@ internal static partial class ResponseBufferTests
             readStatus: StatusSuccess);
         await CheckListingAsync(response, overflowPrefix: 56, fragmentBoundary: 56, emptyInitialRead: true);
 
+        await CheckListingAsync(response, overflowPrefix: 68, fragmentBoundary: 68,
+            emptyInitialRead: true, expectCloseAfterFirstRead: true);
+
+        await CheckListingAsync(response, overflowPrefix: 40, fragmentBoundary: 68, expectCloseAfterFirstRead: true);
+        await CheckListingAsync(response, overflowPrefix: 72, fragmentBoundary: 72,
+            emptyInitialRead: true, expectCloseAfterFirstRead: true);
+
         byte[] firstFragment = response[..48];
         Put16(firstFragment.AsSpan(8), (ushort)firstFragment.Length);
         firstFragment[3] = Msrpc.FirstFragment;
@@ -847,14 +854,16 @@ internal static partial class ResponseBufferTests
         await logoff;
 
         async Task CheckListingAsync(byte[] reply, bool malformed = false, int overflowPrefix = 0,
-            int fragmentBoundary = 0, uint? readStatus = null, string expectedName = "A", bool emptyInitialRead = false)
+            int fragmentBoundary = 0, uint? readStatus = null, string expectedName = "A", bool emptyInitialRead = false,
+            bool expectCloseAfterFirstRead = false)
         {
             Task<IReadOnlyList<string>> names = session.ListShareNamesAsync(token);
             Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
             await peer.RespondTreeConnectAsync(mount, token);
             await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
             uint bindCallId = await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
-            uint enumCallId = await RespondPipeAsync(0, reply, overflowPrefix, fragmentBoundary, readStatus, emptyInitialRead);
+            uint enumCallId = await RespondPipeAsync(0, reply, overflowPrefix, fragmentBoundary, readStatus, emptyInitialRead,
+                expectCloseAfterFirstRead);
             if (enumCallId != unchecked(bindCallId + 1))
                 throw new InvalidOperationException("Expected consecutive RPC call IDs.");
             Message close = await peer.ReceiveAsync(CmdClose, token);
@@ -881,7 +890,7 @@ internal static partial class ResponseBufferTests
         }
 
         async Task<uint> RespondPipeAsync(byte type, byte[] reply, int overflowPrefix = 0,
-            int fragmentBoundary = 0, uint? readStatus = null, bool emptyInitialRead = false)
+            int fragmentBoundary = 0, uint? readStatus = null, bool emptyInitialRead = false, bool expectCloseAfterFirstRead = false)
         {
             Message message = await peer.ReceiveAsync(CmdIoctl, token);
             ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(message.Body);
@@ -918,6 +927,8 @@ internal static partial class ResponseBufferTests
                 if (emptyInitialRead)
                 {
                     await peer.RespondReadAsync(read, [], token);
+                    if (expectCloseAfterFirstRead)
+                        return callId;
                     read = await peer.ReceiveReadAsync(0, Msrpc.FragmentSize, token);
                 }
                 if (readStatus is uint status)
@@ -931,6 +942,8 @@ internal static partial class ResponseBufferTests
                 if (overflowPrefix < reply.Length)
                 {
                     await peer.RespondReadAsync(read, reply[overflowPrefix..], token);
+                    if (expectCloseAfterFirstRead)
+                        return callId;
                 }
                 else
                 {
