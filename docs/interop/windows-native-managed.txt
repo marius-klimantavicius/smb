@@ -1,0 +1,42 @@
+22 build=20348.587 edition=Windows Server 2022 Datacenter Evaluation installation=Server Core
+22 smb1_client=Disabled require_signing=False enable_signing=True insecure_guest=False require_encryption= block_ntlm= lm_compatibility_level= min= max= min_registry= max_registry=
+22 The command completed successfully.
+22 map_exit=0
+22 ServerName : 10.0.2.111
+22 ShareName  : share
+22 UserName   : WS2022-EVAL\Administrator
+22 Credential : WORKGROUP\alice
+22 Dialect    : 3.0.2
+22 Signed     : True
+22 Encrypted  : False
+22 seed_verified=256
+22 file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+22 VERIFY_BACKING
+22 backing_verified=True bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+22 file_removed=True
+22 \\10.0.2.111\share was deleted successfully.
+22 unmap_exit=0
+22 mapping_removed=True
+22 workflow=PASS
+22 ssh_exit=0 backing_clean=True
+25 build=26100.32230 edition=Windows Server 2025 Standard Evaluation installation=Server Core
+25 smb1_redirector_unavailable=True require_signing=True enable_signing=True insecure_guest=False require_encryption=False block_ntlm=False lm_compatibility_level= min=0 max=65535 min_registry= max_registry=
+25 The command completed successfully.
+25 map_exit=0
+25 ServerName : 10.0.2.111
+25 ShareName  : share
+25 UserName   : WC25-EVAL\Administrator
+25 Credential : WORKGROUP\alice
+25 Dialect    : 3.0.2
+25 Signed     : True
+25 Encrypted  : False
+25 seed_verified=256
+25 file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+25 VERIFY_BACKING
+25 backing_verified=True bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+25 file_removed=True
+25 \\10.0.2.111\share was deleted successfully.
+25 unmap_exit=0
+25 mapping_removed=True
+25 workflow=PASS
+25 ssh_exit=0 backing_clean=True

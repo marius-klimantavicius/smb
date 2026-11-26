@@ -1,5 +1,7 @@
 # Native Windows SMB client
 
+Stock Windows Server 2022 and 2025 redirectors completed signed SMB 3.0.2 file transfers against the managed server. The Windows client and Linux backend independently verified the bytes before deletion. [Post-port verification](windows-native-managed.md)
+
 ## Default packaged-client file workflow at `c9b3706`
 
 On 2026-11-26, Windows Server 2022 Datacenter Evaluation (20348.587) and Windows Server 2025 Standard Evaluation (26100.32230) each passed all nine SMB Release executables at `c9b3706790de1cb8de2f73b0c661a4f0e03ac279`. Both Server Core x64 guests also passed the cryptography rerun with `DOTNET_EnableHWIntrinsic=0`. The suites ran from a read-only ISO built from the candidate archive with .NET SDK 10.0.114 and self-contained `win-x64` binaries using the .NET 10.0.14 runtime. The wire suite passed 79 pinned Go vectors, and the server suite passed the local backend wrapper read-result and metadata checks. [Offline suite procedure](windows-release-37296c0.md#release-executables)

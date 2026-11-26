@@ -397,10 +397,20 @@ func TestPortDirectoryPages(t *testing.T) {
 			messageID := uint64(2010 + 2*i)
 			endian.PutUint64(req[24:], messageID)
 			hdr, msg, base := sendQuery(t, fc, session, tree, req, compound)
-			if hdr.Command != wire.CmdQueryInfo || hdr.MessageId != messageID || hdr.NextCommand != 0 ||
-				hdr.Status != wire.StatusInvalidParameter ||
-				!bytes.Equal(msg[base+wire.HeaderSize:], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+			if hdr.Command != wire.CmdQueryInfo || hdr.MessageId != messageID || hdr.NextCommand != 0 {
 				t.Fatalf("40-byte QUERY_INFO with preceding ECHO %v: frame %x", compound, msg)
+			}
+			body := msg[base+wire.HeaderSize:]
+			if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+				// The Windows redirector sends the fixed fields without a trailing buffer byte.
+				const infoSize = 84
+				if hdr.Status != wire.StatusSuccess || len(body) != 8+infoSize || endian.Uint16(body) != 9 ||
+					endian.Uint16(body[2:]) != uint16(base+72) || endian.Uint32(body[4:]) != infoSize ||
+					endian.Uint64(body[8+48:]) != uint64(stat.Size()) {
+					t.Fatalf("40-byte QUERY_INFO with preceding ECHO %v: expected file metadata, got %x", compound, msg)
+				}
+			} else if hdr.Status != wire.StatusInvalidParameter || !bytes.Equal(body, []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+				t.Fatalf("pinned 40-byte QUERY_INFO with preceding ECHO %v: frame %x", compound, msg)
 			}
 		}
 	})

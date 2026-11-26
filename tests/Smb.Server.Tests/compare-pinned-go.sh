@@ -250,7 +250,7 @@ if [[ $(uname -s) == Linux ]]; then
     disk_cases+='|TestPortLinuxDiskDirectoryNames'
 fi
 echo "Verifying disk and in-memory file operations against the pinned Go server."
-SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
+SMB_FIXTURE_SERVER=pinned SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
     go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortPipeTransceiveLimits|TestPortCreateStatFailure|TestPortBackendCloseErrors|TestPortNonrecursiveDirectoryRemove|TestPortShareRegistration"
 
 mkdir "$fixture/nonrecursive"
@@ -295,7 +295,7 @@ compare_locking
 SMB_COMPOUND_TEST_HOST="$test_host" go_test 'TestPortSuccessfulFileCompounds|TestPortSignedFileSystemControls|TestPortLocalChangeNotifications|TestPortStandaloneInformation|TestPortDirectoryQueries'
 
 go_test TestPortNotifyDirectoryChanges
-go_test "$disk_cases"
+SMB_FIXTURE_SERVER=managed go_test "$disk_cases"
 unset SMB_FIXTURE_ROOT
 
 echo "Replaying FILE_OPEN_IF cases with a fresh in-memory share for each test."

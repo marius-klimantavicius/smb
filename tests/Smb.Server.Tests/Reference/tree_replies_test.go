@@ -68,6 +68,11 @@ func TestPortTreeReplies(t *testing.T) {
 		ShareType: wire.ShareTypeDisk, ShareFlags: 0x30, Capabilities: 0, MaximalAccess: 0x001f01ff,
 	}
 	connectedBody := connected.Append(nil)
+	ipcBody := connectedBody
+	if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+		connected.ShareType = wire.ShareTypePipe
+		ipcBody = connected.Append(nil)
+	}
 	errorBody := []byte{9, 0, 0, 0, 0, 0, 0, 0}
 	for _, tc := range []struct {
 		path         string
@@ -75,7 +80,7 @@ func TestPortTreeReplies(t *testing.T) {
 		body         []byte
 	}{
 		{`\\server\share`, wire.StatusSuccess, 0, connectedBody},
-		{`\\server\IPC$`, wire.StatusSuccess, 1, connectedBody},
+		{`\\server\IPC$`, wire.StatusSuccess, 1, ipcBody},
 		{`\\server\SHARE`, wire.StatusBadNetworkName, 0, errorBody},
 		{`\\server\missing`, wire.StatusBadNetworkName, 0, errorBody},
 		{`\\server\share\folder`, wire.StatusSuccess, 2, connectedBody},
