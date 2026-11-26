@@ -49,6 +49,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestOffsetBoundaryServerCopyAsync);
         await RunScenarioAsync(TestSeekAndSyncAsync);
         await RunScenarioAsync(TestFileCloseAsync);
+        await RunScenarioAsync(TestFileCloseDuringReadAsync);
         await RunScenarioAsync(TestAbandonedFilesAsync);
         await RunScenarioAsync(TestFileMetadataAfterCloseAsync);
         await RunScenarioAsync(TestDeadlinesAsync);
@@ -1264,9 +1265,11 @@ internal static partial class ResponseBufferTests
             await RespondAsync(request, packet, token, creditGrant: creditGrant);
         }
 
-        internal async Task RespondCloseAsync(CancellationToken token, uint status = StatusSuccess)
+        internal async Task RespondCloseAsync(CancellationToken token, uint status = StatusSuccess) =>
+            await RespondCloseAsync(await ReceiveAsync(CmdClose, token), token, status);
+
+        internal async Task RespondCloseAsync(Message request, CancellationToken token, uint status = StatusSuccess)
         {
-            Message request = await ReceiveAsync(CmdClose, token);
             var fields = new CloseRequest();
             fields.Parse(request.Packet);
             if (!fields.FileId.Equals(FileId))
@@ -1280,13 +1283,16 @@ internal static partial class ResponseBufferTests
             await RespondAsync(request, EncodeBody(response.Append), token);
         }
 
-        internal async Task<Message> ReceiveReadAsync(ulong offset, uint length, CancellationToken token)
+        internal async Task<Message> ReceiveReadAsync(ulong offset, uint length, CancellationToken token, WireId? fileId = null)
         {
             Message request = await ReceiveAsync(CmdRead, token);
             ClientReadRequest fields = ClientRequestWire.DecodeRead(request.Body.Span);
-            if (fields.Offset != offset || fields.Length != length || fields.MinimumCount != 1 || !fields.FileId.Equals(FileId))
+            WireId expectedId = fileId ?? FileId;
+            WireId actualId = fields.FileId;
+            if (fields.Offset != offset || fields.Length != length || fields.MinimumCount != 1 || !actualId.Equals(expectedId))
                 throw new InvalidOperationException($"Expected READ length {length} at offset {offset} with minimum count 1, " +
-                    $"received length {fields.Length} at offset {fields.Offset} with minimum count {fields.MinimumCount}.");
+                    $"received length {fields.Length} at offset {fields.Offset} with minimum count {fields.MinimumCount}. " +
+                    $"Expected file ID {Convert.ToHexString(expectedId)}, received {Convert.ToHexString(actualId)}.");
             return request;
         }
 

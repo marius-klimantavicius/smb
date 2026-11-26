@@ -20,6 +20,7 @@ public sealed partial class SmbFile : Stream
     private readonly bool readable;
     private readonly bool writable;
     private readonly SemaphoreSlim sequential = new(1);
+    private readonly SemaphoreSlim closeGate = new(1);
     private readonly Queue<SmbFileStat> directoryEntries = new();
     private bool noMoreFiles;
     private volatile HandleState state;
@@ -439,6 +440,7 @@ public sealed partial class SmbFile : Stream
     }
 
     /// <summary>Closes the remote handle.</summary>
+    /// <remarks>An outstanding sequential operation can complete after this method returns.</remarks>
     /// <exception cref="SmbPathException">The close failed or the handle is already closed.</exception>
     public Task CloseAsync(CancellationToken cancellationToken = default) =>
         CloseWithPathAsync(explicitClose: true, cancellationToken);
@@ -462,7 +464,9 @@ public sealed partial class SmbFile : Stream
         bool didClose;
         try
         {
-            didClose = await CloseHandleAsync(scope.Context, disposing: !explicitClose).ConfigureAwait(false);
+            didClose = explicitClose
+                ? await CloseRemoteHandleAsync(scope.Context).ConfigureAwait(false)
+                : await CloseHandleAsync(scope.Context, disposing: true).ConfigureAwait(false);
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
@@ -478,15 +482,25 @@ public sealed partial class SmbFile : Stream
         if (!disposing && state != HandleState.Open)
             return false;
 
+        // Disposal and internal cleanup wait for operations that hold the sequential position.
+        await WaitForCloseGateAsync(sequential, cancellation).ConfigureAwait(false);
         try
         {
-            await sequential.WaitAsync(cancellation.Token).ConfigureAwait(false);
+            return await CloseRemoteHandleAsync(cancellation, disposing).ConfigureAwait(false);
         }
-        catch (OperationCanceledException error)
+        finally
         {
-            throw cancellation.CreateException(error);
+            sequential.Release();
         }
+    }
 
+    private async Task<bool> CloseRemoteHandleAsync(OperationCancellation cancellation, bool disposing = false)
+    {
+        if (!disposing && state != HandleState.Open)
+            return false;
+
+        // An explicit CLOSE can complete during a sequential operation. Only a validated CLOSE changes the handle state.
+        await WaitForCloseGateAsync(closeGate, cancellation).ConfigureAwait(false);
         try
         {
             bool didClose = state == HandleState.Open;
@@ -506,7 +520,19 @@ public sealed partial class SmbFile : Stream
         }
         finally
         {
-            sequential.Release();
+            closeGate.Release();
+        }
+    }
+
+    private static async Task WaitForCloseGateAsync(SemaphoreSlim gate, OperationCancellation cancellation)
+    {
+        try
+        {
+            await gate.WaitAsync(cancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException error)
+        {
+            throw cancellation.CreateException(error);
         }
     }
 

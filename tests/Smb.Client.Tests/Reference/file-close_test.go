@@ -2,7 +2,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -14,6 +16,149 @@ import (
 	"github.com/hirochachacha/go-smb2/internal/erref"
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
 )
+
+func TestFileCloseDuringRead(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		closeStatus erref.NtStatus
+		readStatus  erref.NtStatus
+	}{
+		{name: "delayed read succeeds"},
+		{name: "delayed read fails", readStatus: erref.STATUS_INVALID_HANDLE},
+		{name: "denied close and retry", closeStatus: erref.STATUS_ACCESS_DENIED},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture, err := os.CreateTemp(t.TempDir(), "remote-*.bin")
+			check(err)
+			defer fixture.Close()
+			_, err = fixture.Write([]byte{10, 20, 30, 40, 50})
+			check(err)
+
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			deadline := time.Now().Add(5 * time.Second)
+			check(client.SetDeadline(deadline))
+			check(server.SetDeadline(deadline))
+			openedID := make(chan *w.FileId, 1)
+			peerResult := make(chan interface{}, 1)
+			go func() {
+				defer func() { peerResult <- recover() }()
+				handshake(server)
+				openedID <- serveOpen(server)
+			}()
+
+			dialer := smb.Dialer{MaxCreditBalance: 1, Negotiator: smb.Negotiator{SpecifiedDialect: w.SMB210},
+				Initiator: &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"}}
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			opened, err := share.Open(file)
+			check(err)
+			if err := <-peerResult; err != nil {
+				t.Fatalf("peer during open: %v", err)
+			}
+			id := <-openedID
+			_, err = opened.Seek(1, io.SeekStart)
+			check(err)
+
+			type readResult struct {
+				count int
+				err   error
+			}
+			buffer := make([]byte, 2)
+			beginRead := func() <-chan readResult {
+				done := make(chan readResult, 1)
+				go func() {
+					n, err := opened.Read(buffer)
+					done <- readResult{n, err}
+				}()
+				return done
+			}
+			closeWhileReadHeld := func(status erref.NtStatus) error {
+				closed := make(chan error, 1)
+				go func() { closed <- opened.Close() }()
+				serveCloseHandle(server, id, status)
+				return <-closed
+			}
+			done := beginRead()
+			held := receiveFileCloseRead(server, 1, *id)
+			err = closeWhileReadHeld(test.closeStatus)
+			if test.closeStatus == 0 {
+				check(err)
+			} else if cause := closeCause(t, err); cause != os.ErrPermission {
+				t.Fatalf("expected permission denied, got %v", cause)
+			}
+			position := int64(3)
+			if test.readStatus == 0 {
+				replyFileCloseRead(server, held, fixture, 1)
+				result := <-done
+				if result.count != 2 || result.err != nil || !bytes.Equal(buffer, []byte{20, 30}) {
+					t.Fatalf("delayed READ = %d, %v with buffer %v", result.count, result.err, buffer)
+				}
+			} else {
+				reply(server, held, 1, test.readStatus, &w.ErrorResponse{})
+				result := <-done
+				checkFileCloseReadError(t, result.count, result.err)
+				position = 1
+			}
+			checkPosition := func(want int64) {
+				if got, err := opened.Seek(0, io.SeekCurrent); got != want || err != nil {
+					t.Fatalf("READ position = %d, %v, want %d", got, err, want)
+				}
+			}
+			checkPosition(position)
+			done = beginRead()
+			if test.closeStatus == 0 {
+				request := receiveFileCloseRead(server, uint64(position), w.FileId{})
+				reply(server, request, 1, erref.STATUS_INVALID_HANDLE, &w.ErrorResponse{})
+				result := <-done
+				checkFileCloseReadError(t, result.count, result.err)
+				checkPosition(position)
+			} else {
+				held = receiveFileCloseRead(server, 3, *id)
+				check(closeWhileReadHeld(0))
+				replyFileCloseRead(server, held, fixture, 3)
+				result := <-done
+				if result.count != 2 || result.err != nil || !bytes.Equal(buffer, []byte{40, 50}) {
+					t.Fatalf("retried READ = %d, %v with buffer %v", result.count, result.err, buffer)
+				}
+				checkPosition(5)
+			}
+			unmounted := make(chan error, 1)
+			go func() { unmounted <- share.Umount() }()
+			reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+			check(<-unmounted)
+		})
+	}
+}
+
+func receiveFileCloseRead(conn net.Conn, offset uint64, id w.FileId) w.PacketCodec {
+	packet := receive(conn, w.SMB2_READ)
+	read := w.ReadRequestDecoder(packet.Data())
+	if read.IsInvalid() || read.Offset() != offset || read.Length() != 2 || read.MinimumCount() != 1 || *read.FileId().Decode() != id {
+		panic(fmt.Sprintf("expected 2-byte READ at %d with file ID %v", offset, id))
+	}
+	return packet
+}
+
+func replyFileCloseRead(conn net.Conn, request w.PacketCodec, fixture *os.File, offset int64) {
+	data := make([]byte, 2)
+	_, err := fixture.ReadAt(data, offset)
+	check(err)
+	reply(conn, request, 1, 0, &w.ReadResponse{Data: data})
+}
+
+func checkFileCloseReadError(t *testing.T, count int, err error) {
+	t.Helper()
+	if path, ok := err.(*os.PathError); ok && path.Op == "read" && path.Path == file {
+		if cause, ok := path.Err.(*smb.ResponseError); ok && cause.Code == uint32(erref.STATUS_INVALID_HANDLE) && count == 0 {
+			return
+		}
+	}
+	t.Fatalf("READ = %d, %v, want zero bytes and STATUS_INVALID_HANDLE", count, err)
+}
 
 func TestFileClose(t *testing.T) {
 	client, server := net.Pipe()

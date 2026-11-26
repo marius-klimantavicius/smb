@@ -1,9 +1,140 @@
-using Smb.Client;
 using System.Runtime.CompilerServices;
+using Smb.Client;
+using Smb.Wire;
 using static Smb.Wire.WireConstants;
 
 internal static partial class ResponseBufferTests
 {
+    private static async Task TestFileCloseDuringReadAsync(CancellationToken token)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"smb-file-close-{Guid.NewGuid():N}.bin");
+        await using var fixture = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+            bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        const string name = "remote.bin";
+        await fixture.WriteAsync(new byte[] { 10, 20, 30, 40, 50 }, token);
+        await fixture.FlushAsync(token);
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        byte[] buffer = new byte[2];
+
+        foreach (bool readSucceeds in new[] { true, false })
+        {
+            SmbFile file = await OpenAsync();
+            Task<SmbReadResult> read = file.ReadWithResultAsync(buffer, token).AsTask();
+            Message pendingRead = await peer.ReceiveReadAsync(1, 2, token);
+
+            Task close = file.CloseAsync(token);
+            await peer.RespondCloseAsync(token);
+            await close;
+            if (read.IsCompleted || file.CanRead || file.CanSeek)
+                throw new InvalidOperationException("CLOSE must clear the handle while the READ reply is held.");
+
+            if (readSucceeds)
+            {
+                await ReplyWithFileDataAsync(pendingRead, 1);
+                Check(await read, 2);
+                if (buffer is not [20, 30])
+                    throw new InvalidOperationException("The concurrent READ lost the fixture data.");
+            }
+            else
+            {
+                await peer.RespondErrorAsync(pendingRead, StatusInvalidHandle, token);
+                Check(await read, 0, error => IsInvalidHandle(error, file));
+            }
+
+            ulong expectedPosition = readSucceeds ? 3UL : 1UL;
+            await CheckPositionAsync(file, (long)expectedPosition);
+            read = file.ReadWithResultAsync(buffer, token).AsTask();
+            Message closedRead = await peer.ReceiveReadAsync(expectedPosition, 2, token, default(WireId));
+            await peer.RespondErrorAsync(closedRead, StatusInvalidHandle, token);
+            Check(await read, 0, error => IsInvalidHandle(error, file));
+            await CheckPositionAsync(file, (long)expectedPosition);
+            await file.DisposeAsync();
+        }
+
+        SmbFile retryFile = await OpenAsync();
+        Task<int> activeRead = retryFile.ReadAsync(buffer, token).AsTask();
+        Message heldRead = await peer.ReceiveReadAsync(1, 2, token);
+        Task deniedClose = retryFile.CloseAsync(token);
+        Message heldClose = await peer.ReceiveAsync(CmdClose, token);
+        using (var cancellation = new CancellationTokenSource())
+        {
+            Task queuedClose = retryFile.CloseAsync(cancellation.Token);
+            Task queuedRead = retryFile.ReadAsync(new byte[2], cancellation.Token).AsTask();
+            if (queuedClose.IsCompleted || queuedRead.IsCompleted)
+                throw new InvalidOperationException("The second CLOSE and sequential READ must be queued.");
+            cancellation.Cancel();
+            await ExpectPathErrorAsync(queuedClose, "close", name, IsCallCancellation);
+            await ExpectPathErrorAsync(queuedRead, "read", name, IsCallCancellation);
+
+            bool IsCallCancellation(Exception? error) =>
+                error is SmbContextException canceled && canceled.CancellationToken == cancellation.Token;
+        }
+
+        await peer.RespondCloseAsync(heldClose, token, StatusAccessDenied);
+        await ExpectPathErrorAsync(deniedClose, "close", name, error =>
+            error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
+        if (!retryFile.CanRead || activeRead.IsCompleted)
+            throw new InvalidOperationException("The failed and canceled calls changed the open handle or outstanding READ.");
+        await ReplyWithFileDataAsync(heldRead, 1);
+        if (await activeRead != 2 || buffer is not [20, 30])
+            throw new InvalidOperationException("The outstanding stream READ lost the fixture data.");
+        await CheckPositionAsync(retryFile, 3);
+
+        Task<int> retryRead = retryFile.ReadAsync(buffer, token).AsTask();
+        Message pendingRetry = await peer.ReceiveReadAsync(3, 2, token);
+        Stream stream = retryFile;
+        Task dispose = stream.DisposeAsync().AsTask();
+        Task retryClose = retryFile.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await retryClose;
+        if (dispose.IsCompleted || retryRead.IsCompleted)
+            throw new InvalidOperationException("Stream disposal must wait for the outstanding READ after CLOSE.");
+
+        await ReplyWithFileDataAsync(pendingRetry, 3);
+        if (await retryRead != 2 || buffer is not [40, 50])
+            throw new InvalidOperationException("Retrying READ returned the wrong data.");
+        await dispose;
+        try
+        {
+            await retryFile.ReadWithResultAsync(Memory<byte>.Empty, token);
+            throw new InvalidOperationException("The disposed handle still allows a local READ.");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        Task unmount = share.UnmountAsync(token);
+        Message disconnect = await peer.ReceiveDisconnectAsync(token);
+        await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
+        await unmount;
+
+        async Task<SmbFile> OpenAsync()
+        {
+            Task<SmbFile> open = share.OpenAsync(name, token);
+            await peer.RespondCreateAsync(token, size: (ulong)fixture.Length, expectedPath: name);
+            SmbFile file = await open;
+            await file.SeekAsync(1, SeekOrigin.Begin, token);
+            return file;
+        }
+
+        async Task ReplyWithFileDataAsync(Message request, long offset)
+        {
+            byte[] data = new byte[2];
+            fixture.Position = offset;
+            await fixture.ReadExactlyAsync(data, token);
+            await peer.RespondReadAsync(request, data, token);
+        }
+
+        async Task CheckPositionAsync(SmbFile file, long position)
+        {
+            if (await file.SeekAsync(0, SeekOrigin.Current, token) != position)
+                throw new InvalidOperationException($"Expected sequential position {position} after READ.");
+        }
+
+        static bool IsInvalidHandle(Exception? error, SmbFile file) =>
+            IsPath(error, file, "read", cause => cause is SmbResponseException { Status: StatusInvalidHandle });
+    }
+
     private static async Task TestAbandonedFilesAsync(CancellationToken token)
     {
         await using Peer peer = await Peer.CreateAsync(token);

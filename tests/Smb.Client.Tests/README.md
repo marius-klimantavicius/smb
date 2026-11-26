@@ -296,7 +296,7 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-metadata-after-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-seek-sync_test.go" cmd/file-close-oracle/
 GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle \
-    -run '^(TestFile(Close|ReadEof|MetadataAfterClose|SeekAndSyncAfterClose)|TestAbandonedFileClose)$' -v -count=1
+    -run '^(TestFile(Close(DuringRead)?|ReadEof|MetadataAfterClose|SeekAndSyncAfterClose)|TestAbandonedFileClose)$' -v -count=1
 ```
 
 | Go operation | Result observed against the scripted peer |
@@ -312,6 +312,10 @@ GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle \
 | Clean transport closure during a file read | A `read` path error whose transport cause reports `EOF`. A preceding SMB file EOF returns zero bytes and `io.EOF`; the managed `Stream` reports a zero count. |
 
 The managed loopback case covers the explicit close error, concurrent closes and disposal, failure and retry, per-call cancellation, and synchronous and asynchronous disposal. An explicit close on an open handle with a canceled share context returns a path error carrying the original cancellation token and sends no CLOSE. Disposal can then release that handle. Run it with `dotnet run --project tests/Smb.Client.Tests -c Release`. [Managed close test](FileCloseTests.cs)
+
+The standalone CLOSE and READ fixtures use a five-byte temporary file and hold the READ reply at offset 1. Both clients complete explicit CLOSE with the original file ID before the peer releases READ. A successful two-byte READ advances the position to 3. A READ that returns `STATUS_INVALID_HANDLE` reports zero bytes and leaves the position at 1. A new Go `Read` or managed `ReadWithResultAsync` uses a zero file ID after CLOSE. When the peer denies CLOSE, the held READ still completes and both a subsequent READ and the CLOSE retry use the original ID. The retry also completes while the subsequent READ reply is held. At `dbba70b`, the managed fixture timed out waiting for the first CLOSE while READ was held. [Go fixture](Reference/file-close_test.go) · [Managed fixture](FileCloseTests.cs)
+
+Managed `CloseAsync` serializes CLOSE calls on the same handle. The fixture cancels a second CLOSE queued behind the first and a sequential READ queued behind the held READ. Both report their caller's cancellation without sending requests and can be retried. Go uses the opening share's context and has no per-call token or CLOSE queue. Managed stream disposal waits for the active sequential READ and rejects further I/O after disposal. The managed READ loop captures the file ID for the whole call, while Go resolves it again for each wire chunk. The held-reply comparison covers single-chunk READs.
 
 After a successful close, Go's public `File.Stat`, `Statfs`, `Truncate`, and `Chmod` sent QUERY_INFO or SET_INFO with all 16 file ID bytes set to zero. Each returned an `os.PathError` with its operation and file path when the peer replied with `STATUS_INVALID_HANDLE`. Successful replies returned the supplied file and volume metadata or completed the update. `Chmod` queried basic information first. When that query succeeded, its SET_INFO request used the same zero ID and a SET_INFO failure surfaced as a `chmod` path error. A negative truncate returned `os.ErrInvalid` locally.
 
