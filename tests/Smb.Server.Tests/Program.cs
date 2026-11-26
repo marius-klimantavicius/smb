@@ -212,18 +212,38 @@ static async Task Files()
 static async Task Locks()
 {
     using var fixture = new Scratch();
-    await using var server = Start(new LocalBackend(fixture.Path));
-    await using var client = await Peer.ConnectGuestAsync(server);
+    byte[] key = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    await using var server = new SmbServer(new SmbServerOptions
+    {
+        EndPoint = new(IPAddress.Loopback, 0),
+        Shares = [new DiskShare("share", new LocalBackend(fixture.Path))],
+        Authentication = () => new TwoStepAuthentication(key),
+        RequireSigning = true
+    });
+    _ = server.ListenAndServeAsync();
+    await using var client = await Peer.ConnectAsync(server);
+    await client.NegotiateAsync(DialectSMB302);
+    await client.SetupAsync([1], StatusMoreProcessingRequired);
+    await client.SetupAsync([3], StatusSuccess);
+    client.Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(key));
     await client.TreeConnectAsync("share");
-    var first = await client.CreateAsync("lock.txt", FileOverwriteIf, requestedOplock: 1);
-    Check(first.Body[2] == 1);
+    const byte exclusive = 0x08;
+    var first = await client.CreateAsync("lock.txt", FileOverwriteIf, requestedOplock: exclusive);
+    Check(first.Body[2] == exclusive);
     var firstId = new WireId(first.Body[64..80]);
-    var second = await client.CreateAsync("lock.txt", FileOpen, requestedOplock: 1);
+    var second = await client.CreateAsync("lock.txt", FileOpen, requestedOplock: exclusive);
     Check(second.Body[2] == 0);
     var secondId = new WireId(second.Body[64..80]);
     var broken = await client.ReceiveAsync();
     Check(broken.Header.Command == CmdOplockBreak && new WireId(broken.Body[8..24]) == firstId);
-    await client.SendAsync(CmdOplockBreak, new byte[24]);
+    Check(broken.Header.SessionId == client.SessionId && (broken.Header.Flags & FlagSigned) != 0);
+    Check(client.Signer.Verify(broken.Packet));
+    byte[] acknowledgment = new byte[24];
+    WriteUInt16LittleEndian(acknowledgment, 24);
+    acknowledgment[2] = 1; // Accept a downgrade from exclusive to level II.
+    ((ReadOnlySpan<byte>)firstId).CopyTo(acknowledgment.AsSpan(8));
+    var acknowledged = await client.SendAsync(CmdOplockBreak, acknowledgment);
+    Check((acknowledged.Header.Flags & FlagSigned) != 0 && client.Signer.Verify(acknowledged.Packet));
     await client.LockAsync(firstId, LockFlagExclusiveLock);
     await client.LockAsync(secondId, LockFlagExclusiveLock | LockFlagFailImmediately, StatusLockConflict);
     await client.LockAsync(firstId, LockFlagUnlock);

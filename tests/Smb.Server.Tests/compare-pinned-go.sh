@@ -2,10 +2,11 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-if [[ $# != 1 ]]; then
-    echo "Usage: $0 /path/to/pinned/go-smb-server" >&2
+if [[ $# != 1 && ( $# != 2 || $2 != --locking-only ) ]]; then
+    echo "Usage: $0 /path/to/pinned/go-smb-server [--locking-only]" >&2
     exit 2
 fi
+locking_only=${2:-}
 upstream=$(cd "$1" && pwd)
 revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
 if [[ $(git -C "$upstream" rev-parse HEAD) != "$revision" ]]; then
@@ -23,24 +24,26 @@ cleanup() {
     rm -rf "$fixture"
 }
 trap cleanup EXIT
-mkdir "$fixture/raw" "$fixture/plain" "$fixture/encrypted" "$fixture/kerberos"
+mkdir "$fixture/raw" "$fixture/plain" "$fixture/encrypted" "$fixture/kerberos" "$fixture/locking"
 
-dotnet build "$repo/src/Smb.Host/Smb.Host.csproj" -c Release --nologo
+if [[ -z $locking_only ]]; then
+    dotnet build "$repo/src/Smb.Host/Smb.Host.csproj" -c Release --nologo
+fi
 dotnet build "$repo/tests/Smb.Server.Tests/Smb.Server.Tests.csproj" -c Release --nologo
 host="$repo/src/Smb.Host/bin/Release/net10.0/Smb.Host.dll"
 test_host="$repo/tests/Smb.Server.Tests/bin/Release/net10.0/Smb.Server.Tests.dll"
 
-python3 - "$fixture" "$upstream" "$repo" <<'PY'
+python3 - "$fixture" "$upstream" "$repo" "$locking_only" <<'PY'
 import json
 from pathlib import Path
 import sys
 
-fixture, upstream, repo = map(Path, sys.argv[1:])
-replacements = {}
-for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go"):
-    replacements[str(upstream / "smb/server" / name)] = str(repo / "tests/Smb.Server.Tests/Reference" / name)
-kerberos_test = "kerberos_acceptor_test.go"
-replacements[str(upstream / "smb/kerberos" / kerberos_test)] = str(repo / "tests/Smb.Server.Tests/Reference" / kerberos_test)
+fixture, upstream, repo = map(Path, sys.argv[1:4])
+locking_only = bool(sys.argv[4])
+reference = repo / "tests/Smb.Server.Tests/Reference"
+locking_test = "locking_workflows_test.go"
+replacements = {str(upstream / "smb/server" / locking_test): str(reference / locking_test)}
+(fixture / "go-locking.json").write_text(json.dumps({"Replace": replacements}))
 
 
 def source(name):
@@ -73,6 +76,14 @@ data = data.replace(
     '_ = os.WriteFile(filepath.Join(os.Getenv("SMB_FIXTURE_ROOT"), "new.txt"), []byte("new"), 0600)',
 )
 overlay("e2e_test.go", data)
+if locking_only:
+    (fixture / "overlay.json").write_text(json.dumps({"Replace": replacements}))
+    sys.exit()
+
+for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go"):
+    replacements[str(upstream / "smb/server" / name)] = str(reference / name)
+kerberos_test = "kerberos_acceptor_test.go"
+replacements[str(upstream / "smb/kerberos" / kerberos_test)] = str(reference / kerberos_test)
 
 data = source("integration_test.go").replace('"context"', '"os"')
 for name in ("auth", "ntlmssp", "vfs"):
@@ -139,7 +150,7 @@ go_test() {
     shift
     local -a names
     IFS='|' read -r -a names <<< "$selection"
-    go test -count=1 -timeout=30s -v -overlay "$fixture/overlay.json" -run "^($selection)$" "$@" ./smb/server |
+    go test -count=1 -timeout=30s -v -overlay "${SMB_FIXTURE_OVERLAY:-$fixture/overlay.json}" -run "^($selection)$" "$@" ./smb/server |
         tee "$fixture/go-test.log"
     local name
     for name in "${names[@]}"; do
@@ -149,6 +160,19 @@ go_test() {
         fi
     done
 }
+
+compare_locking() {
+    echo "Running the locking workflow against the pinned Go server."
+    SMB_FIXTURE_OVERLAY="$fixture/go-locking.json" go_test TestPortLockingWorkflows
+    echo "Replaying the locking workflow against the managed server."
+    start_host locking "$test_host" --serve-go-fixture "$fixture/locking"
+    SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortLockingWorkflows
+}
+
+if [[ -n $locking_only ]]; then
+    compare_locking
+    exit
+fi
 
 start_host raw "$test_host" --serve-go-fixture "$fixture/raw"
 export SMB_FIXTURE_ENDPOINT="$endpoint" SMB_FIXTURE_ROOT="$fixture/raw"
@@ -163,6 +187,8 @@ for name in Negotiate FullConversation QueryDirectory QueryInfoAndDeleteOnClose 
     esac
     go_test "TestEndToEnd_${name}"
 done
+
+compare_locking
 
 go_test TestPortNotifyDirectoryChanges
 go_test 'TestPortDirectoryPages|TestPortCreateDispositions'
