@@ -823,6 +823,9 @@ static void SrvsvcShareCapture()
     var first = ("DATA", "Files");
     var edit = ("EDIT", "Updated");
     CheckResponse(Srvsvc.CreateHandler(null), empty, "null");
+    var zeroInitialized = new (string Name, string Remark)[1];
+    byte[] blank = Convert.FromHexString("050002031000000068000000786543215000000000000000010000000100000000000200000000000000000001000000040002000100000008000200000000000c000200010000000000000001000000000000000100000000000000010000000000000001000000");
+    CheckResponse(Srvsvc.CreateHandler(zeroInitialized), blank, "zero-initialized entry");
     var emptyList = new List<(string, string)>(1);
     PipeHandler emptyHandler = Srvsvc.CreateHandler(emptyList);
     CheckResponse(emptyHandler, empty, "empty");

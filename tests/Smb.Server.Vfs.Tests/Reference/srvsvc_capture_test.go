@@ -27,6 +27,8 @@ func TestPortSrvsvcShareCapture(t *testing.T) {
 	}
 
 	empty := vector("empty", [][2]string{})
+	blank := vector("blank", [][2]string{{"", ""}})
+	check("zero-initialized entry", vfs.SrvsvcHandler(make([][2]string, 1)), blank)
 	var nilShares [][2]string
 	check("nil", vfs.SrvsvcHandler(nilShares), empty)
 	emptyShares := make([][2]string, 0, 1)

@@ -111,8 +111,10 @@ public static class Srvsvc
             reference += 4;
         }
 
-        void WriteString(string value)
+        void WriteString(string? value)
         {
+            // An element in a zero-initialized Go share array contains two empty strings.
+            value ??= string.Empty;
             uint units = 1;
             foreach (var _ in value.EnumerateRunes())
                 units++;
