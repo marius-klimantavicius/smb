@@ -47,6 +47,8 @@ The signed handle query sent a 40-byte QUERY_INFO body with StructureSize 41 and
 
 Go also returned header-only `ACCESS_DENIED` for every signed libsmb2 rename and unlink compound element. Managed and Samba returned success for every element of signed rename and unlink. Encrypted missing-path stat produced `Failed to decrypyt pdu` on both repository hosts and `ENOENT` on Samba.
 
+At the later managed revision `c2d7d7d`, signed path stat returned immediately for an existing file and a missing file. libsmb2 still rejected the compound response in both cases. [Follow-up wire results](release-gates.md#signed-compound-stat-after-the-request-parser-fix)
+
 ## Reproduction and cleanup
 
 Run the guest from the existing Linux fixture, once per profile. [Dependencies and Samba image](kernel-cifs.md#reproduction)
