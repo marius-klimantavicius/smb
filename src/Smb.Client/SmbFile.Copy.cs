@@ -33,6 +33,9 @@ public sealed partial class SmbFile
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSize);
+        if (ReferenceEquals(this, destination))
+            throw new ArgumentException("A file cannot copy data to the same open handle.", nameof(destination));
+
         (await CopyAsync(this, destination, bufferSize, standalone: false, cancellationToken).ConfigureAwait(false))
             .GetBytesCopiedOrThrow();
     }
@@ -40,9 +43,6 @@ public sealed partial class SmbFile
     private static async Task<SmbCopyResult> CopyAsync(Stream source, Stream destination, int bufferSize,
         bool standalone, CancellationToken cancellationToken)
     {
-        if (ReferenceEquals(source, destination))
-            throw new ArgumentException("A file cannot copy data to the same open handle.", nameof(destination));
-
         SmbFile? sourceFile = source as SmbFile;
         SmbFile? destinationFile = destination as SmbFile;
         OperationCancellation sourceContext = sourceFile?.share.Context ?? default;
@@ -68,12 +68,14 @@ public sealed partial class SmbFile
     {
         SmbFile first = lockOrder < destination.lockOrder ? this : destination;
         SmbFile second = ReferenceEquals(first, this) ? destination : this;
+        bool separateHandles = !ReferenceEquals(first, second);
         try
         {
             await first.sequential.WaitAsync(cancellation.Token).ConfigureAwait(false);
             try
             {
-                await second.sequential.WaitAsync(cancellation.Token).ConfigureAwait(false);
+                if (separateHandles)
+                    await second.sequential.WaitAsync(cancellation.Token).ConfigureAwait(false);
                 try
                 {
                     long? copied = await CopyOnServerCoreAsync(destination, cancellation, allowClosed).ConfigureAwait(false);
@@ -81,7 +83,8 @@ public sealed partial class SmbFile
                 }
                 finally
                 {
-                    second.sequential.Release();
+                    if (separateHandles)
+                        second.sequential.Release();
                 }
             }
             finally
@@ -116,9 +119,10 @@ public sealed partial class SmbFile
         ClientCopyResumeKey sourceKey = ClientCopyWire.DecodeResumeKey(key);
 
         long sourceOffset = position;
-        long targetOffset = destination.position;
         long remaining = await GetLengthAsync(token, allowClosed).ConfigureAwait(false);
         position = remaining;
+        // Go reads the target position after seeking the source to EOF, including when they alias.
+        long targetOffset = destination.position;
 
         long total = 0;
         const int chunk = 1024 * 1024;

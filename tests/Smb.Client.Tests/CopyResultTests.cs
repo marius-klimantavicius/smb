@@ -98,12 +98,6 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("Expected the ordinary stream cancellation to cancel the copy task.");
 
         await ExpectCanceledAsync(file.WriteToWithResultAsync(Stream.Null, new CancellationToken(true)));
-        try
-        {
-            await file.ReadFromWithResultAsync(file, token);
-            throw new InvalidOperationException("Expected copying a handle onto itself to fail.");
-        }
-        catch (ArgumentException error) when (error.ParamName == "destination") { }
 
         await TestServerCopyResultAsync(peer, share, file, token);
         Task close = file.CloseAsync(token);
@@ -111,6 +105,128 @@ internal static partial class ResponseBufferTests
         await close;
 
         await TestCopiesAfterCloseAsync(peer, share, file, token);
+    }
+
+    private static async Task TestSameHandleCopyAsync(CancellationToken token)
+    {
+        const int start = 3, end = 11, written = 7, bufferSize = 2;
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token, ioLimit: bufferSize);
+        Task<SmbFile> open = share.OpenFileAsync("same-handle.bin", FileMode.Open, FileAccess.ReadWrite,
+            cancellationToken: token);
+        await peer.RespondCreateAsync(token);
+        SmbFile file = await open;
+        await file.SeekAsync(start, SeekOrigin.Begin, token);
+
+        Stream stream = file;
+        try
+        {
+            await stream.CopyToAsync(stream, bufferSize, token);
+            throw new InvalidOperationException("Expected Stream.CopyToAsync to reject the same handle.");
+        }
+        catch (ArgumentException error) when (error.ParamName == "destination") { }
+
+        byte[] key = new byte[28];
+        key.AsSpan(0, 24).Fill(9);
+        byte[] info = new byte[24];
+        Put64(info.AsSpan(8), end);
+        byte[] counts = new byte[12];
+        Put32(counts, 1);
+        Put32(counts.AsSpan(4), written);
+        Put32(counts.AsSpan(8), written);
+
+        Func<Task<SmbCopyResult>>[] copyOperations =
+        [
+            () => file.WriteToWithResultAsync(file, token),
+            () => file.ReadFromWithResultAsync(file, token)
+        ];
+        foreach (Func<Task<SmbCopyResult>> copyFile in copyOperations)
+        {
+            foreach (uint status in new[] { StatusSuccess, StatusNotSupported })
+            {
+                await file.SeekAsync(start, SeekOrigin.Begin, token);
+                Task<SmbCopyResult> copy = copyFile();
+                Message request = await ReceiveResumeKeyAsync(copy);
+                await peer.RespondAsync(request,
+                    ClientResponseWire.EncodeIoctl(FSCTLSrvRequestResumeKey, Peer.FileId, 1, null, key), token);
+
+                request = await ReceiveCopyRequestAsync(peer, copy, CmdQueryInfo, token);
+                ClientQueryInfoRequest query = ClientRequestWire.DecodeQueryInfo(request.Body);
+                if (query.FileId != Peer.FileId || query is not { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass })
+                    throw new InvalidOperationException("Expected FileStandardInformation on the open handle.");
+                await peer.RespondAsync(request, ClientResponseWire.EncodeInfo(info), token);
+
+                request = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
+                ClientIoctlRequest ioctl = ClientRequestWire.DecodeIoctl(request.Body);
+                if (ioctl.ControlCode != FSCTLSrvCopychunk || ioctl.FileId != Peer.FileId ||
+                    !ioctl.Input.Span.SequenceEqual(ClientCopyWire.EncodeCopy(key.AsSpan(0, 24),
+                        [new ClientCopyChunk(start, end, end)])))
+                    throw new InvalidOperationException("Expected COPYCHUNK on the open handle with its target at EOF.");
+
+                if (status == StatusSuccess)
+                {
+                    await peer.RespondAsync(request,
+                        ClientResponseWire.EncodeIoctl(FSCTLSrvCopychunk, Peer.FileId, 1, null, counts), token);
+                    CheckCopyResult(await copy, written, null);
+                }
+                else
+                {
+                    await peer.RespondErrorAsync(request, status, token);
+                    SmbCopyResult result = await copy;
+                    if (result.BytesCopied != -1 || result.Error is not SmbLinkException
+                        { Operation: "copy", InnerException: SmbResponseException { Status: StatusNotSupported } } error ||
+                        error.OldPath != file.Name || error.NewPath != file.Name)
+                        throw new InvalidOperationException("Expected a link error naming the open file twice.", result.Error);
+                }
+
+                CheckCopyCount(await file.SeekAsync(0, SeekOrigin.Current, token), end);
+            }
+
+            await file.SeekAsync(start, SeekOrigin.Begin, token);
+            Task<SmbCopyResult> fallback = copyFile();
+            await peer.RespondErrorAsync(await ReceiveResumeKeyAsync(fallback), StatusNotSupported, token);
+            Message read = await peer.ReceiveReadAsync(start, bufferSize, token);
+            byte[] data = "ab"u8.ToArray();
+            await peer.RespondReadAsync(read, data, token);
+            Message write = await peer.ReceiveAsync(CmdWrite, token);
+            ClientWriteRequest fields = ClientRequestWire.DecodeWrite(write.Body);
+            if (fields.FileId != Peer.FileId || fields.Offset != start + bufferSize)
+                throw new InvalidOperationException("Expected WRITE on the open handle after advancing the read position.");
+            CheckCopyBytes(fields.Data.Span, data);
+            await peer.RespondAsync(write, ClientResponseWire.EncodeWrite(bufferSize, 0), token);
+            Message eof = await peer.ReceiveReadAsync(start + 2 * bufferSize, bufferSize, token);
+            await peer.RespondErrorAsync(eof, StatusEndOfFile, token);
+            CheckCopyResult(await fallback, bufferSize, null);
+            CheckCopyCount(await file.SeekAsync(0, SeekOrigin.Current, token), start + 2 * bufferSize);
+        }
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task<SmbCopyResult> canceled = file.WriteToWithResultAsync(file, cancellation.Token);
+        await ReceiveResumeKeyAsync(canceled);
+        Task<long> seek = file.SeekAsync(0, SeekOrigin.Current, token);
+        if (seek.IsCompleted)
+            throw new InvalidOperationException("A seek bypassed the pending same-handle copy.");
+        cancellation.Cancel();
+        try
+        {
+            await canceled;
+            throw new InvalidOperationException("Expected cancellation during a same-handle copy to throw.");
+        }
+        catch (SmbLinkException error) when (error.InnerException is SmbContextException) { }
+        CheckCopyCount(await seek, start + 2 * bufferSize);
+
+        Task close = file.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
+
+        async Task<Message> ReceiveResumeKeyAsync(Task<SmbCopyResult> copy)
+        {
+            Message request = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
+            ClientIoctlRequest ioctl = ClientRequestWire.DecodeIoctl(request.Body);
+            if (ioctl.ControlCode != FSCTLSrvRequestResumeKey || ioctl.FileId != Peer.FileId)
+                throw new InvalidOperationException("Expected a resume key request on the open handle.");
+            return request;
+        }
     }
 
     private static async Task TestCopiesAfterCloseAsync(Peer peer, SmbShare share, SmbFile file, CancellationToken token)

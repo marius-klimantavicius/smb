@@ -281,6 +281,8 @@ The same fixture checks buffered copies in both directions. A successful zero-by
 
 The copy-after-close probe also checks cleared file IDs on READ, WRITE and the resume-key request. With `STATUS_INVALID_HANDLE`, both clients report a count of zero for buffered copies and `-1` for a server-side copy, with the corresponding path or link error. [Managed copy assertions](CopyResultTests.cs)
 
+For a same-handle copy, both directions use one file ID for the resume-key request, the length query and COPYCHUNK. The scripted peer reports EOF at 11, so the clients request an 11-byte chunk from offset 3 to offset 11. A successful reply reports seven bytes copied. `STATUS_NOT_SUPPORTED` from COPYCHUNK returns `-1` with both paths naming the same file. In both cases the shared position is 11. When the resume-key request returns the same status, READ starts at offset 3, WRITE sends the two bytes at offset 5, and the final READ reports EOF at offset 7. The managed fixture also checks the `Stream.CopyToAsync` self-copy guard and verifies that a queued seek can proceed after the in-flight copy is canceled. [Go fixture](Reference/file-io-results_test.go) · [Managed fixture](CopyResultTests.cs)
+
 From a disposable checkout of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, set `port_root` to the managed repository root and run the fixtures.
 
 ```sh

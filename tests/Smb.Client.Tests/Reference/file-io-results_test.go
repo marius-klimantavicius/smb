@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
@@ -224,6 +225,103 @@ func TestStandaloneCopyAfterClose(t *testing.T) {
 		t.Fatalf("server copy cause = %v", link.Err)
 	}
 	check(target.Close())
+}
+
+func TestStandaloneCopySameHandle(t *testing.T) {
+	const start, end, written = 3, 11, 7
+	tests := []struct {
+		name         string
+		resumeStatus erref.NtStatus
+		copyStatus   erref.NtStatus
+		count        int64
+		position     int64
+	}{
+		{"server-success", 0, 0, written, end},
+		{"server-error", 0, erref.STATUS_NOT_SUPPORTED, -1, end},
+		{"buffered-fallback", erref.STATUS_NOT_SUPPORTED, 0, 2, 7},
+	}
+	for _, direction := range []string{"WriteTo", "ReadFrom"} {
+		for _, tc := range tests {
+			t.Run(direction+"/"+tc.name, func(t *testing.T) {
+				share := mountOffsetPeer(t, func(server net.Conn) {
+					id := serveOpen(server)
+					packet := receive(server, w.SMB2_IOCTL)
+					request := w.IoctlRequestDecoder(packet.Data())
+					if request.IsInvalid() || request.CtlCode() != w.FSCTL_SRV_REQUEST_RESUME_KEY || *request.FileId().Decode() != *id {
+						panic("expected resume key request on the open handle")
+					}
+					if tc.resumeStatus != 0 {
+						reply(server, packet, 1, tc.resumeStatus, &w.ErrorResponse{})
+						serveResultRead(server, id, start, 2, "ab", 0)
+						serveResultWrite(server, id, start+2, "ab", 2, 0)
+						serveResultRead(server, id, start+4, 2, "", erref.STATUS_END_OF_FILE)
+					} else {
+						key := make(offsetReply, 28)
+						copy(key, bytes.Repeat([]byte{9}, 24))
+						reply(server, packet, 1, 0, &w.IoctlResponse{
+							CtlCode: request.CtlCode(), FileId: id, Flags: w.SMB2_0_IOCTL_IS_FSCTL, Input: offsetReply{}, Output: key,
+						})
+						packet = receive(server, w.SMB2_QUERY_INFO)
+						query := w.QueryInfoRequestDecoder(packet.Data())
+						if query.IsInvalid() || query.InfoType() != w.SMB2_0_INFO_FILE || query.FileInfoClass() != w.FileStandardInformation || *query.FileId().Decode() != *id {
+							panic("expected FileStandardInformation on the open handle")
+						}
+						info := make(offsetReply, 24)
+						binary.LittleEndian.PutUint64(info[8:], end)
+						reply(server, packet, 1, 0, &w.QueryInfoResponse{Output: info})
+						packet = receive(server, w.SMB2_IOCTL)
+						request = w.IoctlRequestDecoder(packet.Data())
+						if request.IsInvalid() || request.CtlCode() != w.FSCTL_SRV_COPYCHUNK || *request.FileId().Decode() != *id || request.InputCount() != 56 {
+							panic("expected one COPYCHUNK record on the open handle")
+						}
+						input := packet[request.InputOffset():][:request.InputCount()]
+						u64, u32 := binary.LittleEndian.Uint64, binary.LittleEndian.Uint32
+						if !bytes.Equal(input[:24], key[:24]) || u32(input[24:]) != 1 || u64(input[32:]) != start || u64(input[40:]) != end || u32(input[48:]) != end {
+							panic(fmt.Sprintf("incorrect same-handle COPYCHUNK input: %x", input))
+						}
+						if tc.copyStatus != 0 {
+							reply(server, packet, 1, tc.copyStatus, &w.ErrorResponse{})
+						} else {
+							counts := make(offsetReply, 12)
+							binary.LittleEndian.PutUint32(counts, 1)
+							binary.LittleEndian.PutUint32(counts[4:], written)
+							binary.LittleEndian.PutUint32(counts[8:], written)
+							reply(server, packet, 1, 0, &w.IoctlResponse{
+								CtlCode: request.CtlCode(), FileId: id, Flags: w.SMB2_0_IOCTL_IS_FSCTL, Input: offsetReply{}, Output: counts,
+							})
+						}
+					}
+					serveCloseHandle(server, id, 0)
+				})
+				f, err := share.OpenFile(file, os.O_RDWR, 0)
+				check(err)
+				_, err = f.Seek(start, io.SeekStart)
+				check(err)
+				var n int64
+				if direction == "WriteTo" {
+					n, err = f.WriteTo(f)
+				} else {
+					n, err = f.ReadFrom(f)
+				}
+				if n != tc.count {
+					t.Fatalf("copy = %d, %v; want count %d", n, err, tc.count)
+				}
+				if tc.copyStatus == 0 {
+					check(err)
+				} else {
+					link, ok := err.(*os.LinkError)
+					if !ok || link.Op != "copy" || link.Old != file || link.New != file {
+						t.Fatalf("copy error = %v; want a link error naming the open file twice", err)
+					}
+					if status, ok := link.Err.(*smb.ResponseError); !ok || status.Code != uint32(tc.copyStatus) {
+						t.Fatalf("copy error cause = %v; want status %#x", link.Err, uint32(tc.copyStatus))
+					}
+				}
+				checkOffsetPosition(t, f, tc.position)
+				check(f.Close())
+			})
+		}
+	}
 }
 
 func serveResultRead(server net.Conn, id *w.FileId, offset uint64, length uint32, data string, status erref.NtStatus) {
