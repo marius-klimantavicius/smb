@@ -182,8 +182,15 @@ static void ClosedLocalHandle()
     Throws<ObjectDisposedException>(() => handle.Stat());
     Throws<ObjectDisposedException>(() => handle.Read(0, new byte[1]));
     Throws<ObjectDisposedException>(() => handle.Write(0, "x"u8));
-    Throws<ObjectDisposedException>(() => handle.Read(-1, []));
-    Throws<ObjectDisposedException>(() => handle.Write(0, []));
+    Check(((IReadResultHandle)handle).ReadWithResult(long.MaxValue, []) == default);
+    Check(handle.Write(long.MaxValue, []) == 0);
+    Throws<ArgumentOutOfRangeException>(() => handle.Read(-1, []));
+    Throws<ArgumentOutOfRangeException>(() => handle.Write(-1, "x"u8));
+    IHandle appendHandle = backend.Open(new("parent/source", CreateDisposition.Open, append: true));
+    appendHandle.Close();
+    Check(appendHandle.Read(0, []) == 0);
+    Throws<IOException>(() => appendHandle.Write(-1, []));
+    Throws<IOException>(() => appendHandle.Write(0, "x"u8));
     Throws<ObjectDisposedException>(() => handle.Close());
     Throws<ArgumentNullException>(() => set.SetInfo(null!));
 

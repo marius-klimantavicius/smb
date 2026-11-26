@@ -72,12 +72,26 @@ func TestPortLocalClosedHandle(t *testing.T) {
 	checkError("write", err, os.ErrClosed)
 	checkError("second close", h.Close(ctx), os.ErrClosed)
 	for _, operation := range []func(context.Context, int64, []byte) (int, error){h.Read, h.Write} {
-		if n, err := operation(ctx, 0, nil); n != 0 || err != nil {
+		if n, err := operation(ctx, 1<<63-1, nil); n != 0 || err != nil {
 			t.Fatalf("empty I/O = %d, %v", n, err)
 		}
 		if _, err := operation(ctx, -1, nil); err == nil || errors.Is(err, os.ErrClosed) {
 			t.Fatalf("negative offset error = %v", err)
 		}
+	}
+	appendHandle, err := backend.Open(ctx, vfs.OpenOptions{Path: "parent/source", Disposition: vfs.DispositionOpen, Append: true})
+	must(err)
+	if _, appendErr := appendHandle.Write(ctx, 0, nil); appendErr == nil {
+		t.Fatal("positional append write succeeded")
+	} else {
+		must(appendHandle.Close(ctx))
+		for _, offset := range []int64{-1, 0} {
+			_, err := appendHandle.Write(ctx, offset, nil)
+			checkError("closed positional append write", err, appendErr)
+		}
+	}
+	if n, err := appendHandle.Read(ctx, 0, nil); n != 0 || err != nil {
+		t.Fatalf("closed append handle empty read = %d, %v", n, err)
 	}
 
 	stamp := time.Unix(1704164645, 123456700)

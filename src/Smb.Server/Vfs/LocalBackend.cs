@@ -414,10 +414,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
-            CheckOpen();
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             if (buffer.IsEmpty)
                 return default;
+            CheckOpen();
             if (file is null)
                 throw new IOException("Cannot read a directory as a file.");
             int count = ReadAt(file.SafeFileHandle, buffer, offset);
@@ -426,12 +426,12 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {
-            CheckOpen();
             if (append)
                 throw new IOException("Invalid use of write at offset on a file opened for append.");
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             if (buffer.IsEmpty)
                 return 0;
+            CheckOpen();
             if (file is null || !file.CanWrite)
                 throw new UnauthorizedAccessException("The handle is read-only.");
             RandomAccess.Write(file.SafeFileHandle, buffer, offset);
