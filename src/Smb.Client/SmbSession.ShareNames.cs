@@ -54,56 +54,38 @@ public sealed partial class SmbSession
         using var stub = new MemoryStream();
         byte[]? buffer = null;
         bool first = true;
-        bool canRead = status == ClientWire.BufferOverflow;
         while (true)
         {
-            if (pending.Length < Msrpc.ResponseHeaderSize && canRead)
+            if (pending.Length >= Msrpc.ResponseHeaderSize)
             {
-                buffer ??= new byte[Msrpc.FragmentSize];
-                pending.CopyTo(buffer);
-                int filled = pending.Length;
-                while (filled < Msrpc.ResponseHeaderSize)
+                var response = Msrpc.DecodeResponseHeader(pending.Span, callId);
+                int length = response.Header.FragmentLength;
+                if (pending.Length >= length)
                 {
-                    int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(filled), 0, cancellation)
-                        .ConfigureAwait(false);
-                    if (read == 0)
-                        throw ClientWire.Broken("net share enum response");
-                    filled += read;
+                    bool last = Msrpc.AppendResponse(stub, pending.Span[..length], response, first);
+                    pending = pending[length..];
+                    if (last)
+                    {
+                        if (!pending.IsEmpty)
+                            throw ClientWire.Broken("net share enum response");
+                        return Msrpc.DecodeShareNames(stub.GetBuffer().AsSpan(0, (int)stub.Length));
+                    }
+                    first = false;
+                    continue;
                 }
-                pending = buffer.AsMemory(0, filled);
             }
 
-            MsrpcResponseHeader response = Msrpc.DecodeResponseHeader(pending.Span, callId);
-            int length = response.Header.FragmentLength;
-            if (pending.Length < length)
-            {
-                if (!canRead)
-                    throw ClientWire.Broken("net share enum response");
+            if (status != ClientWire.BufferOverflow)
+                throw ClientWire.Broken("net share enum response");
 
-                buffer ??= new byte[Msrpc.FragmentSize];
-                pending.CopyTo(buffer);
-                for (int filled = pending.Length; filled < length;)
-                {
-                    int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(filled, length - filled), 0, cancellation)
-                        .ConfigureAwait(false);
-                    if (read == 0)
-                        throw ClientWire.Broken("net share enum response");
-                    filled += read;
-                }
-                pending = buffer.AsMemory(0, length);
-            }
-
-            bool last = Msrpc.AppendResponse(stub, pending.Span[..length], response, first);
-            pending = pending[length..];
-            if (last)
-            {
-                if (!pending.IsEmpty)
-                    throw ClientWire.Broken("net share enum response");
-                return Msrpc.DecodeShareNames(stub.GetBuffer().AsSpan(0, (int)stub.Length));
-            }
-
-            first = false;
-            canRead = true;
+            // Go asks the pipe for the unused portion of its 4280-byte receive buffer.
+            buffer ??= new byte[Msrpc.FragmentSize];
+            pending.CopyTo(buffer);
+            int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length), 0, cancellation)
+                .ConfigureAwait(false);
+            if (read == 0)
+                throw ClientWire.Broken("net share enum response");
+            pending = buffer.AsMemory(0, pending.Length + read);
         }
     }
 }

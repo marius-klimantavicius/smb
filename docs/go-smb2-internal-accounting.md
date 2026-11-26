@@ -25,6 +25,10 @@ The raw client LOGOFF vector sets the async flag, channel sequence `0x1234`, sta
 
 With a complete level-zero SRVSVC reply containing share `A` and a terminal Windows result of 5, Go's `Session.ListSharenames` and .NET's `SmbSession.ListShareNamesAsync` both return `["A"]` successfully. The managed decoder requires the result field to be present. The managed public API tests also reject a truncated fragment, an unexpected presentation context ID and an out-of-range NDR name offset. [Pinned public API](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L117-L223) · [Go fixture](../tests/Smb.Client.Tests/Reference/share-names_test.go) · [Managed fixture](../tests/Smb.Client.Tests/ResponseBufferTests.cs)
 
+On `STATUS_BUFFER_OVERFLOW`, both clients read the remainder of the 4,280-byte RPC receive window at pipe offset zero. The scripted peer supplied either 8 or 40 bytes initially and observed READ lengths of 4,272 and 4,240. A successful IOCTL containing only the first fragment of an incomplete list returned a `listSharenames` error and proceeded directly to pipe cleanup. [Go and managed reproduction commands](#reproduction)
+
+On authenticated SMB 2.1 against Samba 4.22.10 with optional signing, 20 configured catalog shares plus `share` and `IPC$` fit in one continuation READ of 3,256 bytes after the initial 1,024 bytes. With 120 catalog shares, both clients followed that READ with three 4,280-byte READs and returned all 122 names in the same order. The catalogs used names `catalog000` onward and comments `Ordinary listed share 000` onward.
+
 ## Reproducible differences
 
 | Input | Pinned Go | Managed |

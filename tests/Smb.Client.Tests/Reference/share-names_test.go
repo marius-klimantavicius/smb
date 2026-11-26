@@ -4,15 +4,26 @@ package main
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"net"
+	"os"
 	"testing"
 	"time"
 
 	smb "github.com/hirochachacha/go-smb2"
+	"github.com/hirochachacha/go-smb2/internal/erref"
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
 )
 
 func TestShareNamesAndLogoff(t *testing.T) {
+	for _, prefix := range []int{0, 8, 40} {
+		t.Run(fmt.Sprintf("overflow-prefix-%d", prefix), func(t *testing.T) { checkShareNamesAndLogoff(t, prefix, false) })
+	}
+	t.Run("incomplete-success", func(t *testing.T) { checkShareNamesAndLogoff(t, 48, true) })
+}
+
+func checkShareNamesAndLogoff(t *testing.T, prefix int, incompleteSuccess bool) {
 	client, server := net.Pipe()
 	defer client.Close()
 	defer server.Close()
@@ -28,10 +39,10 @@ func TestShareNamesAndLogoff(t *testing.T) {
 		reply(server, receive(server, w.SMB2_CREATE), 1, 0, &w.CreateResponse{
 			FileId: fileID, CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
 		})
-		serveShareNamesPDU(server, fileID, 11,
+		serveShareNamesPDU(server, fileID, 11, 0, false,
 			"05000c03100000003800000078563412d016d016b6530000000028000100000000000000"+
 				"045d888aeb1cc9119fe808002b10486002000000")
-		serveShareNamesPDU(server, fileID, 0,
+		serveShareNamesPDU(server, fileID, 0, prefix, incompleteSuccess,
 			"050002031000000050000000785634123800000000000700"+
 				"00000000000000000000020001000000040002000100000008000200"+
 				"02000000000000000200000041000000010000000000000005000000")
@@ -54,7 +65,13 @@ func TestShareNamesAndLogoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	names, err := session.ListSharenames()
-	if err != nil || len(names) != 1 || names[0] != "A" {
+	if incompleteSuccess {
+		var pathErr *os.PathError
+		var invalid *smb.InvalidResponseError
+		if !errors.As(err, &pathErr) || pathErr.Op != "listSharenames" || !errors.As(err, &invalid) {
+			t.Fatalf("incomplete listing = %q, %v", names, err)
+		}
+	} else if err != nil || len(names) != 1 || names[0] != "A" {
 		t.Fatalf("ListSharenames with Windows result 5 = %q, %v", names, err)
 	}
 	if err := session.Logoff(); err != nil {
@@ -65,10 +82,10 @@ func TestShareNamesAndLogoff(t *testing.T) {
 		w.LogoffRequestDecoder(request.Data()).IsInvalid() {
 		t.Fatalf("unexpected ordinary LOGOFF packet %x", []byte(request))
 	}
-	t.Logf("ListSharenames = %q, nil. Ordinary LOGOFF slots = %x, %x.", names, request[8:12], request[32:40])
+	t.Logf("ListSharenames = %q, %v. Ordinary LOGOFF slots = %x, %x.", names, err, request[8:12], request[32:40])
 }
 
-func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, responseHex string) {
+func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, prefix int, incompleteSuccess bool, responseHex string) {
 	request := receive(conn, w.SMB2_IOCTL)
 	ioctl := w.IoctlRequestDecoder(request.Data())
 	if ioctl.IsInvalid() || ioctl.CtlCode() != w.FSCTL_PIPE_TRANSCEIVE {
@@ -85,9 +102,28 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, responseH
 	response, err := hex.DecodeString(responseHex)
 	check(err)
 	binary.LittleEndian.PutUint32(response[12:16], binary.LittleEndian.Uint32(input[12:16]))
-	reply(conn, request, 1, 0, &w.IoctlResponse{
-		CtlCode: w.FSCTL_PIPE_TRANSCEIVE, FileId: fileID, Input: shareNamesPDU(nil), Output: shareNamesPDU(response),
+	output := response
+	var status erref.NtStatus
+	if prefix > 0 {
+		output = response[:prefix]
+		if incompleteSuccess {
+			output[3] = 1 // First RPC fragment, with more names to follow.
+			binary.LittleEndian.PutUint16(output[8:], uint16(prefix))
+		} else {
+			status = erref.STATUS_BUFFER_OVERFLOW
+		}
+	}
+	reply(conn, request, 1, status, &w.IoctlResponse{
+		CtlCode: w.FSCTL_PIPE_TRANSCEIVE, FileId: fileID, Input: shareNamesPDU(nil), Output: shareNamesPDU(output),
 	})
+	if status == erref.STATUS_BUFFER_OVERFLOW {
+		packet := receive(conn, w.SMB2_READ)
+		read := w.ReadRequestDecoder(packet.Data())
+		if read.Length() != uint32(4280-prefix) || read.Offset() != 0 {
+			panic(fmt.Sprintf("continuation READ length=%d offset=%d", read.Length(), read.Offset()))
+		}
+		reply(conn, packet, 1, 0, &w.ReadResponse{Data: response[prefix:]})
+	}
 }
 
 type shareNamesPDU []byte
