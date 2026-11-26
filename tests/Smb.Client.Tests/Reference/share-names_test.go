@@ -10,24 +10,39 @@ import (
 	"io"
 	"net"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
 	smb "github.com/hirochachacha/go-smb2"
 	"github.com/hirochachacha/go-smb2/internal/erref"
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
+	"github.com/hirochachacha/go-smb2/internal/utf16le"
 )
 
 type shareNamesRead struct {
-	prefix              int
-	incompleteSuccess   bool
-	fragmentBoundary    int
-	status              erref.NtStatus
-	emptyRead           bool
-	emptyInitialRead    bool
-	closeAfterFirstRead bool
-	cancelDuring        uint16
+	prefix                 int
+	incompleteSuccess      bool
+	fragmentBoundary       int
+	continuationBoundaries []int
+	status                 erref.NtStatus
+	emptyRead              bool
+	emptyInitialRead       bool
+	closeAfterReads        int
+	cancelDuring           uint16
 }
+
+// Same level-one reply as the managed fixture, with a trailer starting at byte 248.
+const shareNamesLevelOne = "05000203100000000401000000000000ec00000000000000" +
+	"010000000100000000000200030000000400020003000000" +
+	"08000200000000000c00020010000200000000001400020018000200000000001c000200" +
+	"05000000000000000500000064006f006300730000000000" +
+	"0b000000000000000b0000005400650061006d002000660069006c006500730000000000" +
+	"0600000000000000060000006d0065006400690061000000" +
+	"07000000000000000700000049006d00610067006500730000000000" +
+	"0600000000000000060000007000720069006e0074000000" +
+	"0700000000000000070000004f006600660069006300650000000000" +
+	"030000000000000000000000"
 
 func TestShareNamesAndLogoff(t *testing.T) {
 	cases := []struct {
@@ -44,9 +59,13 @@ func TestShareNamesAndLogoff(t *testing.T) {
 		{"two-fragments", shareNamesRead{prefix: 40, fragmentBoundary: 56}},
 		{"complete-first-fragment", shareNamesRead{prefix: 68, fragmentBoundary: 68}},
 		{"empty-read-after-all-share-records", shareNamesRead{prefix: 68, fragmentBoundary: 68,
-			emptyInitialRead: true, closeAfterFirstRead: true}},
-		{"first-read-completes-share-records", shareNamesRead{prefix: 40, fragmentBoundary: 68, closeAfterFirstRead: true}},
-		{"empty-read-with-partial-trailer", shareNamesRead{prefix: 72, fragmentBoundary: 72, emptyInitialRead: true, closeAfterFirstRead: true}},
+			emptyInitialRead: true, closeAfterReads: 1}},
+		{"first-read-completes-share-records", shareNamesRead{prefix: 40, fragmentBoundary: 68, closeAfterReads: 1}},
+		{"empty-read-with-partial-trailer", shareNamesRead{prefix: 72, fragmentBoundary: 72, emptyInitialRead: true, closeAfterReads: 1}},
+		{"two-fragments-before-trailer", shareNamesRead{prefix: 40, fragmentBoundary: 100,
+			continuationBoundaries: []int{248}, closeAfterReads: 2}},
+		{"three-fragments-before-trailer", shareNamesRead{prefix: 40, fragmentBoundary: 100,
+			continuationBoundaries: []int{176, 248}, closeAfterReads: 3}},
 		{"continuation-access-denied", shareNamesRead{prefix: 40, status: erref.STATUS_ACCESS_DENIED}},
 		{"continuation-eof", shareNamesRead{prefix: 40, status: erref.STATUS_END_OF_FILE}},
 		{"empty-continuation-without-rpc-header", shareNamesRead{prefix: 8, emptyRead: true}},
@@ -76,8 +95,16 @@ func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 	defer cancel()
 	logoff := make(chan w.PacketCodec, 1)
 	go func() {
-		handshake(server)
-		serveShareListing(server, read, cancel)
+		authenticateFixtureClient(server, 1024*1024, 1024*1024)
+		mount := receive(server, w.SMB2_TREE_CONNECT)
+		tree := w.TreeConnectRequestDecoder(mount.Data())
+		if tree.IsInvalid() || tree.Path() != "\\\\pipe\\IPC$" {
+			panic("expected a TREE_CONNECT for IPC$")
+		}
+		reply(server, mount, 1, 0, &w.TreeConnectResponse{
+			PacketHeader: w.PacketHeader{TreeId: 17}, ShareType: w.SMB2_SHARE_TYPE_PIPE,
+		})
+		serveShareListing(t, server, read, cancel)
 		disconnect := receive(server, w.SMB2_TREE_DISCONNECT)
 		if disconnect.TreeId() != 17 || disconnect.SessionId() != 13 ||
 			w.TreeDisconnectRequestDecoder(disconnect.Data()).IsInvalid() {
@@ -99,6 +126,10 @@ func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 		t.Fatal(err)
 	}
 	names, err := session.WithContext(ctx).ListSharenames()
+	expected := []string{"A"}
+	if len(read.continuationBoundaries) != 0 {
+		expected = []string{"docs", "media", "print"}
+	}
 	if read.cancelDuring == w.SMB2_CREATE || read.cancelDuring == w.SMB2_IOCTL {
 		op := "listSharenames"
 		if read.cancelDuring == w.SMB2_CREATE {
@@ -133,8 +164,8 @@ func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 			invalid.Error() != "invalid response error: broken net share enum response format" {
 			t.Fatalf("incomplete listing = %q, %v", names, err)
 		}
-	} else if err != nil || len(names) != 1 || names[0] != "A" {
-		t.Fatalf("ListSharenames with Windows result 5 = %q, %v", names, err)
+	} else if err != nil || !reflect.DeepEqual(names, expected) {
+		t.Fatalf("ListSharenames = %q, %v, want %q", names, err, expected)
 	}
 	if err := session.Logoff(); err != nil {
 		t.Fatal(err)
@@ -147,45 +178,69 @@ func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 	t.Logf("ListSharenames = %q, %v. Ordinary LOGOFF slots = %x, %x.", names, err, request[8:12], request[32:40])
 }
 
-func serveShareListing(server net.Conn, read shareNamesRead, cancel context.CancelFunc) {
+func serveShareListing(t *testing.T, server net.Conn, read shareNamesRead, cancel context.CancelFunc) {
+	request := receive(server, w.SMB2_CREATE)
+	create := w.CreateRequestDecoder(request.Data())
+	if create.IsInvalid() || create.CreateDisposition() != w.FILE_OPEN ||
+		request.TreeId() != 17 || request.SessionId() != 13 {
+		panic("invalid srvsvc pipe open")
+	}
+	nameOffset := int(create.NameOffset())
+	if nameOffset < 64+56 || utf16le.DecodeToString(request[nameOffset:nameOffset+int(create.NameLength())]) != "srvsvc" {
+		panic("expected a CREATE for srvsvc")
+	}
 	if read.cancelDuring == w.SMB2_CREATE {
-		receive(server, w.SMB2_CREATE)
 		cancel()
 		return
 	}
-	fileID := serveOpen(server)
+	now := &w.Filetime{}
+	fileID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
+	reply(server, request, 1, 0, &w.CreateResponse{
+		FileId: fileID, CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+	})
 	if read.cancelDuring == w.SMB2_IOCTL {
 		receive(server, w.SMB2_IOCTL)
 		cancel()
 		return
 	}
-	serveShareNamesPDU(server, fileID, 11, shareNamesRead{},
+	serveShareNamesPDU(t, server, fileID, 11, shareNamesRead{},
 		"05000c03100000003800000078563412d016d016b6530000000028000100000000000000"+
 			"045d888aeb1cc9119fe808002b10486002000000")
-	serveShareNamesPDU(server, fileID, 0, read,
-		"050002031000000050000000785634123800000000000700"+
-			"00000000000000000000020001000000040002000100000008000200"+
-			"02000000000000000200000041000000010000000000000005000000")
+	response := "050002031000000050000000785634123800000000000700" +
+		"00000000000000000000020001000000040002000100000008000200" +
+		"02000000000000000200000041000000010000000000000005000000"
+	if len(read.continuationBoundaries) != 0 {
+		response = shareNamesLevelOne
+	}
+	serveShareNamesPDU(t, server, fileID, 0, read, response)
 	closeRequest := receive(server, w.SMB2_CLOSE)
 	closeHandle := w.CloseRequestDecoder(closeRequest.Data())
 	if closeRequest.TreeId() != 17 || closeRequest.SessionId() != 13 || closeHandle.IsInvalid() ||
 		*closeHandle.FileId().Decode() != *fileID {
 		panic("unexpected srvsvc pipe close")
 	}
+	if len(read.continuationBoundaries) != 0 {
+		t.Log("CLOSE srvsvc before the final RPC fragment")
+	}
 	if read.cancelDuring == w.SMB2_CLOSE {
 		cancel()
 		return
 	}
-	now := &w.Filetime{}
 	reply(server, closeRequest, 1, 0, &w.CloseResponse{
 		CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
 	})
 }
 
-func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuation shareNamesRead, responseHex string) {
+func serveShareNamesPDU(t *testing.T, conn net.Conn, fileID *w.FileId, pduType byte, continuation shareNamesRead, responseHex string) {
+	t.Helper()
 	request := receive(conn, w.SMB2_IOCTL)
 	ioctl := w.IoctlRequestDecoder(request.Data())
-	if ioctl.IsInvalid() || ioctl.CtlCode() != w.FSCTL_PIPE_TRANSCEIVE {
+	window := uint32(1024)
+	if pduType == 11 {
+		window = 4280
+	}
+	if ioctl.IsInvalid() || *ioctl.FileId().Decode() != *fileID ||
+		ioctl.CtlCode() != w.FSCTL_PIPE_TRANSCEIVE || ioctl.MaxOutputResponse() != window {
 		panic("unexpected pipe transceive request")
 	}
 	offset, count := int(ioctl.InputOffset()), int(ioctl.InputCount())
@@ -193,7 +248,7 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuat
 		panic("invalid pipe transceive input range")
 	}
 	input := request[offset : offset+count]
-	if input[2] != pduType {
+	if input[2] != pduType || (pduType == 0 && (len(input) < 24 || binary.LittleEndian.Uint16(input[22:24]) != 15)) {
 		panic("unexpected pipe transceive request")
 	}
 	response, err := hex.DecodeString(responseHex)
@@ -227,12 +282,20 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuat
 				read.Length() != length || read.Offset() != 0 {
 				panic(fmt.Sprintf("expected %d-byte continuation READ at offset zero on srvsvc", length))
 			}
+			if len(continuation.continuationBoundaries) != 0 {
+				t.Logf("READ srvsvc offset=%d length=%d minimum=%d", read.Offset(), read.Length(), read.MinimumCount())
+			}
 			return packet
+		}
+		reads := 0
+		replyRead := func(packet w.PacketCodec, data []byte) bool {
+			reply(conn, packet, 1, 0, &w.ReadResponse{Data: data})
+			reads++
+			return reads == continuation.closeAfterReads
 		}
 		packet := receiveRead(uint32(4280 - prefix))
 		if continuation.emptyInitialRead {
-			reply(conn, packet, 1, 0, &w.ReadResponse{})
-			if continuation.closeAfterFirstRead {
+			if replyRead(packet, nil) {
 				return
 			}
 			packet = receiveRead(4280)
@@ -247,17 +310,25 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuat
 		}
 		if boundary != 0 {
 			if prefix < boundary {
-				reply(conn, packet, 1, 0, &w.ReadResponse{Data: response[prefix:boundary]})
-				if continuation.closeAfterFirstRead {
+				if replyRead(packet, response[prefix:boundary]) {
 					return
 				}
 				packet = receiveRead(4280)
 			}
-			last := append(append([]byte{}, response[:24]...), response[boundary:]...)
-			last[3] = 2
-			binary.LittleEndian.PutUint16(last[8:], uint16(len(last)))
-			binary.LittleEndian.PutUint32(last[16:], uint32(len(last)-24))
-			reply(conn, packet, 1, 0, &w.ReadResponse{Data: last})
+			for _, end := range append(continuation.continuationBoundaries, len(response)) {
+				fragment := append(append([]byte{}, response[:24]...), response[boundary:end]...)
+				fragment[3] = 0
+				if end == len(response) {
+					fragment[3] = 2
+				}
+				binary.LittleEndian.PutUint16(fragment[8:], uint16(len(fragment)))
+				binary.LittleEndian.PutUint32(fragment[16:], uint32(len(response)-boundary))
+				if replyRead(packet, fragment) || end == len(response) {
+					return
+				}
+				boundary = end
+				packet = receiveRead(4280)
+			}
 		} else {
 			reply(conn, packet, 1, 0, &w.ReadResponse{Data: response[prefix:]})
 		}

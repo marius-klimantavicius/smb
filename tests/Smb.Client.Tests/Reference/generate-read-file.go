@@ -106,6 +106,13 @@ func handshakeWithIOLimit(conn net.Conn, limit uint32) {
 }
 
 func handshakeWithIOLimits(conn net.Conn, readLimit, writeLimit uint32) {
+	authenticateFixtureClient(conn, readLimit, writeLimit)
+	reply(conn, receive(conn, w.SMB2_TREE_CONNECT), 1, 0, &w.TreeConnectResponse{
+		PacketHeader: w.PacketHeader{TreeId: 17}, ShareType: w.SMB2_SHARE_TYPE_DISK,
+	})
+}
+
+func authenticateFixtureClient(conn net.Conn, readLimit, writeLimit uint32) {
 	reply(conn, receive(conn, w.SMB2_NEGOTIATE), 1, 0, &w.NegotiateResponse{
 		SecurityMode: w.SMB2_NEGOTIATE_SIGNING_ENABLED, DialectRevision: w.SMB210,
 		Capabilities:    w.SMB2_GLOBAL_CAP_LARGE_MTU,
@@ -131,9 +138,6 @@ func handshakeWithIOLimits(conn net.Conn, readLimit, writeLimit uint32) {
 	check(err)
 	check(acceptor.Authenticate(authenticate.ResponseToken))
 	reply(conn, setup, 1, 0, &w.SessionSetupResponse{})
-	reply(conn, receive(conn, w.SMB2_TREE_CONNECT), 1, 0, &w.TreeConnectResponse{
-		PacketHeader: w.PacketHeader{TreeId: 17}, ShareType: w.SMB2_SHARE_TYPE_DISK,
-	})
 }
 
 func serveReadFile(conn net.Conn, fixture scenario) []string {

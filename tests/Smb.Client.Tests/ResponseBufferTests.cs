@@ -792,11 +792,39 @@ internal static partial class ResponseBufferTests
         await CheckListingAsync(response, overflowPrefix: 56, fragmentBoundary: 56, emptyInitialRead: true);
 
         await CheckListingAsync(response, overflowPrefix: 68, fragmentBoundary: 68,
-            emptyInitialRead: true, expectCloseAfterFirstRead: true);
+            emptyInitialRead: true, closeAfterReads: 1);
 
-        await CheckListingAsync(response, overflowPrefix: 40, fragmentBoundary: 68, expectCloseAfterFirstRead: true);
+        await CheckListingAsync(response, overflowPrefix: 40, fragmentBoundary: 68, closeAfterReads: 1);
         await CheckListingAsync(response, overflowPrefix: 72, fragmentBoundary: 72,
-            emptyInitialRead: true, expectCloseAfterFirstRead: true);
+            emptyInitialRead: true, closeAfterReads: 1);
+
+        // Same level-one reply as the Go fixture. The first fragment splits the name "docs",
+        // the optional middle fragment splits the "Images" comment descriptor, and the last
+        // fragment contains only the total count, null resume handle and result.
+        byte[] listing = Convert.FromHexString("05000203100000000401000000000000EC00000000000000" +
+            "010000000100000000000200030000000400020003000000" +
+            "08000200000000000C00020010000200000000001400020018000200000000001C000200" +
+            "05000000000000000500000064006F006300730000000000" +
+            "0B000000000000000B0000005400650061006D002000660069006C006500730000000000" +
+            "0600000000000000060000006D0065006400690061000000" +
+            "07000000000000000700000049006D00610067006500730000000000" +
+            "0600000000000000060000007000720069006E0074000000" +
+            "0700000000000000070000004F006600660069006300650000000000" +
+            "030000000000000000000000");
+        string[] expectedShares = ["docs", "media", "print"];
+        await CheckListingAsync(listing, overflowPrefix: 40, fragmentBoundary: 100,
+            continuationBoundaries: [248], closeAfterReads: 2, expectedNames: expectedShares);
+        await CheckListingAsync(listing, overflowPrefix: 40, fragmentBoundary: 100,
+            continuationBoundaries: [176, 248], closeAfterReads: 3, expectedNames: expectedShares);
+        await CheckListingAsync(listing, overflowPrefix: 40, fragmentBoundary: 100,
+            continuationBoundaries: [248], coalesceTrailer: true, expectedNames: expectedShares);
+        await CheckListingAsync(listing[..^4], malformed: true, overflowPrefix: 40, fragmentBoundary: 100,
+            continuationBoundaries: [248], coalesceTrailer: true);
+
+        byte[] invalidComment = (byte[])listing.Clone();
+        Put32(invalidComment.AsSpan(224), 8); // The final comment declares a maximum count of seven.
+        await CheckListingAsync(invalidComment, malformed: true, overflowPrefix: 40, fragmentBoundary: 100,
+            continuationBoundaries: [176, 248]);
 
         byte[] firstFragment = response[..48];
         Put16(firstFragment.AsSpan(8), (ushort)firstFragment.Length);
@@ -822,8 +850,7 @@ internal static partial class ResponseBufferTests
             using var cancellation = new CancellationTokenSource();
             SmbSession view = cancelSession ? session.WithContext(cancellation.Token) : session;
             Task<IReadOnlyList<string>> names = view.ListShareNamesAsync(cancelSession ? token : cancellation.Token);
-            Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
-            await peer.RespondTreeConnectAsync(mount, token);
+            await RespondIpcMountAsync();
             await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
             await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
             await RespondPipeAsync(0, response);
@@ -853,17 +880,27 @@ internal static partial class ResponseBufferTests
         await peer.RespondAsync(logoffRequest, ClientResponseWire.EncodeEmpty(CmdLogoff), token);
         await logoff;
 
+        async Task RespondIpcMountAsync()
+        {
+            Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
+            var fields = new TreeConnectRequest();
+            fields.Parse(mount.Packet);
+            if (Utf16(fields.Path.Span) != @"\\loopback\IPC$")
+                throw new InvalidOperationException("Expected a TREE_CONNECT for IPC$.");
+            await peer.RespondTreeConnectAsync(mount, token, ShareTypePipe);
+        }
+
         async Task CheckListingAsync(byte[] reply, bool malformed = false, int overflowPrefix = 0,
             int fragmentBoundary = 0, uint? readStatus = null, string expectedName = "A", bool emptyInitialRead = false,
-            bool expectCloseAfterFirstRead = false)
+            int closeAfterReads = 0, int[]? continuationBoundaries = null, string[]? expectedNames = null,
+            bool coalesceTrailer = false)
         {
             Task<IReadOnlyList<string>> names = session.ListShareNamesAsync(token);
-            Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
-            await peer.RespondTreeConnectAsync(mount, token);
+            await RespondIpcMountAsync();
             await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
             uint bindCallId = await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
             uint enumCallId = await RespondPipeAsync(0, reply, overflowPrefix, fragmentBoundary, readStatus, emptyInitialRead,
-                expectCloseAfterFirstRead);
+                closeAfterReads, continuationBoundaries, coalesceTrailer);
             if (enumCallId != unchecked(bindCallId + 1))
                 throw new InvalidOperationException("Expected consecutive RPC call IDs.");
             Message close = await peer.ReceiveAsync(CmdClose, token);
@@ -885,16 +922,19 @@ internal static partial class ResponseBufferTests
                 await ExpectPathErrorAsync(names, "listSharenames", "srvsvc",
                     error => error is SmbInvalidResponseException
                     { Message: "invalid response error: broken net share enum response format" });
-            else if (!(await names).SequenceEqual([expectedName]))
-                throw new InvalidOperationException("Expected the pinned client's share list for Windows result 5.");
+            else if (!(await names).SequenceEqual(expectedNames ?? [expectedName]))
+                throw new InvalidOperationException("Expected the pinned client's share list.");
         }
 
         async Task<uint> RespondPipeAsync(byte type, byte[] reply, int overflowPrefix = 0,
-            int fragmentBoundary = 0, uint? readStatus = null, bool emptyInitialRead = false, bool expectCloseAfterFirstRead = false)
+            int fragmentBoundary = 0, uint? readStatus = null, bool emptyInitialRead = false, int closeAfterReads = 0,
+            int[]? continuationBoundaries = null, bool coalesceTrailer = false)
         {
             Message message = await peer.ReceiveAsync(CmdIoctl, token);
             ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(message.Body);
-            if (request.ControlCode != FSCTLPipeTransceive || request.Input.Span[2] != type)
+            if (request.ControlCode != FSCTLPipeTransceive || request.Input.Span[2] != type ||
+                request.MaxOutputResponse != (type == 11 ? Msrpc.FragmentSize : 1024) ||
+                (type == 0 && U16(request.Input.Span[22..]) != 15))
                 throw new InvalidOperationException($"Expected an RPC PDU of type {type}.");
             uint callId = U32(request.Input.Span[12..]);
             Put32(reply.AsSpan(12), callId);
@@ -902,10 +942,13 @@ internal static partial class ResponseBufferTests
             if (fragmentBoundary != 0)
             {
                 int position = fragmentBoundary;
+                int boundaryIndex = 0;
                 while (position < reply.Length)
                 {
                     int remaining = reply.Length - position;
-                    int count = Math.Min(remaining, Msrpc.FragmentSize - Msrpc.ResponseHeaderSize);
+                    int count = continuationBoundaries is not null && boundaryIndex < continuationBoundaries.Length
+                        ? continuationBoundaries[boundaryIndex++] - position
+                        : Math.Min(remaining, Msrpc.FragmentSize - Msrpc.ResponseHeaderSize);
                     byte[] fragment = [.. reply[..Msrpc.ResponseHeaderSize], .. reply.AsSpan(position, count)];
                     fragment[3] = count == remaining ? Msrpc.LastFragment : (byte)0;
                     Put16(fragment.AsSpan(8), (ushort)fragment.Length);
@@ -917,17 +960,24 @@ internal static partial class ResponseBufferTests
                 reply[3] = Msrpc.FirstFragment;
                 Put16(reply.AsSpan(8), (ushort)fragmentBoundary);
             }
+            if (coalesceTrailer)
+            {
+                byte[] records = continuations.Dequeue();
+                byte[] trailer = continuations.Dequeue();
+                continuations.Enqueue([.. records, .. trailer]);
+            }
             byte[] output = overflowPrefix == 0 ? reply : reply[..overflowPrefix];
             await peer.RespondAsync(message,
                 ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 0, null, output),
                 token, status: overflowPrefix == 0 ? StatusSuccess : ClientWire.BufferOverflow);
             if (overflowPrefix != 0)
             {
+                int reads = 0;
                 Message read = await peer.ReceiveReadAsync(0, (uint)(Msrpc.FragmentSize - overflowPrefix), token);
                 if (emptyInitialRead)
                 {
                     await peer.RespondReadAsync(read, [], token);
-                    if (expectCloseAfterFirstRead)
+                    if (++reads == closeAfterReads)
                         return callId;
                     read = await peer.ReceiveReadAsync(0, Msrpc.FragmentSize, token);
                 }
@@ -942,17 +992,19 @@ internal static partial class ResponseBufferTests
                 if (overflowPrefix < reply.Length)
                 {
                     await peer.RespondReadAsync(read, reply[overflowPrefix..], token);
-                    if (expectCloseAfterFirstRead)
-                        return callId;
                 }
                 else
                 {
                     await peer.RespondReadAsync(read, continuations.Dequeue(), token);
                 }
+                if (++reads == closeAfterReads)
+                    return callId;
                 foreach (byte[] fragment in continuations)
                 {
                     read = await peer.ReceiveReadAsync(0, Msrpc.FragmentSize, token);
                     await peer.RespondReadAsync(read, fragment, token);
+                    if (++reads == closeAfterReads)
+                        return callId;
                 }
             }
             return callId;
@@ -1306,9 +1358,9 @@ internal static partial class ResponseBufferTests
             return await mounted;
         }
 
-        internal Task RespondTreeConnectAsync(Message tree, CancellationToken token)
+        internal Task RespondTreeConnectAsync(Message tree, CancellationToken token, byte shareType = ShareTypeDisk)
         {
-            var treeResponse = new TreeConnectResponse { ShareType = ShareTypeDisk };
+            var treeResponse = new TreeConnectResponse { ShareType = shareType };
             return RespondAsync(tree, EncodeBody(treeResponse.Append), token, treeId: TreeId);
         }
 

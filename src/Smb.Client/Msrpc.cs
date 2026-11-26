@@ -78,75 +78,126 @@ internal static class Msrpc
         return new(header, U32(packet[16..]), U16(packet[20..]), packet[22]);
     }
 
-    internal static IReadOnlyList<string>? TryDecodeShareNamesBeforeTrailer(ReadOnlySpan<byte> stub)
-    {
-        // The Go client requires the fixed enumeration fields before checking the records.
-        if (stub.Length < 24)
-            return null;
-        try
-        {
-            return DecodeShareNames(stub, allowPartialTrailer: true);
-        }
-        catch (SmbInvalidResponseException)
-        {
-            // A string or its descriptor can straddle fragments. Validate the assembled reply later.
-            return null;
-        }
-    }
+    internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub) =>
+        new ShareNamesDecoder().Decode(stub);
 
-    internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub, bool allowPartialTrailer = false)
+    // Each call sees the same stub prefix plus any new fragments. Keep the array and the
+    // position of the next deferred string so each name is decoded at most once.
+    internal struct ShareNamesDecoder
     {
-        uint level = ReadUInt32(ref stub);
-        if (level > 1 || ReadUInt32(ref stub) != level)
-            throw Broken(ShareEnumFormat);
+        private const int RecordTableOffset = 24;
+        private const int LevelOneRecordSize = 12;
 
-        string[] names = [];
-        if (ReadUInt32(ref stub) != 0)
+        private string[]? names;
+        private int recordSize;
+        private int offset;
+        private int nextEntry;
+        private bool readingComment;
+        private bool mayHavePinnedEmptyContainer;
+
+        internal IReadOnlyList<string> Decode(ReadOnlySpan<byte> stub) =>
+            TryDecode(stub, allowPartialTrailer: false) ?? throw Broken(ShareEnumFormat);
+
+        internal IReadOnlyList<string>? TryDecodeBeforeTrailer(ReadOnlySpan<byte> stub) =>
+            stub.Length >= RecordTableOffset ? TryDecode(stub, allowPartialTrailer: true) : null;
+
+        private string[]? TryDecode(ReadOnlySpan<byte> stub, bool allowPartialTrailer)
         {
-            uint count = ReadUInt32(ref stub);
-            bool hasArray = ReadUInt32(ref stub) != 0;
-            if (hasArray)
+            string[]? entries = names ??= ReadRecordTable(stub);
+            if (entries is null)
+                return null;
+
+            for (; nextEntry < entries.Length; nextEntry++)
             {
-                int recordSize = level == 1 ? 12 : 4;
-                if (ReadUInt32(ref stub) != count || count > stub.Length / recordSize)
-                    throw Broken(ShareEnumFormat);
-                ReadOnlySpan<byte> records = stub[..((int)count * recordSize)];
-                stub = stub[records.Length..];
-                names = new string[count];
-                for (int i = 0; i < names.Length; i++)
+                int recordOffset = RecordTableOffset + nextEntry * recordSize;
+                if (!readingComment)
                 {
-                    ReadOnlySpan<byte> record = records[(i * recordSize)..];
-                    names[i] = U32(record) == 0 ? "" : Utf16(ReadStringBytes(ref stub));
-                    if (level == 1 && U32(record[8..]) != 0)
-                        _ = ReadStringBytes(ref stub);
+                    if (U32(stub[recordOffset..]) == 0)
+                    {
+                        entries[nextEntry] = "";
+                    }
+                    else
+                    {
+                        if (!TryReadString(stub, out var name))
+                            return null;
+                        entries[nextEntry] = Utf16(name);
+                    }
+                    readingComment = true;
                 }
+                if (recordSize == LevelOneRecordSize && U32(stub[(recordOffset + 8)..]) != 0 &&
+                    !TryReadString(stub, out _))
+                    return null;
+                readingComment = false;
             }
-            else if (count != 0)
+
+            ReadOnlySpan<byte> trailer = stub[offset..];
+            // The pinned server appends entries after declaring a null level-one array.
+            if (mayHavePinnedEmptyContainer && IsPinnedEmptyContainer(trailer))
+                return entries;
+
+            // Total entries, optional resume handle, and Windows result. The pinned client
+            // returns the names regardless of the result value.
+            int trailerLength = trailer.Length >= 8 && U32(trailer[4..]) != 0 ? 16 : 12;
+            return trailer.Length == trailerLength || (allowPartialTrailer && trailer.Length < trailerLength)
+                ? entries
+                : null;
+        }
+
+        private string[]? ReadRecordTable(ReadOnlySpan<byte> stub)
+        {
+            if (stub.Length < 12)
+                return null;
+            uint level = U32(stub);
+            if (level > 1 || U32(stub[4..]) != level)
+                return null;
+            if (U32(stub[8..]) == 0)
             {
-                throw Broken(ShareEnumFormat);
-            }
-            else if (IsPinnedEmptyContainer(stub, level))
-            {
-                // The pinned server appends entries after declaring a null level-one array.
+                offset = 12;
                 return [];
             }
+
+            if (stub.Length < 20)
+                return null;
+            uint count = U32(stub[12..]);
+            if (U32(stub[16..]) == 0)
+            {
+                if (count != 0)
+                    return null;
+                mayHavePinnedEmptyContainer = level == 1;
+                offset = 20;
+                return [];
+            }
+
+            recordSize = level == 1 ? LevelOneRecordSize : 4;
+            if (stub.Length < RecordTableOffset || U32(stub[20..]) != count ||
+                count > (stub.Length - RecordTableOffset) / recordSize)
+                return null;
+            offset = RecordTableOffset + (int)count * recordSize;
+            return new string[count];
         }
 
-        // All names and comments have been consumed. At most the total count, optional resume
-        // handle and Windows result can follow when the RPC trailer spans fragments.
-        if (allowPartialTrailer && stub.Length < 12)
-            return names;
-        _ = ReadUInt32(ref stub); // Total entries
-        if (ReadUInt32(ref stub) != 0)
+        private bool TryReadString(ReadOnlySpan<byte> stub, out ReadOnlySpan<byte> value)
         {
-            if (allowPartialTrailer && stub.Length < 8)
-                return names;
-            _ = ReadUInt32(ref stub); // Resume handle
+            const int descriptorSize = 12;
+            value = default;
+            stub = stub[offset..];
+            if (stub.Length < descriptorSize)
+                return false;
+            uint maxCount = U32(stub);
+            uint start = U32(stub[4..]);
+            uint count = U32(stub[8..]);
+            int available = stub.Length - descriptorSize;
+            if (start > maxCount || count > maxCount - start || count > available / 2)
+                return false;
+
+            int bytes = (int)count * 2;
+            int padding = bytes % 4;
+            if (padding > available - bytes)
+                return false;
+            value = stub.Slice(descriptorSize, bytes);
+            offset += descriptorSize + bytes + padding;
+            return true;
         }
-        _ = ReadUInt32(ref stub); // The pinned client returns the names regardless of the Windows result.
-        if (!stub.IsEmpty)
-            throw Broken(ShareEnumFormat);
-        return names;
     }
 
     private static byte[] CreatePdu(int length, byte type, uint callId)
@@ -174,33 +225,8 @@ internal static class Msrpc
         return header;
     }
 
-    private static uint ReadUInt32(ref ReadOnlySpan<byte> stub)
-    {
-        if (stub.Length < 4)
-            throw Broken(ShareEnumFormat);
-        uint value = U32(stub);
-        stub = stub[4..];
-        return value;
-    }
-
-    private static ReadOnlySpan<byte> ReadStringBytes(ref ReadOnlySpan<byte> stub)
-    {
-        uint maxCount = ReadUInt32(ref stub);
-        uint offset = ReadUInt32(ref stub);
-        uint count = ReadUInt32(ref stub);
-        if (offset > maxCount || count > maxCount - offset || count > stub.Length / 2)
-            throw Broken(ShareEnumFormat);
-        int bytes = (int)count * 2;
-        int padding = bytes % 4;
-        if (padding > stub.Length - bytes)
-            throw Broken(ShareEnumFormat);
-        var value = stub[..bytes];
-        stub = stub[(bytes + padding)..];
-        return value;
-    }
-
-    private static bool IsPinnedEmptyContainer(ReadOnlySpan<byte> stub, uint level) =>
-        level == 1 && stub.Length > 16 && U32(stub[4..]) == 0x20004 &&
+    private static bool IsPinnedEmptyContainer(ReadOnlySpan<byte> stub) =>
+        stub.Length > 16 && U32(stub[4..]) == 0x20004 &&
         U32(stub) <= (stub.Length - 16) / 12 && U32(stub) == U32(stub[8..]) && U32(stub) == U32(stub[^4..]);
 
     private static int Align4(int offset) => (offset + 3) & ~3;

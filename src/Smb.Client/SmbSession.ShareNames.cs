@@ -54,6 +54,7 @@ public sealed partial class SmbSession
         uint status, uint callId, OperationCancellation cancellation)
     {
         ArrayBufferWriter<byte>? assembled = null;
+        var decoder = new Msrpc.ShareNamesDecoder();
         byte[]? buffer = null;
         // The first overflow READ fills the unused IOCTL window, even when it starts a new RPC fragment.
         bool readBeforeParsing = status == ClientWire.BufferOverflow;
@@ -72,22 +73,25 @@ public sealed partial class SmbSession
                 {
                     if (response.Header.First != (assembled is null) || response.ContextId != 0)
                         throw ClientWire.Broken("net share enum response");
-                    var body = pending[Msrpc.ResponseHeaderSize..length];
+                    var fragment = pending[Msrpc.ResponseHeaderSize..length];
                     pending = pending[length..];
+                    if (response.Header.Last && !pending.IsEmpty)
+                        throw ClientWire.Broken("net share enum response");
+
+                    assembled?.Write(fragment.Span);
+                    var stub = assembled?.WrittenMemory ?? fragment;
                     if (response.Header.Last)
-                    {
-                        if (!pending.IsEmpty)
-                            throw ClientWire.Broken("net share enum response");
-                        if (assembled is null)
-                            return Msrpc.DecodeShareNames(body.Span);
-                        assembled.Write(body.Span);
-                        return Msrpc.DecodeShareNames(assembled.WrittenSpan);
-                    }
-                    if (status == ClientWire.BufferOverflow && assembled is null && pending.IsEmpty &&
-                        Msrpc.TryDecodeShareNamesBeforeTrailer(body.Span) is { } names)
+                        return decoder.Decode(stub.Span);
+                    // Go closes as soon as all records are complete. Process any buffered
+                    // fragments before deciding whether another READ is needed.
+                    if (status == ClientWire.BufferOverflow && pending.IsEmpty &&
+                        decoder.TryDecodeBeforeTrailer(stub.Span) is { } names)
                         return names;
-                    assembled ??= new ArrayBufferWriter<byte>();
-                    assembled.Write(body.Span);
+                    if (assembled is null)
+                    {
+                        assembled = new ArrayBufferWriter<byte>();
+                        assembled.Write(fragment.Span);
+                    }
                     continue;
                 }
             }
