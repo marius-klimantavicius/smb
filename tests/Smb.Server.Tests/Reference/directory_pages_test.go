@@ -143,6 +143,72 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Errorf("%s: output offset %d, pinned Go offset %d", tc.name, offset, base+72)
 		}
 	}
+	t.Run("independent scans across directory changes", func(t *testing.T) {
+		open := buildCreate(session, tree, filepath.Base(directory), wire.FileOpen)
+		endian.PutUint64(open[24:], 100)
+		mustWrite(t, fc, open)
+		hdr, response := readReply(t, fc)
+		if hdr.Status != wire.StatusSuccess || len(response) < 144 {
+			t.Fatalf("second directory open: status %x, length %d", hdr.Status, len(response))
+		}
+		var other [16]byte
+		copy(other[:], response[128:144])
+		if other == id {
+			t.Fatal("both directory opens returned the same file ID")
+		}
+
+		const name = "scan-change.txt"
+		diskPath := filepath.Join(directory, name)
+		messageID := uint64(101)
+		// A negative size expects NO_MORE_FILES. Otherwise check the complete single record.
+		query := func(fileID [16]byte, flags byte, size int) {
+			t.Helper()
+			req := buildQueryDirectory(session, tree, fileID, name)
+			req[67] = flags
+			endian.PutUint64(req[24:], messageID)
+			messageID++
+			mustWrite(t, fc, req)
+			hdr, msg := readReply(t, fc)
+			if size < 0 {
+				if hdr.Status != wire.StatusNoMoreFiles {
+					t.Fatalf("query %d: status %x, want NO_MORE_FILES", hdr.MessageId, hdr.Status)
+				}
+				return
+			}
+			encoded := wire.UTF16ToBytes(name)
+			recordSize := (wire.FileDirInfoMinSize + len(encoded) + 7) &^ 7
+			if hdr.Status != wire.StatusSuccess || len(msg) != 72+recordSize ||
+				endian.Uint16(msg[66:]) != 72 || int(endian.Uint32(msg[68:])) != recordSize {
+				t.Fatalf("query %d: status %x, length %d", hdr.MessageId, hdr.Status, len(msg))
+			}
+			record := msg[72:]
+			if endian.Uint32(record) != 0 || endian.Uint64(record[40:]) != uint64(size) ||
+				int(endian.Uint32(record[60:])) != len(encoded) || !bytes.Equal(record[64:64+len(encoded)], encoded) {
+				t.Fatalf("query %d: expected single entry %q with size %d", hdr.MessageId, name, size)
+			}
+		}
+
+		query(other, 0, -1) // No match on a fresh handle.
+		if err := os.WriteFile(diskPath, []byte("abc"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		query(other, 0, 3) // Retry without restart sees the new file.
+		query(id, 0, -1)   // The first handle had already returned a page.
+		query(id, wire.QueryDirRestartScans, 3)
+		if err := os.WriteFile(diskPath, []byte("abcdef"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		query(id, wire.QueryDirReopen, 6)
+		query(other, 0, -1) // Reopening the first scan leaves the other exhausted.
+		query(other, wire.QueryDirRestartScans, 6)
+		req := buildClose(session, tree, other)
+		endian.PutUint64(req[24:], messageID)
+		mustWrite(t, fc, req)
+		hdr, _ = readReply(t, fc)
+		if hdr.Status != wire.StatusSuccess {
+			t.Fatalf("second directory close: status %x", hdr.Status)
+		}
+	})
 	t.Run("large directory page", func(t *testing.T) {
 		const count = 160
 		prefix := "large-" + strings.Repeat("a", 210)
