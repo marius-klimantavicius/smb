@@ -886,13 +886,14 @@ static void Copy()
                 backend.CopyChunk(name, from, to, length);
             byte[] visible = new byte[expected.Length];
             if (observer.Stat().Size != expected.Length || observer.Read(0, visible) != expected.Length ||
-                !visible.AsSpan().SequenceEqual(expected) || !File.ReadAllBytes(copyPath).AsSpan().SequenceEqual(expected))
+                !visible.AsSpan().SequenceEqual(expected))
                 throw new InvalidDataException($"Unexpected bytes or file size after {name}.");
         }
         finally
         {
             observer.Close();
         }
+        Check(File.ReadAllBytes(copyPath).AsSpan().SequenceEqual(expected));
     }
 }
 
