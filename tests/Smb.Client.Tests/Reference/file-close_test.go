@@ -525,6 +525,70 @@ func TestFileReadEof(t *testing.T) {
 	}
 }
 
+func TestFileReadTransportEnding(t *testing.T) {
+	const start = 1
+	const transportHeaderSize = 4
+	// The next frame announces an ordinary two-byte READ reply. Its available
+	// payload prefix begins with the SMB2 protocol ID.
+	responsePrefix := []byte{0, 0, 0, 64 + 16 + 2, 0xfe, 'S', 'M', 'B'}
+	for _, test := range []struct {
+		name        string
+		prefixBytes int
+		wantCause   error
+	}{
+		{"between frames", 0, io.EOF},
+		{"partial transport header", 2, io.ErrUnexpectedEOF},
+		{"transport header only", transportHeaderSize, io.EOF},
+		{"partial transport body", len(responsePrefix), io.ErrUnexpectedEOF},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			deadline := time.Now().Add(5 * time.Second)
+			check(client.SetDeadline(deadline))
+			check(server.SetDeadline(deadline))
+			go func() {
+				defer server.Close()
+				handshake(server)
+				id := serveOpen(server)
+				receiveFileCloseRead(server, start, *id)
+				if test.prefixBytes != 0 {
+					_, err := server.Write(responsePrefix[:test.prefixBytes])
+					check(err)
+				}
+			}()
+
+			dialer := smb.Dialer{MaxCreditBalance: 1, Negotiator: smb.Negotiator{SpecifiedDialect: w.SMB210},
+				Initiator: &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"}}
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			opened, err := share.Open(file)
+			check(err)
+			_, err = opened.Seek(start, io.SeekStart)
+			check(err)
+
+			initialBuffer := [2]byte{0xaa, 0xbb}
+			buffer := initialBuffer
+			n, err := opened.Read(buffer[:])
+			path, ok := err.(*os.PathError)
+			if n != 0 || !ok || path.Op != "read" || path.Path != file {
+				t.Fatalf("READ = %d, %T %v, want zero bytes and read path error for %s", n, err, err, file)
+			}
+			if cause, ok := path.Err.(*smb.TransportError); !ok || cause.Err != test.wantCause {
+				t.Fatalf("READ path cause = %T %v, want TransportError wrapping %v", path.Err, path.Err, test.wantCause)
+			}
+			if position, err := opened.Seek(0, io.SeekCurrent); position != start || err != nil {
+				t.Fatalf("READ position = %d, %v, want %d", position, err, start)
+			}
+			if buffer != initialBuffer {
+				t.Fatalf("READ buffer = %x, want %x", buffer, initialBuffer)
+			}
+		})
+	}
+}
+
 func isCanceledPath(err error, operation string) bool {
 	path, ok := err.(*os.PathError)
 	if !ok || path.Op != operation || path.Path != file {
