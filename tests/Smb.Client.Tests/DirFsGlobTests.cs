@@ -23,6 +23,24 @@ internal static partial class ResponseBufferTests
         await peer.RespondCloseAsync(token);
         await ExpectMatchesAsync(glob, "");
 
+        // The slash after the configured root and the one in the pattern are separate components.
+        glob = normal.GlobAsync("/a*/*.txt", token);
+        await RespondDirectoryAsync(@"docs\", "a*", "ab");
+        await RespondDirectoryAsync(@"docs\\ab", "*.txt", "a.txt");
+        await ExpectMatchesAsync(glob, @"\ab\a.txt");
+
+        glob = normal.GlobAsync("/*[-].txt", token);
+        await RespondDirectoryAsync(@"docs\", "*?.txt", status: StatusAccessDenied);
+        try
+        {
+            await glob;
+            throw new InvalidOperationException("Expected the directory read error before matching any entries.");
+        }
+        catch (SmbPathException error) when (error is { Operation: "readdir", Path: @"docs\",
+                   InnerException: UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } } })
+        {
+        }
+
         await ExpectBadPatternAsync(normal.GlobAsync("[-].txt", token));
         glob = normal.GlobAsync("*[-].txt", token);
         await RespondDirectoryAsync("docs", "*?.txt");
@@ -39,6 +57,7 @@ internal static partial class ResponseBufferTests
         await ExpectMatchesAsync(share.DirFS("notes[1]/bad*[-]").GlobAsync("*.txt", token));
         await ExpectMatchesAsync(normal.GlobAsync("../notes1/a.txt", token));
         await ExpectMatchesAsync(normal.GlobAsync("../notes1/*.txt", token));
+        await ExpectMatchesAsync(normal.GlobAsync("/../notes1/*.txt", token));
         await peer.ExpectNoMessageAsync();
 
         const string wildcardRoot = @"parent\α*[📄]*";
@@ -64,7 +83,7 @@ internal static partial class ResponseBufferTests
         await peer.RespondErrorAsync(missing, StatusObjectNameNotFound, token);
         await ExpectMatchesAsync(glob);
 
-        async Task RespondDirectoryAsync(string path, string pattern, string? name = null)
+        async Task RespondDirectoryAsync(string path, string pattern, string? name = null, uint status = StatusNoMoreFiles)
         {
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: path);
             await peer.RespondCloseAsync(token);
@@ -83,7 +102,7 @@ internal static partial class ResponseBufferTests
                 await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(entry), token);
                 query = await peer.ReceiveAsync(CmdQueryDirectory, token);
             }
-            await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
+            await peer.RespondErrorAsync(query, status, token);
             await peer.RespondCloseAsync(token);
         }
 

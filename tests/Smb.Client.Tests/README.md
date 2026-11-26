@@ -155,6 +155,8 @@ The authenticated example workflow compares the pinned Go and packaged .NET clie
 | `TestDirFS` | `DirFS` with `OpenAsync`, `StatAsync`, `ReadDirectoryAsync`, and `ReadFileAsync` traverses rooted directories and retrieves nested files. The managed APIs expose directory reads for the application to compose into a walk. |
 | `TestGlobFS` | `DirFS(...).GlobAsync` verifies relative results for literal and wildcard patterns, including nested results. |
 
+A Samba 4.19.5 comparison exercised 940 combinations of share or directory root, glob pattern, and path normalization against go-smb2 v1.1.0 and the managed client. Results and errors agreed in 932 cases, including `DirFS("docs").Glob("/*.txt")`, which returned `\hello.txt` with one leading separator. In the other eight cases Go expanded the configured `notes[1]` root into a sibling named `notes1` and received a directory query error there. The managed view stayed within its configured root and returned no matches. The loopback fixture also checks the spelling of each directory opened for `/a*/*.txt` and the precedence of a failed directory read over a delayed pattern error. [Rooted glob checks](DirFsGlobTests.cs)
+
 The eight offline root cases map to `SmbPath` and mount parsing (`TestBase`, `TestDir`, `TestValidateMountPath`, `TestSimplifyPattern`, `TestMatch`), the partial-stream copy fixtures (`TestCopyBufferPartialRead`), and the separately maintained crypto suites (`TestSign`, `TestKDF`). The remaining 13 named cases run in the Go internal crypto, NTLM and SPNEGO packages. [Managed path and packet checks](Program.cs) · [Glob and RPC checks](HelperTests.cs) · [Copy checks](CopyResultTests.cs) · [Cancellation checks](DeadlineTests.cs)
 
 ### Peer-granted credit limits

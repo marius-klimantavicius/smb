@@ -10,36 +10,42 @@ public sealed partial class SmbShare
 {
     /// <summary>Lists share paths matching a shell pattern in lexicographic order.</summary>
     public Task<IReadOnlyList<string>> GlobAsync(string pattern, CancellationToken cancellationToken = default) =>
-        GlobAsync("", pattern, rootHasMeta: false, cancellationToken);
+        GlobRootedAsync("", pattern, cancellationToken);
 
-    internal Task<IReadOnlyList<string>> GlobRootedAsync(string root, string pattern, CancellationToken cancellationToken) =>
-        GlobAsync(root, pattern, SmbPath.HasMeta(root), cancellationToken);
-
-    private async Task<IReadOnlyList<string>> GlobAsync(string root, string pattern, bool rootHasMeta,
+    internal async Task<IReadOnlyList<string>> GlobRootedAsync(string root, string pattern,
         CancellationToken cancellationToken)
     {
         using var scope = new CancellationScope(context, cancellationToken);
-        return await GlobCoreAsync(root, pattern, rootHasMeta, scope.Context).ConfigureAwait(false);
+        pattern = SmbPath.NormalizePattern(pattern);
+        string sharePattern = root.Length == 0 ? pattern : root + SmbPath.PathSeparator + pattern;
+        IReadOnlyList<string> matches = await GlobCoreAsync(root, sharePattern, scope.Context)
+            .ConfigureAwait(false);
+        if (root.Length == 0)
+            return matches;
+        return matches.Select(match => match[(root.Length + 1)..]).ToArray();
     }
 
-    private async Task<IReadOnlyList<string>> GlobCoreAsync(string root, string pattern, bool rootHasMeta,
+    private async Task<IReadOnlyList<string>> GlobCoreAsync(string root, string pattern,
         OperationCancellation cancellation)
     {
-        pattern = SmbPath.NormalizePattern(pattern);
-        if (rootHasMeta)
-            _ = SmbPath.Match(root + SmbPath.PathSeparator + pattern, "");
-        // A literal root makes the first chunk fail before Go reaches a leading star in the suffix.
-        else if (root.Length == 0 || !pattern.StartsWith('*'))
-            _ = SmbPath.Match(pattern, "");
-
-        if (!rootHasMeta && !SmbPath.HasMeta(pattern))
+        if (root.Length != 0 && pattern == root)
         {
-            if (root.Length != 0 && EscapesGlobRoot(pattern))
+            // Only the configured root may take part in expansion.
+            if (MatchesGlobRoot(root, out SmbBadPatternException? entryError))
+                return [root];
+            if (entryError is not null && await GlobRootExistsAsync(root, cancellation).ConfigureAwait(false))
+                throw entryError;
+            return [];
+        }
+
+        _ = SmbPath.Match(pattern, "");
+        if (!SmbPath.HasMeta(pattern))
+        {
+            if (IsOutsideGlobRoot(root, pattern))
                 return [];
-            string path = root.Length == 0 ? pattern : root + SmbPath.PathSeparator + pattern;
             try
             {
-                await StatCoreAsync(path, false, cancellation).ConfigureAwait(false);
+                await StatCoreAsync(pattern, false, cancellation).ConfigureAwait(false);
                 return [pattern];
             }
             catch (SmbPathException)
@@ -49,37 +55,23 @@ public sealed partial class SmbShare
         }
 
         (string directory, string filePattern) = SmbPath.Split(pattern);
-        IReadOnlyList<string> directories;
-        if (rootHasMeta && directory.Length == 0)
+        directory = directory.Length switch
         {
-            if (!MatchesGlobRoot(root, out SmbBadPatternException? entryError))
-            {
-                // Errors from matching an entry are visible only if there is a candidate to match.
-                if (entryError is not null && await GlobRootExistsAsync(root, cancellation).ConfigureAwait(false))
-                    throw entryError;
-                return [];
-            }
-            directories = [""];
+            0 => ".",
+            1 => directory,
+            _ => directory[..^1]
+        };
+
+        IReadOnlyList<string> directories;
+        if (SmbPath.HasMeta(directory))
+        {
+            if (directory == pattern)
+                throw new SmbBadPatternException();
+            directories = await GlobCoreAsync(root, directory, cancellation).ConfigureAwait(false);
         }
         else
         {
-            directory = directory.Length switch
-            {
-                0 => root.Length == 0 ? "." : "",
-                1 when !rootHasMeta => directory,
-                _ => directory[..^1]
-            };
-
-            if (rootHasMeta || SmbPath.HasMeta(directory))
-            {
-                if (directory == pattern)
-                    throw new SmbBadPatternException();
-                directories = await GlobCoreAsync(root, directory, rootHasMeta, cancellation).ConfigureAwait(false);
-            }
-            else
-            {
-                directories = [directory];
-            }
+            directories = [directory];
         }
 
         var matches = new List<string>();
@@ -129,16 +121,15 @@ public sealed partial class SmbShare
     private async Task GlobDirectoryAsync(string root, string directory, string pattern, List<string> matches,
         OperationCancellation cancellation)
     {
-        if (root.Length != 0 && EscapesGlobRoot(directory))
+        if (IsOutsideGlobRoot(root, directory))
             return;
-        string path = SmbPath.CombineRoot(root, directory);
         SmbFile file;
         try
         {
-            SmbFileStat stat = await StatCoreAsync(path, true, cancellation).ConfigureAwait(false);
+            SmbFileStat stat = await StatCoreAsync(directory, true, cancellation).ConfigureAwait(false);
             if (!stat.IsDirectory)
                 return;
-            file = await OpenFileCoreAsync(path, SmbOpenFlags.ReadOnly, 0, cancellation).ConfigureAwait(false);
+            file = await OpenFileCoreAsync(directory, SmbOpenFlags.ReadOnly, 0, cancellation).ConfigureAwait(false);
         }
         catch (SmbPathException)
         {
@@ -174,17 +165,23 @@ public sealed partial class SmbShare
             if (root.Length != 0 && entry.Name.AsSpan().ContainsAny('/', SmbPath.PathSeparator))
                 continue;
             if (SmbPath.Match(pattern, entry.Name))
-                matches.Add(directory.Length == 0 ? entry.Name : SmbPath.Join(directory, entry.Name));
+                matches.Add(root.Length == 0 ? SmbPath.Join(directory, entry.Name) :
+                    directory + SmbPath.PathSeparator + entry.Name);
         }
     }
 
-    private static bool EscapesGlobRoot(string path)
+    private static bool IsOutsideGlobRoot(string root, string path)
     {
-        if (!path.Contains("..", StringComparison.Ordinal))
+        if (root.Length == 0 || path == root)
+            return false;
+        if (!path.StartsWith(root, StringComparison.Ordinal) || path.Length <= root.Length ||
+            path[root.Length] != SmbPath.PathSeparator)
+            return true;
+        ReadOnlySpan<char> relative = path.AsSpan(root.Length + 1);
+        if (!relative.Contains("..", StringComparison.Ordinal))
             return false;
 
         int depth = 0;
-        ReadOnlySpan<char> relative = path;
         foreach (Range range in relative.Split(SmbPath.PathSeparator))
         {
             ReadOnlySpan<char> component = relative[range];
