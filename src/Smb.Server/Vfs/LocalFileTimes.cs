@@ -8,19 +8,10 @@ namespace Smb.Server.Vfs;
 internal static class LocalFileTimes
 {
     private const long NanosecondsPerSecond = 1_000_000_000;
+    private const long GoZeroUnixSeconds = -62_135_596_800; // 0001-01-01T00:00:00Z
 
     public static void Set(string path, SafeFileHandle? handle, bool directory, SetInfoRequest request)
     {
-        bool useUnixTimes = Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
-        if (!useUnixTimes && request.CreationTimestamp is null && request.LastAccessTimestamp is null &&
-            request.LastWriteTimestamp is null)
-        {
-            var modified = handle is null ? DateTime.UtcNow : File.GetLastWriteTimeUtc(handle);
-            SetPathTimes(path, directory, request.LastAccessTime?.UtcDateTime ?? modified,
-                request.LastWriteTime?.UtcDateTime ?? modified);
-            return;
-        }
-
         // Go defaults both times to descriptor mtime, or to the current time after Close.
         FiletimeTimestamp modifiedTime = default;
         if ((request.LastAccessTimestamp is null && request.LastAccessTime is null) ||
@@ -29,7 +20,7 @@ internal static class LocalFileTimes
 
         var access = Resolve(request.LastAccessTimestamp, request.LastAccessTime, modifiedTime);
         var write = Resolve(request.LastWriteTimestamp, request.LastWriteTime, modifiedTime);
-        if (useUnixTimes)
+        if (Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
         {
             SetUnixTimes(path, access, write);
             return;
@@ -57,17 +48,19 @@ internal static class LocalFileTimes
 
     private static FiletimeTimestamp? Resolve(FiletimeTimestamp? exact, DateTimeOffset? legacy, FiletimeTimestamp modifiedTime)
     {
-        if (exact is null && legacy is { } time)
-            return FromDateTimeOffset(time);
-
-        var timestamp = exact ?? modifiedTime;
-        if (timestamp.IsZero)
+        var timestamp = exact ?? (legacy is { } time ? FromDateTimeOffset(time) : modifiedTime);
+        if (timestamp.IsZero || timestamp is { UnixSeconds: GoZeroUnixSeconds, Nanoseconds: 0 })
             return null;
 
         // Go's os.Chtimes converts through the signed 64-bit result of time.UnixNano.
         long nanos = unchecked(timestamp.UnixSeconds * NanosecondsPerSecond + timestamp.Nanoseconds);
         if (OperatingSystem.IsWindows())
-            nanos = nanos / 100 * 100; // Go's Windows syscall truncates signed Unix nanos toward zero.
+        {
+            // Go's Windows timespec keeps the signed remainder, and -1 is UTIME_OMIT.
+            if (nanos % NanosecondsPerSecond == -1)
+                return null;
+            nanos = nanos / 100 * 100;
+        }
 
         (long seconds, long remainder) = Math.DivRem(nanos, NanosecondsPerSecond);
         if (remainder < 0)

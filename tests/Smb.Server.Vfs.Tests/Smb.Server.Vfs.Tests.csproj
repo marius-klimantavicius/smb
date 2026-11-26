@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Smb.Server/Smb.Server.csproj" />
     <None Update="Reference/file-pattern.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Reference/set-info-boundaries.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Smb.Server.Tests/Reference/set-info-timestamps.txt" Link="Reference/set-info-timestamps.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

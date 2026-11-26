@@ -12,6 +12,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Metadata and rename", Metadata),
     ("Local path operations after close", ClosedLocalHandle),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
+    ("Local SET_INFO timestamp boundaries", SetInfoTimestampBoundaries.Run),
     ("Windows local file and directory metadata", WindowsLocalMetadata),
     ("Directory enumeration", Enumeration),
     ("Directory enumeration during file changes", EnumerationMutation),

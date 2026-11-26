@@ -25,6 +25,25 @@ The fixtures cover local reads that fill the buffer, reads that return bytes wit
 
 Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps$' -v ./smb/vfs` in the pinned checkout to verify that access-only and creation-only metadata updates retain the filesystem's current mtime. The managed command above also tests the exact handle and listing metadata and the two partial update forms on 64-bit Linux and macOS. [Platform evidence](../../../docs/ordinary-smb-api-behavior.md#macos-evidence)
 
+## Local SET_INFO timestamp boundaries
+
+Copy `set_info_boundaries*_test.go` and `set-info-boundaries.txt` into `smb/vfs` in the pinned Go checkout. Run the Go test from that checkout and the managed test from this repository's root.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalSetInfoBoundaries$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
+```
+
+For Windows, use the cross-compile and publish commands below. Stage `set-info-boundaries.txt` alongside `vfs.test.exe` and run that executable from the fixture's directory with `'-test.v' '-test.run=^TestPortLocalSetInfoBoundaries$'`. The managed publish includes its own copy of the fixture.
+
+Each vector gives the request instant, the expected 64-bit Linux timestamp, and the expected Windows timestamp as seconds and nanoseconds from the Unix epoch. An `omit` pair preserves the corresponding disk time. Both fixtures test access-only and write-only requests on an open file and directory. They compare handle `Stat` with timestamps read independently from the filesystem. The managed fixture runs every case through `FiletimeTimestamp`, and every 100 ns-aligned case through `DateTimeOffset`. [Vectors](set-info-boundaries.txt)
+
+Go's zero time preserves the corresponding disk timestamp. An absent field uses the open handle's previous mtime when the other field triggers a timestamp update. The Unix epoch is an explicit timestamp. Both managed request forms now go through the signed `time.UnixNano()` conversion used by Go 1.26.0. The boundary instants are `1677-09-21T00:12:43.145224192Z` and `2262-04-11T23:47:16.854775807Z`. Values outside that interval wrap modulo 2⁶⁴ nanoseconds. The 1650 and 2500 vectors wrap to 2234 and 1915, respectively. [Pinned Go backend](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/vfs.go#L234-L257) · [Go 1.26.0 Chtimes](https://github.com/golang/go/blob/go1.26.0/src/os/file_posix.go#L172-L198)
+
+At managed baseline `d30d6d0`, `DateTimeOffset` requests for 1650 and 2500 reached the ext4 range limits and set the requested years on Windows Server 2022 NTFS. An exact `-1 ns` request set the Unix epoch on that Windows baseline.
+
+The pinned Go fixture and managed Release VFS suite passed on x64 Linux ext4 and on NTFS in Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230. The ext4 test volume clamped the minimum rollover instant to `1901-12-13T20:45:52Z`. The NTFS tests stored it as `1677-09-21T00:12:43.1452242Z`. Go's Windows path truncates signed Unix nanoseconds toward zero to 100 ns. A signed remainder of `-1` nanosecond within a second matches the Windows omit marker before truncation. Linux can retain sub-tick mtime in the exact `Stat` field. The managed filesystem checks through `DateTime` have 100 ns precision. These boundary fixtures cover 64-bit Linux and Windows, with native macOS and other filesystem behavior unverified. [Go Windows timestamp syscall](https://github.com/golang/go/blob/go1.26.0/src/syscall/syscall_windows.go#L726-L752) · [Go Windows timespec](https://github.com/golang/go/blob/go1.26.0/src/syscall/syscall_windows.go#L1179-L1185) · [Go Windows FILETIME conversion](https://github.com/golang/go/blob/go1.26.0/src/syscall/types_windows.go#L399-L407)
+
 ## Closed local handles
 
 Copy `local_closed_handle_test.go` into `smb/vfs` in the pinned Go checkout. Run the Go command from that checkout and the managed commands from this repository's root.
