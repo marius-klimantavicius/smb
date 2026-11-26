@@ -142,6 +142,13 @@ internal static class BackendContract
         await CheckCloseAsync(new WireId(directory.Body[64..80]), 0x8001,
             "3c00010000000000" + times + directorySizesAndAttributes);
 
+        var last = await client.CreateAsync("ordinary.txt", FileOpen);
+        var lastId = new WireId(last.Body[64..80]);
+        backend.LatestHandle.Close();
+        await client.QueryInfoAsync(lastId, InfoFile, FileBasicInfoClass, 40,
+            expectedStatus: OperatingSystem.IsWindows() ? StatusAccessDenied : StatusInvalidHandle);
+        await client.ReadAsync(lastId, 1, expectedStatus: StatusInvalidHandle);
+
         async Task CheckCloseAsync(WireId fileId, ushort flags, string expected)
         {
             byte[] request = Peer.CloseBody(fileId);
@@ -164,9 +171,10 @@ internal static class BackendContract
     private sealed class Backend(LocalBackend local) : IBackend
     {
         public int Reads;
+        public IHandle LatestHandle { get; private set; } = null!;
 
         public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default) =>
-            new Handle(this, (IReadResultHandle)local.Open(options, cancellationToken));
+            LatestHandle = new Handle(this, (IReadResultHandle)local.Open(options, cancellationToken));
 
         private sealed class Handle(Backend backend, IReadResultHandle inner) : IReadResultHandle
         {

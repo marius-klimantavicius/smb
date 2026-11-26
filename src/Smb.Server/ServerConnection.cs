@@ -416,7 +416,8 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
             return StatusObjectNameCollision;
         if (HasCause<Exception>(error, e => e is UnauthorizedAccessException || NativeFileStatus(e) == StatusAccessDenied))
             return StatusAccessDenied;
-        if (HasCause<ObjectDisposedException>(error))
+        // Go's Windows closed-file Stat wraps a Win32 error rather than os.ErrClosed.
+        if (HasCause<ObjectDisposedException>(error, e => e is not LocalHandleClosedException { NativeErrorCode: not null }))
             return StatusInvalidHandle;
         return HasCause<EndOfStreamException>(error) ? StatusEndOfFile : StatusAccessDenied;
     }
