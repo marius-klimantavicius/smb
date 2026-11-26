@@ -181,7 +181,7 @@ if [[ -n $locking_only ]]; then
     exit
 fi
 
-disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl'
+disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortNamedPipeTimestamps|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl'
 echo "Verifying disk and in-memory file operations against the pinned Go server."
 SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
     go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges"

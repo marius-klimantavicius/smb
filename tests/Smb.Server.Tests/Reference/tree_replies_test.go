@@ -13,7 +13,8 @@ import (
 	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
 )
 
-func TestPortTreeReplies(t *testing.T) {
+func sessionWithIPC(t *testing.T) (*transport.FramedConn, uint64) {
+	t.Helper()
 	var client net.Conn
 	if endpoint := os.Getenv("SMB_FIXTURE_ENDPOINT"); endpoint != "" {
 		var err error
@@ -37,8 +38,11 @@ func TestPortTreeReplies(t *testing.T) {
 	}
 	fc := transport.NewFramedConn(client)
 	negotiate(t, fc)
-	session := sessionSetup(t, fc)
+	return fc, sessionSetup(t, fc)
+}
 
+func TestPortTreeReplies(t *testing.T) {
+	fc, session := sessionWithIPC(t)
 	messageID := uint64(2)
 	exchange := func(name string, request []byte, wantStatus, wantTree uint32, wantBody []byte) {
 		t.Helper()
@@ -84,4 +88,48 @@ func TestPortTreeReplies(t *testing.T) {
 	header = wire.NewHeader(wire.CmdLogoff)
 	header.SessionId, header.Credit = session, 1
 	exchange("logoff", append(header.Append(nil), simpleBody...), wire.StatusSuccess, 0, simpleBody)
+}
+
+func TestPortNamedPipeTimestamps(t *testing.T) {
+	fc, session := sessionWithIPC(t)
+	mustWrite(t, fc, buildTreeConnect(session, `\\server\IPC$`))
+	h, _ := readReply(t, fc)
+	if h.Status != wire.StatusSuccess {
+		t.Fatalf("IPC$ tree connect: %#x", h.Status)
+	}
+	tree := h.TreeId
+	messageID := uint64(3)
+	exchange := func(t *testing.T, request []byte, minLength int) []byte {
+		t.Helper()
+		binary.LittleEndian.PutUint64(request[24:], messageID)
+		mustWrite(t, fc, request)
+		header, reply := readReply(t, fc)
+		if header.Status != wire.StatusSuccess || header.MessageId != messageID || len(reply) < minLength {
+			t.Fatalf("command %#x: status %#x, response length %d, message id %d", header.Command, header.Status, len(reply), header.MessageId)
+		}
+		messageID++
+		return reply
+	}
+	for _, path := range []string{"srvsvc", `\srvsvc`, `\PIPE\srvsvc`} {
+		t.Run(path, func(t *testing.T) {
+			opened := exchange(t, buildCreate(session, tree, path, wire.FileOpen), 152)
+			times := [32]byte(opened[72:104])
+			le := binary.LittleEndian
+			created, accessed := le.Uint64(times[:8]), le.Uint64(times[8:16])
+			written, changed := le.Uint64(times[16:24]), le.Uint64(times[24:])
+			if created == 0 || created > written || written > accessed || accessed > changed {
+				t.Fatalf("pipe open times in sampling order (creation, write, access, change): %d %d %d %d", created, written, accessed, changed)
+			}
+			id := [16]byte(opened[128:144])
+			queried := exchange(t, buildQueryInfo(session, tree, id, wire.FileBasicInfoClass), 112)
+			offset := int(le.Uint16(queried[66:68]))
+			if offset+32 > len(queried) || !bytes.Equal(queried[offset:offset+32], times[:]) {
+				t.Fatal("QUERY_INFO timestamps differ from CREATE")
+			}
+			closed := exchange(t, buildClose(session, tree, id), 124)
+			if !bytes.Equal(closed[72:104], times[:]) {
+				t.Fatal("CLOSE timestamps differ from CREATE")
+			}
+		})
+	}
 }

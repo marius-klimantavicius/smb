@@ -127,6 +127,8 @@ To reproduce, overlay `rename_case_windows_test.go` and `directory_pages_test.go
 
 The standalone tree replay checks nine responses. Both hosts report disk type for the configured disk share and the built-in `IPC$` share, with share flags `0x30`, capabilities zero and maximal access `0x001f01ff`. Share lookup is case-sensitive. Repeating a successful disconnect returns `STATUS_NETWORK_NAME_DELETED`. The replay compares the response bodies and IDs, and leaves signature verification to the signed-session fixtures. [Tree replies](tree_replies_test.go)
 
+The named-pipe replay opens `srvsvc`, `\srvsvc` and `\PIPE\srvsvc` on the built-in IPC share. Go samples creation, write, access and change time in that order. The managed baseline sometimes returned an access time one or more FILETIME ticks earlier than its write time. The corrected CREATE, FILE_BASIC_INFORMATION query and CLOSE returned the same four times for the lifetime of each open. Equal timestamps are allowed at the clock's resolution. [Paired pipe fixture](tree_replies_test.go)
+
 The directory and open-handle fixtures check all 256 file and filesystem class values on both an ordinary file and a directory. Supported classes are also queried at each output-length boundary. On both servers the two fixtures compared 3,216 replies per server. Another 16 queries checked two simultaneous opens. Marking and then clearing delete-pending was visible through FILE_STANDARD_INFORMATION and FILE_ALL_INFORMATION only on the selected open. [Directory and class checks](directory_pages_test.go) · [Open-handle checks](query_info_handles_test.go)
 
 ## File metadata IOCTLs
