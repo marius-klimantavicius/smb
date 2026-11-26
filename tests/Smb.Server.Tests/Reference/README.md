@@ -197,6 +197,22 @@ Run the focused replay with a checkout of the pinned Go revision. The existing r
 bash tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server --share-registration-only
 ```
 
+### Share name getter order and exact IPC registration
+
+The managed constructor at `87a5dc4` and Go `d07dc723` passed both loopback cases on Linux x64. Each case registered three shares backed by separate temporary directories with distinct marker files. The two outer getters returned `lookup-a` and `lookup-b` on their first reads, then `listed-a` and `listed-b` on later reads. Both servers mounted the first names and returned `STATUS_BAD_NETWORK_NAME` for the second names. Serving these requests left the getter count unchanged. [Managed fixture](../Program.cs) · [Go fixture](share_registration_test.go)
+
+| Middle registration | Getter invocation order | Observed `IPC$` behavior |
+| --- | --- | --- |
+| `ipc$` | `lookup-a`, `ipc$`, `lookup-b`, then the same three again | `ipc$` mounted the caller's disk. Default `IPC$` returned an SRVSVC enumeration of `IPC$`, `listed-a`, `ipc$`, `listed-b` in that order. |
+| `IPC$` | `lookup-a`, `IPC$`, `lookup-b` | `IPC$` mounted the caller's disk. Opening `srvsvc` returned `STATUS_OBJECT_NAME_NOT_FOUND`. Mounting `ipc$` returned `STATUS_BAD_NETWORK_NAME`. |
+
+Run the managed fixture from the repository root. Copy the Go fixture into `smb/server` of a writable checkout at the pin and run the second command there.
+
+```sh
+dotnet run --project tests/Smb.Server.Tests -c Release -- --check-share-name-getters
+go test ./smb/server -run '^TestPortShareNameGetters$' -count=1 -v
+```
+
 ## Standalone NTLMv2 file and filesystem information
 
 The signed SMB 3.0.2 replay compares complete QUERY_INFO and SET_INFO response bodies and verifies their signatures. On both servers, the four supported file query classes report the current size and fixed file or directory attributes where applicable. Basic, all, and network-open information repeat the local modification time as creation, access, and write time and sample a fresh change time. File all information ends with 20 zero bytes after standard information. The three supported filesystem queries return the same volume, size, and filesystem attribute bytes on file and directory handles. The 13 other disk file query classes and five other volume query classes tested return `STATUS_INVALID_PARAMETER`. The seven unsupported disk file setters and both filesystem setters return `STATUS_NOT_SUPPORTED`. The original file contents stay intact. [Signed replay](../StandaloneInformation.cs) · [QUERY_INFO classes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d623b2f7-a5cd-4639-8cc9-71fa7d9f9ba9) · [SET_INFO classes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/ee9614c4-be54-4a3c-98f1-769a7032a0e4)

@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -23,12 +24,11 @@ import (
 
 type portNamingShare struct {
 	vfs.Share
-	onReadName func()
+	readName func() string
 }
 
 func (s portNamingShare) Name() string {
-	s.onReadName()
-	return s.Share.Name()
+	return s.readName()
 }
 
 func TestPortShareRegistrationSnapshot(t *testing.T) {
@@ -39,7 +39,10 @@ func TestPortShareRegistrationSnapshot(t *testing.T) {
 	original := vfs.NewDiskShare("share", backend)
 	other := vfs.NewDiskShare("other", backend)
 	registrations := make([]vfs.Share, 2)
-	registrations[0] = portNamingShare{vfs.NewDiskShare("first", backend), func() { registrations[1] = other }}
+	registrations[0] = portNamingShare{vfs.NewDiskShare("first", backend), func() string {
+		registrations[1] = other
+		return "first"
+	}}
 	registrations[1] = original
 	srv, err := New(WithShares(registrations...))
 	if err != nil {
@@ -60,6 +63,90 @@ func TestPortShareRegistrationSnapshot(t *testing.T) {
 	got := pipe.(vfs.PipeProcessor).ProcessPipe(ctx, request)
 	if !bytes.Equal(got, want) {
 		t.Fatalf("SRVSVC response = %x, want %x", got, want)
+	}
+}
+
+func TestPortShareNameGetters(t *testing.T) {
+	for _, ipcName := range []string{"ipc$", "IPC$"} {
+		t.Run(ipcName, func(t *testing.T) {
+			var reads []string
+			register := func(lookup, listed string, marker int) vfs.Share {
+				count := 0
+				return portNamingShare{registeredDiskShare(t, lookup, marker), func() string {
+					reads = append(reads, lookup)
+					count++
+					if count == 1 {
+						return lookup
+					}
+					return listed
+				}}
+			}
+			endpoint := listenForShareRegistration(t, WithShares(
+				register("lookup-a", "listed-a", 0),
+				register(ipcName, "ipc$", 1),
+				register("lookup-b", "listed-b", 2),
+			))
+			lookup := []string{"lookup-a", ipcName, "lookup-b"}
+			wantReads := slices.Clone(lookup)
+			useDefault := ipcName == "ipc$"
+			if useDefault {
+				wantReads = append(wantReads, lookup...)
+			}
+			checkReads := func() {
+				t.Helper()
+				if !slices.Equal(reads, wantReads) {
+					t.Fatalf("Name reads = %q, want %q", reads, wantReads)
+				}
+			}
+			checkReads()
+
+			client, err := net.DialTimeout("tcp", endpoint, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			session, exchange := registeredShareExchange(t, client)
+			mount := func(name string, status uint32) uint32 {
+				t.Helper()
+				h, _ := exchange(buildTreeConnect(session, `\\server\`+name), status)
+				return h.TreeId
+			}
+			open := func(tree uint32, path string) [16]byte {
+				t.Helper()
+				_, reply := exchange(buildCreate(session, tree, path, wire.FileOpen), wire.StatusSuccess)
+				return [16]byte(reply[128:144])
+			}
+			for i, name := range lookup {
+				tree := mount(name, wire.StatusSuccess)
+				id := open(tree, "marker")
+				_, reply := exchange(buildRead(session, tree, id, 0, 1), wire.StatusSuccess)
+				if !bytes.Equal(reply[80:], []byte(strconv.Itoa(i))) {
+					t.Fatalf("share %q read %q, want marker %d", name, reply[80:], i)
+				}
+				exchange(buildClose(session, tree, id), wire.StatusSuccess)
+			}
+			mount("listed-a", wire.StatusBadNetworkName)
+			mount("listed-b", wire.StatusBadNetworkName)
+			tree := mount("IPC$", wire.StatusSuccess)
+			if useDefault {
+				id := open(tree, "srvsvc")
+				request := make([]byte, 24)
+				request[0], request[3], request[4], request[8], request[22] = 5, 3, 0x10, 24, 15
+				exchange(buildWrite(session, tree, id, 0, request), wire.StatusSuccess)
+				_, reply := exchange(buildRead(session, tree, id, 0, 4096), wire.StatusSuccess)
+				want := vfs.SrvsvcHandler([][2]string{
+					{"IPC$", "Remote IPC"}, {"listed-a", ""}, {"ipc$", ""}, {"listed-b", ""},
+				})(request)
+				if !bytes.Equal(reply[80:], want) {
+					t.Fatalf("SRVSVC enumeration = %x, want %x", reply[80:], want)
+				}
+				exchange(buildClose(session, tree, id), wire.StatusSuccess)
+			} else {
+				exchange(buildCreate(session, tree, "srvsvc", wire.FileOpen), wire.StatusObjectNameNotFound)
+				mount("ipc$", wire.StatusBadNetworkName)
+			}
+			checkReads()
+		})
 	}
 }
 

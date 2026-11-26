@@ -16,6 +16,13 @@ if (args is ["--check-wire-buffers"])
     return;
 }
 
+if (args is ["--check-share-name-getters"])
+{
+    await ShareNameGetters();
+    Console.WriteLine("PASS Share name getter order and exact IPC registration");
+    return;
+}
+
 if (args is ["--measure-lifecycle"])
 {
     await LifecycleMeasurements.RunAsync();
@@ -94,6 +101,7 @@ if (fixtureShares is not null)
     ("Change notifications, cancel and tree teardown", Notifications),
     ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
     ("NTLMv2 directory changes and completion filters", LocalChangeNotifications.RunAsync),
+    ("Share name getter order and exact IPC registration", ShareNameGetters),
     ("IPC, SRVSVC and FSCTL validation", Pipes),
     ("Signed SMB 3.0 and 3.0.2 filesystem controls", SignedFileSystemControls.RunAsync),
     ("Handle cleanup on disconnect and shutdown", Cleanup),
@@ -402,13 +410,100 @@ static async Task Notifications()
     Check(complete.Header.Status == StatusCancelled && complete.Header.AsyncId == interim.Header.AsyncId);
 }
 
+static async Task ShareNameGetters()
+{
+    foreach (string ipcName in new[] { "ipc$", "IPC$" })
+    {
+        using var fixture = new Scratch();
+        var reads = new List<string>();
+        IShare Register(string lookup, string listed, string marker)
+        {
+            string root = Directory.CreateDirectory(Path.Combine(fixture.Path, marker)).FullName;
+            File.WriteAllText(Path.Combine(root, "marker"), marker);
+            int count = 0;
+            return new NamingShare(new LocalBackend(root), () =>
+            {
+                reads.Add(lookup);
+                return ++count == 1 ? lookup : listed;
+            });
+        }
+
+        bool useDefault = ipcName == "ipc$";
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new(IPAddress.Loopback, 0),
+            Shares =
+            [
+                Register("lookup-a", "listed-a", "0"),
+                Register(ipcName, "ipc$", "1"),
+                Register("lookup-b", "listed-b", "2")
+            ],
+            Authentication = GuestAuthentication.CreateFactory(),
+            Log = _ => { }
+        });
+        string[] lookupOrder = ["lookup-a", ipcName, "lookup-b"];
+        string[] expectedReads = useDefault ? [.. lookupOrder, .. lookupOrder] : lookupOrder;
+        Check(reads.SequenceEqual(expectedReads));
+
+        using var stop = new CancellationTokenSource();
+        var serving = server.ListenAndServeAsync(stop.Token);
+        try
+        {
+            await using var client = await Peer.ConnectGuestAsync(server);
+            for (int i = 0; i < lookupOrder.Length; i++)
+            {
+                await client.TreeConnectAsync(lookupOrder[i]);
+                var created = await client.CreateAsync("marker", FileOpen);
+                var id = new WireId(created.Body[64..80]);
+                var read = await client.ReadAsync(id, 1);
+                Check(read.Body.Length == 17 && read.Body[16] == '0' + i);
+                await client.CloseAsync(id);
+            }
+
+            await client.TreeConnectAsync("listed-a", StatusBadNetworkName);
+            await client.TreeConnectAsync("listed-b", StatusBadNetworkName);
+            await client.TreeConnectAsync("IPC$");
+            if (useDefault)
+            {
+                var opened = await client.CreateAsync("srvsvc", FileOpen);
+                var pipe = new WireId(opened.Body[64..80]);
+                byte[] request = Convert.FromHexString("050000031000000018000000000000000000000000000f00");
+                await client.WriteAsync(pipe, request);
+                var reply = await client.ReadAsync(pipe, 4096);
+                var expected = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("listed-a", ""), ("ipc$", ""), ("listed-b", "")]);
+                Check(reply.Body[16..].SequenceEqual(expected(request)));
+                await client.CloseAsync(pipe);
+            }
+            else
+            {
+                await client.SendAsync(CmdCreate, Peer.CreateBody("srvsvc", FileOpen), expectedStatus: StatusObjectNameNotFound);
+                await client.TreeConnectAsync("ipc$", StatusBadNetworkName);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await serving;
+        }
+        Check(reads.SequenceEqual(expectedReads));
+    }
+}
+
 static async Task Pipes()
 {
     using var fixture = new Scratch();
     var backend = new LocalBackend(fixture.Path);
     var other = new DiskShare("other", backend);
     IShare[] registrations = [];
-    registrations = [new NamingShare("first", backend, () => registrations[1] = other), new DiskShare("share", backend)];
+    registrations =
+    [
+        new NamingShare(backend, () =>
+        {
+            registrations[1] = other;
+            return "first";
+        }),
+        new DiskShare("share", backend)
+    ];
     await using var server = new SmbServer(new SmbServerOptions
     {
         EndPoint = new(IPAddress.Loopback, 0),
@@ -517,17 +612,9 @@ static void Check(bool ok, [System.Runtime.CompilerServices.CallerArgumentExpres
         throw new InvalidOperationException($"Assertion failed ({condition}).");
 }
 
-internal sealed class NamingShare(string name, IBackend backend, Action onReadName) : IShare
+internal sealed class NamingShare(IBackend backend, Func<string> readName) : IShare
 {
-    public string Name
-    {
-        get
-        {
-            onReadName();
-            return name;
-        }
-    }
-
+    public string Name => readName();
     public IBackend Backend { get; } = backend;
 }
 
