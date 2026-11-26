@@ -442,6 +442,9 @@ async def check_custom_account(host, client, program, port, account, root, proxy
 def run_custom_auth(scratch, clients, hosts, users_file):
     proxy = runpy.run_path(str(REPO / "docs/interop/Linux/observe.py"))["proxy"]
     accounts = json.loads(users_file.read_text())
+    accounts.append({**accounts[0], "username": "ıpek"})
+    users_file = scratch / "custom-auth-users.json"
+    users_file.write_text(json.dumps(accounts), encoding="utf-8")
     for host, command in hosts.items():
         root = scratch / f"custom-auth-{host}"
         root.mkdir()

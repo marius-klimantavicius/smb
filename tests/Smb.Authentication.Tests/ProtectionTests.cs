@@ -153,6 +153,13 @@ internal static class ProtectionTests
         byte[] protectedBytes = client.Session!.Seal("raw message"u8, ref clientSequence);
         Same("raw message"u8, serverSession.Unseal(protectedBytes, ref serverSequence), "standalone protected message");
 
+        using var unicodeServer = new NtlmStandaloneServer(TargetName, FillEntropy);
+        using NtlmInitiator unicodeClient = MakeClient(user: "ıpek");
+        unicodeServer.AddAccount("ıpek", Password);
+        byte[] unicodeChallenge = await unicodeServer.ChallengeAsync(unicodeClient.Negotiate());
+        NtlmSession unicodeSession = await unicodeServer.AuthenticateAsync(unicodeClient.Authenticate(unicodeChallenge));
+        Require(unicodeSession.User == "ıpek", "standalone session preserves the original username");
+
         using var rejectingServer = new NtlmStandaloneServer(TargetName, FillEntropy);
         using NtlmInitiator missing = MakeClient(user: "missing");
         byte[] missingChallenge = await rejectingServer.ChallengeAsync(missing.Negotiate());

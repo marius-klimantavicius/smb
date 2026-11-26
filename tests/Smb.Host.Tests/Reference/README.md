@@ -34,7 +34,7 @@ For the end-to-end check, run the following from the managed repository root wit
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py --custom-auth
 ```
 
-The runner builds the pinned Go `examples/custom-auth` executable and the managed `Smb.Host custom-auth` mode. Both receive the same `-users` file from the checksum-verified Go module, a private temporary share directory and an ephemeral IPv4 loopback port. The pinned Go client and packaged managed client each use the default dialect offer and connect once with the JSON password and once with an incorrect password for each account. [Runner](../../Smb.Client.Tests/Reference/run-client-example.py)
+The runner builds the pinned Go `examples/custom-auth` executable and the managed `Smb.Host custom-auth` mode. The runner copies the accounts from the checksum-verified Go module and adds `WORKGROUP\ıpek` to verify Unicode username handling. Both hosts receive the same temporary `-users` file, a private temporary share directory and an ephemeral IPv4 loopback port. The pinned Go client and packaged managed client each use the default dialect offer and connect once with the JSON password and once with an incorrect password for each account. [Runner](../../Smb.Client.Tests/Reference/run-client-example.py)
 
 On 2026-11-26, managed revision `f1cd3a17995610ec968a8c842256876fc6c1265d` (.NET SDK 10.0.114) and Go server `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` (Go 1.26.0) produced the following results with `WORKGROUP\alice` and `WORKGROUP\bob`.
 

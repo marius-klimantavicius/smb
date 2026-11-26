@@ -70,7 +70,7 @@ public sealed class NtlmServer : IAuthenticator
         CryptographicOperations.ZeroMemory(passwordBytes);
         try
         {
-            return NtlmCrypto.HmacMd5(hash, NtlmCrypto.EncodeServerString(user.ToUpperInvariant()),
+            return NtlmCrypto.HmacMd5(hash, NtlmCrypto.EncodeServerString(GoUppercase.ToUpper(user)),
                 NtlmCrypto.EncodeServerString(domain));
         }
         finally

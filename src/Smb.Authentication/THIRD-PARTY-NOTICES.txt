@@ -50,6 +50,9 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+The username uppercase ranges derive from Go 1.22.2 and Go 1.26.0
+unicode.CaseRanges (Unicode 15.0.0), under the Go Authors license below.
+
 The upstream algorithm reference for MD4 uses golang.org/x/crypto at
 v0.54.0 (go-smb-server) and v0.0.0-20200728195943-123391ffb6de (go-smb2).
 The original texts are in licenses/go-x-crypto-v0.54.0.LICENSE and

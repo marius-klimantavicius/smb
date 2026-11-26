@@ -21,6 +21,21 @@ Equal(Convert.FromHexString("e33b4ddc9c38f2199c3e7b164fcc0536"),
     NtlmCrypto.ComputeNtHash("12345678901234567890123456789012345678901234567890123456789012345678901234567890"u8),
     "MD4 multiple blocks");
 Equal(vectors["response-key"], NtlmServer.ComputeResponseKey(Password, User, Domain), "Go server response key");
+Require(NtlmServer.ComputeResponseKey(Password, "ıpek", Domain)
+    .AsSpan().SequenceEqual(NtlmServer.ComputeResponseKey(Password, "Ipek", Domain)),
+    "Go uppercases both usernames to IPEK for derivation");
+
+var scalars = new StringBuilder();
+char[] encodedScalar = new char[2];
+for (int codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
+{
+    if (Rune.TryCreate(codePoint, out Rune scalar))
+        scalars.Append(encodedScalar, 0, scalar.EncodeToUtf16(encodedScalar));
+}
+byte[] upperBytes = Encoding.UTF8.GetBytes(GoUppercase.ToUpper(scalars.ToString()));
+Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(upperBytes)) ==
+    "E53032F7945C39D39DF0F06015707FCF9F669DC42B5B7CAA31F07080E176A017",
+    "Go Unicode 15 uppercase mapping");
 
 var credentials = new MemoryCredentials();
 credentials.Add(Domain, User, Password);

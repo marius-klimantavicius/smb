@@ -98,7 +98,7 @@ public sealed class NtlmStandaloneServer : IDisposable
                 ReadOnlyMemory<byte>? key = null;
                 if (keys.TryGetValue(user, out byte[]? hash))
                 {
-                    key = NtlmCrypto.HmacMd5(hash, Encoding.Unicode.GetBytes(user.ToUpperInvariant()),
+                    key = NtlmCrypto.HmacMd5(hash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(user)),
                         Encoding.Unicode.GetBytes(domain));
                 }
                 return ValueTask.FromResult(key);

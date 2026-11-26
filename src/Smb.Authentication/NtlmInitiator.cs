@@ -171,7 +171,7 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         fillRandom(clientChallenge[16..24]);
         clientTargetInfo.CopyTo(clientChallenge[28..]);
 
-        byte[] responseKey = NtlmCrypto.HmacMd5(ntHash, Encoding.Unicode.GetBytes(user.ToUpperInvariant()), domainBytes);
+        byte[] responseKey = NtlmCrypto.HmacMd5(ntHash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(user)), domainBytes);
         byte[] sessionBaseKey;
         try
         {

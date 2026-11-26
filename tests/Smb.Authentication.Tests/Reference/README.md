@@ -28,6 +28,20 @@ The managed parser requires a valid ASN.1 envelope and consistent NTLMv2 field b
 
 The authenticated key is available to the calling SMB connection for SMB signing and encryption. RC4 in this library serves NTLM key exchange and NTLM message signatures. Credential forwarding and relay are outside this implementation.
 
+## Username casing
+
+The server, client initiator and standalone acceptor uppercase the username only for NTLMv2 response-key derivation. The computed key for `ıpek` matches `Ipek` with the same password and domain. The account lookup and the authenticated identity retain the original spelling.
+
+The managed test checks the UTF-8 digest of the uppercased sequence of all Unicode scalars against the standalone Go oracle. Go 1.22.2 and Go 1.26.0 both use Unicode 15.0.0 and produced identical digests. The optional `-ranges` argument emits the table used by the managed implementation.
+
+```sh
+GOTOOLCHAIN=go1.22.2 go run tests/Smb.Authentication.Tests/Reference/username_uppercase_oracle.go
+GOTOOLCHAIN=go1.26.0 go run tests/Smb.Authentication.Tests/Reference/username_uppercase_oracle.go
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py --custom-auth
+```
+
+The mixed SMB replay includes the dotless-i account on both servers. Both clients completed signed session setup, wrote and read back the fixture, deleted it, and rejected an incorrect password before tree connect. Both clients reproduced the pinned Go host’s existing LOGOFF signature error after cleanup. [Host workflow](../../Smb.Host.Tests/Reference/README.md#custom-authentication)
+
 ## Message protection and raw NTLM service
 
 Copy [the protection oracle](client/port_ntlm_protection_oracle_test.go) into `internal/ntlm` of a disposable checkout of the pinned client. Run it from that checkout's root. Set `port_root` to this repository's absolute path.
