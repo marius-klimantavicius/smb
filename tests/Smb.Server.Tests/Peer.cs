@@ -175,28 +175,35 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
     }
 
     public Task<Reply> QueryInfoAsync(WireId fileId, byte infoType, byte infoClass, uint outputLength,
-        uint expectedStatus = StatusSuccess)
+        uint expectedStatus = StatusSuccess, byte[]? input = null)
     {
-        byte[] body = new byte[41];
+        byte[] body = new byte[40 + Math.Max(1, input?.Length ?? 0)];
         WriteUInt16LittleEndian(body, 41);
         body[2] = infoType;
         body[3] = infoClass;
         WriteUInt32LittleEndian(body.AsSpan(4), outputLength);
+        if (input is { Length: > 0 })
+        {
+            WriteUInt16LittleEndian(body.AsSpan(8), HeaderSize + 40);
+            WriteUInt32LittleEndian(body.AsSpan(12), (uint)input.Length);
+            input.CopyTo(body, 40);
+        }
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(24));
         return SendAsync(CmdQueryInfo, body, expectedStatus: expectedStatus);
     }
 
-    public Task<Reply> SetInfoAsync(WireId fileId, byte infoClass, byte[] data)
+    public Task<Reply> SetInfoAsync(WireId fileId, byte infoClass, byte[] data, byte infoType = InfoFile,
+        uint expectedStatus = StatusSuccess)
     {
         byte[] body = new byte[32 + data.Length];
         WriteUInt16LittleEndian(body, 33);
-        body[2] = InfoFile;
+        body[2] = infoType;
         body[3] = infoClass;
         WriteUInt32LittleEndian(body.AsSpan(4), (uint)data.Length);
         WriteUInt16LittleEndian(body.AsSpan(8), HeaderSize + 32);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(16));
         data.CopyTo(body, 32);
-        return SendAsync(CmdSetInfo, body);
+        return SendAsync(CmdSetInfo, body, expectedStatus: expectedStatus);
     }
 
     public Task<Reply> LockAsync(WireId fileId, uint flags, uint expectedStatus = StatusSuccess)

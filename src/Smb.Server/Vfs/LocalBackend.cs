@@ -361,7 +361,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    private static FileAttributes? CheckPath(string path)
+    private static FileAttributes? CheckPath(string path, bool requireDirectoryAncestors = false)
     {
         // Walk from the filesystem root so the configured root and its parents are also checked.
         string volume = Path.GetPathRoot(path)!;
@@ -369,6 +369,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         FileAttributes? attributes = FileAttributes.Directory;
         foreach (string part in path[volume.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
+            if (requireDirectoryAncestors)
+                ThrowIfNotDirectory(current, attributes);
             current = Path.Combine(current, part);
             attributes = GetAttributes(current);
             if (attributes.HasValue && attributes.Value.HasFlag(FileAttributes.ReparsePoint))
@@ -504,7 +506,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 }
                 if ((request.Attributes.GetValueOrDefault() & 0x02) != 0)
                 {
-                    CheckPath(path);
+                    // File.SetUnixFileMode treats a regular-file ancestor as a missing path.
+                    CheckPath(path, requireDirectoryAncestors: !OperatingSystem.IsWindows());
                     if (OperatingSystem.IsWindows())
                         File.SetAttributes(path, File.GetAttributes(path) | FileAttributes.ReadOnly);
                     else

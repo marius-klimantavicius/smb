@@ -34,6 +34,12 @@ if (args is ["--check-go-signed-fsctl", var fsctlEndpoint, var fsctlRoot])
     return;
 }
 
+if (args is ["--check-go-standalone-info", var infoEndpoint, var infoRoot])
+{
+    await StandaloneInformation.CompareAsync(IPEndPoint.Parse(infoEndpoint), infoRoot);
+    return;
+}
+
 if (args is ["--check-go-change-notify", var notifyEndpoint, var notifyRoot])
 {
     await LocalChangeNotifications.CompareAsync(IPEndPoint.Parse(notifyEndpoint), notifyRoot);
@@ -72,6 +78,7 @@ if (fixtureShares is not null)
     ("File, directory, metadata and related compound operations", Files),
     ("Successful NTLMv2 file compounds with and without required signing", CompoundFiles.RunAsync),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),
+    ("Standalone NTLMv2 file and filesystem information", StandaloneInformation.RunAsync),
     ("Read results and edited metadata from a local backend wrapper", BackendContract.RunAsync),
     ("CREATE Stat failure, callback context and handle cleanup", BackendContract.CreateStatFailureAsync),
     ("Delete on close through a contained directory link", AliasDeleteOnClose),

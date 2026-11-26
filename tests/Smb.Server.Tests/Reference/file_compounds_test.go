@@ -20,6 +20,10 @@ func TestPortSignedFileSystemControls(t *testing.T) {
 	runNTLMFileProbe(t, "--check-go-signed-fsctl")
 }
 
+func TestPortStandaloneInformation(t *testing.T) {
+	runNTLMFileProbe(t, "--check-go-standalone-info")
+}
+
 func TestPortLocalChangeNotifications(t *testing.T) {
 	runNTLMFileProbe(t, "--check-go-change-notify")
 }
