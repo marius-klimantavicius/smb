@@ -20,6 +20,20 @@ The public byte separator predicate matches go-smb2 v1.1.0 on all 256 inputs. A 
 
 Four short text matches on Linux x64 with optimized .NET 10 Release code allocated zero bytes per call, down from 64–168 bytes at `afec665`. Across five paired runs on one CPU, the normalized pattern `./dir/?.csv` went from 60 to 47 ns per call. The Greek character-class case went from 68 to 72 ns. A 641-character pattern continued to allocate 1,344 bytes per call. The matcher uses a bounded stack buffer for each input of up to 128 UTF-16 code units. [Matcher](../../src/Smb.Client/SmbPath.Match.cs)
 
+### Standalone match results
+
+Run `python3 tests/Smb.Client.Tests/Reference/run-match-reference.py` from the repository root. The runner verifies the go-smb2 v1.1.0 module archive and compares each `Match` result with a separately built consumer restored from a fresh local NuGet feed. On Linux x64 with Go 1.22.2 and .NET SDK 10.0.114, all 72 results agreed across 21 text and 15 byte cases in both normalization modes. All 17 syntax errors had the message `syntax error in pattern` and were identical to Go's `ErrBadPattern` or .NET's `SmbErrors.BadPattern` by reference. The consumer also verifies that `Match` and `MatchBytes` throw distinct `SmbBadPatternException` instances for those cases. [Inputs](Reference/match-cases.tsv) · [Go probe](Reference/probe-go-match.go) · [NuGet consumer](Reference/MatchResults.cs.txt)
+
+| Pattern and name | Go `(matched, err)` with normalization enabled | With normalization disabled |
+| --- | --- | --- |
+| `*report.txt` against `year-end-report.txt` | `(true, nil)` | `(true, nil)` |
+| `./.\dir/*.txt` against `dir\notes.txt` | `(true, nil)` | `(false, nil)` |
+| `x[` against `y` | `(false, ErrBadPattern)` | `(false, ErrBadPattern)` |
+| `x*[` against `y` | `(false, nil)` | `(false, nil)` |
+| `./x*[` against `x` | `(false, ErrBadPattern)` | `(false, nil)` |
+| `2A A9` against `C3 A9` (hex bytes) | `(true, nil)` | `(true, nil)` |
+| `5B FF 5D` against `61` (hex bytes) | `(false, ErrBadPattern)` | `(false, ErrBadPattern)` |
+
 ## Dial transport ownership
 
 The managed loopback fixture ran seven outcomes with each of the connected `Socket`, default-owned `Stream`, and `Stream` with `leaveOpen: true` overloads. It also checked a successful NTLM dial and LOGOFF on a caller-owned stream, then read the peer's raw bytes. The `ConnectAsync` test verified that an unsupported dialect left the listener without a connection. At `dbba70b`, the failed NEGOTIATE consumed the first four bytes of `queued bytes` on a caller-owned stream, and the unsupported dialect disposed a default-owned stream. [Managed fixture](DialTransportOwnershipTests.cs)

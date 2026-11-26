@@ -1,0 +1,71 @@
+using Smb.Client;
+
+var match = SmbPath.Match;
+var matchBytes = SmbPath.MatchBytes;
+var thrown = new HashSet<SmbBadPatternException>(ReferenceEqualityComparer.Instance);
+Console.InputEncoding = System.Text.Encoding.UTF8;
+string[] cases = Console.In.ReadToEnd().TrimEnd('\n').Split('\n');
+foreach (bool normalize in new[] { true, false })
+{
+    SmbPath.NormalizePaths = normalize;
+    foreach (string line in cases)
+    {
+        string[] fields = line.Split('\t');
+        string label = fields[3];
+        if (fields[0] == "text")
+        {
+            string pattern = fields[1], name = fields[2];
+            Check(label, SmbPath.MatchWithResult(pattern, name), () => match(pattern, name));
+        }
+        else
+        {
+            byte[] pattern = Convert.FromHexString(fields[1]), name = Convert.FromHexString(fields[2]);
+            Check(label, SmbPath.MatchBytesWithResult(pattern, name), () => matchBytes(pattern, name));
+            if (Convert.ToHexString(pattern) != fields[1] || Convert.ToHexString(name) != fields[2])
+                throw new InvalidOperationException($"{label}: an input buffer changed");
+        }
+    }
+}
+
+if (SmbErrors.BadPattern.StackTrace is not null)
+    throw new InvalidOperationException("The shared error was thrown");
+
+CheckNullArgument(() => SmbPath.MatchWithResult(null!, null!), "pattern");
+CheckNullArgument(() => SmbPath.MatchWithResult("[", null!), "name");
+
+void Check(string label, SmbMatchResult result, Func<bool> matchOrThrow)
+{
+    var (matched, error) = result;
+    bool shared = ReferenceEquals(error, SmbErrors.BadPattern);
+    if (error is not null && !shared)
+        throw new InvalidOperationException($"{label}: result error is not the shared instance");
+
+    try
+    {
+        if (matchOrThrow() != matched || error is not null)
+            throw new InvalidOperationException($"{label}: throwing API disagrees with the result API");
+    }
+    catch (SmbBadPatternException exception)
+    {
+        if (error is null || matched || ReferenceEquals(exception, error) || !thrown.Add(exception) ||
+            exception.Message != error.Message)
+            throw new InvalidOperationException($"{label}: expected a fresh syntax exception", exception);
+    }
+
+    Console.WriteLine($"{Flag(SmbPath.NormalizePaths)}\t{label}\t{Flag(matched)}\t{Flag(shared)}\t{error?.Message ?? "-"}");
+}
+
+static string Flag(bool value) => value ? "true" : "false";
+
+static void CheckNullArgument(Func<SmbMatchResult> match, string parameter)
+{
+    try
+    {
+        match();
+    }
+    catch (ArgumentNullException error) when (error.ParamName == parameter)
+    {
+        return;
+    }
+    throw new InvalidOperationException($"Expected an ArgumentNullException for {parameter}");
+}

@@ -1,0 +1,36 @@
+text	Quarterly Report.txt	Quarterly Report.txt	literal
+text	Report	Report.txt	whole-name
+text	*report.txt	year-end-report.txt	star-retry
+text	Report.txt	report.txt	no-case-folding
+text	a?b	a📄b	unicode-question
+text	[α-ω]	λ	unicode-range
+text	[^a-c]	d	negated-class
+text	[z-a]	z	reversed-range
+text	dir?file	dir\file	question-at-separator
+text	*file	dir\file	star-at-separator
+text	./.\dir/*.txt	dir\notes.txt	normalized-prefix
+text	./dir/file	./dir/file	literal-slash-name
+text	[/]	\	class-slash
+text	./.\		prefix-only
+text	.	.	literal-dot
+text	[]	x	empty-class
+text	[a-]	a	missing-range-end
+text	x[	y	same-chunk-error
+text	x*[	y	later-chunk-skipped
+text	x*[	x	later-chunk-reached
+text	./x*[	x	normalized-later-chunk
+bytes			empty
+bytes	00FF80	00FF80	raw-constant
+bytes	FF	FE	raw-mismatch
+bytes	3F	FF	question-one-malformed-byte
+bytes	3F	E282	question-truncated-rune
+bytes	3F3F	E282	two-questions-truncated-rune
+bytes	2AA9	C3A9	star-retry-inside-rune
+bytes	5BEFBFBD5D	FF	class-replacement
+bytes	5BFF5D	61	invalid-class-member
+bytes	5B612DE2825D	61	invalid-range-end
+bytes	785BFF5D	79	invalid-byte-same-chunk
+bytes	782A5BFF5D	79	invalid-byte-later-skipped
+bytes	782A5BFF5D	78	invalid-byte-later-reached
+bytes	2E2F2E5CFF2F80	FF5C80	normalized-raw-pattern
+bytes	2E2F2E5CFF2F80	2E2F2E5CFF2F80	raw-slash-name

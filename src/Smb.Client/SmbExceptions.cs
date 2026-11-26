@@ -10,6 +10,10 @@ public static class SmbErrors
     /// <summary>The error returned when a counted writer accepts fewer bytes than requested and reports no error.</summary>
     /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
     public static IOException ShortWrite { get; } = new("short write");
+
+    /// <summary>The syntax error returned when matching encounters a malformed shell pattern.</summary>
+    /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
+    public static SmbBadPatternException BadPattern { get; } = new();
 }
 
 public sealed class SmbTransportException(Exception? cause = null)

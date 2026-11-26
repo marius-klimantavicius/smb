@@ -15,8 +15,14 @@ public static partial class SmbPath
 {
     /// <summary>Matches an entire name against a shell pattern with *, ?, and character classes.</summary>
     /// <remarks>The separator is a backslash. Wildcards * and ? do not match a separator.</remarks>
-    /// <exception cref="SmbBadPatternException">The pattern is malformed.</exception>
-    public static bool Match(string pattern, string name)
+    /// <exception cref="SmbBadPatternException">Matching encounters a malformed class.</exception>
+    public static bool Match(string pattern, string name) => MatchWithResult(pattern, name).GetMatchOrThrow();
+
+    /// <summary>Matches an entire name against a shell pattern and returns the outcome and any syntax error.</summary>
+    /// <remarks>Matching uses the same rules as <see cref="Match"/>, including pattern normalization.
+    /// Matching checks syntax in each chunk it reaches, including after a mismatch within that chunk.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="pattern"/> or <paramref name="name"/> is null.</exception>
+    public static SmbMatchResult MatchWithResult(string pattern, string name)
     {
         ArgumentNullException.ThrowIfNull(pattern);
         ArgumentNullException.ThrowIfNull(name);
@@ -45,7 +51,13 @@ public static partial class SmbPath
     /// <exception cref="SmbBadPatternException">
     /// Matching encounters a malformed class, including invalid UTF-8 in the class.
     /// </exception>
-    public static bool MatchBytes(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name)
+    public static bool MatchBytes(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name) =>
+        MatchBytesWithResult(pattern, name).GetMatchOrThrow();
+
+    /// <summary>Matches an entire byte sequence against a shell pattern and returns the outcome and any syntax error.</summary>
+    /// <remarks>Matching uses the same rules as <see cref="MatchBytes"/>, including pattern normalization.
+    /// Matching checks syntax in each chunk it reaches, including after a mismatch within that chunk.</remarks>
+    public static SmbMatchResult MatchBytesWithResult(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name)
     {
         if (NormalizePaths)
         {
@@ -63,7 +75,7 @@ public static partial class SmbPath
         return MatchCore(pattern, name);
     }
 
-    private static bool MatchCore(ReadOnlySpan<byte> remaining, ReadOnlySpan<byte> input)
+    private static SmbMatchResult MatchCore(ReadOnlySpan<byte> remaining, ReadOnlySpan<byte> input)
     {
         // The reference scans bytes after a star and reads Unicode scalars for ? and classes.
         while (!remaining.IsEmpty)
@@ -72,22 +84,26 @@ public static partial class SmbPath
             ReadOnlySpan<byte> chunk = remaining[start..end];
             remaining = remaining[end..];
             if (star && chunk.IsEmpty)
-                return !input.Contains((byte)PathSeparator);
+                return new(!input.Contains((byte)PathSeparator), null);
 
-            int consumed = MatchChunk(chunk, input);
+            (int consumed, SmbBadPatternException? error) = MatchChunk(chunk, input);
+            if (error is not null)
+                return new(false, error);
             if (consumed >= 0 && (!remaining.IsEmpty || consumed == input.Length))
             {
                 input = input[consumed..];
                 continue;
             }
             if (!star)
-                return false;
+                return default;
 
             bool matched = false;
             for (int i = 0; i < input.Length && !IsPathSeparatorByte(input[i]); i++)
             {
                 int skip = i + 1;
-                consumed = MatchChunk(chunk, input[skip..]);
+                (consumed, error) = MatchChunk(chunk, input[skip..]);
+                if (error is not null)
+                    return new(false, error);
                 if (consumed >= 0 && (!remaining.IsEmpty || skip + consumed == input.Length))
                 {
                     input = input[(skip + consumed)..];
@@ -96,9 +112,9 @@ public static partial class SmbPath
                 }
             }
             if (!matched)
-                return false;
+                return default;
         }
-        return input.IsEmpty;
+        return new(input.IsEmpty, null);
     }
 
     internal static bool HasMeta(string path) => path.AsSpan().ContainsAny('*', '?', '[');
@@ -130,7 +146,7 @@ public static partial class SmbPath
         return (start > 0, start, end);
     }
 
-    private static int MatchChunk(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name)
+    private static (int Consumed, SmbBadPatternException? Error) MatchChunk(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name)
     {
         int position = 0;
         bool failed = false;
@@ -145,7 +161,9 @@ public static partial class SmbPath
                 Rune rune = default;
                 if (!failed)
                     rune = ReadNameRune(name, ref position);
-                failed |= !MatchClass(ref pattern, rune.Value);
+                if (!TryMatchClass(ref pattern, rune.Value, out bool matched))
+                    return (-1, SmbErrors.BadPattern);
+                failed |= !matched;
             }
             else if (!failed && token == '?')
             {
@@ -157,40 +175,45 @@ public static partial class SmbPath
                 failed = token != name[position++];
             }
         }
-        return failed ? -1 : position;
+        return (failed ? -1 : position, null);
     }
 
-    private static bool MatchClass(ref ReadOnlySpan<byte> pattern, int value)
+    private static bool TryMatchClass(ref ReadOnlySpan<byte> pattern, int value, out bool matched)
     {
         bool negated = !pattern.IsEmpty && pattern[0] == '^';
         if (negated)
             pattern = pattern[1..];
 
-        bool matched = false;
+        matched = false;
         do
         {
-            int low = ReadClassRune(ref pattern);
+            if (!TryReadClassRune(ref pattern, out int low))
+                return false;
             int high = low;
             if (pattern[0] == '-')
             {
                 pattern = pattern[1..];
-                high = ReadClassRune(ref pattern);
+                if (!TryReadClassRune(ref pattern, out high))
+                    return false;
             }
             matched |= low <= value && value <= high;
         } while (pattern[0] != ']');
 
         pattern = pattern[1..];
-        return matched != negated;
+        matched = matched != negated;
+        return true;
     }
 
-    private static int ReadClassRune(ref ReadOnlySpan<byte> pattern)
+    private static bool TryReadClassRune(ref ReadOnlySpan<byte> pattern, out int value)
     {
+        value = default;
         if (pattern.IsEmpty || pattern[0] is (byte)'-' or (byte)']' ||
             Rune.DecodeFromUtf8(pattern, out Rune rune, out int length) != OperationStatus.Done ||
             length == pattern.Length)
-            throw new SmbBadPatternException();
+            return false;
         pattern = pattern[length..];
-        return rune.Value;
+        value = rune.Value;
+        return true;
     }
 
     private static Rune ReadNameRune(ReadOnlySpan<byte> name, ref int position)
