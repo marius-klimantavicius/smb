@@ -28,6 +28,10 @@ func TestPortLocalChangeNotifications(t *testing.T) {
 	runNTLMFileProbe(t, "--check-go-change-notify")
 }
 
+func TestPortDirectoryQueries(t *testing.T) {
+	runNTLMFileProbe(t, "--check-go-directory-queries")
+}
+
 func runNTLMFileProbe(t *testing.T, probeArgument string) {
 	t.Helper()
 	host := os.Getenv("SMB_COMPOUND_TEST_HOST")

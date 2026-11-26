@@ -159,18 +159,22 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public Task<Reply> CloseAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
         SendAsync(CmdClose, CloseBody(fileId), expectedStatus: expectedStatus);
 
-    public Task<Reply> DirectoryAsync(WireId fileId, string pattern, uint expectedStatus = StatusSuccess, byte flags = 0)
+    public Task<Reply> DirectoryAsync(WireId fileId, string pattern, uint expectedStatus = StatusSuccess, byte flags = 0,
+        uint outputLength = 4096, byte infoClass = FileDirectoryInformation)
     {
         byte[] name = Utf16ToBytes(pattern);
-        byte[] body = new byte[32 + name.Length];
+        byte[] body = new byte[32 + Math.Max(1, name.Length)];
         WriteUInt16LittleEndian(body, 33);
-        body[2] = FileDirectoryInformation;
+        body[2] = infoClass;
         body[3] = flags;
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
-        WriteUInt16LittleEndian(body.AsSpan(24), HeaderSize + 32);
-        WriteUInt16LittleEndian(body.AsSpan(26), (ushort)name.Length);
-        WriteUInt32LittleEndian(body.AsSpan(28), 4096);
-        name.CopyTo(body, 32);
+        if (name.Length > 0)
+        {
+            WriteUInt16LittleEndian(body.AsSpan(24), HeaderSize + 32);
+            WriteUInt16LittleEndian(body.AsSpan(26), (ushort)name.Length);
+            name.CopyTo(body, 32);
+        }
+        WriteUInt32LittleEndian(body.AsSpan(28), outputLength);
         return SendAsync(CmdQueryDirectory, body, expectedStatus: expectedStatus);
     }
 

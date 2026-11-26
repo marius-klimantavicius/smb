@@ -59,6 +59,12 @@ if (args is ["--check-go-change-notify", var notifyEndpoint, var notifyRoot])
     return;
 }
 
+if (args is ["--check-go-directory-queries", var directoryEndpoint, _])
+{
+    await DirectoryQueries.CompareAsync(IPEndPoint.Parse(directoryEndpoint));
+    return;
+}
+
 IShare[]? fixtureShares = args switch
 {
     ["--serve-go-fixture", var directory] => [new DiskShare("share", new LocalBackend(directory))],
@@ -90,6 +96,7 @@ if (fixtureShares is not null)
     ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
+    ("NTLMv2 directory restart, reopen and return-single queries", DirectoryQueries.RunAsync),
     ("Successful NTLMv2 file compounds with and without required signing", CompoundFiles.RunAsync),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),
     ("Standalone NTLMv2 file and filesystem information", StandaloneInformation.RunAsync),
