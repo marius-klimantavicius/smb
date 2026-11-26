@@ -29,6 +29,15 @@ if (args is ["--check-local-partial-read"])
     return;
 }
 
+if (args is ["--check-windows-directory-io"])
+{
+    if (!OperatingSystem.IsWindows())
+        throw new PlatformNotSupportedException("The directory I/O comparison requires Windows.");
+    WindowsDirectoryIo.Run();
+    Console.WriteLine("PASS Windows positional I/O on local directory handles");
+    return;
+}
+
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),
@@ -39,6 +48,7 @@ if (args is ["--check-local-partial-read"])
     ("Removing a file with another handle open", LocalRemoveSharing),
     ("Local error identity and path operations after close", ClosedLocalHandle),
     ("Linux positional I/O on local directory handles", LinuxDirectoryIo.Run),
+    ("Windows positional I/O on local directory handles", WindowsDirectoryIo.Run),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Local SET_INFO timestamp boundaries", SetInfoTimestampBoundaries.Run),
     ("Windows local file and directory metadata", WindowsLocalMetadata),

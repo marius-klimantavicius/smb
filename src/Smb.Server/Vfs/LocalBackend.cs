@@ -478,7 +478,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             if (buffer.IsEmpty)
                 return default;
             CheckOpen("read");
-            if (file is null && !OperatingSystem.IsLinux())
+            if (file is null && !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
                 throw new IOException("Cannot read a directory as a file.");
             try
             {
@@ -501,12 +501,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             if (buffer.IsEmpty)
                 return 0;
             CheckOpen("write");
-            if (readOnlyHandle || (file is null && !OperatingSystem.IsLinux()))
+            if (readOnlyHandle || (file is null && !OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()))
                 throw new UnauthorizedAccessException("The handle is read-only.");
             try
             {
                 WriteAt(file?.SafeFileHandle ?? directory!, buffer, offset, originalPath);
                 return buffer.Length;
+            }
+            catch (UnauthorizedAccessException error) when (file is null && OperatingSystem.IsWindows())
+            {
+                throw new UnauthorizedAccessException(DirectoryIoMessage("write", error), error);
             }
             catch (UnauthorizedAccessException error) when (file is null && error.InnerException is IOException nativeError)
             {
@@ -808,13 +812,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             if (offset >= 0)
                 return;
-            if (file is null && OperatingSystem.IsLinux())
+            if (file is null && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()))
                 throw new ArgumentOutOfRangeException(nameof(offset), offset, $"{operation} {originalPath}: negative offset");
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
         }
 
         private IOException DirectoryIoError(string operation, IOException error) =>
-            new($"{operation} {originalPath}: {error.Message}", error.HResult);
+            new(DirectoryIoMessage(operation, error), error.HResult);
+
+        private string DirectoryIoMessage(string operation, Exception error) =>
+            $"{operation} {originalPath}: {error.Message}";
 
         private void CheckOpen(string operation, int? nativeErrorCode = null)
         {
