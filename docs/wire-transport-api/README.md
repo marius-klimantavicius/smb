@@ -29,7 +29,7 @@ Each field maps to a public property on the named `Smb.Wire` type. Types and mem
 | `CloseRequest` | `Flags`, `FileId` | `Parse` |
 | `CloseResponse` | `Flags`, `CreationTime`, `LastAccessTime`, `LastWriteTime`, `ChangeTime`, `AllocationSize`, `EndOfFile`, `FileAttributes` | `Append` |
 | `ReadRequest` | `Length`, `Offset`, `FileId` | `Parse` |
-| `WriteRequest` | `Length`, `Offset`, `FileId`, `Data` | `Parse` |
+| `WriteRequest` | `Length`, `Offset`, `FileId`, `Data` | `Parse` or `ParseWithDataView` to edit the data in a caller-owned packet. The returned memory spans the declared payload and retains its original location after the request object is parsed again. |
 | `QueryDirectoryRequest` | `FileInformationClass`, `Flags`, `FileIndex`, `FileId`, `FileName`, `OutputBufferLength` | `Parse` |
 | `QueryInfoRequest` | `InfoType`, `FileInfoClass`, `OutputBufferLength`, `AdditionalInfo`, `Flags`, `FileId` | `Parse` |
 | `SetInfoRequest` | `InfoType`, `FileInfoClass`, `Buffer`, `FileId` | `Parse` |

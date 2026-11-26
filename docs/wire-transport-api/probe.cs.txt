@@ -44,6 +44,27 @@ Span<byte> overlappingPayload = overlapping.GetSpan(16 + 3).Slice(16, 3);
 WireResponses.ReadResponseAppend(overlapping, overlappingPayload);
 Expect("read-append-overlap", Hex(overlapping.WrittenSpan));
 
+const int writeOffset = 116;
+var writeStorage = new byte[125];
+Array.Fill(writeStorage, (byte)0xcc);
+Memory<byte> writePacket = writeStorage.AsMemory(3, 120);
+Header.Create(CmdWrite).EncodeAt(writePacket.Span);
+writePacket.Span[HeaderSize..].Clear();
+WriteUInt16LittleEndian(writePacket.Span[64..], 49);
+WriteUInt16LittleEndian(writePacket.Span[66..], writeOffset);
+WriteUInt32LittleEndian(writePacket.Span[68..], 3);
+"abc"u8.CopyTo(writePacket.Span[writeOffset..]);
+var writeRequest = new WriteRequest();
+var writeData = writeRequest.ParseWithDataView(writePacket);
+writeData.Span[0] = (byte)'x';
+writePacket.Span[writeOffset + 1] = (byte)'y';
+Expect("write-view", Hex(writeRequest.Data.Span), Hex(writePacket.Span.Slice(writeOffset, 3)), writeData.Length.ToString());
+WriteUInt32LittleEndian(writePacket.Span[68..], 0);
+Equal(writePacket.Slice(writeOffset, 0), writeRequest.ParseWithDataView(writePacket), "empty WRITE data location");
+writeData.Span[2] = (byte)'z';
+Expect("write-view-retained", Hex(writePacket.Span.Slice(writeOffset, 3)), writeRequest.Data.Length.ToString(),
+    Hex([writeStorage[2], writeStorage[123]]));
+
 VerifyResponseAppend("error", 8, (writer, data) =>
     new ErrorResponse { ErrorContextCount = 2, ErrorData = data }.Append(writer));
 VerifyResponseAppend("query-info", 8, (writer, data) => WireResponses.QueryInfoResponseAppend(writer, data.Span));

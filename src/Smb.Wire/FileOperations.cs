@@ -147,9 +147,18 @@ public sealed class WriteRequest
     public WireId FileId { get; set; }
     public ReadOnlyMemory<byte> Data { get; set; }
 
-    public void Parse(ReadOnlyMemory<byte> message)
+    public void Parse(ReadOnlyMemory<byte> message) => Data = message[ParseFields(message.Span)];
+
+    /// <summary>Parses the request and returns its payload as writable memory in the supplied packet.</summary>
+    public Memory<byte> ParseWithDataView(Memory<byte> message)
     {
-        var bytes = message.Span;
+        var payload = message[ParseFields(message.Span)];
+        Data = payload;
+        return payload;
+    }
+
+    private Range ParseFields(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < HeaderSize + 49)
             throw new WireFormatException($"wire: write needs {HeaderSize + 49} bytes");
         var b = bytes[HeaderSize..];
@@ -162,7 +171,7 @@ public sealed class WriteRequest
         FileId = new WireId(b[16..32]);
         if (dataOffset + (long)Length > bytes.Length)
             throw new WireFormatException("wire: write data out of range");
-        Data = message.Slice(dataOffset, (int)Length);
+        return dataOffset..(dataOffset + (int)Length);
     }
 }
 

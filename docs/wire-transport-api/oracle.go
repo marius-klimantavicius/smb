@@ -45,6 +45,7 @@ func main() {
 	copy(wire.ReadResponseData(buffer, start), "xyz")
 	appended := wire.ReadResponseAppend(buffer[:start], wire.ReadResponseData(buffer, start)[:3])
 	fmt.Printf("read-append-overlap\t%x\n", appended)
+	writeViewExample()
 	negotiateResponseExamples()
 	responseAppendExamples("error", 8, func(dst, data []byte) []byte {
 		return (&wire.ErrorResponse{ErrorContextCount: 2, ErrorData: data}).Append(dst)
@@ -179,6 +180,29 @@ func main() {
 	echo.SessionId = 7
 	echoMessage := append(echo.Append(nil), 4, 0, 0, 0)
 	transportExamples(read, echoMessage)
+}
+
+func writeViewExample() {
+	const offset = 116
+	storage := bytes.Repeat([]byte{0xcc}, 125)
+	packet := storage[3:123]
+	header := wire.NewHeader(wire.CmdWrite)
+	header.EncodeAt(packet)
+	clear(packet[wire.HeaderSize:])
+	binary.LittleEndian.PutUint16(packet[64:], 49)
+	binary.LittleEndian.PutUint16(packet[66:], offset)
+	binary.LittleEndian.PutUint32(packet[68:], 3)
+	copy(packet[offset:], "abc")
+	var req wire.WriteRequest
+	must(req.Parse(packet))
+	data := req.Data
+	data[0] = 'x'
+	packet[offset+1] = 'y'
+	fmt.Printf("write-view\t%x\t%x\t%d\n", req.Data, packet[offset:offset+3], len(data))
+	binary.LittleEndian.PutUint32(packet[68:], 0)
+	must(req.Parse(packet))
+	data[2] = 'z'
+	fmt.Printf("write-view-retained\t%x\t%d\t%02x%02x\n", packet[offset:offset+3], len(req.Data), storage[2], storage[123])
 }
 
 func contextViewExamples() {
