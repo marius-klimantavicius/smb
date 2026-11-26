@@ -105,6 +105,7 @@ static async Task Authentication()
         var validation = await client.IoctlAsync(FSCTLValidateNegotiateInfo);
         Check(ReadUInt16LittleEndian(validation.Body[68..]) == ReadUInt16LittleEndian(first.Body[2..]));
         Check(client.Signer.Verify(validation.Packet));
+        await CheckSkippedCloseAsync(client);
         var echo = await client.SendAsync(CmdEcho, [4, 0, 0, 0], signed: false, expectedStatus: StatusAccessDenied);
         Check(echo.Header.SessionId == client.SessionId);
 
@@ -124,6 +125,33 @@ static async Task Authentication()
     {
         await server.DisposeAsync();
     }
+}
+
+static async Task CheckSkippedCloseAsync(Peer client)
+{
+    var open = client.Build(CmdCreate, Peer.CreateBody("missing.txt", FileOpen));
+    var closeBody = Peer.CloseBody(default);
+    closeBody.AsSpan(8, 16).Fill(0xff);
+    var close = client.Build(CmdClose, closeBody, FlagRelatedOps);
+    WriteUInt32LittleEndian(close.AsSpan(36), uint.MaxValue);
+    WriteUInt64LittleEndian(close.AsSpan(40), ulong.MaxValue);
+    var compound = Peer.Compound(open, close);
+    int next = (int)ReadUInt32LittleEndian(open.AsSpan(20));
+    client.Signer!.SignClient(compound.AsSpan(0, next));
+    client.Signer.SignClient(compound.AsSpan(next));
+    await client.WritePacketAsync(compound);
+
+    var response = await client.ReceiveAsync();
+    Check(response.Header.Command == CmdCreate && response.Header.Status == StatusObjectNameNotFound);
+    int offset = (int)response.Header.NextCommand;
+    Check(offset == HeaderSize + 8 && response.Packet.Length == offset + HeaderSize);
+    Check(client.Signer.Verify(response.Packet.AsSpan(0, offset)));
+    var skipped = new Header();
+    skipped.Parse(response.Packet.AsSpan(offset));
+    Check(skipped.Command == CmdClose && skipped.Status == response.Header.Status && skipped.NextCommand == 0);
+    Check(skipped.SessionId == ulong.MaxValue && skipped.TreeId == uint.MaxValue);
+    Check((skipped.Flags & (FlagRelatedOps | FlagSigned)) == (FlagRelatedOps | FlagSigned));
+    Check(client.Signer.Verify(response.Packet.AsSpan(offset)));
 }
 
 static async Task Files()

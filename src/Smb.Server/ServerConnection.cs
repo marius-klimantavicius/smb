@@ -196,6 +196,8 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     break;
                 var command = next == 0 ? message[offset..] : message.Slice(offset, (int)next);
                 bool related = offset != 0 && (header.Flags & FlagRelatedOps) != 0;
+                bool skippedRelated = related && status is not (StatusSuccess or StatusMoreProcessingRequired);
+                var requestIds = (header.SessionId, header.TreeId);
                 if (related && header.SessionId == ulong.MaxValue)
                     header.SessionId = previousSessionId;
                 if (related && header.TreeId == uint.MaxValue)
@@ -271,6 +273,11 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     throw new InvalidDataException("The SMB reply exceeds the Direct-TCP frame limit.");
                 header.Status = status;
                 header.Credit = status == StatusPending ? (ushort)0 : (ushort)Math.Min(grant, ushort.MaxValue);
+                previousSessionId = header.SessionId;
+                previousTreeId = header.TreeId;
+                // The skipped reply echoes the wire IDs. Its protection still uses the resolved session.
+                if (skippedRelated)
+                    (header.SessionId, header.TreeId) = requestIds;
                 var responseSigner = !encrypting || header.Command is CmdNegotiate or CmdSessionSetup ? session?.Signer : null;
                 parts.Add(new ResponsePart(header, start, responseSigner));
                 if (parts.Count == 1 && encrypting && header.Command is not (CmdNegotiate or CmdSessionSetup))
@@ -281,8 +288,6 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     SmbPreauthentication.Update(preauthentication, output.WrittenSpan[start..]);
                 }
 
-                previousSessionId = header.SessionId;
-                previousTreeId = header.TreeId;
                 if (next == 0)
                     break;
                 offset += (int)next;

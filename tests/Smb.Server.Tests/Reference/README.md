@@ -66,4 +66,6 @@ The fixture starts with three files. A search for `missing*.txt` returns `STATUS
 
 The pinned server counts the output buffer offset from the start of the whole SMB response for both QUERY_DIRECTORY and QUERY_INFO. Each command reports 72 alone and 144 following a 72-byte ECHO response. Clients interpreting the latter field relative to the second SMB header see an offset 72 bytes past the payload start. The port preserves this upstream behavior.
 
+The missing-file compound opens a nonexistent child and requests a related CLOSE. Both servers return `STATUS_OBJECT_NAME_NOT_FOUND` for each command. The skipped CLOSE starts at offset 72, occupies exactly 64 bytes, and echoes the all-ones session and tree IDs supplied by the caller. The managed signing-required test verifies the signatures of both response segments with the established session key.
+
 The same fixture reads `abc` from a local file. Both hosts report data offset 80 for standalone READ. Following a 72-byte ECHO, both report 152 from the frame start. The same assertion runs against both hosts.

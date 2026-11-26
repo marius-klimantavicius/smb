@@ -200,6 +200,40 @@ func TestPortDirectoryPages(t *testing.T) {
 	t.Run("filesystem information", func(t *testing.T) {
 		checkFilesystemInformation(t, fc, session, tree, id)
 	})
+	t.Run("close skipped after missing file", func(t *testing.T) {
+		open := buildCreate(session, tree, filepath.Base(directory)+"\\missing.txt", wire.FileOpen)
+		next := (len(open) + 7) &^ 7
+		endian.PutUint32(open[20:], uint32(next))
+		endian.PutUint64(open[24:], 300)
+		var relatedID [16]byte
+		for i := range relatedID {
+			relatedID[i] = 0xff
+		}
+		closeRequest := buildClose(^uint64(0), ^uint32(0), relatedID)
+		endian.PutUint32(closeRequest[16:], wire.FlagRelatedOps)
+		endian.PutUint64(closeRequest[24:], 301)
+		packet := make([]byte, next+len(closeRequest))
+		copy(packet, open)
+		copy(packet[next:], closeRequest)
+		mustWrite(t, fc, packet)
+
+		first, reply := readReply(t, fc)
+		if first.Command != wire.CmdCreate || first.Status != wire.StatusObjectNameNotFound || first.MessageId != 300 {
+			t.Fatalf("missing CREATE: command %d status %x message %d", first.Command, first.Status, first.MessageId)
+		}
+		if first.NextCommand < 64 || uint64(first.NextCommand)+64 != uint64(len(reply)) {
+			t.Fatalf("expected header-only CLOSE at %d in %d-byte compound", first.NextCommand, len(reply))
+		}
+		var last wire.Header
+		if err := last.Parse(reply[first.NextCommand:]); err != nil {
+			t.Fatal(err)
+		}
+		if last.Command != wire.CmdClose || last.Status != first.Status || last.Flags&wire.FlagRelatedOps == 0 ||
+			last.NextCommand != 0 || last.MessageId != 301 || last.SessionId != ^uint64(0) || last.TreeId != ^uint32(0) {
+			t.Fatalf("unexpected related CLOSE header: %+v", last)
+		}
+		t.Logf("CREATE status %x; skipped CLOSE at %d contains exactly 64 bytes", first.Status, first.NextCommand)
+	})
 	path := filepath.Join(directory, "a.txt")
 	stamp := time.Date(2023, 2, 3, 4, 5, 6, 123456700, time.UTC)
 	if err := os.Chtimes(path, stamp, stamp); err != nil {

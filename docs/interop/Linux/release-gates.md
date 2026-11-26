@@ -68,7 +68,7 @@ The pinned libsmb2 v6.0.0 client ran the signed SMB 3.0.2 NTLMv2 upload, readbac
 
 The pinned Go host verified the first command's signature against the entire compound and returned three header-only errors. Its first missing error body was followed by another SMB2 header that libsmb2 read as an error body. The managed host verified each command over its own wire bytes and accepted CREATE. The client's empty-input QUERY_INFO carried a 40-byte body with StructureSize 41, and the inherited parser required 41 bytes. The managed QUERY_INFO returned a complete error, but the skipped CLOSE returned only a header. libsmb2 waited for the fixed eight-byte error body before invoking the final completion callback. [Pinned Go compound handler](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go#L301-L389) · [libsmb2 reply reader](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/socket.c#L503-L549) · [libsmb2 stat completion callback](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/libsmb2.c#L1924-L1937)
 
-The trial at `447f49b` appended an eight-byte SMB2 ERROR body to skipped commands. It returned `ENOENT` for the missing file and `EINVAL` for the existing file. The Go compound loop reserves only the header for a skipped command. The release port retains those bytes, so this trial is recorded separately. The signature-validation difference and the resulting signed stat timeout remain open. [SMB2 ERROR response](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d4da8b67-c180-47e3-ba7a-d24214ac4aaa)
+The trial at `447f49b` appended an eight-byte SMB2 ERROR body to skipped commands. It returned `ENOENT` for the missing file and `EINVAL` for the existing file. The Go compound loop reserves only the header for a skipped command. The integrated port at `151cda4` retained those bytes and the signed stat timeout. The follow-up below records a second experiment confined to commands skipped after a dispatched operation failed. [SMB2 ERROR response](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d4da8b67-c180-47e3-ba7a-d24214ac4aaa)
 
 ## Existing comparison suites
 
@@ -82,3 +82,48 @@ python3 tests/Smb.Client.Tests/Reference/run-go-reference-suite.py \
 The 98-case verifier compares stages, errors, byte hashes, share residue and wire counts against `47257f2`. On the initial `7e6e63c` run, all 62 project-host cases matched. Seven Samba cases differed, with one unsigned interim READ and six EOFs during encrypted negotiation. An unchanged retry matched all 98. The full verifier and offline capture verification also passed at `ad8c1fb`. Of the 98 cases, 56 completed through LOGOFF, eight verified bytes and cleanup before LOGOFF failed, and 34 stopped during session setup or tree connect. [Matrix](../../../tests/Smb.Client.Tests/Reference/dialect-matrix.md)
 
 At both revisions the upstream suite reproduced all 35 named outcomes, per-test diagnostics, 33 supplemental observations and disk snapshots against both servers. Each had 22 passes and 13 recorded failures. Samba 4.22.10 passed all 35 tests using the pinned client's `.github/client_conf.json` and `.github/smb.conf` with a disposable loopback endpoint and share directory. The control ran `GOWORK=off GOTOOLCHAIN=go1.26.0 go test -count=1 -json -timeout=60s ./...`. [Upstream inventory and comparisons](../../../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers)
+
+## Integrated SMB rerun at 151cda4
+
+The 2026-11-26 run used Git archives of the integrated managed revision `151cda444abda6c1d6c9f057146ff34ee5586d97` and the experimental build `18efb960f128c206bb4c880cad7b6d72e137d666`. The server pin was `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` with Go 1.26.0. The standalone client pin was `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, built with Go 1.22.2 for the matrix and tested with Go 1.26.0 for the upstream suite. The .NET builds used SDK 10.0.114 and runtime 10.0.14 on Ubuntu x86-64 kernel `6.8.0-138-generic` with ext4.
+
+### Dialect matrix and upstream suite
+
+The first matrix at `151cda4` matched all 62 project-host cases. One of the 36 Samba cases, the pinned Go client with SMB 3.0.2 and server-mandatory signing, rejected an unsigned interim READ (`STATUS_PENDING`) as `signing required`. It stopped before readback and left `hello.txt` in that disposable share. The unchanged retry and the run at `18efb96` matched the `47257f238280465c38d0018cb962e537bd5bebb5` verifier and all case records from `23b57be9b7c35cf09bf58507ab0b08254e76868c`. Live and saved-capture verification agreed. There were 56 complete workflows, eight successful file workflows that failed at LOGOFF after cleanup, and 34 connections that stopped at session setup (17) or tree connect (15 signature errors and two EOFs). All 36 Samba cases completed, and all 98 shares were empty on both matched runs. [Stages, policies and payload hash](../../../tests/Smb.Client.Tests/Reference/dialect-matrix.md)
+
+The 35-test upstream suite at SMB 3.0 had 22 passes, 13 failures and zero skips on each project disk host at both managed revisions. Every named result and diagnostic, all 33 supplemental observations, and the pre- and post-run share snapshots matched the checked-in reference and the `36bc1f316cc50a1ac8a7206835c5a3c4f9adede2` replay. Samba 4.22.10 passed 35 of 35 with the upstream `tmp` and read-only `tmp2` shares. The managed Samba profile at `151cda4` passed all five dialects at credit balances 128 and one. The control share was empty after each run. The matrix and suite control used Samba packages `4.22.10-r0` on Alpine image `sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2` with Podman 3.4.2. [Upstream suite runner and recorded results](../../../tests/Smb.Client.Tests/README.md#pinned-go-smb2-suite-against-both-servers)
+
+### Signed native Linux file workflows
+
+The userspace workflow used Ubuntu `smbclient` package `2:4.19.5+dfsg-4ubuntu9.8`, the repository's libsmb2 wrapper built with libsmb2 v6.0.0 at `b9444620ba7f26ed216a663bf2282a9427e36c36`, and Samba 4.19.5 in image `sha256:c69a9e00d0f2a0bb3258fd2d6900a2a1fd5c92f8e14d38099d87c5b6b4e57a0c`. The clients required signing at SMB 3.0.2 with NTLMv2 and used fresh authenticated disk shares and loopback observers on ephemeral ports. Both project hosts advertised signing enabled in the matched profile. The managed host also ran with server-required signing at both revisions. The Samba control required signing.
+
+On all three hosts, `smbclient` uploaded, listed, renamed and deleted the 2 MiB file, and libsmb2 uploaded and read it back. The uploads and readbacks matched SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. The observer saw signed READ and WRITE exchanges. All shares were empty after cleanup. On both project hosts, `smbclient get` failed at `getattrib` with `NT_STATUS_INVALID_NETWORK_RESPONSE` before READ, and `allinfo` printed `NT_STATUS_INVALID_PARAMETER` for the alternate-name query despite exit zero. Both operations completed on Samba and its `smbclient` readback matched the same hash. [Transfer wrapper](libsmb2-client.c) · [SMB observer](observe.py)
+
+Each libsmb2 stat sent a signed CREATE, QUERY_INFO and CLOSE compound with message IDs 4, 5 and 6. The empty-input QUERY_INFO carried StructureSize 41 in 40 bytes. The project hosts' existing-file results differed at `151cda4` in the same way documented above. The missing-file control also exercised replies to skipped commands.
+
+| Host | Existing-file response statuses | Existing-file client result | Missing-file client result |
+| --- | --- | --- | --- |
+| Pinned Go | ACCESS_DENIED / ACCESS_DENIED / ACCESS_DENIED | Immediate error-body parse failure | Immediate error-body parse failure |
+| Managed `151cda4` | SUCCESS / INVALID_PARAMETER / INVALID_PARAMETER | External timeout, exit 124 at 12 seconds | Immediate error-body parse failure |
+| Managed trial `18efb96` | SUCCESS / INVALID_PARAMETER / INVALID_PARAMETER | Immediate `EINVAL`, exit 1 | Immediate `ENOENT`, exit 1 |
+| Samba 4.19.5 | SUCCESS / SUCCESS / SUCCESS | Reported 2,097,152 bytes, exit 0 | Immediate `ENOENT`, exit 1 |
+
+The experimental build added an eight-byte SMB2 ERROR body when a previous operation in the compound failed. Both signing profiles then completed the stat call with the errors in the table. The pinned Go server emits a 64-byte header for each skipped command. The release port preserves that wire format. A separate replay opens a missing file and checks exactly where the skipped CLOSE starts, its length and the IDs it echoes. [Shared wire fixture](../../../tests/Smb.Server.Tests/Reference/directory_pages_test.go)
+
+### Linux kernel CIFS
+
+The diskless Ubuntu guest used kernel `6.8.0-138-generic`, CIFS module `2.47`, `mount.cifs` 7.0, and QEMU/KVM 8.2.2. The repository runner exercised `151cda4` with matched and server-required signing and `18efb96` with server-required signing, using the Samba 4.19.5 image above. The SMB 3.0.2 guest required signing with `sec=ntlmsspi` and used `cache=none`. On both project hosts, the raw NTLMSSP NEGOTIATE received a wrapped challenge and the guest stopped with errno 22 before AUTHENTICATE with either fixture password. Samba answered with a raw challenge, rejected the incorrect password with `STATUS_LOGON_FAILURE` and errno 13, and completed the signed create, 2 MiB write, readback, matching hash, deletion and unmount with the correct password. The companion signed `smbclient` tree session passed on all three hosts in each run. All backends were empty, the guest unloaded CIFS, and the six reserved loopback listeners closed. [Guest and userspace control runner](run-kernel-cifs.sh) · [Guest mount and file checks](kernel-cifs-init.sh)
+
+```sh
+# Set capture to a fresh results directory and go_client / go_server to the pinned Git checkouts.
+for revision in 151cda4 18efb96; do
+    python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+        --matrix "$capture/matrix-$revision" --verify --managed-revision "$revision"
+    python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+        --verify-capture "$capture/matrix-$revision/dialect-matrix.json"
+    python3 tests/Smb.Client.Tests/Reference/run-go-reference-suite.py \
+        "$go_client" "$go_server" "$capture/upstream-$revision" --managed-revision "$revision"
+    docs/interop/Linux/run-kernel-cifs.sh "$revision" smb-ad-client-fixture:ubuntu24
+done
+docs/interop/Linux/run-kernel-cifs.sh 151cda4 smb-ad-client-fixture:ubuntu24 --matched-signing
+```
