@@ -27,6 +27,40 @@ internal static partial class ResponseBufferTests
         await TestDeadlineViewsAsync(guard);
         await TestDeadlineShareEnumerationAsync(guard);
         await TestDeadlineCopyAndCloseAsync(guard);
+        await TestLengthContextAsync(guard);
+    }
+
+    private static async Task TestLengthContextAsync(CancellationToken guard)
+    {
+        await using Peer peer = await Peer.CreateAsync(guard);
+        SmbShare share = await peer.MountAsync(guard);
+        foreach (bool timeout in new[] { false, true })
+        {
+            using var cancel = new CancellationTokenSource();
+            var clock = new DeadlineClock();
+            using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), timeProvider: clock);
+            SmbShare view = timeout ? share.WithDeadline(deadline) : share.WithContext(cancel.Token);
+            Task<SmbFile> opening = view.OpenAsync("remote.bin", guard);
+            await peer.RespondCreateAsync(guard);
+            Stream file = await opening;
+
+            Task<long> length = Task.Run(() => file.Length, guard);
+            Message query = await peer.ReceiveAsync(CmdQueryInfo, guard);
+            if (ClientRequestWire.DecodeQueryInfo(query.Body) is not
+                { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass, OutputBufferLength: 24 })
+                throw new InvalidOperationException("Expected a file standard information query for Stream.Length.");
+            if (timeout)
+                clock.Advance(TimeSpan.FromSeconds(1));
+            else
+                cancel.Cancel();
+            await ExpectContextAsync(length.WaitAsync(guard), timeout);
+            await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[24]), guard);
+
+            await ExpectContextAsync(Task.Run(() => file.Length, guard).WaitAsync(guard), timeout);
+            Task dispose = file.DisposeAsync().AsTask();
+            await peer.RespondCloseAsync(guard);
+            await dispose;
+        }
     }
 
     private static async Task TestCanceledClientOperationsAsync(CancellationToken guard)

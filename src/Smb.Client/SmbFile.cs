@@ -49,7 +49,7 @@ public sealed partial class SmbFile : Stream
     public override bool CanRead => readable && state == HandleState.Open;
     public override bool CanSeek => state == HandleState.Open;
     public override bool CanWrite => writable && state == HandleState.Open;
-    public override long Length => GetLengthAsync(default).GetAwaiter().GetResult();
+    public override long Length => GetLengthAsync(share.Context).GetAwaiter().GetResult();
     public override long Position
     {
         get => Seek(0, SeekOrigin.Current);
