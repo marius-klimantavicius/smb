@@ -14,6 +14,8 @@
 
 [Signed 4 KiB transfers at `0378247`](signed-transfers-0378247.md) profiles the integrated server and measures small TCP frame writes under the default and required signing policies.
 
+[Standalone client sequential I/O at `23a347e`](standalone-read-write-23a347e.md) compares the public `SmbFile.Read` and `Write` paths against `1ce3bd3` on one managed disk share.
+
 ## Separate authenticated reads and writes
 
 Run from this repository on Linux with Git, Go and the .NET 10 SDK. The Go checkouts must contain the commits pinned in the porting plan. The runner builds clean Git snapshots, starts one server at a time on an OS-assigned loopback port, and removes its temporary builds and shares at exit. The managed revision defaults to `HEAD`.
