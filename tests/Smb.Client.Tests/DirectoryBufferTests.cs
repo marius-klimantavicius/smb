@@ -192,6 +192,16 @@ internal static partial class ResponseBufferTests
             ExpectNames((await listing).Select(static entry => entry.Name), ".hidden", "a", "\uE000", "\U00010000");
         }
 
+        Task<IReadOnlyList<SmbFileStat>> failedListing = share.ReadDirectoryAsync("entries", token);
+        await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
+        await RespondPageAsync("z.txt", "é.txt");
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusAccessDenied, token);
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdClose, token), StatusInvalidHandle, token);
+        UnauthorizedAccessException listingError = await ExpectDirectoryErrorAsync<UnauthorizedAccessException>(
+            failedListing, "entries");
+        if (listingError.InnerException is not SmbResponseException { Status: StatusAccessDenied })
+            throw new InvalidOperationException("The whole-directory read must report the failed query's status.");
+
         using var globContext = new CancellationTokenSource();
         var glob = share.WithContext(globContext.Token).GlobAsync(@"entries\*.txt");
         await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
