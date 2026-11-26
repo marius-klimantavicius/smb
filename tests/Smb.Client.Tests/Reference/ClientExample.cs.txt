@@ -3,6 +3,7 @@ using Smb.Authentication;
 using Smb.Client;
 
 bool pages = args is [_, "directory-pages"];
+bool reads = args is [_, "directory-reads"];
 bool matrix = args.Length == 3;
 try
 {
@@ -17,7 +18,7 @@ try
             SpecifiedDialect = args switch
             {
                 [_, var dialect, _] => (SmbDialect)Convert.ToUInt16(dialect, 16),
-                [_, "directory-pages"] => SmbDialect.Smb302,
+                [_, "directory-pages" or "directory-reads"] => SmbDialect.Smb302,
                 _ => SmbDialect.Default
             },
             RequireMessageSigning = matrix && args[2] == "required"
@@ -31,9 +32,12 @@ try
 
     Stage("mount");
     SmbShare share = await session.MountAsync(@"\\127.0.0.1\share", token);
-    if (pages)
+    if (pages || reads)
     {
-        await DirectoryPagesAsync(share, token);
+        if (pages)
+            await DirectoryPagesAsync(share, token);
+        else
+            await DirectoryReadsAsync(share, token);
         await share.UnmountAsync(token);
         return 0;
     }
@@ -106,5 +110,47 @@ static async Task DirectoryPagesAsync(SmbShare share, CancellationToken token)
         catch (EndOfStreamException) { break; }
         foreach (SmbFileStat entry in entries)
             Console.WriteLine($"paged {entry.Name} {entry.Size}");
+    }
+}
+
+static async Task DirectoryReadsAsync(SmbShare share, CancellationToken token)
+{
+    await ReadAsync("zero-metadata", "listing", true, 1, 1, 1, 0, 1, 1, 0, -1);
+    await ReadAsync("zero-names", "listing", false, 1, 1, 1, 0, 1);
+    await ReadAsync("negative-metadata", "listing", true, 1, 1, 1, -2, 1);
+    await ReadAsync("negative-names", "listing", false, 1, 1, 1, -2, 1, 1, -1, 0);
+    await ReadAsync("short-metadata", "listing", true, 2, 9, 1, 1);
+    await ReadAsync("short-names", "listing", false, 2, 9, 1, 1);
+    await ReadAsync("empty", "empty", true, 1, 1, 0, -1);
+
+    async Task ReadAsync(string scenario, string path, bool names, params int[] counts)
+    {
+        await using SmbFile directory = await share.OpenAsync(path, token);
+        for (int i = 0; i < counts.Length; i++, names = !names)
+        {
+            int count = counts[i];
+            string operation = $"{scenario} {(names ? "names" : "metadata")} {count}";
+            try
+            {
+                if (names)
+                {
+                    IReadOnlyList<string> entries = await directory.ReadDirectoryNamesAsync(count, token);
+                    Console.WriteLine($"{operation} [{string.Join(' ', entries)}]");
+                    if (i < 2 && entries.Count > 0)
+                        ((IList<string>)entries)[0] = "caller-edited";
+                }
+                else
+                {
+                    IReadOnlyList<SmbFileStat> entries = await directory.ReadDirectoryAsync(count, token);
+                    Console.WriteLine($"{operation} [{string.Join(' ', entries.Select(entry => $"{entry.Name}:{entry.Size}"))}]");
+                    if (i < 2 && entries.Count > 0)
+                        ((IList<SmbFileStat>)entries)[0] = entries[0] with { Name = "caller-edited" };
+                }
+            }
+            catch (EndOfStreamException)
+            {
+                Console.WriteLine($"{operation} EOF");
+            }
+        }
     }
 }

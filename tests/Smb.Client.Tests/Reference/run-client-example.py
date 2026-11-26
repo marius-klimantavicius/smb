@@ -432,6 +432,61 @@ def run_directory_pages(scratch, clients, hosts):
                       f"{queries} queries, {eof} end-of-directory responses", flush=True)
 
 
+def run_directory_reads(scratch, clients, host):
+    listing = scratch / "share" / "listing"
+    listing.mkdir(parents=True)
+    (listing.parent / "empty").mkdir()
+    for size, name in reversed(list(enumerate("abcde", start=1))):
+        (listing / f"{name}.txt").write_bytes(bytes(size))
+
+    expected = """\
+zero-metadata names 1 [a.txt]
+zero-metadata metadata 1 [b.txt:2]
+zero-metadata names 1 [c.txt]
+zero-metadata metadata 0 [d.txt:4 e.txt:5]
+zero-metadata names 1 EOF
+zero-metadata metadata 1 EOF
+zero-metadata names 0 []
+zero-metadata metadata -1 []
+zero-names metadata 1 [a.txt:1]
+zero-names names 1 [b.txt]
+zero-names metadata 1 [c.txt:3]
+zero-names names 0 [d.txt e.txt]
+zero-names metadata 1 EOF
+negative-metadata names 1 [a.txt]
+negative-metadata metadata 1 [b.txt:2]
+negative-metadata names 1 [c.txt]
+negative-metadata metadata -2 [d.txt:4 e.txt:5]
+negative-metadata names 1 EOF
+negative-names metadata 1 [a.txt:1]
+negative-names names 1 [b.txt]
+negative-names metadata 1 [c.txt:3]
+negative-names names -2 [d.txt e.txt]
+negative-names metadata 1 EOF
+negative-names names 1 EOF
+negative-names metadata -1 []
+negative-names names 0 []
+short-metadata names 2 [a.txt b.txt]
+short-metadata metadata 9 [c.txt:3 d.txt:4 e.txt:5]
+short-metadata names 1 EOF
+short-metadata metadata 1 EOF
+short-names metadata 2 [a.txt:1 b.txt:2]
+short-names names 9 [c.txt d.txt e.txt]
+short-names metadata 1 EOF
+short-names names 1 EOF
+empty names 1 EOF
+empty metadata 1 EOF
+empty names 0 []
+empty metadata -1 []
+"""
+    with listen([*host, "--addr", "127.0.0.1:0", "--dir", str(listing.parent)], scratch / "reads.log") as port:
+        for client, command in clients.items():
+            result = subprocess.run([*command, port, "directory-reads"], text=True, capture_output=True, timeout=20)
+            if result.returncode or result.stderr or result.stdout != expected:
+                raise RuntimeError(f"{client} directory reads: {result}")
+            print(f"{client}: mixed directory reads matched all {len(expected.splitlines())} results", flush=True)
+
+
 def record_case(host, client, command, target, root, dialect, policy, proxy):
     signing = "required" if policy == "client-signing" else "optional"
     result, counts = asyncio.run(trace_client(command, target, [dialect, signing], proxy))
@@ -507,6 +562,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     matrix = parser.add_mutually_exclusive_group()
     matrix.add_argument("--directory-pages", action="store_true", help="verify large listings against both servers and Samba")
+    matrix.add_argument("--directory-reads", action="store_true", help="compare mixed directory reads on a local share")
     matrix.add_argument("--matrix", type=Path, help="write the per-dialect results and server logs to a new directory")
     matrix.add_argument("--verify-capture", type=Path, metavar="JSON", help="verify a saved dialect matrix")
     parser.add_argument("--verify", action="store_true", help="verify the new capture from --matrix")
@@ -533,21 +589,26 @@ def main():
                 source.extractall(repo, filter="data")
 
         client_env = go_env("go1.22.2")
-        server_env = go_env("go1.26.0")
         client = download(CLIENT, CLIENT_REVISION, CLIENT_ZIP_SHA256, client_env, scratch)
-        server = download(SERVER, SERVER_REVISION, SERVER_ZIP_SHA256, server_env, scratch)
         go_client = scratch / "go-client"
-        go_server = scratch / "go-server"
         run(["go", "build", "-mod=readonly", "-o", str(go_client), str(FIXTURE / "client-example.go")],
             cwd=client, env=client_env)
-        server_source = str(FIXTURE / "dialect-server.go") if args.matrix else "./examples/ntlm-auth"
-        run(["go", "build", "-mod=readonly", "-o", str(go_server), server_source], cwd=server, env=server_env)
         managed_server = repo / "src" / "Smb.Host"
         run(["dotnet", "build", str(managed_server), "-c", "Release", "-p:RestoreLockedMode=true"], cwd=repo)
         host_dll = managed_server / "bin" / "Release" / "net10.0" / "Smb.Host.dll"
         consumer = build_consumer(scratch, repo)
         clients = {"go": [str(go_client)], "managed": ["dotnet", str(consumer)]}
-        hosts = {"go": [str(go_server)], "managed": ["dotnet", str(host_dll), "ntlm-auth"]}
+        managed_host = ["dotnet", str(host_dll), "ntlm-auth"]
+        if args.directory_reads:
+            run_directory_reads(scratch, clients, managed_host)
+            return 0
+
+        server_env = go_env("go1.26.0")
+        server = download(SERVER, SERVER_REVISION, SERVER_ZIP_SHA256, server_env, scratch)
+        go_server = scratch / "go-server"
+        server_source = str(FIXTURE / "dialect-server.go") if args.matrix else "./examples/ntlm-auth"
+        run(["go", "build", "-mod=readonly", "-o", str(go_server), server_source], cwd=server, env=server_env)
+        hosts = {"go": [str(go_server)], "managed": managed_host}
         if args.matrix:
             report = run_matrix(scratch, args.matrix, clients, hosts, revision)
             if args.verify:

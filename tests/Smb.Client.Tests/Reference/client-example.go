@@ -30,7 +30,8 @@ func run() error {
 		User: "alice", Password: "secret", Domain: "WORKGROUP",
 	}}
 	pages := len(os.Args) == 3 && os.Args[2] == "directory-pages"
-	if pages {
+	reads := len(os.Args) == 3 && os.Args[2] == "directory-reads"
+	if pages || reads {
 		dialer.Negotiator.SpecifiedDialect = 0x0302
 	}
 	matrix := len(os.Args) == 4
@@ -71,6 +72,12 @@ func run() error {
 
 	if pages {
 		if err := directoryPages(share); err != nil {
+			return err
+		}
+		return share.Umount()
+	}
+	if reads {
+		if err := directoryReads(share); err != nil {
 			return err
 		}
 		return share.Umount()
@@ -165,4 +172,73 @@ func directoryPages(share *smb2.Share) error {
 		}
 	}
 	return file.Close()
+}
+
+func directoryReads(share *smb2.Share) error {
+	for _, scenario := range []struct {
+		name, path string
+		namesFirst bool
+		counts     []int
+	}{
+		{"zero-metadata", "listing", true, []int{1, 1, 1, 0, 1, 1, 0, -1}},
+		{"zero-names", "listing", false, []int{1, 1, 1, 0, 1}},
+		{"negative-metadata", "listing", true, []int{1, 1, 1, -2, 1}},
+		{"negative-names", "listing", false, []int{1, 1, 1, -2, 1, 1, -1, 0}},
+		{"short-metadata", "listing", true, []int{2, 9, 1, 1}},
+		{"short-names", "listing", false, []int{2, 9, 1, 1}},
+		{"empty", "empty", true, []int{1, 1, 0, -1}},
+	} {
+		if err := directoryRead(share, scenario.name, scenario.path, scenario.namesFirst, scenario.counts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func directoryRead(share *smb2.Share, scenario, path string, namesFirst bool, counts []int) (err error) {
+	file, err := share.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+
+	names := namesFirst
+	for i, count := range counts {
+		operation := "metadata"
+		var fields []string
+		var eof bool
+		if names {
+			operation = "names"
+			entries, err := file.Readdirnames(count)
+			eof = err == io.EOF && entries == nil
+			if err != nil && !eof {
+				return fmt.Errorf("%s %s %d: entries %v, error %w", scenario, operation, count, entries, err)
+			}
+			fields = append(fields, entries...)
+			if i < 2 && len(entries) > 0 {
+				entries[0] = "caller-edited"
+			}
+		} else {
+			entries, err := file.Readdir(count)
+			eof = err == io.EOF && entries != nil && len(entries) == 0
+			if err != nil && !eof {
+				return fmt.Errorf("%s %s %d: entries %v, error %w", scenario, operation, count, entries, err)
+			}
+			for _, entry := range entries {
+				fields = append(fields, fmt.Sprintf("%s:%d", entry.Name(), entry.Size()))
+			}
+			if i < 2 && len(entries) > 0 {
+				edited := *entries[0].(*smb2.FileStat)
+				edited.FileName = "caller-edited"
+				entries[0] = &edited
+			}
+		}
+		if eof {
+			fmt.Printf("%s %s %d EOF\n", scenario, operation, count)
+		} else {
+			fmt.Printf("%s %s %d %v\n", scenario, operation, count, fields)
+		}
+		names = !names
+	}
+	return nil
 }
