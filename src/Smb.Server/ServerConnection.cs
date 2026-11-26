@@ -20,6 +20,8 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private const uint MaximumReadSize = 1 << 20;
     private const uint MaximumWriteSize = 1 << 20;
     private const int MaximumFrameSize = DirectTcpConnection.MaximumWirePayloadLength - SmbTransformCipher.TransformHeaderSize;
+    private const int Smb1HeaderSize = 32;
+    private const int MultiProtocolDialectOffset = Smb1HeaderSize + 3;
     private readonly Dictionary<ulong, Session> sessions = [];
     private readonly Queue<ReadOnlyMemory<byte>> deferred = [];
     private readonly byte[] preauthentication = SmbPreauthentication.CreateServerHash();
@@ -28,6 +30,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private ArrayBufferWriter<byte> output = new();
     private ulong nextSession;
     private uint creditBalance = 1;
+    private ushort negotiateDialect;
 
     internal async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -36,6 +39,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         Task<DirectTcpFrame?>? read = null;
         Task? notificationTick = null;
         (int Id, string Message)? transferError = null;
+        bool receivedMessage = false;
         try
         {
             while (!closing.IsCancellationRequested)
@@ -77,7 +81,22 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 transferError = null;
                 ReadOnlyMemory<byte> response;
                 using (frame)
-                    response = await ProcessFrameAsync(frame, closing.Token).ConfigureAwait(false);
+                {
+                    var payload = frame.Payload;
+                    if (payload.IsEmpty)
+                        continue;
+                    byte packetType = PeekPacketType(payload);
+                    if (packetType == 0xff)
+                    {
+                        if (receivedMessage || payload.Length > MultiProtocolDialectOffset + ushort.MaxValue ||
+                            !MultiProtocolNegotiate(payload.IsSingleSegment ? payload.FirstSpan : frame.GetWritablePayloadMemory().Span))
+                            break;
+                        response = output.WrittenMemory;
+                    }
+                    else
+                        response = await ProcessFrameAsync(frame, packetType == 0xfd, closing.Token).ConfigureAwait(false);
+                    receivedMessage = true;
+                }
                 if (!response.IsEmpty)
                 {
                     transferError = (3, "write error");
@@ -116,14 +135,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         }
     }
 
-    private async ValueTask<ReadOnlyMemory<byte>> ProcessFrameAsync(DirectTcpFrame frame,
+    private async ValueTask<ReadOnlyMemory<byte>> ProcessFrameAsync(DirectTcpFrame frame, bool encrypted,
         CancellationToken cancellationToken)
     {
         var payload = frame.Payload;
-        if (payload.IsEmpty)
-            return ReadOnlyMemory<byte>.Empty;
-
-        bool encrypted = PeekPacketType(payload) == 0xfd;
         if (payload.IsSingleSegment && !encrypted)
             return await HandleAsync(payload.First, null, cancellationToken).ConfigureAwait(false);
 
@@ -191,6 +206,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 }
 
                 uint next = header.NextCommand;
+                if (negotiateDialect == DialectWildcard &&
+                    (header.Command != CmdNegotiate || header.MessageId != 1 || next != 0 ||
+                    header.SessionId != 0 || header.TreeId != 0 || header.IsResponse))
+                    throw new InvalidDataException("Expected the SMB2 NEGOTIATE following the multi-protocol response.");
                 if (next != 0 && (next < HeaderSize || (next & 7) != 0 || next > message.Length - offset - HeaderSize))
                     break;
                 var command = next == 0 ? message[offset..] : message.Slice(offset, (int)next);
@@ -223,7 +242,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 // A nonfinal command has that byte in the frame. Signing still covers the command alone.
                 if (next != 0 && (header.Command, command.Length) switch
                     {
-                        (CmdRead, HeaderSize + 48) or (CmdQueryInfo, HeaderSize + 40) => true,
+                        (CmdRead, HeaderSize + 48) => true,
                         (CmdIoctl, HeaderSize + 56) => ReadUInt32LittleEndian(command.Span[(HeaderSize + 28)..]) == 0, // InputCount
                         _ => false
                     })

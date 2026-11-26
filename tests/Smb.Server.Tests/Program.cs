@@ -94,6 +94,7 @@ if (fixtureShares is not null)
     ("Directory and notification codecs in caller-owned buffers", () => { CodecBufferTests.Run(); return Task.CompletedTask; }),
     ("TCP listen addresses and listener restart", ListenAddresses.RunAsync),
     ("Configured dialect and initial credit grant", NegotiationLimits),
+    ("Multi-protocol negotiation and signed Windows-style file operations", MultiProtocolFiles.RunAsync),
     ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
@@ -267,7 +268,7 @@ static async Task Files()
     var fileId = new WireId(created.Body[64..80]);
     Check(ReadUInt32LittleEndian((await client.WriteAsync(fileId, [1, 2, 3, 4])).Body[4..]) == 4);
     Check((await client.ReadAsync(fileId, 2, offset: 1)).Body[16..].SequenceEqual(new byte[] { 2, 3 }));
-    await client.SendAsync(CmdFlush, []);
+    await client.FlushAsync(fileId);
     await client.ReadAsync(fileId, 3, offset: 4, expectedStatus: StatusEndOfFile);
     await client.QueryInfoAsync(fileId, InfoFile, FileBasicInfoClass, 40);
     var standard = await client.QueryInfoAsync(fileId, InfoFile, FileStandardInfoClass, 24);
@@ -306,7 +307,7 @@ static async Task Files()
     related.Parse(reply.Packet.AsSpan((int)reply.Header.NextCommand));
     Check(related.Status == StatusSuccess && (related.Flags & FlagRelatedOps) != 0);
     await client.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
-    await client.SendAsync(CmdFlush, [], expectedStatus: StatusNetworkNameDeleted);
+    await client.FlushAsync(fileId, StatusNetworkNameDeleted);
     await client.SendAsync(CmdEcho, [4, 0, 0, 0]);
 }
 

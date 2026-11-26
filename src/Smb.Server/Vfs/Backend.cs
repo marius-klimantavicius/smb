@@ -24,6 +24,8 @@ public enum CreateDisposition : uint
 
 public sealed record OpenOptions(string Path, uint Disposition, bool CreateDir = false, bool Append = false)
 {
+    internal bool WriteDataRequested { get; init; }
+
     /// <summary>Creates options with an empty path and the supersede disposition.</summary>
     public OpenOptions() : this(string.Empty, CreateDisposition.Supersede) { }
 
@@ -148,6 +150,9 @@ public interface IHandle
     void Close(CancellationToken cancellationToken = default);
     FileInfo Stat(CancellationToken cancellationToken = default);
     IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken = default);
+
+    /// <summary>Flushes buffered file data to backing storage when the handle supports it.</summary>
+    void Flush(CancellationToken cancellationToken = default) { }
 
     /// <summary>Enumerates using the supplied pattern bytes, including non-UTF-8 filename bytes on Linux.</summary>
     /// <remarks>The default implementation forwards valid UTF-8 patterns to the text overload.</remarks>

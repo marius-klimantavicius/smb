@@ -76,8 +76,7 @@ internal sealed partial class ServerConnection
             case CmdSetInfo:
                 return SetInfo(message, connected, output, cancellationToken);
             case CmdFlush:
-                FlushResponseAppend(output);
-                return StatusSuccess;
+                return Flush(message, connected, output, cancellationToken);
             case CmdLock:
                 return Lock(message, connected, output);
             case CmdIoctl:
@@ -94,8 +93,60 @@ internal sealed partial class ServerConnection
     private ushort NegotiateSecurityMode =>
         options.RequireSigning ? (ushort)(SigningEnabled | SigningRequired) : SigningEnabled;
 
+    private bool MultiProtocolNegotiate(ReadOnlySpan<byte> request)
+    {
+        // SMB_COM_NEGOTIATE is the only SMB1-format request used here. Its parameter words are empty.
+        if (request.Length < MultiProtocolDialectOffset || ReadUInt32LittleEndian(request) != 0x424d53ff ||
+            request[4] != 0x72 || (request[9] & 0x80) != 0 || request[Smb1HeaderSize] != 0 ||
+            ReadUInt16LittleEndian(request[(Smb1HeaderSize + 1)..]) != request.Length - MultiProtocolDialectOffset)
+            return false;
+
+        bool offersWildcard = false, offersSmb202 = false;
+        var dialects = request[MultiProtocolDialectOffset..];
+        while (!dialects.IsEmpty)
+        {
+            if (dialects[0] != 0x02)
+                return false;
+            int end = dialects.IndexOf((byte)0);
+            if (end <= 1)
+                return false;
+            var name = dialects[1..end];
+            offersWildcard |= name.SequenceEqual("SMB 2.???"u8);
+            offersSmb202 |= name.SequenceEqual("SMB 2.002"u8);
+            dialects = dialects[(end + 1)..];
+        }
+
+        if (offersWildcard && options.MaximumDialect >= (options.RequireEncryption ? DialectSMB30 : DialectSMB21))
+            negotiateDialect = DialectWildcard;
+        else if (offersSmb202 && !options.RequireEncryption && options.MaximumDialect >= DialectSMB202)
+            negotiateDialect = DialectSMB202;
+        else
+            return false;
+
+        output.ResetWrittenCount();
+        var header = Header.Create(CmdNegotiate);
+        header.Flags = FlagServerToRedir;
+        // Message ID 0 was consumed by the wrapper. Grant the sequence number for the next request.
+        header.Credit = 1;
+        header.Append(output);
+        new NegotiateResponse
+        {
+            SecurityMode = NegotiateSecurityMode,
+            DialectRevision = negotiateDialect,
+            ServerGuid = server.ServerGuid,
+            Capabilities = negotiateDialect == DialectWildcard ? CapLargeMTU : 0,
+            MaxTransactSize = MaximumTransactSize,
+            MaxReadSize = negotiateDialect == DialectWildcard ? MaximumReadSize : MaximumTransactSize,
+            MaxWriteSize = negotiateDialect == DialectWildcard ? MaximumWriteSize : MaximumTransactSize,
+            SystemTime = TimeToFiletime(DateTimeOffset.UtcNow)
+        }.Append(output);
+        return true;
+    }
+
     private uint Negotiate(ReadOnlyMemory<byte> message, ArrayBufferWriter<byte> output)
     {
+        if (negotiateDialect is not (0 or DialectWildcard))
+            return Error(output, StatusInvalidParameter);
         var request = new NegotiateRequest();
         var offers = request.ParseWithDialectView(message[HeaderSize..]);
         ushort dialect = 0;
@@ -107,6 +158,7 @@ internal sealed partial class ServerConnection
         }
         if (dialect == 0 || (options.RequireEncryption && dialect < DialectSMB30))
             return Error(output, StatusNotSupported);
+        negotiateDialect = dialect;
 
         var contexts = new List<NegotiateContext>();
         if (options.RequireEncryption)
@@ -245,7 +297,7 @@ internal sealed partial class ServerConnection
         session.Trees.Add(header.TreeId, new Tree(share));
         new TreeConnectResponse
         {
-            ShareType = ShareTypeDisk,
+            ShareType = share.Backend is PipeBackend ? ShareTypePipe : ShareTypeDisk,
             ShareFlags = 0x30,
             MaximalAccess = 0x001f01ff
         }.Append(output);
@@ -258,7 +310,12 @@ internal sealed partial class ServerConnection
         var request = new CreateRequest();
         request.Parse(message);
         string name = Utf16FromBytes(request.Name.Span);
-        var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0);
+        // FILE_WRITE_DATA, GENERIC_WRITE, or GENERIC_ALL.
+        const uint writeDataAccess = 0x5000_0002;
+        var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0)
+        {
+            WriteDataRequested = (request.DesiredAccess & writeDataAccess) != 0
+        };
         IHandle handle;
         try { handle = tree.Share.Backend.Open(options, cancellationToken); }
         catch (Exception error) when (IsBackendError(error, cancellationToken))
@@ -413,6 +470,23 @@ internal sealed partial class ServerConnection
         if (length == 0)
             return Error(output, StatusEndOfFile);
         ReadResponseSetCount(output, response.Span, length);
+        return StatusSuccess;
+    }
+
+    private static uint Flush(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+        CancellationToken cancellationToken)
+    {
+        ReadOnlySpan<byte> body = message.Span[HeaderSize..];
+        if (body.Length < 24 || ReadUInt16LittleEndian(body) != 24)
+            return Error(output, StatusInvalidParameter);
+        if (!tree.Opens.TryGetValue(new WireId(body[8..24]), out var open))
+            return Error(output, StatusInvalidHandle);
+        try { open.Handle.Flush(cancellationToken); }
+        catch (Exception error) when (IsBackendError(error, cancellationToken))
+        {
+            return Error(output, ToStatus(error));
+        }
+        FlushResponseAppend(output);
         return StatusSuccess;
     }
 
@@ -727,6 +801,9 @@ internal sealed partial class ServerConnection
         ReadOnlySpan<byte> result = [];
         switch (request.CtlCode)
         {
+            case FSCTLDfsGetReferrals:
+            case FSCTLDfsGetReferralsEx:
+                return Error(output, StatusFsDriverRequired);
             case FSCTLValidateNegotiateInfo:
                 byte[] validation = new byte[24];
                 WriteUInt32LittleEndian(validation, CapLargeMTU);

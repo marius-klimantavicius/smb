@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using Smb.Authentication;
 using Smb.Cryptography;
 using Smb.Server;
@@ -55,6 +56,18 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public Task<Reply> NegotiateAsync(params ushort[] dialects) =>
         NegotiateAsync(dialects, 0, default, 0);
+
+    public Task SendMultiProtocolNegotiateAsync(string dialects)
+    {
+        byte[] offers = Encoding.ASCII.GetBytes(dialects);
+        byte[] packet = new byte[35 + offers.Length];
+        WriteUInt32LittleEndian(packet, 0x424d53ff);
+        packet[4] = 0x72;
+        WriteUInt16LittleEndian(packet.AsSpan(33), (ushort)offers.Length);
+        offers.CopyTo(packet, 35);
+        messageId++;
+        return WritePacketAsync(packet);
+    }
 
     public Task<Reply> NegotiateAsync(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities,
         uint expectedStatus = StatusSuccess)
@@ -159,6 +172,9 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public Task<Reply> CloseAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
         SendAsync(CmdClose, CloseBody(fileId), expectedStatus: expectedStatus);
+
+    public Task<Reply> FlushAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
+        SendAsync(CmdFlush, CloseBody(fileId), expectedStatus: expectedStatus);
 
     public Task<Reply> DirectoryAsync(WireId fileId, string pattern, uint expectedStatus = StatusSuccess, byte flags = 0,
         uint outputLength = 4096, byte infoClass = FileDirectoryInformation)

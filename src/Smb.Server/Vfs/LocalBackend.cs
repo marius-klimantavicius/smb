@@ -100,8 +100,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 _ when append => FileMode.OpenOrCreate,
                 _ => FileMode.Open
             };
-            bool readOnly = options.CreateDir || disposition is CreateDisposition.Create or CreateDisposition.Supersede;
-            // Go opens with O_RDONLY for these dispositions. Windows also grants write access with O_CREAT.
+            bool readOnly = options.CreateDir ||
+                (!options.WriteDataRequested && disposition is CreateDisposition.Create or CreateDisposition.Supersede);
+            // Without an SMB request for write access, keep the local disposition's Go behavior.
             bool readOnlyHandle = readOnly && (mode == FileMode.Open || !OperatingSystem.IsWindows());
             var streamOptions = new FileStreamOptions
             {
@@ -523,6 +524,17 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             catch (IOException error) when (file is null)
             {
                 throw DirectoryIoError("write", error);
+            }
+        }
+
+        public void Flush(CancellationToken cancellationToken)
+        {
+            lock (paths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                CheckOpen("flush");
+                if (!readOnlyHandle)
+                    file?.Flush(flushToDisk: true);
             }
         }
 

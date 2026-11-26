@@ -75,10 +75,12 @@ using (NtlmInitiator rawClient = CreateClient(ntHash: NtlmCrypto.ComputeNtHash(E
 {
     NtlmServer rawServer = server.Clone();
     AcceptResult rawChallenge = await rawServer.AcceptAsync(rawClient.Negotiate());
-    byte[] innerChallenge = SpnegoToken.DecodeResponse(rawChallenge.OutputToken!).Token!;
-    byte[] rawAuthenticate = rawClient.Authenticate(innerChallenge);
+    byte[] rawAuthenticate = rawClient.Authenticate(rawChallenge.OutputToken!);
+    Require(rawClient.Session!.TargetInfo is { NetBiosComputerName: ServerName, NetBiosDomainName: ServerName },
+        "raw NTLM target info includes both NetBIOS names");
     AcceptResult rawResult = await rawServer.AcceptAsync(rawAuthenticate);
     Equal(rawClient.SessionKey!, rawResult.SessionKey!, "raw NTLM key agreement using NT hash credentials");
+    Require(rawResult.OutputToken is null, "raw NTLM has no final token");
     rawClient.Complete([]);
 }
 
@@ -99,8 +101,7 @@ await ThrowsAsync<LogonFailedException>(
 var tamperedServer = server.Clone();
 using var tamperedClient = CreateClient();
 AcceptResult tamperChallenge = await tamperedServer.AcceptAsync(tamperedClient.Negotiate());
-byte[] tamperInnerChallenge = SpnegoToken.DecodeResponse(tamperChallenge.OutputToken!).Token!;
-byte[] tamperAuthenticate = tamperedClient.Authenticate(tamperInnerChallenge);
+byte[] tamperAuthenticate = tamperedClient.Authenticate(tamperChallenge.OutputToken!);
 byte[] originalAuthenticate = tamperAuthenticate.ToArray();
 tamperAuthenticate[72] ^= 0x80;
 await ThrowsAsync<LogonFailedException>(() => tamperedServer.AcceptAsync(tamperAuthenticate), "tampered transcript MIC");

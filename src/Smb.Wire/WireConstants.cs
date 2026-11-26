@@ -125,6 +125,7 @@ public static class WireConstants
     public const uint LockFlagFailImmediately = 0x00000010;
 
     public const uint FSCTLDfsGetReferrals = 0x00060194;
+    public const uint FSCTLDfsGetReferralsEx = 0x000601B0;
     public const uint FSCTLSrvCopychunk = 0x001440F2;
     public const uint FSCTLSrvEnumerateSnapshots = 0x00144064;
     public const uint FSCTLSrvRequestResumeKey = 0x00140078;
@@ -140,6 +141,7 @@ public static class WireConstants
     public const uint StatusInvalidHandle = 0xC0000008;
     public const uint StatusNotImplemented = 0xC0000002;
     public const uint StatusInvalidParameter = 0xC000000D;
+    public const uint StatusFsDriverRequired = 0xC000019C;
     public const uint StatusNoSuchFile = 0xC000000F;
     public const uint StatusInvalidDeviceRequest = 0xC0000010;
     public const uint StatusEndOfFile = 0xC0000011;

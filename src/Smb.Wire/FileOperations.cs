@@ -243,12 +243,15 @@ public sealed class QueryInfoRequest
     public void Parse(ReadOnlyMemory<byte> message)
     {
         var bytes = message.Span;
-        if (bytes.Length < HeaderSize + 41)
-            throw new WireFormatException($"wire: query_info needs {HeaderSize + 41} bytes");
+        const int fixedSize = 40;
+        if (bytes.Length < HeaderSize + fixedSize)
+            throw new WireFormatException($"wire: query_info needs {HeaderSize + fixedSize} bytes");
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 41)
             throw new WireFormatException($"wire: query_info StructureSize = {structureSize}, want 41");
+        if (b.Length == fixedSize && U32(b[12..16]) != 0)
+            throw new WireFormatException("wire: query_info input buffer missing");
         InfoType = b[2];
         FileInfoClass = b[3];
         OutputBufferLength = U32(b[4..8]);
