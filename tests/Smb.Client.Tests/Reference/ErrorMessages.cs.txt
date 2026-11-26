@@ -1,0 +1,44 @@
+using Smb.Client;
+using static Smb.Wire.WireConstants;
+
+const string changed = "changed %s";
+var internalError = new SmbInternalException();
+var invalidResponse = new SmbInvalidResponseException();
+if (internalError.RawMessage != string.Empty || invalidResponse.RawMessage != string.Empty ||
+    invalidResponse.InnerException is not null)
+    throw new InvalidOperationException("Unexpected initial text or cause.");
+
+Console.WriteLine($"internal initial\t{internalError.Message}");
+internalError.RawMessage = changed;
+Console.WriteLine($"internal changed\t{internalError.Message}");
+internalError.RawMessage = string.Empty;
+Console.WriteLine($"internal reset\t{internalError.Message}");
+
+Console.WriteLine($"invalid response initial\t{invalidResponse.Message}");
+invalidResponse.RawMessage = changed;
+Console.WriteLine($"invalid response changed\t{invalidResponse.Message}");
+invalidResponse.RawMessage = string.Empty;
+Console.WriteLine($"invalid response reset\t{invalidResponse.Message}");
+
+var response = new SmbResponseException();
+if (response.ErrorData.Count != 0)
+    throw new InvalidOperationException("Unexpected initial error data.");
+PrintResponse("initial");
+response.Status = StatusAccessDenied;
+PrintResponse("known");
+response.Status = 0xDEADBEEF;
+PrintResponse("unknown");
+response.Status = 0;
+PrintResponse("reset");
+
+var cause = new IOException("cause");
+ReadOnlyMemory<byte>[] data = [new byte[] { 1, 2 }];
+var legacyInternal = new SmbInternalException("old");
+var legacyInvalid = new SmbInvalidResponseException("old", cause);
+var legacyResponse = new SmbResponseException(StatusAccessDenied, data);
+if (legacyInternal.RawMessage != "old" || legacyInvalid.RawMessage != "old" ||
+    !ReferenceEquals(cause, legacyInvalid.InnerException) || legacyResponse.Status != StatusAccessDenied ||
+    !ReferenceEquals(data, legacyResponse.ErrorData))
+    throw new InvalidOperationException("Unexpected state from an existing constructor.");
+
+void PrintResponse(string stage) => Console.WriteLine($"response {stage} {response.Status:x8}\t{response.Message}");

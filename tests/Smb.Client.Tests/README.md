@@ -10,6 +10,10 @@ dotnet run --project tests/Smb.Client.Tests
 
 The loopback checks exercise cancellation with one credit, including requests that receive an interim credit grant. They verify remote handle cleanup after cancellation, QUERY_DIRECTORY paging as grants change, and QUERY_INFO and IOCTL output windows with small grants. The clean EOF case distinguishes an SMB end-of-file response from closure of the transport.
 
+## Error messages
+
+Run `python3 tests/Smb.Client.Tests/Reference/run-error-messages.py` to compare zero-value errors and subsequent edits against go-smb2 v1.1.0. The separately compiled consumer restores only `Smb.Client` and its dependencies from a fresh local NuGet feed. The comparison checks the exact messages for status zero, `STATUS_ACCESS_DENIED`, and the unknown code `0xDEADBEEF`, reusing the codes from the existing status checks. [Go probe](Reference/probe-go-error-messages.go) · [NuGet consumer](Reference/ErrorMessages.cs.txt)
+
 ## Path helpers
 
 The public byte separator predicate matches go-smb2 v1.1.0 on all 256 inputs. A separate NuGet consumer also inferred the delegate type for the existing character predicate. The path comparison covered all three-part combinations of 17 components with normalization enabled and disabled (9,826 rows). The components included the empty string, dots, both slash styles, a drive prefix, a range, wildcards, Unicode, a newline and a null character. Go and C# agreed on base, directory, normalized path and pattern, split components, simplified pattern, validation, and the result or error of matching against `name`. [Managed path checks](Program.cs) · [Matcher boundary checks](HelperTests.cs)

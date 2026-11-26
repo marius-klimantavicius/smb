@@ -12,6 +12,8 @@ public sealed class SmbTransportException(Exception? cause = null)
 
 public sealed class SmbInternalException(string message) : IOException
 {
+    public SmbInternalException() : this(string.Empty) { }
+
     /// <summary>The unprefixed error text.</summary>
     public string RawMessage { get; set; } = message;
     public override string Message => $"internal error: {RawMessage}";
@@ -20,6 +22,8 @@ public sealed class SmbInternalException(string message) : IOException
 public sealed class SmbInvalidResponseException(string message, Exception? cause = null)
     : IOException(null, cause)
 {
+    public SmbInvalidResponseException() : this(string.Empty) { }
+
     /// <summary>The unprefixed error text.</summary>
     public string RawMessage { get; set; } = message;
     public override string Message => $"invalid response error: {RawMessage}";
@@ -29,6 +33,8 @@ public sealed class SmbInvalidResponseException(string message, Exception? cause
 public sealed class SmbResponseException(uint status, IReadOnlyList<ReadOnlyMemory<byte>>? errorData = null)
     : IOException
 {
+    public SmbResponseException() : this(0) { }
+
     /// <summary>The raw NTSTATUS code.</summary>
     public uint Status { get; set; } = status;
     public IReadOnlyList<ReadOnlyMemory<byte>> ErrorData { get; } = errorData ?? [];
