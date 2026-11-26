@@ -380,6 +380,8 @@ if (!ReferenceEquals(echoed, echoInput) || echoed is not [8] || pipeRequest[0] !
     throw new InvalidOperationException("Expected the echo reply to use the callback's copy of the request.");
 if (echoProcessor.ProcessPipeOrNull([]) is not null || echoInput is not null)
     throw new InvalidOperationException("Expected an empty transaction to pass null to the echo callback.");
+if (echoHandle.WriteWithResult(0, pipeRequest) != new HandleWriteResult(pipeRequest.Length, null))
+    throw new InvalidOperationException("Unexpected count for a direct pipe write.");
 echoHandle.Close();
 var cause = new System.IO.EndOfStreamException();
 var partialRead = new HandleIoException(2, cause);

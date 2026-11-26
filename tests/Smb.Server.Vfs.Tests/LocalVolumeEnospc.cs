@@ -23,16 +23,10 @@ internal static class LocalVolumeEnospc
 
         void CheckFull(string phase, int offset, ReadOnlySpan<byte> payload)
         {
-            try
-            {
-                int count = handle.Write(offset, payload);
-                throw new InvalidOperationException($"{phase} returned {count} instead of ENOSPC.");
-            }
-            catch (IOException error) when (error.HResult == noSpace)
-            {
-                string count = error is HandleIoException result ? $"{result.BytesTransferred}" : "unavailable";
-                Console.WriteLine($"{phase}: {error.GetType().FullName}, HResult={error.HResult}, count={count}");
-            }
+            var result = handle.WriteWithResult(offset, payload);
+            if (result.BytesWritten != 0 || result.Error is not IOException { HResult: noSpace } error)
+                throw new InvalidOperationException($"{phase} returned {result} instead of zero with ENOSPC.");
+            Console.WriteLine($"{phase}: {error.GetType().FullName}, HResult={error.HResult}, count={result.BytesWritten}");
             CheckStored(2 * block);
             Console.WriteLine($"{phase}: stored={2 * block}, exact bytes verified");
         }
@@ -45,11 +39,11 @@ internal static class LocalVolumeEnospc
             CheckFull("partial", block, expected.AsSpan(block));
             CheckFull("zero progress", 2 * block, expected.AsSpan(2 * block));
             backend.Remove("filler");
-            int count = handle.Write(2 * block, expected.AsSpan(2 * block));
-            if (count != block)
-                throw new IOException("The retry WRITE returned a short count.");
+            var retry = handle.WriteWithResult(2 * block, expected.AsSpan(2 * block));
+            if (retry != new HandleWriteResult(block, null))
+                throw new IOException($"Unexpected retry WRITE result: {retry}");
             CheckStored(3 * block);
-            Console.WriteLine($"retry: count={count}, stored={3 * block}, exact bytes verified");
+            Console.WriteLine($"retry: count={retry.BytesWritten}, stored={3 * block}, exact bytes verified");
         }
         finally
         {

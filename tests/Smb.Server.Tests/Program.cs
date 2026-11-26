@@ -382,6 +382,13 @@ static async Task AliasDeleteOnClose()
 
 static async Task BackendFailures()
 {
+    var direct = new WriteResultHandle();
+    Check(direct.WriteWithResult(0, "abc"u8) == new HandleWriteResult(2, null));
+    Check(direct.WriteWithResult(2, "c"u8) == new HandleWriteResult(0, null));
+    var partial = direct.WriteWithResult(4, "xy"u8);
+    Check(partial.BytesWritten == 1 && ReferenceEquals(partial.Error, direct.PartialError));
+    Check(direct.WriteWithResult(6, "z"u8) is { BytesWritten: 0, Error: EndOfStreamException });
+
     await using var server = Start(new CustomErrorBackend());
     await using var client = await Peer.ConnectGuestAsync(server);
     await client.TreeConnectAsync("share");

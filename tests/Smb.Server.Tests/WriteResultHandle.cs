@@ -7,6 +7,7 @@ internal sealed class WriteResultHandle : IHandle
     private readonly byte[] file = "........\0"u8.ToArray();
     private bool returnZero = true;
     private bool failAfterPrefix = true;
+    internal AggregateException PartialError { get; } = new(new EndOfStreamException(), new FileNotFoundException());
 
     public FileInfo Stat(CancellationToken cancellationToken)
     {
@@ -26,7 +27,7 @@ internal sealed class WriteResultHandle : IHandle
         {
             failAfterPrefix = false;
             file[4] = buffer[0];
-            throw new HandleIoException(1, new AggregateException(new EndOfStreamException(), new FileNotFoundException()));
+            throw new HandleIoException(1, PartialError);
         }
         if (offset == 5 && buffer.Length > 1)
         {
