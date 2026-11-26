@@ -677,8 +677,8 @@ internal static partial class ResponseBufferTests
         await peer.RespondCreateAsync(token, creditGrant: 2, expectedPath: "link");
         Message ioctl = await peer.ReceiveAsync(CmdIoctl, token);
         ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(ioctl.Body);
-        // The four credits retained from the handshake grow to five after CREATE grants two.
-        AssertWindow(ioctl, request.MaxOutputResponse, credits: 5, 5 * bytesPerCredit);
+        // Four handshake credits plus one from TREE_CONNECT and a net gain of one from CREATE.
+        AssertWindow(ioctl, request.MaxOutputResponse, credits: 6, 6 * bytesPerCredit);
         if (request.ControlCode != ClientFileWire.GetReparsePoint || !request.Input.IsEmpty)
             throw new InvalidOperationException("Expected a GET_REPARSE_POINT request without input data.");
         byte[] reparse = ClientFileWire.EncodeSymlink("target", "target", relative: true);
@@ -693,7 +693,7 @@ internal static partial class ResponseBufferTests
         SmbFile directory = await open;
         Task<SmbFileStat> stat = directory.StatAsync(token);
         Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
-        AssertWindow(query, U32(query.Body.Span[4..]), credits: 2, 2 * bytesPerCredit);
+        AssertWindow(query, U32(query.Body.Span[4..]), credits: 3, 3 * bytesPerCredit);
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token, creditGrant: 2);
         await stat;
 
@@ -705,7 +705,7 @@ internal static partial class ResponseBufferTests
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(page.WrittenMemory), token);
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
         AssertWindow(query, U32(query.Body.Span[28..]), credits: 1, bytesPerCredit);
-        await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
+        await peer.RespondErrorAsync(query, StatusNoMoreFiles, token, creditGrant: 0);
         if (!(await names).SequenceEqual(["entry"]))
             throw new InvalidOperationException("Changing the window between pages lost a directory entry.");
         Task close = directory.CloseAsync(token);

@@ -30,7 +30,7 @@ func TestDialerReconfiguration(t *testing.T) {
 	template = smb.Negotiator{ClientGuid: explicit, SpecifiedDialect: w.SMB202}
 	defaultCredits := dialCredits{[]uint16{1}, 126, 1, 126, 1, 126, 0}
 	smallCredits := dialCredits{[]uint16{1}, 5, 1, 5, 1, 5, 0}
-	generated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first, false)
+	generated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first, false, false)
 	if dialer.Negotiator.ClientGuid != zero {
 		t.Fatal("generated GUID was stored")
 	}
@@ -40,16 +40,16 @@ func TestDialerReconfiguration(t *testing.T) {
 	dialer.Negotiator.SpecifiedDialect = w.SMB202
 	dialer.Negotiator.RequireMessageSigning = false
 	dialer.Negotiator.ClientGuid = explicit
-	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second, false)
+	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second, false, false)
 
 	dialer.Negotiator = template
 	template.ClientGuid = zero
-	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second, false)
+	checkReconfiguredDial(t, &dialer, w.SMB202, w.SMB2_NEGOTIATE_SIGNING_ENABLED, smallCredits, explicit, second, false, false)
 
 	dialer.MaxCreditBalance = 0
 	dialer.Negotiator = smb.Negotiator{SpecifiedDialect: w.SMB210, RequireMessageSigning: true}
 	dialer.Initiator = first
-	regenerated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first, false)
+	regenerated := checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, defaultCredits, zero, first, false, false)
 	if regenerated == generated || dialer.Negotiator.ClientGuid != zero {
 		t.Fatal("expected a fresh wire GUID and a zero stored GUID")
 	}
@@ -88,16 +88,27 @@ func TestDialerCreditRequests(t *testing.T) {
 				Initiator:        first,
 			}
 			checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED, tc.credits, [16]byte{}, first,
-				tc.cancelFinalSetup)
+				tc.cancelFinalSetup, false)
 			if len(tc.credits.negotiateGrants) > 1 {
 				if dialer.Negotiator.SpecifiedDialect != w.SMB210 {
 					t.Fatalf("dialer dialect after wildcard: %x", dialer.Negotiator.SpecifiedDialect)
 				}
 				checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED,
-					dialCredits{[]uint16{1}, 5, 1, 5, 1, 5, 0}, [16]byte{}, first, false)
+					dialCredits{[]uint16{1}, 5, 1, 5, 1, 5, 0}, [16]byte{}, first, false, false)
 			}
 		})
 	}
+}
+
+func TestDialerLifecycleCreditRequests(t *testing.T) {
+	account := &smb.NTLMInitiator{User: "first", Password: "first-password", Domain: "FIXTURE"}
+	dialer := smb.Dialer{
+		MaxCreditBalance: 1,
+		Negotiator:       smb.Negotiator{SpecifiedDialect: w.SMB210, RequireMessageSigning: true},
+		Initiator:        account,
+	}
+	checkReconfiguredDial(t, &dialer, w.SMB210, w.SMB2_NEGOTIATE_SIGNING_REQUIRED,
+		dialCredits{[]uint16{1}, 1, 1, 1, 1, 1, 0}, [16]byte{}, account, false, true)
 }
 
 type dialCredits struct {
@@ -111,7 +122,7 @@ type dialCredits struct {
 }
 
 func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing uint16, credits dialCredits, guid [16]byte,
-	account *smb.NTLMInitiator, cancelFinalSetup bool) [16]byte {
+	account *smb.NTLMInitiator, cancelFinalSetup, checkLifecycle bool) [16]byte {
 	t.Helper()
 	const sessionID, treeID, fileOffset = 13, 17, 7
 	const sharePath, fileName = `\\fixture\share`, "credits.bin"
@@ -252,8 +263,25 @@ func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing ui
 		}
 		replySigned(setup, credits.finalGrant, &w.SessionSetupResponse{})
 
-		logoffRequest := credits.firstOperationRequest
-		if credits.ioCredits != 0 {
+		logoffRequest, logoffGrant := credits.firstOperationRequest, uint16(1)
+		if checkLifecycle {
+			checkTree := func(tree uint32, connectRequest, connectGrant, createRequest uint16) {
+				replySigned(receiveSigned(w.SMB2_TREE_CONNECT, connectRequest, 1, 0), connectGrant,
+					&w.TreeConnectResponse{PacketHeader: w.PacketHeader{TreeId: tree}, ShareType: w.SMB2_SHARE_TYPE_DISK})
+				fileID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
+				now := &w.Filetime{}
+				replySigned(receiveSigned(w.SMB2_CREATE, createRequest, 1, tree), 0, &w.CreateResponse{
+					FileId: fileID, CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+				})
+				replySigned(receiveSigned(w.SMB2_CLOSE, createRequest+1, 1, tree), 0, &w.CloseResponse{
+					CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+				})
+				replySigned(receiveSigned(w.SMB2_TREE_DISCONNECT, createRequest+2, 1, tree), 0, &treeDisconnectResponse{})
+			}
+			checkTree(treeID, 1, 0, 2)
+			checkTree(treeID+1, 5, 1, 5)
+			logoffRequest, logoffGrant = 8, 0
+		} else if credits.ioCredits != 0 {
 			tree := receiveSigned(w.SMB2_TREE_CONNECT, credits.firstOperationRequest, 1, 0)
 			if mount := w.TreeConnectRequestDecoder(tree.Data()); mount.Path() != sharePath {
 				t.Errorf("TREE_CONNECT path %q", mount.Path())
@@ -304,7 +332,7 @@ func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing ui
 			replySigned(receiveSigned(w.SMB2_TREE_DISCONNECT, 1, 1, treeID), 1, &treeDisconnectResponse{})
 			logoffRequest = 1
 		}
-		replySigned(receiveSigned(w.SMB2_LOGOFF, logoffRequest, 1, 0), 1, &w.LogoffResponse{})
+		replySigned(receiveSigned(w.SMB2_LOGOFF, logoffRequest, 1, 0), logoffGrant, &w.LogoffResponse{})
 		observed <- wireGuid
 	}()
 
@@ -319,7 +347,23 @@ func checkReconfiguredDial(t *testing.T, dialer *smb.Dialer, dialect, signing ui
 	if err != nil {
 		t.Fatal(err)
 	}
-	if credits.ioCredits != 0 {
+	if checkLifecycle {
+		for i := 0; i < 2; i++ {
+			share, err := session.Mount(sharePath)
+			check(err)
+			file, err := share.Create(fileName)
+			check(err)
+			wait, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+			_, err = share.WithContext(wait).Create("blocked.bin")
+			cancel()
+			var contextError *smb.ContextError
+			if !errors.As(err, &contextError) || !errors.Is(contextError.Err, context.DeadlineExceeded) {
+				t.Fatalf("CREATE should wait on the empty credit balance, got %v", err)
+			}
+			check(file.Close())
+			check(share.Umount())
+		}
+	} else if credits.ioCredits != 0 {
 		share, err := session.Mount(sharePath)
 		if err != nil {
 			t.Fatal(err)

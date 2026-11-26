@@ -74,13 +74,14 @@ await CheckGrantsAsync(1, zeroChallenge);
 await CheckGrantsAsync(1, new(2, 3, 4, [0], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 1));
 await CheckGrantsAsync(7, new(1, 1, 2, [9], ChallengeGrant: 2, FinalGrant: 0, IoCredits: 7));
 await CheckGrantsAsync(7, new(1, 2, 3, [0, 6], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 7));
+await CheckGrantsAsync(1, new(1, 1, 1, [1]), checkLifecycle: true);
 using (var cancelFinalSetup = new CancellationTokenSource())
     await CheckGrantsAsync(1, zeroChallenge, cancelFinalSetup);
 
 Console.WriteLine("SMB dialer consumer checks passed");
 
 async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTokenSource? cancelFinalSetup = null,
-    bool editDuringFallback = false)
+    bool editDuringFallback = false, bool checkLifecycle = false)
 {
     var offered = credits.NegotiateGrants.Length == 1 ? SmbDialect.Smb210 : SmbDialect.Smb202;
     var creditDialer = new Dialer
@@ -92,7 +93,7 @@ async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTok
     await CheckDialAsync(first with { Credits = credits }, listener =>
         creditDialer.ConnectAsync("127.0.0.1", Port(listener), cancelFinalSetup?.Token ?? token),
         duringNegotiation: editDuringFallback ? () => creditDialer.Negotiator.SpecifiedDialect = SmbDialect.Smb300 : null,
-        cancelFinalSetup: cancelFinalSetup);
+        cancelFinalSetup: cancelFinalSetup, checkLifecycle: checkLifecycle);
     if (credits.NegotiateGrants.Length > 1)
     {
         SmbDialect next = editDuringFallback ? SmbDialect.Smb300 : SmbDialect.Smb210;
@@ -104,7 +105,8 @@ async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTok
 }
 
 async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<SmbSession>> start,
-    Action? duringNegotiation = null, bool corruptSignature = false, CancellationTokenSource? cancelFinalSetup = null)
+    Action? duringNegotiation = null, bool corruptSignature = false, CancellationTokenSource? cancelFinalSetup = null,
+    bool checkLifecycle = false)
 {
     const ulong sessionId = 13;
     const int bytesPerCredit = 64 * 1024;
@@ -208,13 +210,70 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
 
     await using SmbSession session = await dialing;
     Require(session.Dialect == expected.Dialect && session.RequiresSigning == expected.SigningRequired, "session settings");
-    if (credits.IoCredits != 0)
-        await CheckFileIoAsync();
-    Task logoff = session.LogoffAsync(token);
-    var (logoffHeader, _) = await ReceiveSignedAsync(CmdLogoff, credits.IoCredits == 0 ? credits.FirstOperationRequest : (ushort)1);
-    await RespondAsync(logoffHeader, new LogoffResponse().Append, signer: signer);
-    await logoff;
+    if (checkLifecycle)
+    {
+        await CheckLifecycleAsync();
+        await LogoffAsync(request: 8, grant: 0);
+    }
+    else
+    {
+        if (credits.IoCredits != 0)
+            await CheckFileIoAsync();
+        await LogoffAsync(credits.IoCredits == 0 ? credits.FirstOperationRequest : (ushort)1, grant: 1);
+    }
     return wireGuid;
+
+    async Task LogoffAsync(ushort request, ushort grant)
+    {
+        Task logoff = session.LogoffAsync(token);
+        var (header, _) = await ReceiveSignedAsync(CmdLogoff, request);
+        await RespondAsync(header, new LogoffResponse().Append, signer: signer, grant: grant);
+        await logoff;
+    }
+
+    async Task CheckLifecycleAsync()
+    {
+        WireId fileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        await CheckTreeAsync(treeId: 17, connectRequest: 1, connectGrant: 0, createRequest: 2);
+        await CheckTreeAsync(treeId: 18, connectRequest: 5, connectGrant: 1, createRequest: 5);
+
+        async Task CheckTreeAsync(uint treeId, ushort connectRequest, ushort connectGrant, ushort createRequest)
+        {
+            Task<SmbShare> mounting = session.MountAsync(@"\\fixture\share", token);
+            var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect, connectRequest);
+            await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
+                signer: signer, grant: connectGrant, tree: treeId);
+            SmbShare share = await mounting;
+
+            Task<SmbFile> creating = share.CreateAsync("credits.bin", token);
+            var (create, _) = await ReceiveSignedAsync(CmdCreate, createRequest, tree: treeId);
+            await RespondAsync(create, new CreateResponse { FileId = fileId }.Append, signer: signer, grant: 0);
+            SmbFile file = await creating;
+
+            using var stop = new CancellationTokenSource();
+            Task<SmbFile> waiting = share.CreateAsync("blocked.bin", stop.Token);
+            stop.Cancel();
+            try
+            {
+                await waiting.WaitAsync(token);
+                throw new InvalidOperationException("CREATE should wait on the empty credit balance.");
+            }
+            catch (SmbPathException error) when (error.InnerException is SmbContextException context &&
+                context.CancellationToken == stop.Token && !context.IsTimeout)
+            {
+            }
+
+            Task closing = file.CloseAsync(token);
+            var (closeHeader, _) = await ReceiveSignedAsync(CmdClose, (ushort)(createRequest + 1), tree: treeId);
+            await RespondAsync(closeHeader, new CloseResponse().Append, signer: signer, grant: 0);
+            await closing;
+
+            Task unmounting = share.UnmountAsync(token);
+            var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, (ushort)(createRequest + 2), tree: treeId);
+            await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer, grant: 0);
+            await unmounting;
+        }
+    }
 
     async Task CheckFileIoAsync()
     {

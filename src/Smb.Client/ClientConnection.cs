@@ -144,8 +144,8 @@ internal sealed class ClientConnection : IAsyncDisposable
         OutstandingRequest? request = null;
         try
         {
-            // The handshake charges one on the wire and leaves the startup balance available.
-            if (command is not (CmdNegotiate or CmdSessionSetup))
+            // The handshake and lifecycle commands charge one on the wire without borrowing from the local balance.
+            if (command is not (CmdNegotiate or CmdSessionSetup or CmdTreeConnect or CmdTreeDisconnect or CmdLogoff or CmdClose))
                 borrowed = await credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
             ushort charge = Math.Max((ushort)1, borrowed);
             await writeGate.WaitAsync(operation.Token).ConfigureAwait(false);

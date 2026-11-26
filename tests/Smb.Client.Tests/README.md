@@ -59,8 +59,16 @@ mkdir -p cmd/dialer-reconfiguration
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/dialer-reconfiguration_test.go" cmd/dialer-reconfiguration/
-GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialer(Reconfiguration|CreditRequests)$' -v -count=1 -timeout=20s
+GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialer(Reconfiguration|CreditRequests|LifecycleCreditRequests)$' -v -count=1 -timeout=20s
 ```
+
+### Credits for tree and session operations
+
+TREE_CONNECT, TREE_DISCONNECT, LOGOFF, and file CLOSE send a credit charge of one and advance the message ID by one without borrowing from the available balance. Their replies still add credits up to the configured maximum and carry any request shortfall into the next credit request. CREATE, READ, WRITE, and other file operations that borrow a credit can wait for a grant. A multi-credit operation uses the available loan to size its request, and the managed client caps I/O at the negotiated limits and 1 MiB. [Pinned tree operations](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/tree_conn.go#L21-L77) · [Pinned LOGOFF](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L270-L284) · [Pinned CLOSE](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1050-L1077) · [Loan and grant accounting](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L28-L76)
+
+The signed SMB 2.1 fixture caps the balance at one. The first TREE_CONNECT grants zero, so CREATE must use the existing credit. CREATE then grants zero and exhausts the balance. A subsequent CREATE waits and can be canceled without sending a frame or taking a message ID. CLOSE, TREE_DISCONNECT, and the next TREE_CONNECT all proceed with the empty balance. The second TREE_CONNECT grants one credit, which allows another CREATE. The balance is empty again for the second CLOSE, TREE_DISCONNECT, and LOGOFF. Both clients send message IDs 3 through 11, each with a charge of one. Their credit requests are `1, 2, 3, 4, 5, 5, 6, 7, 8`. On the managed `d48e5bd` base, the first CREATE stalled waiting for a grant. [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs) · [Go fixture](Reference/dialer-reconfiguration_test.go)
+
+The comparison covers ordinary synchronous replies. Two file credit differences remain visible in the source. Go compares each interim and final credit grant against the full request count. The managed client tracks the remaining request count after the first interim grant. Go also refunds the full loan when several file operations return an error, including a WRITE that receives an SMB error status. The managed client accounts for the grant on that authenticated response and refunds the unreturned loan on local cancellation. [Go receive accounting](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L732-L752) · [Go WRITE refund](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1655-L1690) · [Managed receive accounting](../../src/Smb.Client/ClientConnection.cs)
 
 ## Session logoff
 
