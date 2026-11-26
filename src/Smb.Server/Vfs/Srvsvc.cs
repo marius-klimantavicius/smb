@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Smb.Server.Vfs;
@@ -7,11 +9,18 @@ namespace Smb.Server.Vfs;
 public static class Srvsvc
 {
     /// <summary>
-    /// Creates a handler that treats null as empty and reads current entries up to the original share count.
+    /// Creates a handler over the original share range. Arrays, array segments and immutable array
+    /// builders retain the captured storage. Other lists provide their current accessible entries.
     /// </summary>
     public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares)
     {
         shares ??= [];
+        if (shares is ImmutableArray<(string Name, string Remark)>.Builder builder)
+        {
+            ReadOnlyMemory<(string Name, string Remark)> storage = ImmutableCollectionsMarshal.AsMemory(builder);
+            if (MemoryMarshal.TryGetArray(storage, out var segment))
+                shares = segment;
+        }
         int initialCount = shares.Count;
         return request => Handle(request, shares, initialCount);
     }

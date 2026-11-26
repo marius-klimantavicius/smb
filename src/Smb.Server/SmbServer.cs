@@ -71,8 +71,10 @@ public sealed class SmbServer : IAsyncDisposable
             shares[share.Name] = share;
         if (!shares.ContainsKey("IPC$"))
         {
-            var names = new List<(string Name, string Remark)> { ("IPC$", "Remote IPC") };
-            names.AddRange(registrations.Select(share => (share.Name, string.Empty)));
+            var names = new (string Name, string Remark)[registrations.Length + 1];
+            names[0] = ("IPC$", "Remote IPC");
+            for (int i = 0; i < registrations.Length; i++)
+                names[i + 1] = (registrations[i].Name, string.Empty);
             var backend = new PipeBackend();
             backend.Register("srvsvc", Srvsvc.CreateHandler(names));
             shares.Add("IPC$", new DiskShare("IPC$", backend));

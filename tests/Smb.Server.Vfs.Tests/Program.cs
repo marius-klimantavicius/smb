@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using Smb.Server.Vfs;
@@ -1638,6 +1640,19 @@ static void SrvsvcShareCapture()
     CheckResponse(segmentHandler, initial, "array segment with offset");
     storage[1] = edit;
     CheckResponse(segmentHandler, replacement, "replace in array segment");
+
+    var builder = ImmutableArray.CreateBuilder<(string, string)>(2);
+    builder.Add(first);
+    var original = ImmutableCollectionsMarshal.AsMemory(builder);
+    PipeHandler builderHandler = Srvsvc.CreateHandler(builder);
+    builder.Add(("MORE", ""));
+    builder[0] = edit;
+    CheckResponse(builderHandler, replacement, "builder edit within capacity");
+    builder.Add(("GROW", ""));
+    builder[0] = first;
+    CheckResponse(builderHandler, replacement, "builder edit after growth");
+    original.Span[0] = first;
+    CheckResponse(builderHandler, initial, "edit through original builder storage");
 
     var list = new List<(string, string)>(2) { first };
     PipeHandler listHandler = Srvsvc.CreateHandler(list);
