@@ -157,6 +157,12 @@ The authenticated example workflow compares the pinned Go and packaged .NET clie
 
 A Samba 4.19.5 comparison exercised 940 combinations of share or directory root, glob pattern, and path normalization against go-smb2 v1.1.0 and the managed client. Results and errors agreed in 932 cases, including `DirFS("docs").Glob("/*.txt")`, which returned `\hello.txt` with one leading separator. In the other eight cases Go expanded the configured `notes[1]` root into a sibling named `notes1` and received a directory query error there. The managed view stayed within its configured root and returned no matches. The loopback fixture also checks the spelling of each directory opened for `/a*/*.txt` and the precedence of a failed directory read over a delayed pattern error. [Rooted glob checks](DirFsGlobTests.cs)
 
+To reproduce the comparison on Linux, run the command below from the repository root with Python 3.10+, Docker, Go with the 1.22.2 toolchain, the .NET 10 SDK, and the Ubuntu Samba 4.19.5 image. The runner verifies the pinned Go source, builds a consumer of the local managed packages, and seeds a read-only share. It generates the original queries from 47 patterns, ten roots and two normalization modes. SHA-256 digests verify the ordered inputs and the Go results. Each managed result is checked individually. [Runner and input matrix](Reference/run-glob-reference.py) · [Build the Samba image](../../docs/interop/Linux/kernel-cifs.md#reproduction)
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-glob-reference.py kernel-cifs-samba:4.19.5
+```
+
 The eight offline root cases map to `SmbPath` and mount parsing (`TestBase`, `TestDir`, `TestValidateMountPath`, `TestSimplifyPattern`, `TestMatch`), the partial-stream copy fixtures (`TestCopyBufferPartialRead`), and the separately maintained crypto suites (`TestSign`, `TestKDF`). The remaining 13 named cases run in the Go internal crypto, NTLM and SPNEGO packages. [Managed path and packet checks](Program.cs) · [Glob and RPC checks](HelperTests.cs) · [Copy checks](CopyResultTests.cs) · [Cancellation checks](DeadlineTests.cs)
 
 ### Peer-granted credit limits

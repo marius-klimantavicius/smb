@@ -296,7 +296,7 @@ def listen(command, log):
                     process.wait()
 
 
-def build_consumer(scratch, repo):
+def build_consumer(scratch, repo, program=FIXTURE / "ClientExample.cs.txt"):
     feed = scratch / "feed"
     for package in PACKAGES:
         run(["dotnet", "pack", str(repo / "src" / package), "-c", "Release", "-o", str(feed),
@@ -316,7 +316,7 @@ def build_consumer(scratch, repo):
   </ItemGroup>
 </Project>
 """.lstrip())
-    shutil.copyfile(FIXTURE / "ClientExample.cs.txt", consumer / "Program.cs")
+    shutil.copyfile(program, consumer / "Program.cs")
     run(["dotnet", "restore", "--source", str(feed), "--packages", str(scratch / "nuget-cache")],
         cwd=consumer)
     run(["dotnet", "build", "-c", "Release", "--no-restore"], cwd=consumer)

@@ -1,0 +1,23 @@
+using System.Text.Json;
+using Smb.Authentication;
+using Smb.Client;
+
+using var initiator = new NtlmInitiator("alice", "secret", "WORKGROUP");
+await using SmbSession session = await new Dialer { Initiator = initiator }.ConnectAsync("127.0.0.1", int.Parse(args[0]));
+await using SmbShare share = await session.MountAsync("share");
+while (Console.ReadLine() is string line)
+{
+    string[] query = JsonSerializer.Deserialize<string[]>(line);
+    SmbPath.NormalizePaths = query[0] == "1";
+    try
+    {
+        IReadOnlyList<string> matches = query[1] == "SHARE"
+            ? await share.GlobAsync(query[2])
+            : await share.DirFS(query[1]).GlobAsync(query[2]);
+        Console.WriteLine(JsonSerializer.Serialize(matches));
+    }
+    catch (Exception error) when (error is SmbPathException or SmbBadPatternException)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(error.Message));
+    }
+}
