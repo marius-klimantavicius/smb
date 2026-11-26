@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Smb.Host;
 
 internal sealed class HostOptions
@@ -36,7 +34,7 @@ internal sealed class HostOptions
                     {
                         null or "1" or "t" or "T" or "true" or "True" or "TRUE" => true,
                         "0" or "f" or "F" or "false" or "False" or "FALSE" => false,
-                        _ => throw new ArgumentException($"invalid boolean value {JsonSerializer.Serialize(value)} for -{name}: parse error")
+                        _ => throw new ArgumentException($"invalid boolean value {GoText.Quote(value)} for -{name}: parse error")
                     };
                     break;
                 case "addr" or "dir" or "share" or "domain" or "server-name" or "user" or "users" or

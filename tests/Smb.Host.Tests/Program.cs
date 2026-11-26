@@ -50,6 +50,7 @@ static void TestFlags()
     FlagError("flag needs an argument: -addr", "-addr");
     FlagError("invalid boolean value \"tRuE\" for -no-pac: parse error", "--no-pac=tRuE", "--help");
     FlagError("invalid boolean value \"\" for -require-encryption: parse error", "--require-encryption=");
+    FlagError("invalid boolean value \"Café<&>\\\"\\a\" for -no-pac: parse error", "--no-pac=Café<&>\"\a");
 
     static HostOptions Parse(params string[] args) =>
         HostOptions.Parse(args) ?? throw new InvalidOperationException("Unexpected help while parsing flags.");
