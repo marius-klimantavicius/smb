@@ -25,8 +25,12 @@ internal static class ClientWire
     }
 
     internal static uint WriteContexts(Span<byte> bytes, int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts,
-        bool updateNext)
+        bool updateNext) => WriteContexts(bytes, start, contexts, updateNext, out _);
+
+    private static uint WriteContexts(Span<byte> bytes, int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts,
+        bool updateNext, out int end)
     {
+        end = start;
         if (contexts is not { Count: > 0 })
             return 0;
 
@@ -36,11 +40,24 @@ internal static class ClientWire
         {
             ReadOnlySpan<byte> context = contexts[i].Span;
             context.CopyTo(bytes[offset..]);
+            // Go links CREATE contexts by their unpadded size and aligns the next independently.
             if (updateNext && i < contexts.Count - 1)
                 Put32(bytes[offset..], (uint)context.Length);
-            offset = Align8(offset + context.Length);
+            end = offset + context.Length;
+            offset = Align8(end);
         }
         return (uint)(HeaderSize + first);
+    }
+
+    internal static void WriteCreateContexts(Span<byte> body, int start, int fieldOffset,
+        IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
+    {
+        // The caller initializes padding and fields that Go leaves unwritten.
+        if (contexts is { Count: > 0 })
+            Put32(body[fieldOffset..], (uint)(HeaderSize + Align8(start)));
+
+        WriteContexts(body, start, contexts, true, out int end);
+        Put32(body[(fieldOffset + 4)..], (uint)(end - start));
     }
 
     internal static ushort U16(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadUInt16LittleEndian(bytes);

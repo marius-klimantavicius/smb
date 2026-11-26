@@ -448,18 +448,31 @@ internal sealed partial class ServerConnection
         string pattern = Utf16FromBytes(request.FileName.Span);
         if (pattern.Length == 0)
             pattern = "*";
+        uint status = AppendDirectoryPage(output, EnumerateBackend(open.Handle, pattern, cancellationToken),
+            request.FileInformationClass == FileIdBothDirectoryInformation, request.OutputBufferLength);
+        if (status == StatusSuccess)
+            open.EnumerationDone = true;
+        return status;
+    }
+
+    internal static uint AppendDirectoryPage(ArrayBufferWriter<byte> output, IEnumerable<BackendFileInfo> entries,
+        bool idBoth, uint outputBufferLength)
+    {
         const int responseHeaderSize = 8;
-        int entriesStart = output.WrittenCount + responseHeaderSize;
+        int bodyStart = output.WrittenCount;
+        int entriesStart = bodyStart + responseHeaderSize;
         // Directory records are padded to eight bytes after the reference's budget check.
         int available = (MaximumFrameSize - entriesStart) & ~7;
-        long budget = Math.Min(request.OutputBufferLength, (long)available);
+        long budget = Math.Min(outputBufferLength, (long)available);
         int entriesLength = 0;
-        bool idBoth = request.FileInformationClass == FileIdBothDirectoryInformation;
         int fixedSize = idBoth ? FileIdBothDirInfoMinSize : FileDirInfoMinSize;
         int previous = -1;
+        // Reserve the header before the records and fill it after any growth. Keep the
+        // writer at bodyStart until an entry fits so an empty page can write its error body there.
+        output.GetSpan(responseHeaderSize)[..responseHeaderSize].Clear();
         try
         {
-            foreach (var info in EnumerateBackend(open.Handle, pattern, cancellationToken))
+            foreach (var info in entries)
             {
                 if (entriesLength + fixedSize + (long)info.NameByteCount * 2 > budget)
                     break;
@@ -476,7 +489,7 @@ internal sealed partial class ServerConnection
                     ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
                 };
                 if (previous == -1)
-                    QueryInfoResponseAppend(output, []);
+                    output.Advance(responseHeaderSize);
                 int offset = idBoth ? AppendFileIdBothDirInfo(output, entry) : AppendFileDirInfo(output, entry);
                 if (previous != -1)
                     SetNextEntryOffset(output, previous, offset);
@@ -492,8 +505,10 @@ internal sealed partial class ServerConnection
 
         if (previous == -1)
             return Error(output, StatusNoMoreFiles);
-        WriteUInt32LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(entriesStart - 4)..], (uint)entriesLength);
-        open.EnumerationDone = true;
+        Span<byte> body = MemoryMarshal.AsMemory(output.WrittenMemory).Span[bodyStart..];
+        WriteUInt16LittleEndian(body, 9);
+        WriteUInt16LittleEndian(body[2..], (ushort)entriesStart);
+        WriteUInt32LittleEndian(body[4..], (uint)entriesLength);
         return StatusSuccess;
     }
 

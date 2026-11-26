@@ -222,29 +222,36 @@ internal sealed partial class ServerConnection
         QueueResponse(notification.Header, packet, notification.Encrypted);
     }
 
-    private static bool TryAppendNotificationEvent(ArrayBufferWriter<byte> output, uint action, string name, int maximumLength)
+    internal static bool TryAppendNotificationEvent(ArrayBufferWriter<byte> output, uint action, string name, int maximumLength)
     {
         int remaining = maximumLength - (output.WrittenCount - HeaderSize) - NotifyRecordSize;
         if (remaining < 0)
             return false;
 
-        int nameCapacity = 2 * Math.Min(name.Length, remaining / 2);
-        Span<byte> eventBody = output.GetSpan(NotifyRecordSize + nameCapacity);
-        Span<byte> nameBody = eventBody.Slice(NotifyRecordSize, nameCapacity);
-        int nameLength = 0;
+        int nameLength = name.Length * 2;
+        if (name.AsSpan().ContainsAnyInRange('\uD800', '\uDFFF'))
+        {
+            nameLength = 0;
+            foreach (var rune in name.EnumerateRunes())
+                nameLength += 2;
+        }
+        if (nameLength > remaining)
+            return false;
+
+        int recordLength = NotifyRecordSize + nameLength;
+        Span<byte> eventBody = output.GetSpan(recordLength);
+        Span<byte> nameBody = eventBody[NotifyRecordSize..];
         // The pinned encoder writes the low 16 bits of each Unicode scalar.
         foreach (var rune in name.EnumerateRunes())
         {
-            if (nameLength == nameBody.Length)
-                return false;
-            WriteUInt16LittleEndian(nameBody[nameLength..], unchecked((ushort)rune.Value));
-            nameLength += 2;
+            WriteUInt16LittleEndian(nameBody, unchecked((ushort)rune.Value));
+            nameBody = nameBody[2..];
         }
 
         WriteUInt32LittleEndian(eventBody, 0);
         WriteUInt32LittleEndian(eventBody[4..], action);
         WriteUInt32LittleEndian(eventBody[8..], (uint)nameLength);
-        output.Advance(NotifyRecordSize + nameLength);
+        output.Advance(recordLength);
         return true;
     }
 

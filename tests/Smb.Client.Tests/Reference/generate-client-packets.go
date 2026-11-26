@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 
@@ -21,6 +22,34 @@ func emit(name string, value w.Encoder) {
 
 func row(name string, value []byte) {
 	fmt.Printf("%s\t%x\n", name, value)
+}
+
+func emitPrefilled(name string, value w.Encoder) {
+	const prefixLength = 3
+	backing := bytes.Repeat([]byte{0xa5}, prefixLength+value.Size()+2)
+	copy(backing, []byte{0xa0, 0xb1, 0xc2})
+	packet := backing[prefixLength : prefixLength+value.Size()]
+	var header [64]byte
+	copy(packet, header[:])
+	value.Encode(packet)
+	row(name, backing)
+}
+
+func createContext(tag string, data []byte) raw {
+	size := 20
+	if len(data) != 0 {
+		size = 24 + len(data)
+	}
+	context := make(raw, size)
+	binary.LittleEndian.PutUint16(context[4:], 16)
+	binary.LittleEndian.PutUint16(context[6:], 4)
+	copy(context[16:], tag)
+	if len(data) != 0 {
+		binary.LittleEndian.PutUint16(context[10:], 24)
+		binary.LittleEndian.PutUint32(context[12:], uint32(len(data)))
+		copy(context[24:], data)
+	}
+	return context
 }
 
 func main() {
@@ -56,6 +85,14 @@ func main() {
 		DesiredAccess: 22, FileAttributes: 33, ShareAccess: 44, CreateDisposition: 55, CreateOptions: 66,
 		Name: "Å", Contexts: contexts,
 	})
+	createRequest := &w.CreateRequest{
+		ImpersonationLevel: 2, DesiredAccess: 0x00120089, ShareAccess: 7, CreateDisposition: 1,
+		Name: "水📄", Contexts: []w.Encoder{createContext("QFid", nil), createContext("MxAc", nil)},
+	}
+	emit("create-ordinary-request", createRequest)
+	emitPrefilled("create-ordinary-request-prefilled", createRequest)
+	createRequest.Name, createRequest.Contexts = "", nil
+	emitPrefilled("create-empty-request-prefilled", createRequest)
 	emit("close-request", &w.CloseRequest{Flags: 12, FileId: id})
 	emit("flush-request", &w.FlushRequest{FileId: id})
 	emit("logoff-request", &w.LogoffRequest{})
@@ -106,6 +143,17 @@ func main() {
 		LastWriteTime: time, ChangeTime: time, AllocationSize: 64, EndofFile: 17,
 		FileAttributes: 0x80, FileId: id, Contexts: contexts,
 	})
+	createResponse := &w.CreateResponse{
+		CreateAction: 1, CreationTime: time, LastAccessTime: time, LastWriteTime: time, ChangeTime: time,
+		AllocationSize: 64, EndofFile: 17, FileAttributes: 0x80, FileId: id,
+		Contexts: []w.Encoder{createContext("MxAc", []byte{0, 0, 0, 0, 0x89, 0, 0x12, 0}),
+			createContext("QFid", []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+				0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})},
+	}
+	emit("create-ordinary-response", createResponse)
+	emitPrefilled("create-ordinary-response-prefilled", createResponse)
+	createResponse.Contexts = nil
+	emitPrefilled("create-empty-response-prefilled", createResponse)
 	emit("close-response", &w.CloseResponse{
 		Flags: 6, CreationTime: time, LastAccessTime: time, LastWriteTime: time,
 		ChangeTime: time, AllocationSize: 64, EndofFile: 17, FileAttributes: 0x80,

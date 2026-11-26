@@ -28,6 +28,7 @@ internal static class PacketCodecTests
         TestRequests();
         TestRequestHeader();
         TestResponses();
+        TestCreateBuffers();
         TestErrors();
         TestMetadata();
         TestCopy();
@@ -289,6 +290,50 @@ internal static class PacketCodecTests
         ClientErrorResponse error = ClientErrorWire.DecodeError(Body("compound-error"));
         Equal((byte)2, error.ContextCount, "error response context count");
         Equal(0U, error.ByteCount, "pinned error response length field");
+    }
+
+    private static void TestCreateBuffers()
+    {
+        const int bodyStart = 3 + HeaderSize;
+        byte[] requests = Convert.FromHexString(
+            "FF0000000010000400000000000000000051466964FF000000001000040000000000000000004D784163FF");
+        ReadOnlyMemory<byte>[] requestContexts = [requests.AsMemory(1, 20), requests.AsMemory(22, 20)];
+        var request = new ClientCreateRequest(0, 0, 2, 0, 0x00120089, 0, 7, 1, 0, 0, 0, 0, 0, "水📄", default);
+        byte[] packet = ClientRequestWire.EncodeCreate(request, requestContexts);
+        MatchPacket("create-ordinary-request", CmdCreate, packet);
+        byte[] backing = PrefilledCreateBuffer(packet.Length);
+        ClientRequestWire.EncodeCreate(backing.AsSpan(bodyStart), request, requestContexts);
+        Match("create-ordinary-request-prefilled", backing);
+
+        backing = PrefilledCreateBuffer(HeaderSize + 57);
+        ClientRequestWire.EncodeCreate(backing.AsSpan(bodyStart), request with { Name = "" }, []);
+        Match("create-empty-request-prefilled", backing);
+
+        byte[] responses = Convert.FromHexString(
+            "FF000000001000040000001800080000004D784163000000000000000089001200" +
+            "FF0000000010000400000018002000000051466964000000000102030405060708090A0B0C0D0E0F10" +
+            "00000000000000000000000000000000FF");
+        ReadOnlyMemory<byte>[] responseContexts = [responses.AsMemory(1, 32), responses.AsMemory(34, 56)];
+        var metadata = new ClientFileMetadata(Time, Time, Time, Time, 64, 17, 0x80);
+        var response = new ClientCreateResponse(0, 0, 1, metadata, FileId, 0, 0, default);
+        packet = ClientResponseWire.EncodeCreate(response, responseContexts);
+        MatchPacket("create-ordinary-response", CmdCreate, packet);
+        backing = PrefilledCreateBuffer(packet.Length);
+        ClientResponseWire.EncodeCreate(backing.AsSpan(bodyStart), response, responseContexts);
+        Match("create-ordinary-response-prefilled", backing);
+
+        backing = PrefilledCreateBuffer(HeaderSize + 89);
+        ClientResponseWire.EncodeCreate(backing.AsSpan(bodyStart), response, null);
+        Match("create-empty-response-prefilled", backing);
+    }
+
+    private static byte[] PrefilledCreateBuffer(int packetSize)
+    {
+        var backing = new byte[3 + packetSize + 2];
+        backing.AsSpan().Fill(0xA5);
+        ((ReadOnlySpan<byte>)[0xA0, 0xB1, 0xC2]).CopyTo(backing);
+        Header.Create(CmdCreate).EncodeAt(backing.AsSpan(3));
+        return backing;
     }
 
     private static void TestRequestHeader()

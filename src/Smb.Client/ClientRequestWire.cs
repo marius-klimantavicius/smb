@@ -57,11 +57,16 @@ internal static class ClientRequestWire
 
     internal static byte[] EncodeCreate(ClientCreateRequest fields, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
-        byte[] name = Utf16(fields.Name);
-        int fixedEnd = 56 + name.Length;
-        int size = ClientWire.ContextListLength(fixedEnd, contexts);
-        byte[] packet = Request(57, Math.Max(57, size));
-        Span<byte> bytes = packet.Body();
+        int size = ContextListLength(56 + Utf16ByteCount(fields.Name), contexts);
+        byte[] packet = new byte[HeaderSize + Math.Max(57, size)];
+        EncodeCreate(packet.Body(), fields, contexts);
+        return packet;
+    }
+
+    internal static void EncodeCreate(Span<byte> bytes, ClientCreateRequest fields,
+        IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
+    {
+        Put16(bytes, 57);
         bytes[2] = fields.SecurityFlags;
         bytes[3] = fields.RequestedOplockLevel;
         Put32(bytes[4..], fields.ImpersonationLevel);
@@ -71,12 +76,10 @@ internal static class ClientRequestWire
         Put32(bytes[32..], fields.ShareAccess);
         Put32(bytes[36..], fields.CreateDisposition);
         Put32(bytes[40..], fields.CreateOptions);
+        int nameLength = Utf16(fields.Name, bytes[56..]);
         Put16(bytes[44..], HeaderSize + 56);
-        Put16(bytes[46..], checked((ushort)name.Length));
-        Put32(bytes[48..], ClientWire.WriteContexts(bytes, fixedEnd, contexts, true));
-        Put32(bytes[52..], (uint)(size - fixedEnd));
-        name.CopyTo(bytes[56..]);
-        return packet;
+        Put16(bytes[46..], checked((ushort)nameLength));
+        WriteCreateContexts(bytes, 56 + nameLength, 48, contexts);
     }
 
     internal static byte[] EncodeRead(ClientReadRequest fields, ReadOnlySpan<byte> channelInformation)

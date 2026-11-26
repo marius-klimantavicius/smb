@@ -10,6 +10,12 @@ using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
+if (args is ["--check-wire-buffers"])
+{
+    CodecBufferTests.Run();
+    return;
+}
+
 if (args is ["--measure-lifecycle"])
 {
     await LifecycleMeasurements.RunAsync();
@@ -72,6 +78,7 @@ if (fixtureShares is not null)
 
 (string Name, Func<Task> Run)[] tests =
 [
+    ("Directory and notification codecs in caller-owned buffers", () => { CodecBufferTests.Run(); return Task.CompletedTask; }),
     ("TCP listen addresses and listener restart", ListenAddresses.RunAsync),
     ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),

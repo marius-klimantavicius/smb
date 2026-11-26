@@ -137,17 +137,23 @@ internal static class ClientResponseWire
 
     internal static byte[] EncodeCreate(ClientCreateResponse fields, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
-        const int fixedEnd = 88;
-        int size = ContextListLength(fixedEnd, contexts);
-        byte[] packet = ClientFileWire.WithId(89, Math.Max(89, size), 64, fields.FileId);
-        Span<byte> body = packet.Body();
+        int size = ContextListLength(88, contexts);
+        byte[] packet = new byte[HeaderSize + Math.Max(89, size)];
+        EncodeCreate(packet.Body(), fields, contexts);
+        return packet;
+    }
+
+    internal static void EncodeCreate(Span<byte> body, ClientCreateResponse fields,
+        IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
+    {
+        Put16(body, 89);
         body[2] = fields.OplockLevel;
         body[3] = fields.Flags;
         Put32(body[4..], fields.CreateAction);
         EncodeFileMetadata(body, fields.Metadata);
-        Put32(body[80..], WriteContexts(body, fixedEnd, contexts, true));
-        Put32(body[84..], (uint)(size - fixedEnd));
-        return packet;
+        var fileId = fields.FileId;
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body[64..]);
+        WriteCreateContexts(body, 88, 80, contexts);
     }
 
     internal static ClientCloseResponse DecodeClose(ReadOnlySpan<byte> bytes)
