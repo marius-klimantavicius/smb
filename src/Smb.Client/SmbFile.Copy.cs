@@ -19,6 +19,20 @@ public sealed partial class SmbFile
         return await CopyAsync(source, this, MaxWriteSize, standalone: true, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Copies from a reader that can return bytes and an error in the same call.</summary>
+    /// <remarks>The reader may use the buffer only during the call. It must report a count between zero and
+    /// the buffer length, or -1 with an error to report no bytes. A zero count with no error retries.
+    /// An <see cref="EndOfStreamException"/> result ends the copy successfully after any reported bytes are written.
+    /// A write error takes precedence over a read error from the same iteration. Per-call cancellation throws.</remarks>
+    public async Task<SmbCopyResult> ReadFromCountedAsync(
+        Func<Memory<byte>, CancellationToken, ValueTask<SmbReadResult>> read,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return await CopyBufferedAsync(null, this, MaxWriteSize, cancellationToken, standalone: true,
+            readWithResult: read).ConfigureAwait(false);
+    }
+
     /// <summary>Copies data to a stream. SMB files on the same share use server-side copy when supported.</summary>
     public async Task<long> WriteToAsync(Stream destination, CancellationToken cancellationToken = default) =>
         (await WriteToWithResultAsync(destination, cancellationToken).ConfigureAwait(false)).GetBytesCopiedOrThrow();
@@ -31,6 +45,20 @@ public sealed partial class SmbFile
     {
         ArgumentNullException.ThrowIfNull(destination);
         return await CopyAsync(this, destination, MaxReadSize, standalone: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Copies to a writer that can report bytes accepted and an error in the same call.</summary>
+    /// <remarks>The writer may use the buffer only during the call. It must report a count between zero and the
+    /// buffer length, or -1 with an error to report no bytes. The copy includes accepted bytes when the writer
+    /// reports an error. A short write with no error ends the copy with an <see cref="IOException"/>.
+    /// Per-call cancellation throws.</remarks>
+    public async Task<SmbCopyResult> WriteToCountedAsync(
+        Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask<SmbWriteResult>> write,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        return await CopyBufferedAsync(this, null, MaxReadSize, cancellationToken, standalone: true,
+            writeWithResult: write).ConfigureAwait(false);
     }
 
     public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
@@ -68,7 +96,7 @@ public sealed partial class SmbFile
                 bufferSize = Math.Min(sourceFile.MaxReadSize, destinationFile.MaxWriteSize);
         }
         OperationCancellation streamContext = streamScope.Context.Signal is null ? cancellationToken : streamScope.Context;
-        return await CopyStreamAsync(source, destination, bufferSize, streamContext, standalone).ConfigureAwait(false);
+        return await CopyBufferedAsync(source, destination, bufferSize, streamContext, standalone).ConfigureAwait(false);
     }
 
     private async Task<SmbCopyResult?> CopyOnServerAsync(SmbFile destination, OperationCancellation cancellation,
@@ -160,8 +188,10 @@ public sealed partial class SmbFile
         return total;
     }
 
-    private static async Task<SmbCopyResult> CopyStreamAsync(Stream source, Stream destination, int bufferSize,
-        OperationCancellation cancellation, bool standalone)
+    private static async Task<SmbCopyResult> CopyBufferedAsync(Stream? source, Stream? destination, int bufferSize,
+        OperationCancellation cancellation, bool standalone,
+        Func<Memory<byte>, CancellationToken, ValueTask<SmbReadResult>>? readWithResult = null,
+        Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask<SmbWriteResult>>? writeWithResult = null)
     {
         if (bufferSize == 0)
             throw new SmbInternalException("the server does not support transferring file data");
@@ -182,25 +212,66 @@ public sealed partial class SmbFile
             {
                 Memory<byte> window = buffer.AsMemory(0, bufferSize);
                 int count;
+                Exception? readError = null;
                 if (sourceFile is not null)
                 {
                     var read = await sourceFile.ReadCoreAsync(window, readScope.Context, requestToken, allowClosed: standalone)
                         .ConfigureAwait(false);
-                    if (read.Count == 0 && !read.EndOfFile)
-                        continue;
                     count = read.Count;
+                    if (count == 0)
+                    {
+                        if (read.EndOfFile)
+                            return new SmbCopyResult(copied, null);
+                        continue;
+                    }
+                }
+                else if (readWithResult is not null)
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    SmbReadResult read = await readWithResult(window, cancellation.Token).ConfigureAwait(false);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    count = GetCallbackCount(read.BytesRead, window.Length, read.Error);
+                    readError = read.Error;
                 }
                 else
-                    count = await source.ReadAsync(window, cancellation.Token).ConfigureAwait(false);
+                {
+                    count = await source!.ReadAsync(window, cancellation.Token).ConfigureAwait(false);
+                    if (count == 0)
+                        return new SmbCopyResult(copied, null);
+                }
+
                 if (count == 0)
-                    return new SmbCopyResult(copied, null);
-                if (destinationFile is not null)
+                {
+                    if (readError is null)
+                        continue;
+                }
+                else if (destinationFile is not null)
+                {
                     await destinationFile.WriteCoreAsync(window[..count], writeScope.Context, requestToken,
                         allowClosed: standalone, retryEmptyWrite: standalone)
                         .ConfigureAwait(false);
+                    copied += count;
+                }
+                else if (writeWithResult is not null)
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    SmbWriteResult write = await writeWithResult(window[..count], cancellation.Token).ConfigureAwait(false);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    int accepted = GetCallbackCount(write.BytesWritten, count, write.Error);
+                    copied += accepted;
+                    if (write.Error is not null)
+                        return new SmbCopyResult(copied, write.Error);
+                    if (accepted != count)
+                        return new SmbCopyResult(copied, new IOException("The destination accepted fewer bytes than requested."));
+                }
                 else
-                    await destination.WriteAsync(window[..count], cancellation.Token).ConfigureAwait(false);
-                copied += count;
+                {
+                    await destination!.WriteAsync(window[..count], cancellation.Token).ConfigureAwait(false);
+                    copied += count;
+                }
+
+                if (readError is not null)
+                    return new SmbCopyResult(copied, readError is EndOfStreamException ? null : readError);
             }
         }
         catch (OperationCanceledException error) when (error is not SmbContextException &&
@@ -218,5 +289,15 @@ public sealed partial class SmbFile
         {
             ArrayPool<byte>.Shared.Return(buffer);
         }
+    }
+
+    private static int GetCallbackCount(int count, int bufferLength, Exception? error)
+    {
+        if (count == -1 && error is not null)
+            return 0;
+        if (count < 0 || count > bufferLength)
+            throw new ArgumentOutOfRangeException(nameof(count), count,
+                "The callback must report a byte count within the supplied buffer.");
+        return count;
     }
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -288,6 +289,90 @@ func TestIndependentStreamCancellation(t *testing.T) {
 	}
 	check(f.Close())
 }
+
+func TestStandaloneCopyCountAndError(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		for i := 0; i < 2; i++ {
+			serveResultRead(server, id, 0, 2, "ab", 0)
+			serveResultRead(server, id, 2, 2, "cd", 0)
+		}
+		for i := 0; i < 2; i++ {
+			serveResultWrite(server, id, 0, "ab", 2, 0)
+		}
+		serveResultWrite(server, id, 2, "c", 0, erref.STATUS_DISK_FULL)
+		serveCloseHandle(server, id, 0)
+	})
+	f, err := share.OpenFile(file, os.O_RDWR, 0)
+	check(err)
+	writeError := errors.New("writer accepted a prefix")
+	for _, failure := range []error{writeError, nil} {
+		_, err = f.Seek(0, io.SeekStart)
+		check(err)
+		var output bytes.Buffer
+		n, err := f.WriteTo(resultWriter(func(p []byte) (int, error) {
+			if output.Len() == 0 {
+				return output.Write(p)
+			}
+			n, _ := output.Write(p[:1])
+			return n, failure
+		}))
+		expected := failure
+		if expected == nil {
+			expected = io.ErrShortWrite
+		}
+		if n != 3 || err != expected || output.String() != "abc" {
+			t.Fatalf("WriteTo = %d, %v, %q", n, err, output.String())
+		}
+		checkOffsetPosition(t, f, 4)
+		t.Logf("WriteTo: count=%d position=4 data=%q error=%v", n, output.String(), err)
+	}
+
+	readError := errors.New("reader failed after producing data")
+	for _, failure := range []error{readError, io.EOF} {
+		_, err = f.Seek(0, io.SeekStart)
+		check(err)
+		calls := 0
+		n, err := f.ReadFrom(resultReader(func(p []byte) (int, error) {
+			calls++
+			if calls == 1 {
+				return 0, nil
+			}
+			return copy(p, "ab"), failure
+		}))
+		expected := failure
+		if expected == io.EOF {
+			expected = nil
+		}
+		if n != 2 || err != expected || calls != 2 {
+			t.Fatalf("ReadFrom = %d, %v after %d reads", n, err, calls)
+		}
+		checkOffsetPosition(t, f, 2)
+		t.Logf("ReadFrom: count=%d position=2 reads=%d error=%v", n, calls, err)
+	}
+
+	n, err := f.ReadFrom(resultReader(func(p []byte) (int, error) {
+		return copy(p, "c"), readError
+	}))
+	path, ok := err.(*os.PathError)
+	if n != 0 || !ok || path.Op != "write" || path.Path != file {
+		t.Fatalf("ReadFrom with failed write = %d, %v", n, err)
+	}
+	if cause, ok := path.Err.(*smb.ResponseError); !ok || cause.Code != uint32(erref.STATUS_DISK_FULL) {
+		t.Fatalf("ReadFrom cause = %v, want STATUS_DISK_FULL", path.Err)
+	}
+	checkOffsetPosition(t, f, 1)
+	t.Log("ReadFrom with failed write: count=0 position=1 write error=STATUS_DISK_FULL")
+	check(f.Close())
+}
+
+type resultReader func([]byte) (int, error)
+
+func (r resultReader) Read(p []byte) (int, error) { return r(p) }
+
+type resultWriter func([]byte) (int, error)
+
+func (w resultWriter) Write(p []byte) (int, error) { return w(p) }
 
 type canceledStreamWriter struct {
 	bytes.Buffer

@@ -160,6 +160,8 @@ try
         await file.ReadWithResultAsync(Memory<byte>.Empty, token) != new SmbReadResult(0, null))
         throw new InvalidOperationException("Packaged read results did not distinguish EOF from empty success.");
 
+    await CheckCountedCopiesAsync(file, token);
+
     await file.CloseAsync(token);
     SmbReadResult closed = await file.ReadWithResultAsync(readback, token);
     if (closed is not { BytesRead: 0, Error: SmbPathException
@@ -174,6 +176,39 @@ await share.UnmountAsync(token);
 await session.LogoffAsync(token);
 
 return 0;
+
+static async Task CheckCountedCopiesAsync(SmbFile file, CancellationToken token)
+{
+    file.Position = 0;
+    var failure = new IOException("callback failure");
+    using var copied = new MemoryStream();
+    SmbCopyResult download = await file.WriteToCountedAsync((buffer, callbackToken) =>
+    {
+        if (callbackToken != token)
+            throw new InvalidOperationException("The writer received a different cancellation token.");
+        int accepted = Math.Min(3, buffer.Length);
+        copied.Write(buffer.Span[..accepted]);
+        return ValueTask.FromResult(new SmbWriteResult(accepted, failure));
+    }, token);
+    if (download != new SmbCopyResult(3, failure) || file.Position != 4 ||
+        !copied.ToArray().AsSpan().SequenceEqual(new byte[] { 1, 3, 0xc3 }))
+        throw new InvalidOperationException("The counted writer lost accepted bytes, the error or the file position.");
+
+    file.Position = 0;
+    SmbCopyResult upload = await file.ReadFromCountedAsync((buffer, callbackToken) =>
+    {
+        if (callbackToken != token)
+            throw new InvalidOperationException("The reader received a different cancellation token.");
+        "abc"u8.CopyTo(buffer.Span);
+        return ValueTask.FromResult(new SmbReadResult(3, failure));
+    }, token);
+    byte[] data = new byte[4];
+    if (upload != new SmbCopyResult(3, failure) || file.Position != 3 ||
+        await file.ReadAtAsync(data, 0, token) != 4 ||
+        !data.AsSpan().SequenceEqual(new byte[] { 97, 98, 99, 0xa9 }))
+        throw new InvalidOperationException("The counted reader lost data, the error or the file position.");
+    Console.WriteLine("Counted copy package checks passed (download: 3 bytes, position 4; upload: 3 bytes, position 3).");
+}
 
 static async Task CheckTransportEofAsync(Dialer dialer, CancellationToken token)
 {

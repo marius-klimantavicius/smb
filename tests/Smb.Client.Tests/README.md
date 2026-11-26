@@ -370,6 +370,22 @@ The same file I/O, seek and sync checks at `b42c3de` passed against the native f
 
 The `37296c0` recheck reproduced those results on both native Windows shares with signed SMB 3.1.1 and added successful open-handle sync and same-handle server copy in both standalone directions. Each client reported 20 copied bytes at position 20 and left a 40-byte file containing two copies of the original payload. [Windows candidate evidence](../../docs/interop/windows-release-37296c0.md#signed-file-io-on-the-native-windows-server)
 
+### Counted copy callbacks
+
+The pinned Go 1.22.2 oracle and managed .NET 10.0.114 Release suite passed these cases on Linux x64. Their scripted peers used different chunk sizes and checked the actual READ offsets and WRITE payloads. [Go oracle](Reference/file-io-results_test.go) · [Managed checks](CopyResultTests.cs)
+
+| Case | Pinned Go, two-byte chunks | Managed, four-byte chunks |
+| --- | --- | --- |
+| Full write followed by a one-byte prefix and an error | Count 3, position 4, original writer error | Count 5, position 8, original writer error |
+| Full write followed by a one-byte prefix with no error | Count 3, position 4, `io.ErrShortWrite` | Count 5, position 8, `IOException` |
+| Empty successful read followed by one chunk and an error | Count and position 2, original reader error | Count and position 4, original reader error |
+| Empty successful read followed by one chunk and EOF | Count and position 2, success | Count and position 4, success |
+| Reader reports data and an error, and SMB WRITE fails | Count 0, position 1, `write` path error with `STATUS_DISK_FULL` | Count 0, position 3, `write` path error with `STATUS_DISK_FULL` |
+
+The managed suite also checked that independent callback cancellation can be reported with data, per-call cancellation throws with its token, and malformed counts throw. The NuGet-only consumer restored `Smb.Client` from a fresh feed and exercised both methods on the NTLM-authenticated managed loopback share. The writer accepted three of four bytes and returned its original exception with count 3 and source position 4. The reader returned three bytes with the same exception. The copy reported count and destination position 3, and a positional read confirmed the three new bytes on disk with the last byte intact. All seven package checks, three NuGet consumers and two host publish layouts passed. [Package verifier](../packaging/verify.py)
+
+The public API inventory still matched all 112 pinned Go declarations. The Go run also included the directory page-error, filesystem capacity, Chtimes, and metadata-after-close oracles. Remaining filesystem and metadata differences are recorded in the client package coverage. [Coverage](../../src/Smb.Client/REFERENCE-COVERAGE.md#filesystem-and-metadata-differences)
+
 ## Pinned Go file offset boundary
 
 The pinned Go and managed clients both sent READ and WRITE offsets `0x7ffffffffffffffe` and `0x8000000000000000` for three-byte transfers with a two-byte negotiated limit. Positional I/O preserved position. Sequential I/O advanced to `-9223372036854775807`, and a subsequent operation failed because it started at a negative offset. Buffered copy in either direction reported two bytes and the negative-offset error on the next iteration. The server-side copy sent both second-chunk offsets with the high bit set and moved the source position to the reported EOF. The peers use synthetic file handles and simulate the server-side copy with control messages. [Go checks](Reference/file-offset_test.go) · [Managed checks](OffsetBoundaryTests.cs)

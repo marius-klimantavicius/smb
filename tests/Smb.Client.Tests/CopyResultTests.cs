@@ -37,6 +37,7 @@ internal static partial class ResponseBufferTests
         await TestCopyWithEmptyRepliesAsync(file, peer, token);
         await TestStreamCopyThroughEofAsync(file, peer, token);
         await TestIndependentStreamCancellationAsync(file, peer, token);
+        await TestCountedCopiesAsync(file, peer, token);
 
         file.Position = 0;
         using (var source = new ShortCopyReader(CopyData))
@@ -388,6 +389,121 @@ internal static partial class ResponseBufferTests
             CheckCopyBytes(destination.ToArray(), CopyData.AsSpan(0, CopyReadSize + partial));
             CheckCopyPosition(file, 2 * CopyReadSize);
         }
+    }
+
+    private static async Task TestCountedCopiesAsync(SmbFile file, Peer peer, CancellationToken token)
+    {
+        var writeError = new IOException("writer accepted a prefix");
+        var readError = new IOException("reader failed after producing data");
+        var callbackCanceled = new OperationCanceledException(new CancellationToken(canceled: true));
+        foreach (Exception? failure in new Exception?[] { writeError, null, callbackCanceled })
+        {
+            file.Position = 0;
+            using var output = new MemoryStream();
+            Task<SmbCopyResult> download = file.WriteToCountedAsync((buffer, callbackToken) =>
+            {
+                if (callbackToken != token)
+                    throw new InvalidOperationException("The writer received a different token.");
+                int count = output.Length == 0 ? buffer.Length : 1;
+                output.Write(buffer.Span[..count]);
+                return ValueTask.FromResult(new SmbWriteResult(count, count == buffer.Length ? null : failure));
+            }, token);
+            await RespondToCopyReadsAsync(peer, 2 * CopyReadSize, token);
+            SmbCopyResult result = await download;
+            CheckCopyCount(result.BytesCopied, CopyReadSize + 1);
+            if (failure is null ? result.Error is not IOException : !ReferenceEquals(result.Error, failure))
+                throw new InvalidOperationException("Expected the counted write error.", result.Error);
+            CheckCopyBytes(output.ToArray(), CopyData.AsSpan(0, CopyReadSize + 1));
+            CheckCopyPosition(file, 2 * CopyReadSize);
+        }
+
+        foreach (Exception failure in new Exception[] { readError, new EndOfStreamException(), callbackCanceled })
+        {
+            file.Position = 0;
+            int calls = 0;
+            Task<SmbCopyResult> upload = file.ReadFromCountedAsync((buffer, callbackToken) =>
+            {
+                if (callbackToken != token)
+                    throw new InvalidOperationException("The reader received a different token.");
+                switch (++calls)
+                {
+                    case 1: return ValueTask.FromResult(default(SmbReadResult));
+                    case 2:
+                        CopyData.AsSpan(0, CopyReadSize).CopyTo(buffer.Span);
+                        return ValueTask.FromResult(new SmbReadResult(CopyReadSize, failure));
+                    default: throw new InvalidOperationException("The copy read again after the final result.");
+                }
+            }, token);
+            await RespondToCopyWritesAsync(peer, CopyData[..CopyReadSize], token);
+            CheckCopyResult(await upload, CopyReadSize, failure is EndOfStreamException ? null : failure);
+            CheckCopyPosition(file, CopyReadSize);
+        }
+
+        Task<SmbCopyResult> denied = file.ReadFromCountedAsync((buffer, _) =>
+        {
+            buffer.Span[0] = 42;
+            return ValueTask.FromResult(new SmbReadResult(1, readError));
+        }, token);
+        Message request = await peer.ReceiveAsync(CmdWrite, token);
+        await peer.RespondErrorAsync(request, DiskFull, token);
+        SmbCopyResult deniedResult = await denied;
+        if (deniedResult is not { BytesCopied: 0, Error: SmbPathException
+            { Operation: "write", InnerException: SmbResponseException { Status: DiskFull } } })
+            throw new InvalidOperationException("The SMB write error must take precedence.", deniedResult.Error);
+        CheckCopyPosition(file, CopyReadSize - 1);
+
+        CheckCopyResult(await file.ReadFromCountedAsync((_, _) => ValueTask.FromResult(new SmbReadResult(-1, readError)),
+            token), 0, readError);
+        CheckCopyPosition(file, CopyReadSize - 1);
+
+        file.Position = 0;
+        using var stopWriting = new CancellationTokenSource();
+        Task<SmbCopyResult> canceledWrite = file.WriteToCountedAsync((_, _) =>
+        {
+            stopWriting.Cancel();
+            return ValueTask.FromResult(new SmbWriteResult(1, callbackCanceled));
+        }, stopWriting.Token);
+        await RespondToCopyReadsAsync(peer, CopyReadSize, token);
+        try
+        {
+            await canceledWrite;
+            throw new InvalidOperationException("The writer canceled the per-call token.");
+        }
+        catch (OperationCanceledException error) when (error.CancellationToken == stopWriting.Token) { }
+        CheckCopyPosition(file, CopyReadSize);
+
+        using var stop = new CancellationTokenSource();
+        try
+        {
+            await file.ReadFromCountedAsync((_, _) =>
+            {
+                stop.Cancel();
+                return ValueTask.FromResult(default(SmbReadResult));
+            }, stop.Token);
+            throw new InvalidOperationException("The reader canceled the per-call token.");
+        }
+        catch (OperationCanceledException error) when (error.CancellationToken == stop.Token) { }
+        await ExpectCanceledAsync(file.WriteToCountedAsync((_, _) =>
+            throw new InvalidOperationException("A pre-canceled copy invoked its writer."), stop.Token));
+
+        try
+        {
+            await file.ReadFromCountedAsync((buffer, _) => ValueTask.FromResult(new SmbReadResult(buffer.Length + 1, null)),
+                token);
+            throw new InvalidOperationException("The reader reported more bytes than it was given.");
+        }
+        catch (ArgumentOutOfRangeException) { }
+
+        file.Position = 0;
+        Task<SmbCopyResult> invalidWrite = file.WriteToCountedAsync((_, _) =>
+            ValueTask.FromResult(new SmbWriteResult(-1, null)), token);
+        await RespondToCopyReadsAsync(peer, CopyReadSize, token);
+        try
+        {
+            await invalidWrite;
+            throw new InvalidOperationException("The writer reported a negative count.");
+        }
+        catch (ArgumentOutOfRangeException) { }
     }
 
     private static async Task RespondToCopyWritesAsync(Peer peer, byte[] data, CancellationToken token)
