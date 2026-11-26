@@ -1,0 +1,23 @@
+GET	-	301	200	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-
+GET	-	302	200	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-
+GET	-	303	200	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-
+GET	-	307	200	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-
+GET	-	308	200	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-
+GET	-	302,307,308	200	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-
+GET	-	307,308,303,301	200	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-	GET|-|-|-|-|-|-
+HEAD	-	301	200	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-
+HEAD	-	302	200	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-
+HEAD	-	303	200	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-
+HEAD	-	307	200	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-
+HEAD	-	308	200	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-
+HEAD	-	302,307,308	200	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-
+HEAD	-	307,308,303,301	200	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-	HEAD|-|-|-|-|-|-
+POST	text	301	200	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	GET|73616D706C652075706C6F6164|-|-|-|-|chunked
+POST	text	302	200	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	GET|73616D706C652075706C6F6164|-|-|-|-|chunked
+POST	text	303	200	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	GET|73616D706C652075706C6F6164|-|-|-|-|chunked
+POST	text	307	200	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-
+POST	text	308	200	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-
+POST	text	302,307,308	307	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	GET|73616D706C652075706C6F6164|-|-|-|-|chunked
+POST	text	307,308,303,301	200	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	POST|73616D706C652075706C6F6164|text/plain|-|-|13|-	GET|73616D706C652075706C6F6164|-|-|-|-|chunked	GET|73616D706C652075706C6F6164|-|-|-|-|chunked
+POST	tagged	308,303	200	POST|73616D706C652075706C6F6164|text/plain|en|inline|13|-	POST|73616D706C652075706C6F6164|text/plain|en|inline|13|-	GET|73616D706C652075706C6F6164|-|-|inline|-|chunked
+POST	tagged	301,308	308	POST|73616D706C652075706C6F6164|text/plain|en|inline|13|-	GET|73616D706C652075706C6F6164|-|-|inline|-|chunked

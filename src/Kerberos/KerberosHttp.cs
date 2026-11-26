@@ -290,6 +290,8 @@ public sealed class KerberosHttpClient : IDisposable
         HttpRequestMessage current = request;
         bool authenticated = request.Headers.Authorization?.Scheme.Equals(KerberosHttp.Scheme, StringComparison.OrdinalIgnoreCase) == true;
         Uri? firstOrigin = null;
+        bool sameOriginChain = true;
+        bool rewrittenBody = false;
         try
         {
             while (true)
@@ -301,7 +303,7 @@ public sealed class KerberosHttpClient : IDisposable
                         firstOrigin is not null && current.RequestUri is { } currentUri && SameOrigin(firstOrigin, currentUri)))
                 {
                     response.Dispose();
-                    HttpRequestMessage retry = Copy(current, current.Method, current.RequestUri, payload);
+                    HttpRequestMessage retry = Copy(current, current.Method, current.RequestUri, payload, rewrittenBody);
                     if (current != request)
                         current.Dispose();
                     current = retry;
@@ -317,6 +319,13 @@ public sealed class KerberosHttpClient : IDisposable
                     return response;
 
                 HttpStatusCode status = response.StatusCode;
+                bool sameOrigin = SameOrigin(source, target);
+                sameOriginChain &= sameOrigin;
+                bool rewritesMethod = status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther;
+                // gokrb5 restores the body reader after a method rewrite without restoring Go's GetBody callback.
+                if (!rewritesMethod && rewrittenBody && sameOriginChain)
+                    return response;
+
                 response.Dispose();
                 lock (redirectLock)
                 {
@@ -325,17 +334,19 @@ public sealed class KerberosHttpClient : IDisposable
                     redirectsRemaining--;
                 }
                 HttpMethod method = current.Method;
-                if (status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther)
-                {
+                if (rewritesMethod)
                     method = method == HttpMethod.Head ? HttpMethod.Head : HttpMethod.Get;
+                if (!sameOriginChain && (rewritesMethod || rewrittenBody))
                     payload = null;
-                }
-                HttpRequestMessage redirect = Copy(current, method, target, payload);
+                rewrittenBody = payload is not null && (rewritesMethod || rewrittenBody);
+                HttpRequestMessage redirect = Copy(current, method, target, payload, rewrittenBody);
                 redirect.Headers.Authorization = null;
                 redirect.Headers.ProxyAuthorization = null;
                 redirect.Headers.Host = null;
-                if (!SameOrigin(source, target))
+                if (!sameOrigin)
                     redirect.Headers.Remove("Cookie");
+                if (payload is null && current.Content is not null)
+                    redirect.Headers.TransferEncoding.Clear();
                 if (current != request)
                     current.Dispose();
                 current = redirect;
@@ -362,22 +373,48 @@ public sealed class KerberosHttpClient : IDisposable
         => first.Scheme == second.Scheme && first.Port == second.Port &&
             string.Equals(first.IdnHost, second.IdnHost, StringComparison.OrdinalIgnoreCase);
 
-    private static HttpRequestMessage Copy(HttpRequestMessage original, HttpMethod method, Uri? uri, byte[]? payload)
+    private static HttpRequestMessage Copy(HttpRequestMessage original, HttpMethod method, Uri? uri, byte[]? payload, bool rewrittenBody)
     {
         var copy = new HttpRequestMessage(method, uri)
         {
             Version = original.Version,
             VersionPolicy = original.VersionPolicy,
-            Content = payload is null ? null : new ByteArrayContent(payload)
+            Content = payload is null ? null : rewrittenBody && payload.Length != 0
+                ? new UnknownLengthContent(payload) : new ByteArrayContent(payload)
         };
         foreach (var option in original.Options)
             copy.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
         foreach (var header in original.Headers)
             copy.Headers.TryAddWithoutValidation(header.Key, header.Value);
-        if (original.Content is not null && copy.Content is not null)
-            foreach (var header in original.Content.Headers)
-                copy.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        if (payload is not null && copy.Content is { } content)
+        {
+            if (original.Content is not null)
+                foreach (var header in original.Content.Headers)
+                {
+                    if (rewrittenBody && header.Key is ("Content-Encoding" or "Content-Language" or "Content-Length" or "Content-Location" or "Content-Type"))
+                        continue;
+                    content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+            if (rewrittenBody)
+            {
+                copy.Headers.TransferEncoding.Clear();
+                if (payload.Length == 0 && !content.Headers.Any())
+                {
+                    content.Dispose();
+                    copy.Content = null;
+                }
+            }
+        }
         return copy;
+    }
+
+    private sealed class UnknownLengthContent(byte[] payload) : ByteArrayContent(payload)
+    {
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken cancellationToken = default)

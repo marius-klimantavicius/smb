@@ -29,6 +29,7 @@ internal static class KerberosHttpTests
         await CheckChallengeAsync("Negotiate " + Convert.ToBase64String(new SpnegoInitialToken([Spnego.KerberosOid], null).Encode()), Incomplete);
         await CheckChallengeAsync("Negotiate " + Convert.ToBase64String(new SpnegoInitialToken(["1.3.6.1.4.1.311.2.2.10", Spnego.KerberosOid], null).Encode()), Rejected);
         await CheckRedirectsAsync();
+        await CheckRedirectReplayAsync();
         await CheckRedirectLifetimeAsync();
         await CheckPostFormAsync();
     }
@@ -284,6 +285,18 @@ internal static class KerberosHttpTests
         Equal(HttpStatusCode.OK, response.StatusCode);
         Equal(3, transport.Count);
 
+        using var local = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, "/local-rewrite"))
+        {
+            Content = new StringContent("sample upload")
+        };
+        local.Headers.Authorization = new("Negotiate", "ignored");
+        local.Headers.ProxyAuthorization = new("Basic", "ignored");
+        local.Headers.Host = "custom.example";
+        local.Headers.Add("Cookie", "example=first-origin");
+        using HttpResponseMessage rewritten = await client.SendAsync(local);
+        Equal(HttpStatusCode.OK, rewritten.StatusCode);
+        Equal(6, transport.Count);
+
         using HttpResponseMessage failure = await client.GetAsync(new Uri(uri, "/rejected"));
         Equal(HttpStatusCode.Unauthorized, failure.StatusCode);
         Equal(Rejected, failure.Headers.WwwAuthenticate.Single().ToString());
@@ -346,6 +359,71 @@ internal static class KerberosHttpTests
         Equal(9, followed.Count(success => success));
         Equal(34, concurrentTransport.RequestCount);
     }
+
+    private static async Task CheckRedirectReplayAsync()
+    {
+        using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new());
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        CancellationToken token = deadline.Token;
+        string[] fixtures = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "http-redirects.txt"));
+        foreach (string fixture in fixtures)
+        {
+            string[] fields = fixture.Split('\t');
+            var statuses = fields[2].Split(',').Select(int.Parse).ToArray();
+            using var listener = new HttpListener();
+            Uri address = new(StartLoopbackListener(listener), "0");
+            using var client = new KerberosHttpClient(kerberos, http: http);
+            using var taggedRequest = new HttpRequestMessage(HttpMethod.Post, address);
+            Task<HttpResponseMessage> send = (fields[0], fields[1]) switch
+            {
+                ("GET", "-") => client.GetAsync(address, token),
+                ("HEAD", "-") => client.HeadAsync(address, token),
+                ("POST", "text") => client.PostAsync(address, new StringContent("sample upload", null, new MediaTypeHeaderValue("text/plain")), token),
+                ("POST", "tagged") => SendTaggedAsync(client, taggedRequest, token),
+                _ => throw new InvalidOperationException($"Unexpected redirect fixture {fixture}.")
+            };
+
+            var actual = new List<string>();
+            for (int hop = 0; hop <= statuses.Length; hop++)
+            {
+                Task<HttpListenerContext> receive = listener.GetContextAsync();
+                if (await Task.WhenAny(receive, send).WaitAsync(token) == send)
+                {
+                    listener.Close();
+                    try { await receive; }
+                    catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException) { }
+                    break;
+                }
+                HttpListenerContext context = await receive;
+                using HttpListenerResponse response = context.Response;
+                using var body = new MemoryStream();
+                await context.Request.InputStream.CopyToAsync(body, token);
+                Equal($"/{hop}", context.Request.Url!.AbsolutePath);
+                Equal(null, context.Request.Headers["Authorization"]);
+                actual.Add(string.Join('|', context.Request.HttpMethod, RedirectField(Convert.ToHexString(body.ToArray())),
+                    RedirectField(context.Request.Headers["Content-Type"]), RedirectField(context.Request.Headers["Content-Language"]),
+                    RedirectField(context.Request.Headers["Content-Disposition"]), RedirectField(context.Request.Headers["Content-Length"]),
+                    RedirectField(context.Request.Headers["Transfer-Encoding"])));
+                response.StatusCode = hop < statuses.Length ? statuses[hop] : (int)HttpStatusCode.OK;
+                if (hop < statuses.Length)
+                    response.RedirectLocation = (hop + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            using HttpResponseMessage result = await send;
+            Equal(fixture, string.Join('\t', fields[0], fields[1], fields[2], (int)result.StatusCode, string.Join('\t', actual)));
+        }
+    }
+
+    private static Task<HttpResponseMessage> SendTaggedAsync(KerberosHttpClient client, HttpRequestMessage request, CancellationToken token)
+    {
+        request.Content = new StringContent("sample upload", null, new MediaTypeHeaderValue("text/plain"));
+        request.Content.Headers.ContentLanguage.Add("en");
+        request.Content.Headers.ContentDisposition = new("inline");
+        return client.SendAsync(request, token);
+    }
+
+    private static string RedirectField(string? value) => string.IsNullOrEmpty(value) ? "-" : value;
 
     private static async Task<bool> FollowsRedirectAsync(KerberosHttpClient client, Uri uri, CancellationToken token)
     {
@@ -771,6 +849,21 @@ internal static class KerberosHttpTests
                 case "/finish":
                     Equal(HttpMethod.Get, request.Method);
                     Equal(null, request.Content);
+                    return new(HttpStatusCode.OK);
+                case "/local-rewrite":
+                    return new(HttpStatusCode.SeeOther) { Headers = { Location = new Uri("/local-target", UriKind.Relative) } };
+                case "/local-target":
+                    Equal(HttpMethod.Get, request.Method);
+                    Equal("sample upload", await request.Content!.ReadAsStringAsync(cancellationToken));
+                    Equal(null, request.Headers.Authorization);
+                    Equal(null, request.Headers.ProxyAuthorization);
+                    Equal(null, request.Headers.Host);
+                    Equal("example=first-origin", request.Headers.GetValues("Cookie").Single());
+                    return new(HttpStatusCode.TemporaryRedirect) { Headers = { Location = new Uri("http://two.example/other-target") } };
+                case "/other-target":
+                    Equal(HttpMethod.Get, request.Method);
+                    Equal(null, request.Content);
+                    Equal(false, request.Headers.Contains("Cookie"));
                     return new(HttpStatusCode.OK);
                 case "/rejected":
                     var failure = new HttpResponseMessage(HttpStatusCode.Unauthorized);
