@@ -455,6 +455,28 @@ def run_custom_auth(scratch, clients, hosts, users_file):
                     asyncio.run(check_custom_account(host, client, program, port, account, root, proxy))
 
 
+def run_share_list(scratch, clients):
+    for count in (3, 180):
+        names = [f"共有-📄-{i}" for i in range(count)]
+        shares = "".join(
+            f"[{name}]\n    path = /fixture\n    read only = yes\n"
+            "    valid users = alice\n    comment = Shared archive for the test fixture\n"
+            for name in names)
+        fixture = scratch / f"samba-{count}"
+        expected = sorted([*names, "IPC$"])
+        listings = {}
+        with samba(fixture, "ordinary", scratch / f"samba-{count}.log", shares=shares) as port:
+            for client, command in clients.items():
+                listing = json.loads(subprocess.check_output(
+                    [*command, str(port), "list-shares"], text=True, timeout=30))
+                if sorted(listing) != expected:
+                    raise RuntimeError(f"{client}: unexpected share names: {listing!r}")
+                listings[client] = listing
+        if listings["go"] != listings["managed"]:
+            raise RuntimeError(f"Share order differs for {count} configured shares")
+        print(f"Go and .NET returned the same {len(expected)} share names in order", flush=True)
+
+
 def run_multi_share(scratch, clients, hosts):
     shares = {"docs": "documents", "media": "media", "scratch": "scratch"}
     for host, command in hosts.items():
@@ -701,6 +723,7 @@ def version(command, **options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     matrix = parser.add_mutually_exclusive_group()
+    matrix.add_argument("--list-shares", action="store_true", help="compare small and fragmented Samba share listings")
     matrix.add_argument("--multi-share", action="store_true", help="verify three disk shares on a single session")
     matrix.add_argument("--custom-auth", action="store_true", help="verify both hosts with the pinned JSON accounts")
     matrix.add_argument("--directory-pages", action="store_true", help="verify large listings against both servers and Samba")
@@ -746,6 +769,10 @@ def main():
             run(["go", "build", "-mod=readonly", "-o", str(go_client), str(FIXTURE / "client-example.go")],
                 cwd=client, env=client_env)
             clients["go"] = [str(go_client)]
+        if args.list_shares:
+            clients["managed"] = ["dotnet", str(build_consumer(scratch, repo))]
+            run_share_list(scratch, clients)
+            return 0
         managed_server = repo / "src" / "Smb.Host"
         run(["dotnet", "build", str(managed_server), "-c", "Release", "-p:RestoreLockedMode=true"], cwd=repo)
         host_dll = managed_server / "bin" / "Release" / "net10.0" / "Smb.Host.dll"

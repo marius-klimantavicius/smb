@@ -46,6 +46,14 @@ try
     if (session.IsGuest)
         throw new InvalidOperationException("Expected an authenticated session.");
 
+    if (args is [_, "list-shares"])
+    {
+        var names = await session.ListShareNamesAsync(token);
+        await session.LogoffAsync(token);
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(names));
+        return 0;
+    }
+
     if (multi)
     {
         var mounts = new List<(string Name, SmbShare Share)>();

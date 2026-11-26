@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -73,6 +74,16 @@ func run() error {
 		return err
 	}
 	session = session.WithContext(ctx)
+	if len(os.Args) == 3 && os.Args[2] == "list-shares" {
+		names, err := session.ListSharenames()
+		if err != nil {
+			return err
+		}
+		if err := session.Logoff(); err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(names)
+	}
 	if multi {
 		return multiShare(ctx, session)
 	}
