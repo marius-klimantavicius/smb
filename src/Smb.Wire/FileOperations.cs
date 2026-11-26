@@ -266,9 +266,22 @@ public sealed class SetInfoRequest
     public ReadOnlyMemory<byte> Buffer { get; set; }
     public WireId FileId { get; set; }
 
-    public void Parse(ReadOnlyMemory<byte> message)
+    public void Parse(ReadOnlyMemory<byte> message) => Buffer = message[ParseFields(message.Span)];
+
+    /// <summary>Parses the full request and returns its information buffer as writable memory in the supplied packet.</summary>
+    /// <remarks>
+    /// An empty buffer still starts at the declared offset. The returned view stays with the supplied packet
+    /// when this request is parsed again. Keep the packet storage available while using the view.
+    /// </remarks>
+    public Memory<byte> ParseWithBufferView(Memory<byte> message)
     {
-        var bytes = message.Span;
+        var buffer = message[ParseFields(message.Span)];
+        Buffer = buffer;
+        return buffer;
+    }
+
+    private Range ParseFields(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < HeaderSize + 33)
             throw new WireFormatException($"wire: set_info needs {HeaderSize + 33} bytes");
         var b = bytes[HeaderSize..];
@@ -281,8 +294,8 @@ public sealed class SetInfoRequest
         var bufferOffset = (int)U16(b[8..10]);
         if (bufferOffset + bufferLength > bytes.Length)
             throw new WireFormatException("wire: set_info buffer out of range");
-        Buffer = message.Slice(bufferOffset, (int)bufferLength);
         FileId = new WireId(b[16..32]);
+        return bufferOffset..(bufferOffset + (int)bufferLength);
     }
 }
 
@@ -393,7 +406,28 @@ public sealed class IoctlRequest
 
     public void Parse(ReadOnlyMemory<byte> message)
     {
-        var bytes = message.Span;
+        if (ParseFields(message.Span) is Range range)
+            Input = message[range];
+    }
+
+    /// <summary>Parses the full request and returns its input as writable memory in the supplied packet.</summary>
+    /// <returns>The declared input slice, or null if the input is omitted or out of range.</returns>
+    /// <remarks>
+    /// Omitted or out-of-range input leaves <see cref="Input"/> unchanged. A returned input slice stays with
+    /// the supplied packet when this request is parsed again. Keep the packet storage available while using the view.
+    /// </remarks>
+    public Memory<byte>? ParseWithInputView(Memory<byte> message)
+    {
+        if (ParseFields(message.Span) is not Range range)
+            return null;
+
+        var input = message[range];
+        Input = input;
+        return input;
+    }
+
+    private Range? ParseFields(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < HeaderSize + 57)
             throw new WireFormatException($"wire: ioctl needs {HeaderSize + 57} bytes");
         var b = bytes[HeaderSize..];
@@ -407,8 +441,8 @@ public sealed class IoctlRequest
         MaxOutputResponse = U32(b[40..44]);
         Flags = U32(b[44..48]);
         if (inputLength > 0 && inputOffset + inputLength <= bytes.Length)
-        {
-            Input = message.Slice((int)inputOffset, (int)inputLength);
-        }
+            return (int)inputOffset..(int)(inputOffset + inputLength);
+
+        return null;
     }
 }

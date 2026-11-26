@@ -98,6 +98,7 @@ Equal(writePacket.Slice(writeOffset, 0), writeRequest.ParseWithDataView(writePac
 writeData.Span[2] = (byte)'z';
 Expect("write-view-retained", Hex(writePacket.Span.Slice(writeOffset, 3)), writeRequest.Data.Length.ToString(),
     Hex([writeStorage[2], writeStorage[123]]));
+VerifySetInfoAndIoctlViews();
 
 VerifyResponseAppend("error", 8, (writer, data) =>
     new ErrorResponse { ErrorContextCount = 2, ErrorData = data }.Append(writer));
@@ -605,6 +606,103 @@ static string MapDeclaration(string line)
 }
 
 static string Hex(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(bytes);
+
+void VerifySetInfoAndIoctlViews()
+{
+    const int infoOffset = 104;
+    var infoStorage = new byte[121];
+    Array.Fill(infoStorage, (byte)0xcc);
+    Memory<byte> infoPacket = infoStorage.AsMemory(3, 116);
+    Header.Create(CmdSetInfo).EncodeAt(infoPacket.Span);
+    infoPacket.Span[HeaderSize..].Clear();
+    WriteUInt16LittleEndian(infoPacket.Span[64..], 33);
+    infoPacket.Span[66] = InfoFile;
+    infoPacket.Span[67] = FileEndOfFileInformation;
+    WriteUInt32LittleEndian(infoPacket.Span[68..], 8);
+    WriteUInt16LittleEndian(infoPacket.Span[72..], infoOffset);
+    infoPacket.Span[80] = 1;
+    WriteUInt64LittleEndian(infoPacket.Span[infoOffset..], 72);
+    var setInfo = new SetInfoRequest();
+    var info = setInfo.ParseWithBufferView(infoPacket);
+    Equal(infoPacket.Slice(infoOffset, 8), info, "writable SET_INFO buffer aliases the packet slice");
+    WriteUInt64LittleEndian(info.Span, 144);
+    infoPacket.Span[infoOffset + 1] = 1;
+    Expect("set-info-view", setInfo.InfoType.ToString(), setInfo.FileInfoClass.ToString(), FileIdHex(setInfo.FileId),
+        Hex(setInfo.Buffer.Span), Hex(infoPacket.Span.Slice(infoOffset, 8)), info.Length.ToString());
+
+    Memory<byte> secondInfo = infoPacket.ToArray();
+    secondInfo.Span[80] = 2;
+    WriteUInt32LittleEndian(secondInfo.Span[68..], 0);
+    var emptyInfo = setInfo.ParseWithBufferView(secondInfo);
+    Equal(secondInfo.Slice(infoOffset, 0), emptyInfo, "empty SET_INFO buffer location");
+    Equal((ReadOnlyMemory<byte>)emptyInfo, setInfo.Buffer, "empty SET_INFO buffer replaces the previous buffer");
+    WriteUInt64LittleEndian(info.Span, 512);
+    Expect("set-info-view-retained", Hex(infoPacket.Span.Slice(infoOffset, 8)), Hex(secondInfo.Span.Slice(infoOffset, 8)),
+        setInfo.Buffer.Length.ToString(), FileIdHex(setInfo.FileId), Hex([infoStorage[2], infoStorage[119]]));
+
+    secondInfo.Span[66] = InfoFilesystem;
+    secondInfo.Span[67] = FileFsSizeInformation;
+    secondInfo.Span[80] = 3;
+    WriteUInt32LittleEndian(secondInfo.Span[68..], 16);
+    try
+    {
+        setInfo.ParseWithBufferView(secondInfo);
+        throw new InvalidOperationException("Expected an out-of-range SET_INFO buffer to fail.");
+    }
+    catch (WireFormatException error)
+    {
+        Expect("set-info-view-invalid", error.Message, setInfo.InfoType.ToString(), setInfo.FileInfoClass.ToString(),
+            setInfo.Buffer.Length.ToString(), FileIdHex(setInfo.FileId));
+    }
+    Equal((ReadOnlyMemory<byte>)emptyInfo, setInfo.Buffer, "invalid SET_INFO preserves the previous buffer");
+    setInfo.Parse(infoPacket);
+    Equal((ReadOnlyMemory<byte>)info, setInfo.Buffer, "legacy SET_INFO aliases the packet slice");
+
+    const int inputOffset = 124;
+    var pipeStorage = new byte[134];
+    Array.Fill(pipeStorage, (byte)0xcc);
+    Memory<byte> pipePacket = pipeStorage.AsMemory(3, 128);
+    Header.Create(CmdIoctl).EncodeAt(pipePacket.Span);
+    pipePacket.Span[HeaderSize..].Clear();
+    WriteUInt16LittleEndian(pipePacket.Span[64..], 57);
+    WriteUInt32LittleEndian(pipePacket.Span[68..], FSCTLPipeTransceive);
+    pipePacket.Span[72] = 4;
+    WriteUInt32LittleEndian(pipePacket.Span[88..], inputOffset);
+    WriteUInt32LittleEndian(pipePacket.Span[92..], 3);
+    WriteUInt32LittleEndian(pipePacket.Span[104..], 4096);
+    WriteUInt32LittleEndian(pipePacket.Span[108..], 1);
+    "abc"u8.CopyTo(pipePacket.Span[inputOffset..]);
+    var ioctl = new IoctlRequest();
+    var input = ioctl.ParseWithInputView(pipePacket) ?? throw new InvalidOperationException("Expected a pipe input view.");
+    Equal(pipePacket.Slice(inputOffset, 3), input, "writable IOCTL input aliases the packet slice");
+    input.Span[0] = (byte)'x';
+    pipePacket.Span[inputOffset + 1] = (byte)'y';
+    Expect("ioctl-view", ioctl.CtlCode.ToString("x"), FileIdHex(ioctl.FileId), ioctl.MaxOutputResponse.ToString(),
+        ioctl.Flags.ToString(), Hex(ioctl.Input.Span), Hex(pipePacket.Span.Slice(inputOffset, 3)), input.Length.ToString());
+
+    Memory<byte> secondPipe = pipePacket.ToArray();
+    WriteUInt32LittleEndian(secondPipe.Span[68..], FSCTLQueryNetworkInterfaceInfo);
+    secondPipe.Span[72] = 5;
+    secondPipe.Span[88..96].Clear();
+    WriteUInt32LittleEndian(secondPipe.Span[104..], 8192);
+    Equal((Memory<byte>?)null, ioctl.ParseWithInputView(secondPipe), "omitted IOCTL input returns null");
+    Equal((ReadOnlyMemory<byte>)input, ioctl.Input, "omitted IOCTL input preserves the previous input");
+    input.Span[2] = (byte)'z';
+    Expect("ioctl-view-omitted", ioctl.CtlCode.ToString("x"), FileIdHex(ioctl.FileId), ioctl.MaxOutputResponse.ToString(),
+        Hex(ioctl.Input.Span), Hex(secondPipe.Span.Slice(inputOffset, 3)), Hex([pipeStorage[2], pipeStorage[131]]));
+
+    WriteUInt32LittleEndian(secondPipe.Span[88..], (uint)(secondPipe.Length - 1));
+    WriteUInt32LittleEndian(secondPipe.Span[92..], 3);
+    Equal((Memory<byte>?)null, ioctl.ParseWithInputView(secondPipe), "out-of-range IOCTL input returns null");
+    Expect("ioctl-view-out-of-range", Hex(ioctl.Input.Span), Hex(pipePacket.Span.Slice(inputOffset, 3)));
+    WriteUInt32LittleEndian(secondPipe.Span[88..], inputOffset);
+    ioctl.Parse(secondPipe);
+    Equal((ReadOnlyMemory<byte>)secondPipe.Slice(inputOffset, 3), ioctl.Input, "legacy IOCTL aliases the new packet slice");
+    Equal((Memory<byte>?)null, ioctl.ParseWithInputView(pipePacket[..121]), "input outside the supplied packet slice");
+    Equal((ReadOnlyMemory<byte>)secondPipe.Slice(inputOffset, 3), ioctl.Input, "legacy IOCTL input stays read-only on reuse");
+
+    static string FileIdHex(WireId value) => Hex(value);
+}
 
 void Expect(string label, params string[] values) =>
     Equal(string.Join('\t', examples[label]), string.Join('\t', values), label);

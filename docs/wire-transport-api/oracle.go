@@ -47,6 +47,7 @@ func main() {
 	fmt.Printf("read-append-overlap\t%x\n", appended)
 	requestFieldViewExamples()
 	writeViewExample()
+	setInfoAndIoctlViewExamples()
 	negotiateResponseExamples()
 	responseAppendExamples("error", 8, func(dst, data []byte) []byte {
 		return (&wire.ErrorResponse{ErrorContextCount: 2, ErrorData: data}).Append(dst)
@@ -422,6 +423,79 @@ func readFragments(label string, fragments ...[]byte) {
 		return
 	}
 	fmt.Printf("%s\t%t\t%t\t%v\n", label, errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), err)
+}
+
+func setInfoAndIoctlViewExamples() {
+	const infoOffset = 104
+	infoStorage := bytes.Repeat([]byte{0xcc}, 121)
+	infoPacket := infoStorage[3:119]
+	infoHeader := wire.NewHeader(wire.CmdSetInfo)
+	infoHeader.EncodeAt(infoPacket)
+	clear(infoPacket[wire.HeaderSize:])
+	binary.LittleEndian.PutUint16(infoPacket[64:], 33)
+	infoPacket[66], infoPacket[67] = wire.InfoFile, wire.FileEndOfFileInformation
+	binary.LittleEndian.PutUint32(infoPacket[68:], 8)
+	binary.LittleEndian.PutUint16(infoPacket[72:], infoOffset)
+	infoPacket[80] = 1
+	binary.LittleEndian.PutUint64(infoPacket[infoOffset:], 72)
+	var setInfo wire.SetInfoRequest
+	must(setInfo.Parse(infoPacket))
+	info := setInfo.Buffer
+	binary.LittleEndian.PutUint64(info, 144)
+	infoPacket[infoOffset+1] = 1
+	fmt.Printf("set-info-view\t%d\t%d\t%x\t%x\t%x\t%d\n", setInfo.InfoType, setInfo.FileInfoClass, setInfo.FileId,
+		setInfo.Buffer, infoPacket[infoOffset:infoOffset+8], len(info))
+
+	secondInfo := bytes.Clone(infoPacket)
+	secondInfo[80] = 2
+	binary.LittleEndian.PutUint32(secondInfo[68:], 0)
+	must(setInfo.Parse(secondInfo))
+	binary.LittleEndian.PutUint64(info, 512)
+	fmt.Printf("set-info-view-retained\t%x\t%x\t%d\t%x\t%02x%02x\n", infoPacket[infoOffset:infoOffset+8],
+		secondInfo[infoOffset:infoOffset+8], len(setInfo.Buffer), setInfo.FileId, infoStorage[2], infoStorage[119])
+
+	secondInfo[66], secondInfo[67], secondInfo[80] = wire.InfoFilesystem, wire.FileFsSizeInformation, 3
+	binary.LittleEndian.PutUint32(secondInfo[68:], 16)
+	err := setInfo.Parse(secondInfo)
+	fmt.Printf("set-info-view-invalid\t%v\t%d\t%d\t%d\t%x\n", err, setInfo.InfoType, setInfo.FileInfoClass,
+		len(setInfo.Buffer), setInfo.FileId)
+
+	const inputOffset = 124
+	pipeStorage := bytes.Repeat([]byte{0xcc}, 134)
+	pipePacket := pipeStorage[3:131]
+	pipeHeader := wire.NewHeader(wire.CmdIoctl)
+	pipeHeader.EncodeAt(pipePacket)
+	clear(pipePacket[wire.HeaderSize:])
+	binary.LittleEndian.PutUint16(pipePacket[64:], 57)
+	binary.LittleEndian.PutUint32(pipePacket[68:], wire.FSCTLPipeTransceive)
+	pipePacket[72] = 4
+	binary.LittleEndian.PutUint32(pipePacket[88:], inputOffset)
+	binary.LittleEndian.PutUint32(pipePacket[92:], 3)
+	binary.LittleEndian.PutUint32(pipePacket[104:], 4096)
+	binary.LittleEndian.PutUint32(pipePacket[108:], 1)
+	copy(pipePacket[inputOffset:], "abc")
+	var ioctl wire.IoctlRequest
+	must(ioctl.Parse(pipePacket))
+	input := ioctl.Input
+	input[0] = 'x'
+	pipePacket[inputOffset+1] = 'y'
+	fmt.Printf("ioctl-view\t%x\t%x\t%d\t%d\t%x\t%x\t%d\n", ioctl.CtlCode, ioctl.FileId, ioctl.MaxOutputResponse,
+		ioctl.Flags, ioctl.Input, pipePacket[inputOffset:inputOffset+3], len(input))
+
+	secondPipe := bytes.Clone(pipePacket)
+	binary.LittleEndian.PutUint32(secondPipe[68:], wire.FSCTLQueryNetworkInterfaceInfo)
+	secondPipe[72] = 5
+	clear(secondPipe[88:96])
+	binary.LittleEndian.PutUint32(secondPipe[104:], 8192)
+	must(ioctl.Parse(secondPipe))
+	input[2] = 'z'
+	fmt.Printf("ioctl-view-omitted\t%x\t%x\t%d\t%x\t%x\t%02x%02x\n", ioctl.CtlCode, ioctl.FileId, ioctl.MaxOutputResponse,
+		ioctl.Input, secondPipe[inputOffset:inputOffset+3], pipeStorage[2], pipeStorage[131])
+
+	binary.LittleEndian.PutUint32(secondPipe[88:], uint32(len(secondPipe)-1))
+	binary.LittleEndian.PutUint32(secondPipe[92:], 3)
+	must(ioctl.Parse(secondPipe))
+	fmt.Printf("ioctl-view-out-of-range\t%x\t%x\n", ioctl.Input, pipePacket[inputOffset:inputOffset+3])
 }
 
 func must(err error) {
