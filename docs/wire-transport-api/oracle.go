@@ -50,6 +50,12 @@ func main() {
 	})
 	responseAppendExamples("query-info", 8, wire.QueryInfoResponseAppend)
 	responseAppendExamples("read", 16, wire.ReadResponseAppend)
+	responseAppendExamples("session-setup", 8, func(dst, data []byte) []byte {
+		return (&wire.SessionSetupResponse{SessionFlags: wire.SessionFlagEncryptData, SecurityBuffer: data}).Append(dst)
+	})
+	responseAppendExamples("ioctl", 48, func(dst, data []byte) []byte {
+		return wire.IoctlResponseAppend(dst, wire.FSCTLPipeTransceive, [16]byte{1, 2, 3}, nil, data, 1)
+	})
 	readReservationExample("exact", headerBytes, start+16+8)
 	readReservationExample("spare", headerBytes, start+16+8+12)
 	readReservationExample("empty", nil, 0)
@@ -100,6 +106,7 @@ func main() {
 		len(negotiate.Contexts), backing[0].Type, backing[1].Data[6], backing[2].Type, negotiate.Contexts[1].Type)
 	must(negotiate.Parse(body))
 	fmt.Printf("negotiate-detached\t%d\t%02x\n", len(negotiate.Contexts), backing[1].Data[6])
+	contextViewExamples()
 
 	dialects := make([]uint16, 3)
 	negotiate.Dialects = dialects
@@ -157,6 +164,42 @@ func main() {
 	echo.SessionId = 7
 	echoMessage := append(echo.Append(nil), 4, 0, 0, 0)
 	transportExamples(read, echoMessage)
+}
+
+func contextViewExamples() {
+	var request wire.NegotiateRequest
+	offer := func(count int, marker byte) []wire.NegotiateContext {
+		body := make([]byte, 40+count*16)
+		put16 := binary.LittleEndian.PutUint16
+		put16(body, 36)
+		put16(body[2:], 1)
+		binary.LittleEndian.PutUint32(body[28:], wire.HeaderSize+40)
+		put16(body[32:], uint16(count))
+		put16(body[36:], wire.DialectSMB311)
+		for i := range count {
+			pos := 40 + i*16
+			put16(body[pos:], wire.CtxNetname)
+			put16(body[pos+2:], 1)
+			body[pos+8] = marker
+		}
+		must(request.Parse(body))
+		return request.Contexts
+	}
+	first := offer(1, 'a')
+	second := offer(2, 'b')
+	short := offer(1, 'c')
+	empty := offer(0, 0)
+	regrown := offer(2, 'd')
+	fmt.Printf("context-views\t%d:%s\t%d:%s\t%d:%s\t%d\t%d:%s\n",
+		len(first), first[0].Data, len(second), second[0].Data, len(short), short[0].Data, len(empty), len(regrown), regrown[0].Data)
+
+	request.Contexts = make([]wire.NegotiateContext, 17)
+	grown := offer(18, 'e')
+	rounded := offer(35, 'f')
+	detached := offer(36, 'g')
+	offer(1, 'h')
+	fmt.Printf("context-rounded-growth\t%d:%s\t%d:%s\t%d:%s\n",
+		len(grown), grown[0].Data, len(rounded), rounded[0].Data, len(detached), detached[0].Data)
 }
 
 func responseAppendExamples(name string, fixed int, appendResponse func([]byte, []byte) []byte) {

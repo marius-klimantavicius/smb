@@ -8,7 +8,7 @@ Copy `server/port_stream_test.go` into `smb/transport` in a writable checkout of
 # Server checkout
 GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortStreamCalls$' -v ./smb/transport
 # Client checkout with Go 1.22.2
-go test -count=1 -run '^TestPortStreamCalls$' -v .
+go test -count=1 -run '^TestPort(StreamCalls|ReadEndOfStream)$' -v .
 ```
 
 Both references call the wrapped connection for the header and body separately. The server rejects an empty write before invoking the connection. The client invokes the body callback even when the body is empty. The managed caller-supplied stream path preserves those calls. For a managed segmented payload, it writes the header and then each nonempty body segment. Socket transports and exact `NetworkStream` instances retain small-frame batching because there is no wrapper callback to observe the split. These paths emit the same frame bytes.
@@ -16,6 +16,8 @@ Both references call the wrapped connection for the header and body separately. 
 A custom Go connection can report a short successful write even though Go's `io.Writer` contract requires an error when the count is short. This fixture reports two bytes written for both the header and body. The pinned server ignores both counts and reports success. The pinned client reports six bytes, which is the body count plus four. .NET `Stream.WriteAsync` completes successfully for the supplied buffer or throws. The managed transport's success count uses the full header and body lengths.
 
 Short successful reads from an ordinary byte stream build complete frames in both ports. A zero-length frame arrives before clean EOF as its own frame. The Go server obtains a writable slice that it reuses on a subsequent read. The managed reader leases its frame data through disposal. A caller that needs to retain payload bytes beyond a frame can make a copy while the frame is alive. A queued managed write can be canceled before it reaches the stream without interrupting an active write or later writes. The Go framer methods have no per-operation cancellation parameter.
+
+The client EOF fixture distinguishes EOF before the first byte of the header or body, unexpected EOF after a partial header or body, and a successful empty read. Go's client reports a body count of `-1` on error. If a body is truncated, its received bytes remain in the caller's buffer. The managed required read preserves the EOF distinction through its exception type and returns a lease only for a complete frame.
 
 Both Go fixtures leave a complete five-byte second frame in the wrapped connection after reading the preceding frame. They also read all five bytes directly from the connection after an empty frame. With `leaveOpen: true`, the managed `Stream` and `Socket` readers cap underlying reads at the current frame boundary. The tests read the same five-byte frame from the underlying nonseekable stream or TCP connection after disposing the transport. The nonseekable fixture covers an empty frame and fragmented bodies through 128 KiB plus three bytes. A canceled managed read can resume a partial frame before handoff. An owned socket uses its regular buffered reader. A caller-owned `PipeReader` kept open after a complete frame retains the following buffered bytes in the pipe.
 

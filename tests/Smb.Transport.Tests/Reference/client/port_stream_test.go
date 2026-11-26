@@ -59,6 +59,46 @@ func TestPortStreamCalls(t *testing.T) {
 	}
 }
 
+func TestPortReadEndOfStream(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		input       []byte
+		size, count int
+		want        error
+	}{
+		{"no header", nil, -1, 0, io.EOF},
+		{"partial header", []byte{0, 0, 0}, -1, 0, io.ErrUnexpectedEOF},
+		{"no body", []byte{0, 0, 0, 3}, 3, -1, io.EOF},
+		{"partial body", []byte{0, 0, 0, 3, 1}, 3, -1, io.ErrUnexpectedEOF},
+		{"empty frame", []byte{0, 0, 0, 0}, 0, 0, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			framer := direct(&portStreamConn{input: test.input})
+			size, err := framer.ReadSize()
+			if size != test.size {
+				t.Fatalf("header size = %d, want %d", size, test.size)
+			}
+			if size >= 0 {
+				if err != nil {
+					t.Fatalf("header: %v", err)
+				}
+				body := make([]byte, size)
+				var count int
+				count, err = framer.Read(body)
+				if count != test.count {
+					t.Fatalf("body count = %d, want %d", count, test.count)
+				}
+				if test.want == io.ErrUnexpectedEOF && !bytes.Equal(body, []byte{1, 0, 0}) {
+					t.Fatalf("partial body = %x", body)
+				}
+			}
+			if err != test.want {
+				t.Fatalf("error = %v, want %v", err, test.want)
+			}
+		})
+	}
+}
+
 type portStreamConn struct {
 	net.Conn
 	input      []byte

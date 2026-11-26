@@ -13,7 +13,7 @@ public sealed class NegotiateRequest
     private int _longestDialectCount;
     private ushort[]? _longestDialectArray;
     private ushort[]? _shortDialectArray;
-    private IReadOnlyList<NegotiateContext> _contexts = new List<NegotiateContext>();
+    private IReadOnlyList<NegotiateContext> _contexts = Array.Empty<NegotiateContext>();
     private ArraySegment<NegotiateContext>? _contextStorage;
 
     public ushort SecurityMode { get; set; }
@@ -123,48 +123,40 @@ public sealed class NegotiateRequest
 
     private void ParseContexts(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, long offset, int count)
     {
-        var parsed = 0;
-        IList<NegotiateContext> contexts;
-        if (_contextStorage is { } storage)
-        {
-            var limit = Math.Min(storage.Count, count);
-            try
-            {
-                for (; parsed < limit; parsed++)
-                    storage[parsed] = ReadContext(body, bytes, ref offset);
-            }
-            finally
-            {
-                if (_contexts.Count != parsed)
-                    _contexts = storage.Offset == 0 && parsed == storage.Array!.Length
-                        ? (IReadOnlyList<NegotiateContext>)storage.Array
-                        : storage.Slice(0, parsed);
-            }
-
-            if (parsed == count)
-                return;
-
-            var next = ReadContext(body, bytes, ref offset);
-            var grown = new List<NegotiateContext>(storage) { next };
-            parsed++;
-            _contextStorage = null;
-            _contexts = grown;
-            contexts = grown;
-        }
-        else if (_contexts is IList<NegotiateContext> { IsReadOnly: false } writable)
+        if (_contextStorage is null && _contexts is IList<NegotiateContext> { IsReadOnly: false } writable)
         {
             writable.Clear();
-            contexts = writable;
-        }
-        else
-        {
-            var replacement = new List<NegotiateContext>();
-            _contexts = replacement;
-            contexts = replacement;
+            for (var i = 0; i < count; i++)
+                writable.Add(ReadContext(body, bytes, ref offset));
+            return;
         }
 
-        for (; parsed < count; parsed++)
-            contexts.Add(ReadContext(body, bytes, ref offset));
+        var storage = _contextStorage ?? new ArraySegment<NegotiateContext>(Array.Empty<NegotiateContext>());
+        var parsed = 0;
+        try
+        {
+            for (; parsed < count; parsed++)
+            {
+                var context = ReadContext(body, bytes, ref offset);
+                if (parsed == storage.Count)
+                {
+                    // Go's context is a type word followed by the three words of a byte slice.
+                    var capacity = (int)GoSliceGrowth.AppendOne(parsed, 4 * IntPtr.Size, containsPointers: true);
+                    var grown = new NegotiateContext[capacity];
+                    storage.AsSpan().CopyTo(grown);
+                    storage = new ArraySegment<NegotiateContext>(grown);
+                }
+                storage[parsed] = context;
+            }
+        }
+        finally
+        {
+            if (_contextStorage != storage || _contexts.Count != parsed)
+                _contexts = storage.Offset == 0 && parsed == storage.Array!.Length
+                    ? (IReadOnlyList<NegotiateContext>)storage.Array
+                    : storage.Slice(0, parsed);
+            _contextStorage = storage;
+        }
     }
 
     private static NegotiateContext ReadContext(ReadOnlyMemory<byte> body, ReadOnlySpan<byte> bytes, ref long offset)

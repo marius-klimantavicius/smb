@@ -20,6 +20,8 @@ if (args is ["--measure-copies"])
     ("Writable segmented frame copies the payload once", () => WritablePipeFrame(segmented: true)),
     ("Buffered frame after a borrowed body with the writer open", () => BufferedNextFrame(splitBody: false)),
     ("Buffered frame after an assembled body with the writer open", () => BufferedNextFrame(splitBody: true)),
+    ("Borrowed pipe frames advance only through disposal", () => PipeReadPositions(fragmented: false)),
+    ("Assembled pipe frames advance only through their received bytes", () => PipeReadPositions(fragmented: true)),
     ("Fragmented frame with slow consumer and a small pipe threshold", FragmentedFrame),
     ("Large frame round trip with pipe backpressure", LargeRoundTrip),
     ("Pipe buffers stay leased until the frame is disposed", FrameLease),
@@ -212,6 +214,68 @@ static async Task FragmentedFrame()
         }
         await pipe.Writer.CompleteAsync();
     }
+}
+
+static async Task PipeReadPositions(bool fragmented)
+{
+    var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
+    var reader = new RecordingPipeReader(pipe.Reader);
+    var output = new Pipe();
+    await using var connection = new DirectTcpConnection(reader, output.Writer, DirectTcpRole.Server, leaveOpen: true);
+    byte[] frames = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 1, 9];
+    int offset = 0;
+
+    reader.CancelPendingRead();
+    await Throws<OperationCanceledException>(() => connection.ReadRequiredMessageAsync().AsTask());
+    Check(reader.Positions.SequenceEqual([(0L, 0L)]));
+
+    var firstRead = connection.ReadRequiredMessageAsync();
+    if (fragmented)
+    {
+        await pipe.Writer.WriteAsync(frames.AsMemory(0, 2));
+        await pipe.Writer.WriteAsync(frames.AsMemory(2, 3));
+        Check(reader.Positions.SequenceEqual([(0L, 0L), (2L, 2L), (5L, 5L)]));
+        offset = 5;
+    }
+    else
+    {
+        var segment = pipe.Writer.GetMemory(5);
+        frames.AsSpan(0, 5).CopyTo(segment.Span);
+        pipe.Writer.Advance(5);
+        // Force the remainder of the first frame into a different segment before flushing.
+        var next = pipe.Writer.GetMemory(segment.Length);
+        frames.AsSpan(5).CopyTo(next.Span);
+        pipe.Writer.Advance(frames.Length - 5);
+    }
+
+    var flush = fragmented ? pipe.Writer.WriteAsync(frames.AsMemory(offset)) : pipe.Writer.FlushAsync();
+    using (var first = await firstRead)
+    {
+        Check(first.Payload.IsSingleSegment == fragmented);
+        Check(first.GetPayloadMemory().Span.SequenceEqual(new byte[] { 1, 2, 3 }));
+        Check(reader.Positions[^1] == (fragmented ? (7L, 7L) : (0L, 0L)));
+        await Throws<InvalidOperationException>(() => connection.ReadRequiredMessageAsync().AsTask());
+    }
+    Check(reader.Positions[^1] == (7, 7));
+
+    var nextRead = connection.ReadRequiredMessageAsync();
+    Check(nextRead.IsCompletedSuccessfully);
+    using var empty = await nextRead;
+    Check(empty.Payload.IsEmpty && reader.Positions[^1] == (7, 7));
+    await connection.DisposeAsync();
+    Check(reader.Positions[^1] == (11, 11));
+    await Throws<ObjectDisposedException>(() => Task.FromResult(empty.Payload));
+
+    var remainingRead = pipe.Reader.ReadAsync();
+    Check(remainingRead.IsCompletedSuccessfully);
+    var remaining = await remainingRead;
+    Equal(remaining.Buffer, frames[11..]);
+    pipe.Reader.AdvanceTo(remaining.Buffer.End);
+    await flush;
+    await pipe.Writer.CompleteAsync();
+    await pipe.Reader.CompleteAsync();
+    await output.Writer.CompleteAsync();
+    await output.Reader.CompleteAsync();
 }
 
 static async Task LargeRoundTrip()
@@ -655,6 +719,41 @@ sealed class TrackingMemoryPool : MemoryPool<byte>
     {
         public Memory<byte> Memory { get; } = bytes;
         public void Dispose() => Interlocked.Decrement(ref pool._outstanding);
+    }
+}
+
+sealed class RecordingPipeReader(PipeReader reader) : PipeReader
+{
+    private ReadOnlySequence<byte> _buffer;
+    private long _totalConsumed;
+    public List<(long Consumed, long Examined)> Positions { get; } = [];
+
+    public override void AdvanceTo(SequencePosition consumed) => AdvanceTo(consumed, consumed);
+
+    public override void AdvanceTo(SequencePosition consumed, SequencePosition examined)
+    {
+        var consumedOffset = _totalConsumed + _buffer.Slice(0, consumed).Length;
+        Positions.Add((consumedOffset, _totalConsumed + _buffer.Slice(0, examined).Length));
+        _totalConsumed = consumedOffset;
+        reader.AdvanceTo(consumed, examined);
+    }
+
+    public override void CancelPendingRead() => reader.CancelPendingRead();
+    public override void Complete(Exception? exception = null) => reader.Complete(exception);
+
+    public override async ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await reader.ReadAsync(cancellationToken);
+        _buffer = result.Buffer;
+        return result;
+    }
+
+    public override bool TryRead(out ReadResult result)
+    {
+        if (!reader.TryRead(out result))
+            return false;
+        _buffer = result.Buffer;
+        return true;
     }
 }
 

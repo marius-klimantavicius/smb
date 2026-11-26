@@ -48,6 +48,10 @@ VerifyResponseAppend("error", 8, (writer, data) =>
     new ErrorResponse { ErrorContextCount = 2, ErrorData = data }.Append(writer));
 VerifyResponseAppend("query-info", 8, (writer, data) => WireResponses.QueryInfoResponseAppend(writer, data.Span));
 VerifyResponseAppend("read", 16, (writer, data) => WireResponses.ReadResponseAppend(writer, data.Span));
+VerifyResponseAppend("session-setup", 8, (writer, data) =>
+    new SessionSetupResponse { SessionFlags = SessionFlagEncryptData, SecurityBuffer = data }.Append(writer));
+VerifyResponseAppend("ioctl", 48, (writer, data) =>
+    WireResponses.IoctlResponseAppend(writer, FSCTLPipeTransceive, new WireId([1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), [], data.Span, 1));
 
 const int readPayloadOffset = HeaderSize + 16;
 const int bufferOffset = 3;
@@ -111,6 +115,7 @@ Expect("negotiate-segment", negotiate.Contexts.Count.ToString(), contextBacking[
     negotiate.Contexts[1].Type.ToString("x4"));
 negotiate.Parse(body);
 Expect("negotiate-detached", negotiate.Contexts.Count.ToString(), contextBacking[1].Data.Span[6].ToString("x2"));
+VerifyContextViews();
 
 ushort[] dialectBacking = new ushort[3];
 negotiate.Dialects = dialectBacking;
@@ -225,6 +230,45 @@ await using (var connection = new DirectTcpConnection(output, DirectTcpRole.Serv
 }
 
 Console.WriteLine($"Checked {mappings.Length} API entries and the pinned packet and stream examples.");
+
+void VerifyContextViews()
+{
+    var request = new NegotiateRequest();
+    var first = Offer(1, (byte)'a');
+    var second = Offer(2, (byte)'b');
+    var shorter = Offer(1, (byte)'c');
+    var empty = Offer(0, 0);
+    var regrown = Offer(2, (byte)'d');
+    Expect("context-views", Describe(first), Describe(second), Describe(shorter), empty.Count.ToString(), Describe(regrown));
+
+    request.Contexts = new NegotiateContext[17];
+    var grown = Offer(18, (byte)'e');
+    var rounded = Offer(35, (byte)'f');
+    var detached = Offer(36, (byte)'g');
+    Offer(1, (byte)'h');
+    Expect("context-rounded-growth", Describe(grown), Describe(rounded), Describe(detached));
+
+    IReadOnlyList<NegotiateContext> Offer(int count, byte marker)
+    {
+        byte[] input = new byte[40 + count * 16];
+        WriteUInt16LittleEndian(input, 36);
+        WriteUInt16LittleEndian(input.AsSpan(2), 1);
+        WriteUInt32LittleEndian(input.AsSpan(28), HeaderSize + 40);
+        WriteUInt16LittleEndian(input.AsSpan(32), (ushort)count);
+        WriteUInt16LittleEndian(input.AsSpan(36), DialectSMB311);
+        for (int i = 0; i < count; i++)
+        {
+            int offset = 40 + i * 16;
+            WriteUInt16LittleEndian(input.AsSpan(offset), CtxNetname);
+            WriteUInt16LittleEndian(input.AsSpan(offset + 2), 1);
+            input[offset + 8] = marker;
+        }
+        request.Parse(input);
+        return request.Contexts;
+    }
+
+    static string Describe(IReadOnlyList<NegotiateContext> contexts) => $"{contexts.Count}:{(char)contexts[0].Data.Span[0]}";
+}
 
 void VerifyResponseAppend(string name, int fixedSize, Action<ArrayBufferWriter<byte>, ReadOnlyMemory<byte>> append)
 {
