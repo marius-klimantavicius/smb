@@ -19,6 +19,24 @@ Short successful reads from an ordinary byte stream build complete frames in bot
 
 Both Go fixtures leave a complete five-byte second frame in the wrapped connection after reading the preceding frame. They also read all five bytes directly from the connection after an empty frame. With `leaveOpen: true`, the managed `Stream` and `Socket` readers cap underlying reads at the current frame boundary. The tests read the same five-byte frame from the underlying nonseekable stream or TCP connection after disposing the transport. The nonseekable fixture covers an empty frame and fragmented bodies through 128 KiB plus three bytes. A canceled managed read can resume a partial frame before handoff. An owned socket uses its regular buffered reader. A caller-owned `PipeReader` kept open after a complete frame retains the following buffered bytes in the pipe.
 
+### Receive calls on a caller-owned socket
+
+The socket overload keeps its 64 KiB pipe buffer and limits each underlying read to the remaining header or body. In a Linux loopback measurement of four consecutive 1 MiB frames, the reader made 136 receive syscalls at `1bfdc20`, 2,058 with the intermediate 4 KiB pipe buffer at `aec8962`, and 138 after restoring the 64 KiB buffer at `353d409`. For 4 KiB frames, preserving the raw handoff cost four receive syscalls per frame, up from two. The ordinary owned socket continued to use two per 4 KiB frame in this measurement. In three untraced loopback pairs, median time for a 4 KiB frame on the caller-owned socket increased from 9.38 to 11.16 µs. At 1 MiB it went from 198.9 to 207.3 µs, with paired changes from −3.0% to +6.9%.
+
+To repeat the comparison, run the driver against each revision on the same Linux machine. The four arguments select the construction mode (`owned`, `borrowed-socket`, or `borrowed-stream`), payload size, number of measured frames, and number of warmup frames. The elapsed time includes the loopback sender and frame disposal. The timing runs use two CPUs from the same host CPU set and omit tracing.
+
+```sh
+probe=$(mktemp -d)
+dotnet new console -n ReceiveProbe -o "$probe" --no-restore
+cp tests/Smb.Transport.Tests/Reference/measure-receives.cs.txt "$probe/Program.cs"
+dotnet add "$probe/ReceiveProbe.csproj" reference src/Smb.Transport/Smb.Transport.csproj
+dotnet build "$probe/ReceiveProbe.csproj" -c Release
+driver="$probe/bin/Release/net10.0/ReceiveProbe.dll"
+strace -q -f -c -e trace=recvfrom,recvmsg dotnet "$driver" borrowed-socket 1048576 4 0
+DOTNET_TieredCompilation=0 dotnet "$driver" borrowed-socket 1048576 128 24
+DOTNET_TieredCompilation=0 dotnet "$driver" borrowed-socket 4096 2000 256
+```
+
 ## Managed write measurements
 
 Run `dotnet run --project tests/Smb.Transport.Tests -c Release -- --measure-copies` to observe write counts and copies at the stream and pipe boundaries. The prior build used revision `7420a00`.

@@ -1,0 +1,49 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using Smb.Transport;
+
+string mode = args[0];
+int size = int.Parse(args[1]);
+int count = int.Parse(args[2]);
+int warmup = int.Parse(args[3]);
+using var listen = new TcpListener(IPAddress.Loopback, 0);
+listen.Start();
+using var sender = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+await sender.ConnectAsync(listen.LocalEndpoint);
+using var receiver = await listen.AcceptSocketAsync();
+using var output = new NetworkStream(sender, ownsSocket: false);
+using var input = new NetworkStream(receiver, ownsSocket: false);
+await using var framing = mode switch
+{
+    "owned" => new DirectTcpConnection(receiver, DirectTcpRole.Server),
+    "borrowed-socket" => new DirectTcpConnection(receiver, DirectTcpRole.Server, leaveOpen: true),
+    "borrowed-stream" => new DirectTcpConnection(input, DirectTcpRole.Server, leaveOpen: true),
+    _ => throw new ArgumentOutOfRangeException(nameof(mode))
+};
+
+byte[] bytes = new byte[4 + size];
+BinaryPrimitives.WriteUInt32BigEndian(bytes, (uint)size);
+new Random(7).NextBytes(bytes.AsSpan(4));
+for (int i = 0; i < warmup; i++)
+    await ReadFrame();
+long allocated = GC.GetTotalAllocatedBytes(precise: true);
+long started = Stopwatch.GetTimestamp();
+for (int i = 0; i < count; i++)
+    await ReadFrame();
+double microseconds = Stopwatch.GetElapsedTime(started).TotalMicroseconds;
+allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;
+Console.WriteLine($"{mode} {size} {count} {microseconds / count:F3} us/frame {allocated / (double)count:F1} B/frame");
+
+async ValueTask ReadFrame()
+{
+    var sent = output.WriteAsync(bytes);
+    using (var received = await framing.ReadRequiredMessageAsync())
+    {
+        var packet = received.GetPayloadMemory();
+        if (packet.Length != size || packet.Span[0] != bytes[4] || packet.Span[^1] != bytes[^1])
+            throw new InvalidDataException("Received frame does not match the input.");
+    }
+    await sent;
+}

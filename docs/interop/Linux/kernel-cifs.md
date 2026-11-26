@@ -2,6 +2,8 @@
 
 On 2026-11-25, the Linux kernel CIFS client in a disposable KVM guest completed authenticated, signed SMB 3.0.2 create, write, read, hash, and delete against Samba. The same mount against each repository host stopped at the first NTLM challenge. [Guest serial log and SMB headers](kernel-cifs.txt)
 
+The signed run at managed `7f93d70` reproduced both project hosts’ errno 22 at the NTLM challenge. Samba 4.19.5 returned errno 13 for the wrong password and completed the signed workflow with the valid account, including the 2 MiB readback, rename, delete and unmount. The separate signed `smbclient` tree-connect control passed on all three hosts. All three backing directories were empty after cleanup. Reproduce with `docs/interop/Linux/run-kernel-cifs.sh 7f93d70 smb-ad-client-fixture:ubuntu24 --matched-signing`.
+
 ## Versions and settings
 
 The Linux client rerun at `b991f78` reproduced the same mount failure with client-required signing and with encryption. In both profiles the guest returned errno 22 at the wrapped NTLM challenge on both project hosts, before sending its authentication proof. The Samba control rejected the incorrect password and completed create, write, flush, readback, stat, rename, delete and unmount. Its 2 MiB readback in each run had SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. Both guests powered down and the disposable shares and listeners were removed.
