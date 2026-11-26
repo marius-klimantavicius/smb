@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Unicode;
 using Smb.Wire;
 
 namespace Smb.Server.Vfs;
@@ -38,6 +40,26 @@ public sealed record FileInfo(
     DateTimeOffset LastWrite,
     DateTimeOffset ChangeTime)
 {
+    public string Name
+    {
+        get;
+        init { field = value; OriginalNameOctets = null; }
+    } = Name;
+
+    // Latin-1 stores each input byte in one immutable code unit, preserving record value equality.
+    internal string? OriginalNameOctets { get; private init; }
+    internal int NameByteCount => OriginalNameOctets?.Length ?? Encoding.UTF8.GetByteCount(Name);
+
+    /// <summary>Returns metadata with a byte-valued UTF-8 name, preserving bytes that cannot be decoded.</summary>
+    public FileInfo WithUtf8Name(ReadOnlySpan<byte> bytes) =>
+        Utf8.IsValid(bytes)
+            ? this with { Name = Encoding.UTF8.GetString(bytes) }
+            : this with { Name = FileSystemInformation.DecodeUtf8Name(bytes), OriginalNameOctets = Encoding.Latin1.GetString(bytes) };
+
+    /// <summary>Returns an independent copy of the name bytes supplied by the backend.</summary>
+    public byte[] GetUtf8NameBytes() => OriginalNameOctets is { } original
+        ? Encoding.Latin1.GetBytes(original) : Encoding.UTF8.GetBytes(Name);
+
     public DateTimeOffset CreationTime
     {
         get;

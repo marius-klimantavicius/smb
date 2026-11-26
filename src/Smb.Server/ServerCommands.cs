@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using Smb.Authentication;
 using Smb.Cryptography;
 using Smb.Server.Vfs;
@@ -462,7 +461,7 @@ internal sealed partial class ServerConnection
         {
             foreach (var info in EnumerateBackend(open.Handle, pattern, cancellationToken))
             {
-                if (entriesLength + fixedSize + (long)Encoding.UTF8.GetByteCount(info.Name) * 2 > budget)
+                if (entriesLength + fixedSize + (long)info.NameByteCount * 2 > budget)
                     break;
 
                 var entry = new Wire.FileInfo

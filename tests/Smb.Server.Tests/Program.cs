@@ -31,6 +31,7 @@ IShare[]? fixtureShares = args switch
 {
     ["--serve-go-fixture", var directory] => [new DiskShare("share", new LocalBackend(directory))],
     ["--serve-go-backend-errors"] => [new DiskShare("share", new CustomErrorBackend())],
+    ["--serve-go-close-errors"] => [new DiskShare("share", new CloseFailureBackend())],
     ["--serve-go-memory-fixture"] => [new DiskShare("share", new MemoryBackend())],
     ["--serve-go-share-roots", .. var pairs] when pairs.Length > 0 && pairs.Length % 2 == 0 =>
         pairs.Chunk(2).Select(pair => new DiskShare(pair[0], new LocalBackend(pair[1]))).ToArray(),
@@ -565,12 +566,19 @@ internal sealed class CustomErrorBackend : IBackend
         public void Close(CancellationToken cancellationToken) { }
 
         public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) =>
-            new(path, 2, path.Length == 0, 0, default, default, default, default);
+            new(path, 2, path.Length == 0 || path == "byte-names", 0, default, default, default, default);
 
         public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {
             if (pattern == "retryable")
                 throw new CustomBackendException();
+            if (path == "byte-names")
+            {
+                var file = new Smb.Server.Vfs.FileInfo("", 0, false, 0, default, default, default, default);
+                yield return file.WithUtf8Name([0xe2, 0x82, 0x41, 0xe6, 0xb0, 0xb4, 0xf0, 0x9f, 0x8c, 0xb2]);
+                yield return file with { Name = "文🌲" };
+                yield break;
+            }
             yield return new Smb.Server.Vfs.FileInfo("ordinary", 2, false, 0, default, default, default, default);
         }
 

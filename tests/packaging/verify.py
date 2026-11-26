@@ -259,6 +259,19 @@ using Smb.Authentication;
 using Smb.Kerberos;
 using Smb.Server;
 using Smb.Server.Vfs;
+var entry = new Smb.Server.Vfs.FileInfo("plain", 42, false, 0, default, default, default, default);
+byte[] raw = [0xe2, 0x82, 0x41];
+var rawEntry = entry.WithUtf8Name(raw);
+raw[0] = 0;
+rawEntry.GetUtf8NameBytes()[1] = 0;
+var copied = rawEntry with { Size = 43 };
+if (copied.Name != "��A" || !copied.GetUtf8NameBytes().AsSpan().SequenceEqual(new byte[] { 0xe2, 0x82, 0x41 }))
+    return 1;
+if (entry.WithUtf8Name("plain"u8) != entry || rawEntry != entry.WithUtf8Name([0xe2, 0x82, 0x41]))
+    return 1;
+var renamed = rawEntry with { Name = "水" };
+if (!renamed.GetUtf8NameBytes().AsSpan().SequenceEqual("水"u8))
+    return 1;
 const string user = "package-test";
 const string domain = "PORT";
 const string password = "fixture";

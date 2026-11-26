@@ -39,6 +39,10 @@ internal static class ChangeNotifyBatches
         await client.TreeConnectAsync("share");
         var directory = new WireId((await client.CreateAsync("", FileOpen)).Body[64..80]);
 
+        await VerifyAsync(client, directory, backend,
+            [Entry("").WithUtf8Name([0xff])], [Entry("").WithUtf8Name([0xfe])],
+            [new(ChangeNotifyFilter.FileName, 28, 1, [Record(1, "\uFFFD") + Record(2, "\uFFFD")])]);
+
         await VerifyAsync(client, directory, backend, Before, After,
         [
             SmallMapCase(All, 0), SmallMapCase(All, 17), SmallMapCase(All, 18, RepeatedTrials),

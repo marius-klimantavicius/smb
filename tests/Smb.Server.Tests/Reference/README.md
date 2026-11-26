@@ -18,6 +18,8 @@ The metadata and READ fixture wraps a disposable disk file. Both servers send th
 
 The same Go test prints four 60-byte CLOSE bodies, which the managed fixture checks byte for byte. Both servers return the four timestamps and both 64-bit sizes with or without the post-query flag. Request flags `0x0000`, `0x0001`, `0x8000` and `0x8001` produce response flags `0`, `1`, `0` and `1`. The wrapper supplies read-only and hidden attributes (`0x03`) for both handles. The file response reports archive (`0x20`) and size 3. The directory response reports directory (`0x10`) and the wrapper's size of 4,294,967,298. The four reserved bytes are zero in every response.
 
+The ordinary CLOSE replay injects separate Stat, Close and Remove errors on delete-pending files. On both servers, a successful Stat followed by a failed Close returned the Close error, kept the file readable through its original FileId, and allowed another CLOSE. A failed Stat still invoked Close and suppressed a simultaneous Close error. Successful removal then returned a 60-byte CLOSE body with the requested post-query flag and zero metadata. A Remove error returned `STATUS_ACCESS_DENIED`, retired the FileId, and left the original bytes available to a fresh open. READ and CLOSE on every retired FileId returned `STATUS_INVALID_HANDLE`. A second open observed the backend Close call count throughout each case. [CLOSE replay](close_errors_test.go)
+
 ## Listener and logging
 
 Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run:
@@ -80,11 +82,13 @@ Copy `change_notify_test.go` into `smb/server` in the pinned Go checkout and run
 
 The rename cases use the same directory handle for two consecutive watches. Renaming `a🌲` to `z` yields the addition of `z` followed by the removal of `a🌲` in a 30-byte buffer. With 29 bytes, only the 14-byte addition fits. In both cases, rearming the watch and deleting `z` returns its removal as the sole event. [Fixture](change_notify_test.go)
 
-Copy `change_notify_batches_test.go` into the same package to check mixed batches and first-record frequencies.
+Copy `change_notify_batches_test.go` into the same package to check mixed batches, raw filename bytes and first-record frequencies.
 
 ```sh
-GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstRecordBias)$' -v ./smb/server
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstRecordBias|RawNames)$' -v ./smb/server
 ```
+
+When the backend renames the single-byte filename `FF` to `FE`, the pinned server reports an addition followed by a removal. Both records encode the name as U+FFFD (`FD FF` on the wire). The managed loopback fixture checks the exact 28-byte completion body for the same change. [Go fixture](change_notify_batches_test.go) · [Managed fixture](../ChangeNotifyBatches.cs)
 
 The bias fixture measures 100,000 fresh snapshots at both nine and fifteen entries with room for one record. On linux/amd64, the first inserted name appeared first in about 31% and 16% of trials, respectively. The managed loopback suite compares the distributions within a sampling tolerance and checks membership after table splits. Individual orders vary with the map hash and iterator offsets. The managed layout draws independent random hashes for each snapshot to reproduce the selection distribution across platforms.
 
@@ -165,6 +169,8 @@ When the 56-byte body precedes a related CLOSE, pinned Go returns `STATUS_NOT_SU
 Copy `directory_pages_test.go` into `smb/server` at the pinned revision. Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -v -run '^TestPortDirectoryPages$' ./smb/server` to exercise Go. The repository's `compare-pinned-go.sh` sends the same queries to the managed server. Two handles open the same directory while a file is created and resized. A no-match scan can retry without a flag. After a successful page the handle reports `STATUS_NO_MORE_FILES` until a restart or reopen, which returns current metadata. Restarting one handle leaves the other handle’s scan state intact. Regular-file and filesystem queries each cover all 256 class values, both standalone and following ECHO. On the regular file, 936 replies cover basic, standard, all, and network-open information, every byte cutoff, and invalid-class status. The file has a fixed modification time. Each returned change-time prefix must be consistent with a fresh timestamp sampled during the query, with a millisecond of clock tolerance. The filesystem subtest checks 672 replies. For the three supported classes it checks every truncation boundary, the reported offsets and lengths, and the returned volume, size, and attribute bytes.
 
 The fixture starts with three files. A search for `missing*.txt` returns `STATUS_NO_MORE_FILES`. A subsequent search for `b.txt` on the same handle returns the file without a restart flag. It checks the record chain, names, lengths, and end-of-enumeration status across retry, restart, and reopen. A 73-byte budget yields no entries. A retry with 74 bytes returns one padded 80-byte record. The multibyte name `é.txt` requires a budget of 76 bytes for the same 80-byte record. Successful enumeration marks the handle finished, even if only the first entry fit. A separate 96 KiB request returns 160 long names in a single 80,640-byte directory buffer on both servers. The fixture checks the complete ordered record chain and the length and offset in its response header.
+
+The custom-backend directory fixture lists a ten-byte filename beginning with `e2 82 41` and ending in `水🌲`, followed by `文🌲`. The first name encodes as `fd ff fd ff 41 00 34 6c 32 f3`. An ordinary directory query needs an 84-byte budget to return this entry. The FileIdBoth query needs 124 bytes. Each query returns `STATUS_NO_MORE_FILES` one byte below its threshold. The complete two-entry pages occupy 152 and 232 bytes, including zero padding. [Byte-valued directory fixture](backend_status_test.go)
 
 The pinned server counts the output buffer offset from the start of the whole SMB response for both QUERY_DIRECTORY and QUERY_INFO. Each command reports 72 alone and 144 following a 72-byte ECHO response. Clients interpreting the latter field relative to the second SMB header see an offset 72 bytes past the payload start. The port preserves this upstream behavior.
 

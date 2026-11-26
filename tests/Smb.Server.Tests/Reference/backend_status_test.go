@@ -1,4 +1,4 @@
-// Replay CREATE errors from a custom VFS through a mounted share on both servers.
+// Replay custom VFS responses through a mounted share on both servers.
 package server
 
 import (
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"os"
 	"testing"
 	"time"
@@ -23,6 +24,8 @@ type contextualErrorBackend struct{}
 func (contextualErrorBackend) Open(_ context.Context, opts vfs.OpenOptions) (vfs.Handle, error) {
 	var cause error
 	switch opts.Path {
+	case "byte-names":
+		return portByteDirectoryHandle{}, nil
 	case "read-status":
 		return portReadStatusHandle{}, nil
 	case "missing", "missing-directory":
@@ -45,6 +48,24 @@ func (contextualErrorBackend) Open(_ context.Context, opts vfs.OpenOptions) (vfs
 		cause = errors.New("backend unavailable")
 	}
 	return nil, &fs.PathError{Op: "open", Path: opts.Path, Err: fmt.Errorf("storage: %w", cause)}
+}
+
+type portByteDirectoryHandle struct{ vfs.Handle }
+
+func (portByteDirectoryHandle) Stat(context.Context) (vfs.FileInfo, error) {
+	return vfs.FileInfo{Name: "byte-names", IsDir: true}, nil
+}
+
+func (portByteDirectoryHandle) Close(context.Context) error { return nil }
+
+func (portByteDirectoryHandle) Enumerate(context.Context, string) iter.Seq2[vfs.FileInfo, error] {
+	return func(yield func(vfs.FileInfo, error) bool) {
+		for _, name := range []string{"\xe2\x82A水🌲", "文🌲"} {
+			if !yield(vfs.FileInfo{Name: name}, nil) {
+				return
+			}
+		}
+	}
 }
 
 // An EOF can arrive alongside a storage error, with or without final data.
@@ -70,17 +91,33 @@ func (portReadStatusHandle) Read(_ context.Context, offset int64, p []byte) (int
 	}
 }
 
-func TestPortWrappedBackendStatus(t *testing.T) {
+func openBackendFixture(t *testing.T) (uint64, uint32, func([]byte, uint64, uint32) []byte) {
+	t.Helper()
 	client, peer := newPipeConns()
-	defer client.Close()
+	t.Cleanup(func() { client.Close() })
 	if err := client.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	defer serveOn(newTestServer(contextualErrorBackend{}), peer)()
+	t.Cleanup(serveOn(newTestServer(contextualErrorBackend{}), peer))
 	fc := transport.NewFramedConn(client)
 	negotiate(t, fc)
 	session := sessionSetup(t, fc)
 	tree := treeConnect(t, fc, session)
+	send := func(req []byte, id uint64, status uint32) []byte {
+		t.Helper()
+		binary.LittleEndian.PutUint64(req[24:], id)
+		mustWrite(t, fc, req)
+		h, reply := readReply(t, fc)
+		if h.Status != status || h.MessageId != id || h.Command != binary.LittleEndian.Uint16(req[12:]) {
+			t.Fatalf("command %d: status %#x message %d, want %#x message %d", h.Command, h.Status, h.MessageId, status, id)
+		}
+		return reply[wire.HeaderSize:]
+	}
+	return session, tree, send
+}
+
+func TestPortWrappedBackendStatus(t *testing.T) {
+	session, tree, send := openBackendFixture(t)
 	for i, tc := range []struct {
 		path   string
 		status uint32
@@ -96,26 +133,9 @@ func TestPortWrappedBackendStatus(t *testing.T) {
 		{"multiple-closed", wire.StatusInvalidHandle},
 		{"unknown", wire.StatusAccessDenied},
 	} {
-		req := buildCreate(session, tree, tc.path, wire.FileOpen)
-		id := uint64(i + 3)
-		binary.LittleEndian.PutUint64(req[24:], id)
-		mustWrite(t, fc, req)
-		h, _ := readReply(t, fc)
-		if h.Command != wire.CmdCreate || h.MessageId != id || h.Status != tc.status {
-			t.Errorf("CREATE %q: command %d message %d status %#x, want message %d status %#x", tc.path, h.Command, h.MessageId, h.Status, id, tc.status)
-		}
+		send(buildCreate(session, tree, tc.path, wire.FileOpen), uint64(i+3), tc.status)
 	}
 
-	send := func(req []byte, id uint64, status uint32) []byte {
-		t.Helper()
-		binary.LittleEndian.PutUint64(req[24:], id)
-		mustWrite(t, fc, req)
-		h, reply := readReply(t, fc)
-		if h.Status != status || h.MessageId != id {
-			t.Fatalf("command %d: status %#x message %d, want %#x message %d", h.Command, h.Status, h.MessageId, status, id)
-		}
-		return reply[wire.HeaderSize:]
-	}
 	opened := send(buildCreate(session, tree, "read-status", wire.FileOpen), 20, wire.StatusSuccess)
 	var fid [16]byte
 	copy(fid[:], opened[64:80])
@@ -130,5 +150,59 @@ func TestPortWrappedBackendStatus(t *testing.T) {
 		t.Fatalf("failed READ returned data: %x", failed)
 	}
 	send(buildClose(session, tree, fid), 25, wire.StatusSuccess)
+}
 
+func TestPortBackendDirectoryNames(t *testing.T) {
+	session, tree, send := openBackendFixture(t)
+	req := buildCreate(session, tree, "byte-names", wire.FileOpen)
+	endian := binary.LittleEndian
+	endian.PutUint32(req[wire.HeaderSize+40:], wire.FileDirectoryFile)
+	fid := [16]byte(send(req, 3, wire.StatusSuccess)[64:80])
+	messageID := uint64(4)
+	for _, format := range []struct {
+		class byte
+		fixed int
+	}{
+		{wire.FileDirectoryInformation, wire.FileDirInfoMinSize},
+		{wire.FileIdBothDirectoryInformation, wire.FileIdBothDirInfoMinSize},
+	} {
+		// The first name uses ten backend bytes, including the incomplete UTF-8 prefix.
+		threshold := format.fixed + 2*10
+		for _, page := range []struct{ budget, entries int }{{threshold - 1, 0}, {threshold, 1}, {4096, 2}} {
+			req := buildQueryDirectory(session, tree, fid, "*")
+			req[66], req[67] = format.class, wire.QueryDirRestartScans
+			endian.PutUint32(req[92:], uint32(page.budget))
+			status := uint32(wire.StatusSuccess)
+			if page.entries == 0 {
+				status = wire.StatusNoMoreFiles
+			}
+			body := send(req, messageID, status)
+			messageID++
+			if page.entries == 0 {
+				continue
+			}
+			names := [][]byte{{0xfd, 0xff, 0xfd, 0xff, 0x41, 0, 0x34, 0x6c, 0x32, 0xf3}, {0x87, 0x65, 0x32, 0xf3}}
+			if len(body) < 8 || endian.Uint16(body) != 9 || endian.Uint16(body[2:]) != 72 || int(endian.Uint32(body[4:])) != len(body)-8 {
+				t.Fatalf("class %#x budget %d: directory output offset or length differs (%x)", format.class, page.budget, body)
+			}
+			records := body[8:]
+			for i, name := range names[:page.entries] {
+				end := format.fixed + len(name)
+				size := (end + 7) &^ 7
+				next := size
+				if i+1 == page.entries {
+					next = 0
+				}
+				if len(records) < size || int(endian.Uint32(records)) != next || int(endian.Uint32(records[60:])) != len(name) ||
+					!bytes.Equal(records[format.fixed:end], name) || !bytes.Equal(records[end:size], make([]byte, size-end)) {
+					t.Fatalf("class %#x budget %d: record %d name, length, next offset or padding differs (%x)", format.class, page.budget, i, records)
+				}
+				records = records[size:]
+			}
+			if len(records) != 0 {
+				t.Fatalf("class %#x budget %d: %d extra bytes", format.class, page.budget, len(records))
+			}
+		}
+	}
+	send(buildClose(session, tree, fid), messageID, wire.StatusSuccess)
 }

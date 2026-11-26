@@ -1,5 +1,5 @@
 // Copy into smb/server at d07dc723a2926177b4bc20c806d95cb2c3b1c70a, then run
-// GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstRecordBias)$' -v ./smb/server
+// GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstRecordBias|RawNames)$' -v ./smb/server
 package server
 
 import (
@@ -12,6 +12,31 @@ import (
 
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
 )
+
+func TestPortChangeNotifyRawNames(t *testing.T) {
+	ctx := context.Background()
+	backend := newMemBackend()
+	dir, err := backend.Open(ctx, vfs.OpenOptions{Disposition: vfs.DispositionOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := backend.Open(ctx, vfs.OpenOptions{Path: "\xff", Disposition: vfs.DispositionCreate})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotEntries(dir, ctx)
+	if err := file.(vfs.Renamer).Rename(ctx, "\xfe", false); err != nil {
+		t.Fatal(err)
+	}
+	events := diffEntries(before, snapshotEntries(dir, ctx), FileNotifyChangeFileName)
+	if !slices.Equal(events, []notifyEvent{{fileActionAdded, "\xfe"}, {fileActionRemoved, "\xff"}}) {
+		t.Fatalf("unexpected raw-name events: %#v", events)
+	}
+	want := "000000000100000002000000fdff" + "000000000200000002000000fdff"
+	if got := hex.EncodeToString(buildChangeNotifyBody(events, 28)); got != want {
+		t.Fatalf("notification body %s, want %s", got, want)
+	}
+}
 
 func TestPortChangeNotifyBatches(t *testing.T) {
 	ctx := context.Background()

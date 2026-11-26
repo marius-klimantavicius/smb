@@ -51,7 +51,7 @@ if not locking_only:
                  "rename_open_test.go", "rename_delete_sharing_test.go", "file_compounds_test.go",
                  "query_info_handles_test.go", "tree_replies_test.go", "set_info_end_of_file_test.go",
                  "file_metadata_ioctl_test.go", "srvsvc_exchanges_test.go", "compound_credits_test.go", "backend_status_test.go",
-                 "share_registration_test.go"):
+                 "share_registration_test.go", "close_errors_test.go"):
         replacements[str(upstream / "smb/server" / name)] = str(reference / name)
     (fixture / "go-native.json").write_text(json.dumps({"Replace": replacements}))
 
@@ -185,10 +185,13 @@ fi
 disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortAppendOpen|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortNamedPipeTimestamps|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl|TestPortSrvsvcExchanges|TestPortCompoundCredits'
 echo "Verifying disk and in-memory file operations against the pinned Go server."
 SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
-    go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortShareRegistration"
+    go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendCloseErrors|TestPortShareRegistration"
+
+start_host close-errors "$test_host" --serve-go-close-errors
+SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortBackendCloseErrors
 
 start_host backend-errors "$test_host" --serve-go-backend-errors
-SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortWrappedBackendStatus
+SMB_FIXTURE_ENDPOINT="$endpoint" go_test 'TestPortWrappedBackendStatus|TestPortBackendDirectoryNames'
 
 # The numbered roots keep even canonically equivalent share names on distinct directories.
 share_names=('docs' 'Docs' 'docs' 'Café' $'Cafe\u0301' 'ipc$' 'IPC$')

@@ -106,7 +106,7 @@ internal sealed partial class ServerConnection
         }
     }
 
-    private static bool AppendNotificationChanges(NotificationSnapshot snapshot, Dictionary<string, long> other,
+    private static bool AppendNotificationChanges(NotificationSnapshot snapshot, Dictionary<NotificationName, long> other,
         uint missingAction, bool reportSizeChanges, int maximumLength, ref ArrayBufferWriter<byte>? response)
     {
         // An unchanged snapshot or a single event needs no iteration layout.
@@ -128,21 +128,21 @@ internal sealed partial class ServerConnection
             if (firstName is not null)
                 return AppendOrderedNotificationChanges(snapshot, other, missingAction, reportSizeChanges, response, maximumLength);
 
-            firstName = name;
+            firstName = name.Text;
             firstAction = action;
         }
 
         return firstName is null || TryAppendNotificationEvent(response!, firstAction, firstName, maximumLength);
     }
 
-    private static bool AppendOrderedNotificationChanges(NotificationSnapshot snapshot, Dictionary<string, long> other,
+    private static bool AppendOrderedNotificationChanges(NotificationSnapshot snapshot, Dictionary<NotificationName, long> other,
         uint missingAction, bool reportSizeChanges, ArrayBufferWriter<byte> response, int maximumLength)
     {
         if (snapshot.UsesTable)
         {
             using var order = new NotificationMapOrder();
             foreach (var (name, size) in snapshot.Entries)
-                order.Add(name, GetNotificationAction(other, name, size, missingAction, reportSizeChanges));
+                order.Add(name.Text, GetNotificationAction(other, name, size, missingAction, reportSizeChanges));
             return order.AppendEvents(response, maximumLength);
         }
 
@@ -156,21 +156,21 @@ internal sealed partial class ServerConnection
         entries = snapshot.Entries.GetEnumerator();
         return AppendEntries(ref entries, start);
 
-        bool AppendEntries(ref Dictionary<string, long>.Enumerator entries, int count)
+        bool AppendEntries(ref Dictionary<NotificationName, long>.Enumerator entries, int count)
         {
             for (int i = 0; i < count; i++)
             {
                 entries.MoveNext();
                 var (name, size) = entries.Current;
                 uint action = GetNotificationAction(other, name, size, missingAction, reportSizeChanges);
-                if (action != 0 && !TryAppendNotificationEvent(response, action, name, maximumLength))
+                if (action != 0 && !TryAppendNotificationEvent(response, action, name.Text, maximumLength))
                     return false;
             }
             return true;
         }
     }
 
-    private static uint GetNotificationAction(Dictionary<string, long> other, string name, long size,
+    private static uint GetNotificationAction(Dictionary<NotificationName, long> other, NotificationName name, long size,
         uint missingAction, bool reportSizeChanges)
     {
         if (!other.TryGetValue(name, out long previous))
@@ -180,7 +180,7 @@ internal sealed partial class ServerConnection
 
     private static NotificationSnapshot Snapshot(Open open, CancellationToken cancellationToken)
     {
-        var snapshot = new Dictionary<string, long>(StringComparer.Ordinal);
+        var snapshot = new Dictionary<NotificationName, long>();
         bool usesTable = false;
         try
         {
@@ -188,7 +188,7 @@ internal sealed partial class ServerConnection
             {
                 // Go grows a full small map before checking whether the next write updates a key.
                 usesTable |= snapshot.Count == NotifyGroupSize;
-                snapshot[info.Name] = info.Size;
+                snapshot[new NotificationName(info.Name, info.OriginalNameOctets)] = info.Size;
             }
         }
         catch (BackendEnumerationException)
@@ -276,7 +276,10 @@ internal sealed partial class ServerConnection
         return StatusSuccess;
     }
 
-    private readonly record struct NotificationSnapshot(Dictionary<string, long> Entries, bool UsesTable);
+    // Distinct Go byte strings may encode to the same display text in a notification.
+    private readonly record struct NotificationName(string Text, string? OriginalOctets);
+
+    private readonly record struct NotificationSnapshot(Dictionary<NotificationName, long> Entries, bool UsesTable);
 
     // Based on Go 1.26 internal/runtime/maps. Copyright 2024 The Go Authors. See notices/go-filepath.LICENSE.
     // Iteration follows the physical layout of a fresh Swiss map without deletions or concurrent mutations.
