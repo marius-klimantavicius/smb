@@ -618,16 +618,32 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException("The canceled whole-file read did not expose the completed data.");
         }
 
-        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
+        foreach (bool globQuery in new[] { false, true })
         {
-            SmbShare view = share.WithContext(cancellation.Token);
-            Task readDirectory = view.ReadDirectoryAsync("directory");
-            await peer.RespondCreateAsync(token);
-            Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
-            AssertWindow(query, U32(query.Body.Span[28..]), credits: 1, CreditAccount.PayloadPerCredit);
-            cancellation.Cancel();
-            await peer.RespondCloseAsync(token);
-            await ExpectCanceledAsync(readDirectory);
+            foreach (bool cancelShare in new[] { true, false })
+            {
+                using var source = new CancellationTokenSource();
+                SmbShare view = cancelShare ? share.WithContext(source.Token) : share;
+                CancellationToken callToken = cancelShare ? default : source.Token;
+                Task read = globQuery
+                    ? view.GlobAsync(@"entries\*", callToken)
+                    : view.ReadDirectoryAsync("entries", callToken);
+                if (globQuery)
+                {
+                    await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
+                    await peer.RespondCloseAsync(token);
+                }
+                await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
+                Message pending = await peer.ReceiveAsync(CmdQueryDirectory, token);
+                AssertWindow(pending, U32(pending.Body.Span[28..]), credits: 1, CreditAccount.PayloadPerCredit);
+                source.Cancel();
+                if (!cancelShare)
+                    await peer.RespondCloseAsync(token);
+                await ExpectPathErrorAsync(read.WaitAsync(token), "readdir", "entries",
+                    error => error is SmbContextException canceled && canceled.CancellationToken == source.Token);
+                await peer.ExpectNoMessageAsync();
+                await peer.RespondErrorAsync(pending, StatusNoMoreFiles, token);
+            }
         }
 
         using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))

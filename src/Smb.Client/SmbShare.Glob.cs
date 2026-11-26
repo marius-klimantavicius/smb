@@ -137,7 +137,6 @@ public sealed partial class SmbShare
         }
 
         var entries = new List<SmbFileStat>();
-        OperationCancellation closeContext = context;
         try
         {
             string serverPattern = SmbPath.SimplifyPattern(pattern);
@@ -154,12 +153,11 @@ public sealed partial class SmbShare
         }
         catch (Exception error) when (IsOperationError(error))
         {
-            closeContext = CleanupAfterFailure(error);
             throw new SmbPathException("readdir", file.Name, error);
         }
         finally
         {
-            await file.TryCloseAsync(closeContext).ConfigureAwait(false);
+            await file.TryCloseAsync(context).ConfigureAwait(false);
         }
 
         foreach (SmbFileStat entry in entries)

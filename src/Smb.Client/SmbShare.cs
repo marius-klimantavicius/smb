@@ -559,21 +559,15 @@ public sealed partial class SmbShare : IAsyncDisposable
     {
         using var scope = new CancellationScope(context, cancellationToken);
         SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
-        OperationCancellation closeContext = context;
         try
         {
             IReadOnlyList<SmbFileStat> list = await file.ReadDirectoryCoreAsync(0, scope.Context)
                 .ConfigureAwait(false);
             return list.OrderBy(static entry => entry.Name, SmbNameComparer.Instance).ToArray();
         }
-        catch (Exception error)
-        {
-            closeContext = CleanupAfterFailure(error);
-            throw;
-        }
         finally
         {
-            await file.TryCloseAsync(closeContext).ConfigureAwait(false);
+            await file.TryCloseAsync(context).ConfigureAwait(false);
         }
     }
 

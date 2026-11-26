@@ -143,3 +143,72 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 	}
 	<-done
 }
+
+func TestCancelPendingDirectoryQuery(t *testing.T) {
+	for _, op := range []string{"ReadDir", "Glob"} {
+		t.Run(op, func(t *testing.T) {
+			client, peer := net.Pipe()
+			defer client.Close()
+			defer peer.Close()
+			until := time.Now().Add(5 * time.Second)
+			check(client.SetDeadline(until))
+			check(peer.SetDeadline(until))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			result := make(chan error, 1)
+			finished := make(chan error, 1)
+			go func() {
+				d := smb.Dialer{Negotiator: smb.Negotiator{SpecifiedDialect: w.SMB210}, Initiator: &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"}}
+				session, err := d.Dial(client)
+				check(err)
+				share, err := session.Mount("fixture")
+				check(err)
+				if op == "Glob" {
+					_, err = share.WithContext(ctx).Glob(`entries\*`)
+				} else {
+					_, err = share.WithContext(ctx).ReadDir("entries")
+				}
+				result <- err
+				_, err = share.Stat("control")
+				finished <- err
+			}()
+
+			handshake(peer)
+			now := &w.Filetime{}
+			open := func(id byte) {
+				reply(peer, receive(peer, w.SMB2_CREATE), 16, 0, &w.CreateResponse{
+					FileId: &w.FileId{Persistent: [8]byte{id}}, FileAttributes: w.FILE_ATTRIBUTE_DIRECTORY,
+					CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+				})
+			}
+			closeHandle := func() {
+				reply(peer, receive(peer, w.SMB2_CLOSE), 1, 0, &w.CloseResponse{
+					CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+				})
+			}
+			if op == "Glob" {
+				open(1)
+				closeHandle()
+			}
+			open(2)
+			query := receive(peer, w.SMB2_QUERY_DIRECTORY)
+			cancel()
+			select {
+			case err := <-result:
+				var path *os.PathError
+				var cause *smb.ContextError
+				if !errors.As(err, &path) || path.Op != "readdir" || path.Path != "entries" ||
+					!errors.As(err, &cause) || cause.Err != context.Canceled {
+					t.Fatalf("canceled %s: %v", op, err)
+				}
+			case <-time.After(time.Until(until)):
+				t.Fatal("pending directory query did not return on cancellation")
+			}
+			reply(peer, query, 16, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
+			// The next request belongs to the live share's stat.
+			open(3)
+			closeHandle()
+			check(<-finished)
+		})
+	}
+}
