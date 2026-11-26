@@ -123,4 +123,6 @@ native service kvno HTTP/host.test.gokrb5
 export KERBEROS_TEST_EXCHANGE_METADATA="$work/exchange-metadata.json"
 go -C "$upstream" run -mod=readonly "$PWD/tests/Kerberos.Tests/Reference/kdc_exchange_metadata_oracle.go" \
     "$KERBEROS_TEST_CLIENT_LATEST_TCP" > "$KERBEROS_TEST_EXCHANGE_METADATA"
+go -C "$upstream" run -mod=readonly "$PWD/tests/Kerberos.Tests/Reference/client_service_renewal_oracle.go" \
+    "$KERBEROS_TEST_CLIENT_LATEST_TCP"
 dotnet run --project tests/Kerberos.Tests --configuration Release

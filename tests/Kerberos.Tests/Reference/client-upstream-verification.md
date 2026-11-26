@@ -4,7 +4,7 @@ The managed Release runner was checked on Linux x64 with .NET SDK 10.0.114 and D
 
 ## Reproduce
 
-Pass the `v8` directory of the pinned Go checkout or archive. The MIT runner acquires two private FILE caches with `kinit` and `kvno`, then runs the managed tests. It uses published loopback ports, disposable containers and a private Docker network. The native tools take configuration and cache paths from `KRB5_CONFIG` and `KRB5CCNAME`. The short-ticket loop samples for 120 seconds.
+Pass the `v8` directory of the pinned Go checkout or archive. The MIT runner acquires two private FILE caches with `kinit` and `kvno`, runs the Go exchange metadata and service-ticket renewal checks, and then runs the managed tests. It uses published loopback ports, disposable containers and a private Docker network. The native tools take configuration and cache paths from `KRB5_CONFIG` and `KRB5CCNAME`. The short-ticket loop samples for 120 seconds.
 
 ```sh
 tests/Kerberos.Tests/verify-pinned-client.sh /path/to/pinned/gokrb5/v8
@@ -83,6 +83,12 @@ The runner's `PASS` lines identify successful managed assertions. The short-tick
 | `TestSessions_JSON` | Pass | Populate three realm sessions through AS and TGS exchanges and compare exact JSON in the managed client report. [Assertions](../ClientDiagnosticsTests.cs#L158) · [Expected JSON](client-sessions-pinned.txt) |
 
 The managed client now reports an unconfigured result from `TryValidateConfiguration` after disposal clears its credentials and sessions. The MIT tests set `noaddresses = true` where traffic crosses loopback port translation. The timer and renewal observations check managed scheduling through the client and transport.
+
+## Ordinary service-ticket renewal
+
+On the pinned MIT 1.16.1 KDC, the Go and managed clients reused a valid service ticket. Renewal of that ticket returned KDC error 31 (`KRB_AP_ERR_BAD_INTEGRITY`) and left the expired entry in the cache. Go returned the original ticket and key with a false cache hit, and .NET returned null. Both clients acquired a replacement with the still-valid TGT on the next service lookup and reused it locally. The logging parity change in `71dbd22` removed the error log that the earlier managed assertion read. The managed test now advances its client clock to the ticket expiration and renewal deadline and observes the KDC error through the test transport. [Go oracle](client_service_renewal_oracle.go) · [Managed assertions](../KdcProfileTests.cs)
+
+Both clients choose authenticator key usage 11 for a service ticket, including when they send the ticket in `PA-TGS-REQ`. MIT 1.16.1 decrypts the embedded authenticator with key usage 7. A Go control sent the same renewal with usage 7, received a TGS reply with a later expiration, and verified that the public cache lookup returned the renewed ticket. [Go AP-REQ implementation](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/messages/APReq.go#L86) · [MIT authenticator decryption](https://github.com/krb5/krb5/blob/krb5-1.16.1-final/src/lib/krb5/krb/rd_req_dec.c#L775)
 
 ### What a caller sees across the client lifetime
 

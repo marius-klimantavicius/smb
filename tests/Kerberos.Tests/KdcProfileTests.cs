@@ -89,44 +89,108 @@ internal static class KdcProfileTests
             }
         }
 
-        var renewalConfiguration = new KerberosConfiguration
+        await VerifyServiceCacheRenewalAsync(endpoint, realm, username, password, service, deadline.Token);
+    }
+
+    private static async Task VerifyServiceCacheRenewalAsync(string endpoint, string realm, string username, string password,
+        string service, CancellationToken cancellationToken)
+    {
+        var configuration = new KerberosConfiguration
         {
             Defaults = new()
             {
                 DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
-                TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1)
+                TicketLifetime = TimeSpan.FromHours(1), RenewLifetime = TimeSpan.FromMinutes(1)
             },
             Realms = [new(realm) { Kdcs = [endpoint] }]
         };
-        var renewalLog = new List<string>();
-        await using var renewingClient = KerberosClient.WithPassword(username, realm, password, renewalConfiguration,
-            new() { AutoRenewTickets = false, Logger = renewalLog.Add });
-        if (await renewingClient.GetCachedTicketAsync(service, deadline.Token) is not null || renewingClient.GetSessionTimes(realm) is not null)
+        var clock = new VerificationClock(DateTimeOffset.UtcNow);
+        var transport = new ServiceRenewalTransport(new KdcTransport(configuration));
+        await using var client = KerberosClient.WithPassword(username, realm, password, configuration,
+            new() { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
+        if (await client.GetCachedTicketAsync(service, cancellationToken) is not null ||
+            client.GetSessionTimes(realm) is not null || transport.Exchanges != 0)
             throw new InvalidOperationException("A cache miss started ticket acquisition.");
-        var cached = await renewingClient.GetServiceTicketAsync(service, deadline.Token);
+
+        await client.LoginAsync(cancellationToken);
+        // Keep the TGT valid when the ordinary service ticket expires.
+        client.Config = configuration with { Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromSeconds(6) } };
+        KerberosServiceTicket original = await client.GetServiceTicketAsync(service, cancellationToken);
+        string initialCache = client.GetServiceCacheMetadata().ToJson();
         string qualifiedService = $"{service}@{realm}";
         try
         {
-            await renewingClient.GetServiceTicketAsync(qualifiedService, deadline.Token);
+            await client.GetServiceTicketAsync(qualifiedService, cancellationToken);
             throw new InvalidOperationException($"The KDC accepted the literal service name {qualifiedService}.");
         }
         catch (KerberosException error) when (error.Code == KerberosErrorCode.ServicePrincipalUnknown)
         {
         }
-        if (renewingClient.TryGetCachedTicket(qualifiedService, out _))
+        if (client.GetServiceCacheMetadata().ToJson() != initialCache)
             throw new InvalidOperationException("The rejected service name appeared in the cache.");
         Console.WriteLine("Kerberos literal SPN lookup reproduced the pinned KDC rejection.");
-        TimeSpan remaining = cached.EndTime - DateTimeOffset.UtcNow;
-        if (cached.RenewUntil is null || cached.RenewUntil <= cached.EndTime)
+
+        if (original.RenewUntil is not { } renewUntil || renewUntil <= original.EndTime)
             throw new InvalidOperationException("The test KDC did not issue a renewable service ticket.");
-        if (remaining > TimeSpan.Zero)
-            await Task.Delay(remaining + TimeSpan.FromMilliseconds(50), deadline.Token);
-        if (renewingClient.TryGetCachedTicket(service, out _))
+        int exchanges = transport.Exchanges;
+        clock.UtcNow = original.EndTime.AddTicks(-1);
+        if (!client.TryGetCachedTicket(service, out _) ||
+            await client.GetCachedTicketAsync(service, cancellationToken) is not { } cached ||
+            !SameTicket(cached, original) || transport.Exchanges != exchanges)
+            throw new InvalidOperationException("The valid service ticket was not reused locally.");
+
+        clock.UtcNow = original.EndTime;
+        if (client.TryGetCachedTicket(service, out _) || transport.Exchanges != exchanges)
             throw new InvalidOperationException("The synchronous cache lookup accepted an expired ticket.");
-        var renewed = await renewingClient.GetCachedTicketAsync(service, deadline.Token);
-        if (renewed is not null || !renewalLog.Any(message => message.Contains("KRB_AP_ERR_BAD_INTEGRITY", StringComparison.Ordinal)))
-            throw new InvalidOperationException($"Service ticket renewal did not match the pinned Go result. {string.Join(' ', renewalLog)}");
-        Console.WriteLine("Kerberos cached service-ticket renewal reproduced the pinned KDC rejection.");
+        if (await client.GetCachedTicketAsync(service, cancellationToken) is not null ||
+            transport.Exchanges != exchanges + 1 || transport.RenewalError != KerberosErrorCode.BadIntegrity ||
+            client.GetServiceCacheMetadata().ToJson() != initialCache)
+            throw new InvalidOperationException($"Service ticket renewal did not retain the original cache entry after KDC error 31. " +
+                $"Observed renewal error: {transport.RenewalError}.");
+
+        KerberosServiceTicket fresh = await client.GetServiceTicketAsync(service, cancellationToken);
+        var entries = client.GetServiceCacheMetadata().Entries;
+        if (transport.Exchanges != exchanges + 3 || fresh.EndTime <= original.EndTime || SameTicket(fresh, original) ||
+            entries.Count != 1 || !entries.TryGetValue(service, out var refreshed) || refreshed.EndTime != fresh.EndTime)
+            throw new InvalidOperationException("Service acquisition did not replace the rejected renewal with a new cached ticket.");
+        if (await client.GetCachedTicketAsync(service, cancellationToken) is not { } reused ||
+            !SameTicket(reused, fresh) || transport.Exchanges != exchanges + 3)
+            throw new InvalidOperationException("The replacement service ticket was not reused locally.");
+
+        if (fresh.RenewUntil is not { } freshRenewUntil || freshRenewUntil <= fresh.EndTime)
+            throw new InvalidOperationException("The replacement service ticket was not renewable.");
+        string replacementCache = client.GetServiceCacheMetadata().ToJson();
+        clock.UtcNow = freshRenewUntil;
+        if (await client.GetCachedTicketAsync(service, cancellationToken) is not null ||
+            transport.Exchanges != exchanges + 3 || client.GetServiceCacheMetadata().ToJson() != replacementCache)
+            throw new InvalidOperationException("The cache attempted renewal at the renewal deadline or removed the expired entry.");
+
+        Console.WriteLine("Kerberos cached service-ticket renewal received KDC error 31, retained the expired entry, and reacquired the service ticket.");
+
+        static bool SameTicket(KerberosServiceTicket left, KerberosServiceTicket right)
+            => left.Ticket.EncryptedPart.Cipher.AsSpan().SequenceEqual(right.Ticket.EncryptedPart.Cipher) &&
+                left.SessionKey.Value.AsSpan().SequenceEqual(right.SessionKey.Value);
+    }
+
+    private sealed class ServiceRenewalTransport(KdcTransport inner) : IKdcTransport
+    {
+        internal int Exchanges { get; private set; }
+        internal KerberosErrorCode? RenewalError { get; private set; }
+
+        public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded,
+            CancellationToken cancellationToken = default)
+        {
+            Exchanges++;
+            KdcRequest request = KdcRequest.Decode(encoded);
+            bool renewal = request.Type == KdcRequestType.TicketGranting &&
+                request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
+            try { return await inner.ExchangeAsync(realm, encoded, cancellationToken); }
+            catch (KerberosException error) when (renewal && error.ProtocolError is not null)
+            {
+                RenewalError = error.Code;
+                throw;
+            }
+        }
     }
 
     private static void CheckOfflineAsReply(KerberosClient verifier, VerificationClock clock, KdcExchangeResult exchange,
