@@ -98,6 +98,19 @@ The fixtures write five bytes to a file and truncate it to four, then compare it
 
 Windows Server 2022 build 20348.587 and Windows Server 2025 build 26100.32230 both passed the Go reference and managed Release VFS suites on NTFS. The baseline with the VFS code from `a843130` left the exact timestamp fields empty when enumerating the file. After fixing that projection, the directory's access-only `SetInfo` still failed with an access-denied error because the Windows file timestamp setters require a file path. The backend now uses the directory timestamp setters for directory handles. Windows listing metadata still comes from the existing directory records. Both overlays were discarded after shutdown. The managed Release VFS suite and pinned Go VFS fixtures also passed on Linux x64 ext4.
 
+### Windows local timestamp offsets at `ac2a410`
+
+Windows Server 2022 build 20348.587 matched pinned Go (`d07dc723`, Go 1.26.0) and C# (`ac2a410`, .NET SDK 10.0.114) on NTFS in `Eastern Standard Time`. A temporary probe read both NTFS files through handle `Stat` and directory listing while the private guest clock sampled January and July. Both runtimes projected mtime into `CreationTime`, `LastAccess`, and `LastWrite`, with matching FILETIME at 100 ns precision.
+
+| NTFS mtime (UTC) | Public offset in both guest clock samples | FILETIME |
+| --- | --- | --- |
+| `2024-01-15T12:00:00.1234567Z` | `−05:00` | `133497936001234567` |
+| `2024-07-15T12:00:00.7654321Z` | `−04:00` | `133655184007654321` |
+
+Disk `ChangeTime` followed the guest clock at `−05:00` in January and `−04:00` in July. All four named-pipe timestamps and all four memory-host timestamps at creation and after a write used the same current offsets. The memory write replaced an explicit prior mtime in both runtimes. Only the private overlay used the test clock and time zone. The harness restored both settings before shutdown, and the overlay was discarded.
+
+The ordinary NTLMv2 metadata fixture verified SMB 3.0.2 signatures and identical FILETIME in file and directory `QUERY_INFO` replies from both servers. The January file and directory values were `133487246450000000` and `133486382450000000`. With the fixture dates moved to July, the values were `133644494450000000` and `133643630450000000`. Both servers passed all seven Windows `SET_INFO` vectors, and the Go VFS and memory reference cases and managed Release VFS and host suites passed. [Signed metadata fixture](../../Smb.Server.Tests/StandaloneInformation.cs) · [Go replay](../../Smb.Server.Tests/Reference/file_compounds_test.go) · [Windows vectors](../../Smb.Server.Tests/Reference/set-info-timestamps-windows.txt)
+
 ## Named-pipe reads across Close
 
 Copy `pipe_concurrency_test.go` into `smb/vfs` in the pinned Go checkout. Run the Go fixture from that checkout and the managed fixture from this repository's root.
