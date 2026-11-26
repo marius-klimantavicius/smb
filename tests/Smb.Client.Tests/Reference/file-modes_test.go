@@ -1,0 +1,202 @@
+// Run alongside generate-read-file.go and file-close_test.go in go-smb2 v1.1.0.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf16"
+
+	smb "github.com/hirochachacha/go-smb2"
+	"github.com/hirochachacha/go-smb2/internal/erref"
+	w "github.com/hirochachacha/go-smb2/internal/smb2"
+)
+
+func TestFileModes(t *testing.T) {
+	consumer := os.Getenv("SMB_FILE_MODE_CONSUMER")
+	if consumer == "" {
+		t.Fatal("set SMB_FILE_MODE_CONSUMER to the packaged .NET consumer DLL")
+	}
+
+	const modeBits = w.FILE_ATTRIBUTE_READONLY | w.FILE_ATTRIBUTE_DIRECTORY | w.FILE_ATTRIBUTE_REPARSE_POINT
+	var attributes []uint32
+	for _, background := range []uint32{0, ^uint32(modeBits)} {
+		for _, fileType := range []uint32{0, w.FILE_ATTRIBUTE_DIRECTORY, w.FILE_ATTRIBUTE_REPARSE_POINT,
+			w.FILE_ATTRIBUTE_DIRECTORY | w.FILE_ATTRIBUTE_REPARSE_POINT} {
+			attributes = append(attributes, background|fileType, background|fileType|w.FILE_ATTRIBUTE_READONLY)
+		}
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	check(err)
+	defer listener.Close()
+	go func() {
+		// Send the same metadata response bytes to the Go and packaged managed clients.
+		for i := 0; i < 2; i++ {
+			peer, err := listener.Accept()
+			check(err)
+			check(peer.SetDeadline(time.Now().Add(15 * time.Second)))
+			serveFileModes(peer, attributes)
+			peer.Close()
+		}
+	}()
+
+	var names []string
+	for _, attr := range attributes {
+		names = append(names, modeName(attr))
+	}
+	want := goFileModes(listener.Addr().String(), names)
+	port := fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "dotnet", append([]string{consumer, port}, names...)...)
+	command.Stderr = os.Stderr
+	output, err := command.Output()
+	if err != nil {
+		t.Fatalf("packaged consumer: %v\n%s", err, output)
+	}
+	got := strings.Split(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n")
+	expected := strings.Split(want, "\n")
+	if len(got) != len(expected) {
+		t.Fatalf("packaged consumer returned %d lines, want %d\n%s", len(got), len(expected), output)
+	}
+	for i, line := range expected {
+		if got[i] != line {
+			t.Fatalf("observation %d differs\nGo:  %s\n.NET: %s", i+1, line, got[i])
+		}
+	}
+	t.Logf("%d wire observations and the exhaustive mode byte digest agree", len(attributes)*4)
+}
+
+func modeName(attributes uint32) string { return fmt.Sprintf("mode-%08x", attributes) }
+
+func goFileModes(address string, names []string) string {
+	conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+	check(err)
+	defer conn.Close()
+	check(conn.SetDeadline(time.Now().Add(15 * time.Second)))
+	dialer := smb.Dialer{MaxCreditBalance: 1, Negotiator: smb.Negotiator{SpecifiedDialect: w.SMB210},
+		Initiator: &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"}}
+	session, err := dialer.Dial(conn)
+	check(err)
+	share, err := session.Mount("fixture")
+	check(err)
+	var output strings.Builder
+	printStat := func(operation string, info fs.FileInfo, err error) {
+		check(err)
+		mode := info.Mode()
+		var modeBytes [4]byte
+		binary.LittleEndian.PutUint32(modeBytes[:], uint32(mode))
+		directory, symlink := 0, 0
+		if info.IsDir() {
+			directory = 1
+		}
+		if mode&os.ModeSymlink != 0 {
+			symlink = 1
+		}
+		fmt.Fprintf(&output, "%s\t%s\t%08x\t%08x\t%x\t%03x\t%d\t%d\n", operation, info.Name(),
+			info.Sys().(*smb.FileStat).FileAttributes, uint32(mode), modeBytes, uint32(mode.Perm()), directory, symlink)
+	}
+	for _, name := range names {
+		info, err := share.Stat(name)
+		printStat("stat", info, err)
+		info, err = share.Lstat(name)
+		printStat("lstat", info, err)
+		opened, err := share.Open(name)
+		check(err)
+		info, err = opened.Stat()
+		printStat("handle", info, err)
+		check(opened.Close())
+	}
+	directory, err := share.DirFS("").Open("listing")
+	check(err)
+	entries, err := directory.(fs.ReadDirFile).ReadDir(-1)
+	check(err)
+	for _, entry := range entries {
+		info, err := entry.Info()
+		check(err)
+		if entry.Type() != info.Mode().Type() || entry.IsDir() != info.IsDir() {
+			panic("directory entry flags differ from its file info")
+		}
+		printStat("entry", info, nil)
+	}
+	check(directory.Close())
+	check(share.Umount())
+	check(session.Logoff())
+
+	modes := make([]byte, 0x40000*4)
+	for attr := uint32(0); attr < 0x40000; attr++ {
+		stat := smb.FileStat{FileAttributes: attr}
+		binary.LittleEndian.PutUint32(modes[attr*4:], uint32(stat.Mode()))
+	}
+	fmt.Fprintf(&output, "constructed\t%x\n", sha256.Sum256(modes))
+	return output.String()
+}
+
+func serveFileModes(peer net.Conn, attributes []uint32) {
+	handshake(peer)
+	now := &w.Filetime{}
+	id := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
+	open := func(attributes, options uint32) {
+		packet := receive(peer, w.SMB2_CREATE)
+		if req := w.CreateRequestDecoder(packet.Data()); req.IsInvalid() || req.CreateOptions() != options {
+			panic("unexpected CREATE options")
+		}
+		reply(peer, packet, 1, 0, &w.CreateResponse{
+			FileId: id, FileAttributes: attributes,
+			CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+		})
+	}
+	for _, attr := range attributes {
+		open(attr, 0)
+		serveCloseHandle(peer, id, 0)
+		open(attr, w.FILE_OPEN_REPARSE_POINT)
+		serveCloseHandle(peer, id, 0)
+
+		// File.Stat reads the attribute word at offset 32 of FILE_ALL_INFORMATION.
+		open(0, w.FILE_SYNCHRONOUS_IO_NONALERT)
+		packet := receive(peer, w.SMB2_QUERY_INFO)
+		query := w.QueryInfoRequestDecoder(packet.Data())
+		if query.IsInvalid() || query.InfoType() != w.SMB2_0_INFO_FILE ||
+			query.FileInfoClass() != w.FileAllInformation || *query.FileId().Decode() != *id {
+			panic("expected FILE_ALL_INFORMATION for the open handle")
+		}
+		all := make(modePayload, 96)
+		binary.LittleEndian.PutUint32(all[32:], attr)
+		reply(peer, packet, 1, 0, &w.QueryInfoResponse{Output: all})
+		serveCloseHandle(peer, id, 0)
+	}
+
+	open(w.FILE_ATTRIBUTE_DIRECTORY, w.FILE_SYNCHRONOUS_IO_NONALERT)
+	const recordSize = 96
+	page := make(modePayload, recordSize*len(attributes))
+	for i, attr := range attributes {
+		entry := page[i*recordSize:]
+		name := utf16.Encode([]rune(modeName(attr)))
+		if i+1 < len(attributes) {
+			binary.LittleEndian.PutUint32(entry, recordSize)
+		}
+		binary.LittleEndian.PutUint32(entry[56:], attr)
+		binary.LittleEndian.PutUint32(entry[60:], uint32(len(name)*2))
+		for j, code := range name {
+			binary.LittleEndian.PutUint16(entry[64+j*2:], code)
+		}
+	}
+	reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 1, 0, &w.QueryDirectoryResponse{Output: page})
+	reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 1, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
+	serveCloseHandle(peer, id, 0)
+	reply(peer, receive(peer, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+	reply(peer, receive(peer, w.SMB2_LOGOFF), 1, 0, &w.LogoffResponse{})
+}
+
+type modePayload []byte
+
+func (p modePayload) Size() int         { return len(p) }
+func (p modePayload) Encode(dst []byte) { copy(dst, p) }

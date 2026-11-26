@@ -417,6 +417,44 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-clo
 GOWORK=off go test ./cmd/symlink-targets-oracle -run '^TestSymlinkTargets$' -v -count=1 -timeout=20s
 ```
 
+## Pinned Go file modes
+
+The pinned Go client and an independent NuGet consumer read identical CREATE, QUERY_DIRECTORY, and FILE_ALL_INFORMATION metadata from a scripted SMB 2.1 peer. The comparison checks path stat, lstat, directory entries and open-handle stat against Go's `FileStat.Mode()`. It compares the unsigned value and its four little-endian bytes, along with the raw attributes, Unix permissions, and directory and symlink flags. The 64 observations cover all eight combinations of read-only, directory, and reparse-point attributes, both alone and with all other attribute bits set. The probes also compare the SHA-256 of the mode bytes for all 262,144 attribute masks through `0x3ffff`, covering every bit defined by either client. [Go fixture](Reference/file-modes_test.go) · [NuGet consumer](Reference/FileModes.cs.txt) · [Public mapping](../../src/Smb.Client/README.md#file-modes)
+
+Set `go_checkout` to a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. From this repository root, run the comparison with Go and the .NET 10 SDK.
+
+```bash
+scratch=$(mktemp -d)
+reference="$PWD/tests/Smb.Client.Tests/Reference"
+for package in Smb.Authentication Smb.Cryptography Smb.Transport Smb.Wire Smb.Client; do
+    dotnet pack "src/$package" -c Release -o "$scratch/feed" \
+        -p:PackageVersion=1.0.0-file-modes -p:RestoreLockedMode=true || exit 1
+done
+mkdir "$scratch/consumer"
+cp "$reference/FileModes.cs.txt" "$scratch/consumer/Program.cs"
+cat > "$scratch/consumer/Probe.csproj" <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Smb.Client" Version="1.0.0-file-modes" />
+  </ItemGroup>
+</Project>
+EOF
+dotnet restore "$scratch/consumer/Probe.csproj" --source "$scratch/feed" --packages "$scratch/nuget-cache"
+dotnet build "$scratch/consumer/Probe.csproj" -c Release --no-restore
+(
+    cd "$go_checkout" || exit 1
+    mkdir -p cmd/file-modes
+    cp "$reference/"{generate-read-file.go,file-close_test.go,file-modes_test.go} cmd/file-modes/
+    GOWORK=off SMB_FILE_MODE_CONSUMER="$scratch/consumer/bin/Release/net10.0/Probe.dll" \
+        go test ./cmd/file-modes -run '^TestFileModes$' -v -count=1 -timeout=30s
+)
+```
+
 ## Pinned Go file timestamp vectors
 
 `Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, DirFS stat and directory enumeration, and both timestamp setters. On Linux and macOS they also compare the local offsets from the Go vectors using the named zones. The New York vector covers 4 ns before and exactly at the April 1969 spring-forward and November 2024 fall-back transitions. The pre-epoch value truncates to the transition tick, but carries the earlier offset. The Kolkata vector includes signed sub-tick values around the Unix epoch. The tests also verify that constructing or copying a record preserves supplied offsets and that copies preserve sub-tick nanoseconds on untouched properties. The same fixture initializes all four public Unix nanosecond properties and replaces individual values on a copy. At `804d051`, an independent .NET consumer and pinned go-smb2 `FileStat` assignments agreed on all four nanosecond values for nine instants in each of UTC, Asia/Kolkata and America/New_York. The inputs included both signed limits, ±1 ns and the New York transition instants. At the minimum signed value, the Go and .NET local offsets differed by 28 seconds in Kolkata and 58 seconds in New York. Both clients retained the exact instant.

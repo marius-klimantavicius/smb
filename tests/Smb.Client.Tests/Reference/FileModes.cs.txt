@@ -1,0 +1,52 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using Smb.Authentication;
+using Smb.Client;
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+CancellationToken token = deadline.Token;
+using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
+var dialer = new Dialer
+{
+    Initiator = initiator,
+    MaxCreditBalance = 1,
+    Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }
+};
+await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
+await using SmbShare share = await session.MountAsync("fixture", token);
+
+foreach (string name in args[1..])
+{
+    PrintStat("stat", await share.StatAsync(name, token));
+    PrintStat("lstat", await share.LstatAsync(name, token));
+    await using SmbFile file = await share.OpenAsync(name, token);
+    PrintStat("handle", await file.StatAsync(token));
+}
+
+await using (SmbFile directory = await share.DirFS("").OpenAsync("listing", token))
+{
+    foreach (SmbFileStat entry in await directory.ReadDirectoryAsync(cancellationToken: token))
+        PrintStat("entry", entry);
+}
+
+await share.UnmountAsync(token);
+await session.LogoffAsync(token);
+
+// Cover every combination through the highest attribute bit defined by either client (0x20000).
+var initial = new SmbFileStat("constructed", 0, 0, 0, default, default, default, default);
+byte[] modes = new byte[0x40000 * sizeof(uint)];
+for (int attributes = 0; attributes < 0x40000; attributes++)
+{
+    SmbFileStat stat = initial with { FileAttributes = (FileAttributes)attributes };
+    BinaryPrimitives.WriteUInt32LittleEndian(modes.AsSpan(attributes * sizeof(uint)), stat.GoFileMode);
+}
+Console.WriteLine($"constructed\t{Convert.ToHexStringLower(SHA256.HashData(modes))}");
+
+static void PrintStat(string operation, SmbFileStat stat)
+{
+    Span<byte> modeBytes = stackalloc byte[sizeof(uint)];
+    BinaryPrimitives.WriteUInt32LittleEndian(modeBytes, stat.GoFileMode);
+    Console.WriteLine($"{operation}\t{stat.Name}\t{(uint)stat.FileAttributes:x8}\t{stat.GoFileMode:x8}\t" +
+        $"{Convert.ToHexStringLower(modeBytes)}\t{(uint)stat.Mode:x3}\t{(stat.IsDirectory ? 1 : 0)}\t" +
+        $"{(stat.IsSymbolicLink ? 1 : 0)}");
+}

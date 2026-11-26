@@ -117,6 +117,7 @@ public sealed record SmbFileStat(
     public bool IsDirectory => (FileAttributes & FileAttributes.Directory) != 0;
     public bool IsSymbolicLink => (FileAttributes & FileAttributes.ReparsePoint) != 0;
 
+    /// <summary>Gets the Unix permission bits as a <see cref="UnixFileMode"/> value.</summary>
     public UnixFileMode Mode
     {
         get
@@ -132,6 +133,12 @@ public sealed record SmbFileStat(
             return mode;
         }
     }
+
+    /// <summary>Gets the permissions and type bits in Go's <c>os.FileMode</c> format.</summary>
+    /// <remarks>The directory bit (0x80000000) and symbolic link bit (0x08000000) can both be set.</remarks>
+    public uint GoFileMode => (uint)Mode |
+        (IsDirectory ? 0x8000_0000U : 0U) |
+        (IsSymbolicLink ? 0x0800_0000U : 0U);
 }
 
 public sealed record SmbFileSystemInfo(
