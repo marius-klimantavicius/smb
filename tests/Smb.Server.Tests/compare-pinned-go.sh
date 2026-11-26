@@ -46,6 +46,14 @@ replacements = {str(upstream / "smb/server" / locking_test): str(reference / loc
 (fixture / "go-locking.json").write_text(json.dumps({"Replace": replacements}))
 
 
+if not locking_only:
+    for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go",
+                 "rename_open_test.go", "rename_delete_sharing_test.go", "file_compounds_test.go",
+                 "query_info_handles_test.go", "tree_replies_test.go", "set_info_end_of_file_test.go"):
+        replacements[str(upstream / "smb/server" / name)] = str(reference / name)
+    (fixture / "go-native.json").write_text(json.dumps({"Replace": replacements}))
+
+
 def source(name):
     return (upstream / "smb/server" / name).read_text()
 
@@ -80,10 +88,6 @@ if locking_only:
     (fixture / "overlay.json").write_text(json.dumps({"Replace": replacements}))
     sys.exit()
 
-for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go",
-             "rename_open_test.go", "rename_delete_sharing_test.go", "file_compounds_test.go",
-             "query_info_handles_test.go", "tree_replies_test.go"):
-    replacements[str(upstream / "smb/server" / name)] = str(reference / name)
 kerberos_test = "kerberos_acceptor_test.go"
 replacements[str(upstream / "smb/kerberos" / kerberos_test)] = str(reference / kerberos_test)
 
@@ -176,6 +180,11 @@ if [[ -n $locking_only ]]; then
     exit
 fi
 
+disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortSetInfoEndOfFileDisk'
+echo "Verifying disk and in-memory file operations against the pinned Go server."
+SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
+    go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges"
+
 start_host raw "$test_host" --serve-go-fixture "$fixture/raw"
 export SMB_FIXTURE_ENDPOINT="$endpoint" SMB_FIXTURE_ROOT="$fixture/raw"
 for name in Negotiate FullConversation QueryDirectory QueryInfoAndDeleteOnClose LockConflict ChangeNotify; do
@@ -194,7 +203,7 @@ compare_locking
 SMB_COMPOUND_TEST_HOST="$test_host" go_test TestPortSuccessfulFileCompounds
 
 go_test TestPortNotifyDirectoryChanges
-go_test 'TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies'
+go_test "$disk_cases"
 unset SMB_FIXTURE_ROOT
 
 echo "Replaying FILE_OPEN_IF cases with a fresh in-memory share for each test."
@@ -202,6 +211,9 @@ for name in FullConversation QueryInfoAndDeleteOnClose LockConflict; do
     start_host "memory-$name" "$test_host" --serve-go-memory-fixture
     SMB_FIXTURE_ENDPOINT="$endpoint" go_test "TestEndToEnd_${name}"
 done
+
+start_host memory-eof "$test_host" --serve-go-memory-fixture
+SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortSetInfoEndOfFileMemory
 
 SMB_PASSWORD=secret start_host plain "$host" ntlm-auth --addr 127.0.0.1:0 --dir "$fixture/plain" --domain TEST --user alice
 export SMB_FIXTURE_PLAIN="$endpoint"

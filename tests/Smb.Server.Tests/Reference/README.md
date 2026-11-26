@@ -48,6 +48,10 @@ GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortSetInfoTimestamps$' -v ./sm
 
 The `PORT_TIMESTAMP` rows contain the case name, input FILETIME, callback Unix seconds and nanoseconds, disk Unix seconds and nanoseconds, and the FILETIME sent back by QUERY_INFO. The Linux fixture was recorded on ext4, which clamped January 1900 to Unix second −2147483648. The Windows fixture produced identical results on Server 2022 and Server 2025. The VFS tests verify the Linux nanosecond values on a filesystem with matching precision. The SMB tests compare the wire values at the local test filesystem's precision and range.
 
+## SET_INFO end of file
+
+Starting with `abcdef`, both disk backends shrink the file to three bytes, grow it to eight with five zero bytes, then truncate it to zero. Both in-memory backends return success for the same requests and retain three bytes on the growth request. At each step the replay checks READ at offsets 0, 2, 3 and 8, partial reads and EOF, and allocation size and end of file in the post-query CLOSE response. The default comparison runs these fixtures on both pinned Go and the managed server. [Disk and memory replay](set_info_end_of_file_test.go)
+
 ## Locking and oplocks
 
 Run the same SMB 3.0.2 fixture against the pinned Go checkout and the managed server on disposable loopback disk shares.
