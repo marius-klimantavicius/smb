@@ -76,6 +76,10 @@ GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortChangeNotify(Batches|FirstR
 
 The bias fixture measures 100,000 fresh snapshots at both nine and fifteen entries with room for one record. On linux/amd64, the first inserted name appeared first in about 31% and 16% of trials, respectively. The managed loopback suite compares the distributions within a sampling tolerance and checks membership after table splits. Individual orders vary with the map hash and iterator offsets. The managed layout draws independent random hashes for each snapshot to reproduce the selection distribution across platforms.
 
+## Rename and delete-on-close on Unix
+
+The disk fixture compares READ, SET_INFO, QUERY_INFO and CLOSE on one file ID before and after a rename. Both servers retain the original open path for subsequent renames and delete-on-close. The file ID still reads the original bytes at the new location. A same-name rename at the old, now absent path returns `STATUS_OBJECT_NAME_NOT_FOUND` for either replace setting. CLOSE leaves the renamed file in place. The controls check deletion without a rename and clearing the delete-pending flag before CLOSE. [Fixture](rename_open_test.go)
+
 ## Regular-file CREATE dispositions
 
 The disk fixture opens an existing file and an absent file with each of the six dispositions. It checks the CREATE status, action, allocation size and end of file, then appends a byte on the returned handle, closes it and compares the file contents. On both platforms the pinned disk backend returns `STATUS_OBJECT_NAME_NOT_FOUND` for `FILE_OPEN_IF` on a missing file. For `FILE_OVERWRITE`, it creates or truncates the file and reports `FILE_OPENED`. [Fixture](create_dispositions_test.go)

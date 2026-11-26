@@ -510,8 +510,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 string destination = Path.Combine(parent, destinationName);
                 if (source == destination)
                 {
-                    if (_closed)
-                        File.GetAttributes(source);
+                    // A previous rename can leave this file ID open after its original path disappears.
+                    File.GetAttributes(source);
                     if (!replaceIfExists)
                         throw new ObjectNameCollisionException(newPath);
                     return;
