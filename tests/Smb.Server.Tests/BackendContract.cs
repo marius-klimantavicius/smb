@@ -119,7 +119,9 @@ internal static class BackendContract
                 {
                     Attributes = 0x03,
                     Size = info.IsDir ? 0x100000002 : info.Size,
-                    CreationTime = CreatedAt, LastAccess = AccessedAt, LastWrite = WrittenAt, ChangeTime = ChangedAt
+                    CreationTime = CreatedAt, LastAccess = AccessedAt, ChangeTime = ChangedAt,
+                    // The extra nanosecond falls within the same 100 ns FILETIME tick.
+                    LastWriteTimestamp = new(WrittenAt.ToUnixTimeSeconds() + 1, -999_999_999)
                 };
             }
         }

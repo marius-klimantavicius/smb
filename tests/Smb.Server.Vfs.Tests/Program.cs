@@ -396,6 +396,7 @@ static void TimestampPrecision()
 
     var time = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero);
     setter.SetInfo(new() { LastAccessTime = time, LastWriteTime = time.AddHours(1) });
+    setter.SetInfo(new() { LastAccessTimestamp = new(-62135596801, 1000000000), LastWriteTimestamp = new(-62135596799, -1000000000) });
     setter.SetInfo(new() { ChangeTimestamp = Filetime.FiletimeToTime(1) });
     setter.SetInfo(new());
     Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime && handle.Stat().LastWrite == time.AddHours(1));

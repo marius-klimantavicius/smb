@@ -227,6 +227,26 @@ Equal(false, wrapped.TryToDateTimeOffset(out _));
 Equal(1UL, Filetime.TimeToFiletime(wrapped));
 Equal(ulong.MaxValue, Filetime.TimeToFiletime(Filetime.FiletimeToTime(ulong.MaxValue)));
 Equal(vectors["filetime-nanos"], Filetime.TimeToFiletime(new FiletimeTimestamp(1, 567)).ToString());
+const string partsPrefix = "filetime-parts-";
+foreach (var (name, expected) in vectors.Where(pair => pair.Key.StartsWith(partsPrefix, StringComparison.Ordinal)))
+{
+    string[] parts = name[partsPrefix.Length..].Split(',');
+    var time = new FiletimeTimestamp(long.Parse(parts[0]), int.Parse(parts[1]));
+    Equal(ulong.Parse(expected), Filetime.TimeToFiletime(time), name);
+}
+foreach (var (time, expected) in new[]
+{
+    (new FiletimeTimestamp(1, -1), DateTimeOffset.UnixEpoch.AddSeconds(1).AddTicks(-1)),
+    (new FiletimeTimestamp(253402300800, -1), DateTimeOffset.MaxValue),
+    (new FiletimeTimestamp(-62135596801, 1000000100), DateTimeOffset.MinValue.AddTicks(1))
+})
+{
+    Equal(true, time.TryToDateTimeOffset(out var actual));
+    Equal(expected, actual);
+    Equal(expected, time.ToDateTimeOffset());
+}
+Equal(false, new FiletimeTimestamp(-62135596800, -1).TryToDateTimeOffset(out _));
+Equal(false, new FiletimeTimestamp(253402300800, 0).TryToDateTimeOffset(out _));
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
 
 void VerifyGrowableReadResponse()

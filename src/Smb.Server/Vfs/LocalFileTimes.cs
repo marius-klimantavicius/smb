@@ -8,7 +8,6 @@ namespace Smb.Server.Vfs;
 internal static class LocalFileTimes
 {
     private const long NanosecondsPerSecond = 1_000_000_000;
-    private const long GoZeroUnixSeconds = -62_135_596_800; // 0001-01-01T00:00:00Z
 
     public static void Set(string path, SafeFileHandle? handle, bool directory, SetInfoRequest request)
     {
@@ -48,8 +47,8 @@ internal static class LocalFileTimes
 
     private static FiletimeTimestamp? Resolve(FiletimeTimestamp? exact, DateTimeOffset? legacy, FiletimeTimestamp modifiedTime)
     {
-        var timestamp = exact ?? (legacy is { } time ? FromDateTimeOffset(time) : modifiedTime);
-        if (timestamp.IsZero || timestamp is { UnixSeconds: GoZeroUnixSeconds, Nanoseconds: 0 })
+        var timestamp = (exact ?? (legacy is { } time ? FromDateTimeOffset(time) : modifiedTime)).Normalize();
+        if (timestamp.IsZero)
             return null;
 
         // Go's os.Chtimes converts through the signed 64-bit result of time.UnixNano.

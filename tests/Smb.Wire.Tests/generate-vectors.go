@@ -71,6 +71,18 @@ func main() {
 	fmt.Printf("utf16-isolated-surrogates %X\n", wire.UTF16FromBytes([]byte{0x00, 0xD8, 0x00, 0x00, 0xFF, 0xDF, 0xE5, 0x65}))
 	fmt.Printf("filetime-wrap %d:%d\n", wire.FiletimeToTime(1).Unix(), wire.FiletimeToTime(1).Nanosecond())
 	fmt.Printf("filetime-nanos %d\n", wire.TimeToFiletime(time.Unix(1, 567).UTC()))
+	for _, tc := range []struct {
+		seconds int64
+		nanos   int32
+	}{
+		{1, -1}, {-2, -101}, {4, -2147483648}, {-4, 2147483647},
+		{-62135596800, 0}, {-62135596799, -1000000000}, {-62135596800, 1},
+		{253402300800, -1}, {-62135596801, 1000000100},
+		{9223372036854775807, 2000000000}, {-9223372036854775808, -1},
+	} {
+		fmt.Printf("filetime-parts-%d,%d %d\n", tc.seconds, tc.nanos,
+			wire.TimeToFiletime(time.Unix(tc.seconds, int64(tc.nanos))))
+	}
 }
 
 func showNegotiateRequest(id [16]byte) {
