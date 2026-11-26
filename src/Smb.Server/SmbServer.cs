@@ -26,10 +26,10 @@ public sealed class SmbServerOptions
     public bool RequireEncryption { get; init; }
     public bool RequireSigning { get; init; }
 
-    /// <summary>Receives existing formatted startup and connection messages.</summary>
+    /// <summary>Receives existing formatted startup and connection messages and replaces the default stderr output.</summary>
     public Action<string>? Log { get; init; }
 
-    /// <summary>Receives structured listener and protocol diagnostics when enabled by its source switch.</summary>
+    /// <summary>Replaces the default stderr output with structured events filtered by the source switch.</summary>
     public TraceSource? Logger { get; init; }
 
 #if SMB_LIFECYCLE_PROBES
@@ -193,13 +193,17 @@ public sealed class SmbServer : IAsyncDisposable
 
     private async Task AcceptAsync(Serving serving)
     {
+        const string listeningMessage = "smb server listening";
         var listener = serving.Listener!;
         var clients = new HashSet<Task>();
         try
         {
-            options.Log?.Invoke($"SMB server listening on {serving.LocalEndPoint}");
+            string address = serving.LocalEndPoint!.ToString();
+            options.Log?.Invoke($"SMB server listening on {address}");
             if (options.Logger is not null)
-                Trace(TraceEventType.Information, 1, "smb server listening", address: serving.LocalEndPoint!.ToString());
+                Trace(TraceEventType.Information, 1, listeningMessage, address: address);
+            else if (options.Log is null)
+                Console.Error.WriteLine(FormattableString.Invariant($"{DateTime.Now:yyyy/MM/dd HH:mm:ss} INFO {listeningMessage} addr={address}"));
             while (!serving.Stop.IsCancellationRequested)
             {
                 var socket = await listener.AcceptSocketAsync(serving.Stop.Token).ConfigureAwait(false);

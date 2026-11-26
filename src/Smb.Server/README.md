@@ -37,7 +37,9 @@ A non-null `Address` takes precedence over `EndPoint`. With `Address` unset, `En
 
 ## Server logging
 
-Set `SmbServerOptions.Logger` to a `System.Diagnostics.TraceSource` to receive `SmbServerLogEvent` records via `TraceListener.TraceData`. Use `SourceLevels.Information` for the listening event and `SourceLevels.Verbose` to include frame I/O, malformed headers, signing, and encryption diagnostics. The application controls the trace source, its listeners, and their lifetime. The legacy `Log` callback can be supplied independently. With both options unset, the managed library is silent.
+With both logging options unset, a successful bind writes `yyyy/MM/dd HH:mm:ss INFO smb server listening addr=<bound endpoint>` to standard error, using local time. This is the only default record during a normal start, client disconnect, and stop.
+
+Set `SmbServerOptions.Logger` to a `System.Diagnostics.TraceSource` to select structured `SmbServerLogEvent` records via `TraceListener.TraceData` in place of the default console output. Use `SourceLevels.Information` for the listening event, `SourceLevels.Verbose` to include frame I/O, malformed headers, signing, and encryption diagnostics, or `SourceLevels.Off` for silence. The application controls the trace source, its listeners, and their lifetime. The `Log` string callback also replaces the default console output when used on its own. When both options are set, the callback and trace source each receive their existing events.
 
 | Event ID | Level | Message | Payload property |
 | --- | --- | --- | --- |

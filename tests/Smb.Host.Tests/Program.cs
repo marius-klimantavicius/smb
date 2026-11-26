@@ -11,6 +11,7 @@ TestEnumerationTiming();
 await TestPausedEnumerationAsync();
 await MemoryTimestamps.RunAsync();
 await TestFileCredentialsAsync();
+await Logging.RunAsync();
 Console.WriteLine("Passed SMB host example tests.");
 
 static void TestFlags()

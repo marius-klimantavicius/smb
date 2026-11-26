@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using Smb.Authentication;
@@ -11,6 +12,81 @@ internal static class Logging
 {
     internal static async Task RunAsync()
     {
+        var previousOut = Console.Out;
+        var previousError = Console.Error;
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        Console.SetOut(stdout);
+        Console.SetError(stderr);
+        try
+        {
+            var address = await StartAndStopAsync();
+            const int timestampLength = 19;
+            string line = stderr.ToString();
+            Check(line.Length > timestampLength &&
+                DateTime.TryParseExact(line[..timestampLength], "yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out _) &&
+                line[timestampLength..] == $" INFO smb server listening addr={address}{Environment.NewLine}");
+            stderr.GetStringBuilder().Clear();
+
+            var messages = new List<string>();
+            address = await StartAndStopAsync(log: messages.Add);
+            Check(messages.SequenceEqual([$"SMB server listening on {address}"]));
+
+            using var collector = new Collector();
+            var logger = new TraceSource("Smb.Server.Tests.Listener");
+            logger.Listeners.Clear();
+            logger.Listeners.Add(collector);
+            logger.Switch.Level = SourceLevels.Off;
+            await StartAndStopAsync(logger);
+            Check(collector.Events.IsEmpty);
+
+            logger.Switch.Level = SourceLevels.Verbose;
+            address = await StartAndStopAsync(logger);
+            var events = collector.Events.ToArray();
+            Check(events.Length == 2);
+            Check(events[0] == (TraceEventType.Information, 1, new SmbServerLogEvent("smb server listening", address.ToString())));
+            Check(events[1] is (TraceEventType.Verbose, 2, { Message: "read error", Address: null, Error: EndOfStreamException }));
+            logger.Close();
+
+            await CheckStructuredDiagnosticsAsync();
+            Check(stdout.GetStringBuilder().Length == 0 && stderr.GetStringBuilder().Length == 0);
+        }
+        finally
+        {
+            Console.SetOut(previousOut);
+            Console.SetError(previousError);
+        }
+    }
+
+    private static async Task<IPEndPoint> StartAndStopAsync(TraceSource? logger = null, Action<string>? log = null)
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var server = CreateServer(logger, log);
+        Task listening = server.ListenAndServeAsync(stop.Token);
+        var address = server.LocalEndPoint!;
+        Check(address.Address.Equals(IPAddress.Loopback) && address.Port > 0);
+        await SendAndDisconnectAsync(address, [], stop.Token);
+        await stop.CancelAsync();
+        await listening;
+        Check(server.LocalEndPoint is null);
+        var listener = new TcpListener(address);
+        listener.Start();
+        listener.Stop();
+        return address;
+    }
+
+    private static SmbServer CreateServer(TraceSource? logger, Action<string>? log) => new(new SmbServerOptions
+    {
+        EndPoint = new(IPAddress.Loopback, 0),
+        Authentication = GuestAuthentication.CreateFactory(),
+        Shares = [new DiskShare("share", new PipeBackend())],
+        Log = log,
+        Logger = logger
+    });
+
+    private static async Task CheckStructuredDiagnosticsAsync()
+    {
         foreach (var level in new[] { SourceLevels.Off, SourceLevels.Information, SourceLevels.Verbose })
         {
             using var collector = new Collector();
@@ -20,14 +96,7 @@ internal static class Logging
             logger.Listeners.Add(collector);
             var legacy = new ConcurrentQueue<string>();
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await using var server = new SmbServer(new SmbServerOptions
-            {
-                EndPoint = new(IPAddress.Loopback, 0),
-                Authentication = GuestAuthentication.CreateFactory(),
-                Shares = [new DiskShare("share", new PipeBackend())],
-                Log = legacy.Enqueue,
-                Logger = logger
-            });
+            await using var server = CreateServer(logger, legacy.Enqueue);
 
             Task listening = server.ListenAndServeAsync(stop.Token);
             var address = server.LocalEndPoint!;
@@ -65,7 +134,8 @@ internal static class Logging
         using var client = new TcpClient();
         await client.ConnectAsync(address.Address, address.Port, cancellationToken);
         var stream = client.GetStream();
-        await stream.WriteAsync(bytes, cancellationToken);
+        if (bytes.Length > 0)
+            await stream.WriteAsync(bytes, cancellationToken);
         client.Client.Shutdown(SocketShutdown.Send);
         Check(await stream.ReadAsync(new byte[1], cancellationToken) == 0);
     }
@@ -73,7 +143,7 @@ internal static class Logging
     private static void Check(bool condition)
     {
         if (!condition)
-            throw new InvalidOperationException("Unexpected structured server log events.");
+            throw new InvalidOperationException("Unexpected server logging behavior.");
     }
 
     private sealed class Collector : TraceListener

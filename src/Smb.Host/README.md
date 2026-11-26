@@ -2,7 +2,7 @@
 
 Run `dotnet run --project src/Smb.Host -- --help` from the repository root. The executable listens on port 445 on all interfaces by default. Pass `--addr` to choose the address or port and `--share` to change the single-share name. Pass `--dir` to export an existing directory.
 
-`--addr` accepts the server's TCP listen syntax, including `localhost:1445`, `[::1]:1445`, and `127.0.0.1:0` for an ephemeral loopback port. The host logs the bound address and port at startup. [Listener configuration](../Smb.Server/README.md#listener-configuration)
+`--addr` accepts the server's TCP listen syntax, including `localhost:1445`, `[::1]:1445`, and `127.0.0.1:0` for an ephemeral loopback port. Every host mode uses the server's logging callback to write one `SMB server listening on <bound endpoint>` line to standard error at startup. [Listener configuration](../Smb.Server/README.md#listener-configuration)
 
 ```sh
 dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir /path/to/files

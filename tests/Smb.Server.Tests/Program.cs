@@ -43,7 +43,7 @@ if (fixtureBackend is not null)
 (string Name, Func<Task> Run)[] tests =
 [
     ("TCP listen addresses and listener restart", ListenAddresses.RunAsync),
-    ("Structured logging and source levels", Logging.RunAsync),
+    ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),

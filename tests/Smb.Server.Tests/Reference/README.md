@@ -12,7 +12,15 @@ The client observes `STATUS_ACCESS_DENIED` for an application-specific open fail
 
 ## Listener and logging
 
-Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortListenerLogging$' -v ./smb/server`. The fixture checks a TCP service name and the bound address in the structured INFO record. It runs three loopback connections for a malformed SMB header followed by EOF, a truncated SMB transform, and a partial Direct-TCP header ending at EOF. It checks the message, level, and fields for each record through server teardown. The managed fixture checks the same records at Information and Verbose, verifies that Off emits none, and exercises the inherited string callback at each level.
+Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run:
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPort(DefaultListener|Listener)Logging$' -v ./smb/server
+```
+
+The default Go fixture starts and stops the public server in a subprocess on `127.0.0.1:0`. After one clean TCP disconnect, stderr contains exactly one timestamped INFO record with the bound address. The structured fixture checks a TCP service name and verifies the message, level, and fields for the startup record, clean disconnect, and existing frame diagnostics. It uses a custom process default at Info and `WithLogger` at Debug.
+
+From this repository, run `dotnet run --project tests/Smb.Server.Tests -c Release` and `dotnet run --project tests/Smb.Host.Tests -c Release`. The managed server checks the default stderr line across a normal start and stop, listener rebinding, `TraceSource` filtering, callback-only output, and both explicit options together. The host test checks that each of the eight modes writes exactly one startup line to stderr on an ephemeral loopback port.
 
 On the tested Linux host, the default Go resolver and the managed resolver both recognized `HTTP`, its local alias `WWW`, and `Microsoft-DS`. Both accepted leading ASCII whitespace before `0` and rejected a trailing space. Go with `GODEBUG=netdns=go` rejected leading whitespace. The system Go resolver accepted the legacy wildcard spelling `0:0` and wrapped the out-of-range port in `127.0.0.1: 65536`. The managed listener rejects both spellings.
 
