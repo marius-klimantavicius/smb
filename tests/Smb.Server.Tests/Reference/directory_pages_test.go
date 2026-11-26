@@ -121,6 +121,13 @@ func TestPortDirectoryPages(t *testing.T) {
 		{"unicode-retry", "é.txt", directoryInfo, 0, 76, names[2:], false},
 		{"id-both", "*", idBoth, wire.QueryDirRestartScans, 114, names[:1], false},
 		{"compound", "a.txt", directoryInfo, wire.QueryDirRestartScans, 4096, names[:1], true},
+		{"changed-pattern-and-class", "b.txt", idBoth, 0, 4096, nil, false},
+		{"index-only-after-success", "", idBoth, wire.QueryDirIndexSpecified, 4096, nil, false},
+		{"reopen-empty-pattern", "", idBoth, wire.QueryDirReopen, 4096, names, false},
+		// The pinned server uses FileDirectoryInformation records for every class except FileIdBoth.
+		{"restart-names-information", "b.txt", 0x0c, wire.QueryDirRestartScans, 4096, names[1:2], false},
+		{"restart-no-match", "other*.txt", idBoth, wire.QueryDirRestartScans, 4096, nil, false},
+		{"retry-empty-pattern", "", directoryInfo, 0, 4096, names, false},
 	} {
 		request := buildQueryDirectory(session, tree, id, tc.pattern)
 		request[66], request[67] = tc.class, tc.flags
