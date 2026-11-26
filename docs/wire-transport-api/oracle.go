@@ -45,6 +45,7 @@ func main() {
 	copy(wire.ReadResponseData(buffer, start), "xyz")
 	appended := wire.ReadResponseAppend(buffer[:start], wire.ReadResponseData(buffer, start)[:3])
 	fmt.Printf("read-append-overlap\t%x\n", appended)
+	fileNameViewExamples()
 	writeViewExample()
 	negotiateResponseExamples()
 	responseAppendExamples("error", 8, func(dst, data []byte) []byte {
@@ -180,6 +181,39 @@ func main() {
 	echo.SessionId = 7
 	echoMessage := append(echo.Append(nil), 4, 0, 0, 0)
 	transportExamples(read, echoMessage)
+}
+
+func fileNameViewExamples() {
+	var create wire.CreateRequest
+	var query wire.QueryDirectoryRequest
+	for _, tc := range []struct {
+		name       string
+		command    uint16
+		size       uint16
+		nameOffset int
+		parse      func([]byte) error
+		field      func() []byte
+	}{
+		{"create", wire.CmdCreate, 57, 44, create.Parse, func() []byte { return create.Name }},
+		{"query-directory", wire.CmdQueryDirectory, 33, 24, query.Parse, func() []byte { return query.FileName }},
+	} {
+		packet := make([]byte, 132)
+		header := wire.NewHeader(tc.command)
+		header.EncodeAt(packet)
+		body := packet[wire.HeaderSize:]
+		binary.LittleEndian.PutUint16(body, tc.size)
+		binary.LittleEndian.PutUint16(body[tc.nameOffset:], 128)
+		binary.LittleEndian.PutUint16(body[tc.nameOffset+2:], 4)
+		copy(packet[128:], []byte{'x', 0, 'y', 0})
+		must(tc.parse(packet))
+		view := tc.field()
+		view[0] = 'a'
+		packet[130] = 'b'
+		binary.LittleEndian.PutUint16(body[tc.nameOffset+2:], 0)
+		must(tc.parse(packet))
+		view[0] = 'z'
+		fmt.Printf("name-view-%s\t%x\t%x\t%d\n", tc.name, packet[128:], tc.field(), len(tc.field()))
+	}
 }
 
 func writeViewExample() {

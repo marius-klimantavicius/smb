@@ -24,13 +24,13 @@ Each field maps to a public property on the named `Smb.Wire` type. Types and mem
 | `TreeConnectResponse` | `ShareType`, `ShareFlags`, `Capabilities`, `MaximalAccess` | `Append` |
 | `LogoffResponse` | | `Append` |
 | `TreeDisconnectResponse` | | `Append` |
-| `CreateRequest` | `RequestedOplockLevel`, `DesiredAccess`, `FileAttributes`, `ShareAccess`, `CreateDisposition`, `CreateOptions`, `Name` | `Parse` |
+| `CreateRequest` | `RequestedOplockLevel`, `DesiredAccess`, `FileAttributes`, `ShareAccess`, `CreateDisposition`, `CreateOptions`, `Name` | `Parse` or `ParseWithNameView` for a writable name in a caller-owned packet |
 | `CreateResponse` | `OplockLevel`, `Flags`, `CreateAction`, `CreationTime`, `LastAccessTime`, `LastWriteTime`, `ChangeTime`, `AllocationSize`, `EndOfFile`, `FileAttributes`, `FileId` | `Append` |
 | `CloseRequest` | `Flags`, `FileId` | `Parse` |
 | `CloseResponse` | `Flags`, `CreationTime`, `LastAccessTime`, `LastWriteTime`, `ChangeTime`, `AllocationSize`, `EndOfFile`, `FileAttributes` | `Append` |
 | `ReadRequest` | `Length`, `Offset`, `FileId` | `Parse` |
 | `WriteRequest` | `Length`, `Offset`, `FileId`, `Data` | `Parse` or `ParseWithDataView` to edit the data in a caller-owned packet. The returned memory spans the declared payload and retains its original location after the request object is parsed again. |
-| `QueryDirectoryRequest` | `FileInformationClass`, `Flags`, `FileIndex`, `FileId`, `FileName`, `OutputBufferLength` | `Parse` |
+| `QueryDirectoryRequest` | `FileInformationClass`, `Flags`, `FileIndex`, `FileId`, `FileName`, `OutputBufferLength` | `Parse` or `ParseWithFileNameView` for a writable name in a caller-owned packet |
 | `QueryInfoRequest` | `InfoType`, `FileInfoClass`, `OutputBufferLength`, `AdditionalInfo`, `Flags`, `FileId` | `Parse` |
 | `SetInfoRequest` | `InfoType`, `FileInfoClass`, `Buffer`, `FileId` | `Parse` |
 | `FileBasicInformation` | `CreationTime`, `LastAccessTime`, `LastWriteTime`, `ChangeTime`, `FileAttributes` | `Append`, `Parse` of the information buffer |
@@ -41,7 +41,7 @@ Each field maps to a public property on the named `Smb.Wire` type. Types and mem
 | `FileInfo` | `Name`, `EndOfFile`, `AllocationSize`, `FileAttributes`, `CreationTime`, `LastAccessTime`, `LastWriteTime`, `ChangeTime` | |
 | `NTError` → `NtStatusException` | `Status` (read/write) | `Error` → `Message` |
 
-The session and file-operation request parsers take the full SMB message. On reused receivers, QUERY_DIRECTORY and IOCTL retain the previous `FileName` or `Input` when the corresponding length is zero. Both implementations do this.
+The session and file-operation request parsers take the full SMB message. On reused receivers, QUERY_DIRECTORY and IOCTL retain the previous `FileName` or `Input` when the corresponding length is zero. Both implementations do this. `ParseWithFileNameView` returns null in that case. A CREATE with an empty name instead returns a zero-length view at the encoded offset. Previously returned views keep their location when either receiver parses another packet.
 
 ## Wire functions and values
 

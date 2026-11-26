@@ -44,6 +44,36 @@ Span<byte> overlappingPayload = overlapping.GetSpan(16 + 3).Slice(16, 3);
 WireResponses.ReadResponseAppend(overlapping, overlappingPayload);
 Expect("read-append-overlap", Hex(overlapping.WrittenSpan));
 
+var createWithName = new CreateRequest();
+var directoryWithName = new QueryDirectoryRequest();
+CheckNameView("create", CmdCreate, 57, 44, packet => createWithName.ParseWithNameView(packet), () => createWithName.Name);
+CheckNameView("query-directory", CmdQueryDirectory, 33, 24, directoryWithName.ParseWithFileNameView, () => directoryWithName.FileName);
+
+void CheckNameView(string label, ushort command, ushort structureSize, int offsetField,
+    Func<Memory<byte>, Memory<byte>?> parse, Func<ReadOnlyMemory<byte>> parsedName)
+{
+    Memory<byte> message = new byte[140].AsMemory(3, 132);
+    Header.Create(command).EncodeAt(message.Span);
+    var body = message.Span[HeaderSize..];
+    WriteUInt16LittleEndian(body, structureSize);
+    WriteUInt16LittleEndian(body[offsetField..], 128);
+    WriteUInt16LittleEndian(body[(offsetField + 2)..], 4);
+    new byte[] { (byte)'x', 0, (byte)'y', 0 }.CopyTo(message[128..]);
+    var view = parse(message) ?? throw new InvalidOperationException("Expected a writable name.");
+    Equal(message[128..], view, "name view location");
+    view.Span[0] = (byte)'a';
+    message.Span[130] = (byte)'b';
+    Equal("61006200", Hex(parsedName().Span), "name updated through packet and view");
+    WriteUInt16LittleEndian(body[(offsetField + 2)..], 0);
+    var next = parse(message);
+    if (command == CmdCreate)
+        Equal(message.Slice(128, 0), next!.Value, "empty CREATE name location");
+    else
+        Equal(false, next.HasValue, "omitted directory pattern");
+    view.Span[0] = (byte)'z';
+    Expect("name-view-" + label, Hex(message.Span[128..]), Hex(parsedName().Span), parsedName().Length.ToString());
+}
+
 const int writeOffset = 116;
 var writeStorage = new byte[125];
 Array.Fill(writeStorage, (byte)0xcc);

@@ -14,9 +14,18 @@ public sealed class CreateRequest
     public uint CreateOptions { get; set; }
     public ReadOnlyMemory<byte> Name { get; set; }
 
-    public void Parse(ReadOnlyMemory<byte> message)
+    public void Parse(ReadOnlyMemory<byte> message) => Name = message[ParseFields(message.Span)];
+
+    /// <summary>Parses a CREATE request and returns its encoded name in the caller's writable packet.</summary>
+    public Memory<byte> ParseWithNameView(Memory<byte> message)
     {
-        var bytes = message.Span;
+        var name = message[ParseFields(message.Span)];
+        Name = name;
+        return name;
+    }
+
+    private Range ParseFields(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < HeaderSize + 57)
             throw new WireFormatException($"wire: create needs {HeaderSize + 57} bytes, got {bytes.Length}");
         var body = bytes[HeaderSize..];
@@ -33,7 +42,7 @@ public sealed class CreateRequest
         var nameLength = (int)U16(body[46..48]);
         if (nameOffset + nameLength > bytes.Length)
             throw new WireFormatException("wire: create name out of range");
-        Name = message.Slice(nameOffset, nameLength);
+        return nameOffset..(nameOffset + nameLength);
     }
 }
 
@@ -186,7 +195,23 @@ public sealed class QueryDirectoryRequest
 
     public void Parse(ReadOnlyMemory<byte> message)
     {
-        var bytes = message.Span;
+        if (ParseFields(message.Span) is Range range)
+            FileName = message[range];
+    }
+
+    /// <summary>Parses the request and returns the search pattern in the caller's writable packet.</summary>
+    /// <remarks>Returns null when this request supplies no usable pattern. FileName then retains its previous value.</remarks>
+    public Memory<byte>? ParseWithFileNameView(Memory<byte> message)
+    {
+        if (ParseFields(message.Span) is not Range range)
+            return null;
+        var name = message[range];
+        FileName = name;
+        return name;
+    }
+
+    private Range? ParseFields(ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length < HeaderSize + 33)
             throw new WireFormatException($"wire: query_directory needs {HeaderSize + 33} bytes");
         var b = bytes[HeaderSize..];
@@ -201,9 +226,8 @@ public sealed class QueryDirectoryRequest
         var nameLength = (int)U16(b[26..28]);
         OutputBufferLength = U32(b[28..32]);
         if (nameLength > 0 && nameOffset + nameLength <= bytes.Length)
-        {
-            FileName = message.Slice(nameOffset, nameLength);
-        }
+            return nameOffset..(nameOffset + nameLength);
+        return null;
     }
 }
 
