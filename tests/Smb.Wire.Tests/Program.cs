@@ -198,6 +198,11 @@ Vector("id-both-directory", writer => AppendFileIdBothDirInfo(writer, new FileIn
 }));
 VerifyDirectoryGrowth("dir", FileDirInfoMinSize, AppendFileDirInfo);
 VerifyDirectoryGrowth("id-both-dir", FileIdBothDirInfoMinSize, AppendFileIdBothDirInfo);
+var byteName = DecodeUtf8Name([0xe2, 0x82, (byte)'A', 0xe6, 0x97, 0xa5, 0xf0, 0x9f, 0x99, 0x82, 0xf0, 0x90, 0x80]);
+Equal("\uFFFD\uFFFDA日🙂\uFFFD\uFFFD\uFFFD", byteName);
+Equal(vectors["utf8-name"], Convert.ToHexString(Utf16ToBytes(byteName)));
+Vector("utf8-name-dir", writer => AppendFileDirInfo(writer, new FileInfo { Name = byteName }));
+Vector("utf8-name-id-both", writer => AppendFileIdBothDirInfo(writer, new FileInfo { Name = byteName }));
 Equal(vectors["utf16-non-bmp"], Convert.ToHexString(Utf16ToBytes("日本🙂")));
 Equal(vectors["utf16-rune-truncation"], Convert.ToHexString(Utf16ToBytes("\uD800A\uDFFF\0\U0001D800")));
 Equal(vectors["utf16-surrogates"], Convert.ToHexString(Encoding.UTF8.GetBytes(Utf16FromBytes([0x3D, 0xD8, 0x42, 0xDE, (byte)'Z']))));

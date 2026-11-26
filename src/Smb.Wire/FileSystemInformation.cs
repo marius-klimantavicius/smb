@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Unicode;
 using static Smb.Wire.WireConstants;
 using static Smb.Wire.WireEncoding;
 
@@ -29,6 +31,31 @@ public static class FileSystemInformation
                 destination[i] = char.IsSurrogate(unit) ? '\uFFFD' : unit;
             }
         });
+
+    /// <summary>Decodes a byte-valued filename using Go's UTF-8 string iteration rules.</summary>
+    public static string DecodeUtf8Name(ReadOnlySpan<byte> bytes)
+    {
+        if (Utf8.IsValid(bytes))
+            return Encoding.UTF8.GetString(bytes);
+
+        var name = new StringBuilder(bytes.Length);
+        Span<char> chars = stackalloc char[2];
+        while (!bytes.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf8(bytes, out Rune rune, out int consumed) == OperationStatus.Done)
+            {
+                name.Append(chars[..rune.EncodeToUtf16(chars)]);
+                bytes = bytes[consumed..];
+            }
+            else
+            {
+                // Go consumes a single byte for each decoding error, including a truncated suffix.
+                name.Append('\uFFFD');
+                bytes = bytes[1..];
+            }
+        }
+        return name.ToString();
+    }
 
     public static byte[] Utf16ToBytes(string value)
     {

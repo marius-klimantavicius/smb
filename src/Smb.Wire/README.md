@@ -35,3 +35,5 @@ Run the C# verification with `dotnet run -c Release --project tests/Smb.Wire.Tes
 GOTOOLCHAIN=go1.26.0 go test ./smb/wire
 GOTOOLCHAIN=go1.26.0 go run "$port_root/tests/Smb.Wire.Tests/generate-vectors.go" > "$port_root/tests/Smb.Wire.Tests/go-wire-vectors.txt"
 ```
+
+When a filesystem supplies filename bytes, pass them to `FileSystemInformation.DecodeUtf8Name` before setting `FileInfo.Name` or calling `Utf16ToBytes`. It preserves valid Unicode scalars and emits one replacement character for each invalid UTF-8 byte, including each byte in an incomplete trailing sequence. Both directory record encoders then use the pinned server's two-byte encoding for each resulting scalar.
