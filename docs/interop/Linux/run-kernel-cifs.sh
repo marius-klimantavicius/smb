@@ -2,14 +2,18 @@
 # Run the Linux CIFS client in a diskless KVM guest.
 set -euo pipefail
 
-if (($# != 2)); then
-    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE" >&2
+if (($# < 2 || $# > 3)) || [[ ${3:-} != "" && ${3:-} != --matched-signing ]]; then
+    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE [--matched-signing]" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 candidate=$(git -C "$repo" rev-parse --verify "$1^{commit}")
 samba_image=$2
+managed_signing=(--require-signing)
+if [[ ${3:-} == --matched-signing ]]; then
+    managed_signing=()
+fi
 release=6.8.0-138-generic
 go_pin=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
 export GOTOOLCHAIN=go1.26.0
@@ -238,7 +242,7 @@ ports_started=true
 "$fixture/go-host" -addr 127.0.0.1:31145 -dir "$fixture/go-share" >"$fixture/go.log" 2>&1 &
 pids+=("$!")
 dotnet "$fixture/csharp-bin/Smb.Host.dll" ntlm-auth --addr 127.0.0.1:32145 \
-    --dir "$fixture/cs-share" --require-signing --dialect 0302 >"$fixture/cs.log" 2>&1 &
+    --dir "$fixture/cs-share" --dialect 0302 "${managed_signing[@]}" >"$fixture/cs.log" 2>&1 &
 pids+=("$!")
 # Use a separate disposable mount and network namespace for smbd and its passdb.
 docker run -d --network none --name "$container" \

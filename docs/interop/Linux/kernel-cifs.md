@@ -49,3 +49,5 @@ docs/interop/Linux/run-kernel-cifs.sh \
 ```
 
 QEMU used restricted user networking with three explicit guest forwards to fixture-only loopback ports. Samba ran in a disposable container with `--network none` and an isolated password database. The tested host had CIFS absent from `/proc/modules`, `/proc/filesystems` and `/proc/self/mountinfo` before and after the guest run. The guest unmounted Samba, unloaded CIFS and powered down. The runner verified the three empty backends, stopped the hosts and relays, removed the Samba container and temporary directory, and confirmed the six fixture listeners had closed. [KVM runner](run-kernel-cifs.sh) · [Guest init](kernel-cifs-init.sh) · [QEMU user networking](https://www.qemu.org/docs/master/system/qemu-manpage.html)
+
+Append `--matched-signing` to keep signing enabled on both project hosts while the guest and userspace clients still require it. The 2026-11-26 comparison ran this mode and repeated the original server-required signing profile before and after the C# negotiate-validation fix. [Rerun results](release-gates.md)

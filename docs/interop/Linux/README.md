@@ -4,6 +4,8 @@ On 2026-11-25, Samba `smbclient` and the independent libsmb2 client presented ge
 
 The Phase 5 Linux kernel CIFS guest completed signed SMB 3.0.2 file operations against Samba and stopped at the NTLM challenge against the pinned Go and current C# hosts. [Kernel CIFS results and reproduction](kernel-cifs.md)
 
+The 2026-11-26 rerun reproduced the shared kernel and Kerberos failures and verified signed and encrypted NTLMv2 transfers with libsmb2. It also found and fixed the signing-mode mismatch that prevented `smbclient` from finishing the required-signing tree connection on C#. [Rerun results and commands](release-gates.md)
+
 ## Builds and fixture
 
 | Component | Version or source |
