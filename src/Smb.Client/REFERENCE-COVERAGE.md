@@ -38,6 +38,19 @@ Moving back one byte from the minimum signed offset wraps to the maximum signed 
 
 The pinned client's `Write` and `WriteString` add their `-1` result to the starting position on transport or server errors, even after the server accepts part of the write. The .NET sequential write APIs apply the same one-byte decrement and report the failure with `SmbPathException`.
 
+## Recursive creation and removal
+
+On Linux x64, go-smb2 v1.1.0 (Go 1.22.2) and a consumer of the managed `Smb.Client` package (.NET SDK 10.0.114) agreed in 13 cases on disposable writable and read-only Samba 4.19.5 shares over SMB 3.0 with NTLM. Each case started with the same locally seeded files and directories for both clients. The comparison checked the result, the operation and normalized path on errors, the order and reply status of each CREATE, CLOSE, QUERY_DIRECTORY, and SET_INFO, the CREATE access, attributes, sharing, disposition, and options, and the resulting paths, modes, and file contents on disk. [Pinned recursive operations](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/all.go)
+
+| Input | Observed result and order |
+| --- | --- |
+| `MkdirAll("./existing", 0000)` | Success after opening and closing the existing directory for `Stat`. Its seeded mode stayed `0777`. |
+| `MkdirAll` on `./existing/file.txt` or `./existing/file.txt/branch/leaf` | Both returned `mkdir` on `existing\file.txt` with local `ENOTDIR`. For the descendant, the clients checked the leaf and then `branch`, received `STATUS_OBJECT_PATH_NOT_FOUND` for each, and stopped when `Stat` identified the file. |
+| `MkdirAll("./existing/branch/leaf", mode)` with `0000` and `0777`, and `MkdirAll("./fresh/branch/leaf", 0555)` | The clients checked from the leaf upward, then created each missing directory from parent to leaf. Every creation used `FILE_WRITE_ATTRIBUTES`, `FILE_ATTRIBUTE_NORMAL`, read/write sharing, `FILE_CREATE`, and `FILE_DIRECTORY_FILE`. The requested modes produced identical CREATE fields and Samba applied its `0755` directory mask to every new component. |
+| `MkdirAll("./existing/branch/leaf", 0777)` on the read-only share | The clients checked the leaf, `branch`, and the existing ancestor, then tried to create `branch`. They rechecked it with `Lstat` after the denied CREATE and reported `mkdir` on `existing\branch` with the original permission error. |
+| `RemoveAll` on an empty directory, a missing leaf, a missing intermediate directory, or a descendant of a regular file | The empty directory was removed by opening with `DELETE`, setting `FileDispositionInformation`, and closing. The three absent paths succeeded after the first delete open returned `STATUS_OBJECT_NAME_NOT_FOUND` for the missing leaf or `STATUS_OBJECT_PATH_NOT_FOUND` for the other two. |
+| `RemoveAll` on an existing file or nonempty directory on the read-only share | The clients tried removal, then `Chmod` after access denial, then `Lstat`. For the file they returned the original `remove` permission error. For the directory they read its entries to exhaustion, tried both children, closed the listing handle, retried the parent, and returned the first child's `remove` permission error. Both seeded files retained their contents. |
+
 ## Related packages
 
 | Go package | C# mapping and direction |
