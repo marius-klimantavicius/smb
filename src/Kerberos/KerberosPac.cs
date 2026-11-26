@@ -133,6 +133,16 @@ public sealed partial class KerberosPac
     }
 
     public VerifiedKerberosPac Verify(EncryptionKey serviceKey, Action<string>? logger = null)
+        => VerifyWithChecksumInput(serviceKey, logger).Pac;
+
+    /// <summary>Verifies the decoded PAC and returns the read-only input used to verify its service checksum.</summary>
+    /// <remarks>
+    /// The checksum input is a separate copy of the complete encoding passed to <see cref="Decode"/>.
+    /// Only the signature bytes of the first server and KDC checksum buffers are cleared.
+    /// The checksum input is returned only after successful verification.
+    /// </remarks>
+    public (VerifiedKerberosPac Pac, ReadOnlyMemory<byte> ChecksumInput) VerifyWithChecksumInput(
+        EncryptionKey serviceKey, Action<string>? logger = null)
     {
         PacLogonInfo? logon = null;
         PacClientInfo? client = null;
@@ -187,10 +197,10 @@ public sealed partial class KerberosPac
             throw new FormatException("The PAC lacks its required logon, signature, or client information.");
         if (!KerberosCryptography.VerifyChecksum(zeroed, serviceKey, 17, server))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "PAC service checksum verification failed.");
-        return new(logon, client, upn, logon.GetGroupSids())
+        return (new(logon, client, upn, logon.GetGroupSids())
         {
             Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims
-        };
+        }, zeroed);
     }
 
     internal static VerifiedKerberosPac? FindAndVerify(

@@ -19,7 +19,12 @@ internal static class PacReferenceTests
         KerberosPac pac = DecodeSnapshot("pac", encoded);
         CheckBufferDirectory(pac, encoded);
 
-        VerifiedKerberosPac verified = pac.Verify(serviceKey);
+        byte[] expectedChecksumInput = fixture("pac-checksum-input");
+        var (verified, checksumInput) = pac.VerifyWithChecksumInput(serviceKey);
+        Equal(true, checksumInput.Span.SequenceEqual(expectedChecksumInput));
+        var (_, repeatedInput) = pac.VerifyWithChecksumInput(serviceKey);
+        Equal(true, repeatedInput.Span.SequenceEqual(expectedChecksumInput));
+        Equal(false, checksumInput.Equals(repeatedInput));
         Equal<PacCredentialsInfo?>(null, pac.CredentialsInfo);
         CheckData("pac after verification", pac, encoded);
         var authorization = AuthorizationData.Decode(fixture("pac-authorization-data"));
@@ -29,7 +34,10 @@ internal static class PacReferenceTests
         Equal(KerberosIana.AuthorizationDataType.ADWin2KPAC, embedded.Type);
         if (!embedded.Data.AsSpan().SequenceEqual(encoded))
             throw new InvalidOperationException("The upstream authorization data did not contain the expected PAC.");
-        CheckBufferDirectory(DecodeSnapshot("pac-authorization-data", embedded.Data), embedded.Data);
+        KerberosPac embeddedPac = DecodeSnapshot("pac-authorization-data", embedded.Data);
+        CheckBufferDirectory(embeddedPac, embedded.Data);
+        var (_, embeddedChecksumInput) = embeddedPac.VerifyWithChecksumInput(serviceKey);
+        Equal(true, embeddedChecksumInput.Span.SequenceEqual(expectedChecksumInput));
         VerifiedKerberosPac found = KerberosPac.FindAndVerify(authorization, serviceKey, logger: null)
             ?? throw new InvalidOperationException("PAC lookup did not find the signed upstream PAC.");
         Equal(verified.Client, found.Client);
@@ -353,7 +361,7 @@ internal static class PacReferenceTests
             if (type == 12)
                 continue;
             BinaryPrimitives.WriteUInt32LittleEndian(entry, 0);
-            try { KerberosPac.Decode(invalid).Verify(serviceKey); }
+            try { KerberosPac.Decode(invalid).VerifyWithChecksumInput(serviceKey); }
             catch (FormatException exception) when (exception.Message.Contains("lacks its required", StringComparison.Ordinal))
             {
                 continue;
@@ -366,9 +374,25 @@ internal static class PacReferenceTests
         int serverOffset = checked((int)BinaryPrimitives.ReadUInt64LittleEndian(
             corrupt.AsSpan(headerSize + serverDirectoryIndex * entrySize + 8)));
         corrupt[serverOffset + sizeof(int)] ^= 0xff;
-        try { KerberosPac.Decode(corrupt).Verify(serviceKey); }
-        catch (KerberosException exception) when (exception.Code == KerberosErrorCode.BadIntegrity) { return; }
-        throw new InvalidOperationException("PAC verification accepted a corrupted service checksum.");
+        RejectBadIntegrity(corrupt, serviceKey);
+
+        byte[] changedPadding = encoded.ToArray();
+        changedPadding[668] ^= 0xff; // Gap after the client buffer.
+        RejectBadIntegrity(changedPadding, serviceKey);
+        RejectBadIntegrity([.. encoded, 0xA5], serviceKey);
+        RejectBadIntegrity(encoded, new(serviceKey.Type, new byte[serviceKey.Value.Length]));
+
+        static void RejectBadIntegrity(byte[] input, EncryptionKey key)
+        {
+            KerberosPac decoded = KerberosPac.Decode(input);
+            try { decoded.VerifyWithChecksumInput(key); }
+            catch (KerberosException exception) when (exception.Code == KerberosErrorCode.BadIntegrity)
+            {
+                CheckData("pac after failed verification", decoded, input);
+                return;
+            }
+            throw new InvalidOperationException("PAC verification returned a checksum input without a valid service checksum.");
+        }
     }
 
     private static void CheckClaims(Func<string, byte[]> fixture)

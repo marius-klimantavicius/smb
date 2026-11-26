@@ -27,6 +27,7 @@ The [messages API audit](messages-api.md) maps the public Go message surface and
 | `pac`, `pac-logon-ms`, `pac-logon-trust`, `pac-claims-*` | Same file, `MarshaledPAC_AD_WIN2K_PAC` and the corresponding `MarshaledPAC_Kerb_Validation_Info_*` and `MarshaledPAC_ClientClaimsInfo*` constants |
 | `pac-authorization-data` | Same file, `MarshaledPAC_AuthorizationData_GOKRB5`, the nested authorization data used by `TestAuthorizationData_GetPACType_GOKRB5TestData`. |
 | `pac-data.txt` | `pac_data_oracle.go` records the original encoding for a PAC with two opaque entries and nonzero gap and trailing bytes, a header-only PAC, and a zero-buffer PAC with trailing bytes. It also checks the complete PAC in both public fixtures above. |
+| `pac-checksum-input.hex` | `pac_checksum_input_oracle.go` records `ZeroSigData` after processing the published signed PAC, which also appears in the nested authorization-data fixture. |
 | `pac-credentials-info.txt` | `pac_credentials_info_oracle.go` records the Go decoder's result phase, unsigned version and enctype, and opaque payload for synthetic type-2 buffers. |
 | `kpasswd-request`, `kpasswd-reply`, `kpasswd-change-data` | Same file, `MarshaledKpasswd_Req`, `MarshaledKpasswd_Rep` and `MarshaledChangePasswdData` |
 | `enc-data-signed-kvno`, `enc-data-large-kvno` | Same file, `MarshaledKRB5enc_dataKVNONegOne` and `MarshaledKRB5enc_dataMSBSetkvno` |
@@ -249,6 +250,22 @@ GOTOOLCHAIN=go1.22.2 go run "$reference/configuration_key_lowercase_oracle.go" -
 The Release runner passed on .NET 10.0.14 with Linux x64 ICU 74.2 and invariant globalization, and Windows x86 NLS and invariant globalization on Windows Server 2022 build 20348.587. The invariant runs used `DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY=0` for formatting tests that construct a named culture. A comparison through the two public parsers also matched stored domain keys and realm resolution in all four modes for 1,112,060 scalars placed inside `PROBE-<hex>-<scalar>.Example` keys. Config delimiters (`LF`, `#`, `;`, and `=`) were covered by the scalar digest.
 
 At `06ffe52`, the x64 Kerberos suite and cache consumer also passed on Windows Server 2022 and 2025 with both NLS and invariant globalization. The Linux integration run regenerated all 186 non-ASCII range rows and the scalar digest using Go 1.22.2, matched the source-table hash in the package notice, and passed the seven-package distribution check.
+
+## PAC verification checksum input
+
+Go populates `ZeroSigData` with an independent copy before parsing the header. `Data` aliases the caller's input. Processing updates `ZeroSigData` in place, so a saved alias observes the cleared signatures even after a service checksum failure. The managed `VerifyWithChecksumInput` returns a fresh, read-only snapshot on successful verification of the caller-supplied PAC. Verification requires the logon, client, server signature and KDC signature buffers and checks the service checksum with usage 17. [Pinned Go processing](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/pac/pac_type.go) · [Managed verifier](../../../src/Kerberos/KerberosPac.cs)
+
+The standalone and nested fixtures carry the same signed bytes. The comparison checks the entire 800-byte encoding, including the directory, padding, and both checksum type words. Only the 12-byte AES-256 SHA-1 service signature and 16-byte HMAC-MD5 KDC signature are cleared. Any RODC identifier and bytes after it remain in the checksum input. Go's signature parser chooses sizes for HMAC-MD5 and AES-SHA1. The managed verifier uses its existing checksum profiles to choose sizes. The managed checks also reject altered padding, appended data, a corrupt service signature, missing required buffers and a wrong service key. [Pinned Go signature parser](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/pac/signature_data.go) · [Go oracle](pac_checksum_input_oracle.go) · [Managed replay](../PacReferenceTests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+```sh
+GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
+  "$PWD/tests/Kerberos.Tests/Reference/pac_checksum_input_oracle.go" \
+  | diff -u tests/Kerberos.Tests/Reference/pac-checksum-input.hex -
+dotnet run --project tests/Kerberos.Tests -c Release
+python3 tests/packaging/verify.py
+```
+
+Go 1.22.2 reproduced the fixture byte for byte. The .NET SDK 10.0.114 Release runner and the fresh-feed Kerberos package consumer both passed on Linux x64.
 
 ## PAC credential envelope
 

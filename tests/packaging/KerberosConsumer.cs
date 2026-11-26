@@ -659,7 +659,9 @@ static async Task<int> CheckMetadataAndLogging(string fixtures)
         standaloneBuffer.GetHashCode() != clientBuffer.GetHashCode())
         return 1;
 
-    var verified = pac.Verify(serviceKey);
+    var (verified, checksumInput) = pac.VerifyWithChecksumInput(serviceKey);
+    if (!checksumInput.Span.SequenceEqual(Fixture("pac-checksum-input")))
+        throw new InvalidOperationException("The packaged PAC verifier returned different service checksum input from gokrb5.");
     if (!pacData.Span.SequenceEqual(encodedPac))
         throw new InvalidOperationException("PAC verification changed the original encoding.");
     var (_, clientName) = verified.Client;
