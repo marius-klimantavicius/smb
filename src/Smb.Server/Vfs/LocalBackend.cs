@@ -88,31 +88,21 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 _ => FileMode.Open
             };
             bool readOnly = options.CreateDir || disposition is CreateDisposition.Create or CreateDisposition.Supersede;
+            // Go opens with O_RDONLY for these dispositions. Windows also grants write access with O_CREAT.
+            bool readOnlyHandle = readOnly && (mode == FileMode.Open || !OperatingSystem.IsWindows());
             var streamOptions = new FileStreamOptions
             {
                 Mode = mode,
-                Access = FileAccess.ReadWrite,
+                Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite,
                 Share = HandleSharing,
                 BufferSize = 0
             };
             if (!OperatingSystem.IsWindows() && mode != FileMode.Open)
                 streamOptions.UnixCreateMode = FilePermissions;
 
-            // The upstream create and supersede operations leave a read-only file descriptor.
-            // FileStream requires write access for creation, even when the resulting handle is read-only.
-            if (readOnly)
-            {
-                if (mode != FileMode.Open)
-                {
-                    using var created = new FileStream(path, streamOptions);
-                }
-                streamOptions.Mode = FileMode.Open;
-                streamOptions.Access = FileAccess.Read;
-                if (!OperatingSystem.IsWindows())
-                    streamOptions.UnixCreateMode = null;
-            }
-
-            return new LocalHandle(_paths, root, originalPath, path, name, new FileStream(path, streamOptions), append, linkPath: linkPath);
+            // Keep the original descriptor. Creation can succeed even when the umask excludes subsequent reads.
+            return new LocalHandle(_paths, root, originalPath, path, name, new FileStream(path, streamOptions),
+                append, linkPath: linkPath, readOnlyHandle: readOnlyHandle);
         }
     }
 
@@ -404,7 +394,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     }
 
     private sealed class LocalHandle(object paths, string root, string originalPath, string path, string name, FileStream? file,
-        bool append, SafeFileHandle? directory = null, string? linkPath = null)
+        bool append, SafeFileHandle? directory = null, string? linkPath = null, bool readOnlyHandle = false)
         : IReadResultHandle, ISetInfoer, IRenamer
     {
         private volatile bool _closed;
@@ -432,7 +422,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             if (buffer.IsEmpty)
                 return 0;
             CheckOpen();
-            if (file is null || !file.CanWrite)
+            if (file is null || readOnlyHandle)
                 throw new UnauthorizedAccessException("The handle is read-only.");
             RandomAccess.Write(file.SafeFileHandle, buffer, offset);
             return buffer.Length;
@@ -472,7 +462,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 if (request.EndOfFile.HasValue)
                 {
                     CheckOpen();
-                    if (file is null || !file.CanWrite)
+                    if (file is null || readOnlyHandle)
                         throw new UnauthorizedAccessException("The handle is read-only.");
                     RandomAccess.SetLength(file.SafeFileHandle, request.EndOfFile.Value);
                 }

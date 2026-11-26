@@ -16,7 +16,8 @@ import (
 	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
 )
 
-func TestPortDirectoryPages(t *testing.T) {
+func localDiskFixture(t *testing.T) (*transport.FramedConn, string, uint64, uint32) {
+	t.Helper()
 	endpoint := os.Getenv("SMB_FIXTURE_ENDPOINT")
 	var root string
 	var client net.Conn
@@ -28,7 +29,7 @@ func TestPortDirectoryPages(t *testing.T) {
 		}
 		var peer net.Conn
 		client, peer = newPipeConns()
-		defer serveOn(newTestServer(backend), peer)()
+		t.Cleanup(serveOn(newTestServer(backend), peer))
 	} else {
 		root = os.Getenv("SMB_FIXTURE_ROOT")
 		if root == "" {
@@ -40,10 +41,19 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	defer client.Close()
+	t.Cleanup(func() { client.Close() })
 	if err := client.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	fc := transport.NewFramedConn(client)
+	negotiate(t, fc)
+	session := sessionSetup(t, fc)
+	tree := treeConnect(t, fc, session)
+	return fc, root, session, tree
+}
+
+func TestPortDirectoryPages(t *testing.T) {
+	fc, root, session, tree := localDiskFixture(t)
 	directory, err := os.MkdirTemp(root, "directory-pages-")
 	if err != nil {
 		t.Fatal(err)
@@ -55,10 +65,6 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fc := transport.NewFramedConn(client)
-	negotiate(t, fc)
-	session := sessionSetup(t, fc)
-	tree := treeConnect(t, fc, session)
 	mustWrite(t, fc, buildCreate(session, tree, filepath.Base(directory), wire.FileOpen))
 	header, response := readReply(t, fc)
 	if header.Status != wire.StatusSuccess || len(response) < 144 {

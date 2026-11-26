@@ -37,7 +37,7 @@ import sys
 
 fixture, upstream, repo = map(Path, sys.argv[1:])
 replacements = {}
-for name in ("change_notify_test.go", "directory_pages_test.go"):
+for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go"):
     replacements[str(upstream / "smb/server" / name)] = str(repo / "tests/Smb.Server.Tests/Reference" / name)
 kerberos_test = "kerberos_acceptor_test.go"
 replacements[str(upstream / "smb/kerberos" / kerberos_test)] = str(repo / "tests/Smb.Server.Tests/Reference" / kerberos_test)
@@ -165,7 +165,7 @@ for name in Negotiate FullConversation QueryDirectory QueryInfoAndDeleteOnClose 
 done
 
 go_test TestPortNotifyDirectoryChanges
-go_test TestPortDirectoryPages
+go_test 'TestPortDirectoryPages|TestPortCreateDispositions'
 unset SMB_FIXTURE_ROOT
 
 echo "Replaying FILE_OPEN_IF cases with a fresh in-memory share for each test."

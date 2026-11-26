@@ -8,6 +8,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),
+    ("New file access with a restrictive umask", CreateWithUmask),
     ("Local read status and recursive directory operations", LocalOperations),
     ("Metadata and rename", Metadata),
     ("Local path operations after close", ClosedLocalHandle),
@@ -48,7 +49,7 @@ static void Disk()
     Throws<FileNotFoundException>(() => backend.Open(new("test.txt", CreateDisposition.OpenIf)));
     IHandle created = backend.Open(new("test.txt", CreateDisposition.Create));
     Check(created.Stat().Size == 0);
-    Throws<UnauthorizedAccessException>(() => created.Write(0, [5]));
+    CheckCreateAccess(created);
     created.Close();
     Throws<ObjectNameCollisionException>(() => backend.Open(new("test.txt", CreateDisposition.Create)));
 
@@ -66,7 +67,7 @@ static void Disk()
 
     IHandle superseded = backend.Open(new("test.txt", CreateDisposition.Supersede));
     Check(superseded.Stat().Size == 0);
-    Throws<UnauthorizedAccessException>(() => superseded.Write(0, [5]));
+    CheckCreateAccess(superseded);
     superseded.Close();
 
     IHandle overwrite = backend.Open(new("other.txt", CreateDisposition.Overwrite));
@@ -75,6 +76,54 @@ static void Disk()
     backend.Remove("test.txt");
     backend.Remove("test.txt");
     Check(!File.Exists(Path.Combine(root.Path, "test.txt")));
+}
+
+static void CreateWithUmask()
+{
+    if (OperatingSystem.IsWindows())
+        return;
+
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    uint previous = UnixTestMode.Umask((uint)UnixFileMode.UserRead);
+    try
+    {
+        foreach (CreateDisposition disposition in new[] { CreateDisposition.Create, CreateDisposition.Supersede })
+        {
+            string name = disposition.ToString();
+            var handle = backend.Open(new(name, disposition));
+            try
+            {
+                Check(handle.Stat().Size == 0 && handle.Read(0, new byte[1]) == 0);
+                CheckCreateAccess(handle);
+                Check(!File.GetUnixFileMode(Path.Combine(root.Path, name)).HasFlag(UnixFileMode.UserRead));
+            }
+            finally
+            {
+                handle.Close();
+            }
+        }
+    }
+    finally
+    {
+        UnixTestMode.Umask(previous);
+    }
+}
+
+static void CheckCreateAccess(IHandle handle)
+{
+    var setter = (ISetInfoer)handle;
+    if (OperatingSystem.IsWindows())
+    {
+        Check(handle.Write(0, [5]) == 1);
+        setter.SetInfo(new() { EndOfFile = 0 });
+        Check(handle.Stat().Size == 0);
+    }
+    else
+    {
+        Throws<UnauthorizedAccessException>(() => handle.Write(0, [5]));
+        Throws<UnauthorizedAccessException>(() => setter.SetInfo(new() { EndOfFile = 1 }));
+    }
 }
 
 static void LocalOperations()
@@ -1169,4 +1218,10 @@ sealed class ScratchDirectory : IDisposable
     public string Path { get; } = Directory.CreateTempSubdirectory("smb-vfs-").FullName;
 
     public void Dispose() => Directory.Delete(Path, recursive: true);
+}
+
+internal static class UnixTestMode
+{
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "umask")]
+    internal static extern uint Umask(uint mask);
 }
