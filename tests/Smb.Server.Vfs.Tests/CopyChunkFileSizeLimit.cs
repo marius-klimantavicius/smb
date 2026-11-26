@@ -1,0 +1,84 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Smb.Server.Vfs;
+
+internal static class CopyChunkFileSizeLimit
+{
+    private const int FileSizeResource = 1; // RLIMIT_FSIZE
+    private const int FileSizeSignal = 25; // SIGXFSZ
+    private static readonly nint IgnoreSignal = 1; // SIG_IGN
+    private const int FileTooLarge = 27; // EFBIG
+
+    public static void Run()
+    {
+        if (!OperatingSystem.IsLinux() || !Environment.Is64BitProcess)
+            return;
+
+        using var share = new ScratchDirectory();
+        const string name = "limited";
+        const int limit = 1024;
+        byte[] initial = [1, 2, 3, 4, 5];
+        string path = Path.Combine(share.Path, name);
+        File.WriteAllBytes(path, initial);
+        ICopier copier = new LocalBackend(share.Path);
+
+        CheckLimitCall(GetResourceLimit(FileSizeResource, out var original));
+        var reduced = original;
+        reduced.Current = limit;
+        nint previousSignalHandler = SetSignalHandler(FileSizeSignal, IgnoreSignal);
+        if (previousSignalHandler == -1)
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        try
+        {
+            CheckLimitCall(SetResourceLimit(FileSizeResource, in reduced));
+            // The source fills only five of the eight requested bytes. The write accepts three
+            // before failing, and that failure takes precedence over source EOF.
+            try
+            {
+                copier.CopyChunk(name, 0, limit - 3, 8);
+                throw new InvalidOperationException("Expected the destination write to exceed the limit.");
+            }
+            catch (IOException error) when (error.HResult == FileTooLarge)
+            {
+            }
+
+            byte[] actual = File.ReadAllBytes(path);
+            byte[] expected = new byte[limit];
+            initial.CopyTo(expected, 0);
+            initial.AsSpan(0, 3).CopyTo(expected.AsSpan(limit - 3));
+            if (!actual.AsSpan().SequenceEqual(expected))
+                throw new InvalidDataException("The short destination write left unexpected bytes.");
+        }
+        finally
+        {
+            int result = SetResourceLimit(FileSizeResource, in original);
+            int limitError = Marshal.GetLastPInvokeError();
+            if (SetSignalHandler(FileSizeSignal, previousSignalHandler) == -1)
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
+            if (result != 0)
+                throw new Win32Exception(limitError);
+        }
+    }
+
+    private static void CheckLimitCall(int result)
+    {
+        if (result != 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ResourceLimit
+    {
+        public ulong Current;
+        public ulong Maximum;
+    }
+
+    [DllImport("libc", EntryPoint = "getrlimit", SetLastError = true)]
+    private static extern int GetResourceLimit(int resource, out ResourceLimit limit);
+
+    [DllImport("libc", EntryPoint = "setrlimit", SetLastError = true)]
+    private static extern int SetResourceLimit(int resource, in ResourceLimit limit);
+
+    [DllImport("libc", EntryPoint = "signal", SetLastError = true)]
+    private static extern nint SetSignalHandler(int signal, nint handler);
+}

@@ -28,6 +28,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with overlapping ranges and partial EOF", Copy),
+    ("Same-file copy that exceeds the Linux file-size limit", CopyChunkFileSizeLimit.Run),
     ("Local backend root replacement", RootReplacement),
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
@@ -945,12 +946,21 @@ static void Copy()
 {
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
+    ICopier copier = backend;
     string path = Path.Combine(root.Path, "copy");
     File.WriteAllBytes(path, [1, 2, 3, 4, 5, 6]);
     backend.CopyChunk("copy", 0, 3, 2);
     Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 1, 2, 3, 1, 2, 6 }));
     Throws<EndOfStreamException>(() => backend.CopyChunk("copy", 5, 0, 2));
     Check(File.ReadAllBytes(path)[0] == 6);
+
+    Check(Throws<ArgumentOutOfRangeException>(() => copier.CopyChunk("copy", -1, -1, 1))
+        .ParamName == "sourceOffset");
+    Check(Throws<ArgumentOutOfRangeException>(() => copier.CopyChunk("copy", 5, -1, 2))
+        .ParamName == "destinationOffset");
+    Throws<EndOfStreamException>(() => copier.CopyChunk("copy", 6, -1, 1));
+    copier.CopyChunk("copy", -1, -1, long.MinValue);
+    Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 6, 2, 3, 1, 2, 6 }));
 
     const int chunk = 65536;
     byte[] seed = new byte[chunk + 8];

@@ -192,9 +192,21 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 while (length > 0)
                 {
                     int requested = (int)Math.Min(length, 65536);
+                    ArgumentOutOfRangeException.ThrowIfNegative(sourceOffset);
                     int count = ReadAt(source, buffer.AsSpan(0, requested), sourceOffset);
                     if (count > 0)
-                        RandomAccess.Write(destination, buffer.AsSpan(0, count), destinationOffset);
+                    {
+                        ArgumentOutOfRangeException.ThrowIfNegative(destinationOffset);
+                        try
+                        {
+                            RandomAccess.Write(destination, buffer.AsSpan(0, count), destinationOffset);
+                        }
+                        catch (ArgumentOutOfRangeException error) when (OperatingSystem.IsLinux() && error.ParamName == "value")
+                        {
+                            // .NET maps EFBIG to a file-length argument error, even on positional writes.
+                            throw new IOException($"File too large: '{path}'.", 27); // EFBIG
+                        }
+                    }
                     if (count < requested)
                         throw new EndOfStreamException();
                     sourceOffset += count;
