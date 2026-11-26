@@ -257,3 +257,27 @@ Capture SHA-256 digests
 
 - Owned connection `33f361694a58aaf6a48decac3d8f4b0a6d14a92c3b332a5d5915e5e90e512f9f`
 - Caller-owned stream `73afef536e286a0056e2649e2a1c44af80373280152493c874d54b9d17400246`
+
+## Linux replay at `4d4d20f`
+
+On 2026-11-26, the standard authenticated IPv4 loopback matrix passed live and offline verification at `4d4d20f55cb7610c8952f93e3abae23619e6db72`, which includes the READ and WRITE request preparation change in `5644fcd`. The workflow records matched the saved `47257f2` baseline, and the full handshake records matched the saved `5a3f19b` baseline. After sorting the wire counters, every case record matched its counterpart at `b30b43a`. The managed revision was the only capture metadata difference. All 49 caller-owned `NetworkStream` records matched the managed subset of the owned run. [Reproduction commands](#reproduce-the-caller-owned-stream-run)
+
+| Outcome | Owned connections | Caller-owned streams |
+| --- | ---: | ---: |
+| Cases with successful wire NEGOTIATE and final SESSION_SETUP replies | 98 | 49 |
+| Detailed handshake audits | 54 | 27 |
+| Client accepted SESSION_SETUP | 81 | 32 |
+| Exact readbacks with file closed, deleted and share unmounted | 64 | 32 |
+| Completed LOGOFF | 56 | 28 |
+| Final SESSION_SETUP signature rejection | 17 | 17 |
+| Signed TREE_CONNECT denial | 15 | 0 |
+| Encrypted TREE_CONNECT EOF | 2 | 0 |
+| Pinned Go server LOGOFF signature rejection after cleanup | 8 | 4 |
+| Empty disposable shares | 98 | 49 |
+
+Each readback matched the 12 bytes of `Hello world!` with SHA-256 `c0535e4be2b79ffd93291305436bf889314e4a3faec05ecffcbb7df31ad9e51a`. Samba 4.22.10 completed all 36 owned and 18 caller-owned workflows through LOGOFF. Both runs removed their temporary fixture directories.
+
+Capture SHA-256 digests
+
+- Owned connection `514c08b86ebffb7e6e249d9a1236d427c35c2e4ad1d56638e9b114d1918ea90e`
+- Caller-owned stream `56587398db05d96d1c7e8a439791a8488d96af039aefba1a86d00144db374cf9`
