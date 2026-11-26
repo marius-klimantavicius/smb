@@ -200,16 +200,28 @@ func TestPortDirectoryPages(t *testing.T) {
 	t.Run("filesystem information", func(t *testing.T) {
 		checkFilesystemInformation(t, fc, session, tree, id)
 	})
+	path := filepath.Join(directory, "a.txt")
+	stamp := time.Date(2023, 2, 3, 4, 5, 6, 123456700, time.UTC)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	stat, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := buildCreate(session, tree, filepath.Base(directory)+"/a.txt", wire.FileOpen)
+	endian.PutUint64(open[24:], 2000)
+	mustWrite(t, fc, open)
+	hdr, msg := readReply(t, fc)
+	if hdr.Status != wire.StatusSuccess || len(msg) < 144 {
+		t.Fatalf("open status %x, response length %d", hdr.Status, len(msg))
+	}
+	var fileID [16]byte
+	copy(fileID[:], msg[128:144])
+	t.Run("file information", func(t *testing.T) {
+		checkFileInformation(t, fc, session, tree, fileID, stat)
+	})
 	t.Run("read offsets", func(t *testing.T) {
-		open := buildCreate(session, tree, filepath.Base(directory)+"/a.txt", wire.FileOpen)
-		endian.PutUint64(open[24:], 2000)
-		mustWrite(t, fc, open)
-		hdr, msg := readReply(t, fc)
-		if hdr.Status != wire.StatusSuccess || len(msg) < 144 {
-			t.Fatalf("open status %x, response length %d", hdr.Status, len(msg))
-		}
-		var fileID [16]byte
-		copy(fileID[:], msg[128:144])
 		for i, compound := range []bool{false, true} {
 			req := buildRead(session, tree, fileID, 0, 32)
 			endian.PutUint64(req[24:], uint64(2002+2*i))
@@ -234,20 +246,42 @@ func TestPortDirectoryPages(t *testing.T) {
 func checkFilesystemInformation(t *testing.T, fc *transport.FramedConn, session uint64, tree uint32, id [16]byte) {
 	t.Helper()
 	endian := binary.LittleEndian
+	size := make([]byte, 24)
+	endian.PutUint64(size, 1<<40)
+	endian.PutUint64(size[8:], 1<<39)
+	endian.PutUint32(size[16:], 65537)
+	checkInformationClasses(t, fc, session, tree, id, wire.InfoFilesystem, map[byte][]byte{
+		wire.FileFsSizeInformation:      size,
+		wire.FileFsAttributeInformation: append([]byte{5, 0, 2, 0, 6, 0, 0, 0, 6, 0, 0, 0}, wire.UTF16ToBytes("SMB")...),
+		wire.FileFsVolumeInformation:    append([]byte{0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16, 0, 0, 0}, wire.UTF16ToBytes("SMBShare")...),
+	})
+}
+
+func checkFileInformation(t *testing.T, fc *transport.FramedConn, session uint64, tree uint32, id [16]byte, stat os.FileInfo) {
+	t.Helper()
+	ts := wire.TimeToFiletime(stat.ModTime())
+	basic := wire.FileBasicInformation{CreationTime: ts, LastAccessTime: ts, LastWriteTime: ts, FileAttributes: 0x20}
+	size := uint64(stat.Size())
+	standard := wire.FileStandardInformation{AllocationSize: size, EndOfFile: size, NumberOfLinks: 1}
+	network := make([]byte, 56)
+	copy(network, basic.Append(nil)[:32])
+	binary.LittleEndian.PutUint64(network[32:], size)
+	binary.LittleEndian.PutUint64(network[40:], size)
+	binary.LittleEndian.PutUint32(network[48:], basic.FileAttributes)
+	checkInformationClasses(t, fc, session, tree, id, wire.InfoFile, map[byte][]byte{
+		wire.FileBasicInfoClass:         basic.Append(nil),
+		wire.FileStandardInfoClass:      standard.Append(nil),
+		wire.FileAllInformation:         wire.FileAllInformationAppend(nil, basic, standard),
+		wire.FileNetworkOpenInformation: network,
+	})
+}
+
+func checkInformationClasses(t *testing.T, fc *transport.FramedConn, session uint64, tree uint32, id [16]byte, infoType byte, expected map[byte][]byte) {
+	t.Helper()
+	endian := binary.LittleEndian
 	checked := 0
 	for class := 0; class <= 255; class++ {
-		var want []byte
-		switch byte(class) {
-		case wire.FileFsSizeInformation:
-			want = make([]byte, 24)
-			endian.PutUint64(want, 1<<40)
-			endian.PutUint64(want[8:], 1<<39)
-			endian.PutUint32(want[16:], 65537)
-		case wire.FileFsAttributeInformation:
-			want = append([]byte{5, 0, 2, 0, 6, 0, 0, 0, 6, 0, 0, 0}, wire.UTF16ToBytes("SMB")...)
-		case wire.FileFsVolumeInformation:
-			want = append([]byte{0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16, 0, 0, 0}, wire.UTF16ToBytes("SMBShare")...)
-		}
+		want := expected[byte(class)]
 		budgets := []int{128}
 		if want != nil {
 			for n := 0; n <= len(want)+1; n++ {
@@ -257,11 +291,15 @@ func checkFilesystemInformation(t *testing.T, fc *transport.FramedConn, session 
 		for _, n := range budgets {
 			for _, compound := range []bool{false, true} {
 				req := buildQueryInfo(session, tree, id, byte(class))
-				req[66] = wire.InfoFilesystem
+				req[66] = infoType
 				endian.PutUint32(req[68:], uint32(n))
-				endian.PutUint64(req[24:], uint64(50+2*checked))
+				endian.PutUint64(req[24:], uint64(3000+2*checked)+uint64(infoType)*10000)
+				started := time.Now()
 				hdr, msg, base := sendQuery(t, fc, session, tree, req, compound)
 				checked++
+				if hdr.Command != wire.CmdQueryInfo || hdr.MessageId != endian.Uint64(req[24:]) {
+					t.Fatalf("class %d: reply command %d, message ID %d", class, hdr.Command, hdr.MessageId)
+				}
 				if want == nil {
 					if hdr.Status != wire.StatusInvalidParameter {
 						t.Fatalf("class %d: %x", class, hdr.Status)
@@ -276,7 +314,22 @@ func checkFilesystemInformation(t *testing.T, fc *transport.FramedConn, session 
 					t.Fatalf("class %d budget %d compound %v: got length %d, want %d", class, n, compound, len(msg), base+72+payloadSize)
 				}
 				body := msg[base+64:]
-				if endian.Uint16(body[2:]) != uint16(base+72) || endian.Uint32(body[4:]) != uint32(payloadSize) ||
+				// LocalBackend samples the change time anew for every Stat. Check the
+				// returned low-order bytes against the request interval even at a partial cutoff.
+				if infoType == wire.InfoFile && byte(class) != wire.FileStandardInfoClass && payloadSize > 24 {
+					width := min(payloadSize-24, 8)
+					var low [8]byte
+					copy(low[:], body[8+24:8+24+width])
+					mask := ^uint64(0) >> ((8 - width) * 8)
+					from := wire.TimeToFiletime(started.Add(-time.Millisecond))
+					until := wire.TimeToFiletime(time.Now().Add(time.Millisecond))
+					delta := (endian.Uint64(low[:]) - from) & mask
+					if delta > until-from {
+						t.Fatalf("class %d budget %d: change time outside request interval", class, n)
+					}
+					copy(want[24:24+width], low[:width])
+				}
+				if endian.Uint16(body) != 9 || endian.Uint16(body[2:]) != uint16(base+72) || endian.Uint32(body[4:]) != uint32(payloadSize) ||
 					!bytes.Equal(body[8:], want[:payloadSize]) {
 					t.Fatalf("class %d length %d compound %v: %x", class, n, compound, msg[base+64:])
 				}
