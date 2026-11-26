@@ -68,6 +68,32 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
         }
     }
 
+    /// <summary>Tests whether a PA-DATA sequence contains an entry of the supplied type.</summary>
+    public static bool ContainsType(IReadOnlyList<PreauthenticationData>? sequence, int type)
+    {
+        if (sequence is null) return false;
+        for (int i = 0; i < sequence.Count; i++)
+            if (sequence[i].Type == type) return true;
+        return false;
+    }
+
+    /// <summary>Reads the first DER sequence from PA-ETYPE-INFO.</summary>
+    public IReadOnlyList<EncryptionTypeInfoEntry> GetETypeInfo()
+        => EncryptionTypeInfoEntry.DecodeSequence(GetInfoSequence(PA_ETYPE_INFO, "EType Info"));
+
+    /// <summary>Reads the first DER sequence from PA-ETYPE-INFO2.</summary>
+    public IReadOnlyList<EncryptionTypeInfo2Entry> GetETypeInfo2()
+        => EncryptionTypeInfo2Entry.DecodeSequence(GetInfoSequence(PA_ETYPE_INFO2, "EType Info 2"));
+
+    private ReadOnlyMemory<byte> GetInfoSequence(int expectedType, string name)
+    {
+        if (Type != expectedType)
+            throw new InvalidOperationException(FormattableString.Invariant(
+                $"PAData does not contain PA {name} data. TypeID Expected: {expectedType}; Actual: {Type}"));
+        // gokrb5's typed accessors consume the first ASN.1 value and ignore the remainder.
+        return new AsnReader(Value, AsnEncodingRules.DER).PeekEncodedValue();
+    }
+
     public IReadOnlyList<EncryptionTypeInfo> DecodeEncryptionTypes()
         => Type switch
         {

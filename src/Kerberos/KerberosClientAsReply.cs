@@ -103,11 +103,11 @@ public sealed partial class KerberosClient
 
     private static void VerifyFast(KdcRequest request, KdcReplyPart part, EncryptionKey key)
     {
-        if (!request.Preauthentication.Any(element => element.Type == PA_REQ_ENC_PA_REP) ||
+        if (!PreauthenticationData.ContainsType(request.Preauthentication, PA_REQ_ENC_PA_REP) ||
             !part.Flags.IsSet(KerberosIana.FlagIndex.EncPARep))
             return;
         PreauthenticationData[] checksums = part.Preauthentication.Where(element => element.Type == PA_REQ_ENC_PA_REP).ToArray();
-        if (checksums.Length == 0 || !part.Preauthentication.Any(element => element.Type == PA_FX_FAST))
+        if (checksums.Length == 0 || !PreauthenticationData.ContainsType(part.Preauthentication, PA_FX_FAST))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "The KDC reply lacks FAST negotiation data.");
 
         byte[] encoded = request.Encode();

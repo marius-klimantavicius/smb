@@ -142,6 +142,22 @@ internal static class KdcPreauthenticationTests
 
         EqualBytes(fixtures["info"], EncryptionTypeInfoEntry.EncodeSequence(info), "ETYPE-INFO sequence");
         EqualBytes(fixtures["info2"], EncryptionTypeInfo2Entry.EncodeSequence(info2), "ETYPE-INFO2 sequence");
+        var typed = new PreauthenticationData(PA_ETYPE_INFO, [.. fixtures["info"], 0xff]);
+        var typed2 = new PreauthenticationData(PA_ETYPE_INFO2, [.. fixtures["info2"], 0xff]);
+        EqualBytes(fixtures["info"], EncryptionTypeInfoEntry.EncodeSequence(typed.GetETypeInfo()), "typed ETYPE-INFO");
+        EqualBytes(fixtures["info2"], EncryptionTypeInfo2Entry.EncodeSequence(typed2.GetETypeInfo2()), "typed ETYPE-INFO2");
+        if ((typed with { Value = [0x30, 0] }).GetETypeInfo().Count != 0 ||
+            (typed2 with { Value = [0x30, 0] }).GetETypeInfo2().Count != 0)
+            throw new InvalidOperationException("Expected empty typed hint lists.");
+        ExpectThrows<InvalidOperationException>(() => (typed with { Value = [] }).GetETypeInfo2());
+        ExpectThrows<InvalidOperationException>(() => (typed2 with { Value = [] }).GetETypeInfo());
+        ExpectThrows<AsnContentException>(() => (typed with { Value = [0x30, 1] }).GetETypeInfo());
+        ExpectThrows<AsnContentException>(() => (typed2 with { Value = [0x30, 1] }).GetETypeInfo2());
+        ExpectThrows<AsnContentException>(() => typed.DecodeEncryptionTypes());
+        PreauthenticationData[] hints = [typed, typed, typed2];
+        if (!PreauthenticationData.ContainsType(hints, typed2.Type) || PreauthenticationData.ContainsType(hints, -1) ||
+            PreauthenticationData.ContainsType(null, 0) || PreauthenticationData.ContainsType([], 0))
+            throw new InvalidOperationException("Unexpected PA-DATA type lookup result.");
         EqualBytes([0x30, 0], EncryptionTypeInfoEntry.EncodeSequence([]), "empty ETYPE-INFO sequence");
         EqualBytes([0x30, 0], EncryptionTypeInfo2Entry.EncodeSequence([]), "empty ETYPE-INFO2 sequence");
         if (paInfo[0] != new EncryptionTypeInfo(infoTypes[0], ascii, null))

@@ -854,7 +854,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             data.Add(new(PA_REQ_ENC_PA_REP, []));
 
         preauthentication.TryGetValue(realm, out EncryptionTypeInfo? hint);
-        if (!data.Any(item => item.Type == PA_ENC_TIMESTAMP))
+        if (!PreauthenticationData.ContainsType(data, PA_ENC_TIMESTAMP))
         {
             if (hint is not null)
                 data.Add(CreateTimestamp(realm, hint));

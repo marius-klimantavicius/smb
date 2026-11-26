@@ -887,38 +887,38 @@ messages	APReq.PVNO	field	v8/messages/APReq.go:31	exact	ApplicationRequest.Versi
 messages	APReq.Ticket	field	v8/messages/APReq.go:34	exact	ApplicationRequest.Ticket	src/Kerberos/ApplicationMessages.cs:209	—
 messages	APReq.Unmarshal	method	v8/messages/APReq.go:94	exact	ApplicationRequest.Decode	src/Kerberos/ApplicationMessages.cs:211	—
 messages	APReq.Verify	method	v8/messages/APReq.go:143	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:100	Verify using service policy and replay state. The result is KerberosAcceptance.
-messages	ASRep	type	v8/messages/KDCRep.go:48	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Use the common envelope and its request-kind discriminator.
+messages	ASRep	type	v8/messages/KDCRep.go:48	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Use the common envelope and its request-kind discriminator.
 messages	ASRep.DecryptEncPart	method	v8/messages/KDCRep.go:216	surface	KerberosClient.DecryptAsReply	src/Kerberos/KerberosClientAsReply.cs:36	Requires the configured client's ordinary AS request and password or keytab. Returns the validated decoded part and clears the temporary reply-decryption key. Go returns that key and mutates the reply.
-messages	ASRep.KDCRepFields	embedded	v8/messages/KDCRep.go:49	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Embedded fields are flattened. See the separate KDC field rows.
-messages	ASRep.Marshal	method	v8/messages/KDCRep.go:108	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:415	—
-messages	ASRep.Unmarshal	method	v8/messages/KDCRep.go:81	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:392	—
+messages	ASRep.KDCRepFields	embedded	v8/messages/KDCRep.go:49	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Embedded fields are flattened. See the separate KDC field rows.
+messages	ASRep.Marshal	method	v8/messages/KDCRep.go:108	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:441	—
+messages	ASRep.Unmarshal	method	v8/messages/KDCRep.go:81	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:418	—
 messages	ASRep.Verify	method	v8/messages/KDCRep.go:248	surface	KerberosClient.VerifyAsReply	src/Kerberos/KerberosClientAsReply.cs:18	Verifies with client credentials and returns normally on success. Go also stores decrypted reply state.
-messages	ASReq	type	v8/messages/KDCReq.go:45	surface	KdcRequest	src/Kerberos/KdcMessages.cs:247	Use the common envelope and its request-kind discriminator.
-messages	ASReq.KDCReqFields	embedded	v8/messages/KDCReq.go:46	surface	KdcRequest	src/Kerberos/KdcMessages.cs:247	Embedded fields are flattened. See the separate KDC field rows.
-messages	ASReq.Marshal	method	v8/messages/KDCReq.go:351	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:366	—
-messages	ASReq.Unmarshal	method	v8/messages/KDCReq.go:273	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:351	—
+messages	ASReq	type	v8/messages/KDCReq.go:45	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Use the common envelope and its request-kind discriminator.
+messages	ASReq.KDCReqFields	embedded	v8/messages/KDCReq.go:46	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Embedded fields are flattened. See the separate KDC field rows.
+messages	ASReq.Marshal	method	v8/messages/KDCReq.go:351	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:392	—
+messages	ASReq.Unmarshal	method	v8/messages/KDCReq.go:273	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:377	—
 messages	EncAPRepPart	type	v8/messages/APRep.go:22	exact	ApplicationReplyPart	src/Kerberos/ApplicationMessages.cs:289	—
 messages	EncAPRepPart.CTime	field	v8/messages/APRep.go:23	exact	ApplicationReplyPart.ClientTime	src/Kerberos/ApplicationMessages.cs:289	—
 messages	EncAPRepPart.Cusec	field	v8/messages/APRep.go:24	exact	ApplicationReplyPart.ClientMicroseconds	src/Kerberos/ApplicationMessages.cs:289	—
 messages	EncAPRepPart.SequenceNumber	field	v8/messages/APRep.go:26	exact	ApplicationReplyPart.SequenceNumber	src/Kerberos/ApplicationMessages.cs:292	—
 messages	EncAPRepPart.Subkey	field	v8/messages/APRep.go:25	exact	ApplicationReplyPart.Subkey	src/Kerberos/ApplicationMessages.cs:291	—
 messages	EncAPRepPart.Unmarshal	method	v8/messages/APRep.go:43	exact	ApplicationReplyPart.Decode	src/Kerberos/ApplicationMessages.cs:294	—
-messages	EncKDCRepPart	type	v8/messages/KDCRep.go:58	exact	KdcReplyPart	src/Kerberos/KdcMessages.cs:546	—
-messages	EncKDCRepPart.AuthTime	field	v8/messages/KDCRep.go:64	exact	KdcReplyPart.AuthTime	src/Kerberos/KdcMessages.cs:546	—
-messages	EncKDCRepPart.CAddr	field	v8/messages/KDCRep.go:70	exact	KdcReplyPart.Addresses	src/Kerberos/KdcMessages.cs:557	—
-messages	EncKDCRepPart.EncPAData	field	v8/messages/KDCRep.go:71	exact	KdcReplyPart.Preauthentication	src/Kerberos/KdcMessages.cs:561	—
-messages	EncKDCRepPart.EndTime	field	v8/messages/KDCRep.go:66	exact	KdcReplyPart.EndTime	src/Kerberos/KdcMessages.cs:547	—
-messages	EncKDCRepPart.Flags	field	v8/messages/KDCRep.go:63	exact	KdcReplyPart.Flags	src/Kerberos/KdcMessages.cs:546	—
-messages	EncKDCRepPart.Key	field	v8/messages/KDCRep.go:59	exact	KdcReplyPart.Key	src/Kerberos/KdcMessages.cs:546	—
-messages	EncKDCRepPart.KeyExpiration	field	v8/messages/KDCRep.go:62	exact	KdcReplyPart.KeyExpiration	src/Kerberos/KdcMessages.cs:554	—
-messages	EncKDCRepPart.LastReqs	field	v8/messages/KDCRep.go:60	exact	KdcReplyPart.LastRequests	src/Kerberos/KdcMessages.cs:553	—
-messages	EncKDCRepPart.Marshal	method	v8/messages/KDCRep.go:206	exact	KdcReplyPart.Encode	src/Kerberos/KdcMessages.cs:583	—
-messages	EncKDCRepPart.Nonce	field	v8/messages/KDCRep.go:61	exact	KdcReplyPart.Nonce	src/Kerberos/KdcMessages.cs:546	—
-messages	EncKDCRepPart.RenewTill	field	v8/messages/KDCRep.go:67	exact	KdcReplyPart.RenewUntil	src/Kerberos/KdcMessages.cs:556	—
-messages	EncKDCRepPart.SName	field	v8/messages/KDCRep.go:69	exact	KdcReplyPart.Service	src/Kerberos/KdcMessages.cs:547	—
-messages	EncKDCRepPart.SRealm	field	v8/messages/KDCRep.go:68	exact	KdcReplyPart.ServiceRealm	src/Kerberos/KdcMessages.cs:547	—
-messages	EncKDCRepPart.StartTime	field	v8/messages/KDCRep.go:65	exact	KdcReplyPart.StartTime	src/Kerberos/KdcMessages.cs:555	—
-messages	EncKDCRepPart.Unmarshal	method	v8/messages/KDCRep.go:191	exact	KdcReplyPart.Decode	src/Kerberos/KdcMessages.cs:611	—
+messages	EncKDCRepPart	type	v8/messages/KDCRep.go:58	exact	KdcReplyPart	src/Kerberos/KdcMessages.cs:572	—
+messages	EncKDCRepPart.AuthTime	field	v8/messages/KDCRep.go:64	exact	KdcReplyPart.AuthTime	src/Kerberos/KdcMessages.cs:572	—
+messages	EncKDCRepPart.CAddr	field	v8/messages/KDCRep.go:70	exact	KdcReplyPart.Addresses	src/Kerberos/KdcMessages.cs:583	—
+messages	EncKDCRepPart.EncPAData	field	v8/messages/KDCRep.go:71	exact	KdcReplyPart.Preauthentication	src/Kerberos/KdcMessages.cs:587	—
+messages	EncKDCRepPart.EndTime	field	v8/messages/KDCRep.go:66	exact	KdcReplyPart.EndTime	src/Kerberos/KdcMessages.cs:573	—
+messages	EncKDCRepPart.Flags	field	v8/messages/KDCRep.go:63	exact	KdcReplyPart.Flags	src/Kerberos/KdcMessages.cs:572	—
+messages	EncKDCRepPart.Key	field	v8/messages/KDCRep.go:59	exact	KdcReplyPart.Key	src/Kerberos/KdcMessages.cs:572	—
+messages	EncKDCRepPart.KeyExpiration	field	v8/messages/KDCRep.go:62	exact	KdcReplyPart.KeyExpiration	src/Kerberos/KdcMessages.cs:580	—
+messages	EncKDCRepPart.LastReqs	field	v8/messages/KDCRep.go:60	exact	KdcReplyPart.LastRequests	src/Kerberos/KdcMessages.cs:579	—
+messages	EncKDCRepPart.Marshal	method	v8/messages/KDCRep.go:206	exact	KdcReplyPart.Encode	src/Kerberos/KdcMessages.cs:609	—
+messages	EncKDCRepPart.Nonce	field	v8/messages/KDCRep.go:61	exact	KdcReplyPart.Nonce	src/Kerberos/KdcMessages.cs:572	—
+messages	EncKDCRepPart.RenewTill	field	v8/messages/KDCRep.go:67	exact	KdcReplyPart.RenewUntil	src/Kerberos/KdcMessages.cs:582	—
+messages	EncKDCRepPart.SName	field	v8/messages/KDCRep.go:69	exact	KdcReplyPart.Service	src/Kerberos/KdcMessages.cs:573	—
+messages	EncKDCRepPart.SRealm	field	v8/messages/KDCRep.go:68	exact	KdcReplyPart.ServiceRealm	src/Kerberos/KdcMessages.cs:573	—
+messages	EncKDCRepPart.StartTime	field	v8/messages/KDCRep.go:65	exact	KdcReplyPart.StartTime	src/Kerberos/KdcMessages.cs:581	—
+messages	EncKDCRepPart.Unmarshal	method	v8/messages/KDCRep.go:191	exact	KdcReplyPart.Decode	src/Kerberos/KdcMessages.cs:637	—
 messages	EncKrbCredPart	type	v8/messages/KRBCred.go:33	surface	KerberosCredentialPartMetadata	src/Kerberos/KerberosCredentialPartMetadata.cs:7	Read-only metadata from already unprotected application-tag-29 DER.
 messages	EncKrbCredPart.Nouce	field	v8/messages/KRBCred.go:35	surface	KerberosCredentialPartMetadata.Nonce	src/Kerberos/KerberosCredentialPartMetadata.cs:13	Read-only credential-part metadata.
 messages	EncKrbCredPart.RAddress	field	v8/messages/KRBCred.go:39	surface	KerberosCredentialPartMetadata.Recipient	src/Kerberos/KerberosCredentialPartMetadata.cs:17	Read-only credential-part metadata.
@@ -948,36 +948,36 @@ messages	EncTicketPart.RenewTill	field	v8/messages/Ticket.go:45	exact	KerberosTi
 messages	EncTicketPart.StartTime	field	v8/messages/Ticket.go:43	exact	KerberosTicketMetadata.EncodedStartTime	src/Kerberos/KerberosService.cs:35	Nullable encoded start on the accepted ticket. StartTime separately falls back to AuthTime.
 messages	EncTicketPart.Transited	field	v8/messages/Ticket.go:41	exact	KerberosTicketMetadata.Transited	src/Kerberos/KerberosService.cs:34	On the accepted ticket.
 messages	EncTicketPart.Unmarshal	method	v8/messages/Ticket.go:117	internal	EncryptedTicketPart.Decode	src/Kerberos/ApplicationMessages.cs:92	—
-messages	KDCRepFields	type	v8/messages/KDCRep.go:36	exact	KdcReply	src/Kerberos/KdcMessages.cs:375	—
-messages	KDCRepFields.CName	field	v8/messages/KDCRep.go:41	exact	KdcReply.Client	src/Kerberos/KdcMessages.cs:375	—
-messages	KDCRepFields.CRealm	field	v8/messages/KDCRep.go:40	exact	KdcReply.ClientRealm	src/Kerberos/KdcMessages.cs:375	—
+messages	KDCRepFields	type	v8/messages/KDCRep.go:36	exact	KdcReply	src/Kerberos/KdcMessages.cs:401	—
+messages	KDCRepFields.CName	field	v8/messages/KDCRep.go:41	exact	KdcReply.Client	src/Kerberos/KdcMessages.cs:401	—
+messages	KDCRepFields.CRealm	field	v8/messages/KDCRep.go:40	exact	KdcReply.ClientRealm	src/Kerberos/KdcMessages.cs:401	—
 messages	KDCRepFields.DecryptedEncPart	field	v8/messages/KDCRep.go:44	surface	KdcExchangeResult.ReplyMetadata	src/Kerberos/KerberosClient.cs:61	Successful AS/TGS client exchanges expose validated reply metadata and ordered encrypted PA-DATA. DecryptAsReply returns the full validated AS reply part, including the session key, to its caller. DecryptTgsReplyPart returns the full TGS reply part for the established session key.
-messages	KDCRepFields.EncPart	field	v8/messages/KDCRep.go:43	exact	KdcReply.EncryptedPart	src/Kerberos/KdcMessages.cs:375	—
-messages	KDCRepFields.MsgType	field	v8/messages/KDCRep.go:38	surface	KdcReply.RequestType	src/Kerberos/KdcMessages.cs:375	Compute the reply type as (int)RequestType + 1.
-messages	KDCRepFields.PAData	field	v8/messages/KDCRep.go:39	exact	KdcReply.Preauthentication	src/Kerberos/KdcMessages.cs:383	—
-messages	KDCRepFields.PVNO	field	v8/messages/KDCRep.go:37	exact	KdcReply.Version	src/Kerberos/KdcMessages.cs:379	—
-messages	KDCRepFields.Ticket	field	v8/messages/KDCRep.go:42	exact	KdcReply.Ticket	src/Kerberos/KdcMessages.cs:375	—
-messages	KDCReqBody	type	v8/messages/KDCReq.go:71	exact	KdcRequestBody	src/Kerberos/KdcMessages.cs:101	—
-messages	KDCReqBody.AdditionalTickets	field	v8/messages/KDCReq.go:83	exact	KdcRequestBody.AdditionalTickets	src/Kerberos/KdcMessages.cs:110	—
-messages	KDCReqBody.Addresses	field	v8/messages/KDCReq.go:81	exact	KdcRequestBody.Addresses	src/Kerberos/KdcMessages.cs:108	—
-messages	KDCReqBody.CName	field	v8/messages/KDCReq.go:73	exact	KdcRequestBody.Client	src/Kerberos/KdcMessages.cs:104	—
-messages	KDCReqBody.EType	field	v8/messages/KDCReq.go:80	exact	KdcRequestBody.EncryptionTypes	src/Kerberos/KdcMessages.cs:101	—
-messages	KDCReqBody.EncAuthData	field	v8/messages/KDCReq.go:82	exact	KdcRequestBody.EncryptedAuthorizationData	src/Kerberos/KdcMessages.cs:109	—
-messages	KDCReqBody.From	field	v8/messages/KDCReq.go:76	exact	KdcRequestBody.From	src/Kerberos/KdcMessages.cs:106	—
-messages	KDCReqBody.KDCOptions	field	v8/messages/KDCReq.go:72	exact	KdcRequestBody.Options	src/Kerberos/KdcMessages.cs:103	—
-messages	KDCReqBody.Marshal	method	v8/messages/KDCReq.go:403	exact	KdcRequestBody.Encode	src/Kerberos/KdcMessages.cs:150	—
-messages	KDCReqBody.Nonce	field	v8/messages/KDCReq.go:79	exact	KdcRequestBody.Nonce	src/Kerberos/KdcMessages.cs:101	—
-messages	KDCReqBody.RTime	field	v8/messages/KDCReq.go:78	exact	KdcRequestBody.RenewUntil	src/Kerberos/KdcMessages.cs:107	—
-messages	KDCReqBody.Realm	field	v8/messages/KDCReq.go:74	exact	KdcRequestBody.Realm	src/Kerberos/KdcMessages.cs:101	—
-messages	KDCReqBody.SName	field	v8/messages/KDCReq.go:75	exact	KdcRequestBody.Service	src/Kerberos/KdcMessages.cs:105	—
-messages	KDCReqBody.Till	field	v8/messages/KDCReq.go:77	exact	KdcRequestBody.Till	src/Kerberos/KdcMessages.cs:101	—
-messages	KDCReqBody.Unmarshal	method	v8/messages/KDCReq.go:319	exact	KdcRequestBody.Decode	src/Kerberos/KdcMessages.cs:157	—
-messages	KDCReqFields	type	v8/messages/KDCReq.go:36	exact	KdcRequest	src/Kerberos/KdcMessages.cs:247	—
-messages	KDCReqFields.MsgType	field	v8/messages/KDCReq.go:38	surface	KdcRequest.Type	src/Kerberos/KdcMessages.cs:247	Request kind has the numeric request message type.
-messages	KDCReqFields.PAData	field	v8/messages/KDCReq.go:39	exact	KdcRequest.Preauthentication	src/Kerberos/KdcMessages.cs:258	—
-messages	KDCReqFields.PVNO	field	v8/messages/KDCReq.go:37	exact	KdcRequest.Version	src/Kerberos/KdcMessages.cs:251	—
-messages	KDCReqFields.Renewal	field	v8/messages/KDCReq.go:41	exact	KdcRequest.Renewal	src/Kerberos/KdcMessages.cs:254	—
-messages	KDCReqFields.ReqBody	field	v8/messages/KDCReq.go:40	exact	KdcRequest.Body	src/Kerberos/KdcMessages.cs:247	—
+messages	KDCRepFields.EncPart	field	v8/messages/KDCRep.go:43	exact	KdcReply.EncryptedPart	src/Kerberos/KdcMessages.cs:401	—
+messages	KDCRepFields.MsgType	field	v8/messages/KDCRep.go:38	surface	KdcReply.RequestType	src/Kerberos/KdcMessages.cs:401	Compute the reply type as (int)RequestType + 1.
+messages	KDCRepFields.PAData	field	v8/messages/KDCRep.go:39	exact	KdcReply.Preauthentication	src/Kerberos/KdcMessages.cs:409	—
+messages	KDCRepFields.PVNO	field	v8/messages/KDCRep.go:37	exact	KdcReply.Version	src/Kerberos/KdcMessages.cs:405	—
+messages	KDCRepFields.Ticket	field	v8/messages/KDCRep.go:42	exact	KdcReply.Ticket	src/Kerberos/KdcMessages.cs:401	—
+messages	KDCReqBody	type	v8/messages/KDCReq.go:71	exact	KdcRequestBody	src/Kerberos/KdcMessages.cs:127	—
+messages	KDCReqBody.AdditionalTickets	field	v8/messages/KDCReq.go:83	exact	KdcRequestBody.AdditionalTickets	src/Kerberos/KdcMessages.cs:136	—
+messages	KDCReqBody.Addresses	field	v8/messages/KDCReq.go:81	exact	KdcRequestBody.Addresses	src/Kerberos/KdcMessages.cs:134	—
+messages	KDCReqBody.CName	field	v8/messages/KDCReq.go:73	exact	KdcRequestBody.Client	src/Kerberos/KdcMessages.cs:130	—
+messages	KDCReqBody.EType	field	v8/messages/KDCReq.go:80	exact	KdcRequestBody.EncryptionTypes	src/Kerberos/KdcMessages.cs:127	—
+messages	KDCReqBody.EncAuthData	field	v8/messages/KDCReq.go:82	exact	KdcRequestBody.EncryptedAuthorizationData	src/Kerberos/KdcMessages.cs:135	—
+messages	KDCReqBody.From	field	v8/messages/KDCReq.go:76	exact	KdcRequestBody.From	src/Kerberos/KdcMessages.cs:132	—
+messages	KDCReqBody.KDCOptions	field	v8/messages/KDCReq.go:72	exact	KdcRequestBody.Options	src/Kerberos/KdcMessages.cs:129	—
+messages	KDCReqBody.Marshal	method	v8/messages/KDCReq.go:403	exact	KdcRequestBody.Encode	src/Kerberos/KdcMessages.cs:176	—
+messages	KDCReqBody.Nonce	field	v8/messages/KDCReq.go:79	exact	KdcRequestBody.Nonce	src/Kerberos/KdcMessages.cs:127	—
+messages	KDCReqBody.RTime	field	v8/messages/KDCReq.go:78	exact	KdcRequestBody.RenewUntil	src/Kerberos/KdcMessages.cs:133	—
+messages	KDCReqBody.Realm	field	v8/messages/KDCReq.go:74	exact	KdcRequestBody.Realm	src/Kerberos/KdcMessages.cs:127	—
+messages	KDCReqBody.SName	field	v8/messages/KDCReq.go:75	exact	KdcRequestBody.Service	src/Kerberos/KdcMessages.cs:131	—
+messages	KDCReqBody.Till	field	v8/messages/KDCReq.go:77	exact	KdcRequestBody.Till	src/Kerberos/KdcMessages.cs:127	—
+messages	KDCReqBody.Unmarshal	method	v8/messages/KDCReq.go:319	exact	KdcRequestBody.Decode	src/Kerberos/KdcMessages.cs:183	—
+messages	KDCReqFields	type	v8/messages/KDCReq.go:36	exact	KdcRequest	src/Kerberos/KdcMessages.cs:273	—
+messages	KDCReqFields.MsgType	field	v8/messages/KDCReq.go:38	surface	KdcRequest.Type	src/Kerberos/KdcMessages.cs:273	Request kind has the numeric request message type.
+messages	KDCReqFields.PAData	field	v8/messages/KDCReq.go:39	exact	KdcRequest.Preauthentication	src/Kerberos/KdcMessages.cs:284	—
+messages	KDCReqFields.PVNO	field	v8/messages/KDCReq.go:37	exact	KdcRequest.Version	src/Kerberos/KdcMessages.cs:277	—
+messages	KDCReqFields.Renewal	field	v8/messages/KDCReq.go:41	exact	KdcRequest.Renewal	src/Kerberos/KdcMessages.cs:280	—
+messages	KDCReqFields.ReqBody	field	v8/messages/KDCReq.go:40	exact	KdcRequest.Body	src/Kerberos/KdcMessages.cs:273	—
 messages	KRBCred	type	v8/messages/KRBCred.go:24	exact	KerberosCredentialMessage	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.DecryptEncPart	method	v8/messages/KRBCred.go:81	missing	-	src/Kerberos/CredentialMessage.cs:5	Standalone metadata decoding requires already unprotected DER. The typed caller-key decryption operation is missing.
 messages	KRBCred.DecryptedEncPart	field	v8/messages/KRBCred.go:29	missing	-	src/Kerberos/CredentialMessage.cs:5	The envelope carries encrypted data. Decode already unprotected DER separately for nonsecret metadata.
@@ -986,23 +986,23 @@ messages	KRBCred.MsgType	field	v8/messages/KRBCred.go:26	surface	KerberosIana.Me
 messages	KRBCred.PVNO	field	v8/messages/KRBCred.go:25	exact	KerberosCredentialMessage.Version	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.Tickets	field	v8/messages/KRBCred.go:27	exact	KerberosCredentialMessage.Tickets	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.Unmarshal	method	v8/messages/KRBCred.go:58	exact	KerberosCredentialMessage.Decode	src/Kerberos/CredentialMessage.cs:7	—
-messages	KRBError	type	v8/messages/KRBError.go:19	exact	KerberosErrorMessage	src/Kerberos/KdcMessages.cs:653	—
-messages	KRBError.CName	field	v8/messages/KRBError.go:28	exact	KerberosErrorMessage.Client	src/Kerberos/KdcMessages.cs:660	—
-messages	KRBError.CRealm	field	v8/messages/KRBError.go:27	exact	KerberosErrorMessage.ClientRealm	src/Kerberos/KdcMessages.cs:659	—
-messages	KRBError.CTime	field	v8/messages/KRBError.go:22	exact	KerberosErrorMessage.ClientTime	src/Kerberos/KdcMessages.cs:657	—
-messages	KRBError.Cusec	field	v8/messages/KRBError.go:23	exact	KerberosErrorMessage.ClientMicroseconds	src/Kerberos/KdcMessages.cs:658	—
-messages	KRBError.EData	field	v8/messages/KRBError.go:32	exact	KerberosErrorMessage.Data	src/Kerberos/KdcMessages.cs:662	—
-messages	KRBError.EText	field	v8/messages/KRBError.go:31	exact	KerberosErrorMessage.Text	src/Kerberos/KdcMessages.cs:661	—
-messages	KRBError.Error	method	v8/messages/KRBError.go:74	surface	KerberosErrorMessage.ToException	src/Kerberos/KdcMessages.cs:726	Read the Message property of the returned exception.
-messages	KRBError.ErrorCode	field	v8/messages/KRBError.go:26	exact	KerberosErrorMessage.Code	src/Kerberos/KdcMessages.cs:653	—
-messages	KRBError.Marshal	method	v8/messages/KRBError.go:64	exact	KerberosErrorMessage.Encode	src/Kerberos/KdcMessages.cs:702	—
+messages	KRBError	type	v8/messages/KRBError.go:19	exact	KerberosErrorMessage	src/Kerberos/KdcMessages.cs:679	—
+messages	KRBError.CName	field	v8/messages/KRBError.go:28	exact	KerberosErrorMessage.Client	src/Kerberos/KdcMessages.cs:686	—
+messages	KRBError.CRealm	field	v8/messages/KRBError.go:27	exact	KerberosErrorMessage.ClientRealm	src/Kerberos/KdcMessages.cs:685	—
+messages	KRBError.CTime	field	v8/messages/KRBError.go:22	exact	KerberosErrorMessage.ClientTime	src/Kerberos/KdcMessages.cs:683	—
+messages	KRBError.Cusec	field	v8/messages/KRBError.go:23	exact	KerberosErrorMessage.ClientMicroseconds	src/Kerberos/KdcMessages.cs:684	—
+messages	KRBError.EData	field	v8/messages/KRBError.go:32	exact	KerberosErrorMessage.Data	src/Kerberos/KdcMessages.cs:688	—
+messages	KRBError.EText	field	v8/messages/KRBError.go:31	exact	KerberosErrorMessage.Text	src/Kerberos/KdcMessages.cs:687	—
+messages	KRBError.Error	method	v8/messages/KRBError.go:74	surface	KerberosErrorMessage.ToException	src/Kerberos/KdcMessages.cs:752	Read the Message property of the returned exception.
+messages	KRBError.ErrorCode	field	v8/messages/KRBError.go:26	exact	KerberosErrorMessage.Code	src/Kerberos/KdcMessages.cs:679	—
+messages	KRBError.Marshal	method	v8/messages/KRBError.go:64	exact	KerberosErrorMessage.Encode	src/Kerberos/KdcMessages.cs:728	—
 messages	KRBError.MsgType	field	v8/messages/KRBError.go:21	surface	KerberosIana.MessageType.KRB_ERROR	src/Kerberos/KerberosIana.cs:399	Format-specific constant. No writable message-type field.
-messages	KRBError.PVNO	field	v8/messages/KRBError.go:20	exact	KerberosErrorMessage.Version	src/Kerberos/KdcMessages.cs:656	—
-messages	KRBError.Realm	field	v8/messages/KRBError.go:29	exact	KerberosErrorMessage.ServiceRealm	src/Kerberos/KdcMessages.cs:654	—
-messages	KRBError.SName	field	v8/messages/KRBError.go:30	exact	KerberosErrorMessage.Service	src/Kerberos/KdcMessages.cs:654	—
-messages	KRBError.STime	field	v8/messages/KRBError.go:24	exact	KerberosErrorMessage.ServerTime	src/Kerberos/KdcMessages.cs:653	—
-messages	KRBError.Susec	field	v8/messages/KRBError.go:25	exact	KerberosErrorMessage.ServerMicroseconds	src/Kerberos/KdcMessages.cs:653	—
-messages	KRBError.Unmarshal	method	v8/messages/KRBError.go:51	exact	KerberosErrorMessage.Decode	src/Kerberos/KdcMessages.cs:677	—
+messages	KRBError.PVNO	field	v8/messages/KRBError.go:20	exact	KerberosErrorMessage.Version	src/Kerberos/KdcMessages.cs:682	—
+messages	KRBError.Realm	field	v8/messages/KRBError.go:29	exact	KerberosErrorMessage.ServiceRealm	src/Kerberos/KdcMessages.cs:680	—
+messages	KRBError.SName	field	v8/messages/KRBError.go:30	exact	KerberosErrorMessage.Service	src/Kerberos/KdcMessages.cs:680	—
+messages	KRBError.STime	field	v8/messages/KRBError.go:24	exact	KerberosErrorMessage.ServerTime	src/Kerberos/KdcMessages.cs:679	—
+messages	KRBError.Susec	field	v8/messages/KRBError.go:25	exact	KerberosErrorMessage.ServerMicroseconds	src/Kerberos/KdcMessages.cs:679	—
+messages	KRBError.Unmarshal	method	v8/messages/KRBError.go:51	exact	KerberosErrorMessage.Decode	src/Kerberos/KdcMessages.cs:703	—
 messages	KRBPriv	type	v8/messages/KRBPriv.go:19	exact	KerberosPrivateMessage	src/Kerberos/ProtectedMessages.cs:53	—
 messages	KRBPriv.DecryptEncPart	method	v8/messages/KRBPriv.go:98	exact	KerberosPrivateMessage.Decrypt	src/Kerberos/ProtectedMessages.cs:82	—
 messages	KRBPriv.DecryptedEncPart	field	v8/messages/KRBPriv.go:23	surface	KerberosPrivateMessage.Decrypt	src/Kerberos/ProtectedMessages.cs:82	Use the encrypted envelope and separate returned plaintext.
@@ -1037,29 +1037,29 @@ messages	KrbCredInfo.RenewTill	field	v8/messages/KRBCred.go:51	surface	KerberosC
 messages	KrbCredInfo.SName	field	v8/messages/KRBCred.go:53	surface	KerberosCredentialInfoMetadata.Service	src/Kerberos/KerberosCredentialPartMetadata.cs:65	Read-only credential-part metadata.
 messages	KrbCredInfo.SRealm	field	v8/messages/KRBCred.go:52	surface	KerberosCredentialInfoMetadata.ServiceRealm	src/Kerberos/KerberosCredentialPartMetadata.cs:64	Read-only credential-part metadata.
 messages	KrbCredInfo.StartTime	field	v8/messages/KRBCred.go:49	surface	KerberosCredentialInfoMetadata.StartTime	src/Kerberos/KerberosCredentialPartMetadata.cs:61	Read-only credential-part metadata.
-messages	LastReq	type	v8/messages/KDCRep.go:75	exact	KdcLastRequest	src/Kerberos/KdcMessages.cs:498	—
-messages	LastReq.LRType	field	v8/messages/KDCRep.go:76	exact	KdcLastRequest.Type	src/Kerberos/KdcMessages.cs:498	—
-messages	LastReq.LRValue	field	v8/messages/KDCRep.go:77	exact	KdcLastRequest.Time	src/Kerberos/KdcMessages.cs:498	—
+messages	LastReq	type	v8/messages/KDCRep.go:75	exact	KdcLastRequest	src/Kerberos/KdcMessages.cs:524	—
+messages	LastReq.LRType	field	v8/messages/KDCRep.go:76	exact	KdcLastRequest.Type	src/Kerberos/KdcMessages.cs:524	—
+messages	LastReq.LRValue	field	v8/messages/KDCRep.go:77	exact	KdcLastRequest.Time	src/Kerberos/KdcMessages.cs:524	—
 messages	MarshalTicketSequence	func	v8/messages/Ticket.go:154	exact	Ticket.EncodeSequence	src/Kerberos/ApplicationMessages.cs:33	—
 messages	NewAPReq	func	v8/messages/APReq.go:40	exact	ApplicationRequest.Create	src/Kerberos/ApplicationMessages.cs:229	—
-messages	NewASReq	func	v8/messages/KDCReq.go:105	exact	KdcRequest.CreateAsRequest	src/Kerberos/KdcMessages.cs:269	—
-messages	NewASReqForChgPasswd	func	v8/messages/KDCReq.go:96	exact	KdcRequest.CreateAsRequestForPasswordChange	src/Kerberos/KdcMessages.cs:286	—
-messages	NewASReqForTGT	func	v8/messages/KDCReq.go:87	exact	KdcRequest.CreateAsRequestForTgt	src/Kerberos/KdcMessages.cs:281	—
-messages	NewKRBError	func	v8/messages/KRBError.go:36	exact	KerberosErrorMessage.Create	src/Kerberos/KdcMessages.cs:665	—
+messages	NewASReq	func	v8/messages/KDCReq.go:105	exact	KdcRequest.CreateAsRequest	src/Kerberos/KdcMessages.cs:295	—
+messages	NewASReqForChgPasswd	func	v8/messages/KDCReq.go:96	exact	KdcRequest.CreateAsRequestForPasswordChange	src/Kerberos/KdcMessages.cs:312	—
+messages	NewASReqForTGT	func	v8/messages/KDCReq.go:87	exact	KdcRequest.CreateAsRequestForTgt	src/Kerberos/KdcMessages.cs:307	—
+messages	NewKRBError	func	v8/messages/KRBError.go:36	exact	KerberosErrorMessage.Create	src/Kerberos/KdcMessages.cs:691	—
 messages	NewKRBPriv	func	v8/messages/KRBPriv.go:37	surface	ProtectedMessageBody.ctor	src/Kerberos/ProtectedMessages.cs:6	Construct the body, then call KerberosPrivateMessage.Encrypt.
-messages	NewTGSReq	func	v8/messages/KDCReq.go:157	exact	KdcRequest.CreateTgsRequest	src/Kerberos/KdcMessages.cs:300	—
+messages	NewTGSReq	func	v8/messages/KDCReq.go:157	exact	KdcRequest.CreateTgsRequest	src/Kerberos/KdcMessages.cs:326	—
 messages	NewTicket	func	v8/messages/Ticket.go:57	missing	-	src/Kerberos/ApplicationMessages.cs:8	No standalone issuance constructor or ticket-part encoder.
-messages	NewUser2UserTGSReq	func	v8/messages/KDCReq.go:167	exact	KdcRequest.CreateUserToUserTgsRequest	src/Kerberos/KdcMessages.cs:308	—
-messages	TGSRep	type	v8/messages/KDCRep.go:53	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Use the common envelope and its request-kind discriminator.
-messages	TGSRep.DecryptEncPart	method	v8/messages/KDCRep.go:305	exact	KdcReply.DecryptTgsReplyPart	src/Kerberos/KdcMessages.cs:476	Authenticates with the established session key and key usage 8. Requires the advertised enctype to match the key and returns an independent KdcReplyPart. Go derives the profile from the key and stores the result on the reply.
-messages	TGSRep.KDCRepFields	embedded	v8/messages/KDCRep.go:54	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Embedded fields are flattened. See the separate KDC field rows.
-messages	TGSRep.Marshal	method	v8/messages/KDCRep.go:163	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:415	—
-messages	TGSRep.Unmarshal	method	v8/messages/KDCRep.go:136	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:392	—
-messages	TGSRep.Verify	method	v8/messages/KDCRep.go:320	surface	KdcReply.VerifyTgsReply	src/Kerberos/KdcMessages.cs:434	Supply the original request and the authenticated part returned by DecryptTgsReplyPart.
-messages	TGSReq	type	v8/messages/KDCReq.go:50	surface	KdcRequest	src/Kerberos/KdcMessages.cs:247	Use the common envelope and its request-kind discriminator.
-messages	TGSReq.KDCReqFields	embedded	v8/messages/KDCReq.go:51	surface	KdcRequest	src/Kerberos/KdcMessages.cs:247	Embedded fields are flattened. See the separate KDC field rows.
-messages	TGSReq.Marshal	method	v8/messages/KDCReq.go:377	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:366	—
-messages	TGSReq.Unmarshal	method	v8/messages/KDCReq.go:296	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:351	—
+messages	NewUser2UserTGSReq	func	v8/messages/KDCReq.go:167	exact	KdcRequest.CreateUserToUserTgsRequest	src/Kerberos/KdcMessages.cs:334	—
+messages	TGSRep	type	v8/messages/KDCRep.go:53	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Use the common envelope and its request-kind discriminator.
+messages	TGSRep.DecryptEncPart	method	v8/messages/KDCRep.go:305	exact	KdcReply.DecryptTgsReplyPart	src/Kerberos/KdcMessages.cs:502	Authenticates with the established session key and key usage 8. Requires the advertised enctype to match the key and returns an independent KdcReplyPart. Go derives the profile from the key and stores the result on the reply.
+messages	TGSRep.KDCRepFields	embedded	v8/messages/KDCRep.go:54	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Embedded fields are flattened. See the separate KDC field rows.
+messages	TGSRep.Marshal	method	v8/messages/KDCRep.go:163	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:441	—
+messages	TGSRep.Unmarshal	method	v8/messages/KDCRep.go:136	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:418	—
+messages	TGSRep.Verify	method	v8/messages/KDCRep.go:320	surface	KdcReply.VerifyTgsReply	src/Kerberos/KdcMessages.cs:460	Supply the original request and the authenticated part returned by DecryptTgsReplyPart.
+messages	TGSReq	type	v8/messages/KDCReq.go:50	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Use the common envelope and its request-kind discriminator.
+messages	TGSReq.KDCReqFields	embedded	v8/messages/KDCReq.go:51	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Embedded fields are flattened. See the separate KDC field rows.
+messages	TGSReq.Marshal	method	v8/messages/KDCReq.go:377	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:392	—
+messages	TGSReq.Unmarshal	method	v8/messages/KDCReq.go:296	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:377	—
 messages	Ticket	type	v8/messages/Ticket.go:27	exact	Ticket	src/Kerberos/ApplicationMessages.cs:8	—
 messages	Ticket.Decrypt	method	v8/messages/Ticket.go:201	internal	Ticket.Decrypt	src/Kerberos/ApplicationMessages.cs:41	—
 messages	Ticket.DecryptEncPart	method	v8/messages/Ticket.go:189	internal	Ticket.Decrypt	src/Kerberos/ApplicationMessages.cs:41	Private keytab selection occurs in KerberosService.Verify, then the internal ticket decryptor runs.
@@ -1530,13 +1530,13 @@ types	NewAuthenticator	func	v8/types/Authenticator.go:33	exact	KerberosAuthentic
 types	NewKrbFlags	func	v8/types/KerberosFlags.go:11	surface	KerberosFlags	src/Kerberos/ProtocolTypes.cs:428	Use default(KerberosFlags).
 types	NewPrincipalName	func	v8/types/PrincipalName.go:19	exact	PrincipalName.ctor	src/Kerberos/ProtocolTypes.cs:71	—
 types	PAData	type	v8/types/PAData.go:14	exact	PreauthenticationData	src/Kerberos/KdcMessages.cs:8	—
-types	PAData.GetETypeInfo	method	v8/types/PAData.go:138	surface	PreauthenticationData.DecodeEncryptionTypes	src/Kerberos/KdcMessages.cs:71	Public DecodeEncryptionTypes returns common EncryptionTypeInfo records with the original salt bytes.
-types	PAData.GetETypeInfo2	method	v8/types/PAData.go:148	surface	PreauthenticationData.DecodeEncryptionTypes	src/Kerberos/KdcMessages.cs:71	Public DecodeEncryptionTypes returns common EncryptionTypeInfo records with the original salt bytes.
+types	PAData.GetETypeInfo	method	v8/types/PAData.go:138	exact	PreauthenticationData.GetETypeInfo	src/Kerberos/KdcMessages.cs:81	Checks the PA type and reads the first DER sequence.
+types	PAData.GetETypeInfo2	method	v8/types/PAData.go:148	exact	PreauthenticationData.GetETypeInfo2	src/Kerberos/KdcMessages.cs:85	Checks the PA type and reads the first DER sequence.
 types	PAData.PADataType	field	v8/types/PAData.go:15	exact	PreauthenticationData.Type	src/Kerberos/KdcMessages.cs:8	—
 types	PAData.PADataValue	field	v8/types/PAData.go:16	exact	PreauthenticationData.Value	src/Kerberos/KdcMessages.cs:8	—
 types	PAData.Unmarshal	method	v8/types/PAData.go:84	exact	PreauthenticationData.Decode	src/Kerberos/KdcMessages.cs:10	—
 types	PADataSequence	type	v8/types/PAData.go:20	surface	PreauthenticationData.DecodeSequence	src/Kerberos/KdcMessages.cs:14	Sequence of PreauthenticationData values. The codec returns the collection.
-types	PADataSequence.Contains	method	v8/types/PAData.go:35	surface	System.Linq.Enumerable.Any	System.Linq::System.Linq.Enumerable.Any	Use a predicate matching PreauthenticationData.Type.
+types	PADataSequence.Contains	method	v8/types/PAData.go:35	exact	PreauthenticationData.ContainsType	src/Kerberos/KdcMessages.cs:72	Nil and empty sequences report false.
 types	PADataSequence.Unmarshal	method	v8/types/PAData.go:90	surface	PreauthenticationData.DecodeSequence	src/Kerberos/KdcMessages.cs:14	Static decoder returns the sequence.
 types	PAEncTSEnc	type	v8/types/PAData.go:29	exact	PreauthenticationTimestamp	src/Kerberos/PreauthenticationTimestamp.cs:6	—
 types	PAEncTSEnc.PATimestamp	field	v8/types/PAData.go:30	exact	PreauthenticationTimestamp.Time	src/Kerberos/PreauthenticationTimestamp.cs:6	—

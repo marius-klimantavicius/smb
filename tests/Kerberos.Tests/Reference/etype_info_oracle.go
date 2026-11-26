@@ -27,6 +27,15 @@ func main() {
 	if !reflect.DeepEqual(decoded, info) {
 		panic("ETYPE-INFO changed after decoding")
 	}
+	pa.PADataValue = append(pa.PADataValue, 0xff)
+	decoded, err = pa.GetETypeInfo()
+	check(err)
+	if !reflect.DeepEqual(decoded, info) {
+		panic("ETYPE-INFO with trailing data")
+	}
+	if _, err := pa.GetETypeInfo2(); err == nil {
+		panic("expected ETYPE-INFO2 type error")
+	}
 
 	info2 := types.ETypeInfo2{
 		{EType: 17, Salt: ascii, S2KParams: []byte{0, 0, 16, 0}},
@@ -49,6 +58,20 @@ func main() {
 	check(err)
 	if !reflect.DeepEqual(decoded2, append(info2, types.ETypeInfo2Entry{EType: -1})) {
 		panic("ETYPE-INFO2 changed after decoding")
+	}
+	pa.PADataValue = append(pa.PADataValue, 0xff)
+	trailing, err := pa.GetETypeInfo2()
+	check(err)
+	if !reflect.DeepEqual(trailing, decoded2) {
+		panic("ETYPE-INFO2 with trailing data")
+	}
+	if _, err := pa.GetETypeInfo(); err == nil {
+		panic("expected ETYPE-INFO type error")
+	}
+	var emptySequence types.PADataSequence
+	hints := types.PADataSequence{{PADataType: patype.PA_ETYPE_INFO}, pa, pa}
+	if emptySequence.Contains(0) || hints.Contains(-1) || !hints.Contains(patype.PA_ETYPE_INFO2) {
+		panic("unexpected PA-DATA type lookup result")
 	}
 }
 
