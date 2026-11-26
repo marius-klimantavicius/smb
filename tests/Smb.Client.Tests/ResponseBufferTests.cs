@@ -32,7 +32,11 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestExplicitUnmountAsync);
         await RunScenarioAsync(TestShareOperationsAfterUnmountAsync);
         await RunScenarioAsync(TestUnmountCancellationAndDisposalAsync);
-        await RunScenarioAsync(TestGrantedTransactWindowAsync);
+        await RunScenarioAsync(token => TestGrantedTransactWindowAsync(token, useNegotiatedFileOutputSizes: false),
+            nameof(TestGrantedTransactWindowAsync));
+        await RunScenarioAsync(token => TestGrantedTransactWindowAsync(token, useNegotiatedFileOutputSizes: true),
+            $"{nameof(TestGrantedTransactWindowAsync)} with negotiated output sizes");
+        await RunScenarioAsync(TestNegotiatedFileOutputBufferBoundsAsync);
         await RunScenarioAsync(TestWriteFileRetriesAsync);
         await RunScenarioAsync(TestCanceledSequentialIoAsync);
         await RunScenarioAsync(TestTransportEofAsync);
@@ -911,10 +915,10 @@ internal static partial class ResponseBufferTests
         }
     }
 
-    private static async Task TestGrantedTransactWindowAsync(CancellationToken token)
+    private static async Task TestGrantedTransactWindowAsync(CancellationToken token, bool useNegotiatedFileOutputSizes)
     {
         const uint bytesPerCredit = CreditAccount.PayloadPerCredit;
-        await using Peer peer = await Peer.CreateAsync(token, maxCredits: 16);
+        await using Peer peer = await Peer.CreateAsync(token, maxCredits: 16, useNegotiatedFileOutputSizes);
         SmbShare share = await peer.MountAsync(token);
 
         Task<string> link = share.ReadLinkAsync("link", token);
@@ -922,7 +926,7 @@ internal static partial class ResponseBufferTests
         Message ioctl = await peer.ReceiveAsync(CmdIoctl, token);
         ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(ioctl.Body);
         // Four handshake credits plus one from TREE_CONNECT and a net gain of one from CREATE.
-        AssertWindow(ioctl, request.MaxOutputResponse, credits: 6, 6 * bytesPerCredit);
+        AssertWindow(ioctl, request.MaxOutputResponse, credits: 6, ExpectedOutput(6));
         if (request.ControlCode != ClientFileWire.GetReparsePoint || !request.Input.IsEmpty)
             throw new InvalidOperationException("Expected a GET_REPARSE_POINT request without input data.");
         byte[] reparse = ClientFileWire.EncodeSymlink("target", "target", relative: true);
@@ -937,18 +941,18 @@ internal static partial class ResponseBufferTests
         SmbFile directory = await open;
         Task<SmbFileStat> stat = directory.StatAsync(token);
         Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
-        AssertWindow(query, U32(query.Body.Span[4..]), credits: 3, 3 * bytesPerCredit);
+        AssertWindow(query, U32(query.Body.Span[4..]), credits: 3, ExpectedOutput(3));
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token, creditGrant: 2);
         await stat;
 
         Task<IReadOnlyList<string>> names = directory.ReadDirectoryNamesAsync(0, token);
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
-        AssertWindow(query, U32(query.Body.Span[28..]), credits: 2, 2 * bytesPerCredit);
+        AssertWindow(query, U32(query.Body.Span[28..]), credits: 2, ExpectedOutput(2));
         var page = new ArrayBufferWriter<byte>();
         FileSystemInformation.AppendFileDirInfo(page, new Smb.Wire.FileInfo { Name = "entry" });
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(page.WrittenMemory), token);
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
-        AssertWindow(query, U32(query.Body.Span[28..]), credits: 1, bytesPerCredit);
+        AssertWindow(query, U32(query.Body.Span[28..]), credits: 1, ExpectedOutput(1));
         await peer.RespondErrorAsync(query, StatusNoMoreFiles, token, creditGrant: 0);
         if (!(await names).SequenceEqual(["entry"]))
             throw new InvalidOperationException("Changing the window between pages lost a directory entry.");
@@ -971,6 +975,39 @@ internal static partial class ResponseBufferTests
             return;
         }
         throw new InvalidOperationException("Expected a local error for a SET_INFO input larger than the granted window.");
+
+        uint ExpectedOutput(uint credits) => useNegotiatedFileOutputSizes ? Peer.MaxPayload : credits * bytesPerCredit;
+    }
+
+    private static async Task TestNegotiatedFileOutputBufferBoundsAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token, useNegotiatedFileOutputSizes: true);
+        SmbShare share = await peer.MountAsync(token);
+        const string path = "file";
+        Task<SmbFile> open = share.OpenAsync(path, token);
+        await peer.RespondCreateAsync(token, expectedPath: path);
+        SmbFile file = await open;
+
+        Task<SmbFileStat> stat = file.StatAsync(token);
+        Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
+        AssertWindow(query, U32(query.Body.Span[4..]), credits: 1, Peer.MaxPayload);
+        byte[] truncated = ClientResponseWire.EncodeInfo(new byte[96]);
+        Put32(truncated.Body()[4..], Peer.MaxPayload);
+        await peer.RespondAsync(query, truncated, token);
+        await ExpectPathErrorAsync(stat, "stat", path, error => error is SmbInvalidResponseException);
+
+        byte[] buffer = new byte[CreditAccount.PayloadPerCredit + 1];
+        buffer.AsSpan().Fill(0xCC);
+        Task<int> read = file.ReadAtAsync(buffer, 0, token).AsTask();
+        Message request = await peer.ReceiveReadAsync(0, CreditAccount.PayloadPerCredit, token);
+        await peer.RespondReadAsync(request, new byte[buffer.Length], token);
+        await ExpectPathErrorAsync(read, "read", path, error => error is SmbInvalidResponseException);
+        if (buffer.AsSpan().ContainsAnyExcept((byte)0xCC))
+            throw new InvalidOperationException("An oversized READ reply modified the caller's buffer.");
+
+        Task close = file.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
     }
 
     private static async Task TestWriteFileRetriesAsync(CancellationToken token)
@@ -1145,10 +1182,12 @@ internal static partial class ResponseBufferTests
 
         internal ClientConnection Client { get; } = client;
 
-        internal static async Task<Peer> CreateAsync(CancellationToken token, ushort maxCredits = 1)
+        internal static async Task<Peer> CreateAsync(CancellationToken token, ushort maxCredits = 1,
+            bool useNegotiatedFileOutputSizes = false)
         {
             var (socket, server) = await OpenPairAsync(token);
-            return new Peer(new ClientConnection(new DirectTcpConnection(socket, DirectTcpRole.Client), maxCredits), server);
+            var transport = new DirectTcpConnection(socket, DirectTcpRole.Client);
+            return new Peer(new ClientConnection(transport, maxCredits, useNegotiatedFileOutputSizes: useNegotiatedFileOutputSizes), server);
         }
 
         internal static async Task<(Socket Socket, DirectTcpConnection Server)> OpenPairAsync(CancellationToken token)

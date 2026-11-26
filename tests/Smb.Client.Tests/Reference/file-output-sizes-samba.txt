@@ -1,0 +1,395 @@
+go-smb2 82da9adcf15307deb147fbe4a0732d0e0b657e2c (Go 1.22.2)
+Samba 4.22.10-r0, NTLMv2, signing optional, encryption off
+.NET SDK 10.0.114
+
+SMB 0x0302, local limit 1, go
+directory	0xc000000d
+path-stat	ok
+handle-stat	0xc000000d
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	0xc000000d
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0302 caps=0x00000007 max-transact=8388608
+request	1	SESSION_SETUP	1	1	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	1	no	0x00000000	-
+response	2	SESSION_SETUP	1	1	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	1	1	yes	0x00000000	1048576
+response	5	QUERY_DIRECTORY	1	1	yes	0xc000000d	-
+request	10	QUERY_INFO.1.18	1	1	yes	0x00000000	1048576
+response	10	QUERY_INFO	1	1	yes	0xc000000d	-
+request	11	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	11	QUERY_INFO	1	1	yes	0x00000000	-
+request	12	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	12	QUERY_INFO	1	1	yes	0x00000000	-
+request	14	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	14	IOCTL	1	1	yes	0x00000000	-
+request	15	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	15	QUERY_INFO	1	1	yes	0x00000000	-
+request	16	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	16	IOCTL	1	1	yes	0x00000000	-
+request	27	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	27	QUERY_INFO	1	1	yes	0x00000000	-
+request	31	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	31	IOCTL	1	1	yes	0x00000000	-
+request	34	IOCTL.0x000900a8	1	1	yes	0x00000000	1048576
+response	34	IOCTL	1	1	yes	0xc000000d	-
+request	39	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	39	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	40	LOGOFF	1	1	yes	0x00000000	-
+response	40	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0302, local limit 1, bounded
+directory	ok
+path-stat	ok
+handle-stat	ok
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	ok
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0302 caps=0x00000007 max-transact=8388608
+request	1	SESSION_SETUP	1	1	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	1	no	0x00000000	-
+response	2	SESSION_SETUP	1	1	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	5	QUERY_DIRECTORY	1	1	yes	0x00000000	-
+request	6	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	6	QUERY_DIRECTORY	1	1	yes	0x80000006	-
+request	11	QUERY_INFO.1.18	1	1	yes	0x00000000	65536
+response	11	QUERY_INFO	1	1	yes	0x00000000	-
+request	12	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	12	QUERY_INFO	1	1	yes	0x00000000	-
+request	13	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	13	QUERY_INFO	1	1	yes	0x00000000	-
+request	15	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	15	IOCTL	1	1	yes	0x00000000	-
+request	16	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	16	QUERY_INFO	1	1	yes	0x00000000	-
+request	17	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	17	IOCTL	1	1	yes	0x00000000	-
+request	28	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	28	QUERY_INFO	1	1	yes	0x00000000	-
+request	32	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	32	IOCTL	1	1	yes	0x00000000	-
+request	35	IOCTL.0x000900a8	1	1	yes	0x00000000	65536
+response	35	IOCTL	1	1	yes	0x00000000	-
+request	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	41	LOGOFF	1	1	yes	0x00000000	-
+response	41	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0302, local limit 1, negotiated
+directory	0xc000000d
+path-stat	ok
+handle-stat	0xc000000d
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	0xc000000d
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0302 caps=0x00000007 max-transact=8388608
+request	1	SESSION_SETUP	1	1	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	1	no	0x00000000	-
+response	2	SESSION_SETUP	1	1	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	1	1	yes	0x00000000	1048576
+response	5	QUERY_DIRECTORY	1	1	yes	0xc000000d	-
+request	10	QUERY_INFO.1.18	1	1	yes	0x00000000	1048576
+response	10	QUERY_INFO	1	1	yes	0xc000000d	-
+request	11	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	11	QUERY_INFO	1	1	yes	0x00000000	-
+request	12	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	12	QUERY_INFO	1	1	yes	0x00000000	-
+request	14	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	14	IOCTL	1	1	yes	0x00000000	-
+request	15	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	15	QUERY_INFO	1	1	yes	0x00000000	-
+request	16	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	16	IOCTL	1	1	yes	0x00000000	-
+request	27	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	27	QUERY_INFO	1	1	yes	0x00000000	-
+request	31	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	31	IOCTL	1	1	yes	0x00000000	-
+request	34	IOCTL.0x000900a8	1	1	yes	0x00000000	1048576
+response	34	IOCTL	1	1	yes	0xc000000d	-
+request	39	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	39	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	40	LOGOFF	1	1	yes	0x00000000	-
+response	40	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0302, local limit 128, go
+directory	ok
+path-stat	ok
+handle-stat	ok
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	ok
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0302 caps=0x00000007 max-transact=8388608
+request	1	SESSION_SETUP	1	126	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	126	no	0x00000000	-
+response	2	SESSION_SETUP	1	126	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	16	16	yes	0x00000000	1048576
+response	5	QUERY_DIRECTORY	16	31	yes	0x00000000	-
+request	21	QUERY_DIRECTORY	16	16	yes	0x00000000	1048576
+response	21	QUERY_DIRECTORY	16	31	yes	0x80000006	-
+request	41	QUERY_INFO.1.18	16	16	yes	0x00000000	1048576
+response	41	QUERY_INFO	16	31	yes	0x00000000	-
+request	57	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	57	QUERY_INFO	1	1	yes	0x00000000	-
+request	58	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	58	QUERY_INFO	1	1	yes	0x00000000	-
+request	60	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	60	IOCTL	1	1	yes	0x00000000	-
+request	61	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	61	QUERY_INFO	1	1	yes	0x00000000	-
+request	62	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	62	IOCTL	1	1	yes	0x00000000	-
+request	73	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	73	QUERY_INFO	1	1	yes	0x00000000	-
+request	77	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	77	IOCTL	1	1	yes	0x00000000	-
+request	80	IOCTL.0x000900a8	16	16	yes	0x00000000	1048576
+response	80	IOCTL	16	31	yes	0x00000000	-
+request	100	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	100	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	101	LOGOFF	1	1	yes	0x00000000	-
+response	101	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0302, local limit 128, bounded
+directory	ok
+path-stat	ok
+handle-stat	ok
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	ok
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0302 caps=0x00000007 max-transact=8388608
+request	1	SESSION_SETUP	1	126	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	126	no	0x00000000	-
+response	2	SESSION_SETUP	1	126	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	16	16	yes	0x00000000	1048576
+response	5	QUERY_DIRECTORY	16	31	yes	0x00000000	-
+request	21	QUERY_DIRECTORY	16	16	yes	0x00000000	1048576
+response	21	QUERY_DIRECTORY	16	31	yes	0x80000006	-
+request	41	QUERY_INFO.1.18	16	16	yes	0x00000000	1048576
+response	41	QUERY_INFO	16	31	yes	0x00000000	-
+request	57	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	57	QUERY_INFO	1	1	yes	0x00000000	-
+request	58	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	58	QUERY_INFO	1	1	yes	0x00000000	-
+request	60	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	60	IOCTL	1	1	yes	0x00000000	-
+request	61	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	61	QUERY_INFO	1	1	yes	0x00000000	-
+request	62	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	62	IOCTL	1	1	yes	0x00000000	-
+request	73	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	73	QUERY_INFO	1	1	yes	0x00000000	-
+request	77	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	77	IOCTL	1	1	yes	0x00000000	-
+request	80	IOCTL.0x000900a8	16	16	yes	0x00000000	1048576
+response	80	IOCTL	16	31	yes	0x00000000	-
+request	100	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	100	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	101	LOGOFF	1	1	yes	0x00000000	-
+response	101	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0302, local limit 128, negotiated
+directory	ok
+path-stat	ok
+handle-stat	ok
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	ok
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0302 caps=0x00000007 max-transact=8388608
+request	1	SESSION_SETUP	1	126	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	126	no	0x00000000	-
+response	2	SESSION_SETUP	1	126	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	16	16	yes	0x00000000	1048576
+response	5	QUERY_DIRECTORY	16	31	yes	0x00000000	-
+request	21	QUERY_DIRECTORY	16	16	yes	0x00000000	1048576
+response	21	QUERY_DIRECTORY	16	31	yes	0x80000006	-
+request	41	QUERY_INFO.1.18	16	16	yes	0x00000000	1048576
+response	41	QUERY_INFO	16	31	yes	0x00000000	-
+request	57	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	57	QUERY_INFO	1	1	yes	0x00000000	-
+request	58	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	58	QUERY_INFO	1	1	yes	0x00000000	-
+request	60	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	60	IOCTL	1	1	yes	0x00000000	-
+request	61	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	61	QUERY_INFO	1	1	yes	0x00000000	-
+request	62	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	62	IOCTL	1	1	yes	0x00000000	-
+request	73	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	73	QUERY_INFO	1	1	yes	0x00000000	-
+request	77	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	77	IOCTL	1	1	yes	0x00000000	-
+request	80	IOCTL.0x000900a8	16	16	yes	0x00000000	1048576
+response	80	IOCTL	16	31	yes	0x00000000	-
+request	100	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	100	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	101	LOGOFF	1	1	yes	0x00000000	-
+response	101	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0202, local limit 1, go
+directory	ok
+path-stat	ok
+handle-stat	ok
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	ok
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0202 caps=0x00000001 max-transact=65536
+request	1	SESSION_SETUP	1	1	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	1	no	0x00000000	-
+response	2	SESSION_SETUP	1	1	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	5	QUERY_DIRECTORY	1	1	yes	0x00000000	-
+request	6	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	6	QUERY_DIRECTORY	1	1	yes	0x80000006	-
+request	11	QUERY_INFO.1.18	1	1	yes	0x00000000	65536
+response	11	QUERY_INFO	1	1	yes	0x00000000	-
+request	12	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	12	QUERY_INFO	1	1	yes	0x00000000	-
+request	13	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	13	QUERY_INFO	1	1	yes	0x00000000	-
+request	15	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	15	IOCTL	1	1	yes	0x00000000	-
+request	16	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	16	QUERY_INFO	1	1	yes	0x00000000	-
+request	17	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	17	IOCTL	1	1	yes	0x00000000	-
+request	28	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	28	QUERY_INFO	1	1	yes	0x00000000	-
+request	32	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	32	IOCTL	1	1	yes	0x00000000	-
+request	35	IOCTL.0x000900a8	1	1	yes	0x00000000	65536
+response	35	IOCTL	1	1	yes	0x00000000	-
+request	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	41	LOGOFF	1	1	yes	0x00000000	-
+response	41	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0202, local limit 1, bounded
+directory	ok
+path-stat	ok
+handle-stat	ok
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	ok
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0202 caps=0x00000001 max-transact=65536
+request	1	SESSION_SETUP	1	1	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	1	no	0x00000000	-
+response	2	SESSION_SETUP	1	1	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	5	QUERY_DIRECTORY	1	1	yes	0x00000000	-
+request	6	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	6	QUERY_DIRECTORY	1	1	yes	0x80000006	-
+request	11	QUERY_INFO.1.18	1	1	yes	0x00000000	65536
+response	11	QUERY_INFO	1	1	yes	0x00000000	-
+request	12	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	12	QUERY_INFO	1	1	yes	0x00000000	-
+request	13	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	13	QUERY_INFO	1	1	yes	0x00000000	-
+request	15	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	15	IOCTL	1	1	yes	0x00000000	-
+request	16	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	16	QUERY_INFO	1	1	yes	0x00000000	-
+request	17	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	17	IOCTL	1	1	yes	0x00000000	-
+request	28	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	28	QUERY_INFO	1	1	yes	0x00000000	-
+request	32	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	32	IOCTL	1	1	yes	0x00000000	-
+request	35	IOCTL.0x000900a8	1	1	yes	0x00000000	65536
+response	35	IOCTL	1	1	yes	0x00000000	-
+request	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	41	LOGOFF	1	1	yes	0x00000000	-
+response	41	LOGOFF	1	1	yes	0x00000000	-
+
+SMB 0x0202, local limit 1, negotiated
+directory	ok
+path-stat	ok
+handle-stat	ok
+seek-end	ok
+statfs	ok
+copy	ok
+chmod	ok
+symlink	ok
+readlink	ok
+direction	message-id	command	charge	request-or-grant	signed	status	detail
+request	0	NEGOTIATE	1	1	no	0x00000000	-
+response	0	NEGOTIATE	1	1	no	0x00000000	dialect=0x0202 caps=0x00000001 max-transact=65536
+request	1	SESSION_SETUP	1	1	no	0x00000000	-
+response	1	SESSION_SETUP	1	1	no	0xc0000016	-
+request	2	SESSION_SETUP	1	1	no	0x00000000	-
+response	2	SESSION_SETUP	1	1	yes	0x00000000	-
+request	5	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	5	QUERY_DIRECTORY	1	1	yes	0x00000000	-
+request	6	QUERY_DIRECTORY	1	1	yes	0x00000000	65536
+response	6	QUERY_DIRECTORY	1	1	yes	0x80000006	-
+request	11	QUERY_INFO.1.18	1	1	yes	0x00000000	65536
+response	11	QUERY_INFO	1	1	yes	0x00000000	-
+request	12	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	12	QUERY_INFO	1	1	yes	0x00000000	-
+request	13	QUERY_INFO.2.7	1	1	yes	0x00000000	32
+response	13	QUERY_INFO	1	1	yes	0x00000000	-
+request	15	IOCTL.0x00140078	1	1	yes	0x00000000	32
+response	15	IOCTL	1	1	yes	0x00000000	-
+request	16	QUERY_INFO.1.5	1	1	yes	0x00000000	24
+response	16	QUERY_INFO	1	1	yes	0x00000000	-
+request	17	IOCTL.0x001440f2	1	1	yes	0x00000000	24
+response	17	IOCTL	1	1	yes	0x00000000	-
+request	28	QUERY_INFO.1.4	1	1	yes	0x00000000	40
+response	28	QUERY_INFO	1	1	yes	0x00000000	-
+request	32	IOCTL.0x000900a4	1	1	yes	0x00000000	0
+response	32	IOCTL	1	1	yes	0x00000000	-
+request	35	IOCTL.0x000900a8	1	1	yes	0x00000000	65536
+response	35	IOCTL	1	1	yes	0x00000000	-
+request	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+response	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
+request	41	LOGOFF	1	1	yes	0x00000000	-
+response	41	LOGOFF	1	1	yes	0x00000000	-

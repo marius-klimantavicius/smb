@@ -224,6 +224,26 @@ Run the managed fixture from the port with `dotnet run --project tests/Smb.Clien
 
 With a top-level `"max_credit_balance": 1` in `client_conf.json`, the pinned Go suite on Samba 4.22.10 at SMB 3.0 returned 27 passes and eight `STATUS_INVALID_PARAMETER` failures. `TestReaddir`, `TestDirFS`, `TestGlobFS`, `TestRemoveAll`, and `TestGlob` failed at QUERY_DIRECTORY, `TestFile` and `TestChmod` failed at QUERY_INFO, and `TestSymlink` failed at GET_REPARSE_POINT. With `SMB_CLIENT_MAX_CREDITS=1`, the managed Samba profile passed the corresponding operations at every dialect from SMB 2.0.2 through 3.1.1. The wire fixture checks advertised windows as a client configured for up to 16 credits retains its initial grants and receives one or two credits on subsequent replies. [Managed wire checks](ResponseBufferTests.cs) · [SMB credit calculation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/18183100-026a-46e1-87a4-46013d534b9c)
 
+The paired replay on Samba 4.22.10 used public APIs in go-smb2 v1.1.0 and a fresh NuGet consumer. It compared directory enumeration, open-handle stat and `FSCTL_GET_REPARSE_POINT`, including the credit charge, credit request, peer grant, signed response and caller result. Samba advertised 8 MiB for transactions at SMB 3.0.2. Go capped the output field at 1 MiB and kept that value when it could borrow only one credit. The managed client at `27634bf` had no public setting that reproduced that combination. The one-credit packaged baseline matched the bounded row below. Raising `Dialer.MaxCreditBalance` allowed the managed client to send the 1 MiB field when it could also charge 16 credits. [Prior outcomes](../../docs/interop/Linux/standalone-client-ca8fd93.md#samba-path-and-file-workflows) · [Paired header capture](Reference/file-output-sizes-samba.txt)
+
+| Client and session | Output bytes | Credit charge / requested / granted | Results |
+| --- | ---: | --- | --- |
+| Pinned Go and managed with `UseNegotiatedFileOutputSizes`, SMB 3.0.2 at local limit 1 | 1,048,576 | 1 / 1 / 1 | All three operations returned `STATUS_INVALID_PARAMETER` (`0xc000000d`). |
+| Managed default, SMB 3.0.2 at local limit 1 | 65,536 | 1 / 1 / 1 | Listed `entry`, read the three-byte file's metadata and returned `seed.txt` as the symlink target. |
+| Both clients in all modes, SMB 3.0.2 at local limit 128 | 1,048,576 | 16 / 16 / 31 | All three operations succeeded. |
+| Both clients in all modes, SMB 2.0.2 at local limit 1 | 65,536 | 1 / 1 / 1 | All three operations succeeded without large MTU. |
+
+The fixed-size operations already matched through the existing APIs. `SmbFile.SeekAsync` with `SeekOrigin.End` requested 24 bytes, `SmbFile.StatFileSystemAsync` requested 32, and `SmbShare.ChmodAsync` requested 40. The older Go `TestChmod` failure occurred in the subsequent `File.Stat` call. `SmbShare.CreateSymbolicLinkAsync` requested zero bytes of output. `SmbFile.WriteToAsync` between handles on the same share requested 32 bytes for the resume key and 24 for `FSCTL_SRV_COPYCHUNK`, and the copied bytes matched. `SmbShare.StatAsync` returned the path metadata from CREATE and CLOSE. All sessions completed TREE_DISCONNECT and LOGOFF, and each run restored the seeded share contents. [Managed package consumer](Reference/FileOutputSizes.cs.txt) · [Pinned Go probe](Reference/probe-go-file-output-sizes.go)
+
+The scripted peer also checks successful replies as the charge falls from six to one, rejection of oversized SET_INFO input, rejection of truncated QUERY_INFO data and a READ reply exceeding its one-credit window while the caller's buffer remains intact. The Release build, all nine Linux SMB suites and the distribution verifier passed. The verifier checked seven packages, three independent package consumers and both host publish layouts. [Managed peer checks](ResponseBufferTests.cs) · [Distribution verifier](../packaging/verify.py)
+
+To replay the comparison on Linux, use Python 3.12+, the .NET 10 SDK, Go 1.22.2 and Podman. The runner verifies the Go module ZIP, restores the consumer from an isolated NuGet feed and creates a disposable loopback Samba share.
+
+```sh
+capture=$(mktemp -d)
+python3 tests/Smb.Client.Tests/Reference/run-file-output-sizes.py "$capture/file-output-sizes.txt"
+```
+
 ## Pinned go-smb2 suite against both servers
 
 The unmodified go-smb2 suite at `82da9adcf15307deb147fbe4a0732d0e0b657e2c` produced **22 passes, 13 failures, and zero skips** against both the Go server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and the managed host at `5c411e39fc571bc8919e81a91905a2150ed05f30`. All 35 named outcomes, per-test diagnostics, and filesystem snapshots matched. The same client suite passed all 35 tests in the existing Samba 4.22.10 control. The Samba client independently reproduced the directory-create collision, failed nested wildcard listing, and empty share enumeration against both servers. [Named JSON results](Reference/reference-suite.json) · [Samba and reverse-direction evidence](../../docs/upstream-baseline.md#samba-fixture-and-observations) · [Managed interoperability evidence](../../docs/upstream-baseline.md#c-interoperability-checks)

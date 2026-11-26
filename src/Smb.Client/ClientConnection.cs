@@ -7,6 +7,7 @@ using Smb.Authentication;
 using Smb.Cryptography;
 using Smb.Transport;
 using Smb.Wire;
+using static Smb.Client.ClientFileWire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
@@ -20,6 +21,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     private readonly ConcurrentDictionary<ulong, OutstandingRequest> pending = new();
     private readonly CreditAccount credits;
     private readonly Channel<OutstandingRequest>? handshakeReads;
+    private readonly bool useNegotiatedFileOutputSizes;
     private readonly Task receiver;
     private readonly object disposeGate = new();
     private Task? disposeTask;
@@ -31,9 +33,11 @@ internal sealed class ClientConnection : IAsyncDisposable
     private bool authenticated;
     private ushort sessionFlags;
 
-    internal ClientConnection(DirectTcpConnection transport, ushort maxCredits, bool leaveOpen = false)
+    internal ClientConnection(DirectTcpConnection transport, ushort maxCredits, bool leaveOpen = false,
+        bool useNegotiatedFileOutputSizes = false)
     {
         this.transport = transport;
+        this.useNegotiatedFileOutputSizes = useNegotiatedFileOutputSizes;
         credits = new CreditAccount(maxCredits);
         // Read only requested handshake frames on a borrowed stream so a failed dial can hand it back.
         if (leaveOpen)
@@ -353,12 +357,21 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
     }
 
-    private static void LimitPayloadToCharge(ushort command, byte[] packet, uint limit)
+    private void LimitPayloadToCharge(ushort command, byte[] packet, uint limit)
     {
         Span<byte> body = packet.Body();
         // Metadata and IOCTL inputs are indivisible.
         if (command == CmdSetInfo || (command == CmdIoctl && U32(body[28..]) > limit))
             throw new SmbInternalException($"request input exceeds the {limit}-byte window granted by the peer");
+
+        if (useNegotiatedFileOutputSizes && command switch
+            {
+                CmdQueryDirectory => true,
+                CmdQueryInfo => body[2] == InfoFile && body[3] == FileAllInformation,
+                CmdIoctl => U32(body[4..]) == GetReparsePoint,
+                _ => false
+            })
+            return;
 
         int lengthOffset = command switch
         {

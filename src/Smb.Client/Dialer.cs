@@ -13,6 +13,14 @@ public sealed class Dialer
 
     public ushort MaxCreditBalance { get; set; }
 
+    /// <summary>Uses go-smb2 v1.1.0 output sizing for directory queries, full file stat and reparse point reads.</summary>
+    /// <remarks>
+    /// By default these requests limit their output size to the credits available. With this option they advertise
+    /// the negotiated transaction limit (up to 1 MiB, or 64 KiB without large MTU), even when the credit charge
+    /// covers fewer bytes. A peer can reject such a request with STATUS_INVALID_PARAMETER.
+    /// </remarks>
+    public bool UseNegotiatedFileOutputSizes { get; set; }
+
     /// <summary>Gets this dialer's negotiation options or replaces them with a copy of the supplied options.</summary>
     public Negotiator Negotiator
     {
@@ -126,13 +134,15 @@ public sealed class Dialer
         Negotiator configured = negotiator;
         Negotiator options = configured.Copy();
         Negotiator.ValidateDialect(options.SpecifiedDialect);
-        return new(maxCredits == 0 ? (ushort)128 : maxCredits, options, configured, initiator);
+        return new(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes,
+            options, configured, initiator);
     }
 
     private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName,
         DialSettings settings, OperationCancellation cancellation, bool leaveOpen = false)
     {
-        var connection = new ClientConnection(transport, settings.MaxCredits, leaveOpen);
+        var connection = new ClientConnection(transport, settings.MaxCredits, leaveOpen: leaveOpen,
+            useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
         try
         {
             using NtlmInitiator? ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
@@ -148,6 +158,6 @@ public sealed class Dialer
         }
     }
 
-    private readonly record struct DialSettings(ushort MaxCredits, Negotiator Negotiator, Negotiator ConfiguredNegotiator,
-        IAuthenticationInitiator Initiator);
+    private readonly record struct DialSettings(ushort MaxCredits, bool UseNegotiatedFileOutputSizes,
+        Negotiator Negotiator, Negotiator ConfiguredNegotiator, IAuthenticationInitiator Initiator);
 }
