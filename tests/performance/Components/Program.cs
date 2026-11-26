@@ -14,6 +14,13 @@ var key = new byte[16];
 
 Console.WriteLine($"Managed runtime: {RuntimeInformation.FrameworkDescription} ({RuntimeInformation.ProcessArchitecture})");
 
+if (args is ["--signing", ..])
+{
+    foreach (string size in args.Skip(1))
+        MeasureSigning(key, int.Parse(size, System.Globalization.CultureInfo.InvariantCulture), suffix: size);
+    return;
+}
+
 using (var cipher = new SmbTransformCipher(key, SmbCipherAlgorithm.Aes128Ccm))
 {
     var message = new byte[payloadSize];
@@ -50,31 +57,7 @@ Measure("DeriveKey", iterations =>
     return derived;
 }, derived => Require(derived.Length == 16, "server encryption key length"));
 
-using (var signer = new SmbSigner(key, SmbSigningAlgorithm.AesCmac))
-{
-    var packet = new byte[packetSize];
-    packet[0] = 0xfe;
-    Measure("Sign", iterations =>
-    {
-        for (var i = 0; i < iterations; i++)
-        {
-            packet[48] = 0;
-            packet[49] = 0;
-            signer.Sign(packet);
-        }
-        return packet;
-    }, signed => Require(signer.Verify(signed), "generated signature"), packetSize);
-
-    var signedPacket = new byte[packetSize];
-    signedPacket[0] = 0xfe;
-    signer.Sign(signedPacket);
-    Measure("Verify", iterations =>
-    {
-        for (var i = 0; i < iterations; i++)
-            Require(signer.Verify(signedPacket), "signature verification");
-        return signedPacket;
-    }, payloadBytes: packetSize);
-}
+MeasureSigning(key, packetSize);
 
 Measure("DeriveSigningKey", iterations =>
 {
@@ -180,6 +163,33 @@ static void Measure<T>(string name, Func<int, T> run, Action<T>? validate = null
     if (payloadBytes > 0)
         Console.Write(FormattableString.Invariant($"\t{payloadBytes * 1000 / nanoseconds:F2} MB/s"));
     Console.WriteLine(FormattableString.Invariant($"\t{(double)allocated / iterations:F2} B/op"));
+}
+
+static void MeasureSigning(byte[] key, int packetSize, string suffix = "")
+{
+    using var signer = new SmbSigner(key, SmbSigningAlgorithm.AesCmac);
+    var packet = new byte[packetSize];
+    packet[0] = 0xfe;
+    Measure($"Sign{suffix}", iterations =>
+    {
+        for (var i = 0; i < iterations; i++)
+        {
+            packet[48] = 0;
+            packet[49] = 0;
+            signer.Sign(packet);
+        }
+        return packet;
+    }, signed => Require(signer.Verify(signed), "generated signature"), packetSize);
+
+    var signedPacket = new byte[packetSize];
+    signedPacket[0] = 0xfe;
+    signer.Sign(signedPacket);
+    Measure($"Verify{suffix}", iterations =>
+    {
+        for (var i = 0; i < iterations; i++)
+            Require(signer.Verify(signedPacket), "signature verification");
+        return signedPacket;
+    }, payloadBytes: packetSize);
 }
 
 static void Require(bool condition, string description)

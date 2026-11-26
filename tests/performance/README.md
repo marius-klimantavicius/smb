@@ -4,6 +4,8 @@
 
 [Phase 5 post-integration validation at `ef4969f`](phase5-ef4969f.md) records the paired transfer, framing, and lifecycle reruns, including CPU affinity and concurrent host load.
 
+[Signing performance at `4ba87d8`](signing-4ba87d8.md) records the short-message CMAC optimization and its transfer controls against the starting managed revision and pinned Go.
+
 ## Separate authenticated reads and writes
 
 Run from this repository on Linux with Git, Go and the .NET 10 SDK. The Go checkouts must contain the commits pinned in the porting plan. The runner builds clean Git snapshots, starts one server at a time on an OS-assigned loopback port, and removes its temporary builds and shares at exit. The managed revision defaults to `HEAD`.
