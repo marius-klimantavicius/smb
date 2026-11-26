@@ -36,13 +36,19 @@ internal static class Logging
 
     private static async Task CheckHostAsync(string mode, string directory, string[] options)
     {
-        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        string hostAssembly = typeof(HostOptions).Assembly.Location;
+        string hostExecutable = Path.ChangeExtension(hostAssembly, OperatingSystem.IsWindows() ? ".exe" : null);
+        string? dotnetPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        bool useAppHost = dotnetPath is null && File.Exists(hostExecutable);
+        var start = new ProcessStartInfo(useAppHost ? hostExecutable : dotnetPath ?? "dotnet")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };
-        foreach (string argument in new[] { typeof(HostOptions).Assembly.Location, mode, "--addr", "127.0.0.1:0", "--dir", directory })
+        if (!useAppHost)
+            start.ArgumentList.Add(hostAssembly);
+        foreach (string argument in new[] { mode, "--addr", "127.0.0.1:0", "--dir", directory })
             start.ArgumentList.Add(argument);
         foreach (string option in options)
             start.ArgumentList.Add(option);
