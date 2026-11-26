@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"time"
@@ -65,6 +66,8 @@ func main() {
 	show("directory", dir)
 	both, _ := wire.AppendFileIdBothDirInfo(prefix(), wire.FileInfo{Name: "日本🙂", CreationTime: 4, LastAccessTime: 5, LastWriteTime: 6, ChangeTime: 7, AllocationSize: 8, EndOfFile: 9, FileAttributes: 10})
 	show("id-both-directory", both)
+	showDirectoryGrowth("dir", wire.FileDirInfoMinSize, wire.AppendFileDirInfo)
+	showDirectoryGrowth("id-both-dir", wire.FileIdBothDirInfoMinSize, wire.AppendFileIdBothDirInfo)
 	show("utf16-non-bmp", wire.UTF16ToBytes("日本🙂"))
 	show("utf16-rune-truncation", wire.UTF16ToBytes("\xFFA\xFF\x00\U0001D800"))
 	fmt.Printf("utf16-surrogates %X\n", wire.UTF16FromBytes([]byte{0x3D, 0xD8, 0x42, 0xDE, 'Z'}))
@@ -82,6 +85,24 @@ func main() {
 	} {
 		fmt.Printf("filetime-parts-%d,%d %d\n", tc.seconds, tc.nanos,
 			wire.TimeToFiletime(time.Unix(tc.seconds, int64(tc.nanos))))
+	}
+}
+
+func showDirectoryGrowth(name string, fixed int, appendEntry func([]byte, wire.FileInfo) ([]byte, int)) {
+	prefix := []byte{0xA0, 0xB1, 0xC2}
+	info := wire.FileInfo{Name: "abc", EndOfFile: 123, FileAttributes: 0x20}
+	for _, room := range []int{fixed + 1, fixed + 7} {
+		// Three characters need six bytes of name and two bytes of padding.
+		backing := bytes.Repeat([]byte{0xFF}, len(prefix)+room)
+		copy(backing, prefix)
+		packet, start := appendEntry(backing[:len(prefix)], info)
+		if start != len(prefix) {
+			panic("unexpected entry start")
+		}
+		show(fmt.Sprintf("%s-growth-%d-old", name, room), backing)
+		if room == fixed+1 {
+			show(name+"-growth-packet", packet)
+		}
 	}
 }
 

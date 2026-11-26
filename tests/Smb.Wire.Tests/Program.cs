@@ -194,6 +194,8 @@ Vector("id-both-directory", writer => AppendFileIdBothDirInfo(writer, new FileIn
     Name = "日本🙂", CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6,
     ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10
 }));
+VerifyDirectoryGrowth("dir", FileDirInfoMinSize, AppendFileDirInfo);
+VerifyDirectoryGrowth("id-both-dir", FileIdBothDirInfoMinSize, AppendFileIdBothDirInfo);
 Equal(vectors["utf16-non-bmp"], Convert.ToHexString(Utf16ToBytes("日本🙂")));
 Equal(vectors["utf16-rune-truncation"], Convert.ToHexString(Utf16ToBytes("\uD800A\uDFFF\0\U0001D800")));
 Equal(vectors["utf16-surrogates"], Convert.ToHexString(Encoding.UTF8.GetBytes(Utf16FromBytes([0x3D, 0xD8, 0x42, 0xDE, (byte)'Z']))));
@@ -248,6 +250,22 @@ foreach (var (time, expected) in new[]
 Equal(false, new FiletimeTimestamp(-62135596800, -1).TryToDateTimeOffset(out _));
 Equal(false, new FiletimeTimestamp(253402300800, 0).TryToDateTimeOffset(out _));
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+
+void VerifyDirectoryGrowth(string name, int fixedSize, Func<ArrayBufferWriter<byte>, FileInfo, int> appendEntry)
+{
+    byte[] prefix = [0xA0, 0xB1, 0xC2];
+    var info = new FileInfo { Name = "abc", EndOfFile = 123, FileAttributes = 0x20 };
+    foreach (int room in new[] { fixedSize + 1, fixedSize + 7 })
+    {
+        var writer = new ArrayBufferWriter<byte>(prefix.Length + room);
+        var original = writer.GetMemory(writer.Capacity);
+        original.Span.Fill(0xFF);
+        writer.Write(prefix);
+        Equal(prefix.Length, appendEntry(writer, info), "entry start after growth");
+        Equal(vectors[$"{name}-growth-packet"], Convert.ToHexString(writer.WrittenSpan), $"{name} packet with {room} bytes free");
+        Equal(vectors[$"{name}-growth-{room}-old"], Convert.ToHexString(original.Span), $"{name} retained storage with {room} bytes free");
+    }
+}
 
 void VerifyGrowableReadResponse()
 {

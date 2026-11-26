@@ -61,9 +61,22 @@ public static class FileSystemInformation
     {
         var name = information.Name ?? string.Empty;
         var nameLength = EncodedLength(name);
-        var size = Align8(checked(fixedSize + nameLength));
+        var unpaddedSize = checked(fixedSize + nameLength);
+        var size = Align8(unpaddedSize);
         var entryStart = destination.WrittenCount;
-        var body = Reserve(destination, size);
+        _ = checked(entryStart + size);
+
+        // Go appends the name before filling the fixed fields. Either the name or the
+        // padding can grow the buffer while a caller still holds the original storage.
+        Reserve(destination, fixedSize);
+        destination.Advance(fixedSize);
+        if (nameLength != 0)
+        {
+            EncodeName(name, destination.GetSpan(nameLength));
+            destination.Advance(nameLength);
+        }
+
+        var body = MemoryMarshal.AsMemory(destination.WrittenMemory).Span[entryStart..];
         Put64(body[8..16], information.CreationTime);
         Put64(body[16..24], information.LastAccessTime);
         Put64(body[24..32], information.LastWriteTime);
@@ -72,8 +85,12 @@ public static class FileSystemInformation
         Put64(body[48..56], information.AllocationSize);
         Put32(body[56..60], information.FileAttributes);
         Put32(body[60..64], (uint)nameLength);
-        EncodeName(name, body[fixedSize..]);
-        destination.Advance(size);
+        var padding = size - unpaddedSize;
+        if (padding != 0)
+        {
+            Reserve(destination, padding);
+            destination.Advance(padding);
+        }
         return entryStart;
     }
 
