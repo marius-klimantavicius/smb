@@ -1,0 +1,154 @@
+Linux 6.8.0-138-generic x86_64; SDK 10.0.114; CPU 20
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39
+tzdata	2026e-0ubuntu0.24.04.1
+/usr/share/zoneinfo/Europe/Vilnius
+round=1 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=<unset> local=Europe/Vilnius exact-api=False
+ShareStatCreate	1219055	243.76 ns/op	168.00 B/op
+FileStatQueryInfo	1273380	235.39 ns/op	168.00 B/op
+DirectoryPage128	9068	33527.27 ns/op	23752.00 B/op
+round=1 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	807660	369.44 ns/op	264.00 B/op
+FileStatQueryInfo	833138	376.03 ns/op	264.00 B/op
+DirectoryPage128	6173	48326.36 ns/op	36040.00 B/op
+round=1 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	816145	367.24 ns/op	168.00 B/op
+FileStatQueryInfo	754429	325.90 ns/op	168.00 B/op
+DirectoryPage128	9161	32739.52 ns/op	23752.00 B/op
+round=1 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=False
+ShareStatCreate	1432001	210.53 ns/op	168.00 B/op
+FileStatQueryInfo	1485353	202.22 ns/op	168.00 B/op
+DirectoryPage128	10830	27652.44 ns/op	23752.00 B/op
+round=1 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	102875	2906.13 ns/op	448.00 B/op
+FileStatQueryInfo	102972	2908.82 ns/op	448.00 B/op
+DirectoryPage128	801	373806.62 ns/op	59592.00 B/op
+round=1 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	101976	2962.08 ns/op	352.00 B/op
+FileStatQueryInfo	96387	3010.48 ns/op	352.00 B/op
+DirectoryPage128	3122	95799.26 ns/op	23936.00 B/op
+round=2 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	101816	2960.08 ns/op	448.00 B/op
+FileStatQueryInfo	101977	2923.96 ns/op	448.00 B/op
+DirectoryPage128	800	377067.12 ns/op	59592.00 B/op
+round=2 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	101869	2959.25 ns/op	352.00 B/op
+FileStatQueryInfo	100773	2955.95 ns/op	352.00 B/op
+DirectoryPage128	3208	93522.82 ns/op	23936.00 B/op
+round=2 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=False
+ShareStatCreate	1430227	210.28 ns/op	168.00 B/op
+FileStatQueryInfo	1491678	201.57 ns/op	168.00 B/op
+DirectoryPage128	10807	27597.13 ns/op	23752.00 B/op
+round=2 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	829782	362.30 ns/op	264.00 B/op
+FileStatQueryInfo	816699	365.38 ns/op	264.00 B/op
+DirectoryPage128	5912	48777.45 ns/op	36040.00 B/op
+round=2 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	913037	325.28 ns/op	168.00 B/op
+FileStatQueryInfo	934313	376.84 ns/op	168.00 B/op
+DirectoryPage128	8763	34001.59 ns/op	23752.00 B/op
+round=2 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=<unset> local=Europe/Vilnius exact-api=False
+ShareStatCreate	1223421	244.76 ns/op	168.00 B/op
+FileStatQueryInfo	1278142	238.07 ns/op	168.00 B/op
+DirectoryPage128	9006	32840.14 ns/op	23752.00 B/op
+round=3 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	934722	322.33 ns/op	168.00 B/op
+FileStatQueryInfo	942408	319.00 ns/op	168.00 B/op
+DirectoryPage128	9166	32803.68 ns/op	23752.00 B/op
+round=3 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=<unset> local=Europe/Vilnius exact-api=False
+ShareStatCreate	1190146	251.24 ns/op	168.00 B/op
+FileStatQueryInfo	1258197	237.91 ns/op	168.00 B/op
+DirectoryPage128	9331	32147.99 ns/op	23752.00 B/op
+round=3 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	833781	365.41 ns/op	264.00 B/op
+FileStatQueryInfo	850547	351.31 ns/op	264.00 B/op
+DirectoryPage128	6284	49658.45 ns/op	36040.00 B/op
+round=3 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	102658	2912.16 ns/op	352.00 B/op
+FileStatQueryInfo	102213	2929.28 ns/op	352.00 B/op
+DirectoryPage128	3227	93302.17 ns/op	23936.00 B/op
+round=3 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=False
+ShareStatCreate	1314742	227.68 ns/op	168.00 B/op
+FileStatQueryInfo	1493742	199.75 ns/op	168.00 B/op
+DirectoryPage128	10837	27682.95 ns/op	23752.00 B/op
+round=3 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	102686	2918.13 ns/op	448.00 B/op
+FileStatQueryInfo	102488	2930.54 ns/op	448.00 B/op
+DirectoryPage128	803	376592.40 ns/op	59592.00 B/op
+round=4 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=False
+ShareStatCreate	1285131	229.43 ns/op	168.00 B/op
+FileStatQueryInfo	1364132	222.20 ns/op	168.00 B/op
+DirectoryPage128	10945	27870.04 ns/op	23752.00 B/op
+round=4 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	101951	2932.20 ns/op	448.00 B/op
+FileStatQueryInfo	101282	2955.96 ns/op	448.00 B/op
+DirectoryPage128	793	380053.09 ns/op	59592.00 B/op
+round=4 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	103647	2888.02 ns/op	352.00 B/op
+FileStatQueryInfo	103370	2906.80 ns/op	352.00 B/op
+DirectoryPage128	3225	92978.51 ns/op	23936.00 B/op
+round=4 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=<unset> local=Europe/Vilnius exact-api=False
+ShareStatCreate	1210776	249.01 ns/op	168.00 B/op
+FileStatQueryInfo	1271212	248.05 ns/op	168.00 B/op
+DirectoryPage128	9083	33209.40 ns/op	23752.00 B/op
+round=4 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	824667	362.42 ns/op	264.00 B/op
+FileStatQueryInfo	848576	354.36 ns/op	264.00 B/op
+DirectoryPage128	6249	48385.47 ns/op	36040.00 B/op
+round=4 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	884474	339.58 ns/op	168.00 B/op
+FileStatQueryInfo	947679	316.85 ns/op	168.00 B/op
+DirectoryPage128	9166	32728.10 ns/op	23752.00 B/op
+round=5 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	830710	361.97 ns/op	264.00 B/op
+FileStatQueryInfo	828290	376.77 ns/op	264.00 B/op
+DirectoryPage128	6000	48697.62 ns/op	36040.00 B/op
+round=5 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=<unset> local=Europe/Vilnius exact-api=True
+ShareStatCreate	927411	323.20 ns/op	168.00 B/op
+FileStatQueryInfo	924216	324.39 ns/op	168.00 B/op
+DirectoryPage128	9230	32498.05 ns/op	23752.00 B/op
+round=5 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=<unset> local=Europe/Vilnius exact-api=False
+ShareStatCreate	1230919	242.32 ns/op	168.00 B/op
+FileStatQueryInfo	1268050	236.18 ns/op	168.00 B/op
+DirectoryPage128	9305	32203.18 ns/op	23752.00 B/op
+round=5 revision=2c11a221b604ea199198403868923cae3fb17bae
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	101229	2954.97 ns/op	448.00 B/op
+FileStatQueryInfo	101757	2941.85 ns/op	448.00 B/op
+DirectoryPage128	794	379134.38 ns/op	59592.00 B/op
+round=5 revision=50ec311fd1293c373a5d87118de81ab4ce8d2cf5
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=True
+ShareStatCreate	103360	2911.16 ns/op	352.00 B/op
+FileStatQueryInfo	103139	2910.00 ns/op	352.00 B/op
+DirectoryPage128	3163	94762.44 ns/op	23936.00 B/op
+round=5 revision=67bc6c97c959d6d7bed4f97de35fce598c918f92
+TZ=Asia/Kolkata local=Asia/Kolkata exact-api=False
+ShareStatCreate	1280121	232.50 ns/op	168.00 B/op
+FileStatQueryInfo	1175290	251.27 ns/op	168.00 B/op
+DirectoryPage128	10801	27779.62 ns/op	23752.00 B/op
