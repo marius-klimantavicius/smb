@@ -28,7 +28,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
     ("Same-file copy with overlapping ranges and partial EOF", Copy),
-    ("Same-file copy that exceeds the Linux file-size limit", CopyChunkFileSizeLimit.Run),
+    ("Linux file-size limit on same-file copy and handle extension", CopyChunkFileSizeLimit.Run),
     ("Local backend root replacement", RootReplacement),
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),

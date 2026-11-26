@@ -197,15 +197,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     if (count > 0)
                     {
                         ArgumentOutOfRangeException.ThrowIfNegative(destinationOffset);
-                        try
-                        {
-                            RandomAccess.Write(destination, buffer.AsSpan(0, count), destinationOffset);
-                        }
-                        catch (ArgumentOutOfRangeException error) when (OperatingSystem.IsLinux() && error.ParamName == "value")
-                        {
-                            // .NET maps EFBIG to a file-length argument error, even on positional writes.
-                            throw new IOException($"File too large: '{path}'.", 27); // EFBIG
-                        }
+                        WriteAt(destination, buffer.AsSpan(0, count), destinationOffset, path);
                     }
                     if (count < requested)
                         throw new EndOfStreamException();
@@ -418,6 +410,21 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             Directory.CreateDirectory(path, DirectoryPermissions);
     }
 
+    private static void WriteAt(SafeFileHandle file, ReadOnlySpan<byte> buffer, long offset, string path)
+    {
+        try
+        {
+            RandomAccess.Write(file, buffer, offset);
+        }
+        catch (ArgumentOutOfRangeException error) when (OperatingSystem.IsLinux() && error.ParamName == "value")
+        {
+            throw FileTooLarge(path);
+        }
+    }
+
+    // On Linux the runtime translates EFBIG to a file-length argument exception.
+    private static IOException FileTooLarge(string path) => new($"File too large: '{path}'.", 27);
+
     private static int ReadAt(SafeFileHandle file, Span<byte> buffer, long offset)
     {
         int read = 0;
@@ -463,7 +470,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             CheckOpen("write");
             if (file is null || readOnlyHandle)
                 throw new UnauthorizedAccessException("The handle is read-only.");
-            RandomAccess.Write(file.SafeFileHandle, buffer, offset);
+            WriteAt(file.SafeFileHandle, buffer, offset, originalPath);
             return buffer.Length;
         }
 
@@ -501,12 +508,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             ArgumentNullException.ThrowIfNull(request);
             lock (paths)
             {
-                if (request.EndOfFile.HasValue)
+                if (request.EndOfFile is long length)
                 {
                     CheckOpen("truncate");
                     if (file is null || readOnlyHandle)
                         throw new UnauthorizedAccessException("The handle is read-only.");
-                    RandomAccess.SetLength(file.SafeFileHandle, request.EndOfFile.Value);
+                    try
+                    {
+                        RandomAccess.SetLength(file.SafeFileHandle, length);
+                    }
+                    catch (ArgumentOutOfRangeException error) when (OperatingSystem.IsLinux() && length >= 0 && error.ParamName == "value")
+                    {
+                        throw FileTooLarge(originalPath);
+                    }
                 }
                 if (request.CreationTimestamp.HasValue || request.LastAccessTimestamp.HasValue ||
                     request.LastWriteTimestamp.HasValue || request.CreationTime.HasValue ||

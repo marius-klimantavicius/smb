@@ -20,7 +20,7 @@ internal static class CopyChunkFileSizeLimit
         byte[] initial = [1, 2, 3, 4, 5];
         string path = Path.Combine(share.Path, name);
         File.WriteAllBytes(path, initial);
-        ICopier copier = new LocalBackend(share.Path);
+        var backend = new LocalBackend(share.Path);
 
         CheckLimitCall(GetResourceLimit(FileSizeResource, out var original));
         var reduced = original;
@@ -35,7 +35,7 @@ internal static class CopyChunkFileSizeLimit
             // before failing, and that failure takes precedence over source EOF.
             try
             {
-                copier.CopyChunk(name, 0, limit - 3, 8);
+                backend.CopyChunk(name, 0, limit - 3, 8);
                 throw new InvalidOperationException("Expected the destination write to exceed the limit.");
             }
             catch (IOException error) when (error.HResult == FileTooLarge)
@@ -48,6 +48,37 @@ internal static class CopyChunkFileSizeLimit
             initial.AsSpan(0, 3).CopyTo(expected.AsSpan(limit - 3));
             if (!actual.AsSpan().SequenceEqual(expected))
                 throw new InvalidDataException("The short destination write left unexpected bytes.");
+
+            IHandle handle = backend.Open(new(name, CreateDisposition.Open));
+            try
+            {
+                var setter = (ISetInfoer)handle;
+                try
+                {
+                    setter.SetInfo(new() { EndOfFile = limit + 1 });
+                    throw new InvalidOperationException("Expected the extension to exceed the file-size limit.");
+                }
+                catch (IOException error) when (error.HResult == FileTooLarge)
+                {
+                }
+                try
+                {
+                    setter.SetInfo(new() { EndOfFile = -1 });
+                    throw new InvalidOperationException("Expected a negative length to fail.");
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                }
+                if (handle.Stat().Size != limit || !File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
+                    throw new InvalidDataException("Failed length changes modified the file.");
+                setter.SetInfo(new() { EndOfFile = initial.Length });
+                if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(initial))
+                    throw new InvalidDataException("Truncating the same handle did not preserve its prefix.");
+            }
+            finally
+            {
+                handle.Close();
+            }
         }
         finally
         {
