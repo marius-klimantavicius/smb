@@ -72,7 +72,9 @@ The first workflow header difference was the signing bit in the guest CREATE res
 
 ## Directory change notifications
 
-Copy `change_notify_test.go` into `smb/server` in the pinned Go checkout and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortNotifyDirectoryChanges$' -v ./smb/server`. It starts a local reference server and uses a temporary directory for each case. The repository's `compare-pinned-go.sh` runs the same seven cases against the managed server. The fixture checks asynchronous status, IDs, credits, filter behavior, and the exact final body for output buffers above, at, and below one record's size. It also logs delivery time from subscription.
+Copy `change_notify_test.go` into `smb/server` in the pinned Go checkout and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortNotifyDirectoryChanges$' -v ./smb/server`. It starts a local reference server and uses a temporary directory for each case. The repository's `compare-pinned-go.sh` runs the same nine cases against the managed server. The fixture checks asynchronous status, IDs, credits, filter behavior, and the exact final body for output buffers above, at, and below one record's size. It also logs delivery time from subscription.
+
+The rename cases use the same directory handle for two consecutive watches. Renaming `a🌲` to `z` yields the addition of `z` followed by the removal of `a🌲` in a 30-byte buffer. With 29 bytes, only the 14-byte addition fits. In both cases, rearming the watch and deleting `z` returns its removal as the sole event. [Fixture](change_notify_test.go)
 
 Copy `change_notify_batches_test.go` into the same package to check mixed batches and first-record frequencies.
 
