@@ -101,6 +101,36 @@ func main() {
 	must(negotiate.Parse(body))
 	fmt.Printf("negotiate-detached\t%d\t%02x\n", len(negotiate.Contexts), backing[1].Data[6])
 
+	dialects := make([]uint16, 3)
+	negotiate.Dialects = dialects
+	offer := func(values ...uint16) []uint16 {
+		b := make([]byte, 36+2*len(values))
+		put16(b, 36)
+		put16(b[2:], uint16(len(values)))
+		for i, d := range values {
+			put16(b[36+2*i:], d)
+		}
+		must(negotiate.Parse(b))
+		return negotiate.Dialects
+	}
+	two := offer(wire.DialectSMB21, wire.DialectSMB30)
+	one := offer(wire.DialectSMB302)
+	one[0] = wire.DialectSMB311
+	fmt.Printf("dialect-views\t%04x\t%04x\t%04x\n", dialects, two, one)
+	empty := offer()
+	expanded := offer(wire.DialectSMB202, wire.DialectSMB21, wire.DialectSMB30, wire.DialectSMB302)
+	expanded[0] = wire.DialectSMB311
+	fmt.Printf("dialect-growth\t%d\t%04x\t%04x\t%04x\t%04x\n", len(empty), dialects, two, one, expanded)
+
+	negotiate.Dialects = nil
+	single := offer(wire.DialectSMB21)
+	four := offer(wire.DialectSMB202, wire.DialectSMB21, wire.DialectSMB30, wire.DialectSMB302)
+	four[0] = wire.DialectSMB311
+	sharedValue := single[0]
+	five := offer(wire.DialectSMB202, wire.DialectSMB21, wire.DialectSMB30, wire.DialectSMB302, wire.DialectSMB311)
+	five[0] = wire.DialectSMB30
+	fmt.Printf("dialect-implicit-growth\t%04x\t%04x\t%04x\t%04x\n", sharedValue, single[0], four[0], five[0])
+
 	first := wire.FileInfo{Name: "notes.txt", EndOfFile: 72}
 	second := wire.FileInfo{Name: "照片", EndOfFile: 42}
 	directory, firstStart := wire.AppendFileDirInfo(nil, first)

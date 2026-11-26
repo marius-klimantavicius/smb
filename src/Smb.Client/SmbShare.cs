@@ -595,7 +595,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             while (true)
             {
                 if (completed == capacity)
-                    capacity = GrowReadFileCapacity(completed);
+                    capacity = GoSliceGrowth.AppendOne(completed, sizeof(byte));
                 if (await file.ReadFileWindowAsync(output, capacity - completed, scope.Context).ConfigureAwait(false))
                     return output.WrittenSpan.ToArray();
                 completed = output.WrittenCount;
@@ -621,26 +621,6 @@ public sealed partial class SmbShare : IAsyncDisposable
         long withEofProbe = unchecked(size + 1);
         nint capacity = withEofProbe > nint.MaxValue ? nint.MaxValue : unchecked((nint)withEofProbe);
         return Math.Max((long)capacity, 512L);
-    }
-
-    private static long GrowReadFileCapacity(int capacity)
-    {
-        // Go 1.26 nextslicecap for append by one at a capacity of at least 512, followed by byte-slice roundupsize.
-        long grown = capacity + ((capacity + 3L * 256) >> 2);
-        ReadOnlySpan<ushort> sizeClasses =
-        [
-            896, 1024, 1152, 1280, 1408, 1536, 1792, 2048, 2304, 2688, 3072, 3200, 3456, 4096, 4864,
-            5376, 6144, 6528, 6784, 6912, 8192, 9472, 9728, 10240, 10880, 12288, 13568, 14336, 16384,
-            18432, 19072, 20480, 21760, 24576, 27264, 28672,
-        ];
-        foreach (ushort size in sizeClasses)
-        {
-            if (size >= grown)
-                return size;
-        }
-
-        const int pageSize = 8192;
-        return (grown + pageSize - 1) & ~(pageSize - 1L);
     }
 
     public async Task WriteFileAsync(string name, ReadOnlyMemory<byte> data,

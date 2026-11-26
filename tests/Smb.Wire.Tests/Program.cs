@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Text;
 using Smb.Wire;
 using static Smb.Wire.FileSystemInformation;
@@ -53,6 +54,7 @@ negotiate.Contexts = [new(CtxPreauthIntegrity, data), new(CtxSigning, new byte[]
 Vector("negotiate-311", negotiate.Append);
 
 VerifyNegotiateRequest();
+VerifyDialectViewGrowth();
 
 Vector("session", new SessionSetupResponse { SessionFlags = SessionFlagEncryptData, SecurityBuffer = data }.Append);
 Vector("tree", new TreeConnectResponse { ShareType = ShareTypeDisk, ShareFlags = 1, Capabilities = 2, MaximalAccess = 3 }.Append);
@@ -460,6 +462,54 @@ static void VerifyNegotiateReuse(byte[] body)
     Fails("wire: negotiate context data truncated", () => request.Parse(body.AsMemory(0, 99)));
     Equal(1, request.Contexts.Count, "a truncated parse exposes only completed contexts");
     Equal(CtxSigning, contexts[1].Type, "a truncated parse leaves the unwritten context unchanged");
+}
+
+static void VerifyDialectViewGrowth()
+{
+    static byte[] Offer(ushort count, ushort value = DialectSMB302)
+    {
+        var body = new byte[36 + 2 * count];
+        U16(body, 0, 36);
+        U16(body, 2, count);
+        for (int i = 0; i < count; i++)
+            U16(body, 36 + 2 * i, value);
+        return body;
+    }
+
+    // Capacities observed through the pinned Go 1.26.0 NegotiateRequest.Parse.
+    (int Initial, ushort Count, int Capacity)[] cases =
+    [
+        (0, 1, 4), (0, 5, 8), (0, 9, 16), (0, 513, 896), (0, ushort.MaxValue, 73728),
+        (3, 4, 8), (5, 6, 12), (9, 10, 24), (257, 258, 576), (1000, 1001, 1536),
+        (12345, 12346, 16384), (65534, ushort.MaxValue, 86016)
+    ];
+    foreach (var (initial, count, capacity) in cases)
+    {
+        var receiver = new NegotiateRequest { Dialects = new ushort[initial] };
+        var view = receiver.ParseWithDialectView(Offer(count));
+        Equal(true, MemoryMarshal.TryGetArray<ushort>(view, out var backing));
+        Equal(((int)count, capacity), (view.Length, backing.Array!.Length), $"growth from {initial} for {count} dialects");
+    }
+
+    var request = new NegotiateRequest();
+    var one = request.ParseWithDialectView(Offer(1));
+    var four = request.ParseWithDialectView(Offer(4));
+    four.Span[0] = DialectSMB21;
+    Equal(DialectSMB21, one.Span[0], "a fresh view shares the next four-dialect offer");
+    var five = request.ParseWithDialectView(Offer(5, DialectSMB202));
+    five.Span[0] = DialectSMB30;
+    Equal(true, four.Span.SequenceEqual<ushort>([DialectSMB202, DialectSMB202, DialectSMB202, DialectSMB202]),
+        "growth fills the old storage before detaching");
+
+    var legacy = new NegotiateRequest();
+    legacy.Parse(Offer(3));
+    var three = legacy.Dialects;
+    legacy.Parse(Offer(1, DialectSMB21));
+    var shorter = legacy.Dialects;
+    Equal((DialectSMB21, DialectSMB302), (three[0], three[1]), "shrinking updates the retained legacy prefix");
+    legacy.Parse(Offer(3, DialectSMB30));
+    Equal(true, ReferenceEquals(three, legacy.Dialects), "regrowth restores the original legacy array");
+    Equal(DialectSMB30, shorter[0], "regrowth also updates the shorter legacy array");
 }
 
 void Vector(string name, Action<ArrayBufferWriter<byte>> append)

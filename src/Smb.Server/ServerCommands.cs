@@ -98,9 +98,9 @@ internal sealed partial class ServerConnection
     private uint Negotiate(ReadOnlyMemory<byte> message, ArrayBufferWriter<byte> output)
     {
         var request = new NegotiateRequest();
-        request.Parse(message[HeaderSize..]);
+        var offers = request.ParseWithDialectView(message[HeaderSize..]);
         ushort dialect = 0;
-        foreach (ushort offer in request.Dialects)
+        foreach (ushort offer in offers.Span)
         {
             if (offer > dialect && offer <= options.MaximumDialect &&
                 offer is DialectSMB202 or DialectSMB21 or DialectSMB30 or DialectSMB302 or DialectSMB311)

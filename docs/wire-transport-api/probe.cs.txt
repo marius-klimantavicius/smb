@@ -112,6 +112,39 @@ Expect("negotiate-segment", negotiate.Contexts.Count.ToString(), contextBacking[
 negotiate.Parse(body);
 Expect("negotiate-detached", negotiate.Contexts.Count.ToString(), contextBacking[1].Data.Span[6].ToString("x2"));
 
+ushort[] dialectBacking = new ushort[3];
+negotiate.Dialects = dialectBacking;
+Memory<ushort> Offer(params ushort[] values)
+{
+    var bytes = new byte[36 + 2 * values.Length];
+    WriteUInt16LittleEndian(bytes, 36);
+    WriteUInt16LittleEndian(bytes.AsSpan(2), (ushort)values.Length);
+    for (int i = 0; i < values.Length; i++)
+        WriteUInt16LittleEndian(bytes.AsSpan(36 + 2 * i), values[i]);
+    return negotiate.ParseWithDialectView(bytes);
+}
+static string DialectValues(ReadOnlyMemory<ushort> values) =>
+    "[" + string.Join(" ", values.ToArray().Select(d => d.ToString("x4"))) + "]";
+var twoOffers = Offer(DialectSMB21, DialectSMB30);
+var oneOffer = Offer(DialectSMB302);
+oneOffer.Span[0] = DialectSMB311;
+Expect("dialect-views", DialectValues(dialectBacking), DialectValues(twoOffers), DialectValues(oneOffer));
+var emptyOffers = Offer();
+var expandedOffers = Offer(DialectSMB202, DialectSMB21, DialectSMB30, DialectSMB302);
+expandedOffers.Span[0] = DialectSMB311;
+Expect("dialect-growth", emptyOffers.Length.ToString(), DialectValues(dialectBacking), DialectValues(twoOffers),
+    DialectValues(oneOffer), DialectValues(expandedOffers));
+
+negotiate.Dialects = [];
+var singleOffer = Offer(DialectSMB21);
+var fourOffers = Offer(DialectSMB202, DialectSMB21, DialectSMB30, DialectSMB302);
+fourOffers.Span[0] = DialectSMB311;
+ushort sharedValue = singleOffer.Span[0];
+var fiveOffers = Offer(DialectSMB202, DialectSMB21, DialectSMB30, DialectSMB302, DialectSMB311);
+fiveOffers.Span[0] = DialectSMB30;
+Expect("dialect-implicit-growth", sharedValue.ToString("x4"), singleOffer.Span[0].ToString("x4"),
+    fourOffers.Span[0].ToString("x4"), fiveOffers.Span[0].ToString("x4"));
+
 var directory = new ArrayBufferWriter<byte>();
 var first = new Smb.Wire.FileInfo { Name = "notes.txt", EndOfFile = 72 };
 var second = new Smb.Wire.FileInfo { Name = "照片", EndOfFile = 42 };
