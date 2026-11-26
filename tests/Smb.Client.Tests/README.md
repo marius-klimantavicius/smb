@@ -408,11 +408,14 @@ Run this oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a
 mkdir -p cmd/context-deadline-oracle
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
-    "$port_root/tests/Smb.Client.Tests/Reference/context-deadline_test.go" cmd/context-deadline-oracle/
-go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile)$' -v -count=1 -timeout=20s
+    "$port_root/tests/Smb.Client.Tests/Reference/context-deadline_test.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/mkdir-close_test.go" cmd/context-deadline-oracle/
+go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile|MkdirCloseCancellation)$' -v -count=1 -timeout=20s
 ```
 
 The directory case returns a missing-file status from the first stat and a name collision from mkdir. When the share is canceled during the follow-up Lstat, both clients report the original mkdir collision. An explicitly canceled .NET per-call token still reports cancellation from the interrupted stat.
+
+When the peer withholds its CLOSE reply, canceling the share also ends the wait. Both clients report `mkdir` cancellation at the normalized path for a single directory and at the first ancestor when the initial stat of a nested directory was closing. If the CLOSE belongs to the Lstat after a mkdir collision, both clients return that original collision. [Go close fixture](Reference/mkdir-close_test.go) · [Managed close fixture](MkdirCloseTests.cs)
 
 When the stat succeeds and identifies a regular file, both clients report a local `mkdir` error at the normalized path of that file. The cases cover an existing leaf and an existing file where a parent directory is required. Both stop after closing the stat handle. Go returns `syscall.ENOTDIR`. On Unix, the managed inner `IOException` has `HResult` 20 and the message `not a directory`. On Windows, Go maps that errno to `ERROR_PATH_NOT_FOUND`, and the managed inner cause is `DirectoryNotFoundException`.
 

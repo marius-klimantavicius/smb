@@ -59,6 +59,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestCreateDirectoryAllCancellationAsync);
         await RunScenarioAsync(TestCreateDirectoryAllRecheckAsync);
         await RunScenarioAsync(TestCreateDirectoryAllExistingFileAsync);
+        await RunScenarioAsync(TestMkdirCloseCancellationAsync);
         await RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
         await RunScenarioAsync(TestRemoveAllCancellationAsync);
         await RunScenarioAsync(TestRemoveChmodRetryAsync);

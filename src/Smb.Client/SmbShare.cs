@@ -172,7 +172,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             SmbFile file = await OpenHandleAsync(name, FileWriteAttributes, AttributeNormal, ShareReadWrite,
                 FileCreate, FileDirectoryFile, false, false, false, cancellation).ConfigureAwait(false);
-            await file.CloseHandleAsync().ConfigureAwait(false);
+            await file.CloseHandleAsync(context).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -194,7 +194,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         SmbFileStat? current = null;
         try
         {
-            current = await StatCoreAsync(path, true, cancellation).ConfigureAwait(false);
+            current = await StatCoreAsync(path, true, cancellation, closeContext: context).ConfigureAwait(false);
         }
         catch (SmbPathException error) when (error.InnerException is SmbContextException cause &&
             (cause.IsTimeout || (context.Token.IsCancellationRequested && !requestToken.IsCancellationRequested)))
@@ -235,7 +235,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             try
             {
-                if ((await StatCoreAsync(path, false, cancellation).ConfigureAwait(false)).IsDirectory)
+                if ((await StatCoreAsync(path, false, cancellation, closeContext: context).ConfigureAwait(false)).IsDirectory)
                     return;
             }
             catch (SmbPathException retryError) when (!IsRequestCancellation(retryError, requestToken))
