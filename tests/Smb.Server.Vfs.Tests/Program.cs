@@ -1641,6 +1641,9 @@ static void SrvsvcShareCapture()
         "0600000000000000060000006300610066006500010300000100000000000000010000000000000006000000"),
         "registration order");
     CheckResponse(Srvsvc.CreateHandler(null), empty, "null");
+    CheckResponse(Srvsvc.CreateHandler(default(ImmutableArray<(string, string)>)), empty, "default immutable array");
+    CheckResponse(Srvsvc.CreateHandler(ImmutableArray<(string, string)>.Empty), empty, "empty immutable array");
+    CheckResponse(Srvsvc.CreateHandler(ImmutableArray.Create(first)), initial, "populated immutable array");
     var zeroInitialized = new (string Name, string Remark)[1];
     byte[] blank = Convert.FromHexString("050002031000000068000000786543215000000000000000010000000100000000000200000000000000000001000000040002000100000008000200000000000c000200010000000000000001000000000000000100000000000000010000000000000001000000");
     CheckResponse(Srvsvc.CreateHandler(zeroInitialized), blank, "zero-initialized entry");

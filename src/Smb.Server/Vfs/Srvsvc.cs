@@ -14,7 +14,8 @@ public static class Srvsvc
     /// </summary>
     public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares)
     {
-        shares ??= [];
+        if (shares is null or ImmutableArray<(string, string)> { IsDefault: true })
+            shares = [];
         if (shares is ImmutableArray<(string Name, string Remark)>.Builder builder)
         {
             ReadOnlyMemory<(string Name, string Remark)> storage = ImmutableCollectionsMarshal.AsMemory(builder);
