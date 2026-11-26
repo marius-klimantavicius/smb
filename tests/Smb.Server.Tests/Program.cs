@@ -34,6 +34,12 @@ if (args is ["--check-go-signed-fsctl", var fsctlEndpoint, var fsctlRoot])
     return;
 }
 
+if (args is ["--check-go-change-notify", var notifyEndpoint, var notifyRoot])
+{
+    await LocalChangeNotifications.CompareAsync(IPEndPoint.Parse(notifyEndpoint), notifyRoot);
+    return;
+}
+
 IShare[]? fixtureShares = args switch
 {
     ["--serve-go-fixture", var directory] => [new DiskShare("share", new LocalBackend(directory))],
@@ -73,6 +79,7 @@ if (fixtureShares is not null)
     ("Lock ranges and oplock breaks", Locks),
     ("Change notifications, cancel and tree teardown", Notifications),
     ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
+    ("NTLMv2 directory changes and completion filters", LocalChangeNotifications.RunAsync),
     ("IPC, SRVSVC and FSCTL validation", Pipes),
     ("Signed SMB 3.0 and 3.0.2 filesystem controls", SignedFileSystemControls.RunAsync),
     ("Handle cleanup on disconnect and shutdown", Cleanup),

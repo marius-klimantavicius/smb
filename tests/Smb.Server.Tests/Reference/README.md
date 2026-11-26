@@ -90,6 +90,8 @@ The first workflow header difference was the signing bit in the guest CREATE res
 
 ## Directory change notifications
 
+The NTLMv2 disk-share replay moves a file between two watched directories and checks the old-name removal and new-name addition. A timestamp-only SET_INFO leaves the watches pending. Extending the file fires the size watch, and adding a file fires a watch even with a zero filter. The replay checks the final event bytes, message and async IDs, session and credit. On the optional-signing session, the pinned server sends an unsigned final notification even for a signed request. [Authenticated disk-share fixture](../LocalChangeNotifications.cs)
+
 Copy `change_notify_test.go` into `smb/server` in the pinned Go checkout and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortNotifyDirectoryChanges$' -v ./smb/server`. It starts a local reference server and uses a temporary directory for each case. The repository's `compare-pinned-go.sh` runs the same nine cases against the managed server. The fixture checks asynchronous status, IDs, credits, filter behavior, and the exact final body for output buffers above, at, and below one record's size. It also logs delivery time from subscription.
 
 The rename cases use the same directory handle for two consecutive watches. Renaming `a🌲` to `z` yields the addition of `z` followed by the removal of `a🌲` in a 30-byte buffer. With 29 bytes, only the 14-byte addition fits. In both cases, rearming the watch and deleting `z` returns its removal as the sole event. [Fixture](change_notify_test.go)

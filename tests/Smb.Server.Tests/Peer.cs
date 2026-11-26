@@ -211,14 +211,14 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
     }
 
     public Task<Reply> NotifyAsync(WireId fileId, ChangeNotifyFilter filter = ChangeNotifyFilter.FileName,
-        uint maximumLength = 4096)
+        uint maximumLength = 4096, bool signed = true)
     {
         byte[] body = new byte[32];
         WriteUInt16LittleEndian(body, 32);
         WriteUInt32LittleEndian(body.AsSpan(4), maximumLength);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
         WriteUInt32LittleEndian(body.AsSpan(24), (uint)filter);
-        return SendAsync(CmdChangeNotify, body, expectedStatus: StatusPending);
+        return SendAsync(CmdChangeNotify, body, signed, StatusPending);
     }
 
     public async Task CancelAsync(ulong asyncId)
