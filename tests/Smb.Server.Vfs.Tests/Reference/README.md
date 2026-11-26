@@ -25,6 +25,21 @@ The fixtures cover local reads that fill the buffer, reads that return bytes wit
 
 Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps$' -v ./smb/vfs` in the pinned checkout to verify that access-only and creation-only metadata updates retain the filesystem's current mtime. The managed command above also tests the exact handle and listing metadata and the two partial update forms on 64-bit Linux and macOS. [Platform evidence](../../../docs/ordinary-smb-api-behavior.md#macos-evidence)
 
+## Windows file and directory metadata
+
+Copy `local_metadata_windows_test.go` into `smb/vfs` in the pinned checkout. Run the first command in that checkout on an NTFS volume with Go 1.26.0. Run the second from the managed repository with .NET 10.
+
+```powershell
+go test -count=1 -run '^TestPortWindowsLocalMetadata$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
+```
+
+For a disposable Windows guest, cross-compile the Go test executable with `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=go1.26.0 go test -c -o vfs.test.exe ./smb/vfs`. Publish the managed runner with `dotnet publish tests/Smb.Server.Vfs.Tests -c Release -r win-x64 --self-contained true -o vfs-win`. Boot a private cold overlay of an inactive Windows disk, stage the Go executable and the entire managed publish directory, and run `vfs.test.exe '-test.v' '-test.run=^TestPortWindowsLocalMetadata$'` and `Smb.Server.Vfs.Tests.exe`. Both fixtures create entries under the guest's temporary directory. [Windows overlay procedure](../../../docs/interop/windows-native.md)
+
+The fixtures write five bytes to a file and truncate it to four, then compare it and an empty directory. The initial mtime is `2024-01-02T03:04:05.1234567Z`. Access-only and creation-only requests preserve it, and creation-only copies it to the on-disk access time. The write-only request truncates the signed pre-epoch timestamp toward zero to `1969-12-31T23:59:59.1234568Z` and sets the on-disk access time to the previous mtime. The explicit pair sets both times, and the change-only and empty requests preserve them. Go and C# project mtime into creation, access, and write time in both handle stat and listings. The native creation time stays at its initial value. Attribute bit `0x02` sets native read-only while preserving the system flag, and the attribute value returned by the VFS stays zero.
+
+Windows Server 2022 build 20348.587 and Windows Server 2025 build 26100.32230 both passed the Go reference and managed Release VFS suites on NTFS. The baseline with the VFS code from `a843130` left the exact timestamp fields empty when enumerating the file. After fixing that projection, the directory's access-only `SetInfo` still failed with an access-denied error because the Windows file timestamp setters require a file path. The backend now uses the directory timestamp setters for directory handles. Windows listing metadata still comes from the existing directory records. Both overlays were discarded after shutdown. The managed Release VFS suite and pinned Go VFS fixtures also passed on Linux x64 ext4.
+
 ## Named-pipe reads across Close
 
 Copy `pipe_concurrency_test.go` into `smb/vfs` in the pinned Go checkout. Run the Go fixture from that checkout and the managed fixture from this repository's root.

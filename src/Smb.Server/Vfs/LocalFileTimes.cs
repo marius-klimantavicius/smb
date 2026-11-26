@@ -9,15 +9,15 @@ internal static class LocalFileTimes
 {
     private const long NanosecondsPerSecond = 1_000_000_000;
 
-    public static void Set(string path, SafeFileHandle handle, SetInfoRequest request)
+    public static void Set(string path, SafeFileHandle handle, bool directory, SetInfoRequest request)
     {
         bool useUnixTimes = Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS());
         if (!useUnixTimes && request.CreationTimestamp is null && request.LastAccessTimestamp is null &&
             request.LastWriteTimestamp is null)
         {
             var modified = File.GetLastWriteTimeUtc(handle);
-            File.SetLastAccessTimeUtc(path, request.LastAccessTime?.UtcDateTime ?? modified);
-            File.SetLastWriteTimeUtc(path, request.LastWriteTime?.UtcDateTime ?? modified);
+            SetPathTimes(path, directory, request.LastAccessTime?.UtcDateTime ?? modified,
+                request.LastWriteTime?.UtcDateTime ?? modified);
             return;
         }
 
@@ -35,10 +35,24 @@ internal static class LocalFileTimes
             return;
         }
 
-        if (access is { } atime)
-            File.SetLastAccessTimeUtc(path, atime.ToDateTimeOffset().UtcDateTime);
-        if (write is { } mtime)
-            File.SetLastWriteTimeUtc(path, mtime.ToDateTimeOffset().UtcDateTime);
+        SetPathTimes(path, directory, access?.ToDateTimeOffset().UtcDateTime, write?.ToDateTimeOffset().UtcDateTime);
+    }
+
+    private static void SetPathTimes(string path, bool directory, DateTime? access, DateTime? write)
+    {
+        if (directory)
+        {
+            if (access is { } atime)
+                Directory.SetLastAccessTimeUtc(path, atime);
+            if (write is { } mtime)
+                Directory.SetLastWriteTimeUtc(path, mtime);
+            return;
+        }
+
+        if (access is { } fileAccess)
+            File.SetLastAccessTimeUtc(path, fileAccess);
+        if (write is { } fileWrite)
+            File.SetLastWriteTimeUtc(path, fileWrite);
     }
 
     private static FiletimeTimestamp? Resolve(FiletimeTimestamp? exact, DateTimeOffset? legacy, FiletimeTimestamp modifiedTime)
@@ -64,7 +78,7 @@ internal static class LocalFileTimes
         return new FiletimeTimestamp(seconds, (int)remainder);
     }
 
-    private static FiletimeTimestamp FromDateTimeOffset(DateTimeOffset time) =>
+    internal static FiletimeTimestamp FromDateTimeOffset(DateTimeOffset time) =>
         new(time.ToUnixTimeSeconds(), (int)(time.UtcTicks % TimeSpan.TicksPerSecond) * 100);
 
     internal static FiletimeTimestamp ReadModifiedTime(SafeFileHandle handle)

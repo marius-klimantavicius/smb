@@ -11,6 +11,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local read status and recursive directory operations", LocalOperations),
     ("Metadata and rename", Metadata),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
+    ("Windows local file and directory metadata", WindowsLocalMetadata),
     ("Directory enumeration", Enumeration),
     ("Directory enumeration during file changes", EnumerationMutation),
     ("Directory enumeration after replacing the directory", EnumerationDirectoryReplacement),
@@ -230,6 +231,110 @@ static void TimestampPrecision()
     {
         Check(info.LastWrite == expected.ToDateTimeOffset());
         Check(info.CreationTimestamp == expected && info.LastAccessTimestamp == expected && info.LastWriteTimestamp == expected);
+    }
+}
+
+static void WindowsLocalMetadata()
+{
+    if (!OperatingSystem.IsWindows())
+        return;
+
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    var parent = backend.Open(new("", CreateDisposition.Open));
+    try
+    {
+        CheckEntry("file", false);
+        CheckEntry("directory", true);
+    }
+    finally
+    {
+        parent.Close();
+    }
+
+    void CheckEntry(string name, bool directory)
+    {
+        string path = Path.Combine(root.Path, name);
+        long size = directory ? 0 : 4;
+        var entry = backend.Open(new(name, directory ? CreateDisposition.Open : CreateDisposition.OverwriteIf, directory));
+        if (!directory)
+        {
+            try { Check(entry.Write(0, [1, 2, 3, 4, 5]) == 5); }
+            finally { entry.Close(); }
+            entry = backend.Open(new(name, CreateDisposition.Open));
+        }
+
+        FileAttributes originalAttributes = File.GetAttributes(path);
+        FileAttributes seededAttributes = originalAttributes | FileAttributes.System;
+        try
+        {
+            File.SetAttributes(path, seededAttributes);
+            DateTimeOffset initial = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567);
+            DateTimeOffset access = initial.AddHours(-1).AddTicks(1);
+            DateTime creation = File.GetCreationTimeUtc(path);
+            if (directory)
+            {
+                Directory.SetLastWriteTimeUtc(path, initial.UtcDateTime);
+                Directory.SetLastAccessTimeUtc(path, access.UtcDateTime);
+            }
+            else
+            {
+                File.SetLastWriteTimeUtc(path, initial.UtcDateTime);
+                File.SetLastAccessTimeUtc(path, access.UtcDateTime);
+            }
+            var setter = (ISetInfoer)entry;
+            if (!directory)
+                setter.SetInfo(new() { EndOfFile = size, LastAccessTime = access, LastWriteTime = initial });
+            Verify("initial", initial, access, seededAttributes);
+
+            setter.SetInfo(new() { LastAccessTime = access.AddTicks(1) });
+            Verify("access-only", initial, access.AddTicks(1), seededAttributes);
+
+            setter.SetInfo(new() { CreationTime = access });
+            Verify("creation-only", initial, initial, seededAttributes);
+
+            var explicitWrite = new FiletimeTimestamp(-1, 123_456_789);
+            var roundedWrite = new FiletimeTimestamp(-1, 123_456_800).ToDateTimeOffset();
+            setter.SetInfo(new() { LastWriteTimestamp = explicitWrite });
+            Verify("write-only", roundedWrite, initial, seededAttributes);
+
+            setter.SetInfo(new() { LastAccessTime = access, LastWriteTime = initial, CreationTime = access });
+            Verify("explicit", initial, access, seededAttributes);
+
+            setter.SetInfo(new() { ChangeTime = access, Attributes = 1 });
+            setter.SetInfo(new());
+            Verify("omitted", initial, access, seededAttributes);
+
+            setter.SetInfo(new() { Attributes = 2 });
+            setter.SetInfo(new() { Attributes = 0 });
+            Verify("read-only", initial, access, seededAttributes | FileAttributes.ReadOnly);
+
+            void Verify(string step, DateTimeOffset write, DateTimeOffset expectedAccess, FileAttributes attributes)
+            {
+                var before = DateTimeOffset.UtcNow;
+                var stat = entry.Stat();
+                var listing = parent.Enumerate(name).Single();
+                var after = DateTimeOffset.UtcNow;
+                var exact = new FiletimeTimestamp(write.ToUnixTimeSeconds(),
+                    (int)(write.UtcTicks % TimeSpan.TicksPerSecond) * 100);
+                foreach (var (source, info) in new[] { ("stat", stat), ("listing", listing) })
+                {
+                    if (info.Name != name || info.Size != size || info.IsDir != directory || info.Attributes != 0 ||
+                        info.CreationTime != write || info.LastAccess != write || info.LastWrite != write ||
+                        info.CreationTimestamp != exact || info.LastAccessTimestamp != exact || info.LastWriteTimestamp != exact ||
+                        info.ChangeTime < before || info.ChangeTime > after)
+                        throw new InvalidOperationException($"Unexpected {name} {source} metadata at {step}: {info}");
+                }
+                if (File.GetCreationTimeUtc(path) != creation || File.GetLastAccessTimeUtc(path) != expectedAccess.UtcDateTime ||
+                    File.GetLastWriteTimeUtc(path) != write.UtcDateTime || File.GetAttributes(path) != attributes)
+                    throw new InvalidOperationException($"Unexpected {name} filesystem metadata at {step}.");
+            }
+        }
+        finally
+        {
+            entry.Close();
+            File.SetAttributes(path, originalAttributes);
+        }
     }
 }
 

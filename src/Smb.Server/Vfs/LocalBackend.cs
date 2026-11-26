@@ -481,7 +481,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     request.LastAccessTime.HasValue || request.LastWriteTime.HasValue)
                 {
                     CheckPath(path);
-                    LocalFileTimes.Set(path, file?.SafeFileHandle ?? directory!, request);
+                    LocalFileTimes.Set(path, file?.SafeFileHandle ?? directory!, file is null, request);
                 }
                 if ((request.Attributes.GetValueOrDefault() & 0x02) != 0)
                 {
@@ -794,16 +794,17 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
 
     private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite) =>
-        new(name, length, directory, 0, lastWrite, lastWrite, lastWrite, DateTimeOffset.UtcNow);
+        Describe(name, length, directory, lastWrite, LocalFileTimes.FromDateTimeOffset(lastWrite));
 
-    private static FileInfo Describe(string name, long length, bool directory, FiletimeTimestamp lastWrite)
-    {
-        DateTimeOffset rounded = lastWrite.ToDateTimeOffset();
-        return new(name, length, directory, 0, rounded, rounded, rounded, DateTimeOffset.UtcNow)
+    private static FileInfo Describe(string name, long length, bool directory, FiletimeTimestamp lastWrite) =>
+        Describe(name, length, directory, lastWrite.ToDateTimeOffset(), lastWrite);
+
+    private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite,
+        FiletimeTimestamp exactLastWrite) =>
+        new(name, length, directory, 0, lastWrite, lastWrite, lastWrite, DateTimeOffset.UtcNow)
         {
-            CreationTimestamp = lastWrite,
-            LastAccessTimestamp = lastWrite,
-            LastWriteTimestamp = lastWrite
+            CreationTimestamp = exactLastWrite,
+            LastAccessTimestamp = exactLastWrite,
+            LastWriteTimestamp = exactLastWrite
         };
-    }
 }
