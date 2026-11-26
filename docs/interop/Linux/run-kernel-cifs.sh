@@ -69,7 +69,7 @@ host_cifs() {
 
 download_package() {
     local name=$1 path=$2 digest=$3
-    curl --fail --silent --show-error --location --max-time 90 \
+    curl --fail --silent --show-error --location --connect-timeout 15 --max-time 300 --retry 2 \
         "https://archive.ubuntu.com/ubuntu/pool/main/$path" -o "$fixture/$name.deb"
     (cd "$fixture" && sha256sum --check <<<"$digest  $name.deb")
     dpkg-deb -x "$fixture/$name.deb" "$fixture/$name"

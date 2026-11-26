@@ -4,6 +4,13 @@ On 2026-11-25, the Linux kernel CIFS client in a disposable KVM guest completed 
 
 ## Versions and settings
 
+The Linux client rerun at `b991f78` reproduced the same mount failure with client-required signing and with encryption. In both profiles the guest returned errno 22 at the wrapped NTLM challenge on both project hosts, before sending its authentication proof. The Samba control rejected the incorrect password and completed create, write, flush, readback, stat, rename, delete and unmount. Its 2 MiB readback in each run had SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. Both guests powered down and the disposable shares and listeners were removed.
+
+```sh
+docs/interop/Linux/run-kernel-cifs.sh b991f78 smb-ad-client-fixture:ubuntu24 --matched-signing
+docs/interop/Linux/run-kernel-cifs.sh b991f78 smb-ad-client-fixture:ubuntu24 --encrypted
+```
+
 | Component | Exact build or settings |
 | --- | --- |
 | Guest | Ubuntu amd64 kernel `6.8.0-138-generic` from package `6.8.0-138.138`, matching Ubuntu CIFS module `2.47`, BusyBox static `1:1.36.1-6ubuntu3.1`, and `mount.cifs` 7.0 from `cifs-utils` `2:7.0-2ubuntu0.6`. QEMU/KVM 8.2.2, package `1:8.2.2+ds-0ubuntu1.18`, one vCPU, 256 MiB RAM, and a RAM-only initramfs. |
