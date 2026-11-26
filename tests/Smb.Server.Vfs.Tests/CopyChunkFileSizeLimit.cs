@@ -17,6 +17,8 @@ internal static class CopyChunkFileSizeLimit
         using var share = new ScratchDirectory();
         const string name = "limited";
         const int limit = 1024;
+        const int prefixLength = 3;
+        const int writeOffset = limit - prefixLength;
         byte[] initial = [1, 2, 3, 4, 5];
         string path = Path.Combine(share.Path, name);
         File.WriteAllBytes(path, initial);
@@ -35,7 +37,7 @@ internal static class CopyChunkFileSizeLimit
             // before failing, and that failure takes precedence over source EOF.
             try
             {
-                backend.CopyChunk(name, 0, limit - 3, 8);
+                backend.CopyChunk(name, 0, writeOffset, 8);
                 throw new InvalidOperationException("Expected the destination write to exceed the limit.");
             }
             catch (IOException error) when (error.HResult == FileTooLarge)
@@ -45,7 +47,7 @@ internal static class CopyChunkFileSizeLimit
             byte[] actual = File.ReadAllBytes(path);
             byte[] expected = new byte[limit];
             initial.CopyTo(expected, 0);
-            initial.AsSpan(0, 3).CopyTo(expected.AsSpan(limit - 3));
+            initial.AsSpan(0, prefixLength).CopyTo(expected.AsSpan(writeOffset));
             if (!actual.AsSpan().SequenceEqual(expected))
                 throw new InvalidDataException("The short destination write left unexpected bytes.");
 
@@ -74,6 +76,21 @@ internal static class CopyChunkFileSizeLimit
                 setter.SetInfo(new() { EndOfFile = initial.Length });
                 if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(initial))
                     throw new InvalidDataException("Truncating the same handle did not preserve its prefix.");
+
+                // The pinned Go backend reports zero with EFBIG after storing the three-byte prefix.
+                HandleWriteResult write = handle.WriteWithResult(writeOffset, initial);
+                if (write.BytesWritten != 0 || write.Error is not IOException { HResult: FileTooLarge })
+                    throw new InvalidOperationException($"Expected zero bytes and EFBIG from the direct write, got {write}.");
+                if (handle.Stat().Size != limit || !File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
+                    throw new InvalidDataException("The direct write left unexpected bytes.");
+
+                int retryOffset = limit - initial.Length;
+                HandleWriteResult retry = handle.WriteWithResult(retryOffset, initial);
+                if (retry.BytesWritten != initial.Length || retry.Error is not null)
+                    throw new InvalidOperationException($"Expected the retry to write all bytes, got {retry}.");
+                initial.CopyTo(expected, retryOffset);
+                if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
+                    throw new InvalidDataException("The successful retry left unexpected bytes.");
             }
             finally
             {
