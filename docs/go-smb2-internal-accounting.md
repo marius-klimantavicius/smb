@@ -27,7 +27,7 @@ With a complete level-zero SRVSVC reply containing share `A` and a terminal Wind
 
 On `STATUS_BUFFER_OVERFLOW`, both clients read the remainder of the 4,280-byte RPC receive window at pipe offset zero. The scripted peer supplied either 8 or 40 bytes initially and observed READ lengths of 4,272 and 4,240. A successful IOCTL containing only the first fragment of an incomplete list returned a `listSharenames` error and proceeded directly to pipe cleanup. [Go and managed reproduction commands](#reproduction)
 
-On authenticated SMB 2.1 against Samba 4.22.10 with optional signing, 20 configured catalog shares plus `share` and `IPC$` fit in one continuation READ of 3,256 bytes after the initial 1,024 bytes. With 120 catalog shares, both clients followed that READ with three 4,280-byte READs and returned all 122 names in the same order. The catalogs used names `catalog000` onward and comments `Ordinary listed share 000` onward.
+On authenticated SMB 2.1 against Samba 4.22.10 with optional signing, 20 configured catalog shares plus `share` and `IPC$` fit in one continuation READ of 3,256 bytes after the initial 1,024 bytes. With 120 catalog shares, both clients followed that READ with three 4,280-byte READs and returned all 122 names in the same order. The catalogs used names `catalog000` onward and comments `Ordinary listed share 000` onward. With signing required on a fresh Samba instance, the first client received an unsigned `STATUS_PENDING` for the bind IOCTL and returned a signing error. Reversing client order reproduced that outcome for C#. Subsequent signed IOCTL replies let both clients return all 22 names with a single 3,256-byte READ.
 
 ## Reproducible differences
 
@@ -59,6 +59,8 @@ The pinned example's final comment is ordinary output documentation, so the Go t
 The packaged consumer restores `Smb.Client` and its four dependencies from a fresh local feed into an isolated package cache. Its project has one direct `PackageReference`. The runner verifies the pinned SHA-256 of each Go module ZIP and builds from a fresh extraction. If Go reports an origin commit, it must match the pinned revision. The pinned server is `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. This run used Linux x64, Go 1.22.2 for the client, Go 1.26.0 for the server, .NET SDK 10.0.114 and runtime 10.0.14, and Python 3.12.3. [Example runner](../tests/Smb.Client.Tests/Reference/run-client-example.py) · [Module ZIP hashes](upstream-baseline.md#source-integrity)
 
 The managed interoperability runner also passed its `pinned-go` and `pinned-csharp` profiles against those authenticated loopback hosts. Both runs negotiated SMB 3.0.2 with optional signing and no encryption. The profiles verified the hosts' pinned empty `srvsvc` share list through the updated RPC decoder. [Interop flags and runner](../tests/Smb.Client.Tests/README.md#smb-client-fixtures) · [RPC assertion](../tests/Smb.Client.Tests/HelperTests.cs)
+
+## Reproduction
 
 Run the example and managed suites from the managed repository root.
 
