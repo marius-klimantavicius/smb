@@ -1,0 +1,202 @@
+Native smbclient application trace, 2026-11-26
+Managed bc019045ffb8463a14fbfa463bc6878396ba8a7d, .NET SDK 10.0.114, runtime 10.0.14
+Go d07dc723a2926177b4bc20c806d95cb2c3b1c70a, Go 1.26.0, verified module ZIP
+Samba and smbclient 4.19.5-Ubuntu (2:4.19.5+dfsg-4ubuntu9.8)
+MIT kinit/kvno 1.20.1-6ubuntu2.12, Linux x86-64 6.8.0-138-generic
+
+Application exits. Each attempted command used one independent TCP connection.
+Each connection negotiated SMB 3.0.2.
+0(alt-error) means allinfo exited successfully and printed an alternate-name error.
+- marks a password case outside the Kerberos profile.
+
+Host   Profile              Bad pass   Tree         Bad share Seed get     Put          Readback     Allinfo      Delete
+go     ntlm-sign            1(logon)   0            1(share)  1(getattr)   0            1(getattr)   0(alt-error) 0
+cs     ntlm-sign            1(logon)   0            1(share)  1(getattr)   0            1(getattr)   0(alt-error) 0
+samba  ntlm-sign            1(logon)   0            1(share)  0            0            0            0            0
+cs     ntlm-sign-required   1(logon)   0            1(share)  1(getattr)   0            1(getattr)   0(alt-error) 0
+go     ntlm-encrypt         1(logon)   1(validate)  1(share)  1(validate)  1(validate)  1(validate)  1(validate)  1(validate)
+cs     ntlm-encrypt         1(logon)   1(validate)  1(share)  1(validate)  1(validate)  1(validate)  1(validate)  1(validate)
+samba  ntlm-encrypt         1(logon)   0            1(share)  0            0            0            0            0
+go     kerberos-sign        -          1(GSS)       1(GSS)    1(GSS)       1(GSS)       1(GSS)       1(GSS)       1(GSS)
+cs     kerberos-sign        -          1(GSS)       1(GSS)    1(GSS)       1(GSS)       1(GSS)       1(GSS)       1(GSS)
+samba  kerberos-sign        -          0            1(share)  0            0            0            0            0
+go     kerberos-encrypt     -          1(GSS)       1(GSS)    1(GSS)       1(GSS)       1(GSS)       1(GSS)       1(GSS)
+cs     kerberos-encrypt     -          1(GSS)       1(GSS)    1(GSS)       1(GSS)       1(GSS)       1(GSS)       1(GSS)
+samba  kerberos-encrypt     -          0            1(share)  0            0            0            0            0
+
+Signed NTLMv2 authentication and tree detail
+go ntlm-sign
+  1 response SESSION_SETUP signed=False status=0xc000006d
+  1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  1 response TREE_CONNECT signed=True status=0x00000000
+  r mid=4 FSCTL_VALIDATE_NEGOTIATE_INFO caps=0x00000004 security=0x0001 dialect=0x0302
+  1 response TREE_CONNECT signed=True status=0xc00000cc
+cs ntlm-sign
+  1 response SESSION_SETUP signed=False status=0xc000006d
+  1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000004
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  1 response TREE_CONNECT signed=True status=0x00000000
+  r mid=4 FSCTL_VALIDATE_NEGOTIATE_INFO caps=0x00000004 security=0x0001 dialect=0x0302
+  1 response TREE_CONNECT signed=True status=0xc00000cc
+samba ntlm-sign
+  1 response SESSION_SETUP signed=False status=0xc000006d
+  1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x0000004f
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  2 response TREE_CONNECT signed=True status=0x00000000
+  r mid=4 FSCTL_VALIDATE_NEGOTIATE_INFO caps=0x0000004f security=0x0003 dialect=0x0302
+  r mid=8 FSCTL_VALIDATE_NEGOTIATE_INFO caps=0x0000004f security=0x0003 dialect=0x0302
+  1 response TREE_CONNECT signed=True status=0xc00000cc
+cs ntlm-sign-required
+  1 response SESSION_SETUP signed=False status=0xc000006d
+  1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000004
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  1 response TREE_CONNECT signed=True status=0x00000000
+  r mid=4 FSCTL_VALIDATE_NEGOTIATE_INFO caps=0x00000004 security=0x0003 dialect=0x0302
+  1 response TREE_CONNECT signed=True status=0xc00000cc
+
+Signed NTLMv2 metadata detail
+go seed-get
+  r mid=6 QUERY_INFO type=1 class=18 max=65535 body=41
+  r mid=6 QUERY_INFO offset=72 len=84 body=92
+  client: getattrib: NT_STATUS_INVALID_NETWORK_RESPONSE
+go readback
+  r mid=6 QUERY_INFO type=1 class=18 max=65535 body=41
+  r mid=6 QUERY_INFO offset=72 len=84 body=92
+  client: getattrib: NT_STATUS_INVALID_NETWORK_RESPONSE
+go allinfo
+  1 response QUERY_INFO signed=True status=0xc000000d
+  r mid=6 QUERY_INFO type=1 class=21 max=65535 body=41
+  client: NT_STATUS_INVALID_PARAMETER getting alt name for \roundtrip-long-name.bin
+cs seed-get
+  r mid=6 QUERY_INFO type=1 class=18 max=65535 body=41
+  r mid=6 QUERY_INFO offset=72 len=84 body=92
+  client: getattrib: NT_STATUS_INVALID_NETWORK_RESPONSE
+cs readback
+  r mid=6 QUERY_INFO type=1 class=18 max=65535 body=41
+  r mid=6 QUERY_INFO offset=72 len=84 body=92
+  client: getattrib: NT_STATUS_INVALID_NETWORK_RESPONSE
+cs allinfo
+  1 response QUERY_INFO signed=True status=0xc000000d
+  r mid=6 QUERY_INFO type=1 class=21 max=65535 body=41
+  client: NT_STATUS_INVALID_PARAMETER getting alt name for \roundtrip-long-name.bin
+samba seed-get
+  1 request  READ signed=True
+  1 response READ signed=True status=0x00000000
+  r mid=10 QUERY_INFO type=1 class=18 max=65535 body=41
+  r mid=10 QUERY_INFO offset=72 len=118 body=126
+samba readback
+  1 request  READ signed=True
+  1 response READ signed=True status=0x00000000
+  r mid=10 QUERY_INFO type=1 class=18 max=65535 body=41
+  r mid=10 QUERY_INFO offset=72 len=148 body=156
+samba allinfo
+  r mid=10 QUERY_INFO type=1 class=21 max=65535 body=41
+  r mid=10 QUERY_INFO offset=72 len=28 body=36
+  r mid=13 QUERY_INFO type=1 class=18 max=65535 body=41
+  r mid=13 QUERY_INFO offset=72 len=148 body=156
+  r mid=16 QUERY_INFO type=1 class=22 max=65535 body=41
+  r mid=16 QUERY_INFO offset=72 len=38 body=46
+  client: altname: RRGT8S~3.BIN
+  client: stream: [::$DATA], 2097152 bytes
+
+Successful transfer hashes
+  Seed, 16 bytes, SHA-256 6a9101f073176640a7f42e34d5657f99c1b62df18feea80d5c36bb1cf93b049b
+  Upload and readback, 2097152 bytes, SHA-256 91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938
+  All successful SMB uploads matched the payload on disk.
+  All four Samba profiles matched both downloads and deleted the upload.
+
+Encrypted NTLMv2 tree detail
+go
+  1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000044
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0004
+  2 request  ENCRYPTED_TRANSFORM
+  2 response ENCRYPTED_TRANSFORM
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+cs
+  1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0001 caps=0x00000044
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0004
+  2 request  ENCRYPTED_TRANSFORM
+  2 response ENCRYPTED_TRANSFORM
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+samba
+  1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x0000004f
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  7 request  ENCRYPTED_TRANSFORM
+  7 response ENCRYPTED_TRANSFORM
+Diagnostic servers with original validation fields
+go ntlm-encrypt
+  tree rc=1 connections=1
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+  seed-get rc=1 connections=1
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+  allinfo rc=1 connections=1
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+  server: fixture encrypted TREE_CONNECT status=SUCCESS
+  server: fixture encrypted FSCTL_VALIDATE_NEGOTIATE_INFO status=SUCCESS negotiateCaps=68 validationCaps=4
+cs ntlm-encrypt
+  tree rc=1 connections=1
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+  seed-get rc=1 connections=1
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+  allinfo rc=1 connections=1
+  client: tree connect failed: NT_STATUS_ACCESS_DENIED
+  server: fixture encrypted TREE_CONNECT status=SUCCESS
+  server: fixture encrypted FSCTL_VALIDATE_NEGOTIATE_INFO status=SUCCESS negotiateCaps=68 validationCaps=4
+Temporary managed validation field experiment
+cs ntlm-encrypt
+  tree rc=0 connections=1
+  seed-get rc=1 connections=1
+  client: getattrib: NT_STATUS_INVALID_NETWORK_RESPONSE
+  allinfo rc=0 connections=1
+  client: NT_STATUS_INVALID_PARAMETER getting alt name for \seed.txt
+  server: fixture encrypted TREE_CONNECT status=SUCCESS
+  server: fixture encrypted FSCTL_VALIDATE_NEGOTIATE_INFO status=SUCCESS negotiateCaps=68 validationCaps=68
+
+Kerberos CIFS tickets
+  cifs/go.linux.smb.test@LINUX.SMB.TEST: kvno = 2, keytab entry valid
+  cifs/cs.linux.smb.test@LINUX.SMB.TEST: kvno = 2, keytab entry valid
+  cifs/dc.linux.smb.test@LINUX.SMB.TEST: kvno = 1
+  All three CIFS tickets and session keys were AES256 CTS HMAC SHA1-96.
+go kerberos-sign
+  1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  r mid=1 SESSION_SETUP token-length=22
+  client: session setup failed: NT_STATUS_INTERNAL_ERROR
+go kerberos-encrypt
+  1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  r mid=1 SESSION_SETUP token-length=22
+  client: session setup failed: NT_STATUS_INTERNAL_ERROR
+cs kerberos-sign
+  1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  r mid=1 SESSION_SETUP token-length=22
+  client: session setup failed: NT_STATUS_INTERNAL_ERROR
+cs kerberos-encrypt
+  1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  r mid=1 SESSION_SETUP token-length=22
+  client: session setup failed: NT_STATUS_INTERNAL_ERROR
+samba kerberos-sign
+  1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000 token=Kerberos-AP-REP
+  2 response TREE_CONNECT signed=True status=0x00000000
+  r mid=1 SESSION_SETUP token-length=186
+samba kerberos-encrypt
+  1 request  SESSION_SETUP signed=False token=Kerberos-AP-REQ
+  1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000 token=Kerberos-AP-REP
+  7 request  ENCRYPTED_TRANSFORM
+  7 response ENCRYPTED_TRANSFORM
+  r mid=1 SESSION_SETUP token-length=186
+
+Repository controls
+  Release solution build passed with zero warnings and zero errors.
+  All 12 Release offline test projects passed.
+  Pinned Go server replay exited 0, including signed and encrypted reference-client
+  integrations and the signed SMB Kerberos replay.
+
+Teardown
+  All uploads were removed and only the seed remained in each live backing share.
+  Loopback listeners were closed and both Samba containers and their internal bridge were removed.
+  The private fixture directory, ticket cache, keytabs and raw debug logs were deleted.
