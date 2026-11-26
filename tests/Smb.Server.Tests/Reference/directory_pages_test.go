@@ -3,9 +3,11 @@ package server
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,7 +76,9 @@ func TestPortDirectoryPages(t *testing.T) {
 		expected      []string
 		compound      bool
 	}{
-		{"small", "*", directoryInfo, 0, 73, nil, false},
+		{"no-match", "missing*.txt", directoryInfo, 0, 4096, nil, false},
+		{"retry-after-no-match", "b.txt", directoryInfo, 0, 4096, names[1:2], false},
+		{"small", "*", directoryInfo, wire.QueryDirRestartScans, 73, nil, false},
 		{"retry", "*", directoryInfo, 0, 74, names[:1], false},
 		{"finished", "b.txt", directoryInfo, 0, 4096, nil, false},
 		{"restart-single", "*", directoryInfo, wire.QueryDirRestartScans | wire.QueryDirReturnSingle, 4096, names, false},
@@ -139,6 +143,42 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Errorf("%s: output offset %d, pinned Go offset %d", tc.name, offset, base+72)
 		}
 	}
+	t.Run("large directory page", func(t *testing.T) {
+		const count = 160
+		prefix := "large-" + strings.Repeat("a", 210)
+		names := make([]string, count)
+		for i := range names {
+			names[i] = fmt.Sprintf("%s%03d", prefix, i)
+			if err := os.WriteFile(filepath.Join(directory, names[i]), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		req := buildQueryDirectory(session, tree, id, "large-*")
+		req[66], req[67] = directoryInfo, wire.QueryDirRestartScans
+		endian.PutUint32(req[92:], 96*1024)
+		endian.PutUint64(req[24:], 1300)
+		hdr, msg, base := sendQuery(t, fc, session, tree, req, false)
+		stride := (wire.FileDirInfoMinSize + len(wire.UTF16ToBytes(names[0])) + 7) &^ 7
+		if hdr.Status != wire.StatusSuccess || len(msg) != base+72+count*stride {
+			t.Fatalf("large directory page: status %x, length %d, want %d", hdr.Status, len(msg), base+72+count*stride)
+		}
+		body := msg[base+64:]
+		if int(endian.Uint16(body[2:])) != base+72 || int(endian.Uint32(body[4:])) != count*stride {
+			t.Fatal("large directory page header differs")
+		}
+		for i, name := range names {
+			record := body[8+i*stride : 8+(i+1)*stride]
+			next := stride
+			if i+1 == count {
+				next = 0
+			}
+			encoded := wire.UTF16ToBytes(name)
+			if int(endian.Uint32(record)) != next || int(endian.Uint32(record[60:])) != len(encoded) ||
+				!bytes.Equal(record[wire.FileDirInfoMinSize:wire.FileDirInfoMinSize+len(encoded)], encoded) {
+				t.Fatalf("large directory page record %d differs", i)
+			}
+		}
+	})
 	// Compare ordinary and compound QUERY_INFO with the same open directory.
 	for i, compound := range []bool{false, true} {
 		req := buildQueryInfo(session, tree, id, wire.FileStandardInfoClass)

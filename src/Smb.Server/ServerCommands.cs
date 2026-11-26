@@ -434,7 +434,12 @@ internal sealed partial class ServerConnection
         string pattern = Utf16FromBytes(request.FileName.Span);
         if (pattern.Length == 0)
             pattern = "*";
-        var entries = new ArrayBufferWriter<byte>();
+        const int responseHeaderSize = 8;
+        int entriesStart = output.WrittenCount + responseHeaderSize;
+        // Directory records are padded to eight bytes after the reference's budget check.
+        int available = (MaximumFrameSize - entriesStart) & ~7;
+        long budget = Math.Min(request.OutputBufferLength, (long)available);
+        int entriesLength = 0;
         bool idBoth = request.FileInformationClass == FileIdBothDirectoryInformation;
         int fixedSize = idBoth ? FileIdBothDirInfoMinSize : FileDirInfoMinSize;
         int previous = -1;
@@ -442,8 +447,7 @@ internal sealed partial class ServerConnection
         {
             foreach (var info in EnumerateBackend(open.Handle, pattern, cancellationToken))
             {
-                if (entries.WrittenCount + fixedSize + (long)Encoding.UTF8.GetByteCount(info.Name) * 2 >
-                    Math.Min(request.OutputBufferLength, MaximumTransactSize))
+                if (entriesLength + fixedSize + (long)Encoding.UTF8.GetByteCount(info.Name) * 2 > budget)
                     break;
 
                 var entry = new Wire.FileInfo
@@ -457,10 +461,13 @@ internal sealed partial class ServerConnection
                     LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
                     ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
                 };
-                int offset = idBoth ? AppendFileIdBothDirInfo(entries, entry) : AppendFileDirInfo(entries, entry);
+                if (previous == -1)
+                    QueryInfoResponseAppend(output, []);
+                int offset = idBoth ? AppendFileIdBothDirInfo(output, entry) : AppendFileDirInfo(output, entry);
                 if (previous != -1)
-                    SetNextEntryOffset(entries, previous, offset);
+                    SetNextEntryOffset(output, previous, offset);
                 previous = offset;
+                entriesLength = output.WrittenCount - entriesStart;
             }
         }
         catch (BackendEnumerationException error)
@@ -471,8 +478,7 @@ internal sealed partial class ServerConnection
 
         if (previous == -1)
             return Error(output, StatusNoMoreFiles);
-        // The pinned Go server writes the directory buffer offset from the start of the compound response.
-        QueryInfoResponseAppend(output, entries.WrittenSpan);
+        WriteUInt32LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(entriesStart - 4)..], (uint)entriesLength);
         open.EnumerationDone = true;
         return StatusSuccess;
     }
