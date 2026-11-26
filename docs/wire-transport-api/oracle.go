@@ -41,6 +41,9 @@ func main() {
 	read = wire.ReadResponseSetCount(read, start, 3)
 	fmt.Printf("read\t%d\t%x\n", allocatedLength, read)
 	fmt.Printf("read-reserved-after-commit\t%x\n", reserved)
+	copy(wire.ReadResponseData(buffer, start), "xyz")
+	appended := wire.ReadResponseAppend(buffer[:start], wire.ReadResponseData(buffer, start)[:3])
+	fmt.Printf("read-append-overlap\t%x\n", appended)
 
 	// One SMB 3.1.1 dialect and one preauthentication context (SHA-512, 32-byte salt).
 	body := make([]byte, 88)

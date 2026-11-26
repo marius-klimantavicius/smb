@@ -36,6 +36,12 @@ var appended = new ArrayBufferWriter<byte>();
 header.Append(appended);
 WireResponses.ReadResponseAppend(appended, "abc"u8);
 Equal(examples["read"][1], Hex(appended.WrittenSpan), "appended READ");
+var overlapping = new ArrayBufferWriter<byte>(HeaderSize + 16 + 3);
+header.Append(overlapping);
+Span<byte> overlappingPayload = overlapping.GetSpan(16 + 3).Slice(16, 3);
+"xyz"u8.CopyTo(overlappingPayload);
+WireResponses.ReadResponseAppend(overlapping, overlappingPayload);
+Expect("read-append-overlap", Hex(overlapping.WrittenSpan));
 
 const int readPayloadOffset = HeaderSize + 16;
 const int bufferOffset = 3;

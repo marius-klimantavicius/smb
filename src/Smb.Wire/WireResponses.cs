@@ -10,9 +10,13 @@ public static class WireResponses
 
     public static void ReadResponseAppend(ArrayBufferWriter<byte> destination, ReadOnlySpan<byte> data)
     {
-        var response = ReadResponseAlloc(destination, data.Length);
-        data.CopyTo(ReadResponseData(response.Span));
-        ReadResponseSetCount(destination, response.Span, data.Length);
+        var size = checked(ReadFixedSize + data.Length);
+        var response = destination.GetSpan(size)[..size];
+        var body = response[..ReadFixedSize];
+        body.Clear();
+        data.CopyTo(response[ReadFixedSize..]);
+        WriteReadResponseHeader(body, destination.WrittenCount, data.Length);
+        destination.Advance(size);
     }
 
     /// <summary>
@@ -69,6 +73,11 @@ public static class WireResponses
     private static void InitializeReadResponse(Span<byte> response, int start, int length)
     {
         response.Clear();
+        WriteReadResponseHeader(response, start, length);
+    }
+
+    private static void WriteReadResponseHeader(Span<byte> response, int start, int length)
+    {
         Put16(response[..2], 17);
         Put16(response[2..4], (ushort)(start + ReadFixedSize));
         Put32(response[4..8], (uint)length);
