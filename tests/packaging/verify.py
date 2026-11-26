@@ -383,6 +383,8 @@ if (echoProcessor.ProcessPipeOrNull([]) is not null || echoInput is not null)
 if (echoHandle.WriteWithResult(0, pipeRequest) != new HandleWriteResult(pipeRequest.Length, null))
     throw new InvalidOperationException("Unexpected count for a direct pipe write.");
 echoHandle.Close();
+if (echoHandle.ReadWithError(0, pipeRequest) != (0, HandleReadExtensions.EndOfFile))
+    throw new InvalidOperationException("Expected the shared EOF error from a closed pipe.");
 var cause = new System.IO.EndOfStreamException();
 var partialRead = new HandleIoException(2, cause);
 if (partialRead.BytesTransferred != 2 || !ReferenceEquals(partialRead.InnerException, cause))

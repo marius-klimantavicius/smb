@@ -388,6 +388,16 @@ static async Task BackendFailures()
     var partial = direct.WriteWithResult(4, "xy"u8);
     Check(partial.BytesWritten == 1 && ReferenceEquals(partial.Error, direct.PartialError));
     Check(direct.WriteWithResult(6, "z"u8) is { BytesWritten: 0, Error: EndOfStreamException });
+    byte[] readBuffer = [0xff, 0xff, 0xff];
+    Check(direct.ReadWithError(8, readBuffer) == (1, (Exception?)null));
+    var custom = new CustomErrorBackend().Open(new("read-status", CreateDisposition.Open));
+    var wrapped = custom.ReadWithError(0, readBuffer);
+    Check(wrapped.BytesRead == 2 && readBuffer.AsSpan().SequenceEqual(new byte[] { (byte)'a', (byte)'b', 0xff }));
+    Check(wrapped.Error?.InnerException?.InnerException is HandleIoException { InnerException: AggregateException group }
+        && group.InnerExceptions.Any(e => e is EndOfStreamException)
+        && group.InnerExceptions.Any(e => e is FileNotFoundException));
+    var missing = custom.ReadWithError(4, readBuffer);
+    Check(missing is (2, FileNotFoundException) && readBuffer.AsSpan(0, 2).SequenceEqual("xy"u8));
 
     await using var server = Start(new CustomErrorBackend());
     await using var client = await Peer.ConnectGuestAsync(server);

@@ -16,14 +16,9 @@ public static class HandleWriteExtensions
         {
             return new(handle.Write(offset, buffer, cancellationToken), null);
         }
-        catch (HandleIoException error)
+        catch (Exception error) when (BackendErrors.TryGetIoResult(error, out int count, out var cause))
         {
-            return new(error.BytesTransferred, error.InnerException);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException
-            or ObjectDisposedException or ArgumentOutOfRangeException)
-        {
-            return new(0, error);
+            return new(count, cause);
         }
     }
 }

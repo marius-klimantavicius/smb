@@ -76,6 +76,8 @@ The local share can open existing files and directories through a relative symbo
 
 `LocalBackend` and `PipeBackend` handles implement the optional `IReadResultHandle` interface. Its `ReadWithResult` method exposes `BytesRead` and `IsEndOfFile` from the same read. A short local file read can carry data and EOF, and an idle pipe can return zero bytes while remaining open. The server calls `ReadWithResult` when available and falls back to `IHandle.Read` for other backends. An SMB READ returns available data on a short read and `STATUS_END_OF_FILE` when the count is zero.
 
+Call `handle.ReadWithError(offset, buffer)` to get `(BytesRead, Error)` from a single read. A local file can supply both a prefix and `HandleReadExtensions.EndOfFile`. An idle open pipe returns zero with a null error. `handle.WriteWithResult(offset, buffer)` returns the write count and error. Both adapters preserve an explicit count from `HandleIoException` and pass the caller’s cancellation token to the handle.
+
 A custom handle can throw `HandleIoException(count, cause)` to report partial progress together with a storage error. For a READ whose cause includes `EndOfStreamException`, the server returns the reported prefix, even if the backend also reports another error. A zero-byte EOF returns `STATUS_END_OF_FILE`. Other read errors discard the staged bytes. WRITE maps the error to a status even when the backend already accepted a prefix. The backend's caller can inspect `BytesTransferred` and `InnerException`.
 
 ## Loopback checks

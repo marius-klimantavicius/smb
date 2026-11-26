@@ -406,7 +406,7 @@ internal sealed partial class ServerConnection
             // READ handles EOF before translating other backend errors, even when several causes are present.
             if (!HasCause<EndOfStreamException>(error))
                 return Error(output, ToStatus(error));
-            length = FindCause<HandleIoException>(error)?.BytesTransferred ?? 0;
+            length = BackendErrors.FindCause<HandleIoException>(error)?.BytesTransferred ?? 0;
             if (length > data.Length)
                 return Error(output, StatusInvalidParameter);
         }

@@ -172,6 +172,11 @@ static void LocalOperations()
     Check(file.ReadWithResult(1, buffer) == new HandleReadResult(2, true) && buffer[..2].SequenceEqual(new byte[] { 2, 3 }));
     Check(file.ReadWithResult(3, buffer) == new HandleReadResult(0, true));
     Check(file.ReadWithResult(3, []) == default);
+    buffer.Fill(0xff);
+    Check(file.ReadWithError(1, buffer) == (2, HandleReadExtensions.EndOfFile));
+    Check(buffer.SequenceEqual(new byte[] { 2, 3, 0xff }));
+    Check(file.ReadWithError(3, buffer) == (0, HandleReadExtensions.EndOfFile));
+    Check(file.ReadWithError(3, []) == (0, (Exception?)null));
     Throws<ArgumentOutOfRangeException>(() => file.ReadWithResult(-1, []));
     file.Close();
 
@@ -1319,6 +1324,7 @@ static void Pipes()
     Span<byte> output = stackalloc byte[2];
     Check(pipe.Read(900, output) == 0);
     Check(pipe.ReadWithResult(900, output) == default);
+    Check(pipe.ReadWithError(900, output) == (0, (Exception?)null));
     Check(pipe.Write(700, [1]) == 1);
     Check(pipe.Write(600, [8, 9, 10]) == 3);
     Check(pipe.Read(123, output[..1]) == 1 && output[0] == 10);
@@ -1352,6 +1358,7 @@ static void Pipes()
     pipe.Write(0, [5]);
     Check(pipe.Read(0, output) == 0);
     Check(pipe.ReadWithResult(0, output) == new HandleReadResult(0, true));
+    Check(pipe.ReadWithError(0, output) == (0, HandleReadExtensions.EndOfFile));
     Check(((IPipeProcessor)pipe).ProcessPipe([1]).SequenceEqual(new byte[] { 1 }));
 }
 

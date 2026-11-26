@@ -16,6 +16,8 @@ dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
 
 ## Read status and directory operations
 
+The standalone `IHandle.ReadWithError` checks use the same local file and pipe cases as `TestPortLocalReadAndMkdir` and `TestPortPipeReadStatus`. Reading a three-byte file from offset one into a three-byte buffer yields two bytes and EOF and preserves the third buffer byte. An idle open pipe yields zero and no error, and a closed pipe yields zero and EOF. The managed server tests also call the public adapter on a custom handle that returns a prefix together with a wrapped storage error. [Local and pipe checks](../Program.cs) · [Custom handle checks](../../Smb.Server.Tests/Program.cs)
+
 Copy `ordinary_operations_test.go` into `smb/vfs` in the pinned checkout. Run the Go test from that checkout and run the managed test from this repository's root. Both commands inherit a zero umask so the test can distinguish a directory requested with mode `0755` from one requested with mode `0777`.
 
 ```sh
