@@ -179,6 +179,98 @@ func TestPortLocalReadAndMkdir(t *testing.T) {
 	}
 }
 
+func TestPortCopyChunkOverlap(t *testing.T) {
+	const chunk = 65536
+	seed := make([]byte, chunk+8)
+	for i := range seed {
+		seed[i] = byte(i % 251)
+	}
+	block := seed[:chunk]
+	root := t.TempDir()
+	backend, err := vfs.NewLocalBackend(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name             string
+		initial          []byte
+		from, to, length int64
+		wantErr          error
+		wantPieces       [][]byte
+	}{
+		{"forward-overlap", seed, 0, 3, chunk + 3, nil, [][]byte{seed[:3], block, seed[chunk-3 : chunk], seed[chunk+6:]}},
+		{"backward-overlap", seed, 3, 0, chunk + 3, nil, [][]byte{seed[3 : chunk+6], seed[chunk+3:]}},
+		{"partial-final-read", seed, 4, 0, chunk + 8, io.EOF, [][]byte{seed[4:], seed[chunk+4:]}},
+		{"append-full-blocks", block, 0, chunk, 2*chunk + 3, nil, [][]byte{block, block, block, block[:3]}},
+		{"append-short-read", seed[:3], 0, 3, 6, io.EOF, [][]byte{seed[:3], seed[:3]}},
+		{"zero-length", seed[:3], 19, 24, 0, nil, [][]byte{seed[:3]}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			path := filepath.Join(root, tc.name)
+			if err := os.WriteFile(path, tc.initial, 0600); err != nil {
+				t.Fatal(err)
+			}
+			observer, err := backend.Open(ctx, vfs.OpenOptions{Path: tc.name, Disposition: vfs.DispositionOpen})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer observer.Close(ctx)
+			if err := backend.CopyChunk(ctx, tc.name, tc.from, tc.to, tc.length); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("copy returned %v, want %v", err, tc.wantErr)
+			}
+			want := bytes.Join(tc.wantPieces, nil)
+			stat, err := observer.Stat(ctx)
+			if err != nil || stat.Size != int64(len(want)) {
+				t.Fatalf("observer size = %d, %v, want %d", stat.Size, err, len(want))
+			}
+			visible := make([]byte, len(want))
+			if n, err := observer.Read(ctx, 0, visible); err != nil || n != len(want) || !bytes.Equal(visible, want) {
+				t.Fatalf("observer read = %d, %v, bytes match = %t", n, err, bytes.Equal(visible, want))
+			}
+			if disk, err := os.ReadFile(path); err != nil || !bytes.Equal(disk, want) {
+				t.Fatalf("disk read = %d bytes, %v, want %d matching bytes", len(disk), err, len(want))
+			}
+		})
+	}
+	if err := backend.CopyChunk(t.Context(), "missing", 19, 24, 0); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("zero length on missing file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat after zero length copy on missing file: %v", err)
+	}
+
+	path := filepath.Join(root, "read-only")
+	if err := os.WriteFile(path, []byte{17}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0400); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(path, 0600)
+	probe, openErr := os.OpenFile(path, os.O_WRONLY, 0)
+	if openErr == nil {
+		probe.Close()
+	} else if !errors.Is(openErr, os.ErrPermission) {
+		t.Fatal(openErr)
+	}
+	for _, length := range []int64{0, 1} {
+		var want error
+		if openErr != nil {
+			want = os.ErrPermission
+		} else if length > 0 {
+			want = io.EOF
+		}
+		if err := backend.CopyChunk(t.Context(), "read-only", 1, 0, length); !errors.Is(err, want) {
+			t.Fatalf("read-only copy length %d: %v, want %v", length, err, want)
+		}
+	}
+	if disk, err := os.ReadFile(path); err != nil || !bytes.Equal(disk, []byte{17}) {
+		t.Fatalf("read-only contents = %v, %v", disk, err)
+	}
+}
+
 func TestPortPipeReadStatus(t *testing.T) {
 	ctx := context.Background()
 	backend := vfs.NewPipeBackend()

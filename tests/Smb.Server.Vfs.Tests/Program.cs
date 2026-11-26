@@ -23,7 +23,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Directory enumeration after redirecting ancestor paths", EnumerationAncestorRedirect),
     ("Go filesystem search patterns", FilePatterns),
     ("Directory handle across rename and removal", DirectoryMetadata),
-    ("Same-file copy with short source", Copy),
+    ("Same-file copy with overlapping ranges and partial EOF", Copy),
     ("Local backend root replacement", RootReplacement),
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
@@ -821,6 +821,79 @@ static void Copy()
     Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 1, 2, 3, 1, 2, 6 }));
     Throws<EndOfStreamException>(() => backend.CopyChunk("copy", 5, 0, 2));
     Check(File.ReadAllBytes(path)[0] == 6);
+
+    const int chunk = 65536;
+    byte[] seed = new byte[chunk + 8];
+    for (int i = 0; i < seed.Length; i++)
+        seed[i] = (byte)(i % 251);
+
+    // Build expected bytes from the original seed, including the bytes reread after the first write.
+    CheckCopy("forward-overlap", seed, 0, 3, chunk + 3, false,
+        [.. seed[..3], .. seed[..chunk], .. seed[(chunk - 3)..chunk], .. seed[(chunk + 6)..]]);
+    CheckCopy("backward-overlap", seed, 3, 0, chunk + 3, false,
+        [.. seed[3..(chunk + 6)], .. seed[(chunk + 3)..]]);
+    CheckCopy("partial-final-read", seed, 4, 0, chunk + 8, true,
+        [.. seed[4..], .. seed[^4..]]);
+    byte[] block = seed[..chunk];
+    CheckCopy("append-full-blocks", block, 0, chunk, 2 * chunk + 3, false,
+        [.. block, .. block, .. block, .. block[..3]]);
+    CheckCopy("append-short-read", seed[..3], 0, 3, 6, true, [0, 1, 2, 0, 1, 2]);
+    CheckCopy("zero-length", seed[..3], 19, 24, 0, false, [0, 1, 2]);
+    Throws<FileNotFoundException>(() => backend.CopyChunk("missing", 19, 24, 0));
+    Check(!File.Exists(Path.Combine(root.Path, "missing")));
+
+    string readOnlyPath = Path.Combine(root.Path, "read-only");
+    File.WriteAllBytes(readOnlyPath, [17]);
+    var attributes = File.GetAttributes(readOnlyPath);
+    File.SetAttributes(readOnlyPath, attributes | FileAttributes.ReadOnly);
+    try
+    {
+        bool writable;
+        try
+        {
+            using var probe = File.OpenHandle(readOnlyPath, FileMode.Open, FileAccess.Write);
+            writable = true;
+        }
+        catch (UnauthorizedAccessException) { writable = false; }
+
+        if (writable) // A privileged process may write a read-only file.
+        {
+            backend.CopyChunk("read-only", 1, 0, 0);
+            Throws<EndOfStreamException>(() => backend.CopyChunk("read-only", 1, 0, 1));
+        }
+        else
+        {
+            Throws<UnauthorizedAccessException>(() => backend.CopyChunk("read-only", 1, 0, 0));
+            Throws<UnauthorizedAccessException>(() => backend.CopyChunk("read-only", 1, 0, 1));
+        }
+        Check(File.ReadAllBytes(readOnlyPath).SequenceEqual(new byte[] { 17 }));
+    }
+    finally
+    {
+        File.SetAttributes(readOnlyPath, attributes);
+    }
+
+    void CheckCopy(string name, byte[] initial, int from, int to, int length, bool expectEof, byte[] expected)
+    {
+        string copyPath = Path.Combine(root.Path, name);
+        File.WriteAllBytes(copyPath, initial);
+        IHandle observer = backend.Open(new(name, CreateDisposition.Open));
+        try
+        {
+            if (expectEof)
+                Throws<EndOfStreamException>(() => backend.CopyChunk(name, from, to, length));
+            else
+                backend.CopyChunk(name, from, to, length);
+            byte[] visible = new byte[expected.Length];
+            if (observer.Stat().Size != expected.Length || observer.Read(0, visible) != expected.Length ||
+                !visible.AsSpan().SequenceEqual(expected) || !File.ReadAllBytes(copyPath).AsSpan().SequenceEqual(expected))
+                throw new InvalidDataException($"Unexpected bytes or file size after {name}.");
+        }
+        finally
+        {
+            observer.Close();
+        }
+    }
 }
 
 static void RootReplacement()
