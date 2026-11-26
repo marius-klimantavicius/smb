@@ -75,14 +75,23 @@ internal static class LocalChangeNotifications
         // Let the timestamp-only change span a poll. An unexpected completion will precede the size control.
         await Task.Delay(TimeSpan.FromMilliseconds(800));
         await peer.WriteAsync(fileId, " two"u8.ToArray(), offset: 3);
-        CheckRecord(await peer.ReceiveAsync(), size, 3, "new.txt");
+        // NTFS directory enumeration can report the previous size until the writer closes.
+        var close = peer.Build(CmdClose, Peer.CloseBody(fileId));
+        peer.Signer!.SignClient(close);
+        await peer.WritePacketAsync(close);
+        first = await peer.ReceiveAsync();
+        second = await peer.ReceiveAsync();
+        if (first.Header.Command != CmdClose)
+            (first, second) = (second, first);
+        Check(first.Header.Command == CmdClose && first.Header.Status == StatusSuccess &&
+            first.Header.MessageId == ReadUInt64LittleEndian(close.AsSpan(24)), "writer close");
+        CheckRecord(second, size, 3, "new.txt");
 
         File.WriteAllText(Path.Combine(source, "control.txt"), "");
         CheckRecord(await peer.ReceiveAsync(), sourceSize, 1, "control.txt");
         File.WriteAllText(Path.Combine(destination, "control.txt"), "");
         CheckRecord(await peer.ReceiveAsync(), metadata, 1, "control.txt");
 
-        await peer.CloseAsync(fileId);
         await peer.CloseAsync(sourceId);
         await peer.CloseAsync(destinationId);
         Console.WriteLine("Cross-directory move, timestamp-only update, size change and filter controls passed.");
