@@ -37,7 +37,8 @@ func run() error {
 	dialer := smb2.Dialer{Initiator: account}
 	pages := len(os.Args) == 3 && os.Args[2] == "directory-pages"
 	reads := len(os.Args) == 3 && os.Args[2] == "directory-reads"
-	if pages || reads {
+	multi := len(os.Args) == 3 && os.Args[2] == "multi-share"
+	if pages || reads || multi {
 		dialer.Negotiator.SpecifiedDialect = 0x0302
 	}
 	matrix := len(os.Args) == 4
@@ -68,6 +69,9 @@ func run() error {
 		return err
 	}
 	session = session.WithContext(ctx)
+	if multi {
+		return multiShare(ctx, session)
+	}
 
 	stage("mount")
 	share, err := session.Mount(`\\127.0.0.1\share`)
@@ -150,6 +154,34 @@ func run() error {
 		fmt.Fprintln(os.Stderr, err)
 	}
 	stage("complete")
+	return nil
+}
+
+func multiShare(ctx context.Context, session *smb2.Session) error {
+	names := []string{"documents", "media", "scratch"}
+	shares := make([]*smb2.Share, 0, len(names))
+	for _, name := range names {
+		share, err := session.Mount(name)
+		if err != nil {
+			return err
+		}
+		shares = append(shares, share.WithContext(ctx))
+	}
+	for i, share := range shares {
+		data, err := share.ReadFile("seed.txt")
+		if err != nil {
+			return err
+		}
+		if string(data) != names[i] {
+			return fmt.Errorf("%s: seed belongs to %q", names[i], data)
+		}
+		if err := share.WriteFile("output.txt", data, 0644); err != nil {
+			return err
+		}
+		if err := share.Umount(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

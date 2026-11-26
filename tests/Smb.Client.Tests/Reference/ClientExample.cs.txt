@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Client;
 
+bool multi = args is [_, "multi-share"];
 bool pages = args is [_, "directory-pages"];
 bool reads = args is [_, "directory-reads"];
 bool matrix = args.Length == 3;
@@ -20,7 +21,7 @@ try
             SpecifiedDialect = args switch
             {
                 [_, var dialect, _] => (SmbDialect)Convert.ToUInt16(dialect, 16),
-                [_, "directory-pages" or "directory-reads"] => SmbDialect.Smb302,
+                [_, "directory-pages" or "directory-reads" or "multi-share"] => SmbDialect.Smb302,
                 _ => SmbDialect.Default
             },
             RequireMessageSigning = matrix && args[2] == "required"
@@ -31,6 +32,22 @@ try
     await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
     if (session.IsGuest)
         throw new InvalidOperationException("Expected an authenticated session.");
+
+    if (multi)
+    {
+        var mounts = new List<(string Name, SmbShare Share)>();
+        foreach (string name in new[] { "documents", "media", "scratch" })
+            mounts.Add((name, await session.MountAsync(name, token)));
+        foreach (var (name, mounted) in mounts)
+        {
+            byte[] seed = await mounted.ReadFileAsync("seed.txt", token);
+            if (System.Text.Encoding.UTF8.GetString(seed) != name)
+                throw new InvalidOperationException($"Unexpected seed file on {name}");
+            await mounted.WriteFileAsync("output.txt", seed, cancellationToken: token);
+            await mounted.UnmountAsync(token);
+        }
+        return 0;
+    }
 
     Stage("mount");
     SmbShare share = await session.MountAsync(@"\\127.0.0.1\share", token);

@@ -38,3 +38,7 @@ On 2026-11-26, managed revision `f1cd3a17995610ec968a8c842256876fc6c1265d` (.NET
 | Managed | Both clients completed the same file operations, tree disconnect and LOGOFF. | All four received the same SESSION_SETUP rejection before TREE_CONNECT. |
 
 Every successful SESSION_SETUP response was signed with session flags zero. The runner found the backing directory empty after each of the 16 connections.
+
+## Multiple disk shares
+
+Run `python3 tests/Smb.Client.Tests/Reference/run-client-example.py --multi-share` to compare the pinned Go and managed multi-share examples on loopback. Each client mounts `documents`, `media` and `scratch` on one authenticated SMB 3.0.2 session before starting file I/O. Every share contains a `seed.txt` with different bytes. The client copies its contents to `output.txt` and disconnects that tree while the remaining trees are still mounted. The runner checks both files in each backing directory for all four client/server pairings.

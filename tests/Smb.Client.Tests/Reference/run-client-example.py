@@ -446,6 +446,29 @@ def run_custom_auth(scratch, clients, hosts, users_file):
                     asyncio.run(check_custom_account(host, client, program, port, account, root, proxy))
 
 
+def run_multi_share(scratch, clients, hosts):
+    shares = {"docs": "documents", "media": "media", "scratch": "scratch"}
+    for host, command in hosts.items():
+        for client, client_command in clients.items():
+            fixture = scratch / f"{host}-{client}-shares"
+            fixture.mkdir()
+            flags = ["-addr", "127.0.0.1:0"]
+            for flag, share in shares.items():
+                root = fixture / share
+                root.mkdir()
+                (root / "seed.txt").write_bytes(share.encode())
+                flags.extend(["-" + flag, str(root)])
+            with listen(command + flags, fixture / "server.log") as port:
+                run(client_command + [port, "multi-share"])
+            for share in shares.values():
+                root = fixture / share
+                if sorted(p.name for p in root.iterdir()) != ["output.txt", "seed.txt"]:
+                    raise RuntimeError(f"{host}/{client}/{share}: unexpected share contents")
+                if (root / "seed.txt").read_bytes() != share.encode() or (root / "output.txt").read_bytes() != share.encode():
+                    raise RuntimeError(f"{host}/{client}/{share}: disk content differs")
+            print(f"{client} on {host}: three mounted shares matched their independent disk contents", flush=True)
+
+
 def run_directory_pages(scratch, clients, hosts):
     proxy = runpy.run_path(str(REPO / "docs/interop/Linux/observe.py"))["proxy"]
     # Fixed-length names produce 400-byte FILE_DIRECTORY_INFORMATION records.
@@ -639,6 +662,7 @@ def version(command, **options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     matrix = parser.add_mutually_exclusive_group()
+    matrix.add_argument("--multi-share", action="store_true", help="verify three disk shares on a single session")
     matrix.add_argument("--custom-auth", action="store_true", help="verify both hosts with the pinned JSON accounts")
     matrix.add_argument("--directory-pages", action="store_true", help="verify large listings against both servers and Samba")
     matrix.add_argument("--directory-reads", action="store_true", help="compare mixed directory reads on a local share")
@@ -682,6 +706,8 @@ def main():
         consumer = build_consumer(scratch, repo)
         clients = {"go": [str(go_client)], "managed": ["dotnet", str(consumer)]}
         mode = "custom-auth" if args.custom_auth else "ntlm-auth"
+        if args.multi_share:
+            mode = "multi-share"
         managed_host = ["dotnet", str(host_dll), mode]
         if args.directory_reads:
             run_directory_reads(scratch, clients, managed_host)
@@ -697,6 +723,8 @@ def main():
             report = run_matrix(scratch, args.matrix, clients, hosts, revision, args.handshake_audit)
             if args.verify:
                 return verify_matrix(report)
+        elif args.multi_share:
+            run_multi_share(scratch, clients, hosts)
         elif args.custom_auth:
             run_custom_auth(scratch, clients, hosts, server / "examples/custom-auth/users.json")
         elif args.directory_pages:
