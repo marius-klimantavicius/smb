@@ -305,6 +305,16 @@ static async Task BackendFailures()
     var data = await client.ReadAsync(fileId, 1, offset: 1);
     Check(data.Body[16..].SequenceEqual(new byte[] { 0x33 }));
 
+    var eofFile = await client.CreateAsync("read-status", FileOpen);
+    var eofId = new WireId(eofFile.Body[64..80]);
+    var shortRead = await client.ReadAsync(eofId, 8);
+    Check(shortRead.Body[16..].SequenceEqual("ab"u8));
+    await client.ReadAsync(eofId, 8, offset: 2, expectedStatus: StatusEndOfFile);
+    await client.ReadAsync(eofId, 8, offset: 3, expectedStatus: StatusObjectNameNotFound);
+    var failedAfterCopy = await client.ReadAsync(eofId, 8, offset: 4, expectedStatus: StatusObjectNameNotFound);
+    Check(failedAfterCopy.Body.Length == 8 && ReadUInt32LittleEndian(failedAfterCopy.Body[4..]) == 0);
+    await client.CloseAsync(eofId);
+
     var directory = await client.CreateAsync("", FileOpen);
     var directoryId = new WireId(directory.Body[64..80]);
     await client.DirectoryAsync(directoryId, "retryable", StatusAccessDenied);
@@ -522,8 +532,26 @@ internal sealed class CustomErrorBackend : IBackend
 
     private static IOException Context(Exception cause) => new("Opening backend file failed.", new IOException("Storage error.", cause));
 
-    private sealed class Handle(string path) : IHandle, IPipeProcessor
+    private sealed class Handle(string path) : IReadResultHandle, IPipeProcessor
     {
+        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
+        {
+            if (path != "read-status")
+                return new(Read(offset, buffer, cancellationToken), false);
+            if (offset == 0)
+            {
+                var final = "ab"u8[..Math.Min(2, buffer.Length)];
+                final.CopyTo(buffer);
+                return new(final.Length, true);
+            }
+            var missing = new FileNotFoundException();
+            if (offset == 2)
+                throw Context(new AggregateException(missing, new EndOfStreamException()));
+            if (offset == 4)
+                "xy"u8[..Math.Min(2, buffer.Length)].CopyTo(buffer);
+            throw Context(missing);
+        }
+
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             if (offset == 0)

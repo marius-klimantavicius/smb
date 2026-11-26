@@ -2,6 +2,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -22,6 +23,8 @@ type contextualErrorBackend struct{}
 func (contextualErrorBackend) Open(_ context.Context, opts vfs.OpenOptions) (vfs.Handle, error) {
 	var cause error
 	switch opts.Path {
+	case "read-status":
+		return portReadStatusHandle{}, nil
 	case "missing", "missing-directory":
 		cause = fs.ErrNotExist
 	case "exists":
@@ -42,6 +45,29 @@ func (contextualErrorBackend) Open(_ context.Context, opts vfs.OpenOptions) (vfs
 		cause = errors.New("backend unavailable")
 	}
 	return nil, &fs.PathError{Op: "open", Path: opts.Path, Err: fmt.Errorf("storage: %w", cause)}
+}
+
+// An EOF can arrive alongside a storage error, with or without final data.
+type portReadStatusHandle struct{ vfs.Handle }
+
+func (portReadStatusHandle) Stat(context.Context) (vfs.FileInfo, error) {
+	return vfs.FileInfo{Name: "read-status", Size: 2}, nil
+}
+
+func (portReadStatusHandle) Close(context.Context) error { return nil }
+
+func (portReadStatusHandle) Read(_ context.Context, offset int64, p []byte) (int, error) {
+	err := fmt.Errorf("storage: %w", errors.Join(fs.ErrNotExist, io.EOF))
+	switch offset {
+	case 0:
+		return copy(p, "ab"), err
+	case 2:
+		return 0, err
+	case 4:
+		return copy(p, "xy"), fs.ErrNotExist
+	default:
+		return 0, fs.ErrNotExist
+	}
 }
 
 func TestPortWrappedBackendStatus(t *testing.T) {
@@ -79,4 +105,30 @@ func TestPortWrappedBackendStatus(t *testing.T) {
 			t.Errorf("CREATE %q: command %d message %d status %#x, want message %d status %#x", tc.path, h.Command, h.MessageId, h.Status, id, tc.status)
 		}
 	}
+
+	send := func(req []byte, id uint64, status uint32) []byte {
+		t.Helper()
+		binary.LittleEndian.PutUint64(req[24:], id)
+		mustWrite(t, fc, req)
+		h, reply := readReply(t, fc)
+		if h.Status != status || h.MessageId != id {
+			t.Fatalf("command %d: status %#x message %d, want %#x message %d", h.Command, h.Status, h.MessageId, status, id)
+		}
+		return reply[wire.HeaderSize:]
+	}
+	opened := send(buildCreate(session, tree, "read-status", wire.FileOpen), 20, wire.StatusSuccess)
+	var fid [16]byte
+	copy(fid[:], opened[64:80])
+	data := send(buildRead(session, tree, fid, 0, 8), 21, wire.StatusSuccess)
+	if !bytes.Equal(data[16:], []byte("ab")) || binary.LittleEndian.Uint32(data[4:]) != 2 {
+		t.Fatalf("final read data: %x", data)
+	}
+	send(buildRead(session, tree, fid, 2, 8), 22, wire.StatusEndOfFile)
+	send(buildRead(session, tree, fid, 3, 8), 23, wire.StatusObjectNameNotFound)
+	failed := send(buildRead(session, tree, fid, 4, 8), 24, wire.StatusObjectNameNotFound)
+	if len(failed) != 8 || binary.LittleEndian.Uint32(failed[4:]) != 0 {
+		t.Fatalf("failed READ returned data: %x", failed)
+	}
+	send(buildClose(session, tree, fid), 25, wire.StatusSuccess)
+
 }

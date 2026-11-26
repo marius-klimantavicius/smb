@@ -396,7 +396,8 @@ internal sealed partial class ServerConnection
         }
         catch (Exception error) when (IsBackendError(error, cancellationToken))
         {
-            return Error(output, ToStatus(error));
+            // READ handles EOF before translating other backend errors, even when several causes are present.
+            return Error(output, HasCause<EndOfStreamException>(error) ? StatusEndOfFile : ToStatus(error));
         }
         if (length == 0)
             return Error(output, StatusEndOfFile);
