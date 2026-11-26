@@ -1,0 +1,52 @@
+# libsmb2 file operations at `bc01904`
+
+The managed host and Samba completed signed and encrypted rename, unlink, and readback for existing files. The managed host still failed path and handle stat, and libsmb2 could not consume the compound replies for missing files. Pinned Go failed at different stages for some of those operations. All profiles verified a 2,097,152-byte upload, explicit FLUSH and readback against the backing file. The SHA-256 was `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`.
+
+## Client results
+
+The comparison used libsmb2 v6.0.0 (`b9444620ba7f26ed216a663bf2282a9427e36c36`), managed `bc01904` (.NET SDK 10.0.114, runtime 10.0.14), Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` (Go 1.26.0), and standalone Samba 4.22.10 (Alpine package `4.22.10-r0`). The 84 operations used fresh SMB 3.0.2 NTLMv2 sessions over ephemeral loopback observers and disposable disk shares. The signed profile required signing on the client. Repeating against the managed host with server-required signing gave the same outcomes. In the encrypted profile the client requested sealing and the servers required encryption. The observer saw transforms in both directions. [Client wrapper](libsmb2-client.c) · [Observer](observe.py) · [Samba control setup](../../../tests/Smb.Client.Tests/Reference/run-client-example.py)
+
+| Operation | Managed signed | Managed encrypted | Go signed | Go encrypted | Samba signed and encrypted |
+| --- | --- | --- | --- | --- | --- |
+| Handle `fstat`, existing | `EINVAL` | `EINVAL` | `EINVAL` | `EINVAL` | 2,097,152 bytes |
+| Path `stat`, existing | Query crosses command boundary | Decode failure | Error body parse failure | Decode failure | 2,097,152 bytes |
+| Rename, existing | Success | Success | Error body parse failure | Decode failure | Success |
+| Unlink, existing | Success | Success | Error body parse failure | Success | Success |
+| Stat or rename, missing | Error body parse failure | Decode failure | Error body parse failure | Decode failure | `ENOENT` |
+| Unlink, missing | 12-second timeout | Decode failure | Error body parse failure | Decode failure | `ENOENT` |
+
+All successful renames moved the file and preserved its hash. Go left the original file and hash in place after each failed rename and its failed signed unlink. A fresh get verified the bytes at the resulting name after the rename attempt. After each successful unlink and on an independently absent path, standalone get surfaced `STATUS_OBJECT_NAME_NOT_FOUND` from CREATE on all hosts. The wrapper reports that open failure as `-EIO`. The missing-file compounds never changed the share. The harness removed the one original file left after signed Go unlink and verified every share was empty.
+
+## Response differences
+
+Values in parentheses are command start and total byte extent measured from the SMB2 frame start. The extent of each nonfinal command is its `NextCommand`. Final commands set `NextCommand` to zero. In a separate repeat, a diagnostic libsmb2 build recorded the inner response headers after AES-CCM authentication succeeded and before parsing. All 84 client outcomes repeated. The client uses the same `Failed to decrypyt pdu` message when decryption or subsequent decoding fails. Every encrypted failure in the table reached decoding. [libsmb2 transform reader](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/smb3-seal.c#L127-L159) · [libsmb2 socket reader](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/socket.c#L665-L677)
+
+| Call | Host and protection | Response commands and statuses |
+| --- | --- | --- |
+| Existing stat | Managed, both | CREATE `(0,160)`, QUERY_INFO `(160,160)`, CLOSE `(320,124)`, all success |
+| Existing rename | Managed, both | CREATE `(0,160)`, SET_INFO `(160,72)`, CLOSE `(232,124)`, all success |
+| Existing unlink | Managed both, Go encrypted | CREATE `(0,160)`, CLOSE `(160,124)`, both success |
+| Existing stat or rename | Go encrypted | CREATE `(0,160)` success, QUERY_INFO or SET_INFO `(160,72)` and CLOSE `(232,64)` return `STATUS_INVALID_HANDLE` |
+| Existing or missing stat, rename, or unlink | Go signed | Every command returns a 64-byte header with `STATUS_ACCESS_DENIED` |
+| Missing stat or rename | Managed both, Go encrypted | CREATE `(0,72)`, QUERY_INFO or SET_INFO `(72,64)`, CLOSE `(136,64)`, all `STATUS_OBJECT_NAME_NOT_FOUND` |
+| Missing unlink | Managed both, Go encrypted | CREATE `(0,72)`, CLOSE `(72,64)`, both `STATUS_OBJECT_NAME_NOT_FOUND` |
+| Existing stat | Samba, both | CREATE `(0,152)`, QUERY_INFO `(152,200)`, CLOSE `(352,128)`, all success |
+| Existing rename or unlink | Samba, both | CREATE `(0,152)`, SET_INFO `(152,72)` for rename only, CLOSE `(224,128)` for rename or `(152,128)` for unlink, all success |
+| Missing stat, rename, or unlink | Samba, both | Every command occupies 80 bytes and returns `STATUS_OBJECT_NAME_NOT_FOUND` with an SMB2 ERROR body |
+
+- Managed and Go return `STATUS_INVALID_PARAMETER` for the standalone `fstat` QUERY_INFO. It carries StructureSize 41 in a 40-byte body with no input buffer. Both standalone parsers require 41 actual body bytes. Samba accepts it and returns 124 bytes of `FileAllInformation` at offset 72. [Managed parser](../../../src/Smb.Wire/FileOperations.cs) · [Go parser](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/wire/fileops.go#L323-L337)
+- Managed existing path stat reaches QUERY_INFO and reports offset 232 and length 84. The data begins 72 bytes into QUERY_INFO, but libsmb2 interprets 232 from that command's header and rejects the reported end of 316 against the command's extent of 160. Samba reports offset 72 and length 124, so the data end of 196 fits in the command's extent of 200. [QUERY_INFO response](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/3b1b3598-a898-44ca-bfac-2dcae065247f) · [Pinned frame-relative replay](../../../tests/Smb.Server.Tests/Reference/README.md#directory-pages-and-compound-query-offsets)
+- The skipped managed and Go replies after a missing-file CREATE carry only the 64-byte header. For stat and rename the parser reads the beginning of CLOSE as the intermediate error body. For unlink it reaches the end of a two-command reply while waiting for the final error body. The signed managed unlink timed out externally. For encrypted unlink the parser returned an end-of-input error immediately after the valid transform opened. [SMB2 ERROR response](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d4da8b67-c180-47e3-ba7a-d24214ac4aaa)
+- Go verifies a signed first command over the remainder of the frame and denies these compounds. After decrypting an existing-file stat or rename, Go executes CREATE but substitutes the related FileId at byte 72, while the QUERY_INFO and SET_INFO parsers read it at byte 88 and byte 80 respectively. CLOSE is then skipped. Unlink uses CREATE with delete-on-close and a related CLOSE, whose FileId does start at byte 72. The managed server already handles the signature boundary and these FileId positions. [Go compound loop](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go#L301-L438) · [Go file operation parsers](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/wire/fileops.go#L323-L367)
+
+## Compatibility decision
+
+A temporary managed build tested four changes together. It accepted the fixed 40-byte QUERY_INFO body with empty input when final or standalone, made the QUERY_INFO result offset command-relative, completed the 84-byte `FileAllInformation` with the remaining 16 bytes including an empty name, and added an eight-byte ERROR body to skipped related commands. Across the three managed profiles and 36 calls, existing path and handle stat returned 2,097,152 bytes, missing stat, rename, and unlink returned `ENOENT`, and existing rename, unlink and readback still passed. The same per-command signing and session encryption checks ran in the trial. [FileAllInformation layout](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/95f3056a-ebc1-4f5d-b938-3f68a44677a6) · [SMB file information handling](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d64e0451-64a2-425a-848e-52a7dddab7b9)
+
+The release decision is whether to approve those changes to pinned Go's observable request acceptance and response bytes. For the measured cases, the trial changed standalone QUERY_INFO from an error to a 172-byte success response, changed compound QUERY_INFO from offset 232 and length 84 to offset 72 and length 100, and expanded skipped commands from 64 to 72 bytes. The existing compatibility fixtures pin the request minimum, the frame-relative offset, and the 64-byte skipped reply. The release gate remains open under the porting plan's requirement for a separate deliberate compatibility decision and fixture. The Release build, all nine Linux SMB suites, and the pinned Go server replay passed on `bc01904`. [Porting policy](../../../PORTING-PLAN.md#deliverables-and-baselines) · [Request minimum](../../../tests/Smb.Server.Tests/Reference/README.md#successful-related-file-compounds) · [Pinned response layout](../../../tests/Smb.Server.Tests/Reference/README.md#directory-pages-and-compound-query-offsets)
+
+## Reproduction
+
+Use the [existing file-service recipe](file-service-0cd490b.md#reproduction-and-cleanup) with its signed and encrypted options. Run the pinned Go `ntlm-auth` and `encrypted` examples and the matching managed host modes with `--dialect 0302`. Use the standalone Samba helper above with `server-signing` and `encryption`. Each call uses the loopback observer port and a fresh connection through the wrapper.
+
+Upload `payload.bin` with `put-flush`, then run `fstat` and `stat` on it. Run `stat`, `rename` to `unused.bin`, and `unlink` on `missing.bin`. Read both paths. Rename `payload.bin` to `renamed.bin`, read and unlink the name that exists, then read that same name again. Compare the upload, readback and backing file bytes at each successful step. Use an external 12-second timeout and record the command's exit status and stderr. For the transform diagnostic, record only the decoded response command, status, segment extent, and query offset and length after the library's authenticated decrypt and before its call to `smb2_read_from_buf`.

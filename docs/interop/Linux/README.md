@@ -8,6 +8,8 @@ The 2026-11-26 rerun reproduced the shared kernel and Kerberos failures and veri
 
 The rerun at `0cd490b` exercised explicit FLUSH, handle and path metadata, rename, and delete across kernel CIFS, `smbclient`, and libsmb2 with signed and encrypted NTLMv2. [File operation results and transfer hashes](file-service-0cd490b.md)
 
+At `bc01904`, the libsmb2 rerun compared existing and missing paths and decoded encrypted replies after authentication. It verified existing-file rename, unlink and readback on the managed host under both protection profiles. A temporary build resolved the remaining stat and missing-file failures by changing pinned wire behavior. [Current matrix and compatibility decision](libsmb2-file-operations-bc01904.md)
+
 ## Builds and fixture
 
 | Component | Version or source |
