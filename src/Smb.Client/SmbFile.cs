@@ -216,6 +216,21 @@ public sealed partial class SmbFile : Stream
     public Task<long> SeekAsync(long offset, SeekOrigin origin, CancellationToken cancellationToken = default) =>
         SeekWithScopeAsync(offset, origin, requireOpen: false, cancellationToken);
 
+    /// <summary>Returns the new file position or the pinned client's pair of -1 and a seek error.</summary>
+    /// <remarks>A successful seek can also reach -1. Per-call cancellation and disposal throw.</remarks>
+    public async Task<(long Position, SmbPathException? Error)> SeekWithResultAsync(long offset, SeekOrigin origin,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return (await SeekAsync(offset, origin, cancellationToken).ConfigureAwait(false), null);
+        }
+        catch (SmbPathException error) when (IsResultError(error, cancellationToken))
+        {
+            return (-1, error);
+        }
+    }
+
     private async Task<long> SeekWithScopeAsync(long offset, SeekOrigin origin, bool requireOpen,
         CancellationToken cancellationToken)
     {

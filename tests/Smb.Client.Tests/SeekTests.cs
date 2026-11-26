@@ -41,6 +41,10 @@ internal static partial class ResponseBufferTests
         await sync;
 
         await ExpectInvalidOriginAsync(file, token);
+        var invalidOrigin = await file.SeekWithResultAsync(50, (SeekOrigin)3, token);
+        if (invalidOrigin.Position != -1 || invalidOrigin.Error is not
+            { Operation: "seek", Path: name, InnerException: ArgumentOutOfRangeException { ParamName: "origin" } })
+            throw new InvalidOperationException("Invalid seek origin lost its position or path error.");
         try
         {
             stream.Seek(50, (SeekOrigin)3);
@@ -99,6 +103,11 @@ internal static partial class ResponseBufferTests
             await live.SeekAsync(-2, SeekOrigin.Current, token) != 3)
             throw new InvalidOperationException("Expected local seeks to work on an open file with a canceled share context.");
         await ExpectCanceledAsync(live.SeekAsync(0, SeekOrigin.End, token));
+        var canceledEnd = await live.SeekWithResultAsync(0, SeekOrigin.End, token);
+        if (canceledEnd.Position != -1 || !IsCancellation(canceledEnd.Error?.InnerException) ||
+            await live.SeekAsync(0, SeekOrigin.Current, token) != 3)
+            throw new InvalidOperationException("Canceled end-relative seek lost its error or moved the file position.");
+        await ExpectCanceledAsync(live.SeekWithResultAsync(0, SeekOrigin.Begin, perCall.Token));
 
         Stream liveStream = live;
         liveStream.Position = 5;
@@ -140,6 +149,7 @@ internal static partial class ResponseBufferTests
         await ExpectDisposedAsync(file.SeekAsync(0, SeekOrigin.Begin, token));
         await ExpectDisposedAsync(file.SeekAsync(0, SeekOrigin.Current, token));
         await ExpectDisposedAsync(file.SeekAsync(0, SeekOrigin.End, token));
+        await ExpectDisposedAsync(file.SeekWithResultAsync(0, SeekOrigin.End, token));
         await ExpectDisposedAsync(file.SyncAsync(token));
 
         close = live.DisposeAsync().AsTask();

@@ -162,7 +162,15 @@ try
 
     await CheckCountedCopiesAsync(file, token);
 
+    var beforeStart = await file.SeekWithResultAsync(-1, SeekOrigin.Begin, token);
+    if (beforeStart.Position != -1 || beforeStart.Error is not null)
+        throw new InvalidOperationException("A successful seek to -1 returned an error.");
     await file.CloseAsync(token);
+    var closedSeek = await file.SeekWithResultAsync(0, SeekOrigin.End, token);
+    if (closedSeek.Position != -1 || closedSeek.Error is not
+        { Operation: "seek", Path: name, InnerException: SmbResponseException { Status: 0xC0000008 } })
+        throw new InvalidOperationException("The packaged seek lost its failure position or server status.");
+    await file.SeekAsync(0, SeekOrigin.Begin, token);
     SmbReadResult closed = await file.ReadWithResultAsync(readback, token);
     if (closed is not { BytesRead: 0, Error: SmbPathException
         { Operation: "read", Path: name, InnerException: SmbResponseException { Status: 0xC0000008 } } })
