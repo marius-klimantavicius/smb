@@ -28,6 +28,18 @@ Six RFC 3962 appendix B vectors verify raw AES ciphertext and next IV across par
 
 An independent AES-GCM implementation in the test assembly exercises the public `IEncryptionType` contract with an unregistered ID. The test covers key generation, opaque string-to-key parameters, the generic derivation and hash helpers, checksums, authenticated envelope round trips and rejection of invalid tags and mismatched identifiers. [Extension tests](../PinnedCryptoExtensionTests.cs)
 
+## Standalone RFC 3961 derivation
+
+All nine published DES3 derivation rows exercise both standalone helpers alongside the existing built-in operations. A synthetic profile in the Go oracle and the NuGet consumer uses a 17-bit cipher block and a 57-bit seed. The input `00ff80` folds to `4ab5`. Three encryptions yield `a10181a20282a3` after truncation, with each full three-byte ciphertext passed into the next call. The checks also cover the initial encryption for a sub-byte seed length, a seed buffer independent of the ciphertext, and transfer of the key buffer from `RandomToKey`. `DeriveKey` calls the profile's own `DeriveRandom` and skips `RandomToKey` on failure. [DES3 assertions](../PinnedRfc3961Tests.cs) · [Go oracle](rfc3961_derivation_oracle.go) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+The Go oracle also checks a first-call error that returns seven zero bytes alongside the error, and a feedback-call error that Go discards while consuming its ciphertext. The consumer verifies that the managed helper propagates the callback exception in either round. An empty ciphertext while the seed still needs bytes also raises an exception in the managed helper.
+
+Run from the pinned Go checkout's `v8/` directory.
+
+```sh
+go run -mod=readonly /path/to/smb/tests/Kerberos.Tests/Reference/rfc3961_derivation_oracle.go
+```
+
 ## N-fold bit counts
 
 The pinned Go implementation uses the requested bit count for the least common multiple and adds chunks of `bits / 8` bytes. The managed suite checks a binary input at aligned and nonaligned lengths, including counts from 1 to 7 that return zero bytes. The NuGet consumer checks that folding `012345` to 64 and 65 bits yields the distinct eight-byte outputs `be072631276b1955` and `60e7e8a1c2b5f3c0`. It also checks the managed exceptions for empty input and nonpositive lengths. [Pinned Go implementation](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc3961/nfold.go) · [Managed assertions](../PinnedRfc3961Tests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)

@@ -108,6 +108,7 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
     throw new InvalidOperationException("Unexpected Kerberos mechanism token identifiers.");
 
 CheckCryptoPrimitives();
+CheckRfc3961Derivation();
 CheckCommonChecksum();
 CheckFlagBatches(args[0]);
 CheckKeyGeneration(args[0]);
@@ -749,6 +750,63 @@ static void CheckPasswordKeys(string fixtures)
         throw new InvalidOperationException("Unexpected result for a PBKDF2 count outside Int32.", countError);
 }
 
+static void CheckRfc3961Derivation()
+{
+    IEncryptionType des = KerberosCryptography.GetProfile(EncryptionType.Des3CbcSha1);
+    byte[] desKey = Convert.FromHexString("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92");
+    byte[] usage = [0, 0, 0, 1, 0x55];
+    Bytes(Convert.FromHexString("935079d14490a75c3093c4a6e8c3b049c71e6ee705"),
+        KerberosCryptography.DeriveRfc3961Random(des, desKey, usage));
+    Bytes(Convert.FromHexString("925179d04591a79b5d3192c4a7e9c289b049c71f6ee604cd"),
+        KerberosCryptography.DeriveRfc3961Key(des, desKey, usage));
+
+    byte[] key = [0xff, 9, 0x80, 0, 0xff];
+    byte[] label = [1, 0, 0xff, 0x80, 2];
+    byte[] Random(IEncryptionType profile) => KerberosCryptography.DeriveRfc3961Random(profile, key.AsSpan(1, 3), label.AsSpan(1, 3));
+    byte[] Key(IEncryptionType profile) => KerberosCryptography.DeriveRfc3961Key(profile, key.AsSpan(1, 3), label.AsSpan(1, 3));
+
+    var profile = new ExternalRfc3961Profile();
+    byte[] seed = Random(profile);
+    Bytes(Convert.FromHexString("a10181a20282a3"), seed);
+    CheckCalls(profile, "block", "seed", "encrypt:098000:4AB5", "encrypt:098000:A10181", "encrypt:098000:A20282");
+    seed[^1] = 0;
+    Bytes(Convert.FromHexString("a30383"), profile.Ciphertext);
+
+    var zeroSeed = new ExternalRfc3961Profile(seedBits: 7, emptyCiphertext: true);
+    Bytes([], Random(zeroSeed));
+    CheckCalls(zeroSeed, "block", "seed", "encrypt:098000:4AB5");
+
+    foreach (int round in new[] { 1, 2 })
+    {
+        var failing = new ExternalRfc3961Profile(failRound: round);
+        Throws<CryptographicException>(() => Random(failing), error => ReferenceEquals(error, failing.CallbackFailure));
+        CheckCalls(failing, round == 1
+            ? ["block", "seed", "encrypt:098000:4AB5"]
+            : ["block", "seed", "encrypt:098000:4AB5", "encrypt:098000:A10181"]);
+    }
+
+    var stalled = new ExternalRfc3961Profile(emptyCiphertext: true);
+    Throws<CryptographicException>(() => Random(stalled));
+    CheckCalls(stalled, "block", "seed", "encrypt:098000:4AB5");
+
+    var derivation = new ExternalRfc3961Profile();
+    byte[] derived = Key(derivation);
+    Bytes([0x11, 0x22, 0x33, 0x44], derived);
+    if (!ReferenceEquals(derived, derivation.KeyOutput))
+        throw new InvalidOperationException("The RFC 3961 helper did not return the profile's key buffer.");
+    CheckCalls(derivation, "derive:098000:00FF80", "random-to-key:A600FF");
+
+    var failedDerivation = new ExternalRfc3961Profile { FailDeriveRandom = true };
+    Throws<CryptographicException>(() => Key(failedDerivation), error => ReferenceEquals(error, failedDerivation.CallbackFailure));
+    CheckCalls(failedDerivation, "derive:098000:00FF80");
+
+    static void CheckCalls(ExternalRfc3961Profile profile, params string[] expected)
+    {
+        if (!profile.Calls.SequenceEqual(expected))
+            throw new InvalidOperationException($"Unexpected RFC 3961 callback sequence: {string.Join(", ", profile.Calls)}.");
+    }
+}
+
 static void CheckCryptoPrimitives()
 {
     Bytes(Convert.FromHexString("be072631276b1955"), KerberosCryptography.NFold("012345"u8, 8));
@@ -1154,6 +1212,50 @@ sealed class ExternalByteSaltProfile : ExternalKeyGenerationProfile, IEncryption
 sealed class ExternalHashProfile(Func<HashAlgorithm> factory) : ExternalKeyGenerationProfile, IEncryptionType
 {
     public Func<HashAlgorithm> GetHashFunc() => factory;
+}
+
+sealed class ExternalRfc3961Profile(int seedBits = 57, int failRound = 0, bool emptyCiphertext = false)
+    : ExternalKeyGenerationProfile, IEncryptionType
+{
+    private int round;
+    public List<string> Calls { get; } = [];
+    public byte[] Ciphertext { get; } = new byte[3];
+    public byte[] KeyOutput { get; } = [0x11, 0x22, 0x33, 0x44];
+    public CryptographicException CallbackFailure { get; } = new("Fixture callback failure.");
+    public bool FailDeriveRandom { get; init; }
+
+    public new int CipherBlockBits
+    {
+        get { Calls.Add("block"); return 17; }
+    }
+
+    public new int KeySeedBits
+    {
+        get { Calls.Add("seed"); return seedBits; }
+    }
+
+    public new (byte[] NextIv, byte[] Ciphertext) EncryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
+    {
+        Calls.Add($"encrypt:{Convert.ToHexString(key)}:{Convert.ToHexString(data)}");
+        if (++round == failRound)
+            throw CallbackFailure;
+        Ciphertext[0] = (byte)(0xa0 + round);
+        Ciphertext[1] = (byte)round;
+        Ciphertext[2] = (byte)(0x80 + round);
+        return ([0xfe], emptyCiphertext ? [] : Ciphertext);
+    }
+
+    public new byte[] DeriveRandom(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label)
+    {
+        Calls.Add($"derive:{Convert.ToHexString(key)}:{Convert.ToHexString(label)}");
+        return FailDeriveRandom ? throw CallbackFailure : [0xa6, 0, 0xff];
+    }
+
+    public new byte[] RandomToKey(ReadOnlySpan<byte> seed)
+    {
+        Calls.Add($"random-to-key:{Convert.ToHexString(seed)}");
+        return KeyOutput;
+    }
 }
 
 sealed class ExternalChecksumProfile : ExternalKeyGenerationProfile, IEncryptionType

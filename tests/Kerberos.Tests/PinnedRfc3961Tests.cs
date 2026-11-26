@@ -5,6 +5,7 @@ internal static partial class PinnedCryptoTests
     private static void Des3DeriveRandomAndKey()
     {
         const EncryptionType type = EncryptionType.Des3CbcSha1;
+        IEncryptionType profile = KerberosCryptography.GetProfile(type);
         (string BaseKey, string Usage, string Random, string Key)[] tests =
         [
             ("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92", "0000000155",
@@ -34,6 +35,8 @@ internal static partial class PinnedCryptoTests
             byte[] usage = Convert.FromHexString(test.Usage);
             Bytes(name, "DR", test.Random, KerberosCryptography.DeriveRandom(type, key, usage));
             Bytes(name, "DK", test.Key, KerberosCryptography.DeriveKey(type, key, usage));
+            Bytes(name, "standalone DR", test.Random, KerberosCryptography.DeriveRfc3961Random(profile, key, usage));
+            Bytes(name, "standalone DK", test.Key, KerberosCryptography.DeriveRfc3961Key(profile, key, usage));
         }
     }
 

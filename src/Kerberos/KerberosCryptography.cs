@@ -946,6 +946,50 @@ public static class KerberosCryptography
         return hash[..keySize];
     }
 
+    /// <summary>Derives an RFC 3961 seed by feeding the profile's raw ciphertext back into encryption.</summary>
+    /// <remarks>
+    /// The label is folded using the full cipher block bit count. Encryption runs at least once, and the
+    /// returned array contains the whole bytes of the requested seed length. Profile exceptions propagate.
+    /// </remarks>
+    /// <exception cref="CryptographicException">Encryption returned an empty ciphertext while seed bytes were still needed.</exception>
+    public static byte[] DeriveRfc3961Random(IEncryptionType profile, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        int blockBits = profile.CipherBlockBits;
+        int seedBits = profile.KeySeedBits;
+        byte[] ciphertext = NFoldBits(label, blockBits);
+        ArgumentOutOfRangeException.ThrowIfNegative(seedBits);
+        byte[] seed = new byte[seedBits / 8];
+        int offset = 0;
+        try
+        {
+            do
+            {
+                (_, ciphertext) = profile.EncryptData(baseKey, ciphertext);
+                if (ciphertext.Length == 0 && offset < seed.Length)
+                    throw new CryptographicException("RFC 3961 derivation needs more seed bytes, but the profile returned empty ciphertext.");
+
+                int count = Math.Min(ciphertext.Length, seed.Length - offset);
+                ciphertext.AsSpan(0, count).CopyTo(seed.AsSpan(offset));
+                offset += count;
+            } while (offset < seed.Length);
+
+            return seed;
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(seed);
+            throw;
+        }
+    }
+
+    /// <summary>Derives a seed through the profile and returns its random-to-key result.</summary>
+    public static byte[] DeriveRfc3961Key(IEncryptionType profile, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return profile.RandomToKey(profile.DeriveRandom(baseKey, label));
+    }
+
     private static (byte[] NextIv, byte[] Ciphertext) EncryptBlockCipher(EncryptionProfile profile,
         ReadOnlySpan<byte> key, ReadOnlySpan<byte> plaintext)
     {

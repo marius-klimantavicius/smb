@@ -6,8 +6,8 @@ The Go source is commit `47cd2e7744531465a983bf457bac38e6ad8f4684`. The initial 
 
 | Status | Library rows | How to read the mapping |
 | --- | ---: | --- |
-| `exact` | 1,152 | A direct public operation, value or model for the named Go declaration. Ordinary .NET spelling, async calls, throwing methods, getters expressed as properties and record construction are included. A type row covers the type itself. Each member has its own assessment. |
-| `surface` | 242 | The public design changes how callers express the operation. The row identifies the projection, composition, discriminant, alternative result or signature difference. |
+| `exact` | 1,153 | A direct public operation, value or model for the named Go declaration. Ordinary .NET spelling, async calls, throwing methods, getters expressed as properties and record construction are included. A type row covers the type itself. Each member has its own assessment. |
+| `surface` | 241 | The public design changes how callers express the operation. The row identifies the projection, composition, discriminant, alternative result or signature difference. |
 | `internal` | 10 | A private or internal implementation supplies some or all of the operation. The row identifies the relevant implementation and its visibility in the standalone assembly. |
 | `missing` | 4 | No corresponding member for the named contract was identified. The evidence column points to the closest managed model or consumer. |
 | `omitted` | 19 | The port expressly excludes the operation or data model in its existing scope documentation. These rows cover key-dumping text output and PAC credential payload processing. [Reference API](../../src/Kerberos/REFERENCE-API.md) · [Coverage](../../src/Kerberos/PORT-COVERAGE.md) |
