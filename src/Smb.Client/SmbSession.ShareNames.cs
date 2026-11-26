@@ -54,9 +54,11 @@ public sealed partial class SmbSession
         using var stub = new MemoryStream();
         byte[]? buffer = null;
         bool first = true;
+        // The first overflow READ fills the unused IOCTL window, even when it starts a new RPC fragment.
+        bool readBeforeParsing = status == ClientWire.BufferOverflow;
         while (true)
         {
-            if (pending.Length >= Msrpc.ResponseHeaderSize)
+            if (!readBeforeParsing && pending.Length >= Msrpc.ResponseHeaderSize)
             {
                 var response = Msrpc.DecodeResponseHeader(pending.Span, callId);
                 int length = response.Header.FragmentLength;
@@ -75,17 +77,17 @@ public sealed partial class SmbSession
                 }
             }
 
-            if (status != ClientWire.BufferOverflow)
+            if (status != ClientWire.BufferOverflow || pending.Length >= Msrpc.FragmentSize)
                 throw ClientWire.Broken("net share enum response");
 
-            // Go asks the pipe for the unused portion of its 4280-byte receive buffer.
             buffer ??= new byte[Msrpc.FragmentSize];
             pending.CopyTo(buffer);
-            int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length), 0, cancellation)
+            int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length), 0, cancellation, rawErrors: true)
                 .ConfigureAwait(false);
             if (read == 0)
                 throw ClientWire.Broken("net share enum response");
             pending = buffer.AsMemory(0, pending.Length + read);
+            readBeforeParsing = false;
         }
     }
 }

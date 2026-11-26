@@ -16,14 +16,33 @@ import (
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
 )
 
-func TestShareNamesAndLogoff(t *testing.T) {
-	for _, prefix := range []int{0, 8, 40} {
-		t.Run(fmt.Sprintf("overflow-prefix-%d", prefix), func(t *testing.T) { checkShareNamesAndLogoff(t, prefix, false) })
-	}
-	t.Run("incomplete-success", func(t *testing.T) { checkShareNamesAndLogoff(t, 48, true) })
+type shareNamesRead struct {
+	prefix            int
+	incompleteSuccess bool
+	fragmentBoundary  int
+	status            erref.NtStatus
 }
 
-func checkShareNamesAndLogoff(t *testing.T, prefix int, incompleteSuccess bool) {
+func TestShareNamesAndLogoff(t *testing.T) {
+	cases := []struct {
+		name string
+		read shareNamesRead
+	}{
+		{"complete", shareNamesRead{}},
+		{"overflow-prefix-8", shareNamesRead{prefix: 8}},
+		{"overflow-prefix-40", shareNamesRead{prefix: 40}},
+		{"incomplete-success", shareNamesRead{prefix: 48, incompleteSuccess: true}},
+		{"two-fragments", shareNamesRead{prefix: 40, fragmentBoundary: 56}},
+		{"complete-first-fragment", shareNamesRead{prefix: 68, fragmentBoundary: 68}},
+		{"continuation-access-denied", shareNamesRead{prefix: 40, status: erref.STATUS_ACCESS_DENIED}},
+		{"continuation-eof", shareNamesRead{prefix: 40, status: erref.STATUS_END_OF_FILE}},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) { checkShareNamesAndLogoff(t, test.read) })
+	}
+}
+
+func checkShareNamesAndLogoff(t *testing.T, read shareNamesRead) {
 	client, server := net.Pipe()
 	defer client.Close()
 	defer server.Close()
@@ -39,10 +58,10 @@ func checkShareNamesAndLogoff(t *testing.T, prefix int, incompleteSuccess bool) 
 		reply(server, receive(server, w.SMB2_CREATE), 1, 0, &w.CreateResponse{
 			FileId: fileID, CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
 		})
-		serveShareNamesPDU(server, fileID, 11, 0, false,
+		serveShareNamesPDU(server, fileID, 11, shareNamesRead{},
 			"05000c03100000003800000078563412d016d016b6530000000028000100000000000000"+
 				"045d888aeb1cc9119fe808002b10486002000000")
-		serveShareNamesPDU(server, fileID, 0, prefix, incompleteSuccess,
+		serveShareNamesPDU(server, fileID, 0, read,
 			"050002031000000050000000785634123800000000000700"+
 				"00000000000000000000020001000000040002000100000008000200"+
 				"02000000000000000200000041000000010000000000000005000000")
@@ -65,7 +84,21 @@ func checkShareNamesAndLogoff(t *testing.T, prefix int, incompleteSuccess bool) 
 		t.Fatal(err)
 	}
 	names, err := session.ListSharenames()
-	if incompleteSuccess {
+	if read.status != 0 {
+		pathErr, ok := err.(*os.PathError)
+		if !ok || pathErr.Op != "listSharenames" || pathErr.Path != "srvsvc" {
+			t.Fatalf("unexpected continuation error %v", err)
+		}
+		if read.status == erref.STATUS_ACCESS_DENIED && pathErr.Err != os.ErrPermission {
+			t.Fatalf("unexpected permission cause %T: %v", pathErr.Err, pathErr.Err)
+		}
+		if read.status == erref.STATUS_END_OF_FILE {
+			status, ok := pathErr.Err.(*smb.ResponseError)
+			if !ok || status.Code != uint32(read.status) {
+				t.Fatalf("unexpected EOF cause %T: %v", pathErr.Err, pathErr.Err)
+			}
+		}
+	} else if read.incompleteSuccess {
 		var pathErr *os.PathError
 		var invalid *smb.InvalidResponseError
 		if !errors.As(err, &pathErr) || pathErr.Op != "listSharenames" || !errors.As(err, &invalid) {
@@ -85,7 +118,7 @@ func checkShareNamesAndLogoff(t *testing.T, prefix int, incompleteSuccess bool) 
 	t.Logf("ListSharenames = %q, %v. Ordinary LOGOFF slots = %x, %x.", names, err, request[8:12], request[32:40])
 }
 
-func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, prefix int, incompleteSuccess bool, responseHex string) {
+func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, continuation shareNamesRead, responseHex string) {
 	request := receive(conn, w.SMB2_IOCTL)
 	ioctl := w.IoctlRequestDecoder(request.Data())
 	if ioctl.IsInvalid() || ioctl.CtlCode() != w.FSCTL_PIPE_TRANSCEIVE {
@@ -102,11 +135,17 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, prefix in
 	response, err := hex.DecodeString(responseHex)
 	check(err)
 	binary.LittleEndian.PutUint32(response[12:16], binary.LittleEndian.Uint32(input[12:16]))
+	boundary := continuation.fragmentBoundary
+	if boundary != 0 {
+		response[3] = 1
+		binary.LittleEndian.PutUint16(response[8:], uint16(boundary))
+	}
 	output := response
 	var status erref.NtStatus
+	prefix := continuation.prefix
 	if prefix > 0 {
 		output = response[:prefix]
-		if incompleteSuccess {
+		if continuation.incompleteSuccess {
 			output[3] = 1 // First RPC fragment, with more names to follow.
 			binary.LittleEndian.PutUint16(output[8:], uint16(prefix))
 		} else {
@@ -122,7 +161,27 @@ func serveShareNamesPDU(conn net.Conn, fileID *w.FileId, pduType byte, prefix in
 		if read.Length() != uint32(4280-prefix) || read.Offset() != 0 {
 			panic(fmt.Sprintf("continuation READ length=%d offset=%d", read.Length(), read.Offset()))
 		}
-		reply(conn, packet, 1, 0, &w.ReadResponse{Data: response[prefix:]})
+		if continuation.status != 0 {
+			reply(conn, packet, 1, continuation.status, &w.ErrorResponse{})
+			return
+		}
+		if boundary != 0 {
+			if prefix < boundary {
+				reply(conn, packet, 1, 0, &w.ReadResponse{Data: response[prefix:boundary]})
+				packet = receive(conn, w.SMB2_READ)
+				read = w.ReadRequestDecoder(packet.Data())
+				if read.Length() != 4280 || read.Offset() != 0 {
+					panic("unexpected second continuation READ")
+				}
+			}
+			last := append(append([]byte{}, response[:24]...), response[boundary:]...)
+			last[3] = 2
+			binary.LittleEndian.PutUint16(last[8:], uint16(len(last)))
+			binary.LittleEndian.PutUint32(last[16:], uint32(len(last)-24))
+			reply(conn, packet, 1, 0, &w.ReadResponse{Data: last})
+		} else {
+			reply(conn, packet, 1, 0, &w.ReadResponse{Data: response[prefix:]})
+		}
 	}
 }
 

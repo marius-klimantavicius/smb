@@ -95,9 +95,11 @@ public sealed partial class SmbFile : Stream
         return await ReadAtWithContextAsync(buffer, offset, scope.Context).ConfigureAwait(false);
     }
 
-    internal async ValueTask<int> ReadAtWithContextAsync(Memory<byte> buffer, long offset, OperationCancellation cancellation)
+    internal async ValueTask<int> ReadAtWithContextAsync(Memory<byte> buffer, long offset, OperationCancellation cancellation,
+        bool rawErrors = false)
     {
-        (int count, _) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, cancellation).ConfigureAwait(false);
+        (int count, _) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, cancellation, rawErrors: rawErrors)
+            .ConfigureAwait(false);
         return count;
     }
 
@@ -608,7 +610,8 @@ public sealed partial class SmbFile : Stream
     }
 
     private async ValueTask<(int Count, bool EndOfFile)> ReadAtCoreAsync(long offset, long length,
-        Memory<byte> buffer, ArrayBufferWriter<byte>? output, OperationCancellation cancellation, bool allowClosed = false)
+        Memory<byte> buffer, ArrayBufferWriter<byte>? output, OperationCancellation cancellation, bool allowClosed = false,
+        bool rawErrors = false)
     {
         if (offset < 0)
         {
@@ -640,7 +643,7 @@ public sealed partial class SmbFile : Stream
                         return response.ReadLength;
                     }, amount, readBuffer: destination).ConfigureAwait(false);
                 }
-                catch (SmbResponseException error) when (error.Status == StatusEndOfFile)
+                catch (SmbResponseException error) when (error.Status == StatusEndOfFile && (!rawErrors || count != 0))
                 {
                     return (count, count == 0);
                 }
@@ -652,7 +655,7 @@ public sealed partial class SmbFile : Stream
             }
             return (count, false);
         }
-        catch (Exception exception) when (SmbShare.IsOperationError(exception))
+        catch (Exception exception) when (!rawErrors && SmbShare.IsOperationError(exception))
         {
             throw new SmbPathException("read", Name, exception);
         }
