@@ -132,6 +132,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 Directory.Delete(entry, recursive: true);
             else if (attributes.HasValue)
                 File.Delete(entry);
+            else if (!OperatingSystem.IsWindows())
+                CheckUnixDirectoryAncestors(parent);
         }
     }
 
@@ -148,17 +150,30 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
             // Directory.CreateDirectory applies its explicit Unix mode only to the final component.
             var missing = new Stack<string>();
-            string current = fullPath;
-            while (GetAttributes(current) is null)
-            {
-                missing.Push(current);
-                current = Path.GetDirectoryName(current)!;
-            }
+            CheckUnixDirectoryAncestors(fullPath, missing);
             if (missing.Count == 0)
                 CreateDirectory(fullPath);
             while (missing.TryPop(out string? directory))
                 CreateDirectory(directory);
         }
+    }
+
+    private static void CheckUnixDirectoryAncestors(string path, Stack<string>? missing = null)
+    {
+        FileAttributes? attributes;
+        while ((attributes = GetAttributes(path)) is null)
+        {
+            missing?.Push(path);
+            path = Path.GetDirectoryName(path)!;
+        }
+        // On Unix, File.GetAttributes reports a missing path for children of regular files as well.
+        ThrowIfNotDirectory(path, attributes);
+    }
+
+    private static void ThrowIfNotDirectory(string path, FileAttributes? attributes)
+    {
+        if (attributes.HasValue && !attributes.Value.HasFlag(FileAttributes.Directory))
+            throw new IOException($"'{path}' is not a directory.", 20); // ENOTDIR
     }
 
     public void CopyChunk(string sourcePath, long sourceOffset, long destinationOffset, long length,
@@ -232,8 +247,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         foreach (string part in fullPath[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
         {
             // Unix open and mkdir distinguish a missing ancestor from traversal through a file.
-            if (checkUnixOpenParents && attributes.HasValue && !attributes.Value.HasFlag(FileAttributes.Directory))
-                throw new IOException("A component of the path is not a directory.");
+            if (checkUnixOpenParents)
+                ThrowIfNotDirectory(target, attributes);
             entry = Path.Combine(target, part);
             target = entry;
             attributes = GetAttributes(entry);

@@ -10,6 +10,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local disk and create dispositions", Disk),
     ("New file access with a restrictive umask", CreateWithUmask),
     ("Local read status and recursive directory operations", LocalOperations),
+    ("Recursive Mkdir and Remove with missing and regular-file parents", RecursivePathComponents),
     ("Metadata and rename", Metadata),
     ("Removing a file with another handle open", LocalRemoveSharing),
     ("Local path operations after close", ClosedLocalHandle),
@@ -171,6 +172,41 @@ static void LocalOperations()
         Throws<UnauthorizedAccessException>(() => backend.Mkdir("outer/inner"));
         Check(!Directory.Exists(Path.Combine(outside.Path, "inner")));
     }
+}
+
+static void RecursivePathComponents()
+{
+    using var scratch = new ScratchDirectory();
+    string root = Path.Combine(scratch.Path, "share");
+    var backend = new LocalBackend(root);
+    backend.Mkdir("");
+    backend.Mkdir("");
+    File.WriteAllText(Path.Combine(root, "marker"), "keep");
+    backend.Remove("missing/parent/leaf");
+    Check(!Directory.Exists(Path.Combine(root, "missing")));
+
+    backend.Mkdir("nested/parent/leaf");
+    backend.Mkdir("nested/parent/leaf");
+    File.WriteAllText(Path.Combine(root, "nested", "parent", "leaf", "file"), "payload");
+    backend.Remove("nested/parent");
+    backend.Remove("nested/parent");
+    Check(!Directory.EnumerateFileSystemEntries(Path.Combine(root, "nested")).Any());
+    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+    {
+        foreach (string path in new[] { "marker", "marker/child", "marker/child/leaf" })
+            Check(Throws<IOException>(() => backend.Mkdir(path)).HResult == 20); // ENOTDIR
+        foreach (string path in new[] { "marker/child", "marker/child/leaf" })
+        {
+            Check(Throws<IOException>(() => backend.Open(new(path, CreateDisposition.Open))).HResult == 20);
+            Check(Throws<IOException>(() => backend.Remove(path)).HResult == 20);
+        }
+    }
+
+    Throws<UnauthorizedAccessException>(() => backend.Remove(""));
+    Check(File.ReadAllText(Path.Combine(root, "marker")) == "keep");
+    backend.Remove("marker");
+    backend.Remove("marker");
+    Check(Directory.GetFileSystemEntries(root).SequenceEqual([Path.Combine(root, "nested")]));
 }
 
 static void Metadata()

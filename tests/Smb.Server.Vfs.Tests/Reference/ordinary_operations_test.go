@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -176,6 +177,66 @@ func TestPortLocalReadAndMkdir(t *testing.T) {
 		if err := backend.Remove(ctx, "outer"); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestPortRecursivePathComponents(t *testing.T) {
+	ctx := t.Context()
+	root := filepath.Join(t.TempDir(), "share")
+	backend, err := vfs.NewLocalBackend(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(backend.Mkdir(ctx, ""))
+	check(backend.Mkdir(ctx, ""))
+	check(os.WriteFile(filepath.Join(root, "marker"), []byte("keep"), 0600))
+	check(backend.Remove(ctx, "missing/parent/leaf"))
+	if _, err := os.Stat(filepath.Join(root, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing parent after removal: %v", err)
+	}
+	check(backend.Mkdir(ctx, "nested/parent/leaf"))
+	check(backend.Mkdir(ctx, "nested/parent/leaf"))
+	check(os.WriteFile(filepath.Join(root, "nested", "parent", "leaf", "file"), []byte("payload"), 0600))
+	check(backend.Remove(ctx, "nested/parent"))
+	check(backend.Remove(ctx, "nested/parent"))
+	entries, err := os.ReadDir(filepath.Join(root, "nested"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("nested directory entries: %v, %v", entries, err)
+	}
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		for _, path := range []string{"marker", "marker/child", "marker/child/leaf"} {
+			if err := backend.Mkdir(ctx, path); !errors.Is(err, syscall.ENOTDIR) {
+				t.Errorf("Mkdir(%q): %v, want ENOTDIR", path, err)
+			}
+		}
+		for _, path := range []string{"marker/child", "marker/child/leaf"} {
+			if _, err := backend.Open(ctx, vfs.OpenOptions{Path: path, Disposition: vfs.DispositionOpen}); !errors.Is(err, syscall.ENOTDIR) {
+				t.Errorf("Open(%q): %v, want ENOTDIR", path, err)
+			}
+			if err := backend.Remove(ctx, path); !errors.Is(err, syscall.ENOTDIR) {
+				t.Errorf("Remove(%q): %v, want ENOTDIR", path, err)
+			}
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "marker")); err != nil || string(data) != "keep" {
+		t.Fatalf("marker after operations: %q, %v", data, err)
+	}
+	check(backend.Remove(ctx, "marker"))
+	check(backend.Remove(ctx, "marker"))
+	entries, err = os.ReadDir(root)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "nested" {
+		t.Fatalf("share entries: %v, %v", entries, err)
+	}
+	// The Go backend allows removal of its root. This root is a disposable subdirectory.
+	check(backend.Remove(ctx, ""))
+	if _, err := os.Stat(root); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat after root removal: %v", err)
 	}
 }
 
