@@ -1,9 +1,11 @@
 namespace Smb.Client;
 
-public sealed class SmbTransportException(Exception? cause)
+public sealed class SmbTransportException(Exception? cause = null)
     : IOException(null, cause)
 {
-    public override string Message => $"connection error: {InnerException?.Message ?? "<nil>"}";
+    /// <summary>The current transport error. InnerException retains the constructor argument.</summary>
+    public Exception? Cause { get; set; } = cause;
+    public override string Message => $"connection error: {Cause?.Message ?? "<nil>"}";
 }
 
 public sealed class SmbInternalException(string message) : IOException
@@ -38,19 +40,34 @@ public sealed class SmbAlreadyExistsException(uint status) : IOException("file a
 
 public sealed class SmbContextException : OperationCanceledException
 {
+    /// <summary>The context.Canceled cause reported when an SMB context is canceled.</summary>
+    public static OperationCanceledException Canceled { get; } = new("context canceled");
+
+    /// <summary>The context.DeadlineExceeded cause reported when an SMB deadline expires.</summary>
+    public static TimeoutException DeadlineExceeded { get; } = new("context deadline exceeded");
+
+    public SmbContextException() { }
+
     public SmbContextException(OperationCanceledException cause)
         : base(cause.Message, cause, cause.CancellationToken)
     {
-        IsTimeout = cause.InnerException is TimeoutException;
+        Cause = cause;
     }
 
     internal SmbContextException(OperationCanceledException cause, bool isTimeout)
-        : base(isTimeout ? "context deadline exceeded" : "context canceled", cause, cause.CancellationToken)
+        : base(null, cause, cause.CancellationToken)
     {
-        IsTimeout = isTimeout;
+        Cause = isTimeout ? DeadlineExceeded : Canceled;
     }
 
-    public bool IsTimeout { get; }
+    /// <summary>The current context error. The original cancellation token and inner exception are retained.</summary>
+    public Exception? Cause { get; set; }
+
+    public bool IsTimeout => ReferenceEquals(Cause, DeadlineExceeded) ||
+        (ReferenceEquals(Cause, InnerException) && InnerException is OperationCanceledException { InnerException: TimeoutException });
+
+    public override string Message => Cause?.Message ??
+        throw new InvalidOperationException("The SMB context error has no cause.");
 }
 
 public sealed class SmbPathException(string operation, string path, Exception cause)

@@ -76,6 +76,31 @@ CheckMessage(invalidResponse, "invalid response error: " + changed);
 CheckMessage(transport, "connection error: invalid response error: " + changed);
 CheckMessage(pathError, "stat file: connection error: invalid response error: " + changed);
 CheckMessage(linkError, "rename old new: connection error: invalid response error: " + changed);
+transport.Cause = cause;
+CheckMessage(pathError, "stat file: connection error: cause");
+transport.Cause = null;
+CheckMessage(linkError, "rename old new: connection error: <nil>");
+if (!ReferenceEquals(transport.InnerException, invalidResponse))
+    throw new InvalidOperationException("Replacing the reported cause changed the original exception chain.");
+
+var contextError = new SmbContextException();
+if (contextError.IsTimeout || contextError.Cause is not null)
+    throw new InvalidOperationException("The empty context error must have no cause or timeout.");
+bool missingCauseRejected = false;
+try { _ = contextError.Message; }
+catch (InvalidOperationException) { missingCauseRejected = true; }
+if (!missingCauseRejected)
+    throw new InvalidOperationException("Reading a context error message requires a cause.");
+foreach (var (next, timeoutExpected) in new (Exception, bool)[] {
+    (SmbContextException.DeadlineExceeded, true), (new TimeoutException("context deadline exceeded"), false),
+    (new IOException("wrapped: context deadline exceeded", SmbContextException.DeadlineExceeded), false),
+    (SmbContextException.Canceled, false) })
+{
+    contextError.Cause = next;
+    CheckMessage(contextError, next.Message);
+    if (contextError.IsTimeout != timeoutExpected)
+        throw new InvalidOperationException("The context timeout must follow the current cause.");
+}
 internalError.RawMessage = "";
 invalidResponse.RawMessage = "";
 CheckMessage(internalError, "internal error: ");

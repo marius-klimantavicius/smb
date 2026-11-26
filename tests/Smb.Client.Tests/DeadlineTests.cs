@@ -315,16 +315,19 @@ internal static partial class ResponseBufferTests
         string path = "remote.bin")
     {
         string message = timeout ? "context deadline exceeded" : "context canceled";
+        Exception expectedCause = timeout ? SmbContextException.DeadlineExceeded : SmbContextException.Canceled;
         try
         {
             await operation;
         }
-        catch (SmbContextException error) when (pathOperation is null && error.IsTimeout == timeout && error.Message == message)
+        catch (SmbContextException error) when (pathOperation is null && error.IsTimeout == timeout &&
+            error.Message == message && ReferenceEquals(error.Cause, expectedCause))
         {
             return;
         }
         catch (SmbPathException error) when (error.Operation == pathOperation && error.Path == path &&
-            error.InnerException is SmbContextException cause && cause.IsTimeout == timeout && cause.Message == message)
+            error.InnerException is SmbContextException cause && cause.IsTimeout == timeout &&
+            cause.Message == message && ReferenceEquals(cause.Cause, expectedCause))
         {
             return;
         }
