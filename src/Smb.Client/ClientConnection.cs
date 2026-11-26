@@ -252,18 +252,24 @@ internal sealed class ClientConnection : IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         Fail(new SmbTransportException(new ObjectDisposedException(nameof(SmbSession))));
-        await transport.DisposeAsync().ConfigureAwait(false);
-        await receiver.ConfigureAwait(false);
-        await writeGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            signer?.Dispose();
-            encrypter?.Dispose();
-            decrypter?.Dispose();
+            await transport.DisposeAsync().ConfigureAwait(false);
         }
         finally
         {
-            writeGate.Release();
+            await receiver.ConfigureAwait(false);
+            await writeGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                signer?.Dispose();
+                encrypter?.Dispose();
+                decrypter?.Dispose();
+            }
+            finally
+            {
+                writeGate.Release();
+            }
         }
     }
 

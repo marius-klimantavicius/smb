@@ -16,7 +16,7 @@ await share.UnmountAsync(cancellationToken);
 await session.LogoffAsync(cancellationToken);
 ```
 
-Use `Dialer.DialAsync` to start from an already-connected socket or a duplex stream. `SmbFile` implements `Stream`. `ReadAtAsync` and `WriteAtAsync` use independent positions and can run concurrently. Dispose files before unmounting their share. `DisposeAsync` on the session closes its transport. Use `LogoffAsync` to send the protocol logoff.
+Use `Dialer.DialAsync` to start from an already-connected socket or a duplex stream. `SmbFile` implements `Stream`. `ReadAtAsync` and `WriteAtAsync` use independent positions and can run concurrently. Dispose files before unmounting their share. `DisposeAsync` on the session closes its transport. Use `LogoffAsync` to send the protocol logoff. A peer rejection leaves the session available for a retry. After the peer confirms success, transport close errors can be observed through `DisposeAsync`. [Logoff behavior](../../tests/Smb.Client.Tests/README.md#session-logoff)
 
 `SmbShare.UnmountAsync` sends TREE_DISCONNECT for the same tree on each explicit call, including through views created by `WithContext` or `WithDeadline`. It honors the view's context and the per-call cancellation token. The peer's reply determines the result. A peer that has already removed the tree can return `STATUS_NETWORK_NAME_DELETED`, which surfaces as `SmbResponseException`. If cancellation ends the wait for a sent request, the peer may still disconnect the tree before a retry.
 

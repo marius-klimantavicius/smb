@@ -20,6 +20,8 @@ internal static partial class ResponseBufferTests
             $"{nameof(TestCancelReadAsync)} without STATUS_PENDING");
         await RunScenarioAsync(token => TestCancelReadAsync(statusPending: true, token),
             $"{nameof(TestCancelReadAsync)} with STATUS_PENDING");
+        await RunScenarioAsync(TestSessionLogoffRetryAsync);
+        await RunScenarioAsync(TestLogoffCloseErrorAsync);
         await RunScenarioAsync(TestShareReadFileReferenceAsync);
         TestShareReadFileCapacity();
         await RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);

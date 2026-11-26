@@ -38,7 +38,14 @@ public sealed partial class SmbSession : IAsyncDisposable
         ClientResponse response = await connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context)
             .ConfigureAwait(false);
         response.Accept(CmdLogoff);
-        await connection.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+        {
+            // The reference returns the peer's successful LOGOFF result even if closing the transport fails.
+        }
     }
 
     /// <summary>Connects to a share by name or by UNC path.</summary>

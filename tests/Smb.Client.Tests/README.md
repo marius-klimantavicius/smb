@@ -53,6 +53,20 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
 GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialer(Reconfiguration|CreditRequests)$' -v -count=1 -timeout=20s
 ```
 
+## Session logoff
+
+The Go and C# fixtures cancel a session view before sending, receive a permission error on the first LOGOFF, cancel the second LOGOFF in flight and then retry through the original session. Both accept the third reply, retain the session ID across retries and close the transport. A late denial for the canceled request leaves the retry unaffected. A transport that closes and then reports an I/O error still yields a successful protocol logoff. Explicit managed disposal reports the underlying close error. [Go fixture](Reference/session-logoff_test.go) · [Managed fixture](SessionLogoffTests.cs)
+
+After success, the managed client reports a closed transport on another explicit LOGOFF. A pre-canceled view reports cancellation in both clients. The pin's result with a still-active context depends on teardown scheduling. Exploratory runs observed a transport error, deadline expiry and an upstream panic. The repeatable Go check ends with the pre-canceled view.
+
+From a disposable go-smb2 checkout at `82da9ad`, set `port_root` to the managed checkout and run:
+
+```sh
+mkdir -p cmd/logoff
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,session-logoff_test.go} cmd/logoff/
+GOWORK=off go test -race ./cmd/logoff -count=30
+```
+
 ## Interoperability
 
 The optional interoperability runner uses a disposable writable share and, when configured, a read-only share. It creates and removes files and directories. Supply credentials for a synthetic local account.

@@ -1,0 +1,86 @@
+using System.Net.Sockets;
+using Smb.Client;
+using Smb.Transport;
+using static Smb.Wire.WireConstants;
+
+internal static partial class ResponseBufferTests
+{
+    private static async Task TestSessionLogoffRetryAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        await using SmbSession session = await peer.EstablishSessionAsync(token);
+        await peer.CompleteMountAsync(session.MountAsync("fixture", token), token);
+
+        SmbSession canceled = session.WithContext(new CancellationToken(canceled: true));
+        await ExpectContextAsync(canceled.LogoffAsync(), timeout: false);
+        Task first = session.LogoffAsync(token);
+        Message denied = await peer.ReceiveAsync(CmdLogoff, token);
+        await peer.RespondErrorAsync(denied, StatusAccessDenied, token);
+        try
+        {
+            await first;
+            throw new InvalidOperationException("Expected access denied on the first LOGOFF.");
+        }
+        catch (UnauthorizedAccessException error) when (error.InnerException is SmbResponseException { Status: StatusAccessDenied }) { }
+
+        using var stop = new CancellationTokenSource();
+        Task pending = session.WithContext(stop.Token).LogoffAsync(token);
+        Message abandoned = await peer.ReceiveAsync(CmdLogoff, token);
+        stop.Cancel();
+        await ExpectContextAsync(pending, timeout: false);
+        await peer.RespondErrorAsync(abandoned, StatusAccessDenied, token);
+
+        Task retry = session.LogoffAsync(token);
+        Message accepted = await peer.ReceiveAsync(CmdLogoff, token);
+        if (denied.Header.SessionId == 0 || abandoned.Header.SessionId != denied.Header.SessionId ||
+            accepted.Header.SessionId != denied.Header.SessionId || abandoned.Header.MessageId != denied.Header.MessageId + 1 ||
+            accepted.Header.MessageId != abandoned.Header.MessageId + 1)
+            throw new InvalidOperationException("LOGOFF retry changed session or skipped a message ID.");
+        await peer.RespondAsync(accepted, ClientResponseWire.EncodeEmpty(CmdLogoff), token);
+        await retry;
+        await ExpectContextAsync(canceled.LogoffAsync(), timeout: false);
+        try
+        {
+            await session.LogoffAsync(token);
+            throw new InvalidOperationException("Expected the logged-off transport to be closed.");
+        }
+        catch (SmbTransportException error) when (error.InnerException is ObjectDisposedException) { }
+        try
+        {
+            await peer.ReceiveAsync(CmdLogoff, token);
+            throw new InvalidOperationException("Unexpected request after successful LOGOFF.");
+        }
+        catch (EndOfStreamException) { }
+    }
+
+    private static async Task TestLogoffCloseErrorAsync(CancellationToken token)
+    {
+        var (socket, server) = await Peer.OpenPairAsync(token);
+        await using var transport = server;
+        var stream = new FailingCloseStream(socket);
+        var client = new ClientConnection(new DirectTcpConnection(stream, DirectTcpRole.Client), 1);
+        var peer = new Peer(client, server);
+        SmbSession session = await peer.EstablishSessionAsync(token);
+        Task logoff = session.LogoffAsync(token);
+        Message request = await peer.ReceiveAsync(CmdLogoff, token);
+        await peer.RespondAsync(request, ClientResponseWire.EncodeEmpty(CmdLogoff), token);
+        await logoff;
+        try
+        {
+            await session.DisposeAsync();
+            throw new InvalidOperationException("Expected explicit disposal to report the close error.");
+        }
+        catch (IOException error) when (ReferenceEquals(error, stream.CloseError)) { }
+    }
+
+    private sealed class FailingCloseStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
+    {
+        internal IOException CloseError { get; } = new("Fixture transport close error");
+
+        public override async ValueTask DisposeAsync()
+        {
+            await base.DisposeAsync();
+            throw CloseError;
+        }
+    }
+}
