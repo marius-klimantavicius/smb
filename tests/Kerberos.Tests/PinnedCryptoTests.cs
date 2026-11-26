@@ -18,6 +18,7 @@ internal static partial class PinnedCryptoTests
         NFold();
         Rc4StringToKey();
         AesSha2Vectors();
+        CommonChecksumVectors();
         Rfc8009StandaloneInputs();
         AesCtsNextIvVectors();
         ExternalEncryptionType();

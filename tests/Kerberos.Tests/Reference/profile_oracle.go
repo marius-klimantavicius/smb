@@ -3,12 +3,19 @@ package main
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"hash"
 	"os"
 
 	"github.com/jcmturner/gokrb5/v8/crypto"
+	"github.com/jcmturner/gokrb5/v8/crypto/common"
+	"github.com/jcmturner/gokrb5/v8/crypto/etype"
 )
 
 func main() {
@@ -22,6 +29,10 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "hashes" {
 		profileHashes()
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "checksums" {
+		profileChecksums()
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "rc4-unicode" {
@@ -67,6 +78,58 @@ func main() {
 			fmt.Printf("%d %x %x %x %x %s\n", profileID, key, payload, ciphertext, checksum, iv)
 		}
 	}
+}
+
+type checksumProfile struct{ etype.EType }
+
+func (checksumProfile) GetHashFunc() func() hash.Hash { return sha512.New }
+func (checksumProfile) GetHMACBitLength() int         { return 136 }
+func (checksumProfile) DeriveKey(key, label []byte) ([]byte, error) {
+	if len(key) == 0 {
+		return nil, errors.New("empty fixture key")
+	}
+	return append(bytes.Clone(key), label...), nil
+}
+func (e checksumProfile) GetChecksumHash(key, data []byte, usage uint32) ([]byte, error) {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(common.GetUsageKc(usage))
+	mac.Write(data)
+	return mac.Sum(nil)[:e.GetHMACBitLength()/8], nil
+}
+func (e checksumProfile) VerifyChecksum(key, data, checksum []byte, usage uint32) bool {
+	expected, _ := e.GetChecksumHash(key, data, usage)
+	return hmac.Equal(checksum, expected)
+}
+
+func profileChecksums() {
+	rc4 := crypto.RC4HMAC{}
+	custom := checksumProfile{}
+	cases := []struct {
+		name      string
+		profile   etype.EType
+		key, data []byte
+		usage     uint32
+	}{
+		{"rc4", rc4, []byte("synthetic key 01"), []byte{0, 0x80, 0xff, 1}, 3},
+		{"custom", custom, []byte("fixture"), []byte{0, 0x80, 0xff, 1}, 0x81234567},
+		{"custom-long-key", custom, bytes.Repeat([]byte{0x5a}, 140), nil, 0},
+	}
+	for _, c := range cases {
+		tag, err := common.GetChecksumHash(c.data, c.key, c.usage, c.profile)
+		if err != nil {
+			panic(err)
+		}
+		profileTag, err := c.profile.GetChecksumHash(c.key, c.data, c.usage)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("%s %x %x %t %t %t %t\n", c.name, tag, profileTag,
+			common.VerifyChecksum(c.key, tag, c.data, c.usage, c.profile),
+			common.VerifyChecksum(c.key, profileTag, c.data, c.usage, c.profile),
+			c.profile.VerifyChecksum(c.key, c.data, tag, c.usage),
+			c.profile.VerifyChecksum(c.key, c.data, profileTag, c.usage))
+	}
+	fmt.Printf("custom-error %t\n", common.VerifyChecksum(nil, nil, nil, 0, custom))
 }
 
 func profileHashes() {

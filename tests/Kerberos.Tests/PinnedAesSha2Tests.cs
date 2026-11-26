@@ -68,8 +68,13 @@ internal static partial class PinnedCryptoTests
         KerberosChecksum actualChecksum = KerberosCryptography.Checksum(checksumData, key, usage);
         Equal(name, "checksum type", profile.ChecksumType, actualChecksum.Type);
         Bytes(name, "checksum", checksum, actualChecksum.Value);
+        byte[] expectedChecksum = Convert.FromHexString(checksum);
         Equal(name, "verify checksum", true, KerberosCryptography.VerifyChecksum(
-            checksumData, key, usage, new(profile.ChecksumType, Convert.FromHexString(checksum))));
+            checksumData, key, usage, new(profile.ChecksumType, expectedChecksum)));
+        Equal(name, "verify common checksum", true,
+            KerberosCryptography.VerifyChecksum(profile, key.Value, checksumData, expectedChecksum, usage));
+        Equal(name, "common checksum wrong usage", false,
+            KerberosCryptography.VerifyChecksum(profile, key.Value, checksumData, expectedChecksum, usage + 1));
 
         for (int i = 0; i < tests.Length; i++)
         {

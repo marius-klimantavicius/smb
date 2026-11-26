@@ -34,6 +34,21 @@ The pinned Go implementation uses the requested bit count for the least common m
 
 A separate comparison against the pinned module checked the packaged API on 4,096 random inputs of 1 to 24 bytes and requested lengths of 1 to 257 bits using Go's `math/rand` with seed `3961`. It also checked the seven published examples and 13 boundary cases. All 4,116 bit-count results matched Go, and both managed methods matched on the 547 byte-aligned cases.
 
+## Standalone checksum verification
+
+Both published RFC 8009 sample checksums passed the raw and typed managed verifiers. The pinned Go oracle also records both constructions for three synthetic cases. RC4-HMAC produced different common and profile-specific tags. An external profile used SHA-512 for its common HMAC and SHA-256 for its profile checksum. Its cases cover binary data with a high-bit usage, and an empty message with a derived key longer than the HMAC block size. Both implementations verified the corresponding tags and rejected tags from the other construction. The managed tests also cover sliced input, a modified message, a truncated checksum and an invalid AES-SHA1 key. The external NuGet consumer verifies the raw overload with the RFC AES-128 vector and the long-key custom profile case. [RFC 8009 Appendix A](https://www.rfc-editor.org/rfc/rfc8009.html#appendix-A) · [Go oracle](profile_oracle.go) · [Fixture](profile-checksums.txt) · [Managed assertions](../PinnedCryptoExtensionTests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+When custom key derivation fails, the Go helper compares the empty result with the supplied checksum. The managed verifier returns `false` even for an empty checksum in this case.
+
+On Linux x64, the fixture replay matched with Go 1.22.2. All twelve offline Release executables passed with .NET SDK 10.0.114. The Release packaging verifier passed for seven packages, three fresh-feed consumers and both host layouts. [Packaging verifier](../../packaging/verify.py)
+
+From the pinned upstream `v8` module, regenerate the vectors and compare them with the committed fixture.
+
+```sh
+go run -mod=readonly /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.go checksums \
+  | diff -u /path/to/smb/tests/Kerberos.Tests/Reference/profile-checksums.txt -
+```
+
 ## Streaming hash factory
 
 The Go oracle invokes `EType.GetHashFunc` for all six built-ins. It interleaves writes into two instances from each factory and records both full digests and the empty digest after reset. The managed suite compares those digests, checks that reset discards pending input, and checks reuse and empty input on a fresh instance. The NuGet consumer checks an external profile that supplies its own SHA-512 factory. [Go oracle](profile_oracle.go) · [Fixture](profile-hashes.txt) · [Managed assertions](../PinnedCryptoTests.cs) · [NuGet consumer](../../packaging/KerberosConsumer.cs)

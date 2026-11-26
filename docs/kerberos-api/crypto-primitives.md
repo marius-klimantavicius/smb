@@ -1,6 +1,6 @@
 # Standalone Kerberos crypto primitives
 
-This audit compares the `crypto/rfc8009` and `crypto/rfc3961` rows of the symbol map with `KerberosCryptography` and `IEncryptionType` on `main` at `40abd7a`. The Go reference is gokrb5 v8.4.4 at `47cd2e7744531465a983bf457bac38e6ad8f4684`. [Symbol map](symbols.tsv) · [Managed primitives](../../src/Kerberos/KerberosCryptography.cs) · [Profile contract](../../src/Kerberos/IEncryptionType.cs) · [Go RFC 8009](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc8009) · [Go RFC 3961](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc3961)
+This audit compares the common checksum, RFC 8009 and RFC 3961 helpers in gokrb5 v8.4.4 at `47cd2e7744531465a983bf457bac38e6ad8f4684` with `KerberosCryptography` and `IEncryptionType`. [Symbol map](symbols.tsv) · [Managed primitives](../../src/Kerberos/KerberosCryptography.cs) · [Profile contract](../../src/Kerberos/IEncryptionType.cs) · [Go RFC 8009](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc8009) · [Go RFC 3961](https://github.com/jcmturner/gokrb5/tree/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/rfc3961)
 
 ## Password key derivation from PA-DATA
 
@@ -13,6 +13,12 @@ Failures return a null key. An unsupported enctype returns a null profile and a 
 ## Profile string-to-key
 
 Go's `EType.StringToKey` accepts arbitrary salt bytes in a Go string. Both AES-SHA1 profiles pass them to PBKDF2. AES-SHA2 prefixes the enctype name and a NUL byte. Triple DES appends the salt to the password bytes. RC4-HMAC ignores the salt and parameters. The matching standalone entry point is `IEncryptionType.StringToKeyWithSaltBytes`, also available directly on `EncryptionProfile` and through `KerberosCryptography.StringToKeyWithSaltBytes` when a typed key is needed. The byte entry point uses the same derivation as the managed PA-DATA path. An empty salt is passed to the profile as supplied. The PA-DATA helper applies a principal-derived fallback when its selected salt is empty. [Pinned Go interface](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/etype/etype.go#L13) · [Managed profiles](../../src/Kerberos/KerberosCryptography.cs) · [Verification](../../tests/Kerberos.Tests/Reference/crypto-vectors.md#standalone-profile-salt-bytes)
+
+## Common checksum verification
+
+`KerberosCryptography.VerifyChecksum(profile, key, data, checksum, usage)` is the raw-span counterpart to `crypto/common.VerifyChecksum`. It recomputes the tag through the common `GetChecksumHash` helper and compares bytes in fixed time. The helper derives a key with the big-endian usage followed by `0x99`, computes HMAC over the supplied data, and truncates it to `profile.IntegrityBits / 8`. For an application-defined profile it uses `GetHashFunc()`. Standard hash types supply enough information to infer their HMAC block size. A profile that returns a different hash type supplies the size via `HmacBlockSize`. [Pinned Go helper](https://github.com/jcmturner/gokrb5/blob/47cd2e7744531465a983bf457bac38e6ad8f4684/v8/crypto/common/common.go#L70-L98) · [Managed profile contract](../../src/Kerberos/IEncryptionType.cs) · [Managed implementation](../../src/Kerberos/KerberosCryptography.cs)
+
+The `IEncryptionType.VerifyChecksum` method and the typed `KerberosCryptography.VerifyChecksum` overloads use the profile-specific checksum, including RC4-HMAC's signature-key construction. The raw verifier returns `false` when the checksum computation throws a `KerberosException` or `CryptographicException`. Go discards a derivation error and can accept an empty supplied checksum in that case. Published AES-SHA2 checksums, a synthetic RC4 key and an external profile with a SHA-512 factory and separate SHA-256 checksum all passed the managed comparison. [Verification](../../tests/Kerberos.Tests/Reference/crypto-vectors.md#standalone-checksum-verification)
 
 ## RFC 8009
 

@@ -86,7 +86,54 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private sealed class AesGcmTestProfile : IEncryptionType
+    private static void CommonChecksumVectors()
+    {
+        IEncryptionType custom = new CommonChecksumTestProfile();
+        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-checksums.txt")))
+        {
+            string[] fields = line.Split(' ');
+            string name = fields[0];
+            if (name == "custom-error")
+            {
+                Equal(name, "failed derivation rejects even an empty checksum", false,
+                    KerberosCryptography.VerifyChecksum(custom, [], [], [], 0));
+                continue;
+            }
+
+            (IEncryptionType Profile, byte[] Key, byte[] Data, uint Usage) vector = name switch
+            {
+                "rc4" => (KerberosCryptography.GetProfile(EncryptionType.Rc4Hmac), "synthetic key 01"u8.ToArray(), [0, 0x80, 0xff, 1], 3u),
+                "custom" => (custom, "fixture"u8.ToArray(), [0, 0x80, 0xff, 1], 0x81234567u),
+                "custom-long-key" => (custom, Enumerable.Repeat((byte)0x5a, 140).ToArray(), [], 0u),
+                _ => throw new InvalidOperationException($"Unexpected checksum fixture {name}.")
+            };
+            var (profile, key, data, usage) = vector;
+            byte[] common = Convert.FromHexString(fields[1]);
+            byte[] specific = Convert.FromHexString(fields[2]);
+            Bytes(name, "common checksum bytes", common, KerberosCryptography.GetChecksumHash(profile, key, data, usage));
+            Bytes(name, "profile checksum bytes", specific, profile.GetChecksumHash(key, data, usage));
+            Equal(name, "common checksum", bool.Parse(fields[3]),
+                KerberosCryptography.VerifyChecksum(profile, key, data, common, usage));
+            Equal(name, "profile checksum via common verifier", bool.Parse(fields[4]),
+                KerberosCryptography.VerifyChecksum(profile, key, data, specific, usage));
+            Equal(name, "common checksum via profile verifier", bool.Parse(fields[5]),
+                profile.VerifyChecksum(key, data, common, usage));
+            Equal(name, "profile checksum", bool.Parse(fields[6]), profile.VerifyChecksum(key, data, specific, usage));
+            byte[] wrapped = [0xaa, .. data, 0xbb];
+            Equal(name, "sliced message", true,
+                KerberosCryptography.VerifyChecksum(profile, key, wrapped.AsSpan(1, data.Length), common, usage));
+            Equal(name, "different message", false,
+                KerberosCryptography.VerifyChecksum(profile, key, [.. data, 0], common, usage));
+            Equal(name, "different checksum", false,
+                KerberosCryptography.VerifyChecksum(profile, key, data, common.AsSpan(1), usage));
+        }
+
+        IEncryptionType aes = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha1);
+        Equal("common checksum", "invalid AES-SHA1 key", false,
+            KerberosCryptography.VerifyChecksum(aes, "short"u8, "data"u8, [], 0));
+    }
+
+    private class AesGcmTestProfile : IEncryptionType
     {
         public EncryptionType Type => (EncryptionType)(-1111);
         public int ChecksumType => -1112;
@@ -166,11 +213,26 @@ internal static partial class PinnedCryptoTests
         public bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
             => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
 
-        private static byte[] Usage(uint usage)
+        protected static byte[] Usage(uint usage)
         {
             byte[] value = new byte[sizeof(uint)];
             BinaryPrimitives.WriteUInt32BigEndian(value, usage);
             return value;
         }
+    }
+
+    private sealed class CommonChecksumTestProfile : AesGcmTestProfile, IEncryptionType
+    {
+        public new int IntegrityBits => 136;
+        public Func<HashAlgorithm> GetHashFunc() => SHA512.Create;
+
+        public new byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label)
+            => key.IsEmpty ? throw new CryptographicException("Empty fixture key.") : [.. key, .. label];
+
+        public new byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage)
+            => HMACSHA256.HashData(key, [.. Usage(usage), 0x99, .. data])[..17];
+
+        public new bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
+            => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
     }
 }

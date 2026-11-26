@@ -101,6 +101,7 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
     throw new InvalidOperationException("Unexpected Kerberos mechanism token identifiers.");
 
 CheckCryptoPrimitives();
+CheckCommonChecksum();
 CheckFlagBatches(args[0]);
 CheckKeyGeneration(args[0]);
 CheckPasswordKeys(args[0]);
@@ -572,6 +573,34 @@ static void CheckCryptoPrimitives()
         throw new InvalidOperationException("Unexpected RFC 8009 string-to-key parameters.");
 }
 
+static void CheckCommonChecksum()
+{
+    IEncryptionType aes = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha256);
+    byte[] aesKey = Convert.FromHexString("3705d96080c17728a0e800eab6e0d23c");
+    byte[] aesData = Convert.FromHexString("000102030405060708090a0b0c0d0e0f1011121314");
+    byte[] aesTag = Convert.FromHexString("d78367186643d67b411cba9139fc1dee");
+    if (!KerberosCryptography.VerifyChecksum(aes, aesKey, aesData, aesTag, 2) ||
+        KerberosCryptography.VerifyChecksum(aes, aesKey, aesData, aesTag, 3))
+        throw new InvalidOperationException("Unexpected RFC 8009 common checksum verification result.");
+
+    IEncryptionType profile = new ExternalChecksumProfile();
+    byte[] key = Enumerable.Repeat((byte)0x5a, 140).ToArray();
+    byte[] common = Convert.FromHexString("1304ff38c20b13c1aa86dfde33fb50e9af");
+    byte[] specific = Convert.FromHexString("8cea77111fc7418b05c26682871f916bae");
+    var typedKey = new EncryptionKey(profile.Type, key);
+    var typedChecksum = new KerberosChecksum(profile.ChecksumType, specific);
+    Bytes(common, KerberosCryptography.GetChecksumHash(profile, key, [], 0));
+    if (!KerberosCryptography.VerifyChecksum(profile, key, [], common, 0) ||
+        KerberosCryptography.VerifyChecksum(profile, key, [], specific, 0) ||
+        KerberosCryptography.VerifyChecksum(profile, key, [], common.AsSpan(1), 0) ||
+        KerberosCryptography.VerifyChecksum(profile, [], [], [], 0) ||
+        !KerberosCryptography.VerifyChecksum(profile, [], typedKey, 0, typedChecksum) ||
+        KerberosCryptography.VerifyChecksum(profile, [], typedKey, 0, typedChecksum with { Value = common }))
+        throw new InvalidOperationException("Unexpected external profile checksum verification result.");
+    Throws<KerberosException>(() => KerberosCryptography.GetProfile(profile.Type),
+        error => error.Code == KerberosErrorCode.EncryptionTypeUnsupported);
+}
+
 static void CheckFlagBatches(string fixtures)
 {
     foreach (string line in File.ReadLines(Path.Combine(fixtures, "kerberos-flag-batches.txt")))
@@ -909,4 +938,28 @@ sealed class ExternalByteSaltProfile : ExternalKeyGenerationProfile, IEncryption
 sealed class ExternalHashProfile(Func<HashAlgorithm> factory) : ExternalKeyGenerationProfile, IEncryptionType
 {
     public Func<HashAlgorithm> GetHashFunc() => factory;
+}
+
+sealed class ExternalChecksumProfile : ExternalKeyGenerationProfile, IEncryptionType
+{
+    public new int ChecksumType => -1112;
+    public new int IntegrityBits => 136;
+    public new HashAlgorithmName Hash => HashAlgorithmName.SHA256;
+    public int? HmacBlockSize => 128;
+    public Func<HashAlgorithm> GetHashFunc() => SHA512.Create;
+
+    public new byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label)
+        => key.IsEmpty ? throw new CryptographicException("Empty fixture key.") : [.. key, .. label];
+
+    public new byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage)
+    {
+        byte[] input = new byte[5 + data.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(input, usage);
+        input[4] = 0x99;
+        data.CopyTo(input.AsSpan(5));
+        return HMACSHA256.HashData(key, input)[..17];
+    }
+
+    public new bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
+        => CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(key, data, usage));
 }

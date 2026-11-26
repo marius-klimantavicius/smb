@@ -62,6 +62,10 @@ public interface IEncryptionType
     /// <exception cref="NotSupportedException">The default implementation has no factory for <see cref="Hash"/>.</exception>
     Func<HashAlgorithm> GetHashFunc() => CreateHashFactory(Hash);
 
+    /// <summary>Gets the HMAC block size in bytes for a factory that returns a custom hash algorithm.</summary>
+    /// <remarks>The default lets the common checksum helpers infer the block size from the standard hash type.</remarks>
+    int? HmacBlockSize => null;
+
     internal static Func<HashAlgorithm> CreateHashFactory(HashAlgorithmName hash) => hash.Name switch
     {
         "MD5" => MD5.Create,

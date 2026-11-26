@@ -774,7 +774,92 @@ public static class KerberosCryptography
 
     /// <summary>Computes the common usage-derived Kerberos checksum hash.</summary>
     public static byte[] GetChecksumHash(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> data, uint usage) => GetKeyedHash(profile, key, data, ChecksumUsage(usage));
+        ReadOnlySpan<byte> data, uint usage)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        byte[] label = ChecksumUsage(usage);
+        if (profile is EncryptionProfile)
+            return GetKeyedHash(profile, key, data, label);
+
+        byte[] derived = profile.DeriveKey(key, label);
+        try { return HashChecksum(profile, derived, data); }
+        finally { CryptographicOperations.ZeroMemory(derived); }
+    }
+
+    /// <summary>Verifies a raw checksum using the common usage-derived HMAC construction.</summary>
+    /// <remarks>
+    /// Uses the profile's key derivation and hash factory.
+    /// Returns false if the computation throws a KerberosException or CryptographicException.
+    /// </remarks>
+    public static bool VerifyChecksum(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
+    {
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(profile, key, data, usage));
+        }
+        catch (Exception error) when (error is KerberosException or CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    private static byte[] HashChecksum(IEncryptionType profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
+    {
+        Func<HashAlgorithm> createHash = profile.GetHashFunc();
+        using HashAlgorithm inner = createHash();
+        using HashAlgorithm outer = createHash();
+        int blockSize = profile.HmacBlockSize ?? inner switch
+        {
+            MD5 or SHA1 or SHA256 => 64,
+            SHA384 or SHA512 => 128,
+            SHA3_256 => 136,
+            SHA3_384 => 104,
+            SHA3_512 => 72,
+            _ => throw new NotSupportedException("The profile must specify the HMAC block size for its hash.")
+        };
+        int digestSize = BytesFromBits(inner.HashSize);
+        if (blockSize < digestSize)
+            throw new CryptographicException("The HMAC block size cannot be smaller than its digest.");
+
+        byte[] pad = new byte[blockSize];
+        byte[] input = data.ToArray();
+        try
+        {
+            if (key.Length > blockSize)
+            {
+                if (!inner.TryComputeHash(key, pad, out _))
+                    throw new CryptographicException("The hash output exceeded the HMAC block size.");
+            }
+            else
+            {
+                key.CopyTo(pad);
+            }
+
+            for (int i = 0; i < pad.Length; i++)
+                pad[i] ^= 0x36;
+            inner.TransformBlock(pad, 0, pad.Length, null, 0);
+            inner.TransformBlock(input, 0, input.Length, null, 0);
+            inner.TransformFinalBlock([], 0, 0);
+
+            for (int i = 0; i < pad.Length; i++)
+                pad[i] ^= 0x36 ^ 0x5c;
+            outer.TransformBlock(pad, 0, pad.Length, null, 0);
+            byte[] digest = inner.Hash!;
+            try
+            {
+                outer.TransformBlock(digest, 0, digest.Length, null, 0);
+                outer.TransformFinalBlock([], 0, 0);
+                return outer.Hash![..BytesFromBits(profile.IntegrityBits)];
+            }
+            finally { CryptographicOperations.ZeroMemory(digest); }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pad);
+            CryptographicOperations.ZeroMemory(input);
+        }
+    }
 
     /// <summary>Computes the RFC 8009 integrity tag over the supplied IV and encrypted body.</summary>
     public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
