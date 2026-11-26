@@ -41,7 +41,13 @@ func runNTLMFileProbe(t *testing.T, probeArgument string) {
 	}
 	credentials := ntlmssp.NewMemoryCredentials()
 	credentials.Add("TEST", "alice", "secret")
-	srv, err := New(WithShares(vfs.NewDiskShare("share", backend)),
+	shares := []vfs.Share{vfs.NewDiskShare("share", backend)}
+	if probeArgument == "--check-go-signed-fsctl" {
+		pipes := vfs.NewPipeBackend()
+		pipes.Register("echo", func(input []byte) []byte { return input })
+		shares = append(shares, vfs.NewDiskShare("pipes", pipes))
+	}
+	srv, err := New(WithShares(shares...),
 		WithAuth(ntlmssp.NewServer(credentials, "SRV")), WithLogger(discardLogger()))
 	if err != nil {
 		t.Fatal(err)

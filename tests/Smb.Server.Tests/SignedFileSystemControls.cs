@@ -16,10 +16,12 @@ internal static class SignedFileSystemControls
         using var scratch = new Scratch();
         var accounts = new MemoryCredentials();
         accounts.Add("TEST", "alice", "secret");
+        var pipes = new PipeBackend();
+        pipes.Register("echo", input => input);
         await using var server = new SmbServer(new SmbServerOptions
         {
             EndPoint = new(IPAddress.Loopback, 0),
-            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path)), new DiskShare("pipes", pipes)],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
             RequireSigning = true
         });
@@ -72,6 +74,8 @@ internal static class SignedFileSystemControls
             await CheckControlAsync(peer, FSCTLPipeWait, wait, 0, []);
             var opened = await peer.CreateAsync("srvsvc", FileOpen);
             await peer.CloseAsync(new WireId(opened.Body[64..80]));
+            if (dialect == DialectSMB302)
+                await CheckSrvsvcTransceiveAsync(peer);
             await peer.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
 
             await peer.TreeConnectAsync("share");
@@ -90,9 +94,80 @@ internal static class SignedFileSystemControls
             await peer.CloseAsync(targetId);
             await peer.CloseAsync(sourceId);
             await peer.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
+            if (dialect == DialectSMB302)
+                await CheckEchoTransceiveAsync(peer);
             await peer.SendAsync(CmdLogoff, [4, 0, 0, 0]);
             Console.WriteLine($"Signed SMB 0x{dialect:X4} filesystem controls passed, security mode 0x{securityMode:X4}.");
         }
+    }
+
+    private static async Task CheckSrvsvcTransceiveAsync(Peer peer)
+    {
+        byte[] bind = Convert.FromHexString("05000b03100000004800000000000000b810b810000000000100000000000100" +
+            "c84f324b7016d30112785a47bf6ee18803000000045d888aeb1cc9119fe808002b10486002000000");
+        byte[] enumerate = Convert.FromHexString("05000003100000004c000000000000003400000000000f0000000200040000000000000004000000" +
+            "41003dd8c4dc00000100000001000000040002000000000000000000ffffffff00000000");
+        var expected = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("share", ""), ("pipes", "")]);
+        (uint Bind, uint Enumeration)[] limits = [(16, 16), (56, 236), (64, 256)];
+        uint callId = 1;
+        foreach (var (bindLimit, enumerationLimit) in limits)
+        {
+            var pipe = await OpenFileAsync(peer, "srvsvc", 3);
+            WriteUInt32LittleEndian(bind.AsSpan(12), callId++);
+            byte[] ack = expected(bind)!;
+            Check(ack.Length == 56, "SRVSVC bind fixture reply length");
+            await CheckTransceiveAndEmptyReadAsync(peer, pipe, bind, bindLimit, ack, "SRVSVC bind");
+            WriteUInt32LittleEndian(enumerate.AsSpan(12), callId++);
+            byte[] shares = expected(enumerate)!;
+            Check(shares.Length == 236, "SRVSVC enumeration fixture reply length");
+            await CheckTransceiveAndEmptyReadAsync(peer, pipe, enumerate, enumerationLimit, shares, "SRVSVC enumeration");
+            await peer.CloseAsync(pipe);
+        }
+    }
+
+    private static async Task CheckEchoTransceiveAsync(Peer peer)
+    {
+        await peer.TreeConnectAsync("pipes");
+        var pipe = await OpenFileAsync(peer, "echo", 3);
+        byte[] input = [0x31, 0, 0xfe, 0x41, 0xa5];
+        foreach (uint limit in new uint[] { 2, 5, 8 })
+            await CheckTransceiveAndEmptyReadAsync(peer, pipe, input, limit, input, "echo");
+
+        byte[] buffered = [0x80, 0x81, 0x82];
+        byte[] queued = [0x11, 0x21];
+        CheckSignedReply(peer, await peer.WriteAsync(pipe, buffered));
+        await CheckPipeReadAsync(peer, pipe, 1, buffered[..1]);
+        CheckSignedReply(peer, await peer.WriteAsync(pipe, queued));
+        await CheckControlAsync(peer, FSCTLPipeTransceive, input, 2, input, pipe);
+        await CheckPipeReadAsync(peer, pipe, 4096, buffered[1..]);
+        await CheckPipeReadAsync(peer, pipe, 4096, queued);
+        await CheckPipeReadAsync(peer, pipe, 4096, []);
+        Console.WriteLine("Echo transceive preserved the two unread bytes and the independently queued two-byte reply.");
+        await peer.CloseAsync(pipe);
+        await peer.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
+    }
+
+    private static async Task CheckTransceiveAndEmptyReadAsync(Peer peer, WireId pipe, byte[] input,
+        uint limit, byte[] output, string name)
+    {
+        await CheckControlAsync(peer, FSCTLPipeTransceive, input, limit, output, pipe);
+        await CheckPipeReadAsync(peer, pipe, 4096, []);
+        Console.WriteLine($"{name} requested {limit} bytes, received {output.Length} bytes, follow-up READ returned STATUS_END_OF_FILE.");
+    }
+
+    private static async Task CheckPipeReadAsync(Peer peer, WireId pipe, uint count, byte[] output)
+    {
+        var reply = await peer.ReadAsync(pipe, count, expectedStatus: output.Length == 0 ? StatusEndOfFile : StatusSuccess);
+        CheckSignedReply(peer, reply);
+        if (output.Length == 0)
+        {
+            Check(reply.Body.SequenceEqual(new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }), "pipe READ EOF body");
+            return;
+        }
+
+        Check(reply.Body.Length == 16 + output.Length && ReadUInt16LittleEndian(reply.Body) == 17 &&
+            reply.Body[2] == HeaderSize + 16 && ReadUInt32LittleEndian(reply.Body[4..]) == output.Length &&
+            reply.Body[16..].SequenceEqual(output), "pipe READ data");
     }
 
     private static async Task<WireId> OpenFileAsync(Peer peer, string name, uint desiredAccess)
@@ -110,14 +185,16 @@ internal static class SignedFileSystemControls
         Check(reply.Body.SequenceEqual(new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }), $"IOCTL 0x{code:X8} error body");
     }
 
-    private static async Task CheckControlAsync(Peer peer, uint code, byte[] input, uint limit, byte[] output)
+    private static async Task CheckControlAsync(Peer peer, uint code, byte[] input, uint limit, byte[] output,
+        WireId? id = null)
     {
-        var reply = await peer.IoctlAsync(code, NoFile, input, maximumOutput: limit);
+        WireId fileId = id ?? NoFile;
+        var reply = await peer.IoctlAsync(code, fileId, input, maximumOutput: limit);
         CheckSignedReply(peer, reply);
         byte[] expected = new byte[48 + output.Length];
         WriteUInt16LittleEndian(expected, 49);
         WriteUInt32LittleEndian(expected.AsSpan(4), code);
-        expected.AsSpan(8, 16).Fill(0xff);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(expected.AsSpan(8));
         if (output.Length != 0)
         {
             WriteUInt32LittleEndian(expected.AsSpan(32), HeaderSize + 48);
@@ -126,13 +203,13 @@ internal static class SignedFileSystemControls
         }
         // The reference echoes the request's MaxOutputResponse field in its response flags.
         WriteUInt32LittleEndian(expected.AsSpan(40), limit);
-        Check(reply.Body.SequenceEqual(expected), $"IOCTL 0x{code:X8} response body");
+        Check(reply.Body.SequenceEqual(expected), $"IOCTL 0x{code:X8} response body at output limit {limit}");
     }
 
     private static void CheckSignedReply(Peer peer, Peer.Reply reply)
     {
         Check(reply.Header.Flags == (FlagServerToRedir | FlagSigned) && peer.Signer!.Verify(reply.Packet) &&
-            reply.Header.SessionId == peer.SessionId && reply.Header.TreeId == peer.TreeId, "signed IOCTL header");
+            reply.Header.SessionId == peer.SessionId && reply.Header.TreeId == peer.TreeId, "signed response header");
     }
 
     private static void Check(bool condition, string field)

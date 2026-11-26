@@ -233,6 +233,20 @@ The disk fixture requests compression state, object ID, snapshots, and a copy re
 
 When the 56-byte body precedes a related CLOSE, pinned Go returns `STATUS_NOT_SUPPORTED` for all four controls. Managed revision `8106e5f` returned `STATUS_INVALID_PARAMETER` before dispatch. With the fix, the IOCTL status and eight-byte error body match Go. The skipped CLOSE echoes the status, and a subsequent READ on the original handle returns the seed bytes. The server comparison runner exercises both implementations. [Comparison runner](../compare-pinned-go.sh)
 
+## Signed pipe transceive replies
+
+With signed standalone SMB 3.0.2 requests on Linux loopback, managed `87a5dc4` and pinned Go `d07dc723` each returned `STATUS_SUCCESS` and the entire reply in the IOCTL output buffer, including when `MaxOutputResponse` was smaller than the reply. The NTLMv2 peer signs the pipe requests and verifies the IOCTL and READ response signatures, IDs and output bytes. Go advertised optional signing and the managed fixture required signing. [Signed fixture](../SignedFileSystemControls.cs)
+
+| Pipe operation | Requested output counts in bytes | Output count on both servers |
+| --- | --- | ---: |
+| Echo | 2, 5, 8 | 5 |
+| Default `srvsvc` BIND | 16, 56, 64 | 56 |
+| Default `srvsvc` share enumeration | 16, 236, 256 | 236 |
+
+The echo reply contained `31 00 FE 41 A5`. The SRVSVC bind acknowledgment and level-one enumeration each contained the requested RPC call ID. Both servers copied the requested count into the IOCTL response flags. An ordinary READ on the same idle handle after every transceive returned `STATUS_END_OF_FILE`. With two echo bytes still unread and a separate two-byte WRITE queued, a transceive with a two-byte output limit returned all five of its own bytes. Subsequent reads returned the two bytes from the earlier reply, the two bytes from the queued write, and then `STATUS_END_OF_FILE`.
+
+Run the managed suite with `dotnet run --project tests/Smb.Server.Tests -c Release`. For the focused Go replay, overlay [file_compounds_test.go](file_compounds_test.go) at `smb/server/file_compounds_test.go` in a checkout of Go `d07dc723`. From that checkout, set `SMB_COMPOUND_TEST_HOST` to the absolute path of the built `Smb.Server.Tests.dll` and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -v -overlay <overlay.json> -run '^TestPortSignedFileSystemControls$' ./smb/server`. The signed pipe cases also run in the full paired server comparison. [Comparison runner](../compare-pinned-go.sh)
+
 ## Directory pages and compound query offsets
 
 Copy `directory_pages_test.go` into `smb/server` at the pinned revision. Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -v -run '^TestPortDirectoryPages$' ./smb/server` to exercise Go. The repository's `compare-pinned-go.sh` sends the same queries to the managed server. Two handles open the same directory while a file is created and resized. A no-match scan can retry without a flag. After a successful page the handle reports `STATUS_NO_MORE_FILES` until a restart or reopen, which returns current metadata. Restarting one handle leaves the other handle’s scan state intact. Regular-file and filesystem queries each cover all 256 class values, both standalone and following ECHO. On the regular file, 936 replies cover basic, standard, all, and network-open information, every byte cutoff, and invalid-class status. The file has a fixed modification time. Each returned change-time prefix must be consistent with a fresh timestamp sampled during the query, with a millisecond of clock tolerance. The filesystem subtest checks 672 replies. For the three supported classes it checks every truncation boundary, the reported offsets and lengths, and the returned volume, size, and attribute bytes.
