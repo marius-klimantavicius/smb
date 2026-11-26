@@ -19,7 +19,7 @@ import (
 func TestFileMetadataAndCopyWaitingForCredit(t *testing.T) {
 	// The pinned module declares Go 1.12. Synctest needs the current timer behavior.
 	t.Setenv("GODEBUG", "asynctimerchan=0")
-	for _, operation := range []string{"stat", "truncate", "copy"} {
+	for _, operation := range []string{"stat", "truncate", "copy", "sync"} {
 		for _, closeCase := range []struct {
 			name   string
 			status erref.NtStatus
@@ -89,6 +89,8 @@ func checkFileRequestWaitingForCredit(t *testing.T, operation string, closeStatu
 			r.err = opened.Truncate(9)
 		case "copy":
 			r.n, r.err = opened.WriteTo(destination)
+		case "sync":
+			r.err = opened.Sync()
 		}
 		pending <- r
 	}()
@@ -130,6 +132,13 @@ func checkFileRequestWaitingForCredit(t *testing.T, operation string, closeStatu
 	key := make(closedMetadataPayload, 28)
 	copy(key, bytes.Repeat([]byte{9}, 24))
 	switch operation {
+	case "sync":
+		packet = receive(peer, w.SMB2_FLUSH)
+		flush := w.FlushRequestDecoder(packet.Data())
+		if flush.IsInvalid() || *flush.FileId().Decode() != id {
+			t.Fatal("FLUSH did not keep the file ID captured before the credit wait")
+		}
+		response = &w.FlushResponse{}
 	case "stat":
 		packet = receive(peer, w.SMB2_QUERY_INFO)
 		query := w.QueryInfoRequestDecoder(packet.Data())

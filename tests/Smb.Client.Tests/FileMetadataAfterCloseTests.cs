@@ -7,7 +7,7 @@ internal static partial class ResponseBufferTests
 {
     private static async Task TestMetadataAndCopyWaitingForCreditAsync(CancellationToken token)
     {
-        foreach (string operation in new[] { "stat", "truncate", "copy" })
+        foreach (string operation in new[] { "stat", "truncate", "copy", "sync" })
         {
             await TestMetadataAndCopyWaitingForCreditAsync(operation, closeSucceeds: true, token);
             await TestMetadataAndCopyWaitingForCreditAsync(operation, closeSucceeds: false, token);
@@ -42,6 +42,7 @@ internal static partial class ResponseBufferTests
         {
             "stat" => (CmdQueryInfo, file.StatAsync(token)),
             "truncate" => (CmdSetInfo, file.TruncateAsync(9, token)),
+            "sync" => (CmdFlush, file.SyncAsync(token)),
             _ => (CmdIoctl, file.WriteToWithResultAsync(destination!, token))
         };
 
@@ -92,6 +93,10 @@ internal static partial class ResponseBufferTests
                 actualId = set.FileId;
                 response = ClientResponseWire.EncodeEmpty(CmdSetInfo);
                 break;
+            case CmdFlush:
+                actualId = ClientRequestWire.DecodeFlush(request.Body.Span);
+                response = ClientResponseWire.EncodeEmpty(CmdFlush);
+                break;
             default:
                 ClientIoctlRequest resume = ClientRequestWire.DecodeIoctl(request.Body);
                 if (resume is not { ControlCode: FSCTLSrvRequestResumeKey, Flags: 1, InputCount: 0, MaxInputResponse: 0,
@@ -102,7 +107,8 @@ internal static partial class ResponseBufferTests
                 break;
         }
 
-        WireId expectedId = closeSucceeds ? default : Peer.FileId;
+        // FLUSH captures the file ID before waiting for credit.
+        WireId expectedId = closeSucceeds && operation != "sync" ? default : Peer.FileId;
         if (request.Header.CreditCharge != 1 || actualId != expectedId)
             throw new InvalidOperationException($"Unexpected {operation} credit charge or file ID after CLOSE. " +
                 $"Expected {Convert.ToHexString(expectedId)}, received {Convert.ToHexString(actualId)}.");
