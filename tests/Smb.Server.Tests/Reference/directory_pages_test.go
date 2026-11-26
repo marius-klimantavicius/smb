@@ -369,6 +369,10 @@ func checkFileInformation(t *testing.T, fc *transport.FramedConn, session uint64
 	basic := wire.FileBasicInformation{CreationTime: ts, LastAccessTime: ts, LastWriteTime: ts, FileAttributes: 0x20}
 	size := uint64(stat.Size())
 	standard := wire.FileStandardInformation{AllocationSize: size, EndOfFile: size, NumberOfLinks: 1}
+	if stat.IsDir() {
+		basic.FileAttributes = 0x10
+		standard.Directory = 1
+	}
 	network := make([]byte, 56)
 	copy(network, basic.Append(nil)[:32])
 	binary.LittleEndian.PutUint64(network[32:], size)
