@@ -166,6 +166,8 @@ With advertised sizes of 510, 511, and 512 bytes, the first READ lengths were 51
 
 The native capacity boundary used a separate allocation-free check. The Go probe compiled the `intSize` and `maxInt` constants and the sizing statements from `Share.ReadFile` before `make`, with the file size supplied as an `int64`. The managed runner calls its production sizing helper directly. These checks sent zero SMB requests. On 32-bit, the capacity is 2,147,483,646 for size 2,147,483,645 and caps at 2,147,483,647 for sizes 2,147,483,646 through `Int64.MaxValue - 1`. Before this fix, the managed x86 check returned 2,147,483,648 at size 2,147,483,647. Both runtimes add the EOF byte before applying the 512-byte minimum and the native cap. The separate managed excessive-hint regression also sends two 65,536-byte READs with one credit at size `Int64.MaxValue - 1`, using a small returned payload. [Wire traces](Reference/read-file.tsv) · [Managed checks](ResponseBufferTests.cs)
 
+For signed metadata sizes below `Int32.MinValue`, Go 386 narrows the size plus one to 32 bits before applying the 512-byte minimum. For example, size `-4,294,966,273` gives a 1,024-byte initial window on x86 and a 512-byte window on x64. Both managed processes reproduced this result in allocation-free comparisons with the pinned Go calculation.
+
 ## Pinned Go file close
 
 Run the close oracle from a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`. It uses the read fixture's synthetic SMB peer over `net.Pipe`. [Go close oracle](Reference/file-close_test.go)

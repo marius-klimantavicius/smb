@@ -324,6 +324,10 @@ internal static partial class ResponseBufferTests
         bool is32Bit = IntPtr.Size == 4;
         (long Size, long Capacity)[] cases =
         [
+            (long.MinValue + 1023, is32Bit ? 1024 : 512),
+            (-(1L << 32) + 1023, is32Bit ? 1024 : 512),
+            ((long)int.MinValue - 1, 512),
+            ((long)int.MinValue - 2, is32Bit ? max32 : 512),
             (max32 - 2, max32 - 1),
             (max32 - 1, max32),
             (max32, is32Bit ? max32 : max32 + 1),

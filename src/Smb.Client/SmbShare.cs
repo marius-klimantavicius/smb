@@ -600,8 +600,10 @@ public sealed partial class SmbShare : IAsyncDisposable
 
     internal static long GetInitialReadFileCapacity(long size)
     {
-        // Add the EOF probe before clamping to Go's native int range. Signed overflow falls back to 512.
-        return Math.Clamp(unchecked(size + 1), 512L, nint.MaxValue);
+        // Go narrows to its native int before applying the minimum, including for negative metadata sizes.
+        long withEofProbe = unchecked(size + 1);
+        nint capacity = withEofProbe > nint.MaxValue ? nint.MaxValue : unchecked((nint)withEofProbe);
+        return Math.Max((long)capacity, 512L);
     }
 
     private static long GrowReadFileCapacity(int capacity)
