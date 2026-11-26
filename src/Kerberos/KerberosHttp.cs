@@ -75,6 +75,7 @@ public static class KerberosHttp
             request.Headers.Host = uri.IsDefaultPort ? authorityHost : authorityHost + ":" + uri.Port;
         }
 
+        client.WriteAutomaticLog("using SPN {0}", servicePrincipal);
         KerberosClientContext context = await client.CreateSpnegoTokenAsync(servicePrincipal,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         try

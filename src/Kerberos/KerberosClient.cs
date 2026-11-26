@@ -148,7 +148,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         }
     }
 
-    private void WriteAutomaticLog(string format, params object?[] arguments)
+    internal void WriteAutomaticLog(string format, params object?[] arguments)
     {
         try { Log(format, arguments); }
         catch (Exception)

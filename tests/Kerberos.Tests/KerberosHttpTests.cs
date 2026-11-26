@@ -236,7 +236,9 @@ internal static class KerberosHttpTests
     private static async Task CheckRepeatedChallengeAsync(CredentialCache cache)
     {
         var clock = new TestClock(CachedTicketTime);
-        using var kerberos = KerberosClient.FromCredentialCache(cache, new(), new() { TimeProvider = clock, AutoRenewTickets = false });
+        var log = new List<string>();
+        using var kerberos = KerberosClient.FromCredentialCache(cache, new(),
+            new() { TimeProvider = clock, AutoRenewTickets = false, Logger = log.Add });
         using var transport = new RepeatedChallengeTransport();
         using var http = new HttpClient(transport);
         using var client = new KerberosHttpClient(kerberos, CachedService, http);
@@ -245,6 +247,8 @@ internal static class KerberosHttpTests
         Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Equal("Negotiate", response.Headers.WwwAuthenticate.Single().ToString());
         Equal(2, transport.RequestCount);
+        Equal($"using SPN {CachedService}\n", log[0]);
+        Equal($"ticket received from cache for {CachedService}\n", log[1]);
     }
 
     private static async Task ExpectFailureAsync<T>(Func<Task> operation) where T : Exception
