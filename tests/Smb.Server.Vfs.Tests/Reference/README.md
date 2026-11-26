@@ -37,6 +37,18 @@ On Windows, Go's `ENOTDIR` denotes Win32 error 3 (`ERROR_PATH_NOT_FOUND`). Recur
 
 Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps$' -v ./smb/vfs` in the pinned checkout to verify that access-only and creation-only metadata updates retain the filesystem's current mtime. The managed command above also tests the exact handle and listing metadata and the two partial update forms on 64-bit Linux and macOS. [Platform evidence](../../../docs/ordinary-smb-api-behavior.md#macos-evidence)
 
+## Append-mode writes to local files
+
+A public VFS comparison at managed revision `fc5eb8f` and pinned Go `d07dc723` ran 28 opens and 414 positional writes on each of Linux ext4 and Windows Server 2022 NTFS. It varied the disposition, append flag, initial file existence, offset, empty or nonempty write buffer, and whether the handle had been closed. Both implementations produced the same normalized outcomes, write counts, and on-disk bytes after each call on each platform.
+
+| Disposition with Append | Observed behavior |
+| --- | --- |
+| Open, OpenIf, or an unrecognized disposition | Opening creates a missing file and preserves existing contents. Every positional write reports the append-specific error, including a zero-byte write, a negative offset, and a write after close. |
+| Create or Supersede | The disposition ignores Append. Where opening succeeds, nonempty positional writes are rejected on Linux because the descriptor is read-only. Windows accepts those writes. |
+| Overwrite or OverwriteIf | The disposition ignores Append. Writes land at the requested offsets and gaps read back as zeros. |
+
+For handles whose disposition ignores Append, a write after close checks a negative offset first. With a valid offset, an empty write returns zero and a nonempty write reports a closed handle with operation `write` and the original path. The normalized result files matched byte for byte between implementations. Their SHA-256 digests were `2df16da41cd04e0f226b45f3525c46f233dd6f671e89404853a1a8c2905fbed2` on Linux and `afa5165d2b5fa4f41758c36ed8f9c6165cdd31b37e3f9859c0b268979413f556` on Windows. [Managed VFS checks](../Program.cs)
+
 ## Pipe transaction buffer ownership
 
 Run the standalone pipe cases with `ordinary_operations_test.go` in the pinned checkout and the existing managed VFS runner.
