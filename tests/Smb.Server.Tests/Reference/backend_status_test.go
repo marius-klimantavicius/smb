@@ -315,6 +315,9 @@ func (h *portWriteResultHandle) Write(_ context.Context, offset int64, p []byte)
 		h.failAfterPrefix = false
 		h.file[4] = p[0]
 		return 1, fmt.Errorf("storage write failed: %w", errors.Join(io.EOF, fs.ErrNotExist))
+	case offset == 5 && len(p) > 1:
+		h.file[5] = p[0]
+		return 1, &os.PathError{Op: "write", Path: "write-results", Err: syscall.ENOSPC}
 	case offset == 6:
 		return 0, io.EOF
 	case offset == 0:
@@ -390,6 +393,11 @@ func TestPortBackendWriteAndFlush(t *testing.T) {
 	write(4, "EFG", wire.StatusSuccess, 3)
 	write(6, "g", wire.StatusEndOfFile, 0)
 	read("ABCDEFG.", 11)
+	write(5, "xy", wire.StatusAccessDenied, 0)
+	flush()
+	read("ABCDExG.", 13)
+	write(5, "F", wire.StatusSuccess, 1)
+	read("ABCDEFG.", 15)
 	exchange(buildClose(session, tree, fid), wire.StatusSuccess)
 }
 

@@ -28,6 +28,13 @@ internal sealed class WriteResultHandle : IHandle
             file[4] = buffer[0];
             throw new HandleIoException(1, new AggregateException(new EndOfStreamException(), new FileNotFoundException()));
         }
+        if (offset == 5 && buffer.Length > 1)
+        {
+            file[5] = buffer[0];
+            // ERROR_DISK_FULL on Windows, ENOSPC on Unix.
+            int hresult = OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28;
+            throw new HandleIoException(1, new IOException("No space left on device.", hresult));
+        }
         if (offset == 6)
             throw new EndOfStreamException();
         if (offset == 0)
