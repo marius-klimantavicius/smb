@@ -1103,6 +1103,26 @@ static void ShareLinks()
     Check(!entries[0].IsDir && !entries[1].IsDir && entries[3].IsDir);
     if (OperatingSystem.IsLinux())
         Check(entries[0].Size == "tree"u8.Length && entries[1].Size == "regular.txt"u8.Length);
+    if (Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
+    {
+        string aliasPath = Path.Combine(root.Path, "alias.txt");
+        string removedPath = Path.Combine(root.Path, "aliasz");
+        File.CreateSymbolicLink(removedPath, "regular.txt");
+        using var iterator = directory.Enumerate("alias*").GetEnumerator();
+        Check(iterator.MoveNext() && iterator.Current.Name == "alias-tree");
+        var stamp = new FiletimeTimestamp(1704164645, 123456789);
+        File.Delete(aliasPath);
+        File.CreateSymbolicLink(aliasPath, "tree");
+        LocalFileTimes.Set(aliasPath, null, false, new() { LastWriteTimestamp = stamp });
+        File.Delete(removedPath);
+        Check(iterator.MoveNext() && iterator.Current.Name == "alias.txt" &&
+            !iterator.Current.IsDir && iterator.Current.Size == "tree"u8.Length);
+        Check(iterator.Current.LastWriteTimestamp == stamp && iterator.Current.CreationTimestamp == stamp &&
+            iterator.Current.LastAccessTimestamp == stamp);
+        Check(!iterator.MoveNext());
+        File.Delete(aliasPath);
+        File.CreateSymbolicLink(aliasPath, "regular.txt");
+    }
     directory.Close();
 
     Throws<UnauthorizedAccessException>(() => backend.Open(new("chain.txt", CreateDisposition.Open)));

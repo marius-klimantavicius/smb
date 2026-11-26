@@ -8,6 +8,8 @@ GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortInShareLinkMetadata$' -v ./
 
 The C# and Go runners verify link metadata, recursive directory creation and removal below a directory alias, and the original path used by a listing after an alias rename. Same-file copies through a file alias and through a directory alias update the bytes of the original target. The C# VFS runner also checks its restricted share policy and Windows junction handling. Windows must grant the process permission to create test symbolic links.
 
+On Linux, both runners pause a directory scan after its first link, replace the second link with one pointing at a directory, and remove the third. The scan reports the replacement link's own size and modification time and skips the removed name. The managed runner checks an exact modification time of `1704164645.123456789` for an ordinary UTF-8 link name and for a byte-valued name.
+
 ```sh
 dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
 ```

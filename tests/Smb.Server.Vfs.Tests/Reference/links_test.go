@@ -57,6 +57,56 @@ func TestPortInShareLinkMetadata(t *testing.T) {
 			t.Fatalf("link directory entry: %+v", entry)
 		}
 	}
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		alias := filepath.Join(root, "alias.txt")
+		removed := filepath.Join(root, "aliasz")
+		if err := os.Symlink("regular.txt", removed); err != nil {
+			t.Fatal(err)
+		}
+		var seen int
+		for entry, err := range open("").Enumerate(ctx, "alias*") {
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch seen {
+			case 0:
+				if entry.Name != "alias-tree" {
+					t.Fatalf("first link: %q", entry.Name)
+				}
+				if err := os.Remove(alias); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("tree", alias); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(removed); err != nil {
+					t.Fatal(err)
+				}
+			case 1:
+				fi, err := os.Lstat(alias)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if entry.Name != "alias.txt" || entry.IsDir || entry.Size != fi.Size() ||
+					!entry.LastWrite.Equal(fi.ModTime()) || !entry.LastAccess.Equal(fi.ModTime()) ||
+					!entry.CreationTime.Equal(fi.ModTime()) {
+					t.Fatalf("replacement link metadata: %+v", entry)
+				}
+			default:
+				t.Fatalf("unexpected link: %q", entry.Name)
+			}
+			seen++
+		}
+		if seen != 2 {
+			t.Fatalf("got %d links; want 2", seen)
+		}
+		if err := os.Remove(alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("regular.txt", alias); err != nil {
+			t.Fatal(err)
+		}
+	}
 	child := filepath.Join(root, "tree", "child.txt")
 	if err := os.WriteFile(child, []byte{4}, 0644); err != nil {
 		t.Fatal(err)

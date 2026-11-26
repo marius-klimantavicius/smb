@@ -39,13 +39,17 @@ internal static class LinuxDirectoryNames
 
                 string linkPath = Path.Combine(root.Path, "alias");
                 File.CreateSymbolicLink(linkPath, "水🌲");
+                var linkTime = new Smb.Wire.FiletimeTimestamp(1704164645, 123456789);
+                if (Environment.Is64BitProcess)
+                    LocalFileTimes.Set(linkPath, null, false, new() { LastWriteTimestamp = linkTime });
                 byte[] linkName = [.. Encoding.UTF8.GetBytes(root.Path + "/"), 0xff, (byte)'L', 0];
                 if (Rename(linkPath, linkName) != 0)
                     throw new IOException($"Could not create byte-valued alias, errno {Marshal.GetLastPInvokeError()}.");
                 paths.Add(linkName);
                 var link = directory.Enumerate("?L").Single();
                 if (!link.GetUtf8NameBytes().AsSpan().SequenceEqual([(byte)0xff, (byte)'L']) ||
-                    link.IsDir || link.Size != "水🌲"u8.Length)
+                    link.IsDir || link.Size != "水🌲"u8.Length ||
+                    (Environment.Is64BitProcess && link.LastWriteTimestamp != linkTime))
                     throw new InvalidOperationException("Byte-valued alias did not report its link entry.");
             }
             finally { directory.Close(); }

@@ -640,15 +640,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                                 : RecheckListingPath(root, originalPath, pathComponents);
                             if (currentPath != directoryPath || ReadUnixEntry(null, currentPath)?.Identity != directoryIdentity)
                                 yield break;
-                            if (!entry.HasMetadata)
-                                current = entry.NativeName is { } rawName ? ReadLinuxEntry(listingDirectory!, rawName)
-                                    : ReadUnixEntry(listingDirectory, entry.Name);
+                            current = entry.NativeName is { } rawName ? ReadLinuxEntry(listingDirectory!, rawName)
+                                : ReadUnixEntry(listingDirectory, entry.Name);
+                            if (current is { IsLink: true } && !IsVisibleLink(entry))
+                                continue;
                         }
                     }
                     FileInfo result;
                     if (entry.HasMetadata)
                         result = Describe(entry.Name, entry.Size, entry.IsDirectory, entry.LastWrite);
-                    else if (current is { IsLink: false } info)
+                    else if (current is { } info)
                         result = Describe(entry.Name, info.Size, info.IsDirectory, info.LastWrite);
                     else
                         continue;
@@ -673,12 +674,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 if (link && ResolveRelativeSymbolicLink(root, entry.ToFullPath()) is null)
                     return null;
 
-                // Windows stores metadata in each directory record. Preserve the existing
-                // link metadata and policy before we match names on either platform.
+                // Windows stores metadata in each directory record. Unix reads metadata
+                // relative to the open directory as each matching entry is yielded.
                 string entryName = entry.FileName.ToString();
-                return link || !directoryIdentity.HasValue
+                return !directoryIdentity.HasValue
                     ? new ListingEntry(entryName, entry.Length, entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory && !link, true)
                     : new ListingEntry(entryName);
+            }
+
+            bool IsVisibleLink(ListingEntry entry)
+            {
+                return entry.NativeName is { } name
+                    ? ResolveRelativeLinkTarget(root, directoryPath, LinuxDirectoryNames.ReadLink(listingDirectory!, name)) is not null
+                    : ResolveRelativeSymbolicLink(root, Path.Combine(directoryPath, entry.Name)) is not null;
             }
 
             void SnapshotLinuxByteNames()
@@ -689,13 +697,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     if (Utf8.IsValid(bytes) && bytes.IndexOf("�"u8) < 0)
                         continue;
                     var entry = new ListingEntry(nativeName);
-                    if (ReadLinuxEntry(listingDirectory!, nativeName) is { IsLink: true } link)
-                    {
-                        string? target = LinuxDirectoryNames.ReadLink(listingDirectory!, nativeName);
-                        if (ResolveRelativeLinkTarget(root, directoryPath, target) is null)
-                            continue;
-                        entry = entry with { Size = link.Size, LastWrite = link.LastWrite.ToDateTimeOffset().UtcDateTime, HasMetadata = true };
-                    }
+                    if (ReadLinuxEntry(listingDirectory!, nativeName) is { IsLink: true } && !IsVisibleLink(entry))
+                        continue;
                     snapshot.Add(entry);
                 }
             }
