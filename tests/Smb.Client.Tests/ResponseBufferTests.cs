@@ -733,6 +733,25 @@ internal static partial class ResponseBufferTests
         SmbSession session = await peer.EstablishSessionAsync(token);
         byte[] response = Convert.FromHexString(HelperTests.RpcLevelZeroResult5);
         await CheckListingAsync(response);
+
+        // A successful transceive can carry a full RPC reply larger than the continuation READ window.
+        const int nameCountOffset = 52;
+        const int nameUnits = 2300;
+        string longName = new('A', nameUnits - 1);
+        byte[] largeReply = new byte[response.Length + nameUnits * 2 - 4];
+        response.AsSpan(0, nameCountOffset).CopyTo(largeReply);
+        Put16(largeReply.AsSpan(8), (ushort)largeReply.Length);
+        Put32(largeReply.AsSpan(16), (uint)(largeReply.Length - Msrpc.ResponseHeaderSize));
+        Put32(largeReply.AsSpan(nameCountOffset), nameUnits);
+        Put32(largeReply.AsSpan(nameCountOffset + 8), nameUnits);
+        Utf16(longName, largeReply.AsSpan(nameCountOffset + 12, longName.Length * 2));
+        response.AsSpan(response.Length - 12).CopyTo(largeReply.AsSpan(largeReply.Length - 12));
+        await CheckListingAsync(largeReply, expectedName: longName);
+        await CheckListingAsync(largeReply[..^1], malformed: true);
+        byte[] oversizedFragmentHeader = (byte[])response.Clone();
+        Put16(oversizedFragmentHeader.AsSpan(8), (ushort)largeReply.Length);
+        await CheckListingAsync(oversizedFragmentHeader, malformed: true, overflowPrefix: 40);
+
         await CheckListingAsync(response, overflowPrefix: 40);
         await CheckListingAsync(response, overflowPrefix: 8);
         await CheckListingAsync(response, overflowPrefix: 40, fragmentBoundary: 56);
@@ -796,7 +815,7 @@ internal static partial class ResponseBufferTests
         await logoff;
 
         async Task CheckListingAsync(byte[] reply, bool malformed = false, int overflowPrefix = 0,
-            int fragmentBoundary = 0, uint readStatus = StatusSuccess)
+            int fragmentBoundary = 0, uint readStatus = StatusSuccess, string expectedName = "A")
         {
             Task<IReadOnlyList<string>> names = session.ListShareNamesAsync(token);
             Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
@@ -819,7 +838,7 @@ internal static partial class ResponseBufferTests
                 await ExpectPathErrorAsync(names, "listSharenames", "srvsvc",
                     error => error is SmbInvalidResponseException
                     { Message: "invalid response error: broken net share enum response format" });
-            else if (!(await names).SequenceEqual(["A"]))
+            else if (!(await names).SequenceEqual([expectedName]))
                 throw new InvalidOperationException("Expected the pinned client's share list for Windows result 5.");
         }
 

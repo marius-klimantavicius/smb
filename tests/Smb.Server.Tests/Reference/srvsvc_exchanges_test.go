@@ -50,14 +50,14 @@ func TestPortSrvsvcExchanges(t *testing.T) {
 	const enum = "05000003100000004c000000000000003400000000000f0000000200040000000000000004000000" +
 		"41003dd8c4dc00000100000001000000040002000000000000000000ffffffff00000000"
 	oracle := vfs.SrvsvcHandler([][2]string{{"IPC$", "Remote IPC"}, {"share", ""}})
-	write := func(input []byte) {
+	write := func(offset uint64, input []byte) {
 		t.Helper()
-		check(buildWrite(session, tree, id, 0, input), wire.WriteResponseAppend(nil, uint32(len(input))), wire.StatusSuccess)
+		check(buildWrite(session, tree, id, offset, input), wire.WriteResponseAppend(nil, uint32(len(input))), wire.StatusSuccess)
 	}
-	read := func(count uint32, want []byte) {
+	read := func(offset uint64, count uint32, want []byte) {
 		t.Helper()
 		body := wire.ReadResponseAppend(make([]byte, wire.HeaderSize), want)[wire.HeaderSize:]
-		check(buildRead(session, tree, id, 0, count), body, wire.StatusSuccess)
+		check(buildRead(session, tree, id, offset, count), body, wire.StatusSuccess)
 	}
 	transceive := func(input []byte) {
 		t.Helper()
@@ -80,15 +80,16 @@ func TestPortSrvsvcExchanges(t *testing.T) {
 
 	pendingBind, pendingEnum := rpc(bind, 1), rpc(enum, 3)
 	ack, shares := oracle(pendingBind), oracle(pendingEnum)
-	write(pendingBind)
+	write(17, pendingBind)
 	transceive(rpc(enum, 2))
-	read(13, ack[:13])
-	write(pendingEnum)
+	read(23, 13, ack[:13])
+	write(31, rpc(bind, 6))
+	write(29, pendingEnum)
 	transceive(rpc(bind, 4))
-	read(4096, ack[13:]) // The earlier response drains before the newly queued request.
-	read(71, shares[:71])
+	read(11, 4096, ack[13:]) // The earlier response drains before the latest queued request.
+	read(2, 71, shares[:71])
 	transceive(rpc(enum, 5))
-	read(4096, shares[71:])
+	read(0, 4096, shares[71:])
 	check(buildRead(session, tree, id, 0, 1), []byte{9, 0, 0, 0, 0, 0, 0, 0}, wire.StatusEndOfFile)
 	exchange(buildClose(session, tree, id), wire.StatusSuccess)
 	t.Logf("bind acknowledgment %d bytes, share enumeration %d bytes; both split replies survived PIPE_TRANSCEIVE", len(ack), len(shares))

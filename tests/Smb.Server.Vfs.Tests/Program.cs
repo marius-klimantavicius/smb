@@ -1260,17 +1260,17 @@ static void Pipes()
     Check(pipe.ReadWithResult(900, output) == default);
     Check(pipe.Write(700, [1]) == 1);
     Check(pipe.Write(600, [8, 9, 10]) == 3);
-    Check(pipe.Read(123, output) == 2 && output.SequenceEqual(new byte[] { 10, 9 }));
-    Check(pipe.ReadWithResult(0, output) == new HandleReadResult(1, false) && output[0] == 8);
+    Check(pipe.Read(123, output[..1]) == 1 && output[0] == 10);
+
+    Check(pipe.Write(5, [4, 5, 6]) == 3);
+    Span<byte> shorterRequest = stackalloc byte[] { 7 };
+    Check(pipe.Write(4, shorterRequest) == 1);
+    shorterRequest[0] = 99;
+    Check(pipe.ReadWithResult(3, Span<byte>.Empty) == default);
+    Check(pipe.ReadWithResult(2, output) == new HandleReadResult(2, false) && output.SequenceEqual(new byte[] { 9, 8 }));
+    Check(pipe.ReadWithResult(1, output) == new HandleReadResult(1, false) && output[0] == 7);
     Check(pipe.Read(0, output) == 0);
     Check(((IPipeProcessor)pipe).ProcessPipe([1, 2]).SequenceEqual(new byte[] { 2, 1 }));
-
-    Check(pipe.Write(0, [4, 5, 6]) == 3);
-    Span<byte> shorterRequest = stackalloc byte[] { 7 };
-    Check(pipe.Write(0, shorterRequest) == 1);
-    shorterRequest[0] = 99;
-    Check(pipe.ReadWithResult(0, output) == new HandleReadResult(1, false) && output[0] == 7);
-    Check(pipe.Read(0, output) == 0);
 
     int emptyCalls = 0;
     backend.Register("empty", input =>

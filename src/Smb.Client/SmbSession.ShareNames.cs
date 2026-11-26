@@ -63,6 +63,10 @@ public sealed partial class SmbSession
             {
                 var response = Msrpc.DecodeResponseHeader(pending.Span, callId);
                 int length = response.Header.FragmentLength;
+                // Only overflow reassembly is limited to the continuation READ window.
+                if (status == ClientWire.BufferOverflow && length > Msrpc.FragmentSize)
+                    throw ClientWire.Broken("net share enum response");
+
                 if (pending.Length >= length)
                 {
                     bool last = Msrpc.AppendResponse(stub, pending.Span[..length], response, first);

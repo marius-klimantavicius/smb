@@ -336,25 +336,52 @@ func TestPortCopyChunkOverlap(t *testing.T) {
 func TestPortPipeReadStatus(t *testing.T) {
 	ctx := context.Background()
 	backend := vfs.NewPipeBackend()
-	backend.Register("echo", func(input []byte) []byte { return input })
+	backend.Register("echo", func(input []byte) []byte {
+		reply := make([]byte, len(input))
+		for i, value := range input {
+			reply[len(input)-1-i] = value
+		}
+		return reply
+	})
 	handle, err := backend.Open(ctx, vfs.OpenOptions{Path: "echo", Disposition: vfs.DispositionOpen})
 	if err != nil {
 		t.Fatal(err)
 	}
-	buffer := make([]byte, 2)
-	if n, err := handle.Read(ctx, 0, buffer); n != 0 || err != nil {
-		t.Fatalf("idle pipe read = %d, %v", n, err)
+	write := func(offset int64, input []byte) {
+		t.Helper()
+		if n, err := handle.Write(ctx, offset, input); n != len(input) || err != nil {
+			t.Fatalf("pipe write at %d = %d, %v, want %d bytes", offset, n, err, len(input))
+		}
 	}
-	if n, err := handle.Write(ctx, 0, []byte{1}); n != 1 || err != nil {
-		t.Fatalf("pipe write = %d, %v", n, err)
+	read := func(offset int64, size int, want []byte) {
+		t.Helper()
+		buffer := make([]byte, size)
+		if n, err := handle.Read(ctx, offset, buffer); n != len(want) || err != nil || !bytes.Equal(buffer[:n], want) {
+			t.Fatalf("pipe read at %d = %d, %v into %v, want %v", offset, n, err, buffer, want)
+		}
 	}
-	if n, err := handle.Read(ctx, 0, buffer); n != 1 || err != nil || buffer[0] != 1 {
-		t.Fatalf("short pipe read = %d, %v, %v", n, err, buffer)
+	read(900, 2, nil)
+	write(700, []byte{1})
+	write(600, []byte{8, 9, 10})
+	read(123, 1, []byte{10})
+
+	write(5, []byte{4, 5, 6})
+	shorter := []byte{7}
+	write(4, shorter)
+	shorter[0] = 99
+	read(3, 0, nil)
+	read(2, 2, []byte{9, 8})
+	read(1, 2, []byte{7})
+	read(0, 2, nil)
+	if got := handle.(vfs.PipeProcessor).ProcessPipe(ctx, []byte{1, 2}); !bytes.Equal(got, []byte{2, 1}) {
+		t.Fatalf("pipe transceive = %v, want [2 1]", got)
 	}
+
 	if err := handle.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := handle.Read(ctx, 0, buffer); n != 0 || !errors.Is(err, io.EOF) {
+	write(0, []byte{5})
+	if n, err := handle.Read(ctx, 0, make([]byte, 2)); n != 0 || !errors.Is(err, io.EOF) {
 		t.Fatalf("closed pipe read = %d, %v", n, err)
 	}
 }

@@ -25,7 +25,11 @@ func sessionWithIPC(t *testing.T) (*transport.FramedConn, uint64) {
 		}
 	} else {
 		// The public constructor registers IPC$ alongside the configured share.
-		srv, err := New(WithShares(vfs.NewDiskShare("share", newMemBackend())))
+		backend, err := vfs.NewLocalBackend(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, err := New(WithShares(vfs.NewDiskShare("share", backend)))
 		if err != nil {
 			t.Fatal(err)
 		}

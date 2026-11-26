@@ -73,8 +73,7 @@ internal static class Msrpc
     internal static MsrpcResponseHeader DecodeResponseHeader(ReadOnlySpan<byte> packet, uint callId)
     {
         var header = DecodeHeader(packet, Response, callId, ShareEnumFormat);
-        if (packet.Length < ResponseHeaderSize || header.FragmentLength < ResponseHeaderSize ||
-            header.FragmentLength > FragmentSize)
+        if (packet.Length < ResponseHeaderSize || header.FragmentLength < ResponseHeaderSize)
             throw Broken(ShareEnumFormat);
         return new(header, U32(packet[16..]), U16(packet[20..]), packet[22]);
     }
