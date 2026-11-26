@@ -26,6 +26,18 @@ func main() {
 	check(c, "parsed admin-derived password servers", "ADMIN.TEST", 2, true)
 	check(c, "single KDC", "SINGLE.TEST", 3, false)
 	check(c, "single password server", "SINGLE.TEST", 3, true)
+	for _, realm := range []string{"OLD.TEST", "INCOMPLETE.TEST"} {
+		checkMissing(c.GetKDCs, realm, "no KDCs defined in configuration for realm "+realm)
+		checkMissing(c.GetKpasswdServers, realm, "no kpasswd or kadmin defined in configuration for realm "+realm)
+	}
+}
+
+func checkMissing(lookup func(string, bool) (int, map[int]string, error), realm, message string) {
+	count, result, err := lookup(realm, true)
+	if count != 0 || len(result) != 0 || err == nil || err.Error() != message {
+		panic(fmt.Sprintf("%s: count %d, result %v, error %v", realm, count, result, err))
+	}
+	fmt.Println(message)
 }
 
 func check(c *config.Config, name, realm string, selected int, password bool) {

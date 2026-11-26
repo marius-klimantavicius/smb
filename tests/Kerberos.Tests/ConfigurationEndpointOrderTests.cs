@@ -7,7 +7,7 @@ internal static class ConfigurationEndpointOrderTests
 
     internal static async Task RunAsync()
     {
-        var config = KerberosConfiguration.Load(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-endpoint-order.conf"));
+        var config = CheckRepeatedDeclarations();
         await CheckOrderAsync(config, null, 1, password: false,
             [new("kdc.test", 88), new("2001:db8::10", 1088), new("kdc.test", 88), new("other-kdc.test", 2088)]);
         await CheckOrderAsync(config, "REPEAT.TEST", 0, password: true,
@@ -16,8 +16,71 @@ internal static class ConfigurationEndpointOrderTests
             [new("admin.test", 464), new("other-admin.test", 464), new("third-admin.test", 464)]);
         await CheckOrderAsync(config, "SINGLE.TEST", 3, password: false, [new("single-kdc.test", 88)]);
         await CheckOrderAsync(config, "SINGLE.TEST", 3, password: true, [new("single-password.test", 464)]);
+        await CheckRepeatedRealmHostsAsync(config);
         await CheckRecordCopiesAsync();
         CheckConcurrentReads(config);
+    }
+
+    private static KerberosConfiguration CheckRepeatedDeclarations()
+    {
+        string reference = Path.Combine(AppContext.BaseDirectory, "Reference");
+        string path = Path.Combine(reference, "configuration-endpoint-order.conf");
+        string input = File.ReadAllText(path);
+        string expectedJson = File.ReadAllText(Path.ChangeExtension(path, ".json")).ReplaceLineEndings("\n");
+        var config = KerberosConfiguration.Load(path, out var loadWarning);
+        using var reader = new StringReader(input);
+        var fromString = KerberosConfiguration.Parse(input, out var stringWarning);
+        var fromReader = KerberosConfiguration.Parse(reader, out var readerWarning);
+        var fromTokens = KerberosConfiguration.ParseTokens(File.ReadLines(path), out var tokenWarning);
+
+        if (loadWarning is not null || stringWarning is not null || readerWarning is not null || tokenWarning is not null)
+            throw new InvalidOperationException("Unexpected warning for repeated configuration declarations.");
+
+        (string Name, KerberosConfiguration Parsed)[] results =
+        [
+            ("Load", config), ("Parse(string)", fromString),
+            ("Parse(TextReader)", fromReader), ("ParseTokens", fromTokens)
+        ];
+        foreach (var (name, parsed) in results)
+        {
+            if (parsed.ToJson() != expectedJson)
+                throw new InvalidOperationException($"{name} produced different JSON for repeated configuration declarations.");
+            if (parsed.Defaults.DefaultRealm != "REPEAT.TEST" || parsed.Defaults.Forwardable || parsed.Defaults.ReverseDns)
+                throw new InvalidOperationException($"{name} returned the wrong library defaults.");
+            AssertSequence(["192.0.2.1", "192.0.2.2"], parsed.Defaults.ExtraAddresses.Select(address => address.ToString()), name);
+            AssertSequence(["REPEAT.TEST", "REPEAT.TEST", "ADMIN.TEST", "SINGLE.TEST", "INCOMPLETE.TEST", "INCOMPLETE.TEST"],
+                parsed.Realms.Select(realm => realm.Name), name);
+        }
+
+        return config;
+    }
+
+    private static async Task CheckRepeatedRealmHostsAsync(KerberosConfiguration config)
+    {
+        var kdcs = await config.GetKdcHostsAsync(null, tcp: true);
+        AssertSequence(new[] { "[2001:db8::10]:1088", "kdc.test:88", "kdc.test:88", "other-kdc.test:2088" },
+            kdcs.Order(StringComparer.Ordinal), "last matching KDC hosts");
+        var passwords = await config.GetPasswordHostsAsync("REPEAT.TEST", tcp: true);
+        AssertSequence(new[] { "[2001:db8::20]", "other-password.test:1464", "password.test", "password.test" },
+            passwords.Order(StringComparer.Ordinal), "first matching password hosts");
+        using var json = JsonDocument.Parse(config.ToJson());
+        AssertSequence(kdcs.Reverse(), GetJsonHosts(json, 1, "KDC"), "last matching KDC JSON order");
+        AssertSequence(passwords.Reverse(), GetJsonHosts(json, 0, "KPasswdServer"), "first matching password JSON order");
+
+        foreach (string realm in new[] { "OLD.TEST", "INCOMPLETE.TEST" })
+        {
+            await CheckMissingHostsAsync(config.GetKdcHostsAsync(realm, tcp: true),
+                $"no KDCs defined in configuration for realm {realm}");
+            await CheckMissingHostsAsync(config.GetPasswordHostsAsync(realm, tcp: true),
+                $"no kpasswd or kadmin defined in configuration for realm {realm}");
+        }
+    }
+
+    private static async Task CheckMissingHostsAsync(ValueTask<IReadOnlyList<string>> lookup, string message)
+    {
+        try { await lookup; }
+        catch (KerberosException ex) when (ex.Code == KerberosErrorCode.Generic && ex.Message == message) { return; }
+        throw new InvalidOperationException($"Expected configuration lookup failure '{message}'.");
     }
 
     private static async Task CheckOrderAsync(KerberosConfiguration config, string? realm, int selected, bool password,
