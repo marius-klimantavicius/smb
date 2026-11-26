@@ -1,5 +1,7 @@
 # SMB read and write benchmark
 
+[Phase 5 performance at `0cd490b`](phase5-0cd490b.md) compares signed and encrypted transfers and fresh-file CREATE, WRITE, and CLOSE cycles against pinned Go and the managed revision before the CREATE handle change.
+
 [Phase 5 integrated validation at `151cda4`](phase5-151cda4.md) records allocation, copies, teardown, and signed and encrypted transfers against pinned Go and the pre-batching managed control.
 
 [Phase 5 validation at `7e6e63c`](phase5-7e6e63c.md) compares the current release candidate with pinned Go and the previous managed baseline on the same CPU set.

@@ -29,7 +29,7 @@ func run() (err error) {
 	size := flag.Int("size", 4096, "payload size in bytes")
 	count := flag.Int("count", 200, "operations (or mixed pairs) per connection")
 	clients := flag.Int("clients", 4, "parallel connections")
-	operation := flag.String("operation", "mixed", "read, write, or mixed")
+	operation := flag.String("operation", "mixed", "read, write, mixed, create-write-close, or create-denied-write-close")
 	sign := flag.Bool("sign", false, "require SMB signing")
 	encrypt := flag.Bool("encrypt", false, "use the encryption-required fixture")
 	dialect := flag.Uint("dialect", 0x0302, "SMB dialect to offer with -encrypt, in Go integer format")
@@ -43,8 +43,10 @@ func run() (err error) {
 	if *size < 8 || *count <= 0 || *clients <= 0 {
 		return fmt.Errorf("size must be at least 8 bytes and count and clients must be positive")
 	}
-	if *operation != "read" && *operation != "write" && *operation != "mixed" {
-		return fmt.Errorf("operation must be read, write, or mixed")
+	switch *operation {
+	case "read", "write", "mixed", "create-write-close", "create-denied-write-close":
+	default:
+		return fmt.Errorf("unsupported operation %q", *operation)
 	}
 	var specifiedDialect uint16
 	if *encrypt {
@@ -80,6 +82,10 @@ func run() (err error) {
 				}
 			}
 		}
+	}
+
+	if *operation == "create-write-close" || *operation == "create-denied-write-close" {
+		return measureFileCycles(files, *operation, *count)
 	}
 
 	ready := make(chan struct{}, *clients)
@@ -145,6 +151,7 @@ func percentile(sorted []time.Duration, percent int) float64 {
 
 type benchmarkFile struct {
 	file    *smb.File
+	share   *smb.Share
 	name    string
 	input   []byte
 	output  []byte
@@ -192,7 +199,7 @@ func openFile(ctx context.Context, address string, sign bool, dialect uint16, id
 	}
 	input := make([]byte, size)
 	rand.New(rand.NewSource(int64(id))).Read(input)
-	result := &benchmarkFile{file: file, name: name, input: input, output: make([]byte, size), capture: capture}
+	result := &benchmarkFile{file: file, share: share, name: name, input: input, output: make([]byte, size), capture: capture}
 	return result, func() error {
 		defer conn.Close()
 		// The pinned Go server's LOGOFF reply fails the client's signature check.
