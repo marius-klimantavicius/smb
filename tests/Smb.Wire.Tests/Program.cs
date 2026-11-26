@@ -686,6 +686,25 @@ static void VerifyDialectViewGrowth()
     legacy.Parse(Offer(3, DialectSMB30));
     Equal(true, ReferenceEquals(three, legacy.Dialects), "regrowth restores the original legacy array");
     Equal(DialectSMB30, shorter[0], "regrowth also updates the shorter legacy array");
+
+    ushort[] reserved = [7, 8, 9];
+    legacy.SetDialectStorage(new ArraySegment<ushort>(reserved, 1, 1), 0);
+    Equal(0, legacy.Dialects.Length);
+    legacy.Parse(Offer(1, DialectSMB21));
+    Throws<ArgumentOutOfRangeException>(() => legacy.SetDialectStorage(default, 1));
+    Throws<ArgumentOutOfRangeException>(() => legacy.SetDialectStorage(reserved, -1));
+    Equal(true, legacy.DialectView.Equals(reserved.AsMemory(1, 1)));
+    Equal(true, reserved.AsSpan().SequenceEqual<ushort>([7, DialectSMB21, 9]));
+    Equal(true, legacy.Dialects.AsSpan().SequenceEqual<ushort>([DialectSMB21]));
+
+    NegotiateContext[] contexts = [new(CtxNetname, default)];
+    legacy.SetContextStorage(contexts, 1);
+    Throws<ArgumentOutOfRangeException>(() => legacy.SetContextStorage(contexts, 2));
+    Throws<ArgumentOutOfRangeException>(() => legacy.SetContextStorage(contexts, -1));
+    Equal(CtxNetname, legacy.Contexts.Single().Type);
+    legacy.SetDialectStorage(default, 0);
+    legacy.SetContextStorage(default, 0);
+    Equal((0, 0), (legacy.DialectView.Length, legacy.Contexts.Count));
 }
 
 void Vector(string name, Action<ArrayBufferWriter<byte>> append)

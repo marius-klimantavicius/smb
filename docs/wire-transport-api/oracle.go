@@ -138,6 +138,17 @@ func main() {
 	five[0] = wire.DialectSMB30
 	fmt.Printf("dialect-implicit-growth\t%04x\t%04x\t%04x\t%04x\n", sharedValue, single[0], four[0], five[0])
 
+	// Start with one visible offer, three writable slots, and sentinels on both sides.
+	slots := []uint16{0xaaaa, wire.DialectSMB21, 0, 0, 0xbbbb}
+	negotiate.Dialects = slots[1:2:4]
+	initialView := negotiate.Dialects
+	inCapacity := offer(wire.DialectSMB30, wire.DialectSMB302)
+	inCapacity[1] = wire.DialectSMB311
+	fmt.Printf("dialect-segment\t%04x\t%04x\t%04x\n", initialView, negotiate.Dialects, slots)
+	afterGrowth := offer(wire.DialectSMB202, wire.DialectSMB21, wire.DialectSMB30, wire.DialectSMB302)
+	afterGrowth[0] = wire.DialectSMB311
+	fmt.Printf("dialect-segment-grown\t%04x\t%04x\t%04x\t%04x\n", initialView, inCapacity, slots, afterGrowth)
+
 	first := wire.FileInfo{Name: "notes.txt", EndOfFile: 72}
 	second := wire.FileInfo{Name: "照片", EndOfFile: 42}
 	directory, firstStart := wire.AppendFileDirInfo(nil, first)
@@ -203,6 +214,16 @@ func contextViewExamples() {
 	offer(1, 'h')
 	fmt.Printf("context-rounded-growth\t%d:%s\t%d:%s\t%d:%s\n",
 		len(grown), grown[0].Data, len(rounded), rounded[0].Data, len(detached), detached[0].Data)
+
+	slots := []wire.NegotiateContext{{Type: 0xaaaa}, {Data: []byte("i")}, {}, {}, {Type: 0xbbbb}}
+	request.Contexts = slots[1:2:4]
+	initial := request.Contexts
+	inCapacity := offer(3, 'j')
+	afterGrowth := offer(4, 'k')
+	offer(1, 'l')
+	fmt.Printf("context-segment-grown\t%d:%s\t%d:%s\t%d:%s\t%04x\t%s\t%04x\n",
+		len(initial), initial[0].Data, len(inCapacity), inCapacity[2].Data, len(afterGrowth), afterGrowth[0].Data,
+		slots[0].Type, slots[3].Data, slots[4].Type)
 }
 
 func responseAppendExamples(name string, fixed int, appendResponse func([]byte, []byte) []byte) {

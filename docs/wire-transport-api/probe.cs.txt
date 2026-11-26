@@ -150,6 +150,17 @@ fiveOffers.Span[0] = DialectSMB30;
 Expect("dialect-implicit-growth", sharedValue.ToString("x4"), singleOffer.Span[0].ToString("x4"),
     fourOffers.Span[0].ToString("x4"), fiveOffers.Span[0].ToString("x4"));
 
+ushort[] slots = [0xAAAA, DialectSMB21, 0, 0, 0xBBBB];
+negotiate.SetDialectStorage(new ArraySegment<ushort>(slots, 1, 3), 1);
+var initialView = negotiate.DialectView;
+var inCapacity = Offer(DialectSMB30, DialectSMB302);
+inCapacity.Span[1] = DialectSMB311;
+Expect("dialect-segment", DialectValues(initialView), DialectValues(negotiate.DialectView), DialectValues(slots));
+var afterGrowth = Offer(DialectSMB202, DialectSMB21, DialectSMB30, DialectSMB302);
+afterGrowth.Span[0] = DialectSMB311;
+Expect("dialect-segment-grown", DialectValues(initialView), DialectValues(inCapacity), DialectValues(slots),
+    DialectValues(negotiate.DialectView));
+
 var directory = new ArrayBufferWriter<byte>();
 var first = new Smb.Wire.FileInfo { Name = "notes.txt", EndOfFile = 72 };
 var second = new Smb.Wire.FileInfo { Name = "照片", EndOfFile = 42 };
@@ -251,6 +262,16 @@ void VerifyContextViews()
     var detached = Offer(36, (byte)'g');
     Offer(1, (byte)'h');
     Expect("context-rounded-growth", Describe(grown), Describe(rounded), Describe(detached));
+
+    NegotiateContext[] slots = [new(0xAAAA, default), new(0, "i"u8.ToArray()), default, default, new(0xBBBB, default)];
+    request.SetContextStorage(new ArraySegment<NegotiateContext>(slots, 1, 3), 1);
+    var initial = request.Contexts;
+    var inCapacity = Offer(3, (byte)'j');
+    var afterGrowth = Offer(4, (byte)'k');
+    Offer(1, (byte)'l');
+    Expect("context-segment-grown", Describe(initial), $"{inCapacity.Count}:{(char)inCapacity[2].Data.Span[0]}",
+        Describe(afterGrowth), slots[0].Type.ToString("x4"), ((char)slots[3].Data.Span[0]).ToString(),
+        slots[4].Type.ToString("x4"));
 
     IReadOnlyList<NegotiateContext> Offer(int count, byte marker)
     {

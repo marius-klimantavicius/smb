@@ -8,7 +8,7 @@ public readonly record struct NegotiateContext(ushort Type, ReadOnlyMemory<byte>
 
 public sealed class NegotiateRequest
 {
-    private ushort[] _dialectStorage = [];
+    private ArraySegment<ushort> _dialectStorage = ArraySegment<ushort>.Empty;
     private int _dialectCount;
     private int _longestDialectCount;
     private ushort[]? _longestDialectArray;
@@ -24,20 +24,33 @@ public sealed class NegotiateRequest
     {
         get
         {
-            if (_dialectCount == _dialectStorage.Length)
-                return _dialectStorage;
+            if (_dialectCount == _dialectStorage.Array!.Length)
+                return _dialectStorage.Array;
             if (_dialectCount == _longestDialectCount)
-                return _longestDialectArray ??= _dialectStorage[.._dialectCount];
-            return _shortDialectArray ??= _dialectStorage[.._dialectCount];
+                return _longestDialectArray ??= DialectView.ToArray();
+            return _shortDialectArray ??= DialectView.ToArray();
         }
         set
         {
-            _dialectStorage = value ?? throw new ArgumentNullException(nameof(value));
-            _dialectCount = value.Length;
-            _longestDialectCount = value.Length;
-            _longestDialectArray = null;
-            _shortDialectArray = null;
+            ArgumentNullException.ThrowIfNull(value);
+            SetDialectStorage(value, value.Length);
         }
+    }
+
+    /// <summary>The current writable dialect slice. A retained view keeps its original length.</summary>
+    public Memory<ushort> DialectView => _dialectStorage.AsMemory()[.._dialectCount];
+
+    /// <summary>Uses the first <paramref name="count"/> entries as the current dialects and the
+    /// whole segment as capacity for later parses. A larger offer grows into a new array.</summary>
+    public void SetDialectStorage(ArraySegment<ushort> storage, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, storage.Count);
+        _dialectStorage = storage.Array is null ? ArraySegment<ushort>.Empty : storage;
+        _dialectCount = count;
+        _longestDialectCount = count;
+        _longestDialectArray = null;
+        _shortDialectArray = null;
     }
 
     public IReadOnlyList<NegotiateContext> Contexts
@@ -53,6 +66,18 @@ public sealed class NegotiateRequest
                 _ => (ArraySegment<NegotiateContext>?)null
             };
         }
+    }
+
+    /// <summary>Uses the first <paramref name="count"/> contexts as the current offer and
+    /// retains the entire segment for reuse when parsing the next offer.</summary>
+    public void SetContextStorage(ArraySegment<NegotiateContext> storage, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, storage.Count);
+        if (storage.Array is null)
+            storage = ArraySegment<NegotiateContext>.Empty;
+        _contextStorage = storage;
+        _contexts = storage.Slice(0, count);
     }
 
     public void Parse(ReadOnlyMemory<byte> body) => ParseWithDialectView(body);
@@ -77,25 +102,25 @@ public sealed class NegotiateRequest
             throw new WireFormatException($"wire: negotiate declares {dialectCount} dialects but body is {bytes.Length} bytes");
 
         var previousStorage = _dialectStorage;
-        if (dialectCount > previousStorage.Length)
+        if (dialectCount > previousStorage.Count)
         {
             // Go appends one dialect at a time. Only the final allocation escapes this parse.
-            int capacity = previousStorage.Length;
+            int capacity = previousStorage.Count;
             do
                 capacity = (int)GoSliceGrowth.AppendOne(capacity, sizeof(ushort));
             while (capacity < dialectCount);
-            _dialectStorage = new ushort[capacity];
+            _dialectStorage = new ArraySegment<ushort>(new ushort[capacity]);
         }
-        var offers = _dialectStorage.AsMemory(0, dialectCount);
+        var offers = _dialectStorage.AsMemory()[..dialectCount];
         var dialectOffset = 36;
         for (var i = 0; i < dialectCount; i++)
         {
-            _dialectStorage[i] = U16(bytes[dialectOffset..]);
+            offers.Span[i] = U16(bytes[dialectOffset..]);
             dialectOffset += 2;
         }
 
         if (previousStorage != _dialectStorage)
-            offers.Span[..previousStorage.Length].CopyTo(previousStorage);
+            offers.Span[..previousStorage.Count].CopyTo(previousStorage.AsSpan());
         RefreshDialectArrays(offers.Span);
 
         long offset = (long)U32(bytes[28..32]) - HeaderSize;
