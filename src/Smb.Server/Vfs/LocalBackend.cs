@@ -629,9 +629,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                             continue;
                     }
 
-                    UnixEntry? current = null;
+                    FileInfo result;
                     if (directoryIdentity.HasValue)
                     {
+                        UnixEntry? current;
                         lock (paths)
                         {
                             // The original share path may have been redirected or replaced while the iterator was suspended.
@@ -645,14 +646,14 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                             if (current is { IsLink: true } && !IsVisibleLink(entry))
                                 continue;
                         }
-                    }
-                    FileInfo result;
-                    if (entry.HasMetadata)
-                        result = Describe(entry.Name, entry.Size, entry.IsDirectory, entry.LastWrite);
-                    else if (current is { } info)
+                        if (current is not { } info)
+                            continue;
                         result = Describe(entry.Name, info.Size, info.IsDirectory, info.LastWrite);
+                    }
                     else
-                        continue;
+                    {
+                        result = Describe(entry.Name, entry.Size, entry.IsDirectory, entry.LastWrite);
+                    }
                     yield return entry.NativeName is { } raw ? result.WithUtf8Name(raw.AsSpan(0, raw.Length - 1)) : result;
                 }
             }
@@ -678,7 +679,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 // relative to the open directory as each matching entry is yielded.
                 string entryName = entry.FileName.ToString();
                 return !directoryIdentity.HasValue
-                    ? new ListingEntry(entryName, entry.Length, entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory && !link, true)
+                    ? new ListingEntry(entryName, entry.Length, entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory && !link)
                     : new ListingEntry(entryName);
             }
 
@@ -706,7 +707,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
         // Use one reference per entry. Only names requiring native lookup carry a nul-terminated byte array.
         private readonly record struct ListingEntry(object NameValue, long Size = 0, DateTime LastWrite = default,
-            bool IsDirectory = false, bool HasMetadata = false)
+            bool IsDirectory = false)
         {
             public string Name => NameValue as string ?? "";
             public byte[]? NativeName => NameValue as byte[];
