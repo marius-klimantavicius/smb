@@ -1,0 +1,115 @@
+#nullable enable
+
+using Smb.Authentication;
+using Smb.Client;
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+CancellationToken token = deadline.Token;
+using var initiator = new NtlmInitiator("alice", "secret", "WORKGROUP");
+var dialer = new Dialer
+{
+    Initiator = initiator,
+    Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb302, RequireMessageSigning = true }
+};
+await using var session = await dialer.ConnectAsync("127.0.0.1", int.Parse(args[0]), token);
+if (session.IsGuest)
+    throw new InvalidOperationException("Expected an authenticated session.");
+var share = await session.MountAsync(@"\\127.0.0.1\share", token);
+await DirectoryReadsAsync(share, token);
+await DirectoryReadResultsAsync(share, token);
+await share.UnmountAsync(token);
+
+static async Task DirectoryReadsAsync(SmbShare share, CancellationToken token)
+{
+    await ReadAsync("zero-metadata", "listing", true, 1, 1, 1, 0, 1, 1, 0, -1);
+    await ReadAsync("zero-names", "listing", false, 1, 1, 1, 0, 1);
+    await ReadAsync("negative-metadata", "listing", true, 1, 1, 1, -2, 1);
+    await ReadAsync("negative-names", "listing", false, 1, 1, 1, -2, 1, 1, -1, 0);
+    await ReadAsync("short-metadata", "listing", true, 2, 9, 1, 1);
+    await ReadAsync("short-names", "listing", false, 2, 9, 1, 1);
+    await ReadAsync("empty", "empty", true, 1, 1, 0, -1);
+
+    async Task ReadAsync(string scenario, string path, bool names, params int[] counts)
+    {
+        await using SmbFile directory = await share.OpenAsync(path, token);
+        for (int i = 0; i < counts.Length; i++, names = !names)
+        {
+            int count = counts[i];
+            string operation = $"{scenario} {(names ? "names" : "metadata")} {count}";
+            try
+            {
+                if (names)
+                {
+                    IReadOnlyList<string> entries = await directory.ReadDirectoryNamesAsync(count, token);
+                    Console.WriteLine($"{operation} [{string.Join(' ', entries)}]");
+                    if (i < 2 && entries.Count > 0)
+                        ((IList<string>)entries)[0] = "caller-edited";
+                }
+                else
+                {
+                    IReadOnlyList<SmbFileStat> entries = await directory.ReadDirectoryAsync(count, token);
+                    Console.WriteLine($"{operation} [{string.Join(' ', entries.Select(entry => $"{entry.Name}:{entry.Size}"))}]");
+                    if (i < 2 && entries.Count > 0)
+                        ((IList<SmbFileStat>)entries)[0] = entries[0] with { Name = "caller-edited" };
+                }
+            }
+            catch (EndOfStreamException)
+            {
+                Console.WriteLine($"{operation} EOF");
+            }
+        }
+    }
+}
+
+static async Task DirectoryReadResultsAsync(SmbShare share, CancellationToken token)
+{
+    foreach (string api in new[] { "metadata", "names", "rooted" })
+    {
+        foreach (string path in new[] { "empty", "listing" })
+        {
+            await using SmbFile directory = await OpenAsync(api, path);
+            if (path == "listing")
+                await PrintAsync(directory, api, "short", 9);
+            foreach (int count in new[] { 1, 0, -1 })
+                await PrintAsync(directory, api, path, count);
+        }
+
+        await using SmbFile closed = await OpenAsync(api, "listing");
+        await PrintAsync(closed, api, "first", 1);
+        await closed.CloseAsync(token);
+        foreach (int count in new[] { 5, 0, -1, 4, 1 })
+            await PrintAsync(closed, api, "closed", count);
+    }
+
+    Task<SmbFile> OpenAsync(string api, string path) => api == "rooted"
+        ? share.DirFS(path).OpenAsync(".", token)
+        : share.OpenAsync(path, token);
+
+    async Task PrintAsync(SmbFile directory, string api, string scenario, int count)
+    {
+        if (api == "names")
+        {
+            SmbDirectoryReadResult<string> result = await directory.ReadDirectoryNamesWithResultAsync(count, token);
+            Print(result.Entries, result.Error);
+        }
+        else
+        {
+            SmbDirectoryReadResult<SmbFileStat> result = await directory.ReadDirectoryWithResultAsync(count, token);
+            Print(result.Entries?.Select(entry => entry.Name), result.Error);
+        }
+
+        void Print(IEnumerable<string>? names, Exception? error)
+        {
+            string value = names is null ? "nil" : $"[{string.Join(' ', names)}]";
+            string cause = error switch
+            {
+                null => "ok",
+                EndOfStreamException => "EOF",
+                SmbPathException { InnerException: SmbResponseException response } path =>
+                    $"{path.Operation} {path.Path} {response.Status:X8}",
+                _ => throw error
+            };
+            Console.WriteLine($"result {api} {scenario} {count} {value} {cause}");
+        }
+    }
+}

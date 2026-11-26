@@ -171,7 +171,11 @@ def expected_handshake_protection(host, dialect, policy, outcome):
 def verify_matrix(report):
     if not isinstance(report, dict) or not isinstance(report.get("cases"), list):
         raise ValueError("expected a matrix report with a cases list")
-    expected = dict(baseline_cases())
+    transport = report.get("managed_transport", "owned")
+    if transport not in ("owned", "supplied-stream"):
+        raise ValueError(f"unknown managed transport {transport!r}")
+    expected = {identity: outcome for identity, outcome in baseline_cases()
+                if transport == "owned" or identity[1] == "managed"}
     differences = []
 
     def compare(label, wanted, observed):
@@ -624,7 +628,7 @@ def record_case(host, client, command, target, root, dialect, policy, proxy, aud
     return case
 
 
-def run_matrix(scratch, output, clients, hosts, revision, audit_handshake=False):
+def run_matrix(scratch, output, clients, hosts, revision, audit_handshake=False, supplied_stream=False):
     proxy = runpy.run_path(str(REPO / "docs" / "interop" / "Linux" / "observe.py"))["proxy"]
     audit_class = runpy.run_path(str(FIXTURE / "handshake_audit.py"))["HandshakeAudit"] if audit_handshake else None
 
@@ -668,8 +672,10 @@ def run_matrix(scratch, output, clients, hosts, revision, audit_handshake=False)
 
     report = {
         "revisions": {**PINNED_REVISIONS, "managed": revision},
+        "managed_transport": "supplied-stream" if supplied_stream else "owned",
         "toolchains": {"platform": platform.platform(), "python": platform.python_version(),
-                       "go_client": version(["go", "version"], env=go_env("go1.22.2"), cwd=scratch),
+                       "go_client": version(["go", "version"], env=go_env("go1.22.2"), cwd=scratch)
+                       if "go" in clients else None,
                        "go_server": version(["go", "version"], env=go_env("go1.26.0"), cwd=scratch),
                        "dotnet_sdk": version(["dotnet", "--version"]),
                        "dotnet_runtimes": version(["dotnet", "--list-runtimes"]).splitlines()},
@@ -699,12 +705,16 @@ def main():
     parser.add_argument("--verify", action="store_true", help="verify the new capture from --matrix")
     parser.add_argument("--handshake-audit", action="store_true",
                         help="audit signatures and the first encrypted exchanges at SMB 2.0.2, 2.1 and 3.1.1")
+    parser.add_argument("--supplied-stream", action="store_true",
+                        help="run the managed matrix cases with a caller-owned NetworkStream")
     parser.add_argument("--managed-revision", default="HEAD", help="managed source revision for the matrix")
     args = parser.parse_args()
     if args.verify and not args.matrix:
         parser.error("--verify requires --matrix")
     if args.handshake_audit and not args.matrix:
         parser.error("--handshake-audit requires --matrix")
+    if args.supplied_stream and not args.matrix:
+        parser.error("--supplied-stream requires --matrix")
     if args.verify_capture:
         try:
             return verify_matrix(json.loads(args.verify_capture.read_text()))
@@ -723,16 +733,22 @@ def main():
             with tarfile.open(archive) as source:
                 source.extractall(repo, filter="data")
 
-        client_env = go_env("go1.22.2")
-        client = download(CLIENT, CLIENT_REVISION, CLIENT_ZIP_SHA256, client_env, scratch)
-        go_client = scratch / "go-client"
-        run(["go", "build", "-mod=readonly", "-o", str(go_client), str(FIXTURE / "client-example.go")],
-            cwd=client, env=client_env)
+        clients = {}
+        if not args.supplied_stream:
+            client_env = go_env("go1.22.2")
+            client = download(CLIENT, CLIENT_REVISION, CLIENT_ZIP_SHA256, client_env, scratch)
+            go_client = scratch / "go-client"
+            run(["go", "build", "-mod=readonly", "-o", str(go_client), str(FIXTURE / "client-example.go")],
+                cwd=client, env=client_env)
+            clients["go"] = [str(go_client)]
         managed_server = repo / "src" / "Smb.Host"
         run(["dotnet", "build", str(managed_server), "-c", "Release", "-p:RestoreLockedMode=true"], cwd=repo)
         host_dll = managed_server / "bin" / "Release" / "net10.0" / "Smb.Host.dll"
-        consumer = build_consumer(scratch, repo)
-        clients = {"go": [str(go_client)], "managed": ["dotnet", str(consumer)]}
+        program = "DirectoryReadExample.cs.txt" if args.directory_reads else "ClientExample.cs.txt"
+        consumer = build_consumer(scratch, repo, FIXTURE / program)
+        clients["managed"] = ["dotnet", str(consumer)]
+        if args.supplied_stream:
+            clients["managed"].append("--supplied-stream")
         mode = "custom-auth" if args.custom_auth else "ntlm-auth"
         if args.multi_share:
             mode = "multi-share"
@@ -748,7 +764,8 @@ def main():
         run(["go", "build", "-mod=readonly", "-o", str(go_server), server_source], cwd=server, env=server_env)
         hosts = {"go": [str(go_server)], "managed": managed_host}
         if args.matrix:
-            report = run_matrix(scratch, args.matrix, clients, hosts, revision, args.handshake_audit)
+            report = run_matrix(scratch, args.matrix, clients, hosts, revision,
+                                audit_handshake=args.handshake_audit, supplied_stream=args.supplied_stream)
             if args.verify:
                 return verify_matrix(report)
         elif args.multi_share:

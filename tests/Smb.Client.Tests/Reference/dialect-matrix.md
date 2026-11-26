@@ -161,3 +161,34 @@ dotnet run --project tests/Smb.Client.Consumer.Tests -c Release
 ```
 
 The full capture SHA-256 was `5e2d78591c3b4299e3e527a0ffc4dff56bebc24be5d2269b6a8d1de2633d0715`. The caller-owned stream capture SHA-256 was `a7ae081baa0913bbf68cd61b5bdc4cd29ed5d9bf732c266907ad354809bd96c2`.
+
+### Reproduce the caller-owned stream run
+
+Add `--supplied-stream` to replay the packaged .NET client against the same three hosts, dialects and policies. The capture records `managed_transport` as `supplied-stream` and contains 49 managed cases. The default capture records `owned` and contains 98 cases, including the 49 pinned Go client controls.
+
+```sh
+revision=5932a74fe7ab4c6d5a6c3fc61ea55fa596c7d92c
+capture=$(mktemp -d)
+runner=tests/Smb.Client.Tests/Reference/run-client-example.py
+python3 "$runner" --matrix "$capture/owned" --verify --handshake-audit --managed-revision "$revision"
+python3 "$runner" --matrix "$capture/supplied" --verify --handshake-audit --managed-revision "$revision" --supplied-stream
+python3 "$runner" --verify-capture "$capture/owned/dialect-matrix.json"
+python3 "$runner" --verify-capture "$capture/supplied/dialect-matrix.json"
+```
+
+With `jq`, compare the full managed records, including the handshake audit. Sorting the wire counters makes the comparison independent of the order in which the proxy recorded them.
+
+```sh
+managed_cases='[.cases[] | select(.client == "managed") | .wire |= sort] | sort_by(.host, .dialect, .policy)'
+jq -S "$managed_cases" "$capture/owned/dialect-matrix.json" > "$capture/owned-managed.json"
+jq -S "$managed_cases" "$capture/supplied/dialect-matrix.json" > "$capture/supplied-managed.json"
+diff -u "$capture/owned-managed.json" "$capture/supplied-managed.json"
+```
+
+Both live and offline verifiers passed from a clean Linux x64 checkout on 2026-11-26. The diff found identical records for all 49 managed cases, including all fields in their 27 handshake audits. The 98 owned-run case records, including 54 audits, also matched the original `5932a74` capture.
+
+SHA-256 digests from the clean-checkout replay
+
+- Owned capture `45eb8e98c0774b738f60b8bf7176ad5051055106c23cc9a9b17dd9fa31544918`
+- Supplied-stream capture `f4f9270b14eae107445a680874d20d803d897b119820c049366d63ebf7372727`
+- Sorted managed records from either capture `5a13740da35c49c791fd5c44da6981bfbe71b9abab281b304aa478a7055d9e1f`
