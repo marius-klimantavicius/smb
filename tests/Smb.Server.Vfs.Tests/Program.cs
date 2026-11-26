@@ -955,7 +955,7 @@ static void ShareLinks()
     backend.Mkdir("alias-tree/new/nested");
     Check(Directory.Exists(Path.Combine(directoryPath, "new", "nested")));
     backend.CopyChunk("alias.txt", 0, 1, 2);
-    Check(File.ReadAllBytes(target).SequenceEqual(new byte[] { 1, 1, 2 }));
+    Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 1, 2 }));
     backend.CopyChunk("alias-tree/child.txt", 0, 1, 1);
     Check(File.ReadAllBytes(Path.Combine(directoryPath, "child.txt")).SequenceEqual(new byte[] { 4, 4 }));
     string removable = Path.Combine(directoryPath, "remove.txt");
@@ -997,6 +997,7 @@ static void ShareLinks()
     aliasTree.Close();
     backend.Remove("renamed-alias.txt");
     backend.Remove("renamed-tree");
+    Check(File.ReadAllBytes(target).SequenceEqual(new byte[] { 1, 1, 2 }));
     Check(File.Exists(target) && File.Exists(Path.Combine(directoryPath, "child.txt")) && File.Exists(otherFile));
 }
 
