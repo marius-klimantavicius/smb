@@ -50,3 +50,34 @@ With optional signing, the broader managed workflow passed all five dialects at 
 The sole wire count difference in the 20 optional-signing runs was an extra unsigned interim IOCTL on the first SMB 2.0.2 connection at 128 credits. Reversing the revision order on a fresh Samba instance put the interim reply on the baseline connection. Both revisions completed in each order.
 
 For the managed replay, run `dotnet run --project tests/Smb.Client.Tests -c Release -- interop` against a loopback Samba export. Set `SMB_CLIENT_PROFILE=samba-signing` for the focused run and `SMB_CLIENT_PROFILE=samba` for the broader run. Use writable `tmp` and read-only `tmp2` for the broader runner. Set `SMB_CLIENT_SIGNING=1` and `SMB_CLIENT_DIALECTS=Smb302` to reproduce the mandatory-signing bulk workflow. [Interop variables](../../../tests/Smb.Client.Tests/README.md#interoperability)
+
+## Matched SMB 3.0.2 bulk cleanup replay
+
+Pinned go-smb2 reproduced the sharing violation from the broader C# workflow. The deciding event was when Samba received the delete open relative to completion of the preceding CLOSE. C# deleted the file on its first connection in each process and reproduced the failure on its second connection. Go reproduced the failure on both connections in each process.
+
+Both clients used Samba 4.22.10, NTLMv2, SMB 3.0.2, 128 client credits and the broad profile's exact 2,097,189-byte payload. The replay used one disposable writable share per signing policy. Each process ran the same sequence on two fresh authenticated connections with distinct filenames. There were three paired rounds per policy, with client order reversed in round two. The replay serialized the eight positional reads and continued through tree disconnect and logoff after recording any flush, close or removal error. It used the broad profile's `RemoveAll` cleanup with no added retries or delays. [Replay runner](../../../tests/Smb.Client.Tests/Reference/run-samba-cleanup.py)
+
+| Stage | Mandatory signing, both clients | Optional signing, both clients |
+| --- | --- | --- |
+| Dial and mount | SMB 3.0.2, server mode `0x0003`, authenticated session, signed TREE_CONNECT success | SMB 3.0.2, server mode `0x0001`, authenticated session, signed TREE_CONNECT success |
+| Create, write, positional read, seek and handle stat | All passed. Three WRITEs, eight matching 70,000-byte slices, local seek to offset zero, and QUERY_INFO reporting the expected size | All passed with the same I/O sequence |
+| Flush | Unsigned `STATUS_PENDING` (`0x00000103`) followed by signed `STATUS_SUCCESS`. Both reported `signing required` | Same peer replies. Both completed after the signed final reply |
+| Close | Unsigned `STATUS_PENDING` followed by signed `STATUS_SUCCESS`. Both reported `signing required` | Signed `STATUS_SUCCESS`, with both reporting success |
+| Remove all | Early delete open returned `STATUS_SHARING_VIOLATION` (`0xc0000043`). After CLOSE completed, delete CREATE, SET_INFO and CLOSE all succeeded | All delete operations succeeded |
+| Unmount and logoff | All passed with signed `STATUS_SUCCESS` for TREE_DISCONNECT and LOGOFF | All passed with signed `STATUS_SUCCESS` for TREE_DISCONNECT and LOGOFF |
+
+The loopback observer recorded the interval between the original handle's signed final CLOSE reply and the delete CREATE request. The table reports how far before or after that reply each request was observed. The capture also includes client API duration for every stage and the status, signed flag and message ID of each peer reply. [Stage, wire and disk capture](samba-bulk-cleanup-ca8fd93.txt)
+
+| Signing policy and process attempt | Go delete CREATE | C# delete CREATE | Final disk state |
+| --- | --- | --- | --- |
+| Mandatory, first connection | 3.141–3.891 ms before CLOSE | 1.215–2.910 ms after CLOSE | Go retained the file in all three runs. C# removed it in all three |
+| Mandatory, second connection | 2.765–3.577 ms before CLOSE | 2.484–2.574 ms before CLOSE | Both retained the file in all six runs |
+| Optional, first connection | 0.047–0.073 ms after CLOSE | 2.783–3.230 ms after CLOSE | All six runs left the share empty |
+| Optional, second connection | 0.045–0.062 ms after CLOSE | 0.082–0.239 ms after CLOSE | All six runs left the share empty |
+
+All nine retained files matched the original payload hash. In every failed removal the signed delete CREATE requested `DELETE` with `FILE_SHARE_DELETE` while the write handle was still open. The fallback metadata open confirmed a regular file, so `RemoveAll` returned the original sharing violation. Both receive paths apply signing checks before handling `STATUS_PENDING`. An unsigned interim reply under mandatory signing fails the operation and removes its outstanding request. The signed final reply then arrives with no waiting caller. [Go receive path](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L702-L752) · [Managed receive path](../../../src/Smb.Client/ClientConnection.cs#L444) · [Go removal fallback](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/all.go#L90-L110) · [Managed removal fallback](../../../src/Smb.Client/SmbShare.cs#L285)
+
+```sh
+capture=$(mktemp -d)
+python3 tests/Smb.Client.Tests/Reference/run-samba-cleanup.py "$capture/trace.txt"
+```

@@ -1,0 +1,1601 @@
+managed ca8fd937f0410c0355223f5fbc955599ad487e0b
+go 82da9adcf15307deb147fbe4a0732d0e0b657e2c
+samba 4.22.10-r0 docker.io/library/alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+payload 2097189 8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+SMB 3.0.2, 128 client credits, NTLMv2, encryption off
+
+mandatory round=1 client=go attempt=1 process-exit=1
+stage	API ms	result
+dial	4.461	ok
+mount	0.719	ok
+create	0.595	ok
+write	13.613	ok
+read-slices	3.346	ok
+seek	0.000	ok
+stat	0.143	ok
+flush	1.184	sync bulk-1.dat: invalid response error: signing required
+close	1.224	close bulk-1.dat: invalid response error: signing required
+remove-all	0.691	remove bulk-1.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	2.551	ok
+logoff	0.299	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+1.732	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+1.915	request	SESSION_SETUP	1	no	no	-	-
+2.299	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.431	request	SESSION_SETUP	2	no	no	-	-
+3.997	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.079	request	TREE_CONNECT	3	yes	no	-	-
+4.725	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.782	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.320	response	CREATE	4	yes	no	0x00000000	-
+9.631	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+12.739	response	WRITE	5	yes	no	0x00000000	-
+15.440	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+17.984	response	WRITE	21	yes	no	0x00000000	-
+18.821	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+18.928	response	WRITE	37	yes	no	0x00000000	-
+19.071	request	READ	38	yes	no	-	offset=0 bytes=70000
+19.300	response	READ	38	yes	no	0x00000000	-
+19.512	request	READ	40	yes	no	-	offset=66000 bytes=70000
+19.730	response	READ	40	yes	no	0x00000000	-
+19.923	request	READ	42	yes	no	-	offset=132000 bytes=70000
+20.139	response	READ	42	yes	no	0x00000000	-
+20.332	request	READ	44	yes	no	-	offset=198000 bytes=70000
+20.548	response	READ	44	yes	no	0x00000000	-
+20.733	request	READ	46	yes	no	-	offset=264000 bytes=70000
+20.947	response	READ	46	yes	no	0x00000000	-
+21.131	request	READ	48	yes	no	-	offset=330000 bytes=70000
+21.347	response	READ	48	yes	no	0x00000000	-
+21.534	request	READ	50	yes	no	-	offset=396000 bytes=70000
+21.745	response	READ	50	yes	no	0x00000000	-
+21.926	request	READ	52	yes	no	-	offset=462000 bytes=70000
+22.139	response	READ	52	yes	no	0x00000000	-
+22.331	request	QUERY_INFO	54	yes	no	-	-
+22.426	response	QUERY_INFO	54	yes	no	0x00000000	-
+22.469	request	FLUSH	70	yes	no	-	-
+23.604	response	FLUSH	70	no	yes	0x00000103	-
+23.666	request	CLOSE	71	yes	no	-	-
+24.824	response	CLOSE	71	no	yes	0x00000103	-
+24.896	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+25.237	response	CREATE	72	yes	no	0xc0000043	-
+25.283	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+25.414	response	CREATE	73	yes	no	0x00000000	-
+25.460	request	CLOSE	74	yes	no	-	-
+25.524	response	CLOSE	74	yes	no	0x00000000	-
+25.571	request	TREE_DISCONNECT	75	yes	no	-	-
+27.979	response	FLUSH	70	yes	yes	0x00000000	-
+28.037	response	CLOSE	71	yes	yes	0x00000000	-
+28.075	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+28.166	request	LOGOFF	76	yes	no	-	-
+28.327	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=1 client=go attempt=2 process-exit=1
+stage	API ms	result
+dial	4.426	ok
+mount	0.745	ok
+create	0.510	ok
+write	12.219	ok
+read-slices	3.007	ok
+seek	0.000	ok
+stat	0.123	ok
+flush	1.163	sync bulk-2.dat: invalid response error: signing required
+close	1.285	close bulk-2.dat: invalid response error: signing required
+remove-all	0.559	remove bulk-2.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	3.088	ok
+logoff	0.150	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+1.859	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+1.979	request	SESSION_SETUP	1	no	no	-	-
+2.298	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.446	request	SESSION_SETUP	2	no	no	-	-
+4.003	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.091	request	TREE_CONNECT	3	yes	no	-	-
+4.750	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.835	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.273	response	CREATE	4	yes	no	0x00000000	-
+10.059	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+12.351	response	WRITE	5	yes	no	0x00000000	-
+15.248	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+17.336	response	WRITE	21	yes	no	0x00000000	-
+17.408	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+17.490	response	WRITE	37	yes	no	0x00000000	-
+17.563	request	READ	38	yes	no	-	offset=0 bytes=70000
+17.792	response	READ	38	yes	no	0x00000000	-
+18.026	request	READ	40	yes	no	-	offset=66000 bytes=70000
+18.225	response	READ	40	yes	no	0x00000000	-
+18.429	request	READ	42	yes	no	-	offset=132000 bytes=70000
+18.620	response	READ	42	yes	no	0x00000000	-
+18.782	request	READ	44	yes	no	-	offset=198000 bytes=70000
+18.973	response	READ	44	yes	no	0x00000000	-
+19.136	request	READ	46	yes	no	-	offset=264000 bytes=70000
+19.323	response	READ	46	yes	no	0x00000000	-
+19.483	request	READ	48	yes	no	-	offset=330000 bytes=70000
+19.671	response	READ	48	yes	no	0x00000000	-
+19.829	request	READ	50	yes	no	-	offset=396000 bytes=70000
+20.013	response	READ	50	yes	no	0x00000000	-
+20.178	request	READ	52	yes	no	-	offset=462000 bytes=70000
+20.387	response	READ	52	yes	no	0x00000000	-
+20.549	request	QUERY_INFO	54	yes	no	-	-
+20.629	response	QUERY_INFO	54	yes	no	0x00000000	-
+20.672	request	FLUSH	70	yes	no	-	-
+21.790	response	FLUSH	70	no	yes	0x00000103	-
+21.833	request	CLOSE	71	yes	no	-	-
+23.077	response	CLOSE	71	no	yes	0x00000103	-
+23.121	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+23.382	response	CREATE	72	yes	no	0xc0000043	-
+23.428	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+23.543	response	CREATE	73	yes	no	0x00000000	-
+23.582	request	CLOSE	74	yes	no	-	-
+23.638	response	CLOSE	74	yes	no	0x00000000	-
+23.676	request	TREE_DISCONNECT	75	yes	no	-	-
+26.667	response	FLUSH	70	yes	yes	0x00000000	-
+26.698	response	CLOSE	71	yes	yes	0x00000000	-
+26.725	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+26.773	request	LOGOFF	76	yes	no	-	-
+26.848	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=1 client=managed attempt=1 process-exit=1
+stage	API ms	result
+dial	79.272	ok
+mount	4.791	ok
+create	14.081	ok
+write	15.674	ok
+read-slices	8.575	ok
+seek	0.358	ok
+stat	4.909	ok
+flush	3.541	sync bulk-1.dat: invalid response error: signing required
+close	3.144	close bulk-1.dat: invalid response error: signing required
+remove-all	6.797	ok
+unmount	1.259	ok
+logoff	6.801	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+0.663	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+12.027	request	SESSION_SETUP	1	no	no	-	-
+12.487	response	SESSION_SETUP	1	no	no	0xc0000016	-
+21.096	request	SESSION_SETUP	2	no	no	-	-
+22.787	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+32.008	request	TREE_CONNECT	3	yes	no	-	-
+32.929	response	TREE_CONNECT	3	yes	no	0x00000000	-
+37.516	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+38.217	response	CREATE	4	yes	no	0x00000000	-
+54.433	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+56.997	response	WRITE	5	yes	no	0x00000000	-
+59.717	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+61.880	response	WRITE	21	yes	no	0x00000000	-
+62.010	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+62.110	response	WRITE	37	yes	no	0x00000000	-
+66.912	request	READ	38	yes	no	-	offset=0 bytes=70000
+67.227	response	READ	38	yes	no	0x00000000	-
+70.026	request	READ	40	yes	no	-	offset=66000 bytes=70000
+70.284	response	READ	40	yes	no	0x00000000	-
+70.627	request	READ	42	yes	no	-	offset=132000 bytes=70000
+70.865	response	READ	42	yes	no	0x00000000	-
+71.074	request	READ	44	yes	no	-	offset=198000 bytes=70000
+71.281	response	READ	44	yes	no	0x00000000	-
+71.434	request	READ	46	yes	no	-	offset=264000 bytes=70000
+71.664	response	READ	46	yes	no	0x00000000	-
+71.807	request	READ	48	yes	no	-	offset=330000 bytes=70000
+72.015	response	READ	48	yes	no	0x00000000	-
+72.147	request	READ	50	yes	no	-	offset=396000 bytes=70000
+72.364	response	READ	50	yes	no	0x00000000	-
+72.486	request	READ	52	yes	no	-	offset=462000 bytes=70000
+72.690	response	READ	52	yes	no	0x00000000	-
+75.208	request	QUERY_INFO	54	yes	no	-	-
+75.325	response	QUERY_INFO	54	yes	no	0x00000000	-
+79.030	request	FLUSH	70	yes	no	-	-
+80.187	response	FLUSH	70	no	yes	0x00000103	-
+82.861	request	CLOSE	71	yes	no	-	-
+84.009	response	CLOSE	71	no	yes	0x00000103	-
+85.054	response	FLUSH	70	yes	yes	0x00000000	-
+85.086	response	CLOSE	71	yes	yes	0x00000000	-
+86.977	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+87.288	response	CREATE	72	yes	no	0x00000000	-
+89.070	request	SET_INFO	73	yes	no	-	-
+89.208	response	SET_INFO	73	yes	no	0x00000000	-
+90.322	request	CLOSE	74	yes	no	-	-
+90.942	response	CLOSE	74	yes	no	0x00000000	-
+92.260	request	TREE_DISCONNECT	75	yes	no	-	-
+92.416	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+93.446	request	LOGOFF	76	yes	no	-	-
+93.567	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+mandatory round=1 client=managed attempt=2 process-exit=1
+stage	API ms	result
+dial	4.863	ok
+mount	0.747	ok
+create	0.549	ok
+write	8.790	ok
+read-slices	3.139	ok
+seek	0.002	ok
+stat	0.248	ok
+flush	1.304	sync bulk-2.dat: invalid response error: signing required
+close	1.306	close bulk-2.dat: invalid response error: signing required
+remove-all	2.737	remove bulk-2.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	0.269	ok
+logoff	1.225	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+1.956	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+2.147	request	SESSION_SETUP	1	no	no	-	-
+2.577	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.843	request	SESSION_SETUP	2	no	no	-	-
+4.369	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.556	request	TREE_CONNECT	3	yes	no	-	-
+5.194	response	TREE_CONNECT	3	yes	no	0x00000000	-
+5.290	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.762	response	CREATE	4	yes	no	0x00000000	-
+7.465	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.220	response	WRITE	5	yes	no	0x00000000	-
+11.762	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+14.261	response	WRITE	21	yes	no	0x00000000	-
+14.382	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+14.524	response	WRITE	37	yes	no	0x00000000	-
+14.702	request	READ	38	yes	no	-	offset=0 bytes=70000
+15.064	response	READ	38	yes	no	0x00000000	-
+15.216	request	READ	40	yes	no	-	offset=66000 bytes=70000
+15.434	response	READ	40	yes	no	0x00000000	-
+15.594	request	READ	42	yes	no	-	offset=132000 bytes=70000
+15.812	response	READ	42	yes	no	0x00000000	-
+15.934	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.158	response	READ	44	yes	no	0x00000000	-
+16.311	request	READ	46	yes	no	-	offset=264000 bytes=70000
+16.529	response	READ	46	yes	no	0x00000000	-
+16.665	request	READ	48	yes	no	-	offset=330000 bytes=70000
+16.875	response	READ	48	yes	no	0x00000000	-
+17.024	request	READ	50	yes	no	-	offset=396000 bytes=70000
+17.303	response	READ	50	yes	no	0x00000000	-
+17.435	request	READ	52	yes	no	-	offset=462000 bytes=70000
+17.641	response	READ	52	yes	no	0x00000000	-
+17.766	request	QUERY_INFO	54	yes	no	-	-
+17.844	response	QUERY_INFO	54	yes	no	0x00000000	-
+18.020	request	FLUSH	70	yes	no	-	-
+19.157	response	FLUSH	70	no	yes	0x00000103	-
+19.323	request	CLOSE	71	yes	no	-	-
+20.439	response	CLOSE	71	no	yes	0x00000103	-
+20.634	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+20.891	response	CREATE	72	yes	no	0xc0000043	-
+22.372	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+22.518	response	CREATE	73	yes	no	0x00000000	-
+23.012	request	CLOSE	74	yes	no	-	-
+23.083	response	CLOSE	74	yes	no	0x00000000	-
+23.188	response	FLUSH	70	yes	yes	0x00000000	-
+23.208	response	CLOSE	71	yes	yes	0x00000000	-
+23.387	request	TREE_DISCONNECT	75	yes	no	-	-
+23.521	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+23.645	request	LOGOFF	76	yes	no	-	-
+23.722	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=2 client=managed attempt=1 process-exit=1
+stage	API ms	result
+dial	78.408	ok
+mount	4.621	ok
+create	13.965	ok
+write	16.167	ok
+read-slices	9.067	ok
+seek	0.362	ok
+stat	5.003	ok
+flush	3.714	sync bulk-1.dat: invalid response error: signing required
+close	3.265	close bulk-1.dat: invalid response error: signing required
+remove-all	7.006	ok
+unmount	1.158	ok
+logoff	6.568	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+0.769	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+12.819	request	SESSION_SETUP	1	no	no	-	-
+13.339	response	SESSION_SETUP	1	no	no	0xc0000016	-
+21.446	request	SESSION_SETUP	2	no	no	-	-
+23.152	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+32.545	request	TREE_CONNECT	3	yes	no	-	-
+33.247	response	TREE_CONNECT	3	yes	no	0x00000000	-
+37.837	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+38.420	response	CREATE	4	yes	no	0x00000000	-
+54.409	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+56.844	response	WRITE	5	yes	no	0x00000000	-
+59.815	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+62.460	response	WRITE	21	yes	no	0x00000000	-
+62.587	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+62.767	response	WRITE	37	yes	no	0x00000000	-
+67.669	request	READ	38	yes	no	-	offset=0 bytes=70000
+68.097	response	READ	38	yes	no	0x00000000	-
+71.177	request	READ	40	yes	no	-	offset=66000 bytes=70000
+71.510	response	READ	40	yes	no	0x00000000	-
+71.848	request	READ	42	yes	no	-	offset=132000 bytes=70000
+72.122	response	READ	42	yes	no	0x00000000	-
+72.331	request	READ	44	yes	no	-	offset=198000 bytes=70000
+72.560	response	READ	44	yes	no	0x00000000	-
+72.690	request	READ	46	yes	no	-	offset=264000 bytes=70000
+72.915	response	READ	46	yes	no	0x00000000	-
+73.044	request	READ	48	yes	no	-	offset=330000 bytes=70000
+73.259	response	READ	48	yes	no	0x00000000	-
+73.383	request	READ	50	yes	no	-	offset=396000 bytes=70000
+73.591	response	READ	50	yes	no	0x00000000	-
+73.709	request	READ	52	yes	no	-	offset=462000 bytes=70000
+73.910	response	READ	52	yes	no	0x00000000	-
+76.412	request	QUERY_INFO	54	yes	no	-	-
+76.523	response	QUERY_INFO	54	yes	no	0x00000000	-
+80.351	request	FLUSH	70	yes	no	-	-
+81.521	response	FLUSH	70	no	yes	0x00000103	-
+84.379	request	CLOSE	71	yes	no	-	-
+85.548	response	CLOSE	71	no	yes	0x00000103	-
+85.627	response	FLUSH	70	yes	yes	0x00000000	-
+85.646	response	CLOSE	71	yes	yes	0x00000000	-
+88.556	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+88.953	response	CREATE	72	yes	no	0x00000000	-
+91.048	request	SET_INFO	73	yes	no	-	-
+91.172	response	SET_INFO	73	yes	no	0x00000000	-
+92.214	request	CLOSE	74	yes	no	-	-
+92.774	response	CLOSE	74	yes	no	0x00000000	-
+94.054	request	TREE_DISCONNECT	75	yes	no	-	-
+94.217	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+95.012	request	LOGOFF	76	yes	no	-	-
+95.124	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+mandatory round=2 client=managed attempt=2 process-exit=1
+stage	API ms	result
+dial	4.576	ok
+mount	0.693	ok
+create	0.509	ok
+write	7.601	ok
+read-slices	2.663	ok
+seek	0.002	ok
+stat	0.236	ok
+flush	1.309	sync bulk-2.dat: invalid response error: signing required
+close	1.301	close bulk-2.dat: invalid response error: signing required
+remove-all	2.870	remove bulk-2.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	0.209	ok
+logoff	1.314	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+1.825	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+2.001	request	SESSION_SETUP	1	no	no	-	-
+2.377	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.609	request	SESSION_SETUP	2	no	no	-	-
+4.025	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.174	request	TREE_CONNECT	3	yes	no	-	-
+4.762	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.866	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.293	response	CREATE	4	yes	no	0x00000000	-
+6.997	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+9.242	response	WRITE	5	yes	no	0x00000000	-
+10.682	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+12.673	response	WRITE	21	yes	no	0x00000000	-
+12.788	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+12.893	response	WRITE	37	yes	no	0x00000000	-
+13.011	request	READ	38	yes	no	-	offset=0 bytes=70000
+13.247	response	READ	38	yes	no	0x00000000	-
+13.398	request	READ	40	yes	no	-	offset=66000 bytes=70000
+13.595	response	READ	40	yes	no	0x00000000	-
+13.727	request	READ	42	yes	no	-	offset=132000 bytes=70000
+13.927	response	READ	42	yes	no	0x00000000	-
+14.046	request	READ	44	yes	no	-	offset=198000 bytes=70000
+14.236	response	READ	44	yes	no	0x00000000	-
+14.351	request	READ	46	yes	no	-	offset=264000 bytes=70000
+14.536	response	READ	46	yes	no	0x00000000	-
+14.645	request	READ	48	yes	no	-	offset=330000 bytes=70000
+14.828	response	READ	48	yes	no	0x00000000	-
+14.961	request	READ	50	yes	no	-	offset=396000 bytes=70000
+15.184	response	READ	50	yes	no	0x00000000	-
+15.310	request	READ	52	yes	no	-	offset=462000 bytes=70000
+15.504	response	READ	52	yes	no	0x00000000	-
+15.629	request	QUERY_INFO	54	yes	no	-	-
+15.707	response	QUERY_INFO	54	yes	no	0x00000000	-
+15.883	request	FLUSH	70	yes	no	-	-
+17.004	response	FLUSH	70	no	yes	0x00000103	-
+17.180	request	CLOSE	71	yes	no	-	-
+18.293	response	CLOSE	71	no	yes	0x00000103	-
+18.484	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+18.742	response	CREATE	72	yes	no	0xc0000043	-
+20.211	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+20.326	response	CREATE	73	yes	no	0x00000000	-
+20.952	request	CLOSE	74	yes	no	-	-
+21.009	response	FLUSH	70	yes	yes	0x00000000	-
+21.039	response	CLOSE	71	yes	yes	0x00000000	-
+21.060	response	CLOSE	74	yes	no	0x00000000	-
+21.361	request	TREE_DISCONNECT	75	yes	no	-	-
+21.449	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+21.569	request	LOGOFF	76	yes	no	-	-
+21.649	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=2 client=go attempt=1 process-exit=1
+stage	API ms	result
+dial	4.561	ok
+mount	0.888	ok
+create	0.535	ok
+write	10.257	ok
+read-slices	3.518	ok
+seek	0.000	ok
+stat	0.175	ok
+flush	1.188	sync bulk-1.dat: invalid response error: signing required
+close	1.188	close bulk-1.dat: invalid response error: signing required
+remove-all	0.701	remove bulk-1.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	3.004	ok
+logoff	0.195	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+2.031	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+2.202	request	SESSION_SETUP	1	no	no	-	-
+2.512	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.637	request	SESSION_SETUP	2	no	no	-	-
+4.139	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.217	request	TREE_CONNECT	3	yes	no	-	-
+5.040	response	TREE_CONNECT	3	yes	no	0x00000000	-
+5.106	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.576	response	CREATE	4	yes	no	0x00000000	-
+8.772	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+11.326	response	WRITE	5	yes	no	0x00000000	-
+13.627	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+15.633	response	WRITE	21	yes	no	0x00000000	-
+15.746	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+15.832	response	WRITE	37	yes	no	0x00000000	-
+16.013	request	READ	38	yes	no	-	offset=0 bytes=70000
+16.264	response	READ	38	yes	no	0x00000000	-
+16.484	request	READ	40	yes	no	-	offset=66000 bytes=70000
+16.732	response	READ	40	yes	no	0x00000000	-
+16.926	request	READ	42	yes	no	-	offset=132000 bytes=70000
+17.150	response	READ	42	yes	no	0x00000000	-
+17.367	request	READ	44	yes	no	-	offset=198000 bytes=70000
+17.592	response	READ	44	yes	no	0x00000000	-
+17.787	request	READ	46	yes	no	-	offset=264000 bytes=70000
+17.992	response	READ	46	yes	no	0x00000000	-
+18.180	request	READ	48	yes	no	-	offset=330000 bytes=70000
+18.393	response	READ	48	yes	no	0x00000000	-
+18.617	request	READ	50	yes	no	-	offset=396000 bytes=70000
+18.822	response	READ	50	yes	no	0x00000000	-
+19.001	request	READ	52	yes	no	-	offset=462000 bytes=70000
+19.210	response	READ	52	yes	no	0x00000000	-
+19.418	request	QUERY_INFO	54	yes	no	-	-
+19.525	response	QUERY_INFO	54	yes	no	0x00000000	-
+19.576	request	FLUSH	70	yes	no	-	-
+20.710	response	FLUSH	70	no	yes	0x00000103	-
+20.768	request	CLOSE	71	yes	no	-	-
+21.900	response	CLOSE	71	no	yes	0x00000103	-
+21.950	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+22.247	response	CREATE	72	yes	no	0xc0000043	-
+22.314	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+22.479	response	CREATE	73	yes	no	0x00000000	-
+22.536	request	CLOSE	74	yes	no	-	-
+22.606	response	CLOSE	74	yes	no	0x00000000	-
+22.649	request	TREE_DISCONNECT	75	yes	no	-	-
+25.567	response	FLUSH	70	yes	yes	0x00000000	-
+25.601	response	CLOSE	71	yes	yes	0x00000000	-
+25.618	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+25.662	request	LOGOFF	76	yes	no	-	-
+25.774	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=2 client=go attempt=2 process-exit=1
+stage	API ms	result
+dial	4.303	ok
+mount	0.613	ok
+create	0.489	ok
+write	10.250	ok
+read-slices	2.727	ok
+seek	0.000	ok
+stat	0.133	ok
+flush	1.154	sync bulk-2.dat: invalid response error: signing required
+close	1.153	close bulk-2.dat: invalid response error: signing required
+remove-all	0.557	remove bulk-2.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	2.285	ok
+logoff	0.225	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+2.023	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+2.180	request	SESSION_SETUP	1	no	no	-	-
+2.475	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.614	request	SESSION_SETUP	2	no	no	-	-
+3.906	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+3.982	request	TREE_CONNECT	3	yes	no	-	-
+4.524	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.576	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.007	response	CREATE	4	yes	no	0x00000000	-
+7.511	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+9.667	response	WRITE	5	yes	no	0x00000000	-
+12.838	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+15.099	response	WRITE	21	yes	no	0x00000000	-
+15.172	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+15.264	response	WRITE	37	yes	no	0x00000000	-
+15.319	request	READ	38	yes	no	-	offset=0 bytes=70000
+15.521	response	READ	38	yes	no	0x00000000	-
+15.682	request	READ	40	yes	no	-	offset=66000 bytes=70000
+15.868	response	READ	40	yes	no	0x00000000	-
+16.041	request	READ	42	yes	no	-	offset=132000 bytes=70000
+16.229	response	READ	42	yes	no	0x00000000	-
+16.406	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.585	response	READ	44	yes	no	0x00000000	-
+16.755	request	READ	46	yes	no	-	offset=264000 bytes=70000
+16.927	response	READ	46	yes	no	0x00000000	-
+17.077	request	READ	48	yes	no	-	offset=330000 bytes=70000
+17.255	response	READ	48	yes	no	0x00000000	-
+17.412	request	READ	50	yes	no	-	offset=396000 bytes=70000
+17.582	response	READ	50	yes	no	0x00000000	-
+17.725	request	READ	52	yes	no	-	offset=462000 bytes=70000
+17.894	response	READ	52	yes	no	0x00000000	-
+18.042	request	QUERY_INFO	54	yes	no	-	-
+18.129	response	QUERY_INFO	54	yes	no	0x00000000	-
+18.176	request	FLUSH	70	yes	no	-	-
+19.286	response	FLUSH	70	no	yes	0x00000103	-
+19.330	request	CLOSE	71	yes	no	-	-
+20.440	response	CLOSE	71	no	yes	0x00000103	-
+20.484	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+20.774	response	CREATE	72	yes	no	0xc0000043	-
+20.812	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+20.909	response	CREATE	73	yes	no	0x00000000	-
+20.947	request	CLOSE	74	yes	no	-	-
+20.999	response	CLOSE	74	yes	no	0x00000000	-
+21.064	request	TREE_DISCONNECT	75	yes	no	-	-
+23.190	response	FLUSH	70	yes	yes	0x00000000	-
+23.249	response	CLOSE	71	yes	yes	0x00000000	-
+23.283	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+23.365	request	LOGOFF	76	yes	no	-	-
+23.478	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=3 client=go attempt=1 process-exit=1
+stage	API ms	result
+dial	3.687	ok
+mount	0.581	ok
+create	0.429	ok
+write	10.257	ok
+read-slices	2.946	ok
+seek	0.000	ok
+stat	0.125	ok
+flush	1.164	sync bulk-1.dat: invalid response error: signing required
+close	1.171	close bulk-1.dat: invalid response error: signing required
+remove-all	0.572	remove bulk-1.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	3.398	ok
+logoff	0.164	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+1.670	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+1.817	request	SESSION_SETUP	1	no	no	-	-
+2.077	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.170	request	SESSION_SETUP	2	no	no	-	-
+3.384	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+3.449	request	TREE_CONNECT	3	yes	no	-	-
+3.980	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.029	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+4.408	response	CREATE	4	yes	no	0x00000000	-
+7.524	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+9.630	response	WRITE	5	yes	no	0x00000000	-
+12.374	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+14.531	response	WRITE	21	yes	no	0x00000000	-
+14.585	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+14.665	response	WRITE	37	yes	no	0x00000000	-
+14.778	request	READ	38	yes	no	-	offset=0 bytes=70000
+14.990	response	READ	38	yes	no	0x00000000	-
+15.181	request	READ	40	yes	no	-	offset=66000 bytes=70000
+15.375	response	READ	40	yes	no	0x00000000	-
+15.554	request	READ	42	yes	no	-	offset=132000 bytes=70000
+15.739	response	READ	42	yes	no	0x00000000	-
+15.917	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.097	response	READ	44	yes	no	0x00000000	-
+16.265	request	READ	46	yes	no	-	offset=264000 bytes=70000
+16.441	response	READ	46	yes	no	0x00000000	-
+16.612	request	READ	48	yes	no	-	offset=330000 bytes=70000
+16.794	response	READ	48	yes	no	0x00000000	-
+16.961	request	READ	50	yes	no	-	offset=396000 bytes=70000
+17.136	response	READ	50	yes	no	0x00000000	-
+17.301	request	READ	52	yes	no	-	offset=462000 bytes=70000
+17.479	response	READ	52	yes	no	0x00000000	-
+17.656	request	QUERY_INFO	54	yes	no	-	-
+17.737	response	QUERY_INFO	54	yes	no	0x00000000	-
+17.776	request	FLUSH	70	yes	no	-	-
+18.898	response	FLUSH	70	no	yes	0x00000103	-
+18.950	request	CLOSE	71	yes	no	-	-
+20.069	response	CLOSE	71	no	yes	0x00000103	-
+20.123	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+20.396	response	CREATE	72	yes	no	0xc0000043	-
+20.438	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+20.551	response	CREATE	73	yes	no	0x00000000	-
+20.590	request	CLOSE	74	yes	no	-	-
+20.646	response	CLOSE	74	yes	no	0x00000000	-
+20.689	request	TREE_DISCONNECT	75	yes	no	-	-
+23.978	response	FLUSH	70	yes	yes	0x00000000	-
+24.014	response	CLOSE	71	yes	yes	0x00000000	-
+24.039	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+24.105	request	LOGOFF	76	yes	no	-	-
+24.189	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=3 client=go attempt=2 process-exit=1
+stage	API ms	result
+dial	4.381	ok
+mount	0.584	ok
+create	0.481	ok
+write	10.224	ok
+read-slices	2.759	ok
+seek	0.000	ok
+stat	0.110	ok
+flush	1.161	sync bulk-2.dat: invalid response error: signing required
+close	1.158	close bulk-2.dat: invalid response error: signing required
+remove-all	0.586	remove bulk-2.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	2.457	ok
+logoff	0.146	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+2.056	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+2.188	request	SESSION_SETUP	1	no	no	-	-
+2.493	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.618	request	SESSION_SETUP	2	no	no	-	-
+4.041	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.099	request	TREE_CONNECT	3	yes	no	-	-
+4.633	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.673	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.099	response	CREATE	4	yes	no	0x00000000	-
+7.879	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.237	response	WRITE	5	yes	no	0x00000000	-
+12.947	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+15.191	response	WRITE	21	yes	no	0x00000000	-
+15.255	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+15.336	response	WRITE	37	yes	no	0x00000000	-
+15.389	request	READ	38	yes	no	-	offset=0 bytes=70000
+15.606	response	READ	38	yes	no	0x00000000	-
+15.829	request	READ	40	yes	no	-	offset=66000 bytes=70000
+16.032	response	READ	40	yes	no	0x00000000	-
+16.184	request	READ	42	yes	no	-	offset=132000 bytes=70000
+16.381	response	READ	42	yes	no	0x00000000	-
+16.526	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.703	response	READ	44	yes	no	0x00000000	-
+16.846	request	READ	46	yes	no	-	offset=264000 bytes=70000
+17.024	response	READ	46	yes	no	0x00000000	-
+17.166	request	READ	48	yes	no	-	offset=330000 bytes=70000
+17.341	response	READ	48	yes	no	0x00000000	-
+17.483	request	READ	50	yes	no	-	offset=396000 bytes=70000
+17.656	response	READ	50	yes	no	0x00000000	-
+17.801	request	READ	52	yes	no	-	offset=462000 bytes=70000
+17.992	response	READ	52	yes	no	0x00000000	-
+18.140	request	QUERY_INFO	54	yes	no	-	-
+18.211	response	QUERY_INFO	54	yes	no	0x00000000	-
+18.247	request	FLUSH	70	yes	no	-	-
+19.366	response	FLUSH	70	no	yes	0x00000103	-
+19.414	request	CLOSE	71	yes	no	-	-
+20.524	response	CLOSE	71	no	yes	0x00000103	-
+20.569	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+20.801	response	CREATE	72	yes	no	0xc0000043	-
+20.843	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+20.936	response	CREATE	73	yes	no	0x00000000	-
+21.021	request	CLOSE	74	yes	no	-	-
+21.104	response	CLOSE	74	yes	no	0x00000000	-
+21.173	request	TREE_DISCONNECT	75	yes	no	-	-
+23.534	response	FLUSH	70	yes	yes	0x00000000	-
+23.564	response	CLOSE	71	yes	yes	0x00000000	-
+23.575	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+23.615	request	LOGOFF	76	yes	no	-	-
+23.702	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+mandatory round=3 client=managed attempt=1 process-exit=1
+stage	API ms	result
+dial	67.826	ok
+mount	4.235	ok
+create	13.163	ok
+write	15.484	ok
+read-slices	8.037	ok
+seek	0.323	ok
+stat	5.146	ok
+flush	3.395	sync bulk-1.dat: invalid response error: signing required
+close	3.085	close bulk-1.dat: invalid response error: signing required
+remove-all	6.339	ok
+unmount	1.033	ok
+logoff	5.758	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+0.610	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+11.353	request	SESSION_SETUP	1	no	no	-	-
+11.780	response	SESSION_SETUP	1	no	no	0xc0000016	-
+19.582	request	SESSION_SETUP	2	no	no	-	-
+21.234	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+29.844	request	TREE_CONNECT	3	yes	no	-	-
+30.523	response	TREE_CONNECT	3	yes	no	0x00000000	-
+34.760	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+35.312	response	CREATE	4	yes	no	0x00000000	-
+50.292	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+52.784	response	WRITE	5	yes	no	0x00000000	-
+55.919	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+58.250	response	WRITE	21	yes	no	0x00000000	-
+58.402	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+58.490	response	WRITE	37	yes	no	0x00000000	-
+63.138	request	READ	38	yes	no	-	offset=0 bytes=70000
+63.417	response	READ	38	yes	no	0x00000000	-
+66.013	request	READ	40	yes	no	-	offset=66000 bytes=70000
+66.321	response	READ	40	yes	no	0x00000000	-
+66.606	request	READ	42	yes	no	-	offset=132000 bytes=70000
+66.876	response	READ	42	yes	no	0x00000000	-
+67.079	request	READ	44	yes	no	-	offset=198000 bytes=70000
+67.294	response	READ	44	yes	no	0x00000000	-
+67.418	request	READ	46	yes	no	-	offset=264000 bytes=70000
+67.625	response	READ	46	yes	no	0x00000000	-
+67.734	request	READ	48	yes	no	-	offset=330000 bytes=70000
+67.935	response	READ	48	yes	no	0x00000000	-
+68.049	request	READ	50	yes	no	-	offset=396000 bytes=70000
+68.255	response	READ	50	yes	no	0x00000000	-
+68.366	request	READ	52	yes	no	-	offset=462000 bytes=70000
+68.573	response	READ	52	yes	no	0x00000000	-
+71.385	request	QUERY_INFO	54	yes	no	-	-
+71.637	response	QUERY_INFO	54	yes	no	0x00000000	-
+75.062	request	FLUSH	70	yes	no	-	-
+76.260	response	FLUSH	70	no	yes	0x00000103	-
+78.712	request	CLOSE	71	yes	no	-	-
+79.907	response	CLOSE	71	no	yes	0x00000103	-
+81.551	response	FLUSH	70	yes	yes	0x00000000	-
+81.573	response	CLOSE	71	yes	yes	0x00000000	-
+82.788	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+83.104	response	CREATE	72	yes	no	0x00000000	-
+84.777	request	SET_INFO	73	yes	no	-	-
+84.886	response	SET_INFO	73	yes	no	0x00000000	-
+85.834	request	CLOSE	74	yes	no	-	-
+86.409	response	CLOSE	74	yes	no	0x00000000	-
+87.637	request	TREE_DISCONNECT	75	yes	no	-	-
+87.776	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+88.547	request	LOGOFF	76	yes	no	-	-
+88.695	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+mandatory round=3 client=managed attempt=2 process-exit=1
+stage	API ms	result
+dial	4.208	ok
+mount	0.695	ok
+create	0.493	ok
+write	8.612	ok
+read-slices	2.564	ok
+seek	0.002	ok
+stat	0.209	ok
+flush	1.296	sync bulk-2.dat: invalid response error: signing required
+close	1.259	close bulk-2.dat: invalid response error: signing required
+remove-all	2.453	remove bulk-2.dat: response error: A file cannot be opened because the share access flags are incompatible.
+unmount	0.260	ok
+logoff	1.145	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0002
+1.750	response	NEGOTIATE	0	no	no	0x00000000	security=0x0003 dialect=0x0302
+1.870	request	SESSION_SETUP	1	no	no	-	-
+2.148	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.399	request	SESSION_SETUP	2	no	no	-	-
+3.725	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+3.932	request	TREE_CONNECT	3	yes	no	-	-
+4.489	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.582	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+4.979	response	CREATE	4	yes	no	0x00000000	-
+6.863	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+9.575	response	WRITE	5	yes	no	0x00000000	-
+11.114	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+13.342	response	WRITE	21	yes	no	0x00000000	-
+13.525	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+13.610	response	WRITE	37	yes	no	0x00000000	-
+13.705	request	READ	38	yes	no	-	offset=0 bytes=70000
+13.927	response	READ	38	yes	no	0x00000000	-
+14.053	request	READ	40	yes	no	-	offset=66000 bytes=70000
+14.258	response	READ	40	yes	no	0x00000000	-
+14.434	request	READ	42	yes	no	-	offset=132000 bytes=70000
+14.627	response	READ	42	yes	no	0x00000000	-
+14.739	request	READ	44	yes	no	-	offset=198000 bytes=70000
+14.935	response	READ	44	yes	no	0x00000000	-
+15.041	request	READ	46	yes	no	-	offset=264000 bytes=70000
+15.228	response	READ	46	yes	no	0x00000000	-
+15.334	request	READ	48	yes	no	-	offset=330000 bytes=70000
+15.520	response	READ	48	yes	no	0x00000000	-
+15.623	request	READ	50	yes	no	-	offset=396000 bytes=70000
+15.820	response	READ	50	yes	no	0x00000000	-
+15.930	request	READ	52	yes	no	-	offset=462000 bytes=70000
+16.134	response	READ	52	yes	no	0x00000000	-
+16.241	request	QUERY_INFO	54	yes	no	-	-
+16.317	response	QUERY_INFO	54	yes	no	0x00000000	-
+16.463	request	FLUSH	70	yes	no	-	-
+17.582	response	FLUSH	70	no	yes	0x00000103	-
+17.760	request	CLOSE	71	yes	no	-	-
+18.874	response	CLOSE	71	no	yes	0x00000103	-
+19.023	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+19.253	response	CREATE	72	yes	no	0xc0000043	-
+20.539	request	CREATE	73	yes	no	-	access=0x00000080 sharing=0x03 disposition=1
+20.640	response	CREATE	73	yes	no	0x00000000	-
+21.172	request	CLOSE	74	yes	no	-	-
+21.272	response	CLOSE	74	yes	no	0x00000000	-
+21.481	response	FLUSH	70	yes	yes	0x00000000	-
+21.507	response	CLOSE	71	yes	yes	0x00000000	-
+21.529	request	TREE_DISCONNECT	75	yes	no	-	-
+21.627	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+21.758	request	LOGOFF	76	yes	no	-	-
+21.844	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	2097189	8c395e64c4d08ccff280b912d32b35f969be6c78db7afb2d1f4e14a506a9e9ec
+
+auto round=1 client=go attempt=1 process-exit=0
+stage	API ms	result
+dial	4.143	ok
+mount	0.743	ok
+create	0.607	ok
+write	10.762	ok
+read-slices	3.528	ok
+seek	0.000	ok
+stat	0.130	ok
+flush	5.724	ok
+close	0.131	ok
+remove-all	1.007	ok
+unmount	0.154	ok
+logoff	0.142	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+1.591	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+1.753	request	SESSION_SETUP	1	no	no	-	-
+2.094	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.203	request	SESSION_SETUP	2	no	no	-	-
+3.712	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+3.786	request	TREE_CONNECT	3	yes	no	-	-
+4.443	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.542	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.066	response	CREATE	4	yes	no	0x00000000	-
+8.483	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.745	response	WRITE	5	yes	no	0x00000000	-
+13.418	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+15.656	response	WRITE	21	yes	no	0x00000000	-
+15.731	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+15.829	response	WRITE	37	yes	no	0x00000000	-
+16.321	request	READ	38	yes	no	-	offset=0 bytes=70000
+16.544	response	READ	38	yes	no	0x00000000	-
+16.749	request	READ	40	yes	no	-	offset=66000 bytes=70000
+16.956	response	READ	40	yes	no	0x00000000	-
+17.146	request	READ	42	yes	no	-	offset=132000 bytes=70000
+17.340	response	READ	42	yes	no	0x00000000	-
+17.528	request	READ	44	yes	no	-	offset=198000 bytes=70000
+17.724	response	READ	44	yes	no	0x00000000	-
+17.910	request	READ	46	yes	no	-	offset=264000 bytes=70000
+18.101	response	READ	46	yes	no	0x00000000	-
+18.286	request	READ	48	yes	no	-	offset=330000 bytes=70000
+18.476	response	READ	48	yes	no	0x00000000	-
+18.657	request	READ	50	yes	no	-	offset=396000 bytes=70000
+18.851	response	READ	50	yes	no	0x00000000	-
+19.038	request	READ	52	yes	no	-	offset=462000 bytes=70000
+19.226	response	READ	52	yes	no	0x00000000	-
+19.412	request	QUERY_INFO	54	yes	no	-	-
+19.490	response	QUERY_INFO	54	yes	no	0x00000000	-
+19.539	request	FLUSH	70	yes	no	-	-
+20.659	response	FLUSH	70	no	yes	0x00000103	-
+25.209	response	FLUSH	70	yes	yes	0x00000000	-
+25.269	request	CLOSE	71	yes	no	-	-
+25.352	response	CLOSE	71	yes	no	0x00000000	-
+25.399	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+25.703	response	CREATE	72	yes	no	0x00000000	-
+25.758	request	SET_INFO	73	yes	no	-	-
+25.867	response	SET_INFO	73	yes	no	0x00000000	-
+25.907	request	CLOSE	74	yes	no	-	-
+26.358	response	CLOSE	74	yes	no	0x00000000	-
+26.409	request	TREE_DISCONNECT	75	yes	no	-	-
+26.516	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+26.557	request	LOGOFF	76	yes	no	-	-
+26.636	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+auto round=1 client=go attempt=2 process-exit=0
+stage	API ms	result
+dial	4.561	ok
+mount	0.672	ok
+create	0.518	ok
+write	10.024	ok
+read-slices	3.061	ok
+seek	0.000	ok
+stat	0.132	ok
+flush	6.084	ok
+close	0.152	ok
+remove-all	1.585	ok
+unmount	0.171	ok
+logoff	0.164	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+2.152	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+2.270	request	SESSION_SETUP	1	no	no	-	-
+2.587	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.681	request	SESSION_SETUP	2	no	no	-	-
+4.243	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.304	request	TREE_CONNECT	3	yes	no	-	-
+4.916	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.971	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.435	response	CREATE	4	yes	no	0x00000000	-
+8.254	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.539	response	WRITE	5	yes	no	0x00000000	-
+13.175	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+15.294	response	WRITE	21	yes	no	0x00000000	-
+15.360	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+15.463	response	WRITE	37	yes	no	0x00000000	-
+15.525	request	READ	38	yes	no	-	offset=0 bytes=70000
+15.782	response	READ	38	yes	no	0x00000000	-
+15.975	request	READ	40	yes	no	-	offset=66000 bytes=70000
+16.192	response	READ	40	yes	no	0x00000000	-
+16.364	request	READ	42	yes	no	-	offset=132000 bytes=70000
+16.575	response	READ	42	yes	no	0x00000000	-
+16.743	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.943	response	READ	44	yes	no	0x00000000	-
+17.107	request	READ	46	yes	no	-	offset=264000 bytes=70000
+17.302	response	READ	46	yes	no	0x00000000	-
+17.468	request	READ	48	yes	no	-	offset=330000 bytes=70000
+17.671	response	READ	48	yes	no	0x00000000	-
+17.835	request	READ	50	yes	no	-	offset=396000 bytes=70000
+18.033	response	READ	50	yes	no	0x00000000	-
+18.203	request	READ	52	yes	no	-	offset=462000 bytes=70000
+18.400	response	READ	52	yes	no	0x00000000	-
+18.574	request	QUERY_INFO	54	yes	no	-	-
+18.657	response	QUERY_INFO	54	yes	no	0x00000000	-
+18.702	request	FLUSH	70	yes	no	-	-
+19.828	response	FLUSH	70	no	yes	0x00000103	-
+24.728	response	FLUSH	70	yes	yes	0x00000000	-
+24.793	request	CLOSE	71	yes	no	-	-
+24.889	response	CLOSE	71	yes	no	0x00000000	-
+24.951	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+25.213	response	CREATE	72	yes	no	0x00000000	-
+25.261	request	SET_INFO	73	yes	no	-	-
+25.347	response	SET_INFO	73	yes	no	0x00000000	-
+25.403	request	CLOSE	74	yes	no	-	-
+26.475	response	CLOSE	74	yes	no	0x00000000	-
+26.531	request	TREE_DISCONNECT	75	yes	no	-	-
+26.652	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+26.696	request	LOGOFF	76	yes	no	-	-
+26.796	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	absent
+
+auto round=1 client=managed attempt=1 process-exit=0
+stage	API ms	result
+dial	76.856	ok
+mount	4.787	ok
+create	14.119	ok
+write	16.139	ok
+read-slices	8.572	ok
+seek	0.364	ok
+stat	4.997	ok
+flush	7.054	ok
+close	2.396	ok
+remove-all	6.962	ok
+unmount	1.153	ok
+logoff	7.096	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+0.683	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+12.256	request	SESSION_SETUP	1	no	no	-	-
+12.640	response	SESSION_SETUP	1	no	no	0xc0000016	-
+20.758	request	SESSION_SETUP	2	no	no	-	-
+22.483	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+31.706	request	TREE_CONNECT	3	yes	no	-	-
+32.655	response	TREE_CONNECT	3	yes	no	0x00000000	-
+37.283	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+37.856	response	CREATE	4	yes	no	0x00000000	-
+54.219	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+56.740	response	WRITE	5	yes	no	0x00000000	-
+59.688	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+62.153	response	WRITE	21	yes	no	0x00000000	-
+62.269	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+62.370	response	WRITE	37	yes	no	0x00000000	-
+67.183	request	READ	38	yes	no	-	offset=0 bytes=70000
+67.479	response	READ	38	yes	no	0x00000000	-
+69.020	request	READ	40	yes	no	-	offset=66000 bytes=70000
+69.313	response	READ	40	yes	no	0x00000000	-
+70.550	request	READ	42	yes	no	-	offset=132000 bytes=70000
+70.829	response	READ	42	yes	no	0x00000000	-
+71.120	request	READ	44	yes	no	-	offset=198000 bytes=70000
+71.362	response	READ	44	yes	no	0x00000000	-
+71.513	request	READ	46	yes	no	-	offset=264000 bytes=70000
+71.823	response	READ	46	yes	no	0x00000000	-
+71.975	request	READ	48	yes	no	-	offset=330000 bytes=70000
+72.197	response	READ	48	yes	no	0x00000000	-
+72.345	request	READ	50	yes	no	-	offset=396000 bytes=70000
+72.560	response	READ	50	yes	no	0x00000000	-
+72.708	request	READ	52	yes	no	-	offset=462000 bytes=70000
+72.923	response	READ	52	yes	no	0x00000000	-
+75.445	request	QUERY_INFO	54	yes	no	-	-
+75.616	response	QUERY_INFO	54	yes	no	0x00000000	-
+79.389	request	FLUSH	70	yes	no	-	-
+80.548	response	FLUSH	70	no	yes	0x00000103	-
+84.865	response	FLUSH	70	yes	yes	0x00000000	-
+86.744	request	CLOSE	71	yes	no	-	-
+86.873	response	CLOSE	71	yes	no	0x00000000	-
+90.103	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+90.621	response	CREATE	72	yes	no	0x00000000	-
+92.451	request	SET_INFO	73	yes	no	-	-
+92.611	response	SET_INFO	73	yes	no	0x00000000	-
+93.533	request	CLOSE	74	yes	no	-	-
+94.192	response	CLOSE	74	yes	no	0x00000000	-
+95.495	request	TREE_DISCONNECT	75	yes	no	-	-
+95.702	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+96.493	request	LOGOFF	76	yes	no	-	-
+96.613	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+auto round=1 client=managed attempt=2 process-exit=0
+stage	API ms	result
+dial	5.112	ok
+mount	0.743	ok
+create	0.596	ok
+write	8.506	ok
+read-slices	3.239	ok
+seek	0.002	ok
+stat	0.390	ok
+flush	6.352	ok
+close	0.327	ok
+remove-all	1.337	ok
+unmount	0.199	ok
+logoff	0.379	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+1.984	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+2.195	request	SESSION_SETUP	1	no	no	-	-
+2.616	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.868	request	SESSION_SETUP	2	no	no	-	-
+4.491	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.705	request	TREE_CONNECT	3	yes	no	-	-
+5.347	response	TREE_CONNECT	3	yes	no	0x00000000	-
+5.433	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.934	response	CREATE	4	yes	no	0x00000000	-
+7.784	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.146	response	WRITE	5	yes	no	0x00000000	-
+11.999	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+14.203	response	WRITE	21	yes	no	0x00000000	-
+14.343	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+14.447	response	WRITE	37	yes	no	0x00000000	-
+14.572	request	READ	38	yes	no	-	offset=0 bytes=70000
+14.814	response	READ	38	yes	no	0x00000000	-
+14.993	request	READ	40	yes	no	-	offset=66000 bytes=70000
+15.245	response	READ	40	yes	no	0x00000000	-
+15.447	request	READ	42	yes	no	-	offset=132000 bytes=70000
+15.679	response	READ	42	yes	no	0x00000000	-
+15.823	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.078	response	READ	44	yes	no	0x00000000	-
+16.209	request	READ	46	yes	no	-	offset=264000 bytes=70000
+16.494	response	READ	46	yes	no	0x00000000	-
+16.644	request	READ	48	yes	no	-	offset=330000 bytes=70000
+16.869	response	READ	48	yes	no	0x00000000	-
+17.022	request	READ	50	yes	no	-	offset=396000 bytes=70000
+17.281	response	READ	50	yes	no	0x00000000	-
+17.418	request	READ	52	yes	no	-	offset=462000 bytes=70000
+17.638	response	READ	52	yes	no	0x00000000	-
+17.774	request	QUERY_INFO	54	yes	no	-	-
+17.899	response	QUERY_INFO	54	yes	no	0x00000000	-
+18.172	request	FLUSH	70	yes	no	-	-
+19.328	response	FLUSH	70	no	yes	0x00000103	-
+24.429	response	FLUSH	70	yes	yes	0x00000000	-
+24.530	request	CLOSE	71	yes	no	-	-
+24.668	response	CLOSE	71	yes	no	0x00000000	-
+24.893	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+25.380	response	CREATE	72	yes	no	0x00000000	-
+25.469	request	SET_INFO	73	yes	no	-	-
+25.565	response	SET_INFO	73	yes	no	0x00000000	-
+25.694	request	CLOSE	74	yes	no	-	-
+26.107	response	CLOSE	74	yes	no	0x00000000	-
+26.182	request	TREE_DISCONNECT	75	yes	no	-	-
+26.285	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+26.384	request	LOGOFF	76	yes	no	-	-
+26.478	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	absent
+
+auto round=2 client=managed attempt=1 process-exit=0
+stage	API ms	result
+dial	78.635	ok
+mount	4.567	ok
+create	14.520	ok
+write	15.699	ok
+read-slices	8.918	ok
+seek	0.365	ok
+stat	4.860	ok
+flush	15.543	ok
+close	2.233	ok
+remove-all	6.041	ok
+unmount	1.113	ok
+logoff	6.543	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+0.727	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+12.377	request	SESSION_SETUP	1	no	no	-	-
+12.917	response	SESSION_SETUP	1	no	no	0xc0000016	-
+21.209	request	SESSION_SETUP	2	no	no	-	-
+23.018	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+32.265	request	TREE_CONNECT	3	yes	no	-	-
+33.254	response	TREE_CONNECT	3	yes	no	0x00000000	-
+37.504	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+38.249	response	CREATE	4	yes	no	0x00000000	-
+54.829	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+57.149	response	WRITE	5	yes	no	0x00000000	-
+60.117	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+62.345	response	WRITE	21	yes	no	0x00000000	-
+62.508	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+62.619	response	WRITE	37	yes	no	0x00000000	-
+67.538	request	READ	38	yes	no	-	offset=0 bytes=70000
+67.852	response	READ	38	yes	no	0x00000000	-
+70.789	request	READ	40	yes	no	-	offset=66000 bytes=70000
+71.057	response	READ	40	yes	no	0x00000000	-
+71.367	request	READ	42	yes	no	-	offset=132000 bytes=70000
+71.620	response	READ	42	yes	no	0x00000000	-
+71.852	request	READ	44	yes	no	-	offset=198000 bytes=70000
+72.086	response	READ	44	yes	no	0x00000000	-
+72.238	request	READ	46	yes	no	-	offset=264000 bytes=70000
+72.454	response	READ	46	yes	no	0x00000000	-
+72.616	request	READ	48	yes	no	-	offset=330000 bytes=70000
+72.830	response	READ	48	yes	no	0x00000000	-
+73.052	request	READ	50	yes	no	-	offset=396000 bytes=70000
+73.250	response	READ	50	yes	no	0x00000000	-
+73.395	request	READ	52	yes	no	-	offset=462000 bytes=70000
+73.591	response	READ	52	yes	no	0x00000000	-
+76.040	request	QUERY_INFO	54	yes	no	-	-
+76.167	response	QUERY_INFO	54	yes	no	0x00000000	-
+79.853	request	FLUSH	70	yes	no	-	-
+81.021	response	FLUSH	70	no	yes	0x00000103	-
+93.597	response	FLUSH	70	yes	yes	0x00000000	-
+95.656	request	CLOSE	71	yes	no	-	-
+95.828	response	CLOSE	71	yes	no	0x00000000	-
+98.696	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+99.140	response	CREATE	72	yes	no	0x00000000	-
+100.789	request	SET_INFO	73	yes	no	-	-
+100.903	response	SET_INFO	73	yes	no	0x00000000	-
+101.756	request	CLOSE	74	yes	no	-	-
+102.222	response	CLOSE	74	yes	no	0x00000000	-
+103.322	request	TREE_DISCONNECT	75	yes	no	-	-
+103.427	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+104.567	request	LOGOFF	76	yes	no	-	-
+104.684	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+auto round=2 client=managed attempt=2 process-exit=0
+stage	API ms	result
+dial	4.459	ok
+mount	0.679	ok
+create	0.526	ok
+write	8.263	ok
+read-slices	2.557	ok
+seek	0.002	ok
+stat	0.280	ok
+flush	6.149	ok
+close	0.180	ok
+remove-all	1.044	ok
+unmount	0.187	ok
+logoff	0.330	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+1.824	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+1.986	request	SESSION_SETUP	1	no	no	-	-
+2.341	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.574	request	SESSION_SETUP	2	no	no	-	-
+3.883	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.090	request	TREE_CONNECT	3	yes	no	-	-
+4.653	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.763	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.186	response	CREATE	4	yes	no	0x00000000	-
+6.731	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+9.700	response	WRITE	5	yes	no	0x00000000	-
+11.125	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+13.256	response	WRITE	21	yes	no	0x00000000	-
+13.350	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+13.451	response	WRITE	37	yes	no	0x00000000	-
+13.573	request	READ	38	yes	no	-	offset=0 bytes=70000
+13.779	response	READ	38	yes	no	0x00000000	-
+13.920	request	READ	40	yes	no	-	offset=66000 bytes=70000
+14.125	response	READ	40	yes	no	0x00000000	-
+14.254	request	READ	42	yes	no	-	offset=132000 bytes=70000
+14.438	response	READ	42	yes	no	0x00000000	-
+14.560	request	READ	44	yes	no	-	offset=198000 bytes=70000
+14.742	response	READ	44	yes	no	0x00000000	-
+14.856	request	READ	46	yes	no	-	offset=264000 bytes=70000
+15.042	response	READ	46	yes	no	0x00000000	-
+15.165	request	READ	48	yes	no	-	offset=330000 bytes=70000
+15.350	response	READ	48	yes	no	0x00000000	-
+15.466	request	READ	50	yes	no	-	offset=396000 bytes=70000
+15.655	response	READ	50	yes	no	0x00000000	-
+15.775	request	READ	52	yes	no	-	offset=462000 bytes=70000
+15.956	response	READ	52	yes	no	0x00000000	-
+16.092	request	QUERY_INFO	54	yes	no	-	-
+16.175	response	QUERY_INFO	54	yes	no	0x00000000	-
+16.368	request	FLUSH	70	yes	no	-	-
+17.484	response	FLUSH	70	no	yes	0x00000103	-
+22.437	response	FLUSH	70	yes	yes	0x00000000	-
+22.518	request	CLOSE	71	yes	no	-	-
+22.618	response	CLOSE	71	yes	no	0x00000000	-
+22.700	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+22.970	response	CREATE	72	yes	no	0x00000000	-
+23.040	request	SET_INFO	73	yes	no	-	-
+23.118	response	SET_INFO	73	yes	no	0x00000000	-
+23.254	request	CLOSE	74	yes	no	-	-
+23.665	response	CLOSE	74	yes	no	0x00000000	-
+23.742	request	TREE_DISCONNECT	75	yes	no	-	-
+23.830	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+23.926	request	LOGOFF	76	yes	no	-	-
+23.998	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	absent
+
+auto round=2 client=go attempt=1 process-exit=0
+stage	API ms	result
+dial	4.175	ok
+mount	0.660	ok
+create	0.486	ok
+write	10.306	ok
+read-slices	3.202	ok
+seek	0.000	ok
+stat	0.121	ok
+flush	5.256	ok
+close	0.165	ok
+remove-all	0.902	ok
+unmount	0.118	ok
+logoff	0.134	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+1.726	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+1.946	request	SESSION_SETUP	1	no	no	-	-
+2.278	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.388	request	SESSION_SETUP	2	no	no	-	-
+3.862	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+3.960	request	TREE_CONNECT	3	yes	no	-	-
+4.544	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.599	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.032	response	CREATE	4	yes	no	0x00000000	-
+8.356	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.664	response	WRITE	5	yes	no	0x00000000	-
+12.877	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+15.159	response	WRITE	21	yes	no	0x00000000	-
+15.220	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+15.329	response	WRITE	37	yes	no	0x00000000	-
+15.425	request	READ	38	yes	no	-	offset=0 bytes=70000
+15.647	response	READ	38	yes	no	0x00000000	-
+15.961	request	READ	40	yes	no	-	offset=66000 bytes=70000
+16.160	response	READ	40	yes	no	0x00000000	-
+16.363	request	READ	42	yes	no	-	offset=132000 bytes=70000
+16.559	response	READ	42	yes	no	0x00000000	-
+16.734	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.913	response	READ	44	yes	no	0x00000000	-
+17.084	request	READ	46	yes	no	-	offset=264000 bytes=70000
+17.276	response	READ	46	yes	no	0x00000000	-
+17.435	request	READ	48	yes	no	-	offset=330000 bytes=70000
+17.622	response	READ	48	yes	no	0x00000000	-
+17.792	request	READ	50	yes	no	-	offset=396000 bytes=70000
+18.028	response	READ	50	yes	no	0x00000000	-
+18.203	request	READ	52	yes	no	-	offset=462000 bytes=70000
+18.413	response	READ	52	yes	no	0x00000000	-
+18.585	request	QUERY_INFO	54	yes	no	-	-
+18.660	response	QUERY_INFO	54	yes	no	0x00000000	-
+18.702	request	FLUSH	70	yes	no	-	-
+19.814	response	FLUSH	70	no	yes	0x00000103	-
+23.898	response	FLUSH	70	yes	yes	0x00000000	-
+23.986	request	CLOSE	71	yes	no	-	-
+24.075	response	CLOSE	71	yes	no	0x00000000	-
+24.142	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+24.391	response	CREATE	72	yes	no	0x00000000	-
+24.439	request	SET_INFO	73	yes	no	-	-
+24.510	response	SET_INFO	73	yes	no	0x00000000	-
+24.546	request	CLOSE	74	yes	no	-	-
+24.991	response	CLOSE	74	yes	no	0x00000000	-
+25.023	request	TREE_DISCONNECT	75	yes	no	-	-
+25.110	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+25.148	request	LOGOFF	76	yes	no	-	-
+25.220	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+auto round=2 client=go attempt=2 process-exit=0
+stage	API ms	result
+dial	4.483	ok
+mount	0.655	ok
+create	0.526	ok
+write	10.530	ok
+read-slices	2.950	ok
+seek	0.000	ok
+stat	0.124	ok
+flush	6.028	ok
+close	0.143	ok
+remove-all	0.928	ok
+unmount	0.135	ok
+logoff	0.131	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+2.062	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+2.244	request	SESSION_SETUP	1	no	no	-	-
+2.556	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.692	request	SESSION_SETUP	2	no	no	-	-
+4.151	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.221	request	TREE_CONNECT	3	yes	no	-	-
+4.811	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.887	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.339	response	CREATE	4	yes	no	0x00000000	-
+8.437	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.985	response	WRITE	5	yes	no	0x00000000	-
+13.574	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+15.704	response	WRITE	21	yes	no	0x00000000	-
+15.776	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+15.865	response	WRITE	37	yes	no	0x00000000	-
+15.937	request	READ	38	yes	no	-	offset=0 bytes=70000
+16.159	response	READ	38	yes	no	0x00000000	-
+16.366	request	READ	40	yes	no	-	offset=66000 bytes=70000
+16.556	response	READ	40	yes	no	0x00000000	-
+16.730	request	READ	42	yes	no	-	offset=132000 bytes=70000
+16.937	response	READ	42	yes	no	0x00000000	-
+17.143	request	READ	44	yes	no	-	offset=198000 bytes=70000
+17.339	response	READ	44	yes	no	0x00000000	-
+17.491	request	READ	46	yes	no	-	offset=264000 bytes=70000
+17.672	response	READ	46	yes	no	0x00000000	-
+17.832	request	READ	48	yes	no	-	offset=330000 bytes=70000
+18.005	response	READ	48	yes	no	0x00000000	-
+18.177	request	READ	50	yes	no	-	offset=396000 bytes=70000
+18.348	response	READ	50	yes	no	0x00000000	-
+18.520	request	READ	52	yes	no	-	offset=462000 bytes=70000
+18.700	response	READ	52	yes	no	0x00000000	-
+18.873	request	QUERY_INFO	54	yes	no	-	-
+18.952	response	QUERY_INFO	54	yes	no	0x00000000	-
+18.992	request	FLUSH	70	yes	no	-	-
+20.105	response	FLUSH	70	no	yes	0x00000103	-
+24.970	response	FLUSH	70	yes	yes	0x00000000	-
+25.031	request	CLOSE	71	yes	no	-	-
+25.123	response	CLOSE	71	yes	no	0x00000000	-
+25.168	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+25.437	response	CREATE	72	yes	no	0x00000000	-
+25.478	request	SET_INFO	73	yes	no	-	-
+25.564	response	SET_INFO	73	yes	no	0x00000000	-
+25.611	request	CLOSE	74	yes	no	-	-
+26.050	response	CLOSE	74	yes	no	0x00000000	-
+26.093	request	TREE_DISCONNECT	75	yes	no	-	-
+26.189	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+26.237	request	LOGOFF	76	yes	no	-	-
+26.309	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	absent
+
+auto round=3 client=go attempt=1 process-exit=0
+stage	API ms	result
+dial	3.930	ok
+mount	0.654	ok
+create	0.482	ok
+write	9.759	ok
+read-slices	3.120	ok
+seek	0.000	ok
+stat	0.134	ok
+flush	5.326	ok
+close	0.212	ok
+remove-all	1.043	ok
+unmount	0.130	ok
+logoff	0.130	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+1.706	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+1.895	request	SESSION_SETUP	1	no	no	-	-
+2.187	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.289	request	SESSION_SETUP	2	no	no	-	-
+3.543	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+3.601	request	TREE_CONNECT	3	yes	no	-	-
+4.194	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.275	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+4.682	response	CREATE	4	yes	no	0x00000000	-
+7.890	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+10.045	response	WRITE	5	yes	no	0x00000000	-
+12.222	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+14.219	response	WRITE	21	yes	no	0x00000000	-
+14.345	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+14.441	response	WRITE	37	yes	no	0x00000000	-
+14.529	request	READ	38	yes	no	-	offset=0 bytes=70000
+14.770	response	READ	38	yes	no	0x00000000	-
+14.962	request	READ	40	yes	no	-	offset=66000 bytes=70000
+15.178	response	READ	40	yes	no	0x00000000	-
+15.361	request	READ	42	yes	no	-	offset=132000 bytes=70000
+15.563	response	READ	42	yes	no	0x00000000	-
+15.756	request	READ	44	yes	no	-	offset=198000 bytes=70000
+15.960	response	READ	44	yes	no	0x00000000	-
+16.133	request	READ	46	yes	no	-	offset=264000 bytes=70000
+16.336	response	READ	46	yes	no	0x00000000	-
+16.507	request	READ	48	yes	no	-	offset=330000 bytes=70000
+16.717	response	READ	48	yes	no	0x00000000	-
+16.892	request	READ	50	yes	no	-	offset=396000 bytes=70000
+17.086	response	READ	50	yes	no	0x00000000	-
+17.254	request	READ	52	yes	no	-	offset=462000 bytes=70000
+17.436	response	READ	52	yes	no	0x00000000	-
+17.613	request	QUERY_INFO	54	yes	no	-	-
+17.700	response	QUERY_INFO	54	yes	no	0x00000000	-
+17.740	request	FLUSH	70	yes	no	-	-
+18.853	response	FLUSH	70	no	yes	0x00000103	-
+23.003	response	FLUSH	70	yes	yes	0x00000000	-
+23.094	request	CLOSE	71	yes	no	-	-
+23.226	response	CLOSE	71	yes	no	0x00000000	-
+23.299	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+23.732	response	CREATE	72	yes	no	0x00000000	-
+23.784	request	SET_INFO	73	yes	no	-	-
+23.858	response	SET_INFO	73	yes	no	0x00000000	-
+23.892	request	CLOSE	74	yes	no	-	-
+24.282	response	CLOSE	74	yes	no	0x00000000	-
+24.324	request	TREE_DISCONNECT	75	yes	no	-	-
+24.416	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+24.456	request	LOGOFF	76	yes	no	-	-
+24.529	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+auto round=3 client=go attempt=2 process-exit=0
+stage	API ms	result
+dial	3.772	ok
+mount	0.577	ok
+create	0.449	ok
+write	10.149	ok
+read-slices	2.806	ok
+seek	0.000	ok
+stat	0.108	ok
+flush	6.354	ok
+close	0.152	ok
+remove-all	1.093	ok
+unmount	0.126	ok
+logoff	0.122	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+1.667	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+1.760	request	SESSION_SETUP	1	no	no	-	-
+2.058	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.147	request	SESSION_SETUP	2	no	no	-	-
+3.497	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+3.552	request	TREE_CONNECT	3	yes	no	-	-
+4.078	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.130	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+4.528	response	CREATE	4	yes	no	0x00000000	-
+7.347	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+9.436	response	WRITE	5	yes	no	0x00000000	-
+12.503	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+14.545	response	WRITE	21	yes	no	0x00000000	-
+14.594	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+14.676	response	WRITE	37	yes	no	0x00000000	-
+14.764	request	READ	38	yes	no	-	offset=0 bytes=70000
+15.053	response	READ	38	yes	no	0x00000000	-
+15.222	request	READ	40	yes	no	-	offset=66000 bytes=70000
+15.420	response	READ	40	yes	no	0x00000000	-
+15.569	request	READ	42	yes	no	-	offset=132000 bytes=70000
+15.754	response	READ	42	yes	no	0x00000000	-
+15.903	request	READ	44	yes	no	-	offset=198000 bytes=70000
+16.087	response	READ	44	yes	no	0x00000000	-
+16.236	request	READ	46	yes	no	-	offset=264000 bytes=70000
+16.413	response	READ	46	yes	no	0x00000000	-
+16.560	request	READ	48	yes	no	-	offset=330000 bytes=70000
+16.734	response	READ	48	yes	no	0x00000000	-
+16.882	request	READ	50	yes	no	-	offset=396000 bytes=70000
+17.058	response	READ	50	yes	no	0x00000000	-
+17.202	request	READ	52	yes	no	-	offset=462000 bytes=70000
+17.379	response	READ	52	yes	no	0x00000000	-
+17.527	request	QUERY_INFO	54	yes	no	-	-
+17.595	response	QUERY_INFO	54	yes	no	0x00000000	-
+17.633	request	FLUSH	70	yes	no	-	-
+18.756	response	FLUSH	70	no	yes	0x00000103	-
+23.920	response	FLUSH	70	yes	yes	0x00000000	-
+24.006	request	CLOSE	71	yes	no	-	-
+24.100	response	CLOSE	71	yes	no	0x00000000	-
+24.150	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+24.503	response	CREATE	72	yes	no	0x00000000	-
+24.554	request	SET_INFO	73	yes	no	-	-
+24.645	response	SET_INFO	73	yes	no	0x00000000	-
+24.693	request	CLOSE	74	yes	no	-	-
+25.195	response	CLOSE	74	yes	no	0x00000000	-
+25.232	request	TREE_DISCONNECT	75	yes	no	-	-
+25.323	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+25.357	request	LOGOFF	76	yes	no	-	-
+25.431	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	absent
+
+auto round=3 client=managed attempt=1 process-exit=0
+stage	API ms	result
+dial	73.217	ok
+mount	4.143	ok
+create	12.980	ok
+write	13.903	ok
+read-slices	8.100	ok
+seek	0.321	ok
+stat	4.571	ok
+flush	6.910	ok
+close	2.043	ok
+remove-all	5.998	ok
+unmount	1.003	ok
+logoff	5.813	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+0.553	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+10.881	request	SESSION_SETUP	1	no	no	-	-
+11.215	response	SESSION_SETUP	1	no	no	0xc0000016	-
+18.981	request	SESSION_SETUP	2	no	no	-	-
+20.556	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+28.803	request	TREE_CONNECT	3	yes	no	-	-
+29.443	response	TREE_CONNECT	3	yes	no	0x00000000	-
+33.832	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+34.333	response	CREATE	4	yes	no	0x00000000	-
+48.971	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+51.146	response	WRITE	5	yes	no	0x00000000	-
+53.656	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+55.681	response	WRITE	21	yes	no	0x00000000	-
+55.778	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+55.880	response	WRITE	37	yes	no	0x00000000	-
+60.212	request	READ	38	yes	no	-	offset=0 bytes=70000
+60.551	response	READ	38	yes	no	0x00000000	-
+63.328	request	READ	40	yes	no	-	offset=66000 bytes=70000
+63.647	response	READ	40	yes	no	0x00000000	-
+63.910	request	READ	42	yes	no	-	offset=132000 bytes=70000
+64.176	response	READ	42	yes	no	0x00000000	-
+64.362	request	READ	44	yes	no	-	offset=198000 bytes=70000
+64.559	response	READ	44	yes	no	0x00000000	-
+64.673	request	READ	46	yes	no	-	offset=264000 bytes=70000
+64.858	response	READ	46	yes	no	0x00000000	-
+64.968	request	READ	48	yes	no	-	offset=330000 bytes=70000
+65.165	response	READ	48	yes	no	0x00000000	-
+65.286	request	READ	50	yes	no	-	offset=396000 bytes=70000
+65.476	response	READ	50	yes	no	0x00000000	-
+65.594	request	READ	52	yes	no	-	offset=462000 bytes=70000
+65.777	response	READ	52	yes	no	0x00000000	-
+68.015	request	QUERY_INFO	54	yes	no	-	-
+68.181	response	QUERY_INFO	54	yes	no	0x00000000	-
+71.851	request	FLUSH	70	yes	no	-	-
+73.045	response	FLUSH	70	no	yes	0x00000103	-
+77.098	response	FLUSH	70	yes	yes	0x00000000	-
+78.797	request	CLOSE	71	yes	no	-	-
+78.925	response	CLOSE	71	yes	no	0x00000000	-
+81.708	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+82.159	response	CREATE	72	yes	no	0x00000000	-
+83.821	request	SET_INFO	73	yes	no	-	-
+83.918	response	SET_INFO	73	yes	no	0x00000000	-
+84.792	request	CLOSE	74	yes	no	-	-
+85.221	response	CLOSE	74	yes	no	0x00000000	-
+86.300	request	TREE_DISCONNECT	75	yes	no	-	-
+86.395	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+87.163	request	LOGOFF	76	yes	no	-	-
+87.255	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-1.dat	absent
+
+auto round=3 client=managed attempt=2 process-exit=0
+stage	API ms	result
+dial	4.288	ok
+mount	0.653	ok
+create	0.493	ok
+write	7.468	ok
+read-slices	3.015	ok
+seek	0.004	ok
+stat	0.397	ok
+flush	6.216	ok
+close	0.438	ok
+remove-all	1.325	ok
+unmount	0.240	ok
+logoff	1.326	ok
+wire ms	direction	command	message ID	signed	async	status	detail
+0.000	request	NEGOTIATE	0	no	no	-	security=0x0001
+1.768	response	NEGOTIATE	0	no	no	0x00000000	security=0x0001 dialect=0x0302
+1.964	request	SESSION_SETUP	1	no	no	-	-
+2.330	response	SESSION_SETUP	1	no	no	0xc0000016	-
+2.555	request	SESSION_SETUP	2	no	no	-	-
+3.843	response	SESSION_SETUP	2	yes	no	0x00000000	session-flags=0x0000
+4.005	request	TREE_CONNECT	3	yes	no	-	-
+4.569	response	TREE_CONNECT	3	yes	no	0x00000000	-
+4.645	request	CREATE	4	yes	no	-	access=0xc0000000 sharing=0x03 disposition=5
+5.063	response	CREATE	4	yes	no	0x00000000	-
+6.651	request	WRITE	5	yes	no	-	offset=0 bytes=1048576
+8.780	response	WRITE	5	yes	no	0x00000000	-
+10.361	request	WRITE	21	yes	no	-	offset=1048576 bytes=1048576
+12.352	response	WRITE	21	yes	no	0x00000000	-
+12.423	request	WRITE	37	yes	no	-	offset=2097152 bytes=37
+12.515	response	WRITE	37	yes	no	0x00000000	-
+12.685	request	READ	38	yes	no	-	offset=0 bytes=70000
+12.907	response	READ	38	yes	no	0x00000000	-
+13.151	request	READ	40	yes	no	-	offset=66000 bytes=70000
+13.376	response	READ	40	yes	no	0x00000000	-
+13.552	request	READ	42	yes	no	-	offset=132000 bytes=70000
+13.753	response	READ	42	yes	no	0x00000000	-
+13.878	request	READ	44	yes	no	-	offset=198000 bytes=70000
+14.083	response	READ	44	yes	no	0x00000000	-
+14.217	request	READ	46	yes	no	-	offset=264000 bytes=70000
+14.417	response	READ	46	yes	no	0x00000000	-
+14.539	request	READ	48	yes	no	-	offset=330000 bytes=70000
+14.737	response	READ	48	yes	no	0x00000000	-
+14.858	request	READ	50	yes	no	-	offset=396000 bytes=70000
+15.062	response	READ	50	yes	no	0x00000000	-
+15.264	request	READ	52	yes	no	-	offset=462000 bytes=70000
+15.459	response	READ	52	yes	no	0x00000000	-
+15.672	request	QUERY_INFO	54	yes	no	-	-
+15.832	response	QUERY_INFO	54	yes	no	0x00000000	-
+16.055	request	FLUSH	70	yes	no	-	-
+17.197	response	FLUSH	70	no	yes	0x00000103	-
+22.148	response	FLUSH	70	yes	yes	0x00000000	-
+22.271	request	CLOSE	71	yes	no	-	-
+22.453	response	CLOSE	71	yes	no	0x00000000	-
+22.692	request	CREATE	72	yes	no	-	access=0x00010000 sharing=0x04 disposition=1
+23.058	response	CREATE	72	yes	no	0x00000000	-
+23.167	request	SET_INFO	73	yes	no	-	-
+23.282	response	SET_INFO	73	yes	no	0x00000000	-
+23.423	request	CLOSE	74	yes	no	-	-
+23.920	response	CLOSE	74	yes	no	0x00000000	-
+24.028	request	TREE_DISCONNECT	75	yes	no	-	-
+24.146	response	TREE_DISCONNECT	75	yes	no	0x00000000	-
+24.247	request	LOGOFF	76	yes	no	-	-
+24.322	response	LOGOFF	76	yes	no	0x00000000	-
+disk	bulk-2.dat	absent
