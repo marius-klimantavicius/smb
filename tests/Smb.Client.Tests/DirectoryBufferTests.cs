@@ -107,12 +107,15 @@ internal static partial class ResponseBufferTests
 
         SmbFile live = await OpenAsync(share, "entries");
         Task<IReadOnlyList<string>> more = live.ReadDirectoryNamesAsync(3, token);
-        await RespondPageAsync("a.txt", "b.txt");
+        await RespondPageAsync("b.txt", "a.txt");
         await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusAccessDenied, token);
         UnauthorizedAccessException denied = await ExpectDirectoryErrorAsync<UnauthorizedAccessException>(more, "entries");
         if (denied.InnerException is not SmbResponseException { Status: StatusAccessDenied })
             throw new InvalidOperationException("The failed directory query lost the server's status.");
-        ExpectNames((await live.ReadDirectoryAsync(1, token)).Select(static entry => entry.Name), "a.txt");
+        ExpectNames((await live.ReadDirectoryAsync(1, token)).Select(static entry => entry.Name), "b.txt");
+        Task<IReadOnlyList<string>> retry = live.ReadDirectoryNamesAsync(2, token);
+        await RespondPageAsync("c.txt", "d.txt");
+        ExpectNames(await retry, "a.txt", "c.txt");
 
         Stream stream = live;
         Task dispose = stream.DisposeAsync().AsTask();

@@ -57,6 +57,9 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 		}
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: page})
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
+		recovery := append(pageNames(nil), page...)
+		recovery[64], recovery[72+64] = 'c', 'd'
+		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: recovery})
 		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
 		reply(peer, receive(peer, w.SMB2_CLOSE), 1, 0, &w.CloseResponse{
 			CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
@@ -100,9 +103,13 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Name() != "b" {
 		t.Fatalf("cached ReadDir = %v, %v; want b", entries, err)
 	}
+	got, err = directory.Readdirnames(2)
+	if err != nil || len(got) != 2 || got[0] != "a" || got[1] != "c" {
+		t.Fatalf("retried Readdirnames = %v, %v; want a and c", got, err)
+	}
 	got, err = directory.Readdirnames(1)
-	if err != nil || len(got) != 1 || got[0] != "a" {
-		t.Fatalf("cached Readdirnames = %v, %v; want a", got, err)
+	if err != nil || len(got) != 1 || got[0] != "d" {
+		t.Fatalf("cached Readdirnames = %v, %v; want d", got, err)
 	}
 	got, err = directory.Readdirnames(1)
 	if !errors.Is(err, io.EOF) || got != nil {
