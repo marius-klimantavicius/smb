@@ -6,13 +6,18 @@ namespace Smb.Server.Vfs;
 /// <summary>The pinned server's SRVSVC binding and level-one share enumeration.</summary>
 public static class Srvsvc
 {
-    public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)> shares)
+    /// <summary>
+    /// Creates a handler that treats null as empty and reads current entries up to the original share count.
+    /// </summary>
+    public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares)
     {
-        ArgumentNullException.ThrowIfNull(shares);
-        return request => Handle(request, shares);
+        shares ??= [];
+        int initialCount = shares.Count;
+        return request => Handle(request, shares, initialCount);
     }
 
-    private static byte[] Handle(ReadOnlySpan<byte> request, IReadOnlyList<(string Name, string Remark)> shares)
+    private static byte[] Handle(ReadOnlySpan<byte> request, IReadOnlyList<(string Name, string Remark)> shares,
+        int initialCount)
     {
         if (request.Length < 16)
             return BuildFault(0);
@@ -22,7 +27,7 @@ public static class Srvsvc
         {
             0x0B => BuildBindAck(callId),
             0x00 when request.Length >= 24 && BinaryPrimitives.ReadUInt16LittleEndian(request[22..]) == 15
-                => BuildResponse(callId, BuildShareEnumeration(shares)),
+                => BuildResponse(callId, BuildShareEnumeration(shares, Math.Min(initialCount, shares.Count))),
             _ => BuildFault(callId)
         };
     }
@@ -71,33 +76,33 @@ public static class Srvsvc
         return pdu;
     }
 
-    private static byte[] BuildShareEnumeration(IReadOnlyList<(string Name, string Remark)> shares)
+    private static byte[] BuildShareEnumeration(IReadOnlyList<(string Name, string Remark)> shares, int count)
     {
         using var ndr = new MemoryStream();
         using var writer = new BinaryWriter(ndr);
         uint reference = 0x00020000;
-        uint count = (uint)shares.Count;
 
         writer.Write(1u);
         writer.Write(1u);
         WriteReference();
         writer.Write(0u);
         writer.Write(0u);
-        writer.Write(count);
+        writer.Write((uint)count);
         WriteReference();
-        writer.Write(count);
-        foreach (var _ in shares)
+        writer.Write((uint)count);
+        for (int i = 0; i < count; i++)
         {
             WriteReference();
             writer.Write(0u);
             WriteReference();
         }
-        foreach (var (name, remark) in shares)
+        for (int i = 0; i < count; i++)
         {
+            var (name, remark) = shares[i];
             WriteString(name);
             WriteString(remark);
         }
-        writer.Write(count);
+        writer.Write((uint)count);
         return ndr.ToArray();
 
         void WriteReference()

@@ -21,7 +21,8 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
     ("Named pipe concurrent callbacks", ConcurrentPipeReads),
-    ("SRVSVC Go fixtures", SrvsvcFixtures)
+    ("SRVSVC Go fixtures", SrvsvcFixtures),
+    ("SRVSVC share capture", SrvsvcShareCapture)
 ];
 
 foreach (var test in tests)
@@ -809,6 +810,69 @@ static void SrvsvcFixtures()
     string enumeration = "0500020310000000a4000000786543218c00000000000000010000000100000000000200000000000000000002000000040002000200000008000200000000000c000200100002000000000014000200050000000000000005000000440041005400410000000000060000000000000006000000460069006c006500730000000200000000000000020000001ed100000100000000000000010000000000000002000000";
     Check(handler(bind)!.SequenceEqual(Convert.FromHexString(bindAck)));
     Check(handler(enumerate)!.SequenceEqual(Convert.FromHexString(enumeration)));
+}
+
+static void SrvsvcShareCapture()
+{
+    byte[] request = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
+    // Response vectors emitted by TestPortSrvsvcShareCapture at the pinned Go revision.
+    byte[] empty = Convert.FromHexString("05000203100000003c000000786543212400000000000000010000000100000000000200000000000000000000000000040002000000000000000000");
+    byte[] initial = Convert.FromHexString("050002031000000078000000786543216000000000000000010000000100000000000200000000000000000001000000040002000100000008000200000000000c000200050000000000000005000000440041005400410000000000060000000000000006000000460069006c0065007300000001000000");
+    byte[] replacement = Convert.FromHexString("05000203100000007c000000786543216400000000000000010000000100000000000200000000000000000001000000040002000100000008000200000000000c0002000500000000000000050000004500440049005400000000000800000000000000080000005500700064006100740065006400000001000000");
+
+    var first = ("DATA", "Files");
+    var edit = ("EDIT", "Updated");
+    CheckResponse(Srvsvc.CreateHandler(null), empty, "null");
+    var emptyList = new List<(string, string)>(1);
+    PipeHandler emptyHandler = Srvsvc.CreateHandler(emptyList);
+    CheckResponse(emptyHandler, empty, "empty");
+    emptyList.Add(first);
+    CheckResponse(emptyHandler, empty, "append to empty");
+
+    var array = new[] { first };
+    PipeHandler arrayHandler = Srvsvc.CreateHandler(array);
+    CheckResponse(arrayHandler, initial, "array");
+    array[0] = edit;
+    CheckResponse(arrayHandler, replacement, "replace in array");
+    Array.Resize(ref array, 2);
+    array[1] = ("MORE", "");
+    array[0] = first;
+    CheckResponse(arrayHandler, replacement, "replace in resized array");
+
+    var storage = new[] { ("SKIP", ""), first, ("MORE", "") };
+    var segment = new ArraySegment<(string, string)>(storage, 1, 1);
+    PipeHandler segmentHandler = Srvsvc.CreateHandler(segment);
+    CheckResponse(segmentHandler, initial, "array segment with offset");
+    storage[1] = edit;
+    CheckResponse(segmentHandler, replacement, "replace in array segment");
+
+    var list = new List<(string, string)>(2) { first };
+    PipeHandler listHandler = Srvsvc.CreateHandler(list);
+    PipeHandler readOnlyHandler = Srvsvc.CreateHandler(list.AsReadOnly());
+    CheckList(initial, "initial entries");
+    list.Add(("MORE", ""));
+    CheckList(initial, "append within capacity");
+    list[0] = edit;
+    CheckList(replacement, "replace in original storage");
+    list.Add(("GROW", ""));
+    CheckList(replacement, "append beyond capacity");
+    list[0] = first;
+    CheckList(initial, "replace after growth");
+    list.Clear();
+    CheckList(empty, "clear");
+
+    void CheckList(byte[] expected, string stage)
+    {
+        CheckResponse(listHandler, expected, $"list {stage}");
+        CheckResponse(readOnlyHandler, expected, $"read-only list {stage}");
+    }
+
+    void CheckResponse(PipeHandler handler, byte[] expected, string stage)
+    {
+        byte[]? actual = handler(request);
+        if (actual is null || !actual.AsSpan().SequenceEqual(expected))
+            throw new InvalidOperationException($"Unexpected SRVSVC enumeration for {stage}.");
+    }
 }
 
 static void Check(bool condition)

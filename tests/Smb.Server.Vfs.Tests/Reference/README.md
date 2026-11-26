@@ -58,3 +58,16 @@ The C# VFS runner reads `file-pattern.json`. From this directory, verify its exp
 ```sh
 GOTOOLCHAIN=go1.26.0 go test file_pattern_test.go
 ```
+
+## SRVSVC share capture
+
+Copy `srvsvc_capture_test.go` into `smb/vfs` in the pinned Go checkout. Run the Go fixture from that checkout and the managed fixture from this repository's root.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortSrvsvcShareCapture$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
+```
+
+The Go test prints the complete RPC responses used by the managed fixture for empty shares, an initial entry, and a replacement. Both fixtures cover nil or null, appending to an initially empty collection, and appending and replacing entries within the original capacity. Go continues reading its original array after an append reallocates. The managed fixture also verifies array and array-segment views and checks that `List<T>` and its read-only wrapper see a replacement after growth while retaining the initial count as the limit.
+
+The server suite checks the enumeration response through the default `IPC$` pipe. The managed client's `pinned-csharp` interoperability profile checks that `ListShareNamesAsync` returns an empty name list for the pinned response layout. [Server fixture](../../Smb.Server.Tests/Program.cs) [Client interoperability runner](../../Smb.Client.Tests/README.md)

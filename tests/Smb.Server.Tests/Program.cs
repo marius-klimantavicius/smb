@@ -301,6 +301,11 @@ static async Task Pipes()
     WriteUInt16LittleEndian(bind.AsSpan(8), (ushort)bind.Length);
     var ack = await client.IoctlAsync(FSCTLPipeTransceive, pipe, bind);
     Check(ack.Body[50] == 12);
+
+    byte[] enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
+    var enumeration = await client.IoctlAsync(FSCTLPipeTransceive, pipe, enumerate);
+    PipeHandler handler = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("share", "")]);
+    Check(enumeration.Body[48..].SequenceEqual(handler(enumerate)));
     await client.CloseAsync(pipe);
 }
 
