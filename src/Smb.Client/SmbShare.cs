@@ -214,7 +214,13 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             if (current.IsDirectory)
                 return;
-            throw new SmbPathException("mkdir", path, new SmbResponseException(StatusNotADirectory));
+            // Go returns the local syscall.ENOTDIR here. On Windows that aliases ERROR_PATH_NOT_FOUND.
+            const int unixNotDirectory = 20;
+            const int windowsPathNotFound = 3;
+            IOException cause = OperatingSystem.IsWindows()
+                ? new DirectoryNotFoundException(new System.ComponentModel.Win32Exception(windowsPathNotFound).Message)
+                : new IOException("not a directory", unixNotDirectory);
+            throw new SmbPathException("mkdir", path, cause);
         }
 
         int separator = MkdirAllParentSeparator(path);

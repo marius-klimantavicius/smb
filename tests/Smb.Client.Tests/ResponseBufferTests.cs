@@ -58,6 +58,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestDirFsGlobAsync);
         await RunScenarioAsync(TestCreateDirectoryAllCancellationAsync);
         await RunScenarioAsync(TestCreateDirectoryAllRecheckAsync);
+        await RunScenarioAsync(TestCreateDirectoryAllExistingFileAsync);
         await RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
         await RunScenarioAsync(TestRemoveAllCancellationAsync);
         await RunScenarioAsync(TestRemoveChmodRetryAsync);
@@ -129,6 +130,33 @@ internal static partial class ResponseBufferTests
             }
             throw new InvalidOperationException($"Expected {expectedOperation} cancellation for '{expectedPath}'.");
         }
+    }
+
+    private static async Task TestCreateDirectoryAllExistingFileAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        foreach (string path in new[] { "./data/report", "./data/report/child" })
+        {
+            Task create = share.CreateDirectoryAllAsync(path, cancellationToken: token);
+            if (path.EndsWith("/child", StringComparison.Ordinal))
+                await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, token), StatusObjectPathNotFound, token);
+            await peer.RespondCreateAsync(token, attributes: FileAttributes.Normal, expectedPath: @"data\report");
+            await peer.RespondCloseAsync(token);
+            try
+            {
+                await create;
+                throw new InvalidOperationException("MkdirAll accepted a regular file.");
+            }
+            catch (SmbPathException error) when (error.Operation == "mkdir" && error.Path == @"data\report")
+            {
+                if (OperatingSystem.IsWindows()
+                    ? error.InnerException is not DirectoryNotFoundException
+                    : error.InnerException is not IOException { HResult: 20, Message: "not a directory" })
+                    throw new InvalidOperationException("Expected the local not-a-directory error.", error);
+            }
+        }
+        await peer.ExpectNoMessageAsync();
     }
 
     private static async Task TestCreateDirectoryAllRecheckAsync(CancellationToken token)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,6 +37,31 @@ func TestAppendShareCancellation(t *testing.T) {
 	}
 	if offset, err := file.Seek(0, io.SeekCurrent); offset != 0 || err != nil {
 		t.Fatalf("append position = %d, %v", offset, err)
+	}
+}
+
+func TestMkdirAllExistingFile(t *testing.T) {
+	for _, name := range []string{"./data/report", "./data/report/child"} {
+		t.Run(name, func(t *testing.T) {
+			client, server := deadlinePair(t)
+			go func() {
+				handshake(server)
+				if name == "./data/report/child" {
+					reply(server, receive(server, w.SMB2_CREATE), 1, erref.STATUS_OBJECT_PATH_NOT_FOUND, &w.ErrorResponse{})
+				}
+				serveClose(server, 0)
+			}()
+			dialer := deadlineDialer()
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			err = share.MkdirAll(name, 0755)
+			var pe *os.PathError
+			if !errors.As(err, &pe) || pe.Op != "mkdir" || pe.Path != `data\report` || pe.Err != syscall.ENOTDIR {
+				t.Fatalf("unexpected MkdirAll result: %v", err)
+			}
+		})
 	}
 }
 
