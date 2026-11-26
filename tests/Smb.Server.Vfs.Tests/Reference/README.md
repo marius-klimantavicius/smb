@@ -124,6 +124,30 @@ On Linux x64 ext4, both fixtures opened `parent/./directory` in a temporary shar
 
 On managed baseline `e0eceee`, a nonempty read at offset zero threw a generic `IOException` and the write threw `UnauthorizedAccessException`. Both errors omitted the native code and opening path. The managed fixture checks the native errno in `IOException.HResult` and the operation and path in its message. The write result exposes zero bytes alongside that exception. [Go fixture](local_directory_io_linux_test.go) · [Managed fixture](../LinuxDirectoryIo.cs)
 
+## Windows positional I/O on directory handles
+
+On native Windows Server 2022 Datacenter Evaluation (20348.587) and Windows Server 2025 Standard Evaluation (26100.32230), pinned Go `d07dc723` (Go 1.26.0) and managed `10b4857` (.NET SDK 10.0.114, self-contained .NET 10.0.14) matched in all 32 cases per guest. Each fixture opened `parent/./directory` on its NTFS temporary volume and called the public backend with empty and two-byte buffers at offsets −1, zero, one, and the maximum signed 64-bit offset before and after close. Every result reported zero bytes and preserved the buffer.
+
+| Request | Result |
+| --- | --- |
+| Negative offset with either buffer size, before or after close | `readat` or `writeat` reports a negative offset and the absolute normalized opening path. The managed API returns an `ArgumentOutOfRangeException` for `offset` with those details. |
+| Empty buffer and nonnegative offset, before or after close | Success with zero bytes. |
+| Open handle with a nonempty buffer at any tested nonnegative offset | `read` reports Win32 `ERROR_INVALID_FUNCTION` (1) and `write` reports `ERROR_ACCESS_DENIED` (5), with the absolute opening path. The corresponding managed HRESULTs are `0x80070001` on `IOException` and `0x80070005` on `UnauthorizedAccessException`. |
+| Closed handle with a nonempty buffer at any tested nonnegative offset | `read` or `write` reports the opening path and the closed reason. Go reports `os.ErrClosed` and managed reports `LocalHandleClosedException` with a null `NativeErrorCode`. |
+
+Managed baseline `b161bc7` already matched the empty-buffer and closed-handle cases at nonnegative offsets. Its negative-offset errors omitted the operation and path. Its open nonempty read returned a generic `IOException` (`0x80131620`) and its write returned `UnauthorizedAccessException` (`0x80070005`), both without the operation or path. The fix uses positional I/O on the original directory descriptor and carries the native results and opening path through `ReadWithError` and `WriteWithResult`. The complete managed Release VFS suite passed on both private guests. Both focused fixtures also passed on each guest with the fix applied to `357429a`, which includes the independent partial-file-read changes. The existing Linux directory fixtures passed on the fix.
+
+Both private guests shut down and their overlays and the private firmware copy were discarded. Backing disk and original firmware metadata matched before and after the runs.
+
+Copy `local_directory_io_windows_test.go` into `smb/vfs` in the pinned checkout. Run the Go command there and the managed command from this repository's root on NTFS.
+
+```powershell
+go test -count=1 -run '^TestPortWindowsLocalDirectoryIO$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release -- --check-windows-directory-io
+```
+
+For the private-guest procedure below, select `'-test.run=^TestPortWindowsLocalDirectoryIO$'` for the Go executable and pass `--check-windows-directory-io` to the managed executable. [Go fixture](local_directory_io_windows_test.go) · [Managed fixture](../WindowsDirectoryIo.cs) · [Private Windows guest procedure](../../../docs/interop/windows-native.md#reproduce-the-recheck)
+
 ## Windows file and directory metadata
 
 Copy `local_metadata_windows_test.go` into `smb/vfs` in the pinned checkout. Run the first command in that checkout on an NTFS volume with Go 1.26.0. Run the second from the managed repository with .NET 10.
