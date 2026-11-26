@@ -3,26 +3,30 @@ set -euo pipefail
 
 mode=ntlm-auth
 client_options=()
-required_signing=false
+signing_policy=
 if [[ ${1:-} == --encrypted ]]; then
     mode=encrypted
     client_options=(-encrypt)
     shift
 elif [[ ${1:-} == --signing-required ]]; then
-    required_signing=true
+    signing_policy=signing-required
     client_options=(-sign)
     shift
+elif [[ ${1:-} == --signed ]]; then
+    signing_policy=signing-enabled
+    shift
 fi
-if { $required_signing && (( $# != 4 )); } || { ! $required_signing && (( $# < 2 || $# > 3 )); }; then
+if { [[ -n $signing_policy ]] && (( $# != 4 )); } ||
+    { [[ -z $signing_policy ]] && (( $# < 2 || $# > 3 )); }; then
     echo "Usage: $0 [--encrypted] GO_SERVER_CHECKOUT GO_CLIENT_CHECKOUT [MANAGED_REVISION]" >&2
-    echo "       $0 --signing-required GO_SERVER_CHECKOUT GO_CLIENT_CHECKOUT BASELINE_REVISION CANDIDATE_REVISION" >&2
+    echo "       $0 (--signed|--signing-required) GO_SERVER_CHECKOUT GO_CLIENT_CHECKOUT BASELINE_REVISION CANDIDATE_REVISION" >&2
     exit 2
 fi
 
 performance_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(git -C "$performance_dir" rev-parse --show-toplevel)
 managed_revision=$(git -C "$repo_dir" rev-parse --verify "${3:-HEAD}^{commit}")
-if $required_signing; then
+if [[ -n $signing_policy ]]; then
     candidate_revision=$(git -C "$repo_dir" rev-parse --verify "$4^{commit}")
 fi
 server_revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
@@ -45,7 +49,7 @@ mkdir "$work/go-server" "$work/go-client" "$work/managed"
 git -C "$1" archive "$server_revision" | tar -x -C "$work/go-server"
 git -C "$2" archive "$client_revision" | tar -x -C "$work/go-client"
 git -C "$repo_dir" archive "$managed_revision" | tar -x -C "$work/managed"
-if $required_signing; then
+if [[ -n $signing_policy ]]; then
     mkdir "$work/candidate"
     git -C "$repo_dir" archive "$candidate_revision" | tar -x -C "$work/candidate"
 fi
@@ -54,9 +58,9 @@ printf 'go_server_revision=%s go_client_revision=%s managed_revision=%s\n' \
     "$server_revision" "$client_revision" "$managed_revision"
 if [[ $mode == encrypted ]]; then
     printf 'mode=required-encryption dialect=0x0302 fixture=loopback-localdisk auth=NTLMv2\n'
-elif $required_signing; then
-    printf 'mode=signing-required dialect=0x0302 fixture=loopback-localdisk auth=NTLMv2 candidate_revision=%s clock_ticks_per_second=%s\n' \
-        "$candidate_revision" "$(getconf CLK_TCK)"
+elif [[ -n $signing_policy ]]; then
+    printf 'mode=%s dialect=0x0302 fixture=loopback-localdisk auth=NTLMv2 candidate_revision=%s clock_ticks_per_second=%s\n' \
+        "$signing_policy" "$candidate_revision" "$(getconf CLK_TCK)"
 fi
 date -u +%FT%TZ
 uname -srmo
@@ -80,7 +84,7 @@ dotnet --list-runtimes
     GOTOOLCHAIN=go1.22.2 go build -mod=readonly -trimpath -o "$work/client" "$performance_dir"/GoReadWrite/*.go
 )
 dotnet build "$work/managed/src/Smb.Host/Smb.Host.csproj" -c Release -p:RestoreLockedMode=true -o "$work/host"
-if $required_signing; then
+if [[ -n $signing_policy ]]; then
     dotnet build "$work/candidate/src/Smb.Host/Smb.Host.csproj" -c Release -p:RestoreLockedMode=true -o "$work/candidate-host"
 fi
 
@@ -88,7 +92,7 @@ run_case() {
     local server=$1 trial=$2 endpoint=$3 operation=$4 size=$5 warmup=$6 count=$7 measurement
     local -a args=("${client_options[@]}" -addr "$endpoint" -clients 4 -operation "$operation" -size "$size")
     "$work/client" "${args[@]}" -count "$warmup" >/dev/null
-    if $required_signing; then
+    if [[ -n $signing_policy ]]; then
         local before after
         before=$(server_cpu_ticks)
         measurement=$("$work/client" "${args[@]}" -count "$count")
@@ -161,6 +165,9 @@ run_signing_trial() {
                 run_case "$server" "$trial" "$endpoint" read 1048576 16 128
                 run_case "$server" "$trial" "$endpoint" write 1048576 16 128
                 ;;
+            large-mixed)
+                run_case "$server" "$trial" "$endpoint" mixed 1048576 8 35
+                ;;
             large-read)
                 run_case "$server" "$trial" "$endpoint" read 1048576 16 128
                 ;;
@@ -212,13 +219,13 @@ run_dialect_probe() {
     stop_server "$share"
 }
 
-if $required_signing; then
+if [[ -n $signing_policy ]]; then
     orders=('go managed candidate' 'go candidate managed' 'managed go candidate' 'managed candidate go'
         'candidate go managed' 'candidate managed go')
     read -r -a groups <<< "${SMB_SIGNING_GROUPS:-small repeat controls}"
     for group in "${groups[@]}"; do
         case "$group" in
-            small | repeat | controls | large-read | large-write) ;;
+            small | repeat | controls | large-mixed | large-read | large-write) ;;
             *) echo "Unknown signing workload group '$group'." >&2; exit 2 ;;
         esac
         for (( trial = 1; trial <= ${#orders[@]}; trial++ )); do

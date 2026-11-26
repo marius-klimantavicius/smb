@@ -20,6 +20,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
     private const int WriteChunkSize = 64 * 1024;
     private const int SmallStreamWriteSize = 4096;
+    private const int SmallServerSocketFrameSize = 8 * 1024;
     private const int InitialPartialBufferSize = 64 * 1024;
     private readonly PipeReader _input;
     private readonly PipeWriter _output;
@@ -232,7 +233,11 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 throw new IOException("The previous frame write was interrupted.");
 
             cancellationToken.ThrowIfCancellationRequested();
-            bool directStreamWrite = UnderlyingStream is not null && payload.Length > SmallStreamWriteSize;
+            // The frame budget includes the SMB and Direct-TCP headers as well as the file data.
+            int smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server
+                ? SmallServerSocketFrameSize - HeaderLength
+                : SmallStreamWriteSize;
+            bool directStreamWrite = UnderlyingStream is not null && payload.Length > smallWriteSize;
             string part = "header";
             try
             {

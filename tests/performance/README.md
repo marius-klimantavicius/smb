@@ -6,6 +6,8 @@
 
 [Signing performance at `4ba87d8`](signing-4ba87d8.md) records the short-message CMAC optimization and its transfer controls against the starting managed revision and pinned Go.
 
+[Signed 4 KiB transfers at `0378247`](signed-transfers-0378247.md) profiles the integrated server and measures small TCP frame writes under the default and required signing policies.
+
 ## Separate authenticated reads and writes
 
 Run from this repository on Linux with Git, Go and the .NET 10 SDK. The Go checkouts must contain the commits pinned in the porting plan. The runner builds clean Git snapshots, starts one server at a time on an OS-assigned loopback port, and removes its temporary builds and shares at exit. The managed revision defaults to `HEAD`.
