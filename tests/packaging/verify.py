@@ -333,7 +333,9 @@ pipeBackend.RegisterNullable("echo", input =>
         input[0]++;
     return input;
 });
-var echoHandle = pipeBackend.Open(new("echo", CreateDisposition.Open));
+if (new OpenOptions() != new OpenOptions("", CreateDisposition.Supersede))
+    throw new InvalidOperationException("Unexpected VFS open option defaults.");
+var echoHandle = pipeBackend.Open(new OpenOptions { Path = "echo", Disposition = (uint)CreateDisposition.Open });
 var echoProcessor = (IPipeProcessor)echoHandle;
 var echoed = echoProcessor.ProcessPipeOrNull(pipeRequest);
 if (!ReferenceEquals(echoed, echoInput) || echoed is not [8] || pipeRequest[0] != 7)
@@ -342,6 +344,9 @@ if (echoProcessor.ProcessPipeOrNull([]) is not null || echoInput is not null)
     throw new InvalidOperationException("Expected an empty transaction to pass null to the echo callback.");
 echoHandle.Close();
 var entry = new Smb.Server.Vfs.FileInfo("plain", 42, false, 0, default, default, default, default);
+if (new Smb.Server.Vfs.FileInfo { Name = "plain", Size = 42 } != entry ||
+    new Smb.Server.Vfs.FileInfo().GetUtf8NameBytes().Length != 0)
+    throw new InvalidOperationException("Unexpected VFS file metadata defaults.");
 byte[] raw = [0xe2, 0x82, 0x41];
 var rawEntry = entry.WithUtf8Name(raw);
 raw[0] = 0;

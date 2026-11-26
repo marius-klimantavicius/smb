@@ -24,6 +24,9 @@ public enum CreateDisposition : uint
 
 public sealed record OpenOptions(string Path, uint Disposition, bool CreateDir = false, bool Append = false)
 {
+    /// <summary>Creates options with an empty path and the supersede disposition.</summary>
+    public OpenOptions() : this(string.Empty, CreateDisposition.Supersede) { }
+
     public OpenOptions(string path, CreateDisposition disposition, bool createDir = false, bool append = false)
         : this(path, (uint)disposition, createDir, append)
     {
@@ -40,6 +43,9 @@ public sealed record FileInfo(
     DateTimeOffset LastWrite,
     DateTimeOffset ChangeTime)
 {
+    /// <summary>Creates file metadata with an empty name, zero size and unset timestamps.</summary>
+    public FileInfo() : this(string.Empty, 0, false, 0, default, default, default, default) { }
+
     public string Name
     {
         get;
