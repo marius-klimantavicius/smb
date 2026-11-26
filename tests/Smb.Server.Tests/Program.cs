@@ -102,6 +102,9 @@ static async Task Authentication()
         Check(client.Signer.Verify(completed.Packet));
         var mounted = await client.TreeConnectAsync("share");
         Check(mounted.Header.TreeId == 0 && client.Signer.Verify(mounted.Packet));
+        var validation = await client.IoctlAsync(FSCTLValidateNegotiateInfo);
+        Check(ReadUInt16LittleEndian(validation.Body[68..]) == ReadUInt16LittleEndian(first.Body[2..]));
+        Check(client.Signer.Verify(validation.Packet));
         var echo = await client.SendAsync(CmdEcho, [4, 0, 0, 0], signed: false, expectedStatus: StatusAccessDenied);
         Check(echo.Header.SessionId == client.SessionId);
 

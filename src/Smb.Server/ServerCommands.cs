@@ -92,6 +92,9 @@ internal sealed partial class ServerConnection
         }
     }
 
+    private ushort NegotiateSecurityMode =>
+        options.RequireSigning ? (ushort)(SigningEnabled | SigningRequired) : SigningEnabled;
+
     private uint Negotiate(ReadOnlyMemory<byte> message, ArrayBufferWriter<byte> output)
     {
         var request = new NegotiateRequest();
@@ -114,7 +117,7 @@ internal sealed partial class ServerConnection
 
         new NegotiateResponse
         {
-            SecurityMode = options.RequireSigning ? (ushort)(SigningEnabled | SigningRequired) : SigningEnabled,
+            SecurityMode = NegotiateSecurityMode,
             DialectRevision = dialect,
             ServerGuid = server.ServerGuid,
             Capabilities = CapLargeMTU | (options.RequireEncryption ? CapEncryption : 0),
@@ -691,7 +694,7 @@ internal sealed partial class ServerConnection
                 WriteUInt32LittleEndian(validation, CapLargeMTU);
                 var guid = server.ServerGuid;
                 ((ReadOnlySpan<byte>)guid).CopyTo(validation.AsSpan(4));
-                WriteUInt16LittleEndian(validation.AsSpan(20), SigningEnabled);
+                WriteUInt16LittleEndian(validation.AsSpan(20), NegotiateSecurityMode);
                 WriteUInt16LittleEndian(validation.AsSpan(22), options.MaximumDialect);
                 result = validation;
                 break;
