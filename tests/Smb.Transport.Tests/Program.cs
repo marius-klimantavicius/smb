@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Sockets;
@@ -23,6 +24,7 @@ if (args is ["--measure-copies"])
     ("Large frame round trip with pipe backpressure", LargeRoundTrip),
     ("Pipe buffers stay leased until the frame is disposed", FrameLease),
     ("Cancellation during header and body reads", CanceledReads),
+    ("Leave-open stream reads resume after header and body cancellation", CanceledLeaveOpenReads),
     ("Cancellation during a blocked write", CanceledWrite),
     ("Cancellation of a queued stream write keeps the connection writable", CanceledQueuedStreamWrite),
     ("Required and optional EOF during header and body reads", ReadEndOfStream),
@@ -33,6 +35,9 @@ if (args is ["--measure-copies"])
     ("Socket half-close", () => SocketHalfClose(useStream: false)),
     ("Unwrapped NetworkStream half-close", () => SocketHalfClose(useStream: true)),
     ("NetworkStream overrides observe the split writes", () => SocketHalfClose(useStream: true, observeWrites: true)),
+    ("Leave-open nonseekable streams preserve the following frame", LeaveOpenStreamHandoff),
+    ("Leave-open TCP sockets preserve the following frame", () => LeaveOpenSocketHandoff(useStream: false)),
+    ("Leave-open TCP streams preserve the following frame", () => LeaveOpenSocketHandoff(useStream: true)),
     ("Disposal with pending read and outstanding frame", Disposal)
 ];
 
@@ -267,6 +272,47 @@ static async Task CanceledReads()
     }
 }
 
+static async Task CanceledLeaveOpenReads()
+{
+    byte[] following = [0, 0, 0, 1, 9];
+    byte[] input = [0, 0, 0, 3, 1, 2, 3, .. following];
+    int pauseAt = 2;
+    var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using var stream = new ShortReadStream(input)
+    {
+        BeforeRead = (position, token) =>
+        {
+            if (position != pauseAt)
+                return ValueTask.CompletedTask;
+            paused.SetResult();
+            return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, token));
+        }
+    };
+    await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
+
+    await CancelPausedRead();
+    pauseAt = 6;
+    paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    await CancelPausedRead();
+
+    pauseAt = -1;
+    using (var frame = await connection.ReadRequiredMessageAsync())
+        Equal(frame.Payload, 1, 2, 3);
+    await connection.DisposeAsync();
+    var remaining = new byte[following.Length];
+    await stream.ReadExactlyAsync(remaining);
+    Check(remaining.AsSpan().SequenceEqual(following));
+
+    async Task CancelPausedRead()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var read = connection.ReadRequiredMessageAsync(cancellation.Token).AsTask();
+        await paused.Task;
+        await cancellation.CancelAsync();
+        await Throws<OperationCanceledException>(() => read);
+    }
+}
+
 static async Task CanceledWrite()
 {
     var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
@@ -387,17 +433,20 @@ static async Task ReadEndOfStream()
         ([0, 0, 0, 3, 1], "body", false),
     ];
     foreach (var role in Enum.GetValues<DirectTcpRole>())
+    foreach (bool leaveOpen in new[] { false, true })
     {
         foreach (var (input, part, requiredEof) in cases)
         {
             string context = role == DirectTcpRole.Server ? $"transport: read frame {part}: " : "";
-            await using var required = new DirectTcpConnection(new MemoryStream(input), role);
+            using var requiredInput = new MemoryStream(input);
+            await using var required = new DirectTcpConnection(requiredInput, role, leaveOpen);
             var error = await Throws<EndOfStreamException>(() => required.ReadRequiredMessageAsync().AsTask());
             Check(error.GetType() == (requiredEof ? typeof(DirectTcpEndOfStreamException) : typeof(EndOfStreamException)));
             Check(error.Message == context + (requiredEof ? "EOF" : "unexpected EOF"));
             Check(await required.ReadMessageAsync() is null);
 
-            await using var optional = new DirectTcpConnection(new MemoryStream(input), role);
+            using var optionalInput = new MemoryStream(input);
+            await using var optional = new DirectTcpConnection(optionalInput, role, leaveOpen);
             if (input.Length == 0)
             {
                 Check(await optional.ReadMessageAsync() is null);
@@ -488,6 +537,60 @@ static async Task SocketHalfClose(bool useStream, bool observeWrites = false)
         Equal(frame.Payload, 42);
     await client.DisposeAsync();
     Check(!socket.SafeHandle.IsClosed);
+}
+
+static async Task LeaveOpenStreamHandoff()
+{
+    byte[] following = [0, 0, 0, 1, 9];
+    foreach (int size in new[] { 0, 3, 128 * 1024 + 3 })
+    {
+        byte[] payload = new byte[size];
+        new Random(12).NextBytes(payload);
+        byte[] input = new byte[DirectTcpConnection.HeaderLength + size + following.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(input, (uint)payload.Length);
+        payload.CopyTo(input, DirectTcpConnection.HeaderLength);
+        following.CopyTo(input, input.Length - following.Length);
+        using var stream = new ShortReadStream(input, maximumRead: size <= 3 ? 3 : 4096);
+        Check(!stream.CanSeek);
+        await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
+
+        using var frame = await connection.ReadRequiredMessageAsync();
+        Equal(frame.Payload, payload);
+        if (size != 0)
+            frame.Dispose();
+        await connection.DisposeAsync();
+        await Throws<ObjectDisposedException>(() => Task.FromResult(frame.Payload));
+        var remaining = new byte[following.Length];
+        await stream.ReadExactlyAsync(remaining);
+        Check(remaining.AsSpan().SequenceEqual(following));
+    }
+}
+
+static async Task LeaveOpenSocketHandoff(bool useStream)
+{
+    using var listener = new TcpListener(IPAddress.Loopback, 0);
+    listener.Start();
+    using var sender = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    await sender.ConnectAsync(listener.LocalEndpoint);
+    using var socket = await listener.AcceptSocketAsync();
+    using var source = new NetworkStream(sender, ownsSocket: false);
+    using var raw = new NetworkStream(socket, ownsSocket: false);
+    byte[] following = [0, 0, 0, 1, 9];
+    byte[] input = [0, 0, 0, 3, 1, 2, 3, .. following];
+    await source.WriteAsync(input);
+    sender.Shutdown(SocketShutdown.Send);
+
+    await using var connection = useStream
+        ? new DirectTcpConnection(raw, DirectTcpRole.Server, leaveOpen: true)
+        : new DirectTcpConnection(socket, DirectTcpRole.Server, leaveOpen: true);
+    using (var frame = await connection.ReadRequiredMessageAsync())
+        Equal(frame.Payload, 1, 2, 3);
+    await connection.DisposeAsync();
+
+    Check(!socket.SafeHandle.IsClosed);
+    var remaining = new byte[following.Length];
+    await raw.ReadExactlyAsync(remaining);
+    Check(remaining.AsSpan().SequenceEqual(following));
 }
 
 static async Task Disposal()
@@ -581,10 +684,19 @@ sealed class RecordingWriteStream : MemoryStream
     }
 }
 
-sealed class ShortReadStream(byte[] buffer) : MemoryStream(buffer)
+sealed class ShortReadStream(byte[] buffer, int maximumRead = 2) : MemoryStream(buffer)
 {
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        => base.ReadAsync(buffer[..Math.Min(2, buffer.Length)], cancellationToken);
+    public Func<long, CancellationToken, ValueTask>? BeforeRead { get; init; }
+    public override bool CanSeek => false;
+    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (BeforeRead is { } before)
+            await before(base.Position, cancellationToken);
+        return await base.ReadAsync(buffer[..Math.Min(maximumRead, buffer.Length)], cancellationToken);
+    }
 }
 
 sealed class RecordingNetworkStream(Socket socket) : NetworkStream(socket, ownsSocket: false)

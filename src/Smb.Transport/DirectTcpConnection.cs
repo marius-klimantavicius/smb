@@ -24,6 +24,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private const int InitialPartialBufferSize = 64 * 1024;
     private readonly PipeReader _input;
     private readonly PipeWriter _output;
+    private readonly FrameBoundedReadStream? _boundedInput;
     private readonly bool _leavePipesOpen;
     private readonly bool _splitStreamWrites;
     private readonly DirectTcpRole _role;
@@ -47,9 +48,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     {
         _input = input ?? throw new ArgumentNullException(nameof(input));
         _output = output ?? throw new ArgumentNullException(nameof(output));
-        if (role is not (DirectTcpRole.Server or DirectTcpRole.Client))
-            throw new ArgumentOutOfRangeException(nameof(role));
-        _role = role;
+        _role = ValidateRole(role);
         _leavePipesOpen = leaveOpen;
     }
 
@@ -61,30 +60,39 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     /// <summary>Creates a connection from a stream. By default disposal closes the stream.</summary>
     /// <remarks>
     /// A wrapper or other caller-supplied stream receives separate header and body writes. An exact
-    /// <see cref="NetworkStream"/> can send a small frame in one write. The reader can buffer bytes
-    /// beyond a frame. With <paramref name="leaveOpen"/> set, disposal leaves the stream open at its current position.
+    /// <see cref="NetworkStream"/> can send a small frame in one write. With <paramref name="leaveOpen"/>
+    /// set, each read of a complete frame leaves the following bytes available on the stream.
     /// </remarks>
     public DirectTcpConnection(Stream stream, DirectTcpRole role, bool leaveOpen = false)
-        : this(PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true)),
-            PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: leaveOpen)), role)
+        : this(stream, role, leaveOpen, socket: null)
     {
-        UnderlyingStream = stream;
-        _splitStreamWrites = stream.GetType() != typeof(NetworkStream);
     }
 
     /// <summary>Creates a connection from a connected TCP socket. By default disposal closes the socket.</summary>
+    /// <remarks>With <paramref name="leaveOpen"/> set, each read of a complete frame leaves the following
+    /// bytes available on the socket.</remarks>
     public DirectTcpConnection(Socket socket, DirectTcpRole role, bool leaveOpen = false)
-        : this(new NetworkStream(socket, ownsSocket: !leaveOpen), role, socket)
+        : this(new NetworkStream(socket, ownsSocket: !leaveOpen), role, leaveOpen, socket)
     {
     }
 
-    private DirectTcpConnection(NetworkStream stream, DirectTcpRole role, Socket socket)
-        : this(PipeReader.Create(stream, new StreamPipeReaderOptions(
-                bufferSize: 64 * 1024, minimumReadSize: 4096, leaveOpen: true, useZeroByteReads: true)),
-            PipeWriter.Create(stream), role)
+    private DirectTcpConnection(Stream stream, DirectTcpRole role, bool leaveOpen, Socket? socket)
     {
+        ArgumentNullException.ThrowIfNull(stream);
+        _role = ValidateRole(role);
+        if (leaveOpen)
+            _boundedInput = new FrameBoundedReadStream(stream);
+
+        var inputOptions = socket is not null && !leaveOpen
+            ? new StreamPipeReaderOptions(bufferSize: 64 * 1024, minimumReadSize: 4096, leaveOpen: true, useZeroByteReads: true)
+            : new StreamPipeReaderOptions(leaveOpen: true, useZeroByteReads: socket is not null);
+        _input = PipeReader.Create(_boundedInput ?? stream, inputOptions);
+        _output = socket is null
+            ? PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: leaveOpen))
+            : PipeWriter.Create(stream);
         UnderlyingStream = stream;
         UnderlyingSocket = socket;
+        _splitStreamWrites = stream.GetType() != typeof(NetworkStream);
     }
 
     public Stream? UnderlyingStream { get; }
@@ -123,6 +131,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 ReadResult result;
                 try
                 {
+                    if (_boundedInput is { } bounded)
+                        bounded.ReadLimit = _headerBytes < HeaderLength ? HeaderLength - _headerBytes : _bodyLength - _bodyBytes;
                     result = await _input.ReadAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (IOException error) when (_role == DirectTcpRole.Server)
@@ -414,5 +424,30 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             throw new OperationCanceledException(cancellationToken);
         if (result.IsCompleted)
             throw new IOException("The peer completed the output pipe.");
+    }
+
+    private static DirectTcpRole ValidateRole(DirectTcpRole role) => role is DirectTcpRole.Server or DirectTcpRole.Client
+        ? role
+        : throw new ArgumentOutOfRangeException(nameof(role));
+
+    // StreamPipeReader's buffer size is a minimum rental size, so it cannot enforce a frame boundary.
+    private sealed class FrameBoundedReadStream(Stream source) : Stream
+    {
+        public int ReadLimit { get; set; }
+        public override bool CanRead => source.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => source.Read(buffer, offset, Math.Min(ReadLimit, count));
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            source.ReadAsync(buffer[..Math.Min(ReadLimit, buffer.Length)], cancellationToken);
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

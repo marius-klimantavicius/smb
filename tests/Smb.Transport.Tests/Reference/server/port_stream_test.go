@@ -45,6 +45,16 @@ func TestPortStreamCalls(t *testing.T) {
 	if _, err := framer.ReadMessage(); !errors.Is(err, io.EOF) || err.Error() != "transport: read frame header: EOF" {
 		t.Fatalf("server EOF: %v", err)
 	}
+
+	following := []byte{0, 0, 0, 1, 9}
+	conn.input = append([]byte{0, 0, 0, 0}, following...)
+	if body, err := framer.ReadMessage(); err != nil || len(body) != 0 {
+		t.Fatalf("read empty frame before handoff: %x, %v", body, err)
+	}
+	raw := make([]byte, len(following))
+	if _, err := io.ReadFull(framer.Underlying(), raw); err != nil || !bytes.Equal(raw, following) {
+		t.Fatalf("raw stream after handoff: %x, %v", raw, err)
+	}
 }
 
 type portStreamConn struct {
