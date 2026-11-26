@@ -72,6 +72,31 @@ func checkKeytab(data []byte) {
 	encoded, err = mixed.Marshal()
 	check(err == nil && encoded[1] == 2, "write mixed v2 keytab")
 	checkCounts(encoded, binary.BigEndian)
+	mixed.Entries[0], mixed.Entries[1] = mixed.Entries[1], mixed.Entries[0]
+	check(mixed.Entries[0].Principal.String() == "second@R" && mixed.Entries[0].Principal.NumComponents == 2, "moved v1 entry")
+	check(mixed.Entries[1].Principal.String() == "first@R" && mixed.Entries[1].Principal.NumComponents == 1, "moved v2 entry")
+	encoded, err = mixed.Marshal()
+	check(err == nil && binary.BigEndian.Uint16(encoded[6:8]) == 2, "moved entry wire count")
+
+	one := keytab.New()
+	check(one.Unmarshal([]byte{5, 1, 0, 0, 0, 0}) == nil, "empty v1")
+	check(one.AddEntry("svc//名@input", "R@ONE", "fixture-password", instant, 3, 23) == nil, "add Unicode principal")
+	added := one.Entries[0].Principal
+	check(added.String() == "svc//名@R@ONE" && added.NumComponents == 4, "qualified v1 principal")
+	encoded, err = one.Marshal()
+	check(err == nil, "encode v1")
+	decoded := keytab.New()
+	check(decoded.Unmarshal(encoded) == nil, "decode v1")
+	entry := decoded.Entries[0]
+	check(entry.Principal.String() == added.String() && entry.Principal.NumComponents == 3, "decoded component count")
+	entry.Principal.Realm = ""
+	entry.Principal.Components = []string{"edited", "", "名", ""}
+	entry.Principal.NumComponents = 4
+	mixed.Entries = append(mixed.Entries[:0], entry)
+	encoded, err = mixed.Marshal()
+	check(err == nil, "encode edited v2")
+	edited := keytab.New()
+	check(edited.Unmarshal(encoded) == nil && len(edited.Entries) == 1 && edited.Entries[0].Principal.String() == "edited//名/@", "edited v2 principal")
 }
 
 func checkCounts(encoded []byte, order binary.ByteOrder) {

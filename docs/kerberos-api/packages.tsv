@@ -31,7 +31,7 @@ iana/nametype	library	1	0	9	9	0	0	0	0	0
 iana/patype	library	1	0	63	63	0	0	0	0	0
 iana/trtype	library	1	0	1	1	0	0	0	0	0
 kadmin	library	3	2	22	17	5	0	0	0	0
-keytab	library	1	1	22	16	4	0	0	2	0
+keytab	library	1	1	22	18	2	0	0	2	0
 krberror	library	1	1	16	16	0	0	0	0	0
 messages	library	9	9	204	145	50	6	3	0	0
 pac	library	11	6	139	87	34	0	1	17	0

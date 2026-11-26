@@ -54,6 +54,29 @@ internal static class CredentialFileReuseTests
         mixed.Unmarshal(fixture);
         Check(mixed.Version == 2 && mixed.Entries.Count == 14);
         Check(ReadRecordCounts(mixed.Encode()).Take(2).SequenceEqual(new[] { 1, 2 }));
+
+        IReadOnlyList<KeytabEntry> view = mixed.Entries;
+        (mixed.MutableEntries[0], mixed.MutableEntries[1]) = (view[1], view[0]);
+        Check(view[0].QualifiedPrincipalName == "second@R" && view[0].PrincipalComponentCount == 2);
+        Check(view[1].QualifiedPrincipalName == "first@R" && view[1].PrincipalComponentCount == 1);
+        Check(ReadRecordCounts(mixed.Encode()).Take(2).SequenceEqual(new[] { 2, 1 }));
+
+        var versionOne = new Keytab(1);
+        versionOne.AddEntry("svc//名@input", "R@ONE", "fixture-password", time, 3, EncryptionType.Rc4Hmac);
+        KeytabEntry added = versionOne.Entries.Single();
+        Check(added.QualifiedPrincipalName == "svc//名@R@ONE" && added.PrincipalComponentCount == 4);
+        KeytabEntry decoded = Keytab.Decode(versionOne.Encode()).Entries.Single();
+        Check(decoded.QualifiedPrincipalName == added.QualifiedPrincipalName && decoded.PrincipalComponentCount == 3);
+
+        mixed.MutableEntries.Clear();
+        mixed.MutableEntries.Add(decoded with
+        {
+            Realm = "",
+            Principal = new(PrincipalNameType.Principal, "edited//名/"),
+            PrincipalComponentCount = 4
+        });
+        KeytabEntry edited = Keytab.Decode(mixed.Encode()).Entries.Single();
+        Check(view.Count == 1 && edited.QualifiedPrincipalName == "edited//名/@" && edited.PrincipalComponentCount == 4);
     }
 
     private static IEnumerable<int> ReadRecordCounts(byte[] keytab)

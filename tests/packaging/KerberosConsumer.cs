@@ -51,6 +51,15 @@ using var client = KerberosClient.WithPassword("user", "PORT.TEST", "fixture", c
 
 var key = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1,
     Convert.FromHexString("14F9BDE6B50EC508201A97F74C4E5BD3"));
+var editableKeytab = new Keytab();
+var keytabView = editableKeytab.Entries;
+editableKeytab.MutableEntries.Add(new(new(PrincipalNameType.Principal, "svc/node"), "A",
+    DateTimeOffset.UnixEpoch, 1, 1, key));
+editableKeytab.MutableEntries[0] = keytabView[0] with { Realm = "B" };
+KeytabEntry savedEntry = Keytab.Decode(editableKeytab.Encode()).Entries.Single();
+if (savedEntry.QualifiedPrincipalName != "svc/node@B" || savedEntry.PrincipalComponentCount != 2 ||
+    editableKeytab.GetEncryptionKey(savedEntry.Principal, "B", 1, key.Type).KeyVersion != 1)
+    throw new InvalidOperationException("Keytab metadata edits were not visible to lookup and encoding.");
 byte[] micPayload = Convert.FromHexString("DEADBEEF");
 byte[] wrapPayload = Convert.FromHexString("01010000");
 var mic = GssMicToken.Decode(Convert.FromHexString("040400FFFFFFFFFF00000000000000009649CA09D2F1BC51FF6E5CA3"), false);

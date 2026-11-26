@@ -5,12 +5,18 @@ namespace Smb.Kerberos;
 
 public sealed record KeytabEntry(
     PrincipalName Principal, string Realm, DateTimeOffset Timestamp,
-    byte ShortKeyVersion, uint KeyVersion, EncryptionKey Key);
+    byte ShortKeyVersion, uint KeyVersion, EncryptionKey Key)
+{
+    /// <summary>The stored component count. A newly added version-1 entry includes the realm.</summary>
+    public short PrincipalComponentCount { get; init; } = unchecked((short)Principal.Components.Count);
+
+    /// <summary>The slash-separated principal components followed by @ and the entry's realm.</summary>
+    public string QualifiedPrincipalName => $"{Principal}@{Realm}";
+}
 
 public sealed class Keytab
 {
     private readonly List<KeytabEntry> entries = [];
-    private readonly HashSet<int> entriesCountingRealm = [];
 
     public Keytab() : this(2) { }
 
@@ -19,11 +25,15 @@ public sealed class Keytab
         if (version is not (1 or 2))
             throw new ArgumentOutOfRangeException(nameof(version));
         Version = version;
+        Entries = entries.AsReadOnly();
     }
 
     public byte Version { get; private set; }
 
-    public IReadOnlyList<KeytabEntry> Entries => entries.AsReadOnly();
+    public IReadOnlyList<KeytabEntry> Entries { get; }
+
+    /// <summary>Edits the ordered entries used for encoding and lookup. The read-only Entries view reflects edits.</summary>
+    public IList<KeytabEntry> MutableEntries => entries;
 
     /// <summary>Returns the redacted keytab metadata as gokrb5-compatible JSON.</summary>
     public string ToJson() => GoJson.SerializeIndented(new
@@ -121,9 +131,10 @@ public sealed class Keytab
     {
         PrincipalName name = PrincipalName.Parse(principal).Name;
         var key = KerberosCryptography.StringToKey(type, password, name.GetSalt(realm));
-        if (Version == 1)
-            entriesCountingRealm.Add(entries.Count);
-        entries.Add(new(name, realm, timestamp, keyVersion, keyVersion, key));
+        entries.Add(new(name, realm, timestamp, keyVersion, keyVersion, key)
+        {
+            PrincipalComponentCount = unchecked((short)(name.Components.Count + (Version == 1 ? 1 : 0)))
+        });
     }
 
     public byte[] Encode()
@@ -131,13 +142,10 @@ public sealed class Keytab
         using MemoryStream stream = new();
         stream.WriteByte(5);
         stream.WriteByte(Version);
-        for (int index = 0; index < entries.Count; index++)
+        foreach (KeytabEntry entry in entries)
         {
-            KeytabEntry entry = entries[index];
             using MemoryStream record = new();
-            // Go stores the component count when an entry is added, even if the file version changes later.
-            int count = entry.Principal.Components.Count + (entriesCountingRealm.Contains(index) ? 1 : 0);
-            WriteInt16(record, checked((short)count));
+            WriteInt16(record, entry.PrincipalComponentCount);
             WriteString(record, entry.Realm);
             foreach (string component in entry.Principal.Components)
                 WriteString(record, component);

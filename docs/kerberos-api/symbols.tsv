@@ -833,17 +833,17 @@ kadmin	Request	type	v8/kadmin/message.go:19	exact	PasswordChangeRequest	src/Kerb
 kadmin	Request.APREQ	field	v8/kadmin/message.go:20	exact	PasswordChangeRequest.Application	src/Kerberos/KerberosPasswordChange.cs:41	—
 kadmin	Request.KRBPriv	field	v8/kadmin/message.go:21	exact	PasswordChangeRequest.PrivateMessage	src/Kerberos/KerberosPasswordChange.cs:41	—
 kadmin	Request.Marshal	method	v8/kadmin/message.go:38	surface	PasswordChangeRequest.TryEncode	src/Kerberos/KerberosPasswordChange.cs:73	Includes partial bytes and the overflow reason. Encode is the throwing convenience method.
-keytab	Keytab	type	v8/keytab/keytab.go:25	exact	Keytab	src/Kerberos/Keytab.cs:10	—
-keytab	Keytab.AddEntry	method	v8/keytab/keytab.go:128	exact	Keytab.AddEntry	src/Kerberos/Keytab.cs:119	—
-keytab	Keytab.Entries	field	v8/keytab/keytab.go:27	surface	Keytab.Entries	src/Kerberos/Keytab.cs:26	Live read-only entry view populated by AddEntry, Decode, Load or Unmarshal.
-keytab	Keytab.GetEncryptionKey	method	v8/keytab/keytab.go:72	exact	Keytab.GetEncryptionKey	src/Kerberos/Keytab.cs:99	Returns a separate managed key buffer.
-keytab	Keytab.JSON	method	v8/keytab/keytab.go:524	exact	Keytab.ToJson	src/Kerberos/Keytab.cs:29	—
-keytab	Keytab.Marshal	method	v8/keytab/keytab.go:182	exact	Keytab.Encode	src/Kerberos/Keytab.cs:129	—
+keytab	Keytab	type	v8/keytab/keytab.go:25	exact	Keytab	src/Kerberos/Keytab.cs:17	—
+keytab	Keytab.AddEntry	method	v8/keytab/keytab.go:128	exact	Keytab.AddEntry	src/Kerberos/Keytab.cs:129	—
+keytab	Keytab.Entries	field	v8/keytab/keytab.go:27	surface	Keytab.MutableEntries	src/Kerberos/Keytab.cs:36	Edit the live ordered list. Entries supplies a read-only view. A Go slice can also be replaced with a slice sharing a different array.
+keytab	Keytab.GetEncryptionKey	method	v8/keytab/keytab.go:72	exact	Keytab.GetEncryptionKey	src/Kerberos/Keytab.cs:109	Returns a separate managed key buffer.
+keytab	Keytab.JSON	method	v8/keytab/keytab.go:524	exact	Keytab.ToJson	src/Kerberos/Keytab.cs:39	—
+keytab	Keytab.Marshal	method	v8/keytab/keytab.go:182	exact	Keytab.Encode	src/Kerberos/Keytab.cs:140	—
 keytab	Keytab.String	method	v8/keytab/keytab.go:116	omitted	-	src/Kerberos/Keytab.cs:29	The managed reference explicitly excludes the upstream key-dumping text format.
-keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	exact	Keytab.Unmarshal	src/Kerberos/Keytab.cs:57	Appends complete records to the existing keytab. Static Decode creates a fresh keytab.
-keytab	Keytab.Write	method	v8/keytab/keytab.go:196	surface	Keytab.WriteCounted	src/Kerberos/Keytab.cs:172	Encodes first, then returns the callback's exact count and error. WriteTo returns the successful Stream byte count.
-keytab	Load	func	v8/keytab/keytab.go:171	exact	Keytab.Load	src/Kerberos/Keytab.cs:46	—
-keytab	New	func	v8/keytab/keytab.go:62	exact	Keytab.ctor	src/Kerberos/Keytab.cs:15	—
+keytab	Keytab.Unmarshal	method	v8/keytab/keytab.go:205	exact	Keytab.Unmarshal	src/Kerberos/Keytab.cs:67	Appends complete records to the existing keytab. Static Decode creates a fresh keytab.
+keytab	Keytab.Write	method	v8/keytab/keytab.go:196	surface	Keytab.WriteCounted	src/Kerberos/Keytab.cs:180	Encodes first, then returns the callback's exact count and error. WriteTo returns the successful Stream byte count.
+keytab	Load	func	v8/keytab/keytab.go:171	exact	Keytab.Load	src/Kerberos/Keytab.cs:56	—
+keytab	New	func	v8/keytab/keytab.go:62	exact	Keytab.ctor	src/Kerberos/Keytab.cs:21	—
 keytab	entry.KVNO	field	v8/keytab/keytab.go:36	exact	KeytabEntry.KeyVersion	src/Kerberos/Keytab.cs:8	—
 keytab	entry.KVNO8	field	v8/keytab/keytab.go:34	exact	KeytabEntry.ShortKeyVersion	src/Kerberos/Keytab.cs:8	—
 keytab	entry.Key	field	v8/keytab/keytab.go:35	exact	KeytabEntry.Key	src/Kerberos/Keytab.cs:8	—
@@ -852,9 +852,9 @@ keytab	entry.String	method	v8/keytab/keytab.go:39	omitted	-	src/Kerberos/Keytab.
 keytab	entry.Timestamp	field	v8/keytab/keytab.go:33	exact	KeytabEntry.Timestamp	src/Kerberos/Keytab.cs:7	—
 keytab	principal.Components	field	v8/keytab/keytab.go:53	exact	PrincipalName.Components	src/Kerberos/ProtocolTypes.cs:69	—
 keytab	principal.NameType	field	v8/keytab/keytab.go:54	exact	PrincipalName.Type	src/Kerberos/ProtocolTypes.cs:69	—
-keytab	principal.NumComponents	field	v8/keytab/keytab.go:51	surface	PrincipalName.Components	src/Kerberos/ProtocolTypes.cs:69	Use Components.Count. The file version controls realm inclusion in the encoded count.
+keytab	principal.NumComponents	field	v8/keytab/keytab.go:51	exact	KeytabEntry.PrincipalComponentCount	src/Kerberos/Keytab.cs:11	Stored signed count. Newly added v1 entries count the realm. Decode subtracts it.
 keytab	principal.Realm	field	v8/keytab/keytab.go:52	exact	KeytabEntry.Realm	src/Kerberos/Keytab.cs:7	—
-keytab	principal.String	method	v8/keytab/keytab.go:57	surface	PrincipalName.ToString	src/Kerberos/ProtocolTypes.cs:86	Append @ and KeytabEntry.Realm to the slash-separated principal.
+keytab	principal.String	method	v8/keytab/keytab.go:57	exact	KeytabEntry.QualifiedPrincipalName	src/Kerberos/Keytab.cs:14	Joins components with / and appends @ followed by the entry realm.
 krberror	ChksumError	const	v8/krberror/error.go:16	exact	KerberosOperationError.ChecksumError	src/Kerberos/KerberosOperationError.cs:11	—
 krberror	ConfigError	const	v8/krberror/error.go:18	exact	KerberosOperationError.ConfigurationError	src/Kerberos/KerberosOperationError.cs:13	—
 krberror	DecryptingError	const	v8/krberror/error.go:14	exact	KerberosOperationError.DecryptingError	src/Kerberos/KerberosOperationError.cs:9	—
