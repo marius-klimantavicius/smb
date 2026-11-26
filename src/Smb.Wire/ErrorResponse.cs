@@ -10,13 +10,18 @@ public sealed class ErrorResponse
 
     public void Append(ArrayBufferWriter<byte> destination)
     {
-        const int fixedSize = 8;
-        var size = checked(fixedSize + ErrorData.Length);
-        var body = Reserve(destination, size);
-        Put16(body[..2], 9);
-        body[2] = ErrorContextCount;
-        Put32(body[4..8], (uint)ErrorData.Length);
-        ErrorData.Span.CopyTo(body[fixedSize..]);
-        destination.Advance(size);
+        _ = checked(destination.WrittenCount + 8 + ErrorData.Length);
+        // Preserve the upstream append order when ErrorData shares the writer's backing array.
+        Put16(destination.GetSpan(2), 9);
+        destination.Advance(2);
+        Put16(destination.GetSpan(2), ErrorContextCount);
+        destination.Advance(2);
+        Put32(destination.GetSpan(4), (uint)ErrorData.Length);
+        destination.Advance(4);
+        if (!ErrorData.IsEmpty)
+        {
+            ErrorData.Span.CopyTo(destination.GetSpan(ErrorData.Length));
+            destination.Advance(ErrorData.Length);
+        }
     }
 }

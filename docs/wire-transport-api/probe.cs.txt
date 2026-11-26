@@ -37,12 +37,10 @@ var appended = new ArrayBufferWriter<byte>();
 header.Append(appended);
 WireResponses.ReadResponseAppend(appended, "abc"u8);
 Equal(examples["read"][1], Hex(appended.WrittenSpan), "appended READ");
-var overlapping = new ArrayBufferWriter<byte>(HeaderSize + 16 + 3);
-header.Append(overlapping);
-Span<byte> overlappingPayload = overlapping.GetSpan(16 + 3).Slice(16, 3);
-"xyz"u8.CopyTo(overlappingPayload);
-WireResponses.ReadResponseAppend(overlapping, overlappingPayload);
-Expect("read-append-overlap", Hex(overlapping.WrittenSpan));
+VerifyResponseAppend("error", 8, (writer, data) =>
+    new ErrorResponse { ErrorContextCount = 2, ErrorData = data }.Append(writer));
+VerifyResponseAppend("query-info", 8, (writer, data) => WireResponses.QueryInfoResponseAppend(writer, data.Span));
+VerifyResponseAppend("read", 16, (writer, data) => WireResponses.ReadResponseAppend(writer, data.Span));
 
 const int readPayloadOffset = HeaderSize + 16;
 const int bufferOffset = 3;
@@ -182,6 +180,30 @@ await using (var connection = new DirectTcpConnection(output, DirectTcpRole.Serv
 }
 
 Console.WriteLine($"Checked {mappings.Length} API entries and the pinned packet and stream examples.");
+
+void VerifyResponseAppend(string name, int fixedSize, Action<ArrayBufferWriter<byte>, ReadOnlyMemory<byte>> append)
+{
+    foreach (var (scenario, room, dataStart) in new[]
+    {
+        ("staged", fixedSize + 3, fixedSize),
+        ("overlap", fixedSize + 4, fixedSize + 1),
+        ("header", fixedSize + 3, 0),
+        ("growth-after-header", fixedSize, 0),
+        ("three-free-bytes", 3, 0),
+        ("seven-free-bytes", 7, 0)
+    })
+    {
+        byte[] prefix = [0xab, 0xcd];
+        var writer = new ArrayBufferWriter<byte>(prefix.Length + room);
+        writer.Write(prefix);
+        var tail = writer.GetMemory(room)[..room];
+        tail.Span.Fill(0xff);
+        var data = tail.Slice(dataStart, 3);
+        "xyz"u8.CopyTo(data.Span);
+        append(writer, data);
+        Expect($"append-{name}-{scenario}", Hex(writer.WrittenSpan), Hex(tail.Span));
+    }
+}
 
 static void ReserveAndCommit(Memory<byte> buffer)
 {

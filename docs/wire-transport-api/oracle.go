@@ -42,9 +42,11 @@ func main() {
 	read = wire.ReadResponseSetCount(read, start, 3)
 	fmt.Printf("read\t%d\t%x\n", allocatedLength, read)
 	fmt.Printf("read-reserved-after-commit\t%x\n", reserved)
-	copy(wire.ReadResponseData(buffer, start), "xyz")
-	appended := wire.ReadResponseAppend(buffer[:start], wire.ReadResponseData(buffer, start)[:3])
-	fmt.Printf("read-append-overlap\t%x\n", appended)
+	responseAppendExamples("error", 8, func(dst, data []byte) []byte {
+		return (&wire.ErrorResponse{ErrorContextCount: 2, ErrorData: data}).Append(dst)
+	})
+	responseAppendExamples("query-info", 8, wire.QueryInfoResponseAppend)
+	responseAppendExamples("read", 16, wire.ReadResponseAppend)
 	readReservationExample("exact", headerBytes, start+16+8)
 	readReservationExample("spare", headerBytes, start+16+8+12)
 	readReservationExample("empty", nil, 0)
@@ -122,6 +124,29 @@ func main() {
 	echo.SessionId = 7
 	echoMessage := append(echo.Append(nil), 4, 0, 0, 0)
 	transportExamples(read, echoMessage)
+}
+
+func responseAppendExamples(name string, fixed int, appendResponse func([]byte, []byte) []byte) {
+	for _, scenario := range []struct {
+		name            string
+		room, dataStart int
+	}{
+		{"staged", fixed + 3, fixed},
+		{"overlap", fixed + 4, fixed + 1},
+		{"header", fixed + 3, 0},
+		{"growth-after-header", fixed, 0},
+		{"three-free-bytes", 3, 0},
+		{"seven-free-bytes", 7, 0},
+	} {
+		prefix := []byte{0xab, 0xcd}
+		backing := bytes.Repeat([]byte{0xff}, len(prefix)+scenario.room)
+		copy(backing, prefix)
+		tail := backing[len(prefix):]
+		data := tail[scenario.dataStart : scenario.dataStart+3]
+		copy(data, "xyz")
+		packet := appendResponse(backing[:len(prefix):len(backing)], data)
+		fmt.Printf("append-%s-%s\t%x\t%x\n", name, scenario.name, packet, tail)
+	}
 }
 
 func readReservationExample(name string, prefix []byte, capacity int) {

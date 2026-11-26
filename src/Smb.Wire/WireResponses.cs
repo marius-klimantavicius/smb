@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using static Smb.Wire.WireConstants;
 using static Smb.Wire.WireEncoding;
 
@@ -10,13 +11,9 @@ public static class WireResponses
 
     public static void ReadResponseAppend(ArrayBufferWriter<byte> destination, ReadOnlySpan<byte> data)
     {
-        var size = checked(ReadFixedSize + data.Length);
-        var response = destination.GetSpan(size)[..size];
-        var body = response[..ReadFixedSize];
-        body.Clear();
-        data.CopyTo(response[ReadFixedSize..]);
-        WriteReadResponseHeader(body, destination.WrittenCount, data.Length);
-        destination.Advance(size);
+        var start = destination.WrittenCount;
+        var body = AppendBufferedResponse(destination, ReadFixedSize, data);
+        WriteReadResponseHeader(body, start, data.Length);
     }
 
     /// <summary>
@@ -131,13 +128,26 @@ public static class WireResponses
     public static void QueryInfoResponseAppend(ArrayBufferWriter<byte> destination, ReadOnlySpan<byte> info)
     {
         const int fixedSize = 8;
-        var size = checked(fixedSize + info.Length);
-        var body = Reserve(destination, size);
+        var start = destination.WrittenCount;
+        var body = AppendBufferedResponse(destination, fixedSize, info);
         Put16(body[..2], 9);
-        Put16(body[2..4], (ushort)(destination.WrittenCount + fixedSize));
+        Put16(body[2..4], (ushort)(start + fixedSize));
         Put32(body[4..8], (uint)info.Length);
-        info.CopyTo(body[fixedSize..]);
-        destination.Advance(size);
+    }
+
+    private static Span<byte> AppendBufferedResponse(ArrayBufferWriter<byte> destination, int fixedSize, ReadOnlySpan<byte> data)
+    {
+        var start = destination.WrittenCount;
+        _ = checked(start + fixedSize + data.Length);
+        // Go appends a zeroed header first. The payload can alias that storage even if its append grows the buffer.
+        Reserve(destination, fixedSize);
+        destination.Advance(fixedSize);
+        if (!data.IsEmpty)
+        {
+            data.CopyTo(destination.GetSpan(data.Length));
+            destination.Advance(data.Length);
+        }
+        return MemoryMarshal.AsMemory(destination.WrittenMemory).Span.Slice(start, fixedSize);
     }
 
     public static void SetInfoResponseAppend(ArrayBufferWriter<byte> destination) => destination.Write<byte>([2, 0]);
