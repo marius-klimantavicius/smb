@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Net;
 using Smb.Authentication;
 using Smb.Cryptography;
@@ -311,6 +312,18 @@ static async Task BackendFailures()
     await client.SendAsync(CmdCreate, Peer.CreateBody("multiple-missing", FileOpen), expectedStatus: StatusObjectNameNotFound);
     await client.SendAsync(CmdCreate, Peer.CreateBody("closed", FileOpen), expectedStatus: StatusInvalidHandle);
 
+    foreach (var (path, status) in new (string, uint)[]
+    {
+        ("native-missing", StatusObjectNameNotFound),
+        ("io-native-missing", StatusObjectNameNotFound),
+        ("native-collision", StatusObjectNameCollision),
+        ("native-permission-closed", StatusAccessDenied),
+        ("native-missing-collision", StatusObjectNameNotFound),
+        ("native-network-path", OperatingSystem.IsWindows() ? StatusObjectNameNotFound : StatusAccessDenied),
+        ("unrelated-hresult", StatusAccessDenied)
+    })
+        await client.SendAsync(CmdCreate, Peer.CreateBody(path, FileOpen), expectedStatus: status);
+
     var file = await client.CreateAsync("ordinary", FileOpen);
     var fileId = new WireId(file.Body[64..80]);
     var failedRead = await client.ReadAsync(fileId, 16, expectedStatus: StatusAccessDenied);
@@ -532,6 +545,15 @@ internal sealed class CustomErrorBackend : IBackend
             "missing" => throw Context(new FileNotFoundException()),
             "missing-directory" => throw Context(new DirectoryNotFoundException()),
             "exists" => throw Context(new ObjectNameCollisionException(options.Path)),
+            "native-network-path" => throw Context(new Win32Exception(53)),
+            "unrelated-hresult" => throw Context(new IOException("Application error.", unchecked((int)0x80040002))),
+            "native-missing" => throw Context(new Win32Exception(2)),
+            "io-native-missing" => throw Context(new IOException("Storage path is missing.",
+                OperatingSystem.IsWindows() ? unchecked((int)0x80070003) : 2)),
+            "native-collision" => throw Context(new Win32Exception(OperatingSystem.IsWindows() ? 183 : 17)),
+            "native-permission-closed" => throw Context(new AggregateException(new ObjectDisposedException(options.Path),
+                new Win32Exception(OperatingSystem.IsWindows() ? 5 : 13))),
+            "native-missing-collision" => throw Context(new AggregateException(ExclusiveCreateError(), new Win32Exception(2))),
             "native-exists" => throw ExclusiveCreateError(),
             "wrapped-native-exists" => throw Context(ExclusiveCreateError()),
             "denied-native-exists" => throw Context(new AggregateException(new UnauthorizedAccessException(), ExclusiveCreateError())),

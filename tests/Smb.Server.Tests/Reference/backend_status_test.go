@@ -11,6 +11,8 @@ import (
 	"io/fs"
 	"iter"
 	"os"
+	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -41,6 +43,18 @@ func (contextualErrorBackend) Open(ctx context.Context, opts vfs.OpenOptions) (v
 		return portByteDirectoryHandle{}, nil
 	case "read-status":
 		return portReadStatusHandle{}, nil
+	case "native-network-path":
+		cause = syscall.Errno(53)
+	case "unrelated-hresult":
+		cause = errors.New("application error")
+	case "native-missing", "io-native-missing":
+		cause = syscall.ENOENT
+	case "native-collision":
+		cause = syscall.EEXIST
+	case "native-permission-closed":
+		cause = errors.Join(os.ErrClosed, syscall.EACCES)
+	case "native-missing-collision":
+		cause = errors.Join(syscall.EEXIST, syscall.ENOENT)
 	case "missing", "missing-directory":
 		cause = fs.ErrNotExist
 	case "exists":
@@ -185,6 +199,28 @@ func TestPortWrappedBackendStatus(t *testing.T) {
 		{"unknown", wire.StatusAccessDenied},
 	} {
 		send(buildCreate(session, tree, tc.path, wire.FileOpen), uint64(i+7), tc.status)
+	}
+
+	netPathStatus := uint32(wire.StatusAccessDenied)
+	if runtime.GOOS == "windows" {
+		netPathStatus = wire.StatusObjectNameNotFound
+	}
+	for i, tc := range []struct {
+		path   string
+		status uint32
+	}{
+		{"native-missing", wire.StatusObjectNameNotFound},
+		{"io-native-missing", wire.StatusObjectNameNotFound},
+		{"native-collision", wire.StatusObjectNameCollision},
+		{"native-permission-closed", wire.StatusAccessDenied},
+		{"native-missing-collision", wire.StatusObjectNameNotFound},
+		{"native-network-path", netPathStatus},
+		{"unrelated-hresult", wire.StatusAccessDenied},
+	} {
+		body := send(buildCreate(session, tree, tc.path, wire.FileOpen), uint64(i+40), tc.status)
+		if !bytes.Equal(body, []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+			t.Fatalf("CREATE %s: error body %x", tc.path, body)
+		}
 	}
 
 	opened := send(buildCreate(session, tree, "read-status", wire.FileOpen), 20, wire.StatusSuccess)

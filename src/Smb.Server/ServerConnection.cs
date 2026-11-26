@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -408,32 +409,48 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private static uint ToStatus(Exception error)
     {
         // The Go server checks each sentinel across the entire error chain in this order.
-        if (HasCause<FileNotFoundException>(error) || HasCause<DirectoryNotFoundException>(error))
+        if (HasCause<Exception>(error, e => e is FileNotFoundException or DirectoryNotFoundException ||
+            NativeFileStatus(e) == StatusObjectNameNotFound))
             return StatusObjectNameNotFound;
-        if (HasCause<IOException>(error, IsNameCollision))
+        if (HasCause<Exception>(error, e => e is ObjectNameCollisionException || NativeFileStatus(e) == StatusObjectNameCollision))
             return StatusObjectNameCollision;
-        if (HasCause<UnauthorizedAccessException>(error))
+        if (HasCause<Exception>(error, e => e is UnauthorizedAccessException || NativeFileStatus(e) == StatusAccessDenied))
             return StatusAccessDenied;
         if (HasCause<ObjectDisposedException>(error))
             return StatusInvalidHandle;
         return HasCause<EndOfStreamException>(error) ? StatusEndOfFile : StatusAccessDenied;
     }
 
-    private static bool IsNameCollision(IOException error)
+    // Native VFS implementations may forward errno or a Win32 error directly or through IOException.
+    private static uint? NativeFileStatus(Exception error)
     {
-        const int unixFileExists = 17; // EEXIST
-        const int linuxDirectoryNotEmpty = 39; // ENOTEMPTY
-        const int darwinDirectoryNotEmpty = 66; // ENOTEMPTY
-        const int windowsFileExists = unchecked((int)0x80070050);
-        const int windowsAlreadyExists = unchecked((int)0x800700b7);
-        const int windowsDirectoryNotEmpty = unchecked((int)0x80070091);
-        if (error is ObjectNameCollisionException)
-            return true;
-        if (OperatingSystem.IsWindows())
-            return error.HResult is windowsFileExists or windowsAlreadyExists or windowsDirectoryNotEmpty;
-        return error.HResult == unixFileExists ||
-            (OperatingSystem.IsLinux() && error.HResult == linuxDirectoryNotEmpty) ||
-            (OperatingSystem.IsMacOS() && error.HResult == darwinDirectoryNotEmpty);
+        bool windows = OperatingSystem.IsWindows();
+        int code = error switch
+        {
+            Win32Exception native => native.NativeErrorCode,
+            IOException io when !windows => io.HResult,
+            IOException io when (uint)io.HResult >> 16 == 0x8007 => io.HResult & 0xffff,
+            _ => 0
+        };
+
+        if (windows)
+            return code switch
+            {
+                2 or 3 or 53 => StatusObjectNameNotFound, // file, path or network path not found
+                80 or 145 or 183 => StatusObjectNameCollision, // file exists, nonempty directory or already exists
+                5 => StatusAccessDenied,
+                _ => null
+            };
+
+        return code switch
+        {
+            2 => StatusObjectNameNotFound, // ENOENT
+            17 => StatusObjectNameCollision, // EEXIST
+            39 when OperatingSystem.IsLinux() => StatusObjectNameCollision, // ENOTEMPTY
+            66 when OperatingSystem.IsMacOS() => StatusObjectNameCollision, // ENOTEMPTY
+            1 or 13 => StatusAccessDenied, // EPERM or EACCES
+            _ => null
+        };
     }
 
     private static bool HasCause<T>(Exception? error, Func<T, bool>? matches = null) where T : Exception
