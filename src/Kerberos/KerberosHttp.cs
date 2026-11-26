@@ -271,7 +271,10 @@ public sealed class KerberosHttpClient : IDisposable
         this.kerberos = kerberos;
         this.servicePrincipal = servicePrincipal;
         ownsClient = http is null;
-        this.http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        this.http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
     }
 
     /// <summary>Gets the HTTP client used to send requests, including its default headers and timeout.</summary>

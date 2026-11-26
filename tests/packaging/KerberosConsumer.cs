@@ -126,6 +126,8 @@ static async Task CheckHttpTransportAsync(KerberosClient kerberos)
 
         using var wrapper = new KerberosHttpClient(kerberos, http: supplied);
         HttpClient transport = wrapper.HttpClient;
+        if (supplied is null && transport.Timeout != Timeout.InfiniteTimeSpan)
+            throw new InvalidOperationException("An HTTP client created by the wrapper must default to an unlimited timeout.");
         if (!ReferenceEquals(transport, wrapper.HttpClient) || (supplied is not null &&
             (!ReferenceEquals(transport, supplied) || transport.Timeout != initialTimeout ||
                 transport.DefaultRequestHeaders.GetValues(header).Single() != "supplied")))

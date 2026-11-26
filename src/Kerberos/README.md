@@ -26,7 +26,7 @@ negotiate.HttpClient.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 using var response = await negotiate.GetAsync(uri, cancellationToken);
 ```
 
-`KerberosHttpClient.HttpClient` returns the instance used for each HTTP send. Set its timeout before the first request and edit default headers when there are no outstanding requests. Pass a cancellation token to the wrapper to set a deadline across redirects and Negotiate retries. The wrapper disposes the HTTP client it creates. If you supply an `HttpClient`, you own it and its handler configuration. Disable automatic redirects on that handler and use a separate cookie jar for each Kerberos identity.
+`KerberosHttpClient.HttpClient` returns the instance used for each HTTP send. A wrapper-created client starts with an unlimited timeout. Set its timeout before the first request and edit default headers when there are no outstanding requests. Pass a cancellation token to the wrapper to set a deadline across redirects and Negotiate retries. The wrapper disposes the HTTP client it creates. If you supply an `HttpClient`, you own it and its handler configuration. Disable automatic redirects on that handler and use a separate cookie jar for each Kerberos identity.
 
 Use `config.GetKdcHostsAsync(realm, tcp)` and `config.GetPasswordHostsAsync(realm, tcp)` to read endpoint strings in preference order. Configured strings keep their host and port spelling, including service names and leading zeros. `GetKdcEndpointsAsync` and `GetPasswordEndpointsAsync` return typed endpoints for network use.
 

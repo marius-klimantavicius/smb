@@ -1248,12 +1248,12 @@ service	Settings.SName	method	v8/service/settings.go:136	surface	KerberosHttp.Au
 service	Settings.SessionManager	method	v8/service/settings.go:150	surface	KerberosHttp.AuthenticateAsync	src/Kerberos/KerberosHttp.cs:91	Pass the session provider as the sessions argument on the HTTP boundary. Retain the supplied value to read it back.
 service	VerifyAPREQ	func	v8/service/APExchange.go:12	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:100	KerberosAcceptance carries authenticated credentials, ticket and authenticator metadata, and the verified PAC when present. Go returns a success flag, credentials and an error.
 spnego	Client	type	v8/spnego/http.go:30	exact	KerberosHttpClient	src/Kerberos/KerberosHttp.cs:250	—
-spnego	Client.Client	embedded	v8/spnego/http.go:31	surface	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:268	Inject and retain an HttpClient. The wrapper keeps a private reference. See promoted selectors in README.
-spnego	Client.Do	method	v8/spnego/http.go:82	exact	KerberosHttpClient.SendAsync	src/Kerberos/KerberosHttp.cs:279	Follows the first nine redirects over the client lifetime. On a repeated bare Negotiate challenge for an already authenticated request, managed returns the response and Go retries.
-spnego	Client.Get	method	v8/spnego/http.go:126	exact	KerberosHttpClient.GetAsync	src/Kerberos/KerberosHttp.cs:376	—
-spnego	Client.Head	method	v8/spnego/http.go:150	exact	KerberosHttpClient.HeadAsync	src/Kerberos/KerberosHttp.cs:379	—
-spnego	Client.Post	method	v8/spnego/http.go:135	exact	KerberosHttpClient.PostAsync	src/Kerberos/KerberosHttp.cs:382	—
-spnego	Client.PostForm	method	v8/spnego/http.go:145	exact	KerberosHttpClient.PostFormAsync	src/Kerberos/KerberosHttp.cs:385	—
+spnego	Client.Client	embedded	v8/spnego/http.go:31	surface	KerberosHttpClient.HttpClient	src/Kerberos/KerberosHttp.cs:282	Returns the supplied or wrapper-owned client. Callers can edit its configuration. The Go embedded pointer can also be replaced after construction.
+spnego	Client.Do	method	v8/spnego/http.go:82	exact	KerberosHttpClient.SendAsync	src/Kerberos/KerberosHttp.cs:286	Follows the first nine redirects over the client lifetime. On a repeated bare Negotiate challenge for an already authenticated request, managed returns the response and Go retries.
+spnego	Client.Get	method	v8/spnego/http.go:126	exact	KerberosHttpClient.GetAsync	src/Kerberos/KerberosHttp.cs:383	—
+spnego	Client.Head	method	v8/spnego/http.go:150	exact	KerberosHttpClient.HeadAsync	src/Kerberos/KerberosHttp.cs:386	—
+spnego	Client.Post	method	v8/spnego/http.go:135	exact	KerberosHttpClient.PostAsync	src/Kerberos/KerberosHttp.cs:389	—
+spnego	Client.PostForm	method	v8/spnego/http.go:145	exact	KerberosHttpClient.PostFormAsync	src/Kerberos/KerberosHttp.cs:392	—
 spnego	HTTPHeaderAuthRequest	const	v8/spnego/http.go:238	exact	KerberosHttp.AuthorizationHeader	src/Kerberos/KerberosHttp.cs:39	—
 spnego	HTTPHeaderAuthResponse	const	v8/spnego/http.go:240	exact	KerberosHttp.AuthenticateHeader	src/Kerberos/KerberosHttp.cs:40	—
 spnego	HTTPHeaderAuthResponseValueKey	const	v8/spnego/http.go:242	exact	KerberosHttp.Scheme	src/Kerberos/KerberosHttp.cs:38	—
