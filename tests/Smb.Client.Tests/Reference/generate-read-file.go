@@ -18,6 +18,7 @@ import (
 	"github.com/hirochachacha/go-smb2/internal/ntlm"
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
 	"github.com/hirochachacha/go-smb2/internal/spnego"
+	"github.com/hirochachacha/go-smb2/internal/utf16le"
 )
 
 const (
@@ -132,12 +133,24 @@ func handshakeWithIOLimit(conn net.Conn, limit uint32) {
 }
 
 func serveReadFile(conn net.Conn, fixture scenario) []string {
+	return serveReadFileAt(conn, fixture, file, 0)
+}
+
+func serveReadFileAt(conn net.Conn, fixture scenario, path string, openStatus erref.NtStatus) []string {
 	now := &w.Filetime{}
 	fileID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
 	open := receive(conn, w.SMB2_CREATE)
 	create := w.CreateRequestDecoder(open.Data())
 	if create.DesiredAccess() != w.GENERIC_READ || create.CreateDisposition() != w.FILE_OPEN {
 		panic("expected a read-only open of the existing file")
+	}
+	start := int(create.NameOffset())
+	if actual := utf16le.DecodeToString(open[start : start+int(create.NameLength())]); actual != path {
+		panic(fmt.Sprintf("expected CREATE path %q, got %q", path, actual))
+	}
+	if openStatus != 0 {
+		reply(conn, open, fixture.credits, openStatus, &w.ErrorResponse{})
+		return nil
 	}
 	reply(conn, open, fixture.credits, 0, &w.CreateResponse{
 		EndofFile: fixture.size, FileId: fileID,

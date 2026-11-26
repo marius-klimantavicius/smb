@@ -77,10 +77,11 @@ await CheckGrantsAsync(7, new(1, 2, 3, [0, 6], ChallengeGrant: 0, FinalGrant: 0,
 await CheckGrantsAsync(1, new(1, 1, 1, [1]), scenario: CreditScenario.Lifecycle);
 await CheckGrantsAsync(2, new(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.Pending);
 await CheckGrantsAsync(2, new(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.FileErrors);
+await CheckGrantsAsync(1, new(1, 1, 1, [1], IoCredits: 1), scenario: CreditScenario.ReadFileResults);
 using (var cancelFinalSetup = new CancellationTokenSource())
     await CheckGrantsAsync(1, zeroChallenge, cancelFinalSetup);
 
-Console.WriteLine("SMB dialer consumer checks passed");
+Console.WriteLine("SMB client consumer checks passed");
 
 async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTokenSource? cancelFinalSetup = null,
     bool editDuringFallback = false, CreditScenario scenario = CreditScenario.Startup)
@@ -224,7 +225,9 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     }
     else
     {
-        if (credits.IoCredits != 0)
+        if (scenario == CreditScenario.ReadFileResults)
+            await CheckReadFileResultsAsync();
+        else if (credits.IoCredits != 0)
             await CheckFileIoAsync();
         await LogoffAsync(credits.IoCredits == 0 ? credits.FirstOperationRequest : (ushort)1, grant: 1);
     }
@@ -353,6 +356,120 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
             await RespondAsync(header, writer => WireResponses.ReadResponseAppend(writer, contents.AsSpan(offset, length)),
                 signer: signer, grant: charge);
         }
+    }
+
+    async Task CheckReadFileResultsAsync()
+    {
+        const uint treeId = 17;
+        const ulong advertisedSize = 2 * bytesPerCredit + 4;
+        WireId fileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        Task<SmbShare> mounting = session.MountAsync(@"\\fixture\share", token);
+        var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect);
+        await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
+            signer: signer, tree: treeId);
+        SmbShare share = await mounting;
+        byte[] prefix = [0, 1, 2];
+        byte[] chunk = new byte[bytesPerCredit];
+        SmbReadFileResult firstPartial = default;
+
+        foreach (bool rooted in new[] { false, true })
+        {
+            string path = rooted ? @"parent\nested\remote.bin" : "remote.bin";
+            var missing = await RunReadAsync(0, StatusObjectNameNotFound, 0);
+            Require(missing.Data is null && missing.Error is { Operation: "open", Path: var missingPath,
+                InnerException: FileNotFoundException { InnerException: SmbResponseException
+                    { Status: StatusObjectNameNotFound } } } && missingPath == path, "missing file returns null and an open error");
+
+            var empty = await RunReadAsync(0, 0, 0, (0, 512, StatusEndOfFile, []));
+            Require(empty.Data is { Length: 0 } && empty.Error is null, "empty file returns a non-null array");
+
+            var firstError = await RunReadAsync(0, 0, 0, (0, 512, StatusAccessDenied, []));
+            CheckReadError(firstError, []);
+
+            var firstWindow = await RunReadAsync(advertisedSize, 0, 0,
+                (0, bytesPerCredit, 0, chunk), (bytesPerCredit, bytesPerCredit, StatusAccessDenied, []));
+            CheckReadError(firstWindow, []);
+
+            var partial = await RunReadAsync(advertisedSize, 0, StatusInvalidHandle,
+                (0, bytesPerCredit, 0, prefix), (3, bytesPerCredit, 0, chunk),
+                (3 + bytesPerCredit, bytesPerCredit, StatusAccessDenied, []));
+            CheckReadError(partial, prefix);
+            if (rooted)
+                Require(firstPartial.Data is [42, 1, 2] && !ReferenceEquals(firstPartial.Error, partial.Error),
+                    "a later read owns its data and error independently");
+            else
+            {
+                firstPartial = partial;
+                firstPartial.Data![0] = 42;
+            }
+
+            void CheckReadError(SmbReadFileResult result, byte[] expectedData) =>
+                Require(result.Data is not null && result.Data.AsSpan().SequenceEqual(expectedData) &&
+                    result.Error is { Operation: "read", Path: var errorPath,
+                        InnerException: UnauthorizedAccessException { InnerException: SmbResponseException
+                            { Status: StatusAccessDenied } } } && errorPath == path, "completed windows and original read error");
+
+            async Task<SmbReadFileResult> RunReadAsync(ulong size, uint openStatus, uint closeStatus,
+                params (ulong Offset, uint Length, uint Status, byte[] Data)[] reads)
+            {
+                Task<SmbReadFileResult> reading = rooted
+                    ? share.DirFS("./parent/nested").ReadFileWithResultAsync("./remote.bin", token)
+                    : share.ReadFileWithResultAsync("./remote.bin", token);
+                var (openHeader, openPacket) = await ReceiveSignedAsync(CmdCreate, tree: treeId);
+                var open = new CreateRequest();
+                open.Parse(openPacket);
+                Require(Encoding.Unicode.GetString(open.Name.Span) == path && open.CreateDisposition == FileOpen,
+                    "whole-file CREATE path and disposition");
+                if (openStatus != 0)
+                {
+                    await RespondAsync(openHeader, EmptyError, openStatus, signer: signer);
+                    return await reading;
+                }
+                await RespondAsync(openHeader, new CreateResponse { FileId = fileId, EndOfFile = size }.Append, signer: signer);
+
+                foreach (var (offset, length, status, data) in reads)
+                {
+                    var (header, packet) = await ReceiveSignedAsync(CmdRead, tree: treeId);
+                    var read = new ReadRequest();
+                    read.Parse(packet);
+                    Require(read.FileId.Equals(fileId) && read.Offset == offset && read.Length == length,
+                        $"whole-file READ offset {offset}, length {length}, and handle");
+                    Action<ArrayBufferWriter<byte>> response = status == 0
+                        ? writer => WireResponses.ReadResponseAppend(writer, data)
+                        : EmptyError;
+                    await RespondAsync(header, response, status, signer: signer);
+                }
+
+                var (closeHeader, closePacket) = await ReceiveSignedAsync(CmdClose, tree: treeId);
+                var close = new CloseRequest();
+                close.Parse(closePacket);
+                Require(close.FileId.Equals(fileId), "whole-file CLOSE handle");
+                await RespondAsync(closeHeader, closeStatus == 0 ? new CloseResponse().Append : EmptyError, closeStatus,
+                    signer: signer);
+                return await reading;
+            }
+        }
+
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        SmbReadFileResult canceledOpen = await share.WithContext(canceled.Token).ReadFileWithResultAsync("remote.bin");
+        Require(canceledOpen.Data is null && canceledOpen.Error is { Operation: "open", InnerException:
+            OperationCanceledException shareError } && shareError.CancellationToken == canceled.Token,
+            "a canceled share returns the opening error and its token");
+        try
+        {
+            await share.ReadFileWithResultAsync("remote.bin", canceled.Token);
+            throw new InvalidOperationException("per-call cancellation should throw");
+        }
+        catch (SmbPathException error) when (error is { Operation: "open", InnerException:
+            OperationCanceledException callError } && callError.CancellationToken == canceled.Token)
+        {
+        }
+
+        Task unmounting = share.UnmountAsync(token);
+        var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, tree: treeId);
+        await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer);
+        await unmounting;
     }
 
     async Task<ushort> CheckFileCreditsAsync(CreditScenario fileScenario)
@@ -570,4 +687,4 @@ internal sealed record ExpectedDial(SmbDialect Dialect, bool SigningRequired, Gu
 internal sealed record CreditTrace(ushort InitialRequest, ushort FinalRequest, ushort FirstOperationRequest,
     ushort[] NegotiateGrants, ushort ChallengeGrant = 1, ushort FinalGrant = 1, ushort IoCredits = 0);
 
-internal enum CreditScenario { Startup, Lifecycle, Pending, FileErrors }
+internal enum CreditScenario { Startup, Lifecycle, Pending, FileErrors, ReadFileResults }

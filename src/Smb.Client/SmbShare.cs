@@ -574,12 +574,37 @@ public sealed partial class SmbShare : IAsyncDisposable
     /// The file could not be opened or read. After a read failure, <see cref="SmbPathException.PartialData"/>
     /// contains bytes from completed read windows.
     /// </exception>
-    public async Task<byte[]> ReadFileAsync(string name, CancellationToken cancellationToken = default)
+    public async Task<byte[]> ReadFileAsync(string name, CancellationToken cancellationToken = default) =>
+        (await ReadFileCoreAsync(name, cancellationToken).ConfigureAwait(false)).GetDataOrThrow();
+
+    /// <summary>Reads the file and returns its contents and any open or read error together.</summary>
+    /// <remarks>Per-call cancellation during open or read throws. Cancellation of the opening share
+    /// context during open or read is returned in <see cref="SmbReadFileResult.Error"/>.</remarks>
+    public async Task<SmbReadFileResult> ReadFileWithResultAsync(string name,
+        CancellationToken cancellationToken = default)
+    {
+        SmbReadFileResult result = await ReadFileCoreAsync(name, cancellationToken).ConfigureAwait(false);
+        if (cancellationToken.IsCancellationRequested && result.Error is { } error &&
+            CausedBy<OperationCanceledException>(error))
+            result.GetDataOrThrow();
+        return result;
+    }
+
+    private async Task<SmbReadFileResult> ReadFileCoreAsync(string name, CancellationToken cancellationToken)
     {
         var output = new ArrayBufferWriter<byte>();
-        int completed = 0;
         using var scope = new CancellationScope(context, cancellationToken);
-        SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
+        SmbFile file;
+        try
+        {
+            file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
+        }
+        catch (SmbPathException error)
+        {
+            return new(null, error);
+        }
+
+        int completed = 0;
         try
         {
             long capacity = GetInitialReadFileCapacity(file.InitialStat.Size);
@@ -588,16 +613,14 @@ public sealed partial class SmbShare : IAsyncDisposable
                 if (completed == capacity)
                     capacity = GoSliceGrowth.AppendOne(completed, sizeof(byte));
                 if (await file.ReadFileWindowAsync(output, capacity - completed, scope.Context).ConfigureAwait(false))
-                    return output.WrittenSpan.ToArray();
+                    return new(output.WrittenSpan.ToArray(), null);
                 completed = output.WrittenCount;
             }
         }
         catch (SmbPathException error)
         {
             // A failed logical read can have filled several SMB chunks. Go returns the preceding windows.
-            if (completed != 0)
-                error.PartialData = output.WrittenSpan[..completed].ToArray();
-            throw;
+            return new(output.WrittenSpan[..completed].ToArray(), error);
         }
         finally
         {

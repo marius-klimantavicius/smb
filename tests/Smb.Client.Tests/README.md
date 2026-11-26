@@ -262,11 +262,15 @@ GOTOOLCHAIN=go1.26.0 go run ./cmd/client-constants csharp > "$port_root/src/Smb.
 
 `Reference/read-file.tsv` records READ offsets, lengths, and credit charges from `Share.ReadFile` running against a scripted SMB 2.1 peer. Both peers verify synthetic NTLM credentials and check that the client opens the existing file for reading. The managed loopback test replays the peer replies and compares requests, return values, and the hash of returned bytes, including partial data on errors.
 
+The public result comparison exercises five outcomes through each of `Share.ReadFile` and rooted `DirFS.ReadFile`. It checks a failed open, empty EOF, immediate read denial, denial partway through the first logical window, and denial in a later window followed by a failed CLOSE. Only the last case returns a three-byte prefix. The [managed consumer](../Smb.Client.Consumer.Tests/Program.cs) checks the corresponding data, operation, normalized path, status and wire requests, and exercises canceled share and per-call tokens.
+
 Run the Go comparisons from a disposable copy of the pinned go-smb2 v1.1.0 module.
 
 ```sh
 mkdir -p cmd/read-file-vectors
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" cmd/read-file-vectors/main.go
+cp "$port_root/tests/Smb.Client.Tests/Reference/read-file-results_test.go" cmd/read-file-vectors/
+GOTOOLCHAIN=go1.26.0 go test -race -count=5 -run '^TestReadFileResults$' ./cmd/read-file-vectors
 GOARCH=386 CGO_ENABLED=0 GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > read-file-386.tsv
 GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > read-file-amd64.tsv
 cmp read-file-386.tsv read-file-amd64.tsv
