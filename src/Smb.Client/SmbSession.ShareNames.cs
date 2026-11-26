@@ -57,6 +57,7 @@ public sealed partial class SmbSession
         byte[]? buffer = null;
         // The first overflow READ fills the unused IOCTL window, even when it starts a new RPC fragment.
         bool readBeforeParsing = status == ClientWire.BufferOverflow;
+        bool readFullWindow = false;
         while (true)
         {
             if (!readBeforeParsing && pending.Length >= Msrpc.ResponseHeaderSize)
@@ -91,12 +92,18 @@ public sealed partial class SmbSession
             if (status != ClientWire.BufferOverflow || pending.Length >= Msrpc.FragmentSize)
                 throw ClientWire.Broken("net share enum response");
 
-            buffer ??= new byte[Msrpc.FragmentSize];
+            int window = readFullWindow ? Msrpc.FragmentSize : Msrpc.FragmentSize - pending.Length;
+            int capacity = pending.Length + window;
+            if (buffer is null || buffer.Length < capacity)
+                buffer = new byte[capacity];
             pending.CopyTo(buffer);
-            int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length), 0, cancellation, rawErrors: true)
+            int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length, window), 0, cancellation,
+                rawErrors: true)
                 .ConfigureAwait(false);
-            if (read == 0)
+            // After an empty first READ, Go inspects the IOCTL's RPC header and can request a fresh window.
+            if (read == 0 && (!readBeforeParsing || pending.Length < Msrpc.ResponseHeaderSize))
                 throw ClientWire.Broken("net share enum response");
+            readFullWindow = read == 0;
             pending = buffer.AsMemory(0, pending.Length + read);
             readBeforeParsing = false;
         }

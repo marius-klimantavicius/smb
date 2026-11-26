@@ -783,6 +783,13 @@ internal static partial class ResponseBufferTests
         await CheckListingAsync(response, overflowPrefix: 68, fragmentBoundary: 68);
         await CheckListingAsync(response, overflowPrefix: 40, readStatus: StatusAccessDenied);
         await CheckListingAsync(response, overflowPrefix: 40, readStatus: StatusEndOfFile);
+        await CheckListingAsync(response, overflowPrefix: 8, readStatus: StatusSuccess);
+        await CheckListingAsync(response, overflowPrefix: 40, emptyInitialRead: true, readStatus: StatusEndOfFile);
+        await CheckListingAsync(response, overflowPrefix: 56, fragmentBoundary: 56, emptyInitialRead: true,
+            readStatus: StatusEndOfFile);
+        await CheckListingAsync(response, overflowPrefix: 56, fragmentBoundary: 56, emptyInitialRead: true,
+            readStatus: StatusSuccess);
+        await CheckListingAsync(response, overflowPrefix: 56, fragmentBoundary: 56, emptyInitialRead: true);
 
         byte[] firstFragment = response[..48];
         Put16(firstFragment.AsSpan(8), (ushort)firstFragment.Length);
@@ -840,26 +847,32 @@ internal static partial class ResponseBufferTests
         await logoff;
 
         async Task CheckListingAsync(byte[] reply, bool malformed = false, int overflowPrefix = 0,
-            int fragmentBoundary = 0, uint readStatus = StatusSuccess, string expectedName = "A")
+            int fragmentBoundary = 0, uint? readStatus = null, string expectedName = "A", bool emptyInitialRead = false)
         {
             Task<IReadOnlyList<string>> names = session.ListShareNamesAsync(token);
             Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
             await peer.RespondTreeConnectAsync(mount, token);
             await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
             uint bindCallId = await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
-            uint enumCallId = await RespondPipeAsync(0, reply, overflowPrefix, fragmentBoundary, readStatus);
+            uint enumCallId = await RespondPipeAsync(0, reply, overflowPrefix, fragmentBoundary, readStatus, emptyInitialRead);
             if (enumCallId != unchecked(bindCallId + 1))
                 throw new InvalidOperationException("Expected consecutive RPC call IDs.");
-            await peer.RespondCloseAsync(token);
-            Message disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, token);
+            Message close = await peer.ReceiveAsync(CmdClose, token);
+            if (names.IsCompleted)
+                throw new InvalidOperationException("Share enumeration must await CLOSE on the pipe.");
+            await peer.RespondCloseAsync(close, token);
+            Message disconnect = await peer.ReceiveDisconnectAsync(token);
+            if (close.Header.SessionId != disconnect.Header.SessionId || close.Header.TreeId != disconnect.Header.TreeId ||
+                names.IsCompleted)
+                throw new InvalidOperationException("Share enumeration must await TREE_DISCONNECT after closing the pipe.");
             await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
             if (readStatus == StatusAccessDenied)
                 await ExpectPathErrorAsync(names, "listSharenames", "srvsvc",
                     error => error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: StatusAccessDenied } });
             else if (readStatus == StatusEndOfFile)
                 await ExpectPathErrorAsync(names, "listSharenames", "srvsvc",
-                    error => error is SmbResponseException { Status: StatusEndOfFile });
-            else if (malformed)
+                    error => error is SmbResponseException { Status: StatusEndOfFile, InnerException: null });
+            else if (malformed || readStatus == StatusSuccess)
                 await ExpectPathErrorAsync(names, "listSharenames", "srvsvc",
                     error => error is SmbInvalidResponseException
                     { Message: "invalid response error: broken net share enum response format" });
@@ -868,7 +881,7 @@ internal static partial class ResponseBufferTests
         }
 
         async Task<uint> RespondPipeAsync(byte type, byte[] reply, int overflowPrefix = 0,
-            int fragmentBoundary = 0, uint readStatus = StatusSuccess)
+            int fragmentBoundary = 0, uint? readStatus = null, bool emptyInitialRead = false)
         {
             Message message = await peer.ReceiveAsync(CmdIoctl, token);
             ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(message.Body);
@@ -902,9 +915,17 @@ internal static partial class ResponseBufferTests
             if (overflowPrefix != 0)
             {
                 Message read = await peer.ReceiveReadAsync(0, (uint)(Msrpc.FragmentSize - overflowPrefix), token);
-                if (readStatus != StatusSuccess)
+                if (emptyInitialRead)
                 {
-                    await peer.RespondErrorAsync(read, readStatus, token);
+                    await peer.RespondReadAsync(read, [], token);
+                    read = await peer.ReceiveReadAsync(0, Msrpc.FragmentSize, token);
+                }
+                if (readStatus is uint status)
+                {
+                    if (status == StatusSuccess)
+                        await peer.RespondReadAsync(read, [], token);
+                    else
+                        await peer.RespondErrorAsync(read, status, token);
                     return callId;
                 }
                 if (overflowPrefix < reply.Length)
