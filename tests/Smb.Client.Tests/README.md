@@ -595,6 +595,14 @@ GOWORK=off go test ./cmd/symlink-targets-oracle -run '^TestSymlinkTargets$' -v -
 
 Pinned go-smb2 and the managed standalone client agreed on 23 calls over signed SMB 3.0.2 with Samba 4.22.10. The loopback host exported two identically seeded synthetic shares with `wide links = no`. The cases covered cross-directory file and populated-directory renames, exact-name and case-only renames, collisions, missing files and parents, leading separators, readlink on a regular file, relative and dangling link targets, duplicate links, and moving a link. Each client preserved the original files on collision. Both returned `STATUS_NOT_A_REPARSE_POINT` after the link move. Samba retained the reparse data on disk and cleared the DOS reparse-point attribute in both cases. The final paths, modes, file contents, and reparse records matched.
 
+The rename metadata regression uses an ordinary Samba 4.22.10 share over loopback with SMB 3.0 and NTLMv2. Both clients get `STATUS_SHARING_VIOLATION` when trying to rename a file or directory with its ordinary target handle open. The handle's stat stays the same after the failure. After closing that handle, rename succeeds and stat reports the old path missing. Fresh target handles and path stat preserve the case used in the lookup, while directory entries use the names stored by Samba. The regression compares size, allocation, attributes, mode and timestamps. It verifies that a parent handle opened before the rename lists both the renamed target and its replacement, with distinct metadata, after recreating the old path. [Go probe](Reference/probe-go-rename-metadata.go) · [Managed package consumer](Reference/RenameMetadata.cs.txt)
+
+Run the comparison from the repository root with Python 3.10+, Podman, Go with the 1.22.2 toolchain, and the .NET 10 SDK. The runner starts the disposable Samba share, verifies the pinned Go source, builds the managed package consumer and checks both clients leave the share empty.
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-rename-metadata.py
+```
+
 ## Pinned Go symlink resolution and path errors
 
 Go `82da9ad` and the managed client at `6ddfd48` agreed on 23 public results against the same scripted SMB 2.1 peer. It checks the alias and resolved CREATE paths on the mounted tree for `alias.lnk` → `target.txt`, `raccourci-é\漢😀.txt` → `données\漢😀.txt`, and `missing.lnk` → `absent.txt`. The Unicode link points to an in-share directory. The reply measures `\漢😀.txt` in UTF-16 bytes, including the surrogate pair for `😀`. Both clients send the full suffix on the retry. [Go peer and comparison](Reference/symlink-path-errors_test.go) · [Managed public API probe](Reference/SymlinkPathErrors.cs.txt) · [Symbolic Link Error Response](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/f15ae37d-a787-4bf2-9940-025a8c9c0022)

@@ -1,0 +1,116 @@
+using System.Globalization;
+using Smb.Authentication;
+using Smb.Client;
+
+const string OldName = "old-水";
+const string NewName = "new-水";
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+CancellationToken token = deadline.Token;
+using var initiator = new NtlmInitiator("alice", "secret", "WORKGROUP");
+var dialer = new Dialer
+{
+    Initiator = initiator,
+    Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb300 }
+};
+int port = int.Parse(args[0], CultureInfo.InvariantCulture);
+await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", port, token);
+await using SmbShare share = await session.MountAsync("share", token);
+foreach (string parent in new[] { "file", "directory" })
+{
+    await share.CreateDirectoryAsync(parent, cancellationToken: token);
+    await CreateAsync(parent, 3);
+    await using SmbFile parentHandle = await share.OpenAsync(parent, token);
+
+    string oldPath = $"{parent}/{OldName}";
+    string newPath = $"{parent}/{NewName}";
+    await CheckParentAsync(parentHandle, parent, "before");
+    await CheckListingAsync(parent, "before", await share.ReadDirectoryAsync(parent, token), OldName);
+    await share.RenameAsync(oldPath, newPath, token);
+    await CheckParentAsync(parentHandle, parent, "renamed");
+    try
+    {
+        await share.StatAsync(oldPath, token);
+        throw new InvalidOperationException($"Old path still exists after rename for {parent}.");
+    }
+    catch (SmbPathException error) when (error.InnerException is FileNotFoundException)
+    {
+    }
+    await CheckListingAsync(parent, "renamed", await share.ReadDirectoryAsync(parent, token), NewName);
+    await CreateAsync(parent, 7);
+    await CheckParentAsync(parentHandle, parent, "recreated");
+    // Make the first query on the pre-rename handle after both spellings exist.
+    await CheckListingAsync(parent, "recreated", await parentHandle.ReadDirectoryAsync(cancellationToken: token),
+        NewName, OldName);
+    await parentHandle.CloseAsync(token);
+    await share.RemoveAsync(oldPath, token);
+    await share.RemoveAsync(newPath, token);
+    await share.RemoveAsync(parent, token);
+}
+await share.UnmountAsync(token);
+await session.LogoffAsync(token);
+
+async Task CreateAsync(string parent, int version)
+{
+    string path = $"{parent}/{OldName}";
+    if (parent == "directory")
+        await share.CreateDirectoryAsync(path, cancellationToken: token);
+    else
+        await share.WriteFileAsync(path, new byte[version], cancellationToken: token);
+    long stamp = Timestamp(version);
+    await share.SetTimesUnixNanosecondsAsync(path, stamp, stamp, token);
+}
+
+async Task CheckParentAsync(SmbFile handle, string parent, string phase)
+{
+    SmbFileStat stat = await handle.StatAsync(token);
+    Require(handle.Name == parent && stat.Name == parent && stat.IsDirectory,
+        $"{parent} {phase}: unexpected parent handle name {handle.Name} or stat {stat}");
+}
+
+async Task CheckListingAsync(string parent, string phase, IReadOnlyList<SmbFileStat> entries, params string[] names)
+{
+    Require(entries.Count == names.Length, $"{parent} {phase}: {entries.Count} entries");
+    foreach (string name in names)
+    {
+        SmbFileStat entry = entries.Single(candidate => candidate.Name == name);
+        string upper = name.ToUpperInvariant();
+        string path = $"{parent}/{upper}";
+        SmbFileStat stat = await share.StatAsync(path, token);
+        await using SmbFile file = await share.OpenAsync(path, token);
+        SmbFileStat handleStat = await file.StatAsync(token);
+        Require(file.Name == $"{parent}\\{upper}", $"{parent} {phase}: open name {file.Name}");
+        SmbFileStat expected = entry with { Name = upper };
+        Require(stat == expected, $"{parent} {phase}: path stat {stat} vs entry {entry}");
+        Require(handleStat == expected, $"{parent} {phase}: handle stat {handleStat} vs entry {entry}");
+        if (phase == "before")
+        {
+            try
+            {
+                await share.RenameAsync($"{parent}/{OldName}", $"{parent}/{NewName}", token);
+                throw new InvalidOperationException($"Renamed an open {parent}.");
+            }
+            catch (SmbLinkException error) when (error.InnerException is SmbResponseException { Status: 0xc0000043 })
+            {
+            }
+            Require(await file.StatAsync(token) == expected, $"{parent}: failed rename changed handle stat");
+        }
+        await file.CloseAsync(token);
+
+        int version = phase == "recreated" && name == OldName ? 7 : 3;
+        bool directory = parent == "directory";
+        Require(entry.IsDirectory == directory && entry.Size == (directory ? 0 : version) &&
+            entry.ModificationTimeUnixNanoseconds == Timestamp(version), $"{parent} {phase}: unexpected entry {entry}");
+        Console.WriteLine(string.Join('\t', parent, phase, file.Name, stat.Name, handleStat.Name, entry.Name,
+            entry.Size, entry.AllocationSize, $"{(uint)entry.FileAttributes:x8}", $"{entry.GoFileMode:x8}",
+            entry.LastAccessTimeUnixNanoseconds, entry.ModificationTimeUnixNanoseconds));
+    }
+}
+
+static long Timestamp(int version) => (1_700_000_000L + version) * 1_000_000_000 + 123_456_700;
+
+static void Require(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException(message);
+}
