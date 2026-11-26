@@ -1,0 +1,946 @@
+go_server_revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a go_client_revision=82da9adcf15307deb147fbe4a0732d0e0b657e2c managed_revision=898b880d92238e1287f5c79912388e7ecbb5a436
+mode=required-encryption dialect=0x0302 fixture=loopback-localdisk auth=NTLMv2
+candidate_revision=770423cc2339f2548d402845f625a0ad2d7440f7 clock_ticks_per_second=100
+2026-11-26T07:39:52Z
+Linux 6.8.0-138-generic x86_64 GNU/Linux
+CPU(s):                                  32
+Model name:                              AMD Ryzen 9 7950X 16-Core Processor
+Cpus_allowed_list:	8-15
+ext4
+go version go1.26.0 linux/amd64
+go version go1.22.2 linux/amd64
+10.0.114
+Microsoft.AspNetCore.App 8.0.33 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
+Microsoft.AspNetCore.App 9.0.19 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
+Microsoft.AspNetCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]
+Microsoft.NETCore.App 8.0.33 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+Microsoft.NETCore.App 9.0.19 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+window=1 start=2026-11-26T07:39:56Z loadavg="0.79 0.79 1.78 3/3947 1493798"
+window=1 trial=1 order=go managed candidate
+server=go trial=1 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=1 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=1 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=1 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=1 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=1 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=1 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=1 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=1 operation=read clients=4 size=4096 operations=16384 elapsed_ms=348.033 mib_per_second=183.89 p50_us=77.47 p95_us=130.54 p99_us=179.71 host_cpu_ticks=128
+server=go trial=1 operation=write clients=4 size=4096 operations=16384 elapsed_ms=257.164 mib_per_second=248.87 p50_us=57.99 p95_us=89.08 p99_us=125.99 host_cpu_ticks=115
+server=go trial=1 operation=read clients=4 size=1048576 operations=512 elapsed_ms=858.946 mib_per_second=596.08 p50_us=5761.76 p95_us=9428.47 p99_us=10933.12 host_cpu_ticks=322
+server=go trial=1 operation=write clients=4 size=1048576 operations=512 elapsed_ms=774.813 mib_per_second=660.80 p50_us=5690.59 p95_us=8322.40 p99_us=8763.60 host_cpu_ticks=311
+server=managed trial=1 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=1 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=1 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=1 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=1 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=1 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=1 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=1 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=1 operation=read clients=4 size=4096 operations=16384 elapsed_ms=294.798 mib_per_second=217.10 p50_us=63.44 p95_us=110.69 p99_us=151.56 host_cpu_ticks=349
+server=managed trial=1 operation=write clients=4 size=4096 operations=16384 elapsed_ms=281.986 mib_per_second=226.96 p50_us=61.36 p95_us=109.27 p99_us=155.54 host_cpu_ticks=307
+server=managed trial=1 operation=read clients=4 size=1048576 operations=512 elapsed_ms=552.515 mib_per_second=926.67 p50_us=3942.38 p95_us=5848.98 p99_us=7661.24 host_cpu_ticks=211
+server=managed trial=1 operation=write clients=4 size=1048576 operations=512 elapsed_ms=556.769 mib_per_second=919.59 p50_us=4197.44 p95_us=5415.87 p99_us=6190.64 host_cpu_ticks=191
+server=candidate trial=1 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=1 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=1 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=1 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=1 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=1 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=1 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=1 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=1 operation=read clients=4 size=4096 operations=16384 elapsed_ms=301.471 mib_per_second=212.29 p50_us=64.41 p95_us=112.31 p99_us=163.43 host_cpu_ticks=346
+server=candidate trial=1 operation=write clients=4 size=4096 operations=16384 elapsed_ms=292.210 mib_per_second=219.02 p50_us=62.91 p95_us=113.19 p99_us=161.03 host_cpu_ticks=303
+server=candidate trial=1 operation=read clients=4 size=1048576 operations=512 elapsed_ms=544.180 mib_per_second=940.86 p50_us=3834.38 p95_us=6159.88 p99_us=7582.23 host_cpu_ticks=204
+server=candidate trial=1 operation=write clients=4 size=1048576 operations=512 elapsed_ms=533.604 mib_per_second=959.51 p50_us=4012.66 p95_us=5042.10 p99_us=5590.05 host_cpu_ticks=185
+window=1 trial=2 order=candidate managed go
+server=candidate trial=2 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=2 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=2 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=2 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=2 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=2 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=2 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=2 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=2 operation=read clients=4 size=4096 operations=16384 elapsed_ms=343.222 mib_per_second=186.47 p50_us=70.54 p95_us=129.15 p99_us=222.58 host_cpu_ticks=332
+server=candidate trial=2 operation=write clients=4 size=4096 operations=16384 elapsed_ms=344.818 mib_per_second=185.61 p50_us=71.10 p95_us=136.43 p99_us=230.00 host_cpu_ticks=284
+server=candidate trial=2 operation=read clients=4 size=1048576 operations=512 elapsed_ms=561.109 mib_per_second=912.48 p50_us=4026.58 p95_us=6104.49 p99_us=6697.81 host_cpu_ticks=208
+server=candidate trial=2 operation=write clients=4 size=1048576 operations=512 elapsed_ms=532.060 mib_per_second=962.30 p50_us=4000.52 p95_us=5187.43 p99_us=5908.01 host_cpu_ticks=189
+server=managed trial=2 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=2 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=2 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=2 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=2 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=2 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=2 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=2 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=2 operation=read clients=4 size=4096 operations=16384 elapsed_ms=316.305 mib_per_second=202.34 p50_us=66.53 p95_us=117.58 p99_us=172.47 host_cpu_ticks=369
+server=managed trial=2 operation=write clients=4 size=4096 operations=16384 elapsed_ms=294.051 mib_per_second=217.65 p50_us=63.56 p95_us=111.94 p99_us=153.63 host_cpu_ticks=301
+server=managed trial=2 operation=read clients=4 size=1048576 operations=512 elapsed_ms=540.921 mib_per_second=946.53 p50_us=3870.94 p95_us=5751.17 p99_us=7359.34 host_cpu_ticks=200
+server=managed trial=2 operation=write clients=4 size=1048576 operations=512 elapsed_ms=552.454 mib_per_second=926.77 p50_us=4164.05 p95_us=5182.64 p99_us=5992.26 host_cpu_ticks=192
+server=go trial=2 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=2 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=2 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=2 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=2 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=2 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=2 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=2 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=2 operation=read clients=4 size=4096 operations=16384 elapsed_ms=259.048 mib_per_second=247.06 p50_us=57.69 p95_us=92.60 p99_us=136.09 host_cpu_ticks=120
+server=go trial=2 operation=write clients=4 size=4096 operations=16384 elapsed_ms=267.485 mib_per_second=239.27 p50_us=59.71 p95_us=94.37 p99_us=141.55 host_cpu_ticks=118
+server=go trial=2 operation=read clients=4 size=1048576 operations=512 elapsed_ms=814.693 mib_per_second=628.46 p50_us=5729.74 p95_us=8747.61 p99_us=10919.83 host_cpu_ticks=322
+server=go trial=2 operation=write clients=4 size=1048576 operations=512 elapsed_ms=776.853 mib_per_second=659.07 p50_us=5722.43 p95_us=8328.54 p99_us=8833.48 host_cpu_ticks=318
+window=1 trial=3 order=managed candidate go
+server=managed trial=3 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=3 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=3 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=3 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=3 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=3 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=3 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=3 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=3 operation=read clients=4 size=4096 operations=16384 elapsed_ms=294.283 mib_per_second=217.48 p50_us=63.12 p95_us=110.23 p99_us=152.43 host_cpu_ticks=357
+server=managed trial=3 operation=write clients=4 size=4096 operations=16384 elapsed_ms=294.006 mib_per_second=217.68 p50_us=63.30 p95_us=112.61 p99_us=166.54 host_cpu_ticks=302
+server=managed trial=3 operation=read clients=4 size=1048576 operations=512 elapsed_ms=549.783 mib_per_second=931.28 p50_us=3834.83 p95_us=6135.86 p99_us=7353.96 host_cpu_ticks=203
+server=managed trial=3 operation=write clients=4 size=1048576 operations=512 elapsed_ms=547.690 mib_per_second=934.83 p50_us=4128.21 p95_us=5137.69 p99_us=5899.01 host_cpu_ticks=197
+server=candidate trial=3 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=3 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=3 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=3 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=3 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=3 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=3 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=3 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=3 operation=read clients=4 size=4096 operations=16384 elapsed_ms=301.741 mib_per_second=212.10 p50_us=64.10 p95_us=111.07 p99_us=155.29 host_cpu_ticks=348
+server=candidate trial=3 operation=write clients=4 size=4096 operations=16384 elapsed_ms=285.339 mib_per_second=224.29 p50_us=61.68 p95_us=107.33 p99_us=153.76 host_cpu_ticks=300
+server=candidate trial=3 operation=read clients=4 size=1048576 operations=512 elapsed_ms=656.100 mib_per_second=780.37 p50_us=4137.41 p95_us=7130.46 p99_us=8724.70 host_cpu_ticks=194
+server=candidate trial=3 operation=write clients=4 size=1048576 operations=512 elapsed_ms=548.693 mib_per_second=933.13 p50_us=4068.60 p95_us=5198.15 p99_us=6120.81 host_cpu_ticks=183
+server=go trial=3 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=3 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=3 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=3 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=3 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=3 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=3 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=3 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=3 operation=read clients=4 size=4096 operations=16384 elapsed_ms=264.070 mib_per_second=242.36 p50_us=58.57 p95_us=96.94 p99_us=135.86 host_cpu_ticks=117
+server=go trial=3 operation=write clients=4 size=4096 operations=16384 elapsed_ms=248.003 mib_per_second=258.06 p50_us=56.78 p95_us=82.33 p99_us=118.53 host_cpu_ticks=113
+server=go trial=3 operation=read clients=4 size=1048576 operations=512 elapsed_ms=840.216 mib_per_second=609.37 p50_us=5802.43 p95_us=8906.14 p99_us=10555.57 host_cpu_ticks=325
+server=go trial=3 operation=write clients=4 size=1048576 operations=512 elapsed_ms=798.689 mib_per_second=641.05 p50_us=5804.96 p95_us=8467.14 p99_us=8998.33 host_cpu_ticks=315
+window=1 trial=4 order=go candidate managed
+server=go trial=4 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=4 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=4 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=4 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=4 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=4 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=4 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=4 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=4 operation=read clients=4 size=4096 operations=16384 elapsed_ms=254.324 mib_per_second=251.65 p50_us=56.52 p95_us=91.42 p99_us=132.24 host_cpu_ticks=116
+server=go trial=4 operation=write clients=4 size=4096 operations=16384 elapsed_ms=251.904 mib_per_second=254.06 p50_us=57.23 p95_us=84.13 p99_us=127.20 host_cpu_ticks=112
+server=go trial=4 operation=read clients=4 size=1048576 operations=512 elapsed_ms=847.087 mib_per_second=604.42 p50_us=5872.14 p95_us=9537.02 p99_us=11659.83 host_cpu_ticks=325
+server=go trial=4 operation=write clients=4 size=1048576 operations=512 elapsed_ms=811.167 mib_per_second=631.19 p50_us=5808.20 p95_us=8745.02 p99_us=9939.53 host_cpu_ticks=315
+server=candidate trial=4 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=4 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=4 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=4 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=4 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=4 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=4 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=4 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=4 operation=read clients=4 size=4096 operations=16384 elapsed_ms=281.327 mib_per_second=227.49 p50_us=61.45 p95_us=106.86 p99_us=152.71 host_cpu_ticks=337
+server=candidate trial=4 operation=write clients=4 size=4096 operations=16384 elapsed_ms=277.897 mib_per_second=230.30 p50_us=61.03 p95_us=101.78 p99_us=144.00 host_cpu_ticks=305
+server=candidate trial=4 operation=read clients=4 size=1048576 operations=512 elapsed_ms=543.362 mib_per_second=942.28 p50_us=3891.45 p95_us=5888.79 p99_us=7083.26 host_cpu_ticks=200
+server=candidate trial=4 operation=write clients=4 size=1048576 operations=512 elapsed_ms=533.260 mib_per_second=960.13 p50_us=4009.20 p95_us=5006.33 p99_us=5676.14 host_cpu_ticks=188
+server=managed trial=4 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=4 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=4 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=4 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=4 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=4 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=4 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=4 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=4 operation=read clients=4 size=4096 operations=16384 elapsed_ms=286.275 mib_per_second=223.56 p50_us=61.76 p95_us=107.33 p99_us=153.69 host_cpu_ticks=340
+server=managed trial=4 operation=write clients=4 size=4096 operations=16384 elapsed_ms=270.545 mib_per_second=236.56 p50_us=59.80 p95_us=100.12 p99_us=141.76 host_cpu_ticks=286
+server=managed trial=4 operation=read clients=4 size=1048576 operations=512 elapsed_ms=551.819 mib_per_second=927.84 p50_us=3906.18 p95_us=5909.27 p99_us=7171.66 host_cpu_ticks=217
+server=managed trial=4 operation=write clients=4 size=1048576 operations=512 elapsed_ms=632.536 mib_per_second=809.44 p50_us=4262.97 p95_us=6095.77 p99_us=7089.65 host_cpu_ticks=205
+window=1 trial=5 order=candidate go managed
+server=candidate trial=5 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=5 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=5 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=5 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=5 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=5 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=5 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=5 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=5 operation=read clients=4 size=4096 operations=16384 elapsed_ms=293.470 mib_per_second=218.08 p50_us=63.91 p95_us=108.80 p99_us=148.68 host_cpu_ticks=343
+server=candidate trial=5 operation=write clients=4 size=4096 operations=16384 elapsed_ms=312.011 mib_per_second=205.12 p50_us=66.18 p95_us=121.85 p99_us=182.76 host_cpu_ticks=317
+server=candidate trial=5 operation=read clients=4 size=1048576 operations=512 elapsed_ms=567.293 mib_per_second=902.53 p50_us=3977.90 p95_us=6199.04 p99_us=7175.79 host_cpu_ticks=214
+server=candidate trial=5 operation=write clients=4 size=1048576 operations=512 elapsed_ms=598.179 mib_per_second=855.93 p50_us=4446.53 p95_us=5929.62 p99_us=7024.40 host_cpu_ticks=207
+server=go trial=5 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=5 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=5 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=5 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=5 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=5 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=5 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=5 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=5 operation=read clients=4 size=4096 operations=16384 elapsed_ms=253.232 mib_per_second=252.73 p50_us=56.66 p95_us=90.76 p99_us=128.32 host_cpu_ticks=117
+server=go trial=5 operation=write clients=4 size=4096 operations=16384 elapsed_ms=254.660 mib_per_second=251.32 p50_us=57.37 p95_us=86.36 p99_us=124.21 host_cpu_ticks=114
+server=go trial=5 operation=read clients=4 size=1048576 operations=512 elapsed_ms=820.583 mib_per_second=623.95 p50_us=5735.93 p95_us=9018.67 p99_us=11043.55 host_cpu_ticks=324
+server=go trial=5 operation=write clients=4 size=1048576 operations=512 elapsed_ms=805.464 mib_per_second=635.66 p50_us=5812.58 p95_us=8660.68 p99_us=9239.47 host_cpu_ticks=330
+server=managed trial=5 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=5 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=5 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=5 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=5 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=5 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=5 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=5 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=5 operation=read clients=4 size=4096 operations=16384 elapsed_ms=302.952 mib_per_second=211.25 p50_us=65.22 p95_us=112.47 p99_us=160.82 host_cpu_ticks=369
+server=managed trial=5 operation=write clients=4 size=4096 operations=16384 elapsed_ms=334.130 mib_per_second=191.54 p50_us=71.84 p95_us=131.80 p99_us=191.02 host_cpu_ticks=318
+server=managed trial=5 operation=read clients=4 size=1048576 operations=512 elapsed_ms=532.781 mib_per_second=960.99 p50_us=3871.24 p95_us=5635.40 p99_us=6887.87 host_cpu_ticks=206
+server=managed trial=5 operation=write clients=4 size=1048576 operations=512 elapsed_ms=552.576 mib_per_second=926.57 p50_us=4165.16 p95_us=5089.67 p99_us=6161.65 host_cpu_ticks=193
+window=1 trial=6 order=managed go candidate
+server=managed trial=6 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=6 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=6 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=6 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=6 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=6 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=6 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=6 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=6 operation=read clients=4 size=4096 operations=16384 elapsed_ms=308.213 mib_per_second=207.65 p50_us=65.47 p95_us=114.97 p99_us=160.90 host_cpu_ticks=351
+server=managed trial=6 operation=write clients=4 size=4096 operations=16384 elapsed_ms=295.537 mib_per_second=216.55 p50_us=62.85 p95_us=112.05 p99_us=151.77 host_cpu_ticks=307
+server=managed trial=6 operation=read clients=4 size=1048576 operations=512 elapsed_ms=533.509 mib_per_second=959.68 p50_us=3836.68 p95_us=5653.65 p99_us=6474.38 host_cpu_ticks=210
+server=managed trial=6 operation=write clients=4 size=1048576 operations=512 elapsed_ms=544.951 mib_per_second=939.53 p50_us=4105.49 p95_us=5271.56 p99_us=5986.79 host_cpu_ticks=191
+server=go trial=6 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=6 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=6 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=6 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=6 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=6 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=6 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=6 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=6 operation=read clients=4 size=4096 operations=16384 elapsed_ms=243.332 mib_per_second=263.01 p50_us=55.27 p95_us=83.52 p99_us=122.19 host_cpu_ticks=115
+server=go trial=6 operation=write clients=4 size=4096 operations=16384 elapsed_ms=251.284 mib_per_second=254.69 p50_us=56.96 p95_us=85.66 p99_us=123.62 host_cpu_ticks=112
+server=go trial=6 operation=read clients=4 size=1048576 operations=512 elapsed_ms=856.183 mib_per_second=598.00 p50_us=5802.30 p95_us=9135.06 p99_us=11141.11 host_cpu_ticks=322
+server=go trial=6 operation=write clients=4 size=1048576 operations=512 elapsed_ms=801.267 mib_per_second=638.99 p50_us=5814.13 p95_us=8507.05 p99_us=9097.92 host_cpu_ticks=314
+server=candidate trial=6 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=6 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=6 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=6 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=6 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=6 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=6 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=6 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=6 operation=read clients=4 size=4096 operations=16384 elapsed_ms=278.095 mib_per_second=230.14 p50_us=59.95 p95_us=106.55 p99_us=154.12 host_cpu_ticks=344
+server=candidate trial=6 operation=write clients=4 size=4096 operations=16384 elapsed_ms=274.618 mib_per_second=233.05 p50_us=59.99 p95_us=100.50 p99_us=144.30 host_cpu_ticks=284
+server=candidate trial=6 operation=read clients=4 size=1048576 operations=512 elapsed_ms=635.179 mib_per_second=806.07 p50_us=4127.48 p95_us=6975.75 p99_us=9321.81 host_cpu_ticks=205
+server=candidate trial=6 operation=write clients=4 size=1048576 operations=512 elapsed_ms=532.482 mib_per_second=961.54 p50_us=4020.20 p95_us=4918.64 p99_us=6213.61 host_cpu_ticks=186
+window=1 end=2026-11-26T07:42:55Z loadavg="4.47 2.48 2.26 1/3895 1505472"
+
+window=2 start=2026-11-26T07:42:55Z loadavg="4.47 2.48 2.26 1/3895 1505474"
+window=2 trial=7 order=managed go candidate
+server=managed trial=7 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=7 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=7 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=7 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=7 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=7 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=7 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=7 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=7 operation=read clients=4 size=4096 operations=16384 elapsed_ms=292.886 mib_per_second=218.51 p50_us=62.37 p95_us=109.98 p99_us=153.37 host_cpu_ticks=350
+server=managed trial=7 operation=write clients=4 size=4096 operations=16384 elapsed_ms=285.284 mib_per_second=224.34 p50_us=61.22 p95_us=105.94 p99_us=154.37 host_cpu_ticks=294
+server=managed trial=7 operation=read clients=4 size=1048576 operations=512 elapsed_ms=530.337 mib_per_second=965.42 p50_us=3770.91 p95_us=5954.03 p99_us=7383.72 host_cpu_ticks=200
+server=managed trial=7 operation=write clients=4 size=1048576 operations=512 elapsed_ms=543.277 mib_per_second=942.43 p50_us=4100.78 p95_us=4993.59 p99_us=5645.02 host_cpu_ticks=194
+server=go trial=7 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=7 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=7 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=7 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=7 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=7 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=7 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=7 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=7 operation=read clients=4 size=4096 operations=16384 elapsed_ms=248.445 mib_per_second=257.60 p50_us=55.82 p95_us=88.15 p99_us=125.55 host_cpu_ticks=116
+server=go trial=7 operation=write clients=4 size=4096 operations=16384 elapsed_ms=255.065 mib_per_second=250.92 p50_us=57.67 p95_us=88.10 p99_us=125.20 host_cpu_ticks=113
+server=go trial=7 operation=read clients=4 size=1048576 operations=512 elapsed_ms=801.534 mib_per_second=638.78 p50_us=5705.07 p95_us=8736.17 p99_us=10510.29 host_cpu_ticks=320
+server=go trial=7 operation=write clients=4 size=1048576 operations=512 elapsed_ms=785.481 mib_per_second=651.83 p50_us=5732.33 p95_us=8462.02 p99_us=9220.88 host_cpu_ticks=320
+server=candidate trial=7 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=7 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=7 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=7 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=7 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=7 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=7 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=7 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=7 operation=read clients=4 size=4096 operations=16384 elapsed_ms=280.969 mib_per_second=227.78 p50_us=60.57 p95_us=107.37 p99_us=154.09 host_cpu_ticks=349
+server=candidate trial=7 operation=write clients=4 size=4096 operations=16384 elapsed_ms=277.857 mib_per_second=230.33 p50_us=60.22 p95_us=100.81 p99_us=141.50 host_cpu_ticks=289
+server=candidate trial=7 operation=read clients=4 size=1048576 operations=512 elapsed_ms=552.411 mib_per_second=926.85 p50_us=3920.92 p95_us=6057.52 p99_us=7058.49 host_cpu_ticks=205
+server=candidate trial=7 operation=write clients=4 size=1048576 operations=512 elapsed_ms=537.308 mib_per_second=952.90 p50_us=4040.82 p95_us=5009.23 p99_us=5915.79 host_cpu_ticks=192
+window=2 trial=8 order=candidate go managed
+server=candidate trial=8 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=8 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=8 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=8 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=8 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=8 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=8 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=8 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=8 operation=read clients=4 size=4096 operations=16384 elapsed_ms=278.541 mib_per_second=229.77 p50_us=60.01 p95_us=106.04 p99_us=153.79 host_cpu_ticks=348
+server=candidate trial=8 operation=write clients=4 size=4096 operations=16384 elapsed_ms=281.963 mib_per_second=226.98 p50_us=61.38 p95_us=104.95 p99_us=148.56 host_cpu_ticks=290
+server=candidate trial=8 operation=read clients=4 size=1048576 operations=512 elapsed_ms=510.528 mib_per_second=1002.88 p50_us=3689.32 p95_us=5108.85 p99_us=6064.96 host_cpu_ticks=195
+server=candidate trial=8 operation=write clients=4 size=1048576 operations=512 elapsed_ms=526.715 mib_per_second=972.06 p50_us=3986.42 p95_us=4890.07 p99_us=5744.35 host_cpu_ticks=187
+server=go trial=8 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=8 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=8 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=8 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=8 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=8 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=8 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=8 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=8 operation=read clients=4 size=4096 operations=16384 elapsed_ms=243.536 mib_per_second=262.79 p50_us=55.19 p95_us=83.58 p99_us=121.19 host_cpu_ticks=115
+server=go trial=8 operation=write clients=4 size=4096 operations=16384 elapsed_ms=260.320 mib_per_second=245.85 p50_us=58.54 p95_us=90.86 p99_us=128.52 host_cpu_ticks=114
+server=go trial=8 operation=read clients=4 size=1048576 operations=512 elapsed_ms=832.542 mib_per_second=614.98 p50_us=5751.79 p95_us=8883.55 p99_us=11326.69 host_cpu_ticks=322
+server=go trial=8 operation=write clients=4 size=1048576 operations=512 elapsed_ms=778.008 mib_per_second=658.09 p50_us=5689.32 p95_us=8297.38 p99_us=8917.50 host_cpu_ticks=311
+server=managed trial=8 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=8 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=8 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=8 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=8 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=8 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=8 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=8 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=8 operation=read clients=4 size=4096 operations=16384 elapsed_ms=289.730 mib_per_second=220.90 p50_us=62.37 p95_us=105.53 p99_us=144.80 host_cpu_ticks=340
+server=managed trial=8 operation=write clients=4 size=4096 operations=16384 elapsed_ms=286.367 mib_per_second=223.49 p50_us=61.62 p95_us=108.80 p99_us=154.34 host_cpu_ticks=295
+server=managed trial=8 operation=read clients=4 size=1048576 operations=512 elapsed_ms=518.853 mib_per_second=986.79 p50_us=3722.34 p95_us=5388.73 p99_us=6771.58 host_cpu_ticks=198
+server=managed trial=8 operation=write clients=4 size=1048576 operations=512 elapsed_ms=550.787 mib_per_second=929.58 p50_us=4141.20 p95_us=5200.90 p99_us=6242.35 host_cpu_ticks=195
+window=2 trial=9 order=go candidate managed
+server=go trial=9 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=9 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=9 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=9 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=9 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=9 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=9 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=9 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=9 operation=read clients=4 size=4096 operations=16384 elapsed_ms=247.902 mib_per_second=258.17 p50_us=55.71 p95_us=87.48 p99_us=126.37 host_cpu_ticks=114
+server=go trial=9 operation=write clients=4 size=4096 operations=16384 elapsed_ms=254.264 mib_per_second=251.71 p50_us=57.59 p95_us=87.71 p99_us=122.54 host_cpu_ticks=114
+server=go trial=9 operation=read clients=4 size=1048576 operations=512 elapsed_ms=835.388 mib_per_second=612.89 p50_us=5753.93 p95_us=9269.48 p99_us=11622.18 host_cpu_ticks=322
+server=go trial=9 operation=write clients=4 size=1048576 operations=512 elapsed_ms=817.653 mib_per_second=626.18 p50_us=5785.80 p95_us=8603.96 p99_us=9383.53 host_cpu_ticks=312
+server=candidate trial=9 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=9 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=9 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=9 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=9 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=9 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=9 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=9 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=9 operation=read clients=4 size=4096 operations=16384 elapsed_ms=292.348 mib_per_second=218.92 p50_us=62.46 p95_us=108.95 p99_us=150.05 host_cpu_ticks=337
+server=candidate trial=9 operation=write clients=4 size=4096 operations=16384 elapsed_ms=278.264 mib_per_second=230.00 p50_us=60.85 p95_us=102.51 p99_us=145.92 host_cpu_ticks=291
+server=candidate trial=9 operation=read clients=4 size=1048576 operations=512 elapsed_ms=544.714 mib_per_second=939.94 p50_us=3943.94 p95_us=5643.01 p99_us=6947.52 host_cpu_ticks=206
+server=candidate trial=9 operation=write clients=4 size=1048576 operations=512 elapsed_ms=585.058 mib_per_second=875.13 p50_us=4266.08 p95_us=6194.18 p99_us=7589.56 host_cpu_ticks=190
+server=managed trial=9 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=9 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=9 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=9 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=9 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=9 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=9 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=9 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=9 operation=read clients=4 size=4096 operations=16384 elapsed_ms=292.672 mib_per_second=218.67 p50_us=63.12 p95_us=108.36 p99_us=149.79 host_cpu_ticks=338
+server=managed trial=9 operation=write clients=4 size=4096 operations=16384 elapsed_ms=275.729 mib_per_second=232.11 p50_us=60.64 p95_us=102.71 p99_us=148.08 host_cpu_ticks=294
+server=managed trial=9 operation=read clients=4 size=1048576 operations=512 elapsed_ms=532.982 mib_per_second=960.63 p50_us=3883.08 p95_us=5271.84 p99_us=6907.90 host_cpu_ticks=213
+server=managed trial=9 operation=write clients=4 size=1048576 operations=512 elapsed_ms=547.268 mib_per_second=935.56 p50_us=4121.33 p95_us=5188.35 p99_us=5894.63 host_cpu_ticks=193
+window=2 trial=10 order=managed candidate go
+server=managed trial=10 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=10 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=10 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=10 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=10 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=10 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=10 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=10 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=10 operation=read clients=4 size=4096 operations=16384 elapsed_ms=293.481 mib_per_second=218.07 p50_us=63.08 p95_us=111.37 p99_us=154.61 host_cpu_ticks=366
+server=managed trial=10 operation=write clients=4 size=4096 operations=16384 elapsed_ms=279.634 mib_per_second=228.87 p50_us=60.80 p95_us=104.03 p99_us=144.38 host_cpu_ticks=293
+server=managed trial=10 operation=read clients=4 size=1048576 operations=512 elapsed_ms=563.571 mib_per_second=908.49 p50_us=3989.63 p95_us=6239.01 p99_us=7115.26 host_cpu_ticks=218
+server=managed trial=10 operation=write clients=4 size=1048576 operations=512 elapsed_ms=618.039 mib_per_second=828.43 p50_us=4575.73 p95_us=6410.10 p99_us=7603.52 host_cpu_ticks=200
+server=candidate trial=10 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=10 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=10 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=10 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=10 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=10 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=10 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=10 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=10 operation=read clients=4 size=4096 operations=16384 elapsed_ms=298.276 mib_per_second=214.57 p50_us=64.74 p95_us=112.84 p99_us=160.00 host_cpu_ticks=363
+server=candidate trial=10 operation=write clients=4 size=4096 operations=16384 elapsed_ms=309.081 mib_per_second=207.07 p50_us=66.86 p95_us=116.44 p99_us=168.30 host_cpu_ticks=322
+server=candidate trial=10 operation=read clients=4 size=1048576 operations=512 elapsed_ms=531.622 mib_per_second=963.09 p50_us=3770.18 p95_us=5714.85 p99_us=6924.94 host_cpu_ticks=195
+server=candidate trial=10 operation=write clients=4 size=1048576 operations=512 elapsed_ms=548.826 mib_per_second=932.90 p50_us=4097.88 p95_us=5062.98 p99_us=6132.75 host_cpu_ticks=190
+server=go trial=10 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=10 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=10 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=10 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=10 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=10 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=10 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=10 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=10 operation=read clients=4 size=4096 operations=16384 elapsed_ms=267.613 mib_per_second=239.15 p50_us=59.85 p95_us=95.70 p99_us=135.47 host_cpu_ticks=121
+server=go trial=10 operation=write clients=4 size=4096 operations=16384 elapsed_ms=265.546 mib_per_second=241.01 p50_us=59.51 p95_us=92.44 p99_us=132.15 host_cpu_ticks=122
+server=go trial=10 operation=read clients=4 size=1048576 operations=512 elapsed_ms=848.393 mib_per_second=603.49 p50_us=5840.20 p95_us=9198.61 p99_us=11082.85 host_cpu_ticks=324
+server=go trial=10 operation=write clients=4 size=1048576 operations=512 elapsed_ms=806.181 mib_per_second=635.09 p50_us=5781.24 p95_us=8555.08 p99_us=9055.20 host_cpu_ticks=315
+window=2 trial=11 order=candidate managed go
+server=candidate trial=11 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=11 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=11 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=11 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=11 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=11 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=11 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=11 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=11 operation=read clients=4 size=4096 operations=16384 elapsed_ms=283.507 mib_per_second=225.74 p50_us=61.42 p95_us=106.33 p99_us=149.83 host_cpu_ticks=361
+server=candidate trial=11 operation=write clients=4 size=4096 operations=16384 elapsed_ms=287.659 mib_per_second=222.49 p50_us=62.01 p95_us=111.10 p99_us=156.28 host_cpu_ticks=305
+server=candidate trial=11 operation=read clients=4 size=1048576 operations=512 elapsed_ms=540.662 mib_per_second=946.99 p50_us=3858.51 p95_us=5748.52 p99_us=6896.90 host_cpu_ticks=206
+server=candidate trial=11 operation=write clients=4 size=1048576 operations=512 elapsed_ms=532.978 mib_per_second=960.64 p50_us=3993.88 p95_us=5028.33 p99_us=5769.33 host_cpu_ticks=190
+server=managed trial=11 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=11 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=11 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=11 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=11 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=11 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=11 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=11 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=11 operation=read clients=4 size=4096 operations=16384 elapsed_ms=289.317 mib_per_second=221.21 p50_us=62.77 p95_us=108.21 p99_us=151.72 host_cpu_ticks=349
+server=managed trial=11 operation=write clients=4 size=4096 operations=16384 elapsed_ms=288.988 mib_per_second=221.46 p50_us=62.29 p95_us=112.72 p99_us=159.97 host_cpu_ticks=309
+server=managed trial=11 operation=read clients=4 size=1048576 operations=512 elapsed_ms=561.276 mib_per_second=912.21 p50_us=3897.69 p95_us=6234.63 p99_us=7106.15 host_cpu_ticks=214
+server=managed trial=11 operation=write clients=4 size=1048576 operations=512 elapsed_ms=547.842 mib_per_second=934.58 p50_us=4125.64 p95_us=5216.81 p99_us=6064.47 host_cpu_ticks=189
+server=go trial=11 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=11 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=11 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=11 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=11 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=11 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=11 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=11 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=11 operation=read clients=4 size=4096 operations=16384 elapsed_ms=248.524 mib_per_second=257.52 p50_us=55.86 p95_us=88.39 p99_us=125.29 host_cpu_ticks=115
+server=go trial=11 operation=write clients=4 size=4096 operations=16384 elapsed_ms=255.079 mib_per_second=250.90 p50_us=56.59 p95_us=81.71 p99_us=121.49 host_cpu_ticks=112
+server=go trial=11 operation=read clients=4 size=1048576 operations=512 elapsed_ms=822.214 mib_per_second=622.71 p50_us=5725.96 p95_us=9032.64 p99_us=10595.68 host_cpu_ticks=321
+server=go trial=11 operation=write clients=4 size=1048576 operations=512 elapsed_ms=823.355 mib_per_second=621.85 p50_us=5764.76 p95_us=8607.43 p99_us=9338.11 host_cpu_ticks=315
+window=2 trial=12 order=go managed candidate
+server=go trial=12 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=12 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=12 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=go trial=12 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=12 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=go trial=12 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=go trial=12 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=go trial=12 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=go trial=12 operation=read clients=4 size=4096 operations=16384 elapsed_ms=244.306 mib_per_second=261.97 p50_us=55.33 p95_us=84.85 p99_us=122.23 host_cpu_ticks=114
+server=go trial=12 operation=write clients=4 size=4096 operations=16384 elapsed_ms=257.862 mib_per_second=248.19 p50_us=58.20 p95_us=90.16 p99_us=125.20 host_cpu_ticks=114
+server=go trial=12 operation=read clients=4 size=1048576 operations=512 elapsed_ms=834.604 mib_per_second=613.46 p50_us=5732.23 p95_us=8923.08 p99_us=10556.46 host_cpu_ticks=320
+server=go trial=12 operation=write clients=4 size=1048576 operations=512 elapsed_ms=793.319 mib_per_second=645.39 p50_us=5861.69 p95_us=8311.38 p99_us=8904.01 host_cpu_ticks=328
+server=managed trial=12 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=12 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=12 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=managed trial=12 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=12 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=managed trial=12 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=managed trial=12 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=managed trial=12 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=managed trial=12 operation=read clients=4 size=4096 operations=16384 elapsed_ms=278.954 mib_per_second=229.43 p50_us=60.75 p95_us=105.97 p99_us=153.18 host_cpu_ticks=346
+server=managed trial=12 operation=write clients=4 size=4096 operations=16384 elapsed_ms=279.433 mib_per_second=229.04 p50_us=61.08 p95_us=100.41 p99_us=141.52 host_cpu_ticks=285
+server=managed trial=12 operation=read clients=4 size=1048576 operations=512 elapsed_ms=542.948 mib_per_second=943.00 p50_us=3869.14 p95_us=5852.88 p99_us=7044.65 host_cpu_ticks=210
+server=managed trial=12 operation=write clients=4 size=1048576 operations=512 elapsed_ms=584.883 mib_per_second=875.39 p50_us=4222.98 p95_us=5804.93 p99_us=6737.11 host_cpu_ticks=222
+server=candidate trial=12 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=12 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=4208 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=12 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=4176 flags=0x0001 session_id_match=true
+server=candidate trial=12 probe_size=4096 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=12 handshake_requests=0000,0001,0001,transform,transform handshake_replies=0000:0x00000000:signed=false,0001:0xc0000016:signed=false,0001:0x00000000:signed=true,transform,transform negotiated_dialect=0x0302 server_capabilities=0x00000044 session_flags=0x0004
+server=candidate trial=12 command=WRITE request=fd534d42 reply=fd534d42 request_original_bytes=1048688 reply_original_bytes=80 flags=0x0001 session_id_match=true
+server=candidate trial=12 command=READ request=fd534d42 reply=fd534d42 request_original_bytes=113 reply_original_bytes=1048656 flags=0x0001 session_id_match=true
+server=candidate trial=12 probe_size=1048576 dialect=0x0302 cipher=AES-128-CCM plaintext_readback=match
+server=candidate trial=12 operation=read clients=4 size=4096 operations=16384 elapsed_ms=292.815 mib_per_second=218.57 p50_us=63.28 p95_us=110.96 p99_us=161.92 host_cpu_ticks=349
+server=candidate trial=12 operation=write clients=4 size=4096 operations=16384 elapsed_ms=300.317 mib_per_second=213.11 p50_us=65.09 p95_us=117.25 p99_us=163.02 host_cpu_ticks=319
+server=candidate trial=12 operation=read clients=4 size=1048576 operations=512 elapsed_ms=551.545 mib_per_second=928.30 p50_us=3855.25 p95_us=5673.32 p99_us=7665.55 host_cpu_ticks=203
+server=candidate trial=12 operation=write clients=4 size=1048576 operations=512 elapsed_ms=600.213 mib_per_second=853.03 p50_us=4458.14 p95_us=5891.73 p99_us=7265.53 host_cpu_ticks=189
+window=2 end=2026-11-26T07:45:53Z loadavg="5.33 3.76 2.79 4/4123 1511952"
+
+Release transport tests and framing measurements on CPUs 8-15
+revision=898b880d92238e1287f5c79912388e7ecbb5a436 transport tests and --measure-copies
+PASS Coalesced and empty frames
+PASS Writable stream frame borrows the payload slice
+PASS Writable pipe frame isolates caller-supplied storage
+PASS Writable segmented frame copies the payload once
+PASS Buffered frame after a borrowed body with the writer open
+PASS Buffered frame after an assembled body with the writer open
+PASS Fragmented frame with slow consumer and a small pipe threshold
+PASS Large frame round trip with pipe backpressure
+PASS Pipe buffers stay leased until the frame is disposed
+PASS Cancellation during header and body reads
+PASS Cancellation during a blocked write
+PASS Required and optional EOF during header and body reads
+PASS Invalid frame type and error recovery
+PASS Streams batch small frames and write large payloads directly
+PASS Server and client length boundaries
+PASS Socket half-close
+PASS Disposal with pending read and outstanding frame
+boundary | payload bytes | copied payload bytes | stream writes
+stream write | 256 | 256 | 1
+stream write | 131072 | 0 | 2
+two coalesced pipe reads | 768 | 0 | -
+fragmented pipe read | 4096 | 4096 | -
+revision=770423cc2339f2548d402845f625a0ad2d7440f7 transport tests and --measure-copies
+PASS Coalesced and empty frames
+PASS Writable stream frame borrows the payload slice
+PASS Writable pipe frame isolates caller-supplied storage
+PASS Writable segmented frame copies the payload once
+PASS Buffered frame after a borrowed body with the writer open
+PASS Buffered frame after an assembled body with the writer open
+PASS Fragmented frame with slow consumer and a small pipe threshold
+PASS Large frame round trip with pipe backpressure
+PASS Pipe buffers stay leased until the frame is disposed
+PASS Cancellation during header and body reads
+PASS Cancellation during a blocked write
+PASS Required and optional EOF during header and body reads
+PASS Invalid frame type and error recovery
+PASS Streams batch small frames and write large payloads directly
+PASS Server and client length boundaries
+PASS Socket half-close
+PASS Disposal with pending read and outstanding frame
+boundary | payload bytes | copied payload bytes | stream writes
+stream write | 256 | 256 | 1
+stream write | 131072 | 0 | 2
+two coalesced pipe reads | 768 | 0 | -
+fragmented pipe read | 4096 | 4096 | -
+revision=898b880d92238e1287f5c79912388e7ecbb5a436 framing_allocation_trial=1
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1300 | False
+256 | 10000 | 224.0 | 982 | True
+4096 | 10000 | 64.0 | 872 | False
+4096 | 10000 | 224.0 | 996 | True
+131072 | 2000 | 832.6 | 12484 | False
+131072 | 2000 | 944.1 | 10499 | True
+revision=770423cc2339f2548d402845f625a0ad2d7440f7 framing_allocation_trial=1
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1327 | False
+256 | 10000 | 224.0 | 995 | True
+4096 | 10000 | 64.0 | 804 | False
+4096 | 10000 | 224.0 | 1020 | True
+131072 | 2000 | 496.1 | 16910 | False
+131072 | 2000 | 979.7 | 12309 | True
+revision=770423cc2339f2548d402845f625a0ad2d7440f7 framing_allocation_trial=2
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1356 | False
+256 | 10000 | 224.0 | 1014 | True
+4096 | 10000 | 64.0 | 827 | False
+4096 | 10000 | 224.0 | 1036 | True
+131072 | 2000 | 563.7 | 16194 | False
+131072 | 2000 | 944.1 | 12107 | True
+revision=898b880d92238e1287f5c79912388e7ecbb5a436 framing_allocation_trial=2
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1333 | False
+256 | 10000 | 224.0 | 1014 | True
+4096 | 10000 | 64.0 | 824 | False
+4096 | 10000 | 224.0 | 1021 | True
+131072 | 2000 | 563.7 | 16320 | False
+131072 | 2000 | 944.1 | 12295 | True
+revision=898b880d92238e1287f5c79912388e7ecbb5a436 framing_allocation_trial=3
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1346 | False
+256 | 10000 | 224.0 | 1048 | True
+4096 | 10000 | 64.0 | 827 | False
+4096 | 10000 | 224.0 | 1055 | True
+131072 | 2000 | 528.9 | 28433 | False
+131072 | 2000 | 944.1 | 12076 | True
+revision=770423cc2339f2548d402845f625a0ad2d7440f7 framing_allocation_trial=3
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1338 | False
+256 | 10000 | 224.0 | 1020 | True
+4096 | 10000 | 64.0 | 823 | False
+4096 | 10000 | 224.0 | 1030 | True
+131072 | 2000 | 594.4 | 16375 | False
+131072 | 2000 | 944.1 | 12261 | True
+revision=770423cc2339f2548d402845f625a0ad2d7440f7 framing_allocation_trial=4
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1332 | False
+256 | 10000 | 224.0 | 1019 | True
+4096 | 10000 | 64.0 | 894 | False
+4096 | 10000 | 224.0 | 1016 | True
+131072 | 2000 | 496.1 | 16826 | False
+131072 | 2000 | 944.1 | 12156 | True
+revision=898b880d92238e1287f5c79912388e7ecbb5a436 framing_allocation_trial=4
+payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation
+256 | 10000 | 64.0 | 1271 | False
+256 | 10000 | 224.0 | 948 | True
+4096 | 10000 | 64.0 | 774 | False
+4096 | 10000 | 224.0 | 967 | True
+131072 | 2000 | 630.3 | 16031 | False
+131072 | 2000 | 946.1 | 11471 | True
+
+mpstat -P ALL 1 (100 minus %idle, means across CPU groups)
+utc,window,all,cpus_8_15,cpus_24_31
+07:39:57,1,19.28,63.352,4.526
+07:39:58,1,24.46,74.188,2.277
+07:39:59,1,12.93,39.631,1.259
+07:40:00,1,6.20,17.215,0.876
+07:40:01,1,4.31,13.477,0.371
+07:40:02,1,4.44,13.499,0.000
+07:40:03,1,6.42,18.371,0.500
+07:40:04,1,11.59,38.453,1.214
+07:40:05,1,11.08,39.205,0.251
+07:40:06,1,4.25,14.836,0.125
+07:40:07,1,4.66,13.621,0.000
+07:40:08,1,4.69,12.841,0.622
+07:40:09,1,9.81,36.356,0.000
+07:40:10,1,16.54,64.453,0.249
+07:40:11,1,18.33,37.789,4.330
+07:40:12,1,17.30,26.514,11.196
+07:40:13,1,19.48,25.960,6.939
+07:40:14,1,27.06,40.596,8.598
+07:40:15,1,24.23,43.664,0.379
+07:40:16,1,5.13,16.159,0.374
+07:40:17,1,4.74,14.035,0.500
+07:40:18,1,8.69,28.967,0.250
+07:40:19,1,19.39,56.225,3.131
+07:40:20,1,19.21,47.660,5.195
+07:40:21,1,9.31,21.684,2.120
+07:40:22,1,11.09,20.652,4.163
+07:40:23,1,10.70,34.066,0.252
+07:40:24,1,9.65,32.429,1.463
+07:40:25,1,6.90,24.336,0.126
+07:40:26,1,4.62,15.018,0.371
+07:40:27,1,15.25,28.465,5.305
+07:40:28,1,23.43,56.403,5.936
+07:40:29,1,35.22,60.474,17.840
+07:40:30,1,27.62,40.445,12.614
+07:40:31,1,20.49,24.983,11.026
+07:40:32,1,21.46,38.568,3.805
+07:40:33,1,19.36,41.080,4.178
+07:40:34,1,10.36,38.082,1.000
+07:40:35,1,6.44,14.139,1.376
+07:40:36,1,13.13,16.365,2.006
+07:40:37,1,16.70,39.062,6.723
+07:40:38,1,21.67,64.584,5.569
+07:40:39,1,11.99,33.619,2.908
+07:40:40,1,9.53,21.189,2.900
+07:40:41,1,5.42,15.126,1.981
+07:40:42,1,10.87,34.675,3.180
+07:40:43,1,14.18,42.685,3.104
+07:40:44,1,7.28,16.317,2.735
+07:40:45,1,10.44,18.096,5.949
+07:40:46,1,14.07,24.304,4.405
+07:40:47,1,16.86,45.047,5.544
+07:40:48,1,5.85,17.071,0.883
+07:40:49,1,5.07,17.841,0.623
+07:40:50,1,4.16,13.680,1.231
+07:40:51,1,4.40,14.086,0.500
+07:40:52,1,11.10,40.631,0.250
+07:40:53,1,9.43,31.236,0.250
+07:40:54,1,8.51,27.231,1.004
+07:40:55,1,14.87,17.740,2.904
+07:40:56,1,26.18,31.831,17.859
+07:40:57,1,29.33,36.525,9.797
+07:40:58,1,37.03,52.310,5.305
+07:40:59,1,31.64,56.178,6.627
+07:41:00,1,26.30,26.253,0.880
+07:41:01,1,6.07,17.143,0.125
+07:41:02,1,7.04,24.914,1.126
+07:41:03,1,9.39,31.017,1.376
+07:41:04,1,9.45,34.506,0.986
+07:41:05,1,8.39,18.010,4.696
+07:41:06,1,8.48,21.554,1.509
+07:41:07,1,10.32,38.006,0.250
+07:41:08,1,15.75,61.670,0.250
+07:41:09,1,8.11,29.215,0.252
+07:41:10,1,4.34,15.841,0.000
+07:41:11,1,8.60,17.008,0.499
+07:41:12,1,10.24,37.267,0.376
+07:41:13,1,11.21,39.751,0.630
+07:41:14,1,4.72,14.185,1.334
+07:41:15,1,4.72,12.210,0.505
+07:41:16,1,4.59,16.483,0.376
+07:41:17,1,9.63,39.050,0.247
+07:41:18,1,5.57,17.090,0.125
+07:41:19,1,4.04,14.156,0.000
+07:41:20,1,3.69,13.338,0.000
+07:41:21,1,4.38,14.791,0.249
+07:41:22,1,11.11,42.720,0.747
+07:41:23,1,13.00,36.570,1.311
+07:41:24,1,5.50,19.176,0.250
+07:41:25,1,4.26,13.288,0.000
+07:41:26,1,4.03,12.951,0.249
+07:41:27,1,5.26,16.381,0.125
+07:41:28,1,10.84,39.405,2.265
+07:41:29,1,4.50,14.415,0.126
+07:41:30,1,4.69,17.006,0.125
+07:41:31,1,4.84,14.130,0.500
+07:41:32,1,3.93,12.872,0.980
+07:41:33,1,12.06,41.438,0.774
+07:41:34,1,9.63,32.920,0.500
+07:41:35,1,7.08,25.460,0.375
+07:41:36,1,4.21,13.836,0.126
+07:41:37,1,4.42,13.278,0.250
+07:41:38,1,8.41,27.575,0.504
+07:41:39,1,12.87,50.320,0.249
+07:41:40,1,12.87,50.195,1.179
+07:41:41,1,7.25,20.755,1.674
+07:41:42,1,4.32,15.505,0.125
+07:41:43,1,10.00,33.766,0.999
+07:41:44,1,9.38,34.797,1.014
+07:41:45,1,5.88,21.136,0.124
+07:41:46,1,4.12,14.399,0.374
+07:41:47,1,7.22,24.759,0.379
+07:41:48,1,13.50,50.957,0.377
+07:41:49,1,12.04,47.949,0.375
+07:41:50,1,6.29,22.235,1.351
+07:41:51,1,4.79,15.186,1.784
+07:41:52,1,7.74,29.035,0.375
+07:41:53,1,9.91,32.292,1.004
+07:41:54,1,8.11,30.467,0.125
+07:41:55,1,13.88,21.250,4.877
+07:41:56,1,18.03,27.101,6.455
+07:41:57,1,24.74,48.983,2.273
+07:41:58,1,24.73,66.127,4.195
+07:41:59,1,13.56,30.260,1.338
+07:42:00,1,8.09,16.544,0.874
+07:42:01,1,7.53,15.379,0.374
+07:42:02,1,16.78,38.519,2.505
+07:42:03,1,21.86,43.860,1.131
+07:42:04,1,15.72,19.801,1.013
+07:42:05,1,13.60,15.806,0.759
+07:42:06,1,12.01,15.398,3.309
+07:42:07,1,16.99,39.329,0.998
+07:42:08,1,14.65,21.059,1.889
+07:42:09,1,14.28,21.300,4.310
+07:42:10,1,10.86,23.058,2.250
+07:42:11,1,14.35,17.401,3.159
+07:42:12,1,25.86,44.161,5.690
+07:42:13,1,21.62,35.945,8.096
+07:42:14,1,21.20,32.992,10.999
+07:42:15,1,20.22,27.076,9.918
+07:42:16,1,17.20,20.466,15.548
+07:42:17,1,21.71,36.469,15.294
+07:42:18,1,21.72,54.444,7.324
+07:42:19,1,22.92,58.070,3.945
+07:42:20,1,16.19,28.921,5.188
+07:42:21,1,12.36,16.640,7.767
+07:42:22,1,12.82,20.562,7.613
+07:42:23,1,16.51,34.559,4.165
+07:42:24,1,18.41,38.616,5.140
+07:42:25,1,14.28,15.744,2.898
+07:42:26,1,9.46,17.720,2.123
+07:42:27,1,13.87,38.491,1.002
+07:42:28,1,15.86,62.739,1.225
+07:42:29,1,7.74,29.019,0.377
+07:42:30,1,4.65,16.922,0.000
+07:42:31,1,4.76,15.721,0.497
+07:42:32,1,9.85,36.650,0.635
+07:42:33,1,10.20,38.862,0.125
+07:42:34,1,4.03,13.721,0.376
+07:42:35,1,4.18,13.400,0.997
+07:42:36,1,5.23,20.111,0.000
+07:42:37,1,8.12,33.246,0.000
+07:42:38,1,4.73,17.558,0.379
+07:42:39,1,4.14,13.026,1.782
+07:42:40,1,3.83,13.615,0.379
+07:42:41,1,5.23,18.625,0.250
+07:42:42,1,10.34,37.955,1.932
+07:42:43,1,10.16,38.999,0.000
+07:42:44,1,4.38,15.530,0.252
+07:42:45,1,3.90,13.724,0.126
+07:42:46,1,3.71,13.357,0.247
+07:42:47,1,9.79,34.556,0.249
+07:42:48,1,15.67,63.370,0.506
+07:42:49,1,8.29,29.405,1.417
+07:42:50,1,5.30,19.447,0.375
+07:42:51,1,4.43,15.761,0.000
+07:42:52,1,9.32,35.087,0.126
+07:42:53,1,10.29,38.762,0.250
+07:42:54,1,5.13,16.010,0.126
+07:42:55,1,4.46,14.192,0.250
+07:42:56,2,7.73,27.511,1.666
+07:42:57,2,12.35,49.458,0.000
+07:42:58,2,12.15,48.337,0.125
+07:42:59,2,5.57,20.875,0.000
+07:43:00,2,4.34,15.275,0.249
+07:43:01,2,8.16,30.887,0.250
+07:43:02,2,9.00,32.035,0.966
+07:43:03,2,7.55,26.115,2.054
+07:43:04,2,4.23,14.194,0.250
+07:43:05,2,4.25,13.905,0.251
+07:43:06,2,6.93,27.280,0.619
+07:43:07,2,6.62,26.134,0.000
+07:43:08,2,4.63,16.790,0.251
+07:43:09,2,3.84,13.201,0.375
+07:43:10,2,4.18,13.711,0.000
+07:43:11,2,7.80,28.727,1.227
+07:43:12,2,8.03,30.271,0.252
+07:43:13,2,10.15,38.774,0.499
+07:43:14,2,3.81,13.541,0.126
+07:43:15,2,3.99,13.739,0.251
+07:43:16,2,4.64,17.221,0.000
+07:43:17,2,10.64,40.296,1.252
+07:43:18,2,14.59,59.366,0.000
+07:43:19,2,12.19,29.949,1.355
+07:43:20,2,16.29,25.209,2.790
+07:43:21,2,32.18,38.776,22.693
+07:43:22,2,34.94,42.634,5.572
+07:43:23,2,30.88,42.095,0.500
+07:43:24,2,20.95,16.943,1.753
+07:43:25,2,25.31,17.259,8.980
+07:43:26,2,29.68,37.718,0.630
+07:43:27,2,34.97,62.099,2.688
+07:43:28,2,14.54,30.189,1.574
+07:43:29,2,5.12,18.490,0.124
+07:43:30,2,4.25,15.114,0.000
+07:43:31,2,8.94,33.606,0.000
+07:43:32,2,10.29,39.791,0.251
+07:43:33,2,4.59,13.606,0.126
+07:43:34,2,3.62,12.394,0.000
+07:43:35,2,4.70,16.939,0.249
+07:43:36,2,9.49,38.825,1.223
+07:43:37,2,4.34,14.435,1.101
+07:43:38,2,4.32,16.060,0.000
+07:43:39,2,4.37,13.449,0.497
+07:43:40,2,3.75,13.114,0.125
+07:43:41,2,11.01,42.568,0.000
+07:43:42,2,9.44,35.580,0.252
+07:43:43,2,5.48,19.461,0.000
+07:43:44,2,3.68,13.220,0.000
+07:43:45,2,4.14,13.492,0.869
+07:43:46,2,8.43,32.244,0.252
+07:43:47,2,14.13,57.324,0.000
+07:43:48,2,15.06,40.935,5.156
+07:43:49,2,5.44,19.201,0.252
+07:43:50,2,4.71,15.807,0.374
+07:43:51,2,9.63,34.046,2.172
+07:43:52,2,10.29,37.964,0.501
+07:43:53,2,4.88,17.627,0.377
+07:43:54,2,4.00,13.630,0.501
+07:43:55,2,4.26,14.718,0.000
+07:43:56,2,9.10,38.291,0.371
+07:43:57,2,4.32,15.592,0.000
+07:43:58,2,4.50,16.498,0.000
+07:43:59,2,3.90,13.388,0.124
+07:44:00,2,3.72,13.262,0.000
+07:44:01,2,9.82,36.794,0.626
+07:44:02,2,9.05,31.432,1.950
+07:44:03,2,8.23,30.636,0.126
+07:44:04,2,3.72,13.516,0.125
+07:44:05,2,4.35,13.502,0.627
+07:44:06,2,5.73,21.964,0.251
+07:44:07,2,11.38,45.959,0.000
+07:44:08,2,12.61,50.599,0.000
+07:44:09,2,7.37,25.508,0.250
+07:44:10,2,14.79,23.887,5.394
+07:44:11,2,22.64,35.898,11.532
+07:44:12,2,26.60,45.254,13.396
+07:44:13,2,31.02,44.284,15.116
+07:44:14,2,27.43,31.176,28.235
+07:44:15,2,22.02,22.807,18.977
+07:44:16,2,29.66,39.017,7.189
+07:44:17,2,32.84,62.366,1.006
+07:44:18,2,11.72,29.457,0.499
+07:44:19,2,9.58,16.394,0.980
+07:44:20,2,7.43,15.230,0.251
+07:44:21,2,13.36,37.292,0.372
+07:44:22,2,13.24,38.639,0.627
+07:44:23,2,9.03,14.176,0.249
+07:44:24,2,12.78,13.335,0.500
+07:44:25,2,19.37,36.866,5.156
+07:44:26,2,23.92,59.679,8.106
+07:44:27,2,25.75,44.139,11.040
+07:44:28,2,28.60,33.381,25.016
+07:44:29,2,36.40,49.691,27.604
+07:44:30,2,33.84,41.347,20.713
+07:44:31,2,30.69,43.222,27.422
+07:44:32,2,33.44,45.777,21.630
+07:44:33,2,17.53,20.471,10.124
+07:44:34,2,15.42,21.366,2.771
+07:44:35,2,18.91,42.981,3.519
+07:44:36,2,32.23,62.124,14.530
+07:44:37,2,18.97,33.540,7.040
+07:44:38,2,11.96,16.330,1.620
+07:44:39,2,12.74,17.230,5.680
+07:44:40,2,19.16,39.229,4.454
+07:44:41,2,18.96,40.999,5.424
+07:44:42,2,11.94,15.848,2.490
+07:44:43,2,13.55,16.580,4.535
+07:44:44,2,13.39,20.365,5.223
+07:44:45,2,19.84,42.781,10.906
+07:44:46,2,13.63,20.186,14.633
+07:44:47,2,12.00,17.775,6.307
+07:44:48,2,11.27,13.445,4.033
+07:44:49,2,8.02,13.556,1.751
+07:44:50,2,14.49,40.748,1.133
+07:44:51,2,12.48,31.405,1.124
+07:44:52,2,7.52,26.353,0.250
+07:44:53,2,4.71,13.571,1.600
+07:44:54,2,3.90,13.575,0.373
+07:44:55,2,6.98,26.462,0.000
+07:44:56,2,13.66,52.920,0.376
+07:44:57,2,12.41,49.332,0.250
+07:44:58,2,6.70,21.576,1.127
+07:44:59,2,4.47,15.659,0.124
+07:45:00,2,8.71,32.239,0.377
+07:45:01,2,9.64,32.464,2.131
+07:45:02,2,6.97,25.913,0.494
+07:45:03,2,3.94,13.390,0.629
+07:45:04,2,6.45,24.336,0.126
+07:45:05,2,13.49,51.045,2.136
+07:45:06,2,12.50,49.926,0.375
+07:45:07,2,6.32,23.215,0.000
+07:45:08,2,4.82,16.099,0.502
+07:45:09,2,7.53,27.049,0.995
+07:45:10,2,8.31,29.316,0.628
+07:45:11,2,9.22,34.240,0.251
+07:45:12,2,3.93,13.936,0.125
+07:45:13,2,4.29,14.171,0.498
+07:45:14,2,6.70,27.375,0.250
+07:45:15,2,6.92,25.444,0.375
+07:45:16,2,4.58,16.898,0.250
+07:45:17,2,3.87,13.206,0.125
+07:45:18,2,3.93,13.282,1.105
+07:45:19,2,7.19,26.691,0.373
+07:45:20,2,8.05,30.101,0.124
+07:45:21,2,11.48,40.790,0.372
+07:45:22,2,4.18,13.520,0.127
+07:45:23,2,4.07,13.634,0.624
+07:45:24,2,3.95,13.813,0.000
+07:45:25,2,5.95,23.833,0.000
+07:45:26,2,7.39,29.284,0.746
+07:45:27,2,4.81,17.201,0.729
+07:45:28,2,3.84,13.344,0.250
+07:45:29,2,3.75,12.890,0.247
+07:45:30,2,7.51,23.099,2.020
+07:45:31,2,17.48,38.406,1.756
+07:45:32,2,28.00,47.097,3.926
+07:45:33,2,17.37,17.910,10.414
+07:45:34,2,19.68,29.805,10.309
+07:45:35,2,21.80,14.179,18.681
+07:45:36,2,15.83,36.258,0.127
+07:45:37,2,18.86,63.266,0.620
+07:45:38,2,10.95,29.727,0.124
+07:45:39,2,8.92,19.034,0.249
+07:45:40,2,7.77,15.281,0.252
+07:45:41,2,15.57,35.420,1.006
+07:45:42,2,20.66,45.005,1.009
+07:45:43,2,15.92,17.435,4.719
+07:45:44,2,13.65,17.765,2.890
+07:45:45,2,14.27,32.562,1.785
+07:45:46,2,19.96,51.970,3.671
+07:45:47,2,22.95,52.550,4.539
+07:45:48,2,15.79,23.970,13.640
+07:45:49,2,12.73,17.766,7.604
+07:45:50,2,21.57,38.199,20.205
+07:45:51,2,22.63,39.703,20.383
+07:45:52,2,19.50,36.822,14.519
+07:45:53,2,15.78,25.753,11.336
+
+pidstat -u 2 (peak two-second samples for concurrent compiler and VM)
+utc,window,process,cpu_percent
+07:40:56,1,VBCSCompiler,174.00
+07:42:16,1,qemu-system-x86,230.00
+07:43:22,2,VBCSCompiler,270.00
+07:45:52,2,qemu-system-x86,223.00

@@ -4,6 +4,7 @@ set -euo pipefail
 mode=ntlm-auth
 client_options=()
 signing_policy=
+candidate_revision=
 if [[ ${1:-} == --encrypted ]]; then
     mode=encrypted
     client_options=(-encrypt)
@@ -16,9 +17,11 @@ elif [[ ${1:-} == --signed ]]; then
     signing_policy=signing-enabled
     shift
 fi
-if { [[ -n $signing_policy ]] && (( $# != 4 )); } ||
-    { [[ -z $signing_policy ]] && (( $# < 2 || $# > 3 )); }; then
-    echo "Usage: $0 [--encrypted] GO_SERVER_CHECKOUT GO_CLIENT_CHECKOUT [MANAGED_REVISION]" >&2
+if (( $# < 2 || $# > 4 )) ||
+    { [[ -n $signing_policy ]] && (( $# != 4 )); } ||
+    { [[ -z $signing_policy && $mode != encrypted ]] && (( $# == 4 )); }; then
+    echo "Usage: $0 GO_SERVER_CHECKOUT GO_CLIENT_CHECKOUT [MANAGED_REVISION]" >&2
+    echo "       $0 --encrypted GO_SERVER_CHECKOUT GO_CLIENT_CHECKOUT [MANAGED_REVISION [CANDIDATE_REVISION]]" >&2
     echo "       $0 (--signed|--signing-required) GO_SERVER_CHECKOUT GO_CLIENT_CHECKOUT BASELINE_REVISION CANDIDATE_REVISION" >&2
     exit 2
 fi
@@ -26,7 +29,7 @@ fi
 performance_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 repo_dir=$(git -C "$performance_dir" rev-parse --show-toplevel)
 managed_revision=$(git -C "$repo_dir" rev-parse --verify "${3:-HEAD}^{commit}")
-if [[ -n $signing_policy ]]; then
+if (( $# == 4 )); then
     candidate_revision=$(git -C "$repo_dir" rev-parse --verify "$4^{commit}")
 fi
 server_revision=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
@@ -49,7 +52,7 @@ mkdir "$work/go-server" "$work/go-client" "$work/managed"
 git -C "$1" archive "$server_revision" | tar -x -C "$work/go-server"
 git -C "$2" archive "$client_revision" | tar -x -C "$work/go-client"
 git -C "$repo_dir" archive "$managed_revision" | tar -x -C "$work/managed"
-if [[ -n $signing_policy ]]; then
+if [[ -n $candidate_revision ]]; then
     mkdir "$work/candidate"
     git -C "$repo_dir" archive "$candidate_revision" | tar -x -C "$work/candidate"
 fi
@@ -58,6 +61,9 @@ printf 'go_server_revision=%s go_client_revision=%s managed_revision=%s\n' \
     "$server_revision" "$client_revision" "$managed_revision"
 if [[ $mode == encrypted ]]; then
     printf 'mode=required-encryption dialect=0x0302 fixture=loopback-localdisk auth=NTLMv2\n'
+    if [[ -n $candidate_revision ]]; then
+        printf 'candidate_revision=%s clock_ticks_per_second=%s\n' "$candidate_revision" "$(getconf CLK_TCK)"
+    fi
 elif [[ -n $signing_policy ]]; then
     printf 'mode=%s dialect=0x0302 fixture=loopback-localdisk auth=NTLMv2 candidate_revision=%s clock_ticks_per_second=%s\n' \
         "$signing_policy" "$candidate_revision" "$(getconf CLK_TCK)"
@@ -74,7 +80,7 @@ dotnet --list-runtimes
 (
     cd "$work/go-server"
     GOTOOLCHAIN=go1.26.0 go build -mod=readonly -trimpath -o "$work/server" "./examples/$mode"
-    if [[ $mode == encrypted ]]; then
+    if [[ $mode == encrypted && -z $candidate_revision ]]; then
         GOTOOLCHAIN=go1.26.0 go build -mod=readonly -trimpath -o "$work/server-311" \
             "$performance_dir/Reference/encrypted_server_311.go"
     fi
@@ -84,7 +90,7 @@ dotnet --list-runtimes
     GOTOOLCHAIN=go1.22.2 go build -mod=readonly -trimpath -o "$work/client" "$performance_dir"/GoReadWrite/*.go
 )
 dotnet build "$work/managed/src/Smb.Host/Smb.Host.csproj" -c Release -p:RestoreLockedMode=true -o "$work/host"
-if [[ -n $signing_policy ]]; then
+if [[ -n $candidate_revision ]]; then
     dotnet build "$work/candidate/src/Smb.Host/Smb.Host.csproj" -c Release -p:RestoreLockedMode=true -o "$work/candidate-host"
 fi
 
@@ -92,7 +98,7 @@ run_case() {
     local server=$1 trial=$2 endpoint=$3 operation=$4 size=$5 warmup=$6 count=$7 measurement
     local -a args=("${client_options[@]}" -addr "$endpoint" -clients 4 -operation "$operation" -size "$size")
     "$work/client" "${args[@]}" -count "$warmup" >/dev/null
-    if [[ -n $signing_policy ]]; then
+    if [[ -n $candidate_revision ]]; then
         local before after
         before=$(server_cpu_ticks)
         measurement=$("$work/client" "${args[@]}" -count "$count")
@@ -241,6 +247,27 @@ if [[ -n $signing_policy ]]; then
 fi
 
 if [[ $mode == encrypted ]]; then
+    if [[ -n $candidate_revision ]]; then
+        orders=('go managed candidate' 'candidate managed go' 'managed candidate go'
+            'go candidate managed' 'candidate go managed' 'managed go candidate')
+        for window in 1 2; do
+            printf '\nwindow=%s start=%s loadavg="%s"\n' "$window" "$(date -u +%FT%TZ)" "$(cat /proc/loadavg)"
+            for index in "${!orders[@]}"; do
+                trial=$(( (window - 1) * ${#orders[@]} + index + 1 ))
+                order_index=$index
+                if (( window == 2 )); then
+                    order_index=$(( ${#orders[@]} - 1 - index ))
+                fi
+                read -r -a order <<< "${orders[order_index]}"
+                printf 'window=%s trial=%s order=%s\n' "$window" "$trial" "${order[*]}"
+                for server in "${order[@]}"; do
+                    run_server "$server" "$trial"
+                done
+            done
+            printf 'window=%s end=%s loadavg="%s"\n' "$window" "$(date -u +%FT%TZ)" "$(cat /proc/loadavg)"
+        done
+        exit
+    fi
     run_dialect_probe go
     run_dialect_probe managed
 fi

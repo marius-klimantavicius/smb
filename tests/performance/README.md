@@ -44,6 +44,8 @@ Throughput and latency columns show medians of five trials. Parentheses give the
 
 ## Encryption-required reads and writes
 
+For the paired comparison of the two managed receive paths against pinned Go, see [encrypted transfers with the writable frame lease at `770423c`](encrypted-frame-lease-770423c.md).
+
 ```sh
 tests/performance/run-read-write.sh --encrypted /path/to/go-smb-server /path/to/go-smb2 a9f0f279468503f68658b1c9907058a45c30b6b0
 ```
