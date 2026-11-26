@@ -16,6 +16,8 @@
 
 [Standalone client sequential I/O at `23a347e`](standalone-read-write-23a347e.md) compares the public `SmbFile.Read` and `Write` paths against `1ce3bd3` on one managed disk share.
 
+[Local backend reads at `8f99ea7`](local-backend-read-8f99ea7.md) compares standalone reads and non-overlapping same-file copy against `b161bc7` on Linux.
+
 ## Separate authenticated reads and writes
 
 Run from this repository on Linux with Git, Go and the .NET 10 SDK. The Go checkouts must contain the commits pinned in the porting plan. The runner builds clean Git snapshots, starts one server at a time on an OS-assigned loopback port, and removes its temporary builds and shares at exit. The managed revision defaults to `HEAD`.
