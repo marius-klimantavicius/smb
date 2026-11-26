@@ -41,7 +41,7 @@ type portCloseFailureHandle struct {
 
 func (h *portCloseFailureHandle) Stat(ctx context.Context) (vfs.FileInfo, error) {
 	h.statCalls++
-	if h.statCalls == 2 && strings.Contains(h.path, "stat") {
+	if (h.statCalls == 1 && strings.HasPrefix(h.path, "open-stat")) || (h.statCalls == 2 && strings.Contains(h.path, "stat")) {
 		return vfs.FileInfo{}, fs.ErrNotExist
 	}
 	return h.Handle.Stat(ctx)
@@ -57,6 +57,31 @@ func (h *portCloseFailureHandle) Close(ctx context.Context) error {
 		return fs.ErrExist
 	}
 	return h.Handle.Close(ctx)
+}
+
+func TestPortCreateStatFailure(t *testing.T) {
+	session, tree, send := openBackendFixture(t, portCloseFailureBackend{newMemBackend()})
+	for index, name := range []string{"open-stat", "open-stat-close"} {
+		first := uint64(3 + 4*index)
+		request := buildCreate(session, tree, name, wire.FileCreate)
+		binary.LittleEndian.PutUint32(request[wire.HeaderSize+40:], wire.FileDeleteOnClose)
+		reply := send(request, first, wire.StatusObjectNameNotFound)
+		if !bytes.Equal(reply, []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+			t.Fatalf("%s: CREATE error body %x", name, reply)
+		}
+		// The backend created the entry. Stat failed before the server registered a file ID
+		// or delete-on-close, and Close recorded its callback before returning.
+		reply = send(buildCreate(session, tree, name, wire.FileOpen), first+1, wire.StatusSuccess)
+		id := [16]byte(reply[64:80])
+		if n := binary.LittleEndian.Uint32(id[12:]); n != uint32(index+1) {
+			t.Fatalf("%s: next file counter %d, want %d", name, n, index+1)
+		}
+		reply = send(buildRead(session, tree, id, 4, 1), first+2, wire.StatusSuccess)
+		if len(reply) != 17 || reply[16] != 1 {
+			t.Fatalf("%s: expected one Close callback, read %x", name, reply)
+		}
+		send(buildClose(session, tree, id), first+3, wire.StatusSuccess)
+	}
 }
 
 func TestPortBackendCloseErrors(t *testing.T) {

@@ -1,6 +1,7 @@
 package vfs_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -201,6 +202,81 @@ func TestPortPipeReadStatus(t *testing.T) {
 	}
 	if n, err := handle.Read(ctx, 0, buffer); n != 0 || !errors.Is(err, io.EOF) {
 		t.Fatalf("closed pipe read = %d, %v", n, err)
+	}
+}
+
+func TestPortPipeHandlerReplacement(t *testing.T) {
+	ctx := t.Context()
+	backend := vfs.NewPipeBackend()
+	open := func() vfs.Handle {
+		t.Helper()
+		h, err := backend.Open(ctx, vfs.OpenOptions{Path: `\PIPE\service`, Disposition: vfs.DispositionOpen})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	originalCalls, replacementCalls := 0, 0
+	reply := []byte{10, 20}
+	backend.Register("service", func(input []byte) []byte {
+		if !bytes.Equal(input, []byte{7}) {
+			t.Fatalf("original callback received %v", input)
+		}
+		originalCalls++
+		return reply
+	})
+	original := open()
+	info, err := original.Stat(ctx)
+	if err != nil || info.Name != "service" || info.Size != 0 || info.IsDir || info.Attributes != 0 ||
+		info.CreationTime.IsZero() || info.LastWrite.Before(info.CreationTime) ||
+		info.LastAccess.Before(info.LastWrite) || info.ChangeTime.Before(info.LastAccess) {
+		t.Fatalf("initial stat = %+v, %v", info, err)
+	}
+	request := []byte{7}
+	if n, err := original.Write(ctx, 17, request); n != 1 || err != nil {
+		t.Fatalf("write = %d, %v", n, err)
+	}
+	backend.Register("service", func(input []byte) []byte {
+		replacementCalls++
+		input[0]++
+		return input
+	})
+	replacement := open()
+	request[0] = 8
+	if got := replacement.(vfs.PipeProcessor).ProcessPipe(ctx, request); !bytes.Equal(got, []byte{9}) || request[0] != 8 {
+		t.Fatalf("direct reply = %v, caller input = %v", got, request)
+	}
+	if err := replacement.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	read := func(offset int64, size int, want []byte) {
+		t.Helper()
+		out := make([]byte, size)
+		n, err := original.Read(ctx, offset, out)
+		if n != len(want) || err != nil || !bytes.Equal(out[:n], want) {
+			t.Fatalf("read at %d = %d, %v into %v, want %v", offset, n, err, out, want)
+		}
+	}
+	if originalCalls != 0 || replacementCalls != 1 {
+		t.Fatalf("callback counts before queued read = %d, %d", originalCalls, replacementCalls)
+	}
+	read(99, 0, nil)
+	if originalCalls != 1 {
+		t.Fatalf("original callback count after empty read = %d", originalCalls)
+	}
+	read(64, 1, []byte{10})
+	reply[1] = 21
+	read(3, 1, []byte{21})
+	read(0, 1, nil)
+	if originalCalls != 1 || replacementCalls != 1 {
+		t.Fatalf("final callback counts = %d, %d", originalCalls, replacementCalls)
+	}
+	if err := original.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := original.Stat(ctx); err != nil || got != info {
+		t.Fatalf("stat after close = %+v, %v, want %+v", got, err, info)
 	}
 }
 

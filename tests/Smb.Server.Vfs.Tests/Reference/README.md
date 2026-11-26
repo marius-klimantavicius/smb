@@ -17,11 +17,13 @@ dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
 Copy `ordinary_operations_test.go` into `smb/vfs` in the pinned checkout. Run the Go test from that checkout and run the managed test from this repository's root. Both commands inherit a zero umask so the test can distinguish a directory requested with mode `0755` from one requested with mode `0777`.
 
 ```sh
-(umask 000; GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPort(LocalReadAndMkdir|PipeReadStatus|MissingPipeNames|LocalPatternDiagnostic)$' -v ./smb/vfs)
+(umask 000; GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPort(LocalReadAndMkdir|PipeReadStatus|PipeHandlerReplacement|MissingPipeNames|LocalPatternDiagnostic)$' -v ./smb/vfs)
 (umask 000; dotnet run --project tests/Smb.Server.Vfs.Tests -c Release)
 ```
 
 The fixtures cover local reads that fill the buffer, reads that return bytes with EOF, zero-length reads and writes, pipe reads before and after close, quoted names in failed pipe lookups and directory search errors, nonrecursive directory opens, recursive mkdir and removal, and the directory listing after close. They also verify that a partial same-file copy writes the available data before reporting EOF. The managed fixture checks that replacing the original directory with an out-of-share link still denies enumeration and directory creation.
+
+Replacing a registered pipe handler affects future opens. A write queued on an existing handle still reaches the original handler when a zero-length read triggers it. Subsequent reads consume the returned buffer in order across different offsets and see changes the handler makes to unread bytes. Both queued writes and direct transactions copy the caller's input. The original handle's metadata remains available after close.
 
 Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps$' -v ./smb/vfs` in the pinned checkout to verify that access-only and creation-only metadata updates retain the filesystem's current mtime. The managed command above also tests the exact handle and listing metadata and the two partial update forms on 64-bit Linux and macOS. [Platform evidence](../../../docs/ordinary-smb-api-behavior.md#macos-evidence)
 

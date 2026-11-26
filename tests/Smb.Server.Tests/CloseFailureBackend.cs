@@ -29,7 +29,9 @@ internal sealed class CloseFailureBackend : IBackend, IRemover
         public FileInfo Stat(CancellationToken cancellationToken)
         {
             // CREATE must succeed before injecting the error in CLOSE's Stat.
-            if (++statCalls == 2 && path.Contains("stat", StringComparison.Ordinal))
+            statCalls++;
+            if ((statCalls == 1 && path.StartsWith("open-stat", StringComparison.Ordinal)) ||
+                (statCalls == 2 && path.Contains("stat", StringComparison.Ordinal)))
                 throw new FileNotFoundException();
             return inner.Stat(cancellationToken);
         }

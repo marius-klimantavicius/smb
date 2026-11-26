@@ -27,6 +27,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local backend root replacement", RootReplacement),
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
+    ("Named pipe handler replacement", PipeHandlerReplacement),
     ("Named pipe concurrent callbacks", ConcurrentPipeReads),
     ("SRVSVC Go fixtures", SrvsvcFixtures),
     ("SRVSVC share capture", SrvsvcShareCapture)
@@ -1106,6 +1107,50 @@ static void Pipes()
     Check(pipe.Read(0, output) == 0);
     Check(pipe.ReadWithResult(0, output) == new HandleReadResult(0, true));
     Check(((IPipeProcessor)pipe).ProcessPipe([1]).SequenceEqual(new byte[] { 1 }));
+}
+
+static void PipeHandlerReplacement()
+{
+    var backend = new PipeBackend();
+    int originalCalls = 0;
+    byte[] reply = [10, 20];
+    backend.Register("service", input =>
+    {
+        Check(input.AsSpan().SequenceEqual(new byte[] { 7 }));
+        originalCalls++;
+        return reply;
+    });
+    var options = new OpenOptions(@"\PIPE\service", CreateDisposition.Open);
+    var original = (IReadResultHandle)backend.Open(options);
+    var info = original.Stat();
+    Check(info.Name == "service" && info.Size == 0 && !info.IsDir && info.Attributes == 0);
+    Check(info.CreationTime != default && info.CreationTime <= info.LastWrite &&
+        info.LastWrite <= info.LastAccess && info.LastAccess <= info.ChangeTime);
+    byte[] request = [7];
+    Check(original.Write(17, request) == 1);
+
+    int replacementCalls = 0;
+    backend.Register("service", input =>
+    {
+        replacementCalls++;
+        input[0]++;
+        return input;
+    });
+    var replacement = backend.Open(options);
+    request[0] = 8;
+    var directReply = ((IPipeProcessor)replacement).ProcessPipe(request);
+    Check(directReply.AsSpan().SequenceEqual(new byte[] { 9 }) && request[0] == 8);
+    replacement.Close();
+
+    Check(originalCalls == 0 && replacementCalls == 1);
+    Check(original.ReadWithResult(99, []) == default && originalCalls == 1);
+    Span<byte> output = stackalloc byte[1];
+    Check(original.Read(64, output) == 1 && output[0] == 10);
+    reply[1] = 21;
+    Check(original.Read(3, output) == 1 && output[0] == 21);
+    Check(original.ReadWithResult(0, output) == default && originalCalls == 1 && replacementCalls == 1);
+    original.Close();
+    Check(original.Stat() == info);
 }
 
 static void ConcurrentPipeReads()
