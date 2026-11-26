@@ -47,7 +47,7 @@ replacements = {str(upstream / "smb/server" / locking_test): str(reference / loc
 
 
 if not locking_only:
-    for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go",
+    for name in ("change_notify_test.go", "directory_pages_test.go", "create_dispositions_test.go", "append_open_test.go",
                  "rename_open_test.go", "rename_delete_sharing_test.go", "file_compounds_test.go",
                  "query_info_handles_test.go", "tree_replies_test.go", "set_info_end_of_file_test.go",
                  "file_metadata_ioctl_test.go", "srvsvc_exchanges_test.go", "compound_credits_test.go", "backend_status_test.go",
@@ -182,7 +182,7 @@ if [[ -n $locking_only ]]; then
     exit
 fi
 
-disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortNamedPipeTimestamps|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl|TestPortSrvsvcExchanges|TestPortCompoundCredits'
+disk_cases='TestPortDirectoryPages|TestPortQueryInfoOpenHandles|TestPortCreateDispositions|TestPortAppendOpen|TestPortRenameOpenFile|TestPortRenameDeleteSharing|TestPortTreeReplies|TestPortNamedPipeTimestamps|TestPortSetInfoEndOfFileDisk|TestPortFileMetadataIoctl|TestPortSrvsvcExchanges|TestPortCompoundCredits'
 echo "Verifying disk and in-memory file operations against the pinned Go server."
 SMB_FIXTURE_ENDPOINT= SMB_FIXTURE_ROOT= SMB_FIXTURE_OVERLAY="$fixture/go-native.json" \
     go_test "$disk_cases|TestPortSetInfoEndOfFileMemory|TestPortNotifyDirectoryChanges|TestPortWrappedBackendStatus|TestPortShareRegistration"

@@ -98,6 +98,8 @@ On native NTFS, the Go server and managed `960d2ef` each passed all 12 cases on 
 
 For the native replay, build the Go test package described above with `GOOS=windows GOARCH=amd64 GOTOOLCHAIN=go1.26.0 go test -c -o oracle.exe ./smb/server` and publish `tests/Smb.Server.Tests` for `win-x64`. Run `oracle.exe '-test.v' '-test.run=^TestPortCreateDispositions$'` from PowerShell in the guest for the Go server. For the managed replay, start `Smb.Server.Tests.exe --serve-go-fixture <temporary-NTFS-directory>`, set `SMB_FIXTURE_ROOT` to that directory and `SMB_FIXTURE_ENDPOINT` to the printed loopback address, then run the same oracle again. The client uses the fixture's SMB connection for each operation and checks the resulting file directly on NTFS.
 
+With desired access set to `FILE_APPEND_DATA`, the Linux x64 replay returned `STATUS_OBJECT_NAME_NOT_FOUND` for an absent file opened with `FILE_OPEN_IF`. On a four-byte existing file, Go and the managed host both reported `FILE_OPENED`. Successive writes at offsets 4 and 5 returned byte counts 1 and 2. CLOSE reported EOF 7, and a new read handle and the backing file both returned `seed!é` (UTF-8). The comparison script runs this case as `TestPortAppendOpen`. [Append fixture](append_open_test.go)
+
 ## CREATE with FILE_DIRECTORY_FILE on Linux
 
 The same fixture checks all six dispositions with `FILE_DIRECTORY_FILE` set. On Linux x64 ext4, Go `d07dc723` and C# `9dd0cd6` matched in all 18 cases. Every request on an absent path left an empty directory on disk, including the four requests that returned an error. Every request on an existing directory preserved its child file and contents. [Fixture](create_dispositions_test.go)
