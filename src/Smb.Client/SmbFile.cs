@@ -57,6 +57,7 @@ public sealed partial class SmbFile : Stream
     }
 
     internal SmbFileStat InitialStat { get; }
+    internal bool OpenedThroughDirectoryAdapter { get; set; }
     internal int MaxTransactSize => share.MaximumPayload(share.Parameters.MaxTransactSize);
     private int MaxReadSize => share.MaximumPayload(share.Parameters.MaxReadSize);
     private int MaxWriteSize => share.MaximumPayload(share.Parameters.MaxWriteSize);

@@ -358,13 +358,15 @@ The copy-after-close probe also checks cleared file IDs on READ, WRITE and the r
 
 For a same-handle copy, both directions use one file ID for the resume-key request, the length query and COPYCHUNK. The scripted peer reports EOF at 11, so the clients request an 11-byte chunk from offset 3 to offset 11. A successful reply reports seven bytes copied. `STATUS_NOT_SUPPORTED` from COPYCHUNK returns `-1` with both paths naming the same file. In both cases the shared position is 11. When the resume-key request returns the same status, READ starts at offset 3, WRITE sends the two bytes at offset 5, and the final READ reports EOF at offset 7. The managed fixture also checks the `Stream.CopyToAsync` self-copy guard and verifies that a queued seek can proceed after the in-flight copy is canceled. [Go fixture](Reference/file-io-results_test.go) · [Managed fixture](CopyResultTests.cs)
 
+The directory adapter copy fixture uses a peer that supports COPYCHUNK. Go’s destination-side `ReadFrom` and managed `ReadFromWithResultAsync` copy two bytes from a `DirFS` source using READ, WRITE and the EOF READ. The source advances to 2 and the destination advances from 3 to 5. Source-side `WriteTo`, Go `io.Copy`, managed `CopyToAsync` and a direct share source passed to `ReadFrom` use the resume key, length query and COPYCHUNK. The destination stays at 3 in those cases. Passing a `DirFS` destination to `WriteTo` uses buffered I/O. When that write is denied, both clients report zero bytes copied and a write path error, with the source at 2 and the destination at 2. [Go fixture](Reference/dirfs-copy_test.go) · [Managed fixture](CopyResultTests.cs)
+
 The copy cancellation fixtures check the `-1` link error after an acknowledged COPYCHUNK batch, the count retained after buffered fallback, and each handle's position and error when a deadline expires in one of two views of the same tree. Ordinary stream cases cover an empty source, a partial SMB write acknowledgement, and a destination stream that accepts data after the SMB source's context is canceled. Managed checks cover per-call cancellation, late replies, retry and disposal. [Go fixture](Reference/copy-context_test.go) · [Managed fixture](CopyContextTests.cs)
 
 From a disposable checkout of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, set `port_root` to the managed repository root and run the fixtures.
 
 ```sh
 mkdir -p cmd/io-results-oracle
-cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,file-offset_test.go,file-io-results_test.go,context-deadline_test.go,copy-context_test.go} cmd/io-results-oracle/
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,file-offset_test.go,file-io-results_test.go,context-deadline_test.go,copy-context_test.go,dirfs-copy_test.go} cmd/io-results-oracle/
 go test -v ./cmd/io-results-oracle
 ```
 

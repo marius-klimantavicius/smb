@@ -13,7 +13,7 @@ public sealed class SmbDirectoryFileSystem
     }
 
     public Task<SmbFile> OpenAsync(string name, CancellationToken cancellationToken = default) =>
-        share.OpenAsync(ToSharePath(name), cancellationToken);
+        OpenDirectoryEntryAsync(share.OpenAsync(ToSharePath(name), cancellationToken));
 
     public Task<SmbFileStat> StatAsync(string name, CancellationToken cancellationToken = default) =>
         share.StatAsync(ToSharePath(name), cancellationToken);
@@ -31,6 +31,13 @@ public sealed class SmbDirectoryFileSystem
 
     public Task<IReadOnlyList<string>> GlobAsync(string pattern, CancellationToken cancellationToken = default) =>
         share.GlobRootedAsync(root, pattern, cancellationToken);
+
+    private static async Task<SmbFile> OpenDirectoryEntryAsync(Task<SmbFile> opening)
+    {
+        SmbFile file = await opening.ConfigureAwait(false);
+        file.OpenedThroughDirectoryAdapter = true;
+        return file;
+    }
 
     private string ToSharePath(string name) => SmbPath.CombineRoot(root, SmbPath.Normalize(name));
 }

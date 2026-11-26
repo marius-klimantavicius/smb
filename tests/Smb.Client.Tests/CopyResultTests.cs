@@ -551,7 +551,7 @@ internal static partial class ResponseBufferTests
         destination.Position = 3;
 
         Task<SmbCopyResult> copy = destination.ReadFromWithResultAsync(source, token);
-        await RespondToServerCopyAsync(peer, StatusAccessDenied, token);
+        await RespondToServerCopyAsync(peer, StatusAccessDenied, (uint)CopyData.Length, token);
         SmbCopyResult result = await copy;
         if (result.BytesCopied != -1 || result.Error is not SmbLinkException
             {
@@ -566,7 +566,7 @@ internal static partial class ResponseBufferTests
 
         source.Position = 0;
         copy = source.WriteToWithResultAsync(destination, token);
-        await RespondToServerCopyAsync(peer, StatusSuccess, token);
+        await RespondToServerCopyAsync(peer, StatusSuccess, (uint)CopyData.Length, token);
         CheckCopyResult(await copy, CopyData.Length, null);
         CheckCopyPosition(source, CopyData.Length);
         CheckCopyPosition(destination, 3);
@@ -578,7 +578,90 @@ internal static partial class ResponseBufferTests
         await close;
     }
 
-    private static async Task RespondToServerCopyAsync(Peer peer, uint status, CancellationToken token)
+    private static async Task TestDirectoryAdapterCopyDispatchAsync(CancellationToken token)
+    {
+        foreach (string mode in new[] { "adapter-read-from", "adapter-write-to", "adapter-copy-to", "share-read-from", "adapter-target" })
+        {
+            await using Peer peer = await Peer.CreateAsync(token);
+            SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+            SmbDirectoryFileSystem directory = share.DirFS("root");
+            bool adapterTarget = mode == "adapter-target";
+            Task<SmbFile> openSource = mode == "share-read-from" || adapterTarget
+                ? share.OpenAsync(@"root\source", token)
+                : directory.OpenAsync("source", token);
+            await peer.RespondCreateAsync(token, size: 2, expectedPath: @"root\source");
+            SmbFile source = await openSource;
+
+            Task<SmbFile> openDestination = adapterTarget
+                ? directory.OpenAsync("destination", token)
+                : share.OpenFileAsync("destination", SmbOpenFlags.ReadWrite, cancellationToken: token);
+            Message request = await peer.ReceiveAsync(CmdCreate, token);
+            await peer.RespondAsync(request, Peer.EncodeBody(new CreateResponse { FileId = CopyDestinationId }.Append), token);
+            SmbFile destination = await openDestination;
+            destination.Position = 3;
+
+            Task copy = mode switch
+            {
+                "adapter-copy-to" => source.CopyToAsync(destination, 2, token),
+                "adapter-write-to" or "adapter-target" => source.WriteToWithResultAsync(destination, token),
+                _ => destination.ReadFromWithResultAsync(source, token)
+            };
+
+            bool buffered = mode == "adapter-read-from" || adapterTarget;
+            if (buffered)
+            {
+                request = await peer.ReceiveReadAsync(0, 2, token);
+                await peer.RespondReadAsync(request, "ab"u8.ToArray(), token);
+                request = await peer.ReceiveWriteAsync(3, "ab"u8.ToArray(), token, CopyDestinationId);
+                if (adapterTarget)
+                {
+                    await peer.RespondErrorAsync(request, StatusAccessDenied, token);
+                }
+                else
+                {
+                    await peer.RespondAsync(request, ClientResponseWire.EncodeWrite(2, 0), token);
+                    request = await peer.ReceiveReadAsync(2, 2, token);
+                    await peer.RespondErrorAsync(request, StatusEndOfFile, token);
+                }
+            }
+            else
+            {
+                await RespondToServerCopyAsync(peer, StatusSuccess, 2, token);
+            }
+
+            await copy;
+            if (copy is Task<SmbCopyResult> counted)
+            {
+                SmbCopyResult result = await counted;
+                if (adapterTarget)
+                {
+                    if (result.BytesCopied != 0 || result.Error is not SmbPathException
+                        {
+                            Operation: "write",
+                            Path: @"root\destination",
+                            InnerException: UnauthorizedAccessException
+                        })
+                        throw new InvalidOperationException("The adapter target should receive a buffered write.", result.Error);
+                }
+                else
+                {
+                    CheckCopyResult(result, 2, null);
+                }
+            }
+
+            CheckCopyPosition(source, 2);
+            CheckCopyPosition(destination, adapterTarget ? 2 : buffered ? 5 : 3);
+            Task closeDestination = destination.CloseAsync(token);
+            request = await peer.ReceiveAsync(CmdClose, token);
+            await peer.RespondAsync(request, Peer.EncodeBody(new CloseResponse().Append), token);
+            await closeDestination;
+            Task closeSource = source.CloseAsync(token);
+            await peer.RespondCloseAsync(token);
+            await closeSource;
+        }
+    }
+
+    private static async Task RespondToServerCopyAsync(Peer peer, uint status, uint size, CancellationToken token)
     {
         Message request = await peer.ReceiveAsync(CmdIoctl, token);
         ClientIoctlRequest ioctl = ClientRequestWire.DecodeIoctl(request.Body);
@@ -590,14 +673,14 @@ internal static partial class ResponseBufferTests
 
         request = await peer.ReceiveAsync(CmdQueryInfo, token);
         byte[] info = new byte[24];
-        Put64(info.AsSpan(8), (ulong)CopyData.Length);
+        Put64(info.AsSpan(8), size);
         await peer.RespondAsync(request, ClientResponseWire.EncodeInfo(info), token);
 
         request = await peer.ReceiveAsync(CmdIoctl, token);
         ioctl = ClientRequestWire.DecodeIoctl(request.Body);
         if (ioctl.ControlCode != FSCTLSrvCopychunk || !ioctl.FileId.Equals(CopyDestinationId) ||
             !ioctl.Input.Span.SequenceEqual(ClientCopyWire.EncodeCopy(key.AsSpan(0, 24),
-                [new ClientCopyChunk(0, 3, (uint)CopyData.Length)])))
+                [new ClientCopyChunk(0, 3, size)])))
             throw new InvalidOperationException("Expected the copy chunk on the destination handle at the requested offsets.");
         if (status != StatusSuccess)
         {
@@ -607,8 +690,8 @@ internal static partial class ResponseBufferTests
 
         byte[] counts = new byte[12];
         Put32(counts, 1);
-        Put32(counts.AsSpan(4), (uint)CopyData.Length);
-        Put32(counts.AsSpan(8), (uint)CopyData.Length);
+        Put32(counts.AsSpan(4), size);
+        Put32(counts.AsSpan(8), size);
         await peer.RespondAsync(request, ClientResponseWire.EncodeIoctl(ioctl.ControlCode, ioctl.FileId, 1, null, counts), token);
     }
 

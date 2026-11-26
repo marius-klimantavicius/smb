@@ -16,7 +16,8 @@ public sealed partial class SmbFile
     public async Task<SmbCopyResult> ReadFromWithResultAsync(Stream source, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return await CopyAsync(source, this, MaxWriteSize, standalone: true, cancellationToken).ConfigureAwait(false);
+        return await CopyAsync(source, this, MaxWriteSize, standalone: true, cancellationToken, sourceIsArgument: true)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Copies from a reader that can return bytes and an error in the same call.</summary>
@@ -73,7 +74,7 @@ public sealed partial class SmbFile
     }
 
     private static async Task<SmbCopyResult> CopyAsync(Stream source, Stream destination, int bufferSize,
-        bool standalone, CancellationToken cancellationToken)
+        bool standalone, CancellationToken cancellationToken, bool sourceIsArgument = false)
     {
         SmbFile? sourceFile = source as SmbFile;
         SmbFile? destinationFile = destination as SmbFile;
@@ -84,7 +85,12 @@ public sealed partial class SmbFile
         using var streamScope = new CancellationScope(destinationContext == sourceContext ? default : destinationContext,
             sourceScope.Context);
 
-        if (sourceFile is not null && destinationFile is not null && ReferenceEquals(sourceFile.share, destinationFile.share))
+        // The Go adapter embeds *File. Its promoted copy methods use the handle as the receiver,
+        // and a *File assertion on the other operand excludes the adapter.
+        SmbFile? argumentFile = sourceIsArgument ? sourceFile : destinationFile;
+        if (sourceFile is not null && destinationFile is not null &&
+            argumentFile is { OpenedThroughDirectoryAdapter: false } &&
+            ReferenceEquals(sourceFile.share, destinationFile.share))
         {
             using var serverScope = new CancellationScope(standalone ? sourceFile.share.Context : default, streamScope.Context);
             SmbCopyResult? copied = await sourceFile.CopyOnServerAsync(destinationFile, serverScope.Context, standalone,

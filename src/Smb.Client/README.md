@@ -150,6 +150,8 @@ The pinned revision and license are recorded in the repository porting plan and 
 
 Canceling the opening share context during QUERY_DIRECTORY makes `ReadDirectoryAsync(name)` and `GlobAsync(pattern)` return a `readdir` path error immediately, as in pinned Go. The canceled context also applies to the deferred CLOSE, so the remote directory handle can stay open until tree disconnect. Canceling only the .NET per-call token keeps the share available for CLOSE, and the call waits for that cleanup before returning its original error.
 
+Calling `destination.ReadFromWithResultAsync(source)` with a source opened through `DirFS` uses buffered copying. Calling `source.WriteToWithResultAsync(destination)` or `source.CopyToAsync(destination)` on that same source can still use server-side copy to a destination opened directly on the same share, matching Go’s promoted `WriteTo` and `io.Copy`. A destination opened through `DirFS` also uses buffered copying when passed to `WriteToWithResultAsync` or `CopyToAsync`. [Copy comparison](../../tests/Smb.Client.Tests/README.md#standalone-file-io-results)
+
 ## File modes
 
 `new SmbFileStat()` represents Go's zero-valued `FileStat`. Its name is empty, both sizes and attributes are zero, and all four timestamps are midnight UTC on January 1 of year 1. Callers can supply individual constructor arguments, for example `new SmbFileStat(Name: "docs", FileAttributes: FileAttributes.Directory)`.
