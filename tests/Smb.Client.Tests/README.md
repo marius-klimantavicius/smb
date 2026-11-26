@@ -543,6 +543,17 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-file-times.go" cmd/file
 GOTOOLCHAIN=go1.26.0 go run ./cmd/file-time-vectors > "$port_root/tests/Smb.Client.Tests/Reference/file-times.tsv"
 ```
 
+The public Go `Share.Chtimes` fixture checks the 40-byte SET_INFO payload and request fields against all 11 write vectors. The managed suite checks both timestamp setters against the same bytes. Cases include both timestamps set to Go's zero time, either timestamp zero while the other is one tick from the Unix epoch, and adjacent instants on both sides of an exact 100 ns tick. All eleven wire payloads matched. For DateTimeOffset inputs, the managed test uses the equivalent 100 ns tick. [Go public API fixture](Reference/chtimes_test.go) · [Managed public API fixture](FileTimeTests.cs)
+
+Run the public API comparison and the managed checks from the disposable pinned Go checkout.
+
+```sh
+mkdir -p cmd/chtimes
+cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,chtimes_test.go,file-times.tsv} cmd/chtimes/
+GOTOOLCHAIN=go1.22.2 GOWORK=off go test -mod=readonly -count=1 -v ./cmd/chtimes -run '^TestChtimesWire$'
+dotnet run --project "$port_root/tests/Smb.Client.Tests" -c Release
+```
+
 ### Local file timestamps on Samba
 
 The public API probes read two files seeded on the Samba 4.19.5-Ubuntu filesystem. With Go 1.22.2 and .NET SDK 10.0.114 on Linux, all four timestamps and the modification-time alias agreed on Unix nanoseconds before the fix. The managed offsets were zero. After the fix, Share stat, DirFS stat, and open-handle stat agreed on nanoseconds, local clock readings and offsets in all three zones.

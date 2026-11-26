@@ -142,6 +142,8 @@ For server metadata, the `DateTimeOffset` properties use the client process's lo
 
 Use `SetTimesAsync` with `DateTimeOffset` values or pass the signed Unix nanoseconds directly to `SetTimesUnixNanosecondsAsync`. The client truncates nanoseconds toward zero when encoding the access and modification times in SMB's 100 ns units.
 
+Both timestamp arguments are written on every call. A nanosecond value of zero sets the Unix epoch. A default `DateTimeOffset` follows the pinned Go client's conversion of `time.Time{}` and writes FILETIME `0x00ac4663bed0ae15`. A caller updating one timestamp can supply the other from its last stat result. The request leaves the creation time, change time and file attributes fields zero.
+
 ```csharp
 SmbFileStat stat = await share.StatAsync(source, cancellationToken);
 await share.SetTimesUnixNanosecondsAsync(destination, stat.LastAccessTimeUnixNanoseconds,

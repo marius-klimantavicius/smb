@@ -30,14 +30,19 @@ internal static partial class ResponseBufferTests
                     break;
                 case "write":
                     byte[] expected = Convert.FromHexString(row[4]);
+                    long access = ParseNanoseconds(row[2]), modification = ParseNanoseconds(row[3]);
                     await CheckSetTimesAsync(peer, label, share.SetTimesUnixNanosecondsAsync(TimestampFile,
-                        ParseNanoseconds(row[2]), ParseNanoseconds(row[3]), token), expected, token);
-                    if (label == "date-time-offset")
+                        access, modification, token), expected, token);
+                    DateTimeOffset accessTime = label is "zero-time" or "zero-access" or "date-time-offset"
+                        ? default : DateTimeOffset.UnixEpoch.AddTicks(access / 100);
+                    DateTimeOffset modificationTime = label switch
                     {
-                        var distant = new DateTimeOffset(2500, 1, 2, 3, 4, 5, TimeSpan.FromHours(-7)).AddTicks(1_234_567);
-                        await CheckSetTimesAsync(peer, label, share.SetTimesAsync(TimestampFile, default, distant, token),
-                            expected, token);
-                    }
+                        "zero-time" or "zero-modification" => default,
+                        "date-time-offset" => new DateTimeOffset(2500, 1, 2, 3, 4, 5, TimeSpan.FromHours(-7)).AddTicks(1_234_567),
+                        _ => DateTimeOffset.UnixEpoch.AddTicks(modification / 100)
+                    };
+                    await CheckSetTimesAsync(peer, label, share.SetTimesAsync(TimestampFile, accessTime,
+                        modificationTime, token), expected, token);
                     break;
                 default:
                     throw new InvalidOperationException($"Unknown file timestamp fixture {line}.");
@@ -162,10 +167,12 @@ internal static partial class ResponseBufferTests
     private static async Task CheckSetTimesAsync(Peer peer, string label, Task setTimes, byte[] expected,
         CancellationToken token)
     {
-        await peer.RespondCreateAsync(token);
+        await peer.RespondCreateAsync(token, expectedPath: TimestampFile);
         Message set = await peer.ReceiveAsync(CmdSetInfo, token);
         ClientSetInfoRequest fields = ClientRequestWire.DecodeSetInfo(set.Body);
         if (fields.InfoType != InfoFile || fields.FileInfoClass != FileBasicInfoClass ||
+            fields.BufferOffset != 96 || fields.BufferLength != 40 || fields.AdditionalInformation != 0 ||
+            !fields.FileId.Equals(Peer.FileId) ||
             !fields.Input.Span.SequenceEqual(expected))
             throw new InvalidOperationException($"{label}: expected FILE_BASIC_INFORMATION {Convert.ToHexString(expected)}, " +
                 $"received {Convert.ToHexString(fields.Input.Span)}.");

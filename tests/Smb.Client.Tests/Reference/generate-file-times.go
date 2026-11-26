@@ -39,6 +39,12 @@ func main() {
 	write("positive-sub-tick", time.Unix(0, 99), time.Unix(0, 199))
 	write("extrema", time.Unix(0, math.MinInt64), time.Unix(0, math.MaxInt64))
 	write("date-time-offset", time.Time{}, time.Date(2500, 1, 2, 3, 4, 5, 123456700, time.FixedZone("UTC-7", -7*3600)))
+	write("zero-time", time.Time{}, time.Time{})
+	write("zero-access", time.Time{}, time.Unix(0, -100))
+	write("zero-modification", time.Unix(0, 100), time.Time{})
+	write("unix-epoch", time.Unix(0, 0), time.Unix(0, 0))
+	write("exact-tick", time.Unix(0, -100), time.Unix(0, 100))
+	write("past-tick", time.Unix(0, -101), time.Unix(0, 101))
 }
 
 func read(name string, zone *time.Location, filetimes ...uint64) {
