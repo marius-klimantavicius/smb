@@ -34,8 +34,8 @@ func main() {
 	protocolError := wire.ErrorResponse{ErrorContextCount: 1, ErrorData: data}
 	show("session", session.Append(prefix()))
 	show("tree", tree.Append(prefix()))
-	show("tree-disconnect", (wire.TreeDisconnectResponse{}).Append(prefix()))
-	show("logoff", (wire.LogoffResponse{}).Append(prefix()))
+	showFixedResponse("tree-disconnect", (wire.TreeDisconnectResponse{}).Append)
+	showFixedResponse("logoff", (wire.LogoffResponse{}).Append)
 	show("error", protocolError.Append(prefix()))
 
 	create := wire.CreateResponse{FileId: id, OplockLevel: 1, Flags: 2, CreateAction: 3, CreationTime: 4, LastAccessTime: 5, LastWriteTime: 6, ChangeTime: 7, AllocationSize: 8, EndOfFile: 9, FileAttributes: 10}
@@ -48,9 +48,10 @@ func main() {
 	show("read-allocated", wire.ReadResponseSetCount(read, len(prefix()), len(data)))
 	show("write", wire.WriteResponseAppend(prefix(), 5))
 	show("query-info", wire.QueryInfoResponseAppend(prefix(), data))
-	show("set-info", wire.SetInfoResponseAppend(prefix()))
-	show("flush", wire.FlushResponseAppend(prefix()))
-	show("lock", wire.LockResponseAppend(prefix()))
+	showFixedResponse("set-info", wire.SetInfoResponseAppend)
+	showFixedResponse("flush", wire.FlushResponseAppend)
+	showFixedFileResponses(id)
+	showFixedResponse("lock", wire.LockResponseAppend)
 	show("ioctl", wire.IoctlResponseAppend(prefix(), wire.FSCTLPipeTransceive, id, data, []byte{1, 2}, 1))
 	show("ioctl-output-only", wire.IoctlResponseAppend(prefix(), wire.FSCTLPipeTransceive, id, nil, []byte{1, 2}, 1))
 	show("ioctl-input-only", wire.IoctlResponseAppend(prefix(), wire.FSCTLPipeTransceive, id, data, nil, 1))
@@ -92,6 +93,43 @@ func main() {
 		fmt.Printf("filetime-parts-%d,%d %d\n", tc.seconds, tc.nanos,
 			wire.TimeToFiletime(time.Unix(tc.seconds, int64(tc.nanos))))
 	}
+}
+
+func showFixedFileResponses(id [16]byte) {
+	close := wire.CloseResponse{
+		Flags: wire.CloseFlagPostQueryAttrib, FileAttributes: 0x2022,
+		CreationTime: 132537600000000000, LastAccessTime: 132537600010000017,
+		LastWriteTime: 132537600020000123, ChangeTime: 132537600031234567,
+		AllocationSize: 0x387655000, EndOfFile: 0x387654321,
+	}
+	create := wire.CreateResponse{
+		FileId: id, OplockLevel: 1, CreateAction: wire.FileOpened, FileAttributes: close.FileAttributes,
+		CreationTime: close.CreationTime, LastAccessTime: close.LastAccessTime,
+		LastWriteTime: close.LastWriteTime, ChangeTime: close.ChangeTime,
+		AllocationSize: close.AllocationSize, EndOfFile: close.EndOfFile,
+	}
+	showFixedResponse("create-reused", create.Append)
+	showFixedResponse("close-reused", close.Append)
+	showFixedResponse("write-reused", func(dst []byte) []byte { return wire.WriteResponseAppend(dst, 0xD34E5) })
+}
+
+func showFixedResponse(name string, appendResponse func([]byte) []byte) {
+	prefix := []byte{0xA0, 0xB1, 0xC2}
+	bodyLength := len(appendResponse(nil))
+	backing := bytes.Repeat([]byte{0xFF}, len(prefix)+bodyLength+1)
+	copy(backing, prefix)
+	packet := appendResponse(backing[:len(prefix)])
+	if !bytes.Equal(packet, backing[:len(packet)]) || backing[len(packet)] != 0xFF {
+		panic(name + " reused storage differs from appended packet")
+	}
+
+	growing := bytes.Repeat([]byte{0xFF}, len(packet)-1)
+	copy(growing, prefix)
+	original := bytes.Clone(growing)
+	if grown := appendResponse(growing[:len(prefix)]); !bytes.Equal(grown, packet) || !bytes.Equal(growing, original) {
+		panic(name + " append after growth differs from append in place")
+	}
+	show(name, packet)
 }
 
 func showDirectoryGrowth(name string, fixed int, appendEntry func([]byte, wire.FileInfo) ([]byte, int)) {

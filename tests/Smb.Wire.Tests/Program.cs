@@ -58,8 +58,8 @@ VerifyDialectViewGrowth();
 
 Vector("session", new SessionSetupResponse { SessionFlags = SessionFlagEncryptData, SecurityBuffer = data }.Append);
 Vector("tree", new TreeConnectResponse { ShareType = ShareTypeDisk, ShareFlags = 1, Capabilities = 2, MaximalAccess = 3 }.Append);
-Vector("tree-disconnect", new TreeDisconnectResponse().Append);
-Vector("logoff", new LogoffResponse().Append);
+VerifyFixedResponse("tree-disconnect", new TreeDisconnectResponse().Append);
+VerifyFixedResponse("logoff", new LogoffResponse().Append);
 Vector("error", new ErrorResponse { ErrorContextCount = 1, ErrorData = data }.Append);
 Equal("ntstatus 0xC0000022", new NtStatusException(StatusAccessDenied).Message);
 
@@ -98,9 +98,10 @@ Vector("read-allocated", writer =>
 VerifyGrowableReadResponse();
 Vector("write", writer => WriteResponseAppend(writer, 5));
 Vector("query-info", writer => QueryInfoResponseAppend(writer, data));
-Vector("set-info", SetInfoResponseAppend);
-Vector("flush", FlushResponseAppend);
-Vector("lock", LockResponseAppend);
+VerifyFixedResponse("set-info", SetInfoResponseAppend);
+VerifyFixedResponse("flush", FlushResponseAppend);
+VerifyFixedFileResponses();
+VerifyFixedResponse("lock", LockResponseAppend);
 Vector("ioctl", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, data, output, 1));
 Vector("ioctl-output-only", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, [], output, 1));
 Vector("ioctl-input-only", writer => IoctlResponseAppend(writer, FSCTLPipeTransceive, id, data, [], 1));
@@ -257,6 +258,54 @@ foreach (var (time, expected) in new[]
 Equal(false, new FiletimeTimestamp(-62135596800, -1).TryToDateTimeOffset(out _));
 Equal(false, new FiletimeTimestamp(253402300800, 0).TryToDateTimeOffset(out _));
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+
+void VerifyFixedFileResponses()
+{
+    var close = new CloseResponse
+    {
+        Flags = CloseFlagPostQueryAttrib, FileAttributes = 0x2022,
+        CreationTime = 132537600000000000, LastAccessTime = 132537600010000017,
+        LastWriteTime = 132537600020000123, ChangeTime = 132537600031234567,
+        AllocationSize = 0x387655000, EndOfFile = 0x387654321
+    };
+    var create = new CreateResponse
+    {
+        FileId = id, OplockLevel = 1, CreateAction = FileOpened, FileAttributes = close.FileAttributes,
+        CreationTime = close.CreationTime, LastAccessTime = close.LastAccessTime,
+        LastWriteTime = close.LastWriteTime, ChangeTime = close.ChangeTime,
+        AllocationSize = close.AllocationSize, EndOfFile = close.EndOfFile
+    };
+    VerifyFixedResponse("create-reused", create.Append);
+    VerifyFixedResponse("close-reused", close.Append);
+    VerifyFixedResponse("write-reused", writer => WriteResponseAppend(writer, 0xD34E5));
+}
+
+void VerifyFixedResponse(string name, Action<ArrayBufferWriter<byte>> append)
+{
+    byte[] expected = Bin(name);
+    byte[] prefix = [0xA0, 0xB1, 0xC2];
+    foreach (int capacity in new[] { expected.Length + 1, expected.Length - 1 })
+    {
+        var writer = new ArrayBufferWriter<byte>(capacity);
+        var original = writer.GetMemory(capacity);
+        original.Span.Fill(0xFF);
+        writer.Write(prefix);
+        byte[] beforeAppend = original.ToArray();
+
+        append(writer);
+
+        Equal(vectors[name], Convert.ToHexString(writer.WrittenSpan), $"{name} with capacity {capacity}");
+        if (capacity > expected.Length)
+        {
+            Equal(true, original.Span[..expected.Length].SequenceEqual(expected), $"{name} reuses caller storage");
+            Equal((byte)0xFF, original.Span[expected.Length], $"{name} preserves the trailing byte");
+        }
+        else
+        {
+            Equal(true, original.Span.SequenceEqual(beforeAppend), $"{name} leaves the original storage intact on growth");
+        }
+    }
+}
 
 void VerifyDirectoryGrowth(string name, int fixedSize, Func<ArrayBufferWriter<byte>, FileInfo, int> appendEntry)
 {

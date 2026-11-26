@@ -150,11 +150,18 @@ public static class WireResponses
         return MemoryMarshal.AsMemory(destination.WrittenMemory).Span.Slice(start, fixedSize);
     }
 
-    public static void SetInfoResponseAppend(ArrayBufferWriter<byte> destination) => destination.Write<byte>([2, 0]);
+    public static void SetInfoResponseAppend(ArrayBufferWriter<byte> destination) => AppendFixedResponse(destination, [2, 0]);
     public static void FlushResponseAppend(ArrayBufferWriter<byte> destination) => AppendSimple(destination);
     public static void LockResponseAppend(ArrayBufferWriter<byte> destination) => AppendSimple(destination);
 
-    internal static void AppendSimple(ArrayBufferWriter<byte> destination) => destination.Write<byte>([4, 0, 0, 0]);
+    internal static void AppendSimple(ArrayBufferWriter<byte> destination) => AppendFixedResponse(destination, [4, 0, 0, 0]);
+
+    private static void AppendFixedResponse(ArrayBufferWriter<byte> destination, ReadOnlySpan<byte> body)
+    {
+        // Request room for the complete body before modifying the writer's storage.
+        body.CopyTo(destination.GetSpan(body.Length));
+        destination.Advance(body.Length);
+    }
 
     public static void FileAllInformationAppend(
         ArrayBufferWriter<byte> destination, FileBasicInformation basic, FileStandardInformation standard)
