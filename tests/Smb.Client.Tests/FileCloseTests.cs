@@ -1,8 +1,52 @@
 using Smb.Client;
+using System.Runtime.CompilerServices;
 using static Smb.Wire.WireConstants;
 
 internal static partial class ResponseBufferTests
 {
+    private static async Task TestAbandonedFilesAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+
+        foreach (uint? closeStatus in new uint?[] { null, StatusAccessDenied, StatusSuccess })
+        {
+            WeakReference file = DropFile(peer, share, closeStatus, token);
+            while (file.IsAlive)
+            {
+                token.ThrowIfCancellationRequested();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            if (closeStatus != StatusSuccess)
+                await peer.RespondCloseAsync(token);
+            await peer.ExpectNoMessageAsync();
+        }
+        GC.KeepAlive(share);
+    }
+
+    // Drop the open task, its file result, and any caught CLOSE exception before collecting.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference DropFile(Peer peer, SmbShare share, uint? closeStatus, CancellationToken token)
+    {
+        Task<SmbFile> open = share.OpenAsync("abandoned.bin", token);
+        peer.RespondCreateAsync(token, expectedPath: "abandoned.bin").GetAwaiter().GetResult();
+        SmbFile file = open.GetAwaiter().GetResult();
+        if (closeStatus is uint status)
+        {
+            Task close = file.CloseAsync(token);
+            peer.RespondCloseAsync(token, status).GetAwaiter().GetResult();
+            try
+            {
+                close.GetAwaiter().GetResult();
+            }
+            catch (SmbPathException error) when (status == StatusAccessDenied && error.InnerException is UnauthorizedAccessException)
+            {
+            }
+        }
+        return new WeakReference(file);
+    }
+
     private static async Task TestFileCloseAsync(CancellationToken token)
     {
         const string name = @"folder\remote.bin";

@@ -288,12 +288,13 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-metadata-after-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-seek-sync_test.go" cmd/file-close-oracle/
 GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle \
-    -run '^TestFile(Close|ReadEof|MetadataAfterClose|SeekAndSyncAfterClose)$' -v -count=1
+    -run '^(TestFile(Close|ReadEof|MetadataAfterClose|SeekAndSyncAfterClose)|TestAbandonedFileClose)$' -v -count=1
 ```
 
 | Go operation | Result observed against the scripted peer |
 | --- | --- |
 | First close | Success after one CLOSE for the open handle. |
+| File collected while its share is active | Both clients sent CLOSE with the original file ID, including when an earlier explicit CLOSE returned `STATUS_ACCESS_DENIED`. |
 | Repeated close, including with a canceled context | `*os.PathError` with `Op` equal to `close`, `Path` equal to `remote.bin`, and `Err` equal to `os.ErrInvalid`. No additional CLOSE. |
 | Failed close followed by a retry | `*os.PathError` with `Err` equal to `os.ErrPermission`. The retry sends CLOSE for the same handle and succeeds. |
 | Close on an open handle with a canceled context | `*os.PathError` wrapping `*smb2.ContextError` with `Err` equal to `context.Canceled`. No CLOSE. The test disconnects the tree for cleanup. |

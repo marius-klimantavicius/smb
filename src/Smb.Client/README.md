@@ -24,6 +24,8 @@ After a successful `UnmountAsync`, file and directory requests through the share
 
 `SmbShare.DisposeAsync` uses a separate cleanup context. Once an explicit unmount or disposal receives a valid success reply, subsequent disposal calls on the share or its views complete without sending another TREE_DISCONNECT. After disposal completes, ordinary SMB requests through those views and existing handles fail locally.
 
+If an open `SmbFile` becomes unreachable, collection schedules a best-effort CLOSE using the file's opening share context. A successful CLOSE suppresses that cleanup. Use `await using` or await `CloseAsync` when the next operation depends on the handle being released.
+
 ## Cancellation and deadlines
 
 Use `WithContext(CancellationToken)` to attach cancellation to a session or share view. A view can also take a per-call token. Plain tokens report ordinary cancellation because .NET uses the same signal for `Cancel` and `CancelAfter`.

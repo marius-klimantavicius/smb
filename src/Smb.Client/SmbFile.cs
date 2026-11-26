@@ -37,6 +37,14 @@ public sealed partial class SmbFile : Stream
         InitialStat = stat;
     }
 
+    ~SmbFile()
+    {
+        // Network I/O and send-lock contention must stay off the CLR finalizer thread.
+        if (state == HandleState.Open && share is not null)
+            ThreadPool.UnsafeQueueUserWorkItem(static file => _ = file.TryCloseAsync(file.share.Context),
+                this, preferLocal: false);
+    }
+
     public string Name { get; }
     public override bool CanRead => readable && state == HandleState.Open;
     public override bool CanSeek => state == HandleState.Open;
@@ -472,6 +480,7 @@ public sealed partial class SmbFile : Stream
                 ClientResponse response = await share.ExchangeAsync(CmdClose, ClientRequestWire.EncodeClose(0, id), cancellation)
                     .ConfigureAwait(false);
                 _ = ClientResponseWire.DecodeClose(response.Accept(CmdClose).Span);
+                GC.SuppressFinalize(this);
             }
 
             if (disposing)
