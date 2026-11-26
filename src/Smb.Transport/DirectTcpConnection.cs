@@ -41,7 +41,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private DirectTcpFrame? _frame;
     private SequencePosition? _frameEnd;
     private Task? _disposeTask;
-    private bool _writeInterrupted;
+    private Exception? _writeError;
 
     /// <summary>Creates a connection from pipes. By default disposal completes both pipes.</summary>
     public DirectTcpConnection(PipeReader input, PipeWriter output, DirectTcpRole role, bool leaveOpen = false)
@@ -249,7 +249,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_writeInterrupted)
+            if (_writeError is not null)
                 throw new IOException("The previous frame write was interrupted.");
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -294,7 +294,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             }
             catch (Exception error)
             {
-                _writeInterrupted = true;
+                _writeError = error;
                 if (_role == DirectTcpRole.Server && error is IOException)
                     throw new IOException($"transport: write frame {part}: {error.Message}", error);
                 throw;
@@ -333,7 +333,9 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 }
                 finally
                 {
-                    await _output.CompleteAsync().ConfigureAwait(false);
+                    // Completing a stream writer normally flushes pending bytes. A failed frame
+                    // may have reached the stream in part, so those bytes must not be retried.
+                    await _output.CompleteAsync(UnderlyingStream is null ? null : _writeError).ConfigureAwait(false);
                 }
             }
         }

@@ -68,6 +68,8 @@ The session and file-operation request parsers take the full SMB message. On reu
 
 For caller-owned pipes, both positions advance through the bytes copied into an incomplete frame. A canceled pipe result consumes and examines zero additional bytes. At completion, an assembled frame advances both positions to the frame boundary immediately. A borrowed frame advances them to that boundary at disposal, even if the payload has been materialized in contiguous memory. The tests record those positions, read a buffered empty frame while the writer stays open, and hand the next complete frame back to the caller's pipe on connection disposal. [Managed pipe tests](../../tests/Smb.Transport.Tests/Program.cs)
 
+A stream can accept a prefix and then fail its write. With a three-byte body `07 08 09`, pinned Go retained `00` after a one-byte header write and `00 00 00 03 07` after a one-byte body write. Closing the connection added no bytes. The managed transport preserves the same prefixes for both stream ownership modes. The server error identifies the failed header or body and retains the underlying write exception. [Partial write regression](../../tests/Smb.Transport.Tests/Program.cs)
+
 ## Caller-owned READ responses
 
 Go passes a prefix slice to `ReadResponseAlloc`. In .NET, pass the writable storage by `ref` and give the prefix length as `start`. The storage can be a `Memory<byte>` slice, and its `Length` is the available capacity. Use `default` storage with `start` equal to zero to begin without a buffer.

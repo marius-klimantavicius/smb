@@ -32,7 +32,8 @@ if (args is ["--measure-copies"])
     ("Required and optional EOF during header and body reads", ReadEndOfStream),
     ("Invalid frame type and error recovery", RejectedFrames),
     ("Caller streams receive separate header and body writes", StreamWrites),
-    ("Caller stream write failures identify the header or body", StreamWriteErrors),
+    ("Owned stream write failures preserve the accepted prefix", () => StreamWriteErrors(leaveOpen: false)),
+    ("Borrowed stream write failures preserve the accepted prefix", () => StreamWriteErrors(leaveOpen: true)),
     ("Server and client length boundaries", RoleBoundaries),
     ("Socket half-close", () => SocketHalfClose(useStream: false)),
     ("Unwrapped NetworkStream half-close", () => SocketHalfClose(useStream: true)),
@@ -431,24 +432,33 @@ static async Task StreamWrites()
     }
 }
 
-static async Task StreamWriteErrors()
+static async Task StreamWriteErrors(bool leaveOpen)
 {
     foreach (var role in Enum.GetValues<DirectTcpRole>())
     {
         foreach (var (write, part) in new[] { (1, "header"), (2, "body") })
         {
             var failure = new IOException("The stream write failed.");
-            using var stream = new RecordingWriteStream
+            using var stream = new RecordingWriteStream();
+            stream.BeforeWrite = (attempt, _) =>
             {
-                BeforeWrite = (attempt, _) => attempt == write ? ValueTask.FromException(failure) : ValueTask.CompletedTask
+                if (attempt != write)
+                    return ValueTask.CompletedTask;
+                stream.WriteByte(part == "header" ? (byte)0 : (byte)7);
+                return ValueTask.FromException(failure);
             };
-            await using var connection = new DirectTcpConnection(stream, role, leaveOpen: true);
+            await using var connection = new DirectTcpConnection(stream, role, leaveOpen);
             var error = await Throws<IOException>(() => connection.WriteMessageAsync(new byte[] { 7, 8, 9 }).AsTask());
             if (role == DirectTcpRole.Server)
                 Check(error.Message == $"transport: write frame {part}: {failure.Message}" && ReferenceEquals(error.InnerException, failure));
             else
                 Check(ReferenceEquals(error, failure));
             Check(stream.WriteSizes.Count == write);
+            byte[] accepted = part == "header" ? [0] : [0, 0, 0, 3, 7];
+            Check(stream.ToArray().AsSpan().SequenceEqual(accepted));
+            await connection.DisposeAsync();
+            Check(stream.WriteSizes.Count == write && stream.ToArray().AsSpan().SequenceEqual(accepted));
+            Check(stream.CanWrite == leaveOpen);
         }
     }
 }
@@ -772,7 +782,7 @@ sealed class ByteSegment : ReadOnlySequenceSegment<byte>
 sealed class RecordingWriteStream : MemoryStream
 {
     public List<int> WriteSizes { get; } = [];
-    public Func<int, CancellationToken, ValueTask>? BeforeWrite { get; init; }
+    public Func<int, CancellationToken, ValueTask>? BeforeWrite { get; set; }
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
