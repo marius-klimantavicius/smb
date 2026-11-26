@@ -55,6 +55,21 @@ timeout 12s libsmb2-client stat "$url"
 
 For encrypted NTLMv2, use port 2445, `--client-protection=encrypt` and append `&seal` to the libsmb2 options. For encrypted Kerberos, retain port 445 and change the same client protection options. Samba AD uses port 445 and the AD fixture account for both authentication methods. The repeat capture pinned `dc.linux.smb.test` to the observer in the client container with `--add-host` and kept the KDC on its separate DNS alias. [Wire observer](observe.py)
 
+### Signed compound stat follow-up
+
+The pinned libsmb2 v6.0.0 client ran the signed SMB 3.0.2 NTLMv2 upload, readback, and stat against both project hosts and a Samba 4.19.5 standalone control with signing enabled. All three uploaded and read back the same 2 MiB payload. For each stat, all three servers returned one compound containing CREATE (`0x0005`), QUERY_INFO (`0x0010`), and CLOSE (`0x0006`), in order, with the request's message IDs 4, 5, and 6.
+
+| Host | CREATE / QUERY_INFO / CLOSE status for the uploaded file | libsmb2 result |
+| --- | --- | --- |
+| Pinned Go | ACCESS_DENIED / ACCESS_DENIED / ACCESS_DENIED | Immediate error-body parse failure |
+| Managed at `8380afe` | SUCCESS / INVALID_PARAMETER / INVALID_PARAMETER | External timeout after 12 seconds |
+| Managed trial at `447f49b` | SUCCESS / INVALID_PARAMETER / INVALID_PARAMETER | Immediate `EINVAL` |
+| Samba control | SUCCESS / SUCCESS / SUCCESS | Reported size 2,097,152 bytes |
+
+The pinned Go host verified the first command's signature against the entire compound and returned three header-only errors. Its first missing error body was followed by another SMB2 header that libsmb2 read as an error body. The managed host verified each command over its own wire bytes and accepted CREATE. The client's empty-input QUERY_INFO carried a 40-byte body with StructureSize 41, and the inherited parser required 41 bytes. The managed QUERY_INFO returned a complete error, but the skipped CLOSE returned only a header. libsmb2 waited for the fixed eight-byte error body before invoking the final completion callback. [Pinned Go compound handler](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go#L301-L389) · [libsmb2 reply reader](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/socket.c#L503-L549) · [libsmb2 stat completion callback](https://github.com/sahlberg/libsmb2/blob/b9444620ba7f26ed216a663bf2282a9427e36c36/lib/libsmb2.c#L1924-L1937)
+
+The trial at `447f49b` appended an eight-byte SMB2 ERROR body to skipped commands. It returned `ENOENT` for the missing file and `EINVAL` for the existing file. The Go compound loop reserves only the header for a skipped command. The release port retains those bytes, so this trial is recorded separately. The signature-validation difference and the resulting signed stat timeout remain open. [SMB2 ERROR response](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/d4da8b67-c180-47e3-ba7a-d24214ac4aaa)
+
 ## Existing comparison suites
 
 ```sh
