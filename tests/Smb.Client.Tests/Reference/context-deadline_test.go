@@ -197,7 +197,55 @@ func TestContextDeadline(t *testing.T) {
 			check(share.Umount())
 			<-done
 		})
+		if test.during {
+			t.Run("seek-end/"+test.name, func(t *testing.T) { testSeekEndContext(t, test.timeout) })
+		}
 	}
+}
+
+func testSeekEndContext(t *testing.T, timeout bool) {
+	client, server := deadlinePair(t)
+	go handshake(server)
+	dialer := deadlineDialer()
+	session, err := dialer.Dial(client)
+	check(err)
+	share, err := session.Mount("fixture")
+	check(err)
+
+	ctx, cancel := deadlineContext(true, timeout)
+	defer cancel()
+	fileID := make(chan *w.FileId, 1)
+	go func() { fileID <- serveOpen(server) }()
+	opened, err := share.WithContext(ctx).Open(file)
+	check(err)
+	id := <-fileID
+	seekEnd := func() error {
+		offset, err := opened.Seek(0, io.SeekEnd)
+		if offset != -1 {
+			t.Errorf("SeekEnd returned offset %d, want -1", offset)
+		}
+		return err
+	}
+
+	result := make(chan error, 1)
+	go func() { result <- seekEnd() }()
+	pending := receive(server, w.SMB2_QUERY_INFO)
+	query := w.QueryInfoRequestDecoder(pending.Data())
+	if query.IsInvalid() || *query.FileId().Decode() != *id || query.InfoType() != w.SMB2_0_INFO_FILE ||
+		query.FileInfoClass() != w.FileStandardInformation || query.OutputBufferLength() != 24 {
+		t.Fatal("expected a 24-byte file standard information query on the open handle")
+	}
+	if !timeout {
+		cancel()
+	}
+	assertContextError(t, <-result, timeout, "seek")
+	reply(server, pending, 1, erref.STATUS_FILE_CLOSED, &w.ErrorResponse{})
+	assertContextError(t, seekEnd(), timeout, "seek")
+
+	// The repeated lookup sent no QUERY_INFO. The next request comes from the original share.
+	go func() { result <- share.Umount() }()
+	reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+	check(<-result)
 }
 
 func deadlinePair(t *testing.T) (net.Conn, net.Conn) {
