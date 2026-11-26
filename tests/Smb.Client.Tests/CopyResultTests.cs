@@ -499,9 +499,18 @@ internal static partial class ResponseBufferTests
         if (SmbErrors.ShortWrite.StackTrace is not null)
             throw new InvalidOperationException("The shared short-write error acquired a stack trace.");
 
-        foreach (Exception failure in new Exception[] { readError, new EndOfStreamException(), callbackCanceled })
+        var readerErrors = new Exception[]
+        {
+            readError, SmbErrors.EndOfFile, new EndOfStreamException("EOF"),
+            new IOException("reader stopped", SmbErrors.EndOfFile), callbackCanceled
+        };
+        foreach (Exception failure in readerErrors)
         {
             file.Position = 0;
+            Exception? expected = ReferenceEquals(failure, SmbErrors.EndOfFile) ? null : failure;
+            CheckCopyResult(await file.ReadFromCountedAsync((_, _) =>
+                ValueTask.FromResult(new SmbReadResult(0, failure)), token), 0, expected);
+            CheckCopyPosition(file, 0);
             int calls = 0;
             Task<SmbCopyResult> upload = file.ReadFromCountedAsync((buffer, callbackToken) =>
             {
@@ -517,7 +526,7 @@ internal static partial class ResponseBufferTests
                 }
             }, token);
             await RespondToCopyWritesAsync(peer, CopyData[..CopyReadSize], token);
-            CheckCopyResult(await upload, CopyReadSize, failure is EndOfStreamException ? null : failure);
+            CheckCopyResult(await upload, CopyReadSize, expected);
             CheckCopyPosition(file, CopyReadSize);
         }
 
@@ -779,8 +788,10 @@ internal static partial class ResponseBufferTests
 
     private static void CheckCopyResult(SmbCopyResult result, long count, Exception? error)
     {
-        if (result.BytesCopied != count || !ReferenceEquals(result.Error, error))
+        if (result.BytesCopied != count)
             throw new InvalidOperationException($"Expected a copy count of {count}, got {result.BytesCopied}.", result.Error);
+        if (!ReferenceEquals(result.Error, error))
+            throw new InvalidOperationException($"Copy error identity differed. Expected {error?.Message ?? "success"}, got {result.Error?.Message ?? "success"}.", result.Error);
     }
 
     private static void CheckCopyCount(long actual, long expected)

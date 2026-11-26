@@ -297,13 +297,15 @@ func TestIndependentStreamCancellation(t *testing.T) {
 }
 
 func TestStandaloneCopyCountAndError(t *testing.T) {
+	readError := errors.New("reader failed after producing data")
+	readerErrors := []error{readError, io.EOF, errors.New("EOF"), fmt.Errorf("reader stopped: %w", io.EOF)}
 	share := mountOffsetPeer(t, func(server net.Conn) {
 		id := serveOpen(server)
 		for i := 0; i < 3; i++ {
 			serveResultRead(server, id, 0, 2, "ab", 0)
 			serveResultRead(server, id, 2, 2, "cd", 0)
 		}
-		for i := 0; i < 2; i++ {
+		for range readerErrors {
 			serveResultWrite(server, id, 0, "ab", 2, 0)
 		}
 		serveResultWrite(server, id, 2, "c", 0, erref.STATUS_DISK_FULL)
@@ -335,10 +337,17 @@ func TestStandaloneCopyCountAndError(t *testing.T) {
 			n, output.Len(), output.String(), err.Error(), err == io.ErrShortWrite, err == writeError)
 	}
 
-	readError := errors.New("reader failed after producing data")
-	for _, failure := range []error{readError, io.EOF} {
+	for _, failure := range readerErrors {
 		_, err = f.Seek(0, io.SeekStart)
 		check(err)
+		expected := failure
+		if expected == io.EOF {
+			expected = nil
+		}
+		if n, err := f.ReadFrom(iotest.ErrReader(failure)); n != 0 || err != expected {
+			t.Fatalf("ReadFrom (empty) = %d, %v, want 0, %v", n, err, expected)
+		}
+		checkOffsetPosition(t, f, 0)
 		calls := 0
 		n, err := f.ReadFrom(resultReader(func(p []byte) (int, error) {
 			calls++
@@ -347,10 +356,6 @@ func TestStandaloneCopyCountAndError(t *testing.T) {
 			}
 			return copy(p, "ab"), failure
 		}))
-		expected := failure
-		if expected == io.EOF {
-			expected = nil
-		}
 		if n != 2 || err != expected || calls != 2 {
 			t.Fatalf("ReadFrom = %d, %v after %d reads", n, err, calls)
 		}

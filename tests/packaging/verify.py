@@ -221,19 +221,23 @@ static async Task CheckCountedCopiesAsync(SmbFile file, CancellationToken token)
             throw new InvalidOperationException("The counted writer lost accepted bytes, error identity, message or position.");
     }
 
-    file.Position = 0;
-    SmbCopyResult upload = await file.ReadFromCountedAsync((buffer, callbackToken) =>
+    foreach (Exception readerError in new Exception[] { failure, SmbErrors.EndOfFile, new EndOfStreamException("EOF") })
     {
-        if (callbackToken != token)
-            throw new InvalidOperationException("The reader received a different cancellation token.");
-        "abc"u8.CopyTo(buffer.Span);
-        return ValueTask.FromResult(new SmbReadResult(3, failure));
-    }, token);
-    byte[] data = new byte[4];
-    if (upload != new SmbCopyResult(3, failure) || file.Position != 3 ||
-        await file.ReadAtAsync(data, 0, token) != 4 ||
-        !data.AsSpan().SequenceEqual(new byte[] { 97, 98, 99, 0xa9 }))
-        throw new InvalidOperationException("The counted reader lost data, the error or the file position.");
+        file.Position = 0;
+        SmbCopyResult upload = await file.ReadFromCountedAsync((buffer, callbackToken) =>
+        {
+            if (callbackToken != token)
+                throw new InvalidOperationException("The reader received a different cancellation token.");
+            "abc"u8.CopyTo(buffer.Span);
+            return ValueTask.FromResult(new SmbReadResult(3, readerError));
+        }, token);
+        Exception expected = ReferenceEquals(readerError, SmbErrors.EndOfFile) ? null : readerError;
+        byte[] data = new byte[4];
+        if (upload.BytesCopied != 3 || !ReferenceEquals(upload.Error, expected) || file.Position != 3 ||
+            await file.ReadAtAsync(data, 0, token) != 4 ||
+            !data.AsSpan().SequenceEqual(new byte[] { 97, 98, 99, 0xa9 }))
+            throw new InvalidOperationException("The counted reader lost data, the error or the file position.");
+    }
     Console.WriteLine("Counted copy package checks passed (short write message and identity, caller error precedence, counts and positions).");
 }
 

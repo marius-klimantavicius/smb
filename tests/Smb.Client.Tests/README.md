@@ -499,6 +499,7 @@ The pinned Go 1.22.2 oracle and managed .NET 10.0.114 Release suite passed these
 | Full write followed by a one-byte prefix with no error | Count 3, source at 4, `io.ErrShortWrite` | Count 5, source at 8, `SmbErrors.ShortWrite` |
 | Empty successful read followed by one chunk and an error | Count and position 2, original reader error | Count and position 4, original reader error |
 | Empty successful read followed by one chunk and EOF | Count and position 2, success | Count and position 4, success |
+| Reader returns its own error with message `EOF`, or wraps the shared EOF | Original error, both with zero bytes and with two bytes written | Original exception, both with zero bytes and with four bytes written |
 | Reader reports data and an error, and SMB WRITE fails | Count 0, position 1, `write` path error with `STATUS_DISK_FULL` | Count 0, position 3, `write` path error with `STATUS_DISK_FULL` |
 
 In the two short-write cases, the destination advanced by the reported count and retained the exact prefix (`abc` in Go and `this` followed by a space in .NET). Both clients returned the same shared error on repeated calls with the message `short write`. A caller-supplied error with the same message took precedence and retained its identity. The managed baseline allocated a new `IOException` with the message `The destination accepted fewer bytes than requested.`. The managed fixture also checks that the throwing conversion creates a fresh exception and that stream copies propagate their original errors.

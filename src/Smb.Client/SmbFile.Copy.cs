@@ -23,7 +23,8 @@ public sealed partial class SmbFile
     /// <summary>Copies from a reader that can return bytes and an error in the same call.</summary>
     /// <remarks>The reader may use the buffer only during the call. It must report a count between zero and
     /// the buffer length, or -1 with an error to report no bytes. A zero count with no error retries.
-    /// An <see cref="EndOfStreamException"/> result ends the copy successfully after any reported bytes are written.
+    /// Returning <see cref="SmbErrors.EndOfFile"/> ends the copy successfully after any reported bytes are written.
+    /// Other reader errors are returned to the caller.
     /// A write error takes precedence over a read error from the same iteration. Per-call cancellation throws.</remarks>
     public async Task<SmbCopyResult> ReadFromCountedAsync(
         Func<Memory<byte>, CancellationToken, ValueTask<SmbReadResult>> read,
@@ -277,7 +278,7 @@ public sealed partial class SmbFile
                 }
 
                 if (readError is not null)
-                    return new SmbCopyResult(copied, readError is EndOfStreamException ? null : readError);
+                    return new SmbCopyResult(copied, ReferenceEquals(readError, SmbErrors.EndOfFile) ? null : readError);
             }
         }
         catch (OperationCanceledException error) when (error is not SmbContextException &&
