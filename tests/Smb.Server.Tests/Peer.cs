@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
+using Smb.Authentication;
 using Smb.Cryptography;
 using Smb.Server;
 using Smb.Transport;
@@ -52,11 +53,17 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
         }
     }
 
-    public Task<Reply> NegotiateAsync(params ushort[] dialects)
+    public Task<Reply> NegotiateAsync(params ushort[] dialects) =>
+        NegotiateAsync(dialects, 0, default, 0);
+
+    public Task<Reply> NegotiateAsync(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities)
     {
         byte[] body = new byte[36 + 2 * dialects.Length];
         WriteUInt16LittleEndian(body, 36);
         WriteUInt16LittleEndian(body.AsSpan(2), (ushort)dialects.Length);
+        WriteUInt16LittleEndian(body.AsSpan(4), securityMode);
+        WriteUInt32LittleEndian(body.AsSpan(8), capabilities);
+        ((ReadOnlySpan<byte>)clientGuid).CopyTo(body.AsSpan(12));
         for (int index = 0; index < dialects.Length; index++)
             WriteUInt16LittleEndian(body.AsSpan(36 + 2 * index), dialects[index]);
         return SendAsync(CmdNegotiate, body);
@@ -72,6 +79,18 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
         var reply = await SendAsync(CmdSessionSetup, body, signed: false, expectedStatus: expectedStatus);
         SessionId = reply.Header.SessionId;
         return reply;
+    }
+
+    public async Task AuthenticateNtlmAsync(string user, string password, string domain)
+    {
+        using var ntlm = new NtlmInitiator(user, password, domain);
+        var spnego = new SpnegoInitiator(ntlm);
+        var challenge = await SetupAsync(spnego.Negotiate(), StatusMoreProcessingRequired);
+        var completed = await SetupAsync(spnego.Authenticate(challenge.Body[8..]), StatusSuccess);
+        spnego.Complete(completed.Body[8..]);
+        Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(spnego.SessionKey!));
+        if (SessionId == 0 || !Signer.Verify(completed.Packet))
+            throw new InvalidDataException("Expected a signed NTLMv2 session setup response.");
     }
 
     public async Task<Reply> TreeConnectAsync(string share, uint expectedStatus = StatusSuccess)
@@ -213,7 +232,7 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
     }
 
     public Task<Reply> IoctlAsync(uint code, WireId fileId = default, byte[]? data = null,
-        uint expectedStatus = StatusSuccess)
+        uint expectedStatus = StatusSuccess, uint maximumOutput = 4096)
     {
         data ??= [];
         byte[] body = new byte[Math.Max(57, 56 + data.Length)];
@@ -226,8 +245,8 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
             WriteUInt32LittleEndian(body.AsSpan(28), (uint)data.Length);
             data.CopyTo(body, 56);
         }
-        WriteUInt32LittleEndian(body.AsSpan(40), 4096);
-        WriteUInt32LittleEndian(body.AsSpan(44), 1);
+        WriteUInt32LittleEndian(body.AsSpan(44), maximumOutput);
+        WriteUInt32LittleEndian(body.AsSpan(48), 1);
         return SendAsync(CmdIoctl, body, expectedStatus: expectedStatus);
     }
 
@@ -261,7 +280,10 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
         if (signed && Signer is not null)
             Signer.SignClient(packet);
         await WritePacketAsync(packet);
-        return await ReceiveExpectedAsync(command, expectedStatus);
+        var reply = await ReceiveExpectedAsync(command, expectedStatus);
+        if (reply.Header.MessageId != ReadUInt64LittleEndian(packet.AsSpan(24)))
+            throw new InvalidDataException($"Unexpected message ID {reply.Header.MessageId} in the SMB response.");
+        return reply;
     }
 
     public async Task WritePacketAsync(byte[] packet)

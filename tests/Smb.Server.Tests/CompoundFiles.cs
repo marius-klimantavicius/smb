@@ -1,6 +1,5 @@
 using System.Net;
 using Smb.Authentication;
-using Smb.Cryptography;
 using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
@@ -87,16 +86,10 @@ internal static class CompoundFiles
     {
         var negotiate = await peer.NegotiateAsync(DialectSMB302);
         Check(ReadUInt16LittleEndian(negotiate.Body[4..]) == DialectSMB302, "negotiated SMB 3.0.2");
-        using var ntlm = new NtlmInitiator(User, Password, Domain);
-        var spnego = new SpnegoInitiator(ntlm);
-        var challenge = await peer.SetupAsync(spnego.Negotiate(), StatusMoreProcessingRequired);
-        var completed = await peer.SetupAsync(spnego.Authenticate(challenge.Body[8..]), StatusSuccess);
-        spnego.Complete(completed.Body[8..]);
-        peer.Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(spnego.SessionKey!));
-        Check(peer.SessionId != 0 && peer.Signer.Verify(completed.Packet), "signed NTLMv2 session setup");
+        await peer.AuthenticateNtlmAsync(User, Password, Domain);
         var firstTree = await peer.TreeConnectAsync("share");
         var secondTree = await peer.TreeConnectAsync("share");
-        Check(peer.TreeId != firstTree.Header.TreeId && peer.Signer.Verify(secondTree.Packet), "signed tree connect with a distinct tree ID");
+        Check(peer.TreeId != firstTree.Header.TreeId && peer.Signer!.Verify(secondTree.Packet), "signed tree connect with a distinct tree ID");
     }
 
     private static async Task RunWorkflowsAsync(Peer peer, string root, bool sign, bool pinnedGo)

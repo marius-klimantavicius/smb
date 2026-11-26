@@ -227,7 +227,7 @@ for name in Negotiate FullConversation QueryDirectory QueryInfoAndDeleteOnClose 
 done
 
 compare_locking
-SMB_COMPOUND_TEST_HOST="$test_host" go_test TestPortSuccessfulFileCompounds
+SMB_COMPOUND_TEST_HOST="$test_host" go_test 'TestPortSuccessfulFileCompounds|TestPortSignedFileSystemControls'
 
 go_test TestPortNotifyDirectoryChanges
 go_test "$disk_cases"

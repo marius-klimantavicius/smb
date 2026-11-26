@@ -27,6 +27,12 @@ if (args is ["--check-go-file-compounds", var endpoint, var root])
     return;
 }
 
+if (args is ["--check-go-signed-fsctl", var fsctlEndpoint, var fsctlRoot])
+{
+    await SignedFileSystemControls.CompareAsync(IPEndPoint.Parse(fsctlEndpoint), fsctlRoot, SigningEnabled);
+    return;
+}
+
 IShare[]? fixtureShares = args switch
 {
     ["--serve-go-fixture", var directory] => [new DiskShare("share", new LocalBackend(directory))],
@@ -67,6 +73,7 @@ if (fixtureShares is not null)
     ("Change notifications, cancel and tree teardown", Notifications),
     ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
     ("IPC, SRVSVC and FSCTL validation", Pipes),
+    ("Signed SMB 3.0 and 3.0.2 filesystem controls", SignedFileSystemControls.RunAsync),
     ("Handle cleanup on disconnect and shutdown", Cleanup),
     ("Listener-only shutdown preserves open sessions", ListenerShutdown),
 ];

@@ -13,6 +13,15 @@ import (
 )
 
 func TestPortSuccessfulFileCompounds(t *testing.T) {
+	runNTLMFileProbe(t, "--check-go-file-compounds")
+}
+
+func TestPortSignedFileSystemControls(t *testing.T) {
+	runNTLMFileProbe(t, "--check-go-signed-fsctl")
+}
+
+func runNTLMFileProbe(t *testing.T, probeArgument string) {
+	t.Helper()
 	host := os.Getenv("SMB_COMPOUND_TEST_HOST")
 	if host == "" {
 		t.Fatal("set SMB_COMPOUND_TEST_HOST to the absolute path of Smb.Server.Tests.dll")
@@ -46,10 +55,10 @@ func TestPortSuccessfulFileCompounds(t *testing.T) {
 		}
 	}()
 
-	probe := exec.CommandContext(ctx, "dotnet", host, "--check-go-file-compounds", listener.Addr().String(), root)
+	probe := exec.CommandContext(ctx, "dotnet", host, probeArgument, listener.Addr().String(), root)
 	output, err := probe.CombinedOutput()
 	if err != nil {
-		t.Fatalf("SMB compound probe: %v\n%s", err, output)
+		t.Fatalf("%s: %v\n%s", probeArgument, err, output)
 	}
 	t.Logf("\n%s", output)
 }
