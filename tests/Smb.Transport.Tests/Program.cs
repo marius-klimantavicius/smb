@@ -18,6 +18,7 @@ if (args is ["--measure-copies"])
     ("Caller-buffer reads preserve frame boundaries and unused storage", CallerBufferReads),
     ("Caller-buffer reads retain received payload bytes at EOF", CallerBufferEndOfStream),
     ("Canceled caller-buffer and lease reads resume in either mode", CanceledCallerBufferReads),
+    ("Caller-buffer read resumes after a stream timeout", TimedOutCallerBufferRead),
     ("Writable stream frame borrows the payload slice", WritableStreamFrame),
     ("Writable pipe frame isolates caller-supplied storage", () => WritablePipeFrame(segmented: false)),
     ("Writable segmented frame copies the payload once", () => WritablePipeFrame(segmented: true)),
@@ -168,6 +169,30 @@ static async Task CallerBufferEndOfStream()
         Check(storage[0] == 0xff && storage.AsSpan(1 + prefix.Length).IndexOfAnyExcept((byte)0xff) == -1);
         Check(await connection.ReadMessageAsync() is null);
     }
+}
+
+static async Task TimedOutCallerBufferRead()
+{
+    var timeout = new TimeoutException("temporary read timeout");
+    bool interrupted = false;
+    using var stream = new ShortReadStream([0, 0, 0, 3, 1, 2, 3])
+    {
+        BeforeRead = (position, _) =>
+        {
+            if (position != 6 || interrupted)
+                return ValueTask.CompletedTask;
+            interrupted = true;
+            return ValueTask.FromException(timeout);
+        }
+    };
+    await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
+    byte[] original = [0xff, 0xff, 0xff];
+    Check(ReferenceEquals(timeout, await Throws<TimeoutException>(() => connection.ReadMessageIntoAsync(original).AsTask())));
+    Check(original.AsSpan().SequenceEqual(new byte[] { 1, 2, 0xff }));
+    original.AsSpan().Clear();
+    byte[] replacement = [0xff, 0xff, 0xff];
+    Check(await connection.ReadMessageIntoAsync(replacement) == 3);
+    Check(replacement.AsSpan().SequenceEqual(new byte[] { 1, 2, 3 }));
 }
 
 static async Task CanceledCallerBufferReads()

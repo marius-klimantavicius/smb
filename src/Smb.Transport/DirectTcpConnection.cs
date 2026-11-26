@@ -117,7 +117,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     /// <remarks>
     /// Only received payload bytes are written. A truncated body leaves its received prefix in the destination.
     /// Keep the destination available to the read until the operation completes.
-    /// After cancellation, retry with any sufficiently large destination or use a lease read to resume the frame.
+    /// After cancellation or a stream timeout that leaves the frame in progress, retry with any sufficiently
+    /// large destination or use a lease read to resume the frame.
     /// If the destination is too small, the parsed header is retained for a retry and the destination is unchanged.
     /// </remarks>
     /// <exception cref="ArgumentException">The destination is shorter than the declared payload.</exception>
@@ -264,9 +265,9 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 }
             }
         }
-        catch (OperationCanceledException) when (destination.HasValue && _body is null && _bodyBytes > 0)
+        catch (Exception) when (destination.HasValue && _body is null && _bodyBytes > 0)
         {
-            // The caller can change or release its buffer once the canceled operation finishes.
+            // If the read left a frame in progress, detach its prefix before returning the caller's buffer.
             EnsurePartialBuffer(_bodyBytes);
             destination.Value.Span[.._bodyBytes].CopyTo(_body);
             throw;
