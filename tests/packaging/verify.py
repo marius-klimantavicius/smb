@@ -166,6 +166,11 @@ try
 
     await CheckCountedCopiesAsync(file, token);
 
+    var invalidOrigin = await file.SeekWithResultAsync(0, (SeekOrigin)3, token);
+    if (invalidOrigin.Position != -1 || !SmbFileErrors.IsInvalidArgument(invalidOrigin.Error) ||
+        invalidOrigin.Error.Message != $"seek {name}: invalid argument")
+        throw new InvalidOperationException("The packaged client lost the invalid seek origin error.");
+
     var beforeStart = await file.SeekWithResultAsync(-1, SeekOrigin.Begin, token);
     if (beforeStart.Position != -1 || beforeStart.Error is not null)
         throw new InvalidOperationException("A successful seek to -1 returned an error.");

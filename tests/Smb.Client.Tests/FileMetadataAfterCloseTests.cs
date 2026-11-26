@@ -41,7 +41,12 @@ internal static partial class ResponseBufferTests
         await peer.RespondCloseAsync(token);
         await closing;
         await CheckStreamClosedAsync(stream);
-        await ExpectExceptionAsync<ArgumentOutOfRangeException>(file.TruncateAsync(-1, token));
+        foreach (var truncate in new[] { file.TruncateAsync(-1, token), share.TruncateAsync(name, -1, token) })
+        {
+            var error = await ExpectExceptionAsync<ArgumentOutOfRangeException>(truncate);
+            if (!SmbFileErrors.IsInvalidArgument(error) || error is not { Message: "invalid argument", ParamName: "size", ActualValue: -1L })
+                throw new InvalidOperationException("Expected the standalone invalid argument for a negative truncate size.", error);
+        }
 
         Task attempt = file.StatAsync(token);
         await RespondQueryAsync(default, InfoFile, FileAllInformation, null);

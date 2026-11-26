@@ -264,6 +264,9 @@ internal static partial class ResponseBufferTests
             }
             catch (SmbPathException error) when (error.Operation == "close" && error.Path == name && error.InnerException is T cause)
             {
+                if (SmbFileErrors.IsInvalidArgument(error) != (cause is ObjectDisposedException) ||
+                    (cause is ObjectDisposedException && error.Message != $"close {name}: invalid argument"))
+                    throw new InvalidOperationException("Unexpected classification or message for the close failure.", error);
                 return cause;
             }
             throw new InvalidOperationException($"Expected CLOSE to fail with a path error caused by {typeof(T).Name}.");

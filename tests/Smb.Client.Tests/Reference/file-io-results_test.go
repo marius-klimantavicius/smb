@@ -578,3 +578,39 @@ func serveResultWrite(server net.Conn, id *w.FileId, offset uint64, data string,
 		reply(server, packet, 1, status, &w.ErrorResponse{})
 	}
 }
+
+func TestStandaloneInvalidArguments(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		serveCloseHandle(server, id, 0)
+	})
+	f, err := share.OpenFile(file, os.O_RDWR, 0)
+	check(err)
+	checkError := func(err error, op string) {
+		t.Helper()
+		want := "invalid argument"
+		if op != "" {
+			want = op + " " + file + ": " + want
+		}
+		if !errors.Is(err, os.ErrInvalid) || err.Error() != want {
+			t.Fatalf("%s: got %v, want %q wrapping os.ErrInvalid", op, err, want)
+		}
+	}
+	_, err = f.Seek(7, io.SeekStart)
+	check(err)
+	position, err := f.Seek(50, 3)
+	checkError(err, "seek")
+	if position != -1 {
+		t.Fatalf("failed seek returned %d", position)
+	}
+	checkOffsetPosition(t, f, 7)
+	_, err = f.ReadAt(nil, -1)
+	checkError(err, "")
+	_, err = f.WriteAt(nil, -1)
+	checkError(err, "write")
+	checkError(f.Truncate(-1), "")
+	checkError(share.Truncate(file, -1), "")
+	checkError(share.Symlink("C:", "link"), "")
+	check(f.Close())
+	checkError(f.Close(), "close")
+}

@@ -42,6 +42,12 @@ internal static partial class ResponseBufferTests
 
         await ExpectInvalidOriginAsync(file, token);
         var invalidOrigin = await file.SeekWithResultAsync(50, (SeekOrigin)3, token);
+        if (!SmbFileErrors.IsInvalidArgument(invalidOrigin.Error) || invalidOrigin.Error?.Message != $"seek {name}: invalid argument")
+            throw new InvalidOperationException($"Unexpected standalone seek error text: {invalidOrigin.Error?.Message}");
+        if (SmbFileErrors.IsInvalidArgument(null) ||
+            SmbFileErrors.IsInvalidArgument(new ArgumentOutOfRangeException("origin")) ||
+            SmbFileErrors.IsInvalidArgument(new SmbPathException("seek", name, new SmbResponseException(StatusInvalidParameter))))
+            throw new InvalidOperationException("An unrelated exception matched the local invalid-argument error.");
         if (invalidOrigin.Position != -1 || invalidOrigin.Error is not
             { Operation: "seek", Path: name, InnerException: ArgumentOutOfRangeException { ParamName: "origin" } })
             throw new InvalidOperationException("Invalid seek origin lost its position or path error.");

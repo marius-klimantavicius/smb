@@ -446,7 +446,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         // A colon at UTF-8 byte index 1 can only follow an ASCII character.
         bool drive = target.Length >= 2 && char.IsAscii(target[0]) && target[1] == ':';
         if (drive && target.Length == 2)
-            throw new ArgumentException("A drive letter needs a link target.", nameof(target));
+            throw new SmbFileErrors.InvalidTarget(nameof(target));
         bool relative = drive ? target[2] != '\\' : target[0] != '\\';
         byte[] reparse = EncodeSymlink(drive ? @"\??\" + target : target, target, relative);
 
@@ -499,7 +499,8 @@ public sealed partial class SmbShare : IAsyncDisposable
     public async Task TruncateAsync(string name, long size, CancellationToken cancellationToken = default)
     {
         name = ValidatePath("truncate", name);
-        ArgumentOutOfRangeException.ThrowIfNegative(size);
+        if (size < 0)
+            throw new SmbFileErrors.InvalidRange(nameof(size), size);
         using var scope = new CancellationScope(context, cancellationToken);
         try
         {

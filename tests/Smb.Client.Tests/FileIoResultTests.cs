@@ -21,8 +21,9 @@ internal static partial class ResponseBufferTests
         byte[] buffer = [42, 42, 42, 42, 42];
         Memory<byte> window = buffer.AsMemory(1, 3);
         Check(await file.ReadAtWithResultAsync(window, -1, token), -1, error =>
-            error is ArgumentOutOfRangeException { ParamName: "offset", ActualValue: -1L });
+            SmbFileErrors.IsInvalidArgument(error) && error is ArgumentOutOfRangeException { Message: "invalid argument", ParamName: "offset", ActualValue: -1L });
         Check(await file.WriteAtWithResultAsync(ReadOnlyMemory<byte>.Empty, -1, token), -1, error =>
+            SmbFileErrors.IsInvalidArgument(error) && error?.Message == $"write {file.Name}: invalid argument" &&
             IsPath(error, file, "write", cause => cause is ArgumentOutOfRangeException { ActualValue: -1L }));
         CheckPosition(7);
         file.Position = long.MinValue;

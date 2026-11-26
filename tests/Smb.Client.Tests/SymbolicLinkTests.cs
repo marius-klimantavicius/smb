@@ -48,7 +48,7 @@ internal static partial class ResponseBufferTests
         {
             await invalid;
         }
-        catch (ArgumentException error) when (error.ParamName == "target")
+        catch (ArgumentException error) when (error.ParamName == "target" && error.Message == "invalid argument" && SmbFileErrors.IsInvalidArgument(error))
         {
             return;
         }

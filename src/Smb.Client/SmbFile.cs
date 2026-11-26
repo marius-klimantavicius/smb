@@ -162,7 +162,7 @@ public sealed partial class SmbFile : Stream
             if (allowClosed)
                 ObjectDisposedException.ThrowIf(state == HandleState.Disposed, this);
             throw new SmbPathException("write", Name,
-                new ArgumentOutOfRangeException(nameof(offset), offset, "The file offset must be non-negative."));
+                new SmbFileErrors.InvalidRange(nameof(offset), offset));
         }
 
         try
@@ -257,7 +257,8 @@ public sealed partial class SmbFile : Stream
                 SeekOrigin.Begin => offset,
                 SeekOrigin.Current => position + offset,
                 SeekOrigin.End => await GetLengthAsync(cancellation, allowClosed: !requireOpen).ConfigureAwait(false) + offset,
-                _ => throw new ArgumentOutOfRangeException(nameof(origin))
+                _ when requireOpen => throw new ArgumentOutOfRangeException(nameof(origin)),
+                _ => throw new SmbFileErrors.InvalidRange(nameof(origin))
             };
             return position;
         }
@@ -337,6 +338,8 @@ public sealed partial class SmbFile : Stream
     private async Task TruncateWithScopeAsync(long size, bool allowClosed, CancellationToken cancellationToken)
     {
         using var scope = new CancellationScope(share.Context, cancellationToken);
+        if (size < 0 && allowClosed)
+            throw new SmbFileErrors.InvalidRange(nameof(size), size);
         ArgumentOutOfRangeException.ThrowIfNegative(size);
         try
         {
@@ -516,7 +519,7 @@ public sealed partial class SmbFile : Stream
         }
 
         if (!didClose && explicitClose)
-            throw new SmbPathException("close", Name, new ObjectDisposedException(nameof(SmbFile)));
+            throw new SmbPathException("close", Name, new SmbFileErrors.ClosedFile());
     }
 
     internal async Task<bool> CloseHandleAsync(OperationCancellation cancellation = default, bool disposing = false)
@@ -709,7 +712,7 @@ public sealed partial class SmbFile : Stream
         {
             if (allowClosed)
                 ObjectDisposedException.ThrowIf(state == HandleState.Disposed, this);
-            ArgumentOutOfRangeException.ThrowIfNegative(offset);
+            throw new SmbFileErrors.InvalidRange(nameof(offset), offset);
         }
         try
         {
