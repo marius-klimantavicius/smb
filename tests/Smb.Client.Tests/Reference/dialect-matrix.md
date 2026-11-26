@@ -233,3 +233,27 @@ The live and offline verifiers matched all 98 owned-connection cases and all 49 
 | --- | ---: | ---: | --- |
 | Owned | 64 | 56 | `7638817d647eb48866428bf090a68278b09e2cb0aea7f906216bf52a580df148` |
 | Caller-owned | 32 | 28 | `50483c2480b1b483e344c8d1b995b50bdaf71a3d746baba31f9a21e13254c3bf` |
+
+## Linux replay at `b30b43a`
+
+On 2026-11-26, both live and offline verifiers passed at `b30b43ad481961f201b9caa3db4833b61a9e8364` using the standard authenticated IPv4 loopback profiles. Both captures matched the saved `47257f2` workflow records and the full `5a3f19b` handshake records, including negotiated fields, signatures and encryption checks. All case records also matched the `c9b3706` replay. The 49 caller-owned `NetworkStream` records matched the managed subset of the owned run, including all 27 handshake audits. The matrix found no new managed regressions. [Reproduction commands](#reproduce-the-caller-owned-stream-run)
+
+| Outcome | Owned connection | Caller-owned stream |
+| --- | ---: | ---: |
+| Cases with successful wire NEGOTIATE and final SESSION_SETUP replies | 98 | 49 |
+| Detailed handshake audits | 54 | 27 |
+| Client accepted SESSION_SETUP | 81 | 32 |
+| Mounted, created, wrote, sought, verified readback, closed, deleted and unmounted | 64 | 32 |
+| Completed LOGOFF | 56 | 28 |
+| Final SESSION_SETUP signature rejection | 17 | 17 |
+| Signed TREE_CONNECT denial | 15 | 0 |
+| Encrypted TREE_CONNECT EOF | 2 | 0 |
+| Pinned Go server LOGOFF signature rejection after cleanup | 8 | 4 |
+| Empty shares at the end of the case | 98 | 49 |
+
+Every completed readback matched the 12-byte `Hello world!` payload with SHA-256 `c0535e4be2b79ffd93291305436bf889314e4a3faec05ecffcbb7df31ad9e51a`. Samba 4.22.10 completed all 36 owned and 18 caller-owned workflows through LOGOFF.
+
+Capture SHA-256 digests
+
+- Owned connection `33f361694a58aaf6a48decac3d8f4b0a6d14a92c3b332a5d5915e5e90e512f9f`
+- Caller-owned stream `73afef536e286a0056e2649e2a1c44af80373280152493c874d54b9d17400246`
