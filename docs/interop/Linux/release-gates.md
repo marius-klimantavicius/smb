@@ -263,3 +263,26 @@ cmp src/Smb.Client/bin/Release/net10.0/Smb.Client.dll \
     "$scratch/cache/smb.client/1.0.0/lib/net10.0/Smb.Client.dll"
 )
 ```
+
+## Integrated SMB Release checks at `2c11a22`
+
+On 2026-11-26, the Release loop ran from a clean Git archive of `2c11a221b604ea199198403868923cae3fb17bae` on Linux x64 with kernel `6.8.0-138-generic`, ext4, glibc 2.39, tzdata 2026e, .NET SDK 10.0.114 and runtime 10.0.14. [Release loop](#integrated-smb-release-checks-at-add417e)
+
+| Release executable | Exit |
+| --- | ---: |
+| `Smb.Authentication.Tests` | 0 |
+| `Smb.Client.Consumer.Tests` | 0 |
+| `Smb.Client.Tests` | 0 |
+| `Smb.Cryptography.Tests` | 0 |
+| `Smb.Host.Tests` | 0 |
+| `Smb.Server.Tests` | 0 |
+| `Smb.Server.Vfs.Tests` | 0 |
+| `Smb.Transport.Tests` | 0 |
+| `Smb.Wire.Tests` (79 pinned Go vectors) | 0 |
+| `Smb.Cryptography.Tests` with `DOTNET_EnableHWIntrinsic=0` | 0 |
+
+`python3 tests/packaging/verify.py --configuration Release` exited 0. The locked solution build reported zero warnings and errors. All seven NuGet packages and the three out-of-process fresh-feed consumers (`Kerberos`, `Smb.Client`, and `Smb.Server`) passed. The client consumer used a separate published host and left its temporary share empty. The server consumer exercised nullable pipe callbacks. Both framework-dependent host layouts passed `--help` and contained 22 byte-matched notice and license files each. Packing reported missing readmes for `Smb.Cryptography` and `Smb.Transport`. [Distribution verifier](../../../tests/packaging/verify.py)
+
+The VFS runner printed `PASS Local error identity and path operations after close`. The host runner completed its memory backend checks, including short reads, zero counts at and beyond EOF, and `STATUS_END_OF_FILE` for a zero-byte SMB READ. Against pinned go-smb-server `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, `TestPortLocalClosedHandle` and all three `TestMemoryBackend*Oracle` cases passed with Go 1.26.0. [Closed-handle fixture](../../../tests/Smb.Server.Vfs.Tests/Reference/README.md#closed-local-handles) · [Memory fixtures](../../../tests/Smb.Host.Tests/Reference/README.md#in-memory-backend)
+
+Go 1.22.2 regenerated the file-time vectors from the checksum-verified go-smb2 `v1.1.0` archive (pin `82da9adcf15307deb147fbe4a0732d0e0b657e2c`). `cmp` exited 0 for all 17 cases (six read and 11 write), 2,593 bytes, with SHA-256 `862dd6542b9d11924d51d61761da8f8134cf946a048315c01579778c2858a16c`. Separate managed `exact-local-offsets` invocations for `America/New_York`, `Asia/Kolkata`, and `Asia/Manila` each exited 0. [File-time fixture and generator](../../../tests/Smb.Client.Tests/README.md#pinned-go-file-timestamp-vectors)
