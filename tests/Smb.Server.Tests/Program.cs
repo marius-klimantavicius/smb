@@ -47,6 +47,7 @@ if (fixtureBackend is not null)
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),
+    ("Read results and edited metadata from a local backend wrapper", BackendContract.RunAsync),
     ("Delete on close through a contained directory link", AliasDeleteOnClose),
     ("Custom backend failures preserve the connection", BackendFailures),
     ("Lock ranges and oplock breaks", Locks),

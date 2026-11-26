@@ -83,6 +83,19 @@ func main() {
 	fmt.Printf("negotiate-edited\t%d\t%d\t%02x\n",
 		len(negotiate.Dialects), len(negotiate.Contexts), body[54])
 
+	backing := []wire.NegotiateContext{{Type: wire.CtxNetname}, {}, {Type: wire.CtxTransport}}
+	negotiate.Contexts = backing[1:2:2]
+	must(negotiate.Parse(body))
+	grownBody := append(bytes.Clone(body), make([]byte, 16)...)
+	put16(grownBody[32:], 2)
+	grownBody[54] = 0xEF
+	put16(grownBody[88:], wire.CtxSigning)
+	must(negotiate.Parse(grownBody))
+	fmt.Printf("negotiate-segment\t%d\t%04x\t%02x\t%04x\t%04x\n",
+		len(negotiate.Contexts), backing[0].Type, backing[1].Data[6], backing[2].Type, negotiate.Contexts[1].Type)
+	must(negotiate.Parse(body))
+	fmt.Printf("negotiate-detached\t%d\t%02x\n", len(negotiate.Contexts), backing[1].Data[6])
+
 	first := wire.FileInfo{Name: "notes.txt", EndOfFile: 72}
 	second := wire.FileInfo{Name: "照片", EndOfFile: 42}
 	directory, firstStart := wire.AppendFileDirInfo(nil, first)

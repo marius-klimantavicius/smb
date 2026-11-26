@@ -145,6 +145,10 @@ static void Metadata()
     Check(info.LastWrite == write && info.LastAccess == write && info.CreationTime == write);
     Check(info.ChangeTime >= before && info.ChangeTime <= DateTimeOffset.UtcNow);
     Check(File.GetLastAccessTimeUtc(Path.Combine(root.Path, "parent", "original")) == access.UtcDateTime);
+    var revised = info with { LastWrite = write.AddDays(1) };
+    Check(revised.LastWrite == write.AddDays(1) && revised.LastWriteTimestamp is null);
+    Check(revised.CreationTimestamp == info.CreationTimestamp && revised.LastAccessTimestamp == info.LastAccessTimestamp);
+    Check(info.LastWriteTimestamp.HasValue);
 
     var conflicting = backend.Open(new("parent/other", CreateDisposition.OverwriteIf));
     conflicting.Close();

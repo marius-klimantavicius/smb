@@ -38,7 +38,31 @@ public sealed record FileInfo(
     DateTimeOffset LastWrite,
     DateTimeOffset ChangeTime)
 {
-    // When supplied, these timestamps take precedence in SMB responses.
+    public DateTimeOffset CreationTime
+    {
+        get;
+        init { field = value; CreationTimestamp = null; }
+    } = CreationTime;
+
+    public DateTimeOffset LastAccess
+    {
+        get;
+        init { field = value; LastAccessTimestamp = null; }
+    } = LastAccess;
+
+    public DateTimeOffset LastWrite
+    {
+        get;
+        init { field = value; LastWriteTimestamp = null; }
+    } = LastWrite;
+
+    public DateTimeOffset ChangeTime
+    {
+        get;
+        init { field = value; ChangeTimestamp = null; }
+    } = ChangeTime;
+
+    // Exact timestamps take precedence in SMB responses until the corresponding date property is assigned.
     public FiletimeTimestamp? CreationTimestamp { get; init; }
     public FiletimeTimestamp? LastAccessTimestamp { get; init; }
     public FiletimeTimestamp? LastWriteTimestamp { get; init; }

@@ -390,6 +390,20 @@ static void VerifyNegotiateReuse(byte[] body)
     longer[62] = 0xDD;
     Equal(((byte)0xDD, (byte)0xDD), (request.Contexts[0].Data.Span[6], contexts[0].Data.Span[6]), "new and old contexts borrow the input");
 
+    NegotiateContext[] backing = [new(CtxNetname, default), .. contexts, new(CtxTransport, default)];
+    var segment = new ArraySegment<NegotiateContext>(backing, 1, 2);
+    request.Contexts = segment;
+    request.Parse(shorter);
+    Equal(1, request.Contexts.Count, "shorter context segment");
+    Equal((byte)0xBB, segment[0].Data.Span[6], "parse updates the segment's backing array");
+    request.Parse(longer);
+    Equal((byte)0xDD, backing[1].Data.Span[6], "growth updates the original segment prefix");
+    Equal(CtxSigning, backing[2].Type, "growth fills the original segment before detaching");
+    Equal((CtxNetname, CtxTransport), (backing[0].Type, backing[3].Type), "parse stays within segment bounds");
+    Equal(3, request.Contexts.Count, "grown context segment");
+    request.Parse(body);
+    Equal((byte)0xDD, backing[1].Data.Span[6], "reparse after growth uses the new backing storage");
+
     var list = new List<NegotiateContext>(contexts);
     request.Contexts = list;
     request.Parse(longer);

@@ -7,6 +7,8 @@ The public production API at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` contains
 | `smb/server` | 8 | 10 | 2 | 0 | 0 | 2 | 22 |
 | `smb/vfs` | 4 | 6 | 16 | 19 | 14 | 8 | 67 |
 
+The review starting at managed revision `151cda4` resolved all 89 mappings against the public managed assemblies and verified the values and integer types of all 16 constants. On Linux x64 and ext4, Go 1.26.0 and .NET SDK 10.0.114 passed the local VFS reference cases, the managed Release suites, and the pinned Go replay with disk and memory shares, signed NTLM, encrypted NTLM, and Kerberos. The packaged wire and transport probe independently resolved its 345 mappings. [Server replay](../../tests/Smb.Server.Tests/compare-pinned-go.sh) [VFS reference tests](../../tests/Smb.Server.Vfs.Tests/Reference/README.md) [Wire and transport probe](../../docs/wire-transport-api/README.md)
+
 ## `smb/server`
 
 The managed lifecycle and options are in `Smb.Server`. Established connections stay active after `Shutdown`. Cancel the token passed to `ListenAndServeAsync` or call `DisposeAsync` to stop and drain those connections. `LocalEndPoint` exposes the actual bound address and supports discovery when the port is zero. [Pinned server source](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go) [Managed server source](SmbServer.cs)
@@ -51,7 +53,7 @@ Managed types in this section are in `Smb.Server.Vfs`. Go passes `context.Contex
 | `Share`, `Share.Name`, `Share.Backend` | `IShare`, with `IShare.Name` and `IShare.Backend` getters. |
 | `DiskShare`, `NewDiskShare`, `DiskShare.Name`, `DiskShare.Backend` | `DiskShare`, `new DiskShare(name, backend)`, and the `DiskShare.Name` and `DiskShare.Backend` properties. |
 | `Backend`, `Backend.Open` | `IBackend`, `IBackend.Open(OpenOptions)`, returning `IHandle`. |
-| `Handle`, `Handle.Read`, `Handle.Write`, `Handle.Close`, `Handle.Stat`, `Handle.Enumerate` | `IHandle` and its same-named methods. `Read` takes an offset and a `Span<byte>`, `Write` takes an offset and a `ReadOnlySpan<byte>`, and both return a byte count. Local and pipe handles also implement `IReadResultHandle.ReadWithResult`, which returns the count and EOF status together. `Stat` returns `FileInfo`, and `Enumerate` accepts a search pattern. |
+| `Handle`, `Handle.Read`, `Handle.Write`, `Handle.Close`, `Handle.Stat`, `Handle.Enumerate` | `IHandle` and its same-named methods. `Read` takes an offset and a `Span<byte>`, `Write` takes an offset and a `ReadOnlySpan<byte>`, and both return a byte count. The server uses `IReadResultHandle.ReadWithResult` on handles that implement it, including the local and pipe backends. It returns the count and EOF status together. `Stat` returns `FileInfo`, and `Enumerate` accepts a search pattern. |
 | `Remover`, `Remover.Remove` | `IRemover`, `IRemover.Remove`. Delete-on-close calls this on a supporting backend. |
 | `SetInfoer`, `SetInfoer.SetInfo` | `ISetInfoer`, `ISetInfoer.SetInfo(SetInfoRequest)`. Basic metadata and end-of-file updates are dispatched to supporting handles. |
 | `Renamer`, `Renamer.Rename` | `IRenamer`, `IRenamer.Rename(newPath, replaceIfExists)`. SMB rename requires a supporting handle. |
@@ -66,7 +68,7 @@ Managed types in this section are in `Smb.Server.Vfs`. Go passes `context.Contex
 | `OpenOptions`, `OpenOptions.Path`, `OpenOptions.Disposition`, `OpenOptions.CreateDir`, `OpenOptions.Append` | `OpenOptions` and its same-named properties. `Disposition` holds the raw `uint` and a constructor also accepts `CreateDisposition`. |
 | `DispositionSupersede`, `DispositionOpen`, `DispositionCreate`, `DispositionOpenIf`, `DispositionOverwrite`, `DispositionOverwriteIf` | `CreateDisposition.Supersede`, `.Open`, `.Create`, `.OpenIf`, `.Overwrite`, `.OverwriteIf`, with `uint` values 0 through 5 in that order. |
 | `FileInfo`, `FileInfo.Name`, `FileInfo.Size`, `FileInfo.IsDir`, `FileInfo.Attributes` | `FileInfo` and its same-named string, `long`, `bool`, and `uint` properties respectively. Both servers synthesize SMB file attributes from `IsDir`. |
-| `FileInfo.CreationTime`, `FileInfo.LastAccess`, `FileInfo.LastWrite`, `FileInfo.ChangeTime` | Same-named `DateTimeOffset` properties. `CreationTimestamp`, `LastAccessTimestamp`, `LastWriteTimestamp`, and `ChangeTimestamp` can supply exact values for SMB responses. |
+| `FileInfo.CreationTime`, `FileInfo.LastAccess`, `FileInfo.LastWrite`, `FileInfo.ChangeTime` | Same-named `DateTimeOffset` properties. `CreationTimestamp`, `LastAccessTimestamp`, `LastWriteTimestamp`, and `ChangeTimestamp` can supply exact values for SMB responses. Assigning a date property in a `with` expression clears its inherited exact timestamp so the edited value reaches the response. |
 | `SetInfoRequest`, `SetInfoRequest.CreationTime`, `SetInfoRequest.LastAccessTime`, `SetInfoRequest.LastWriteTime`, `SetInfoRequest.ChangeTime` | `SetInfoRequest` and its same-named `DateTimeOffset?` properties. The corresponding `CreationTimestamp`, `LastAccessTimestamp`, `LastWriteTimestamp`, and `ChangeTimestamp` properties preserve exact SMB timestamps, including values outside the `DateTimeOffset` range. |
 | `SetInfoRequest.Attributes`, `SetInfoRequest.EndOfFile` | `SetInfoRequest.Attributes` (`uint?`) and `SetInfoRequest.EndOfFile` (`long?`). An unset field represents Go `nil`. |
 

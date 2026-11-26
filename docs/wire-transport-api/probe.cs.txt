@@ -3,6 +3,7 @@ using System.IO.Pipelines;
 using System.Reflection;
 using Smb.Transport;
 using Smb.Wire;
+using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.WireConstants;
 
 var examples = File.ReadLines(args[1]).Select(line => line.Split('\t'))
@@ -90,6 +91,21 @@ negotiate.Contexts = [new(CtxPreauthIntegrity, saltContext)];
 saltContext.Span[6] = 0xCD;
 Expect("negotiate-edited", negotiate.Dialects.Length.ToString(), negotiate.Contexts.Count.ToString(),
     negotiate.Contexts[0].Data.Span[6].ToString("x2"));
+
+NegotiateContext[] contextBacking = [new(CtxNetname, default), default, new(CtxTransport, default)];
+negotiate.Contexts = new ArraySegment<NegotiateContext>(contextBacking, 1, 1);
+negotiate.Parse(body);
+var grownBody = new byte[body.Length + 16];
+body.CopyTo(grownBody, 0);
+WriteUInt16LittleEndian(grownBody.AsSpan(32), 2);
+grownBody[54] = 0xEF;
+WriteUInt16LittleEndian(grownBody.AsSpan(88), CtxSigning);
+negotiate.Parse(grownBody);
+Expect("negotiate-segment", negotiate.Contexts.Count.ToString(), contextBacking[0].Type.ToString("x4"),
+    contextBacking[1].Data.Span[6].ToString("x2"), contextBacking[2].Type.ToString("x4"),
+    negotiate.Contexts[1].Type.ToString("x4"));
+negotiate.Parse(body);
+Expect("negotiate-detached", negotiate.Contexts.Count.ToString(), contextBacking[1].Data.Span[6].ToString("x2"));
 
 var directory = new ArrayBufferWriter<byte>();
 var first = new Smb.Wire.FileInfo { Name = "notes.txt", EndOfFile = 72 };

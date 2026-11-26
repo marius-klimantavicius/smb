@@ -387,7 +387,13 @@ internal sealed partial class ServerConnection
         var response = ReadResponseAlloc(output, (int)request.Length);
         var data = ReadResponseData(response.Span);
         int length;
-        try { length = open.Handle.Read((long)request.Offset, data, cancellationToken); }
+        long offset = (long)request.Offset;
+        try
+        {
+            length = open.Handle is IReadResultHandle handle
+                ? handle.ReadWithResult(offset, data, cancellationToken).BytesRead
+                : open.Handle.Read(offset, data, cancellationToken);
+        }
         catch (Exception error) when (IsBackendError(error, cancellationToken))
         {
             return Error(output, ToStatus(error));

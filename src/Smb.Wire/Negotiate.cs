@@ -11,7 +11,7 @@ public sealed class NegotiateRequest
     private ushort[] _dialects = [];
     private ushort[]? _longerDialectArray;
     private IReadOnlyList<NegotiateContext> _contexts = new List<NegotiateContext>();
-    private NegotiateContext[]? _contextArray;
+    private ArraySegment<NegotiateContext>? _contextStorage;
 
     public ushort SecurityMode { get; set; }
     public uint Capabilities { get; set; }
@@ -33,7 +33,12 @@ public sealed class NegotiateRequest
         set
         {
             _contexts = value ?? throw new ArgumentNullException(nameof(value));
-            _contextArray = value as NegotiateContext[];
+            _contextStorage = value switch
+            {
+                NegotiateContext[] array => new ArraySegment<NegotiateContext>(array),
+                ArraySegment<NegotiateContext> { Array: not null } segment => segment,
+                _ => (ArraySegment<NegotiateContext>?)null
+            };
         }
     }
 
@@ -84,29 +89,29 @@ public sealed class NegotiateRequest
     {
         var parsed = 0;
         IList<NegotiateContext> contexts;
-        if (_contextArray is { } array)
+        if (_contextStorage is { } storage)
         {
-            var limit = Math.Min(array.Length, count);
+            var limit = Math.Min(storage.Count, count);
             try
             {
                 for (; parsed < limit; parsed++)
-                    array[parsed] = ReadContext(body, bytes, ref offset);
+                    storage[parsed] = ReadContext(body, bytes, ref offset);
             }
             finally
             {
-                if (parsed == array.Length)
-                    _contexts = array;
-                else if (_contexts.Count != parsed)
-                    _contexts = new ArraySegment<NegotiateContext>(array, 0, parsed);
+                if (_contexts.Count != parsed)
+                    _contexts = storage.Offset == 0 && parsed == storage.Array!.Length
+                        ? (IReadOnlyList<NegotiateContext>)storage.Array
+                        : storage.Slice(0, parsed);
             }
 
             if (parsed == count)
                 return;
 
             var next = ReadContext(body, bytes, ref offset);
-            var grown = new List<NegotiateContext>(array) { next };
+            var grown = new List<NegotiateContext>(storage) { next };
             parsed++;
-            _contextArray = null;
+            _contextStorage = null;
             _contexts = grown;
             contexts = grown;
         }
