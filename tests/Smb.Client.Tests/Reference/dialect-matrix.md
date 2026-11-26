@@ -113,3 +113,28 @@ On Samba 4.22.10 with the upstream `tmp` and read-only `tmp2` shares, all 35 pin
 ## Integrated server READ and NEGOTIATE verification
 
 The live matrix and saved-capture verifier at `90aa8c3` matched all 98 outcomes after the server began using backend short-read results and the wire parser began reusing caller-supplied negotiate context segments. All 36 Samba workflows passed. Across the matrix, 56 workflows completed through LOGOFF, eight verified file contents and cleanup before LOGOFF failed, 17 stopped at SESSION_SETUP, and 17 stopped at TREE_CONNECT (15 signature failures and two EOFs). To reproduce, use the matrix command above with `--managed-revision 90aa8c3` and a fresh output directory.
+
+## Candidate verification at `bc01904`
+
+The live and saved-capture verifiers passed at `bc019045ffb8463a14fbfa463bc6878396ba8a7d` on Linux x64. All 98 case records matched the saved `47257f2` baseline for completed stages, first error, readback, wire counts, and share residue. The complete handshake audit records also matched the 54-case `5a3f19b` capture, including the negotiation and token fields. All 64 workflows that reached READ verified the payload bytes, and every share ended empty.
+
+| Host | Completed through LOGOFF | SESSION_SETUP rejection | Signed TREE_CONNECT denial | Encrypted TREE_CONNECT EOF | Signed LOGOFF rejection |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pinned Go | 4 | 7 | 6 | 1 | 8 |
+| Managed | 16 | 10 | 9 | 1 | 0 |
+| Samba 4.22.10 | 36 | 0 | 0 | 0 | 0 |
+
+Both project hosts used SMB 3.0 keys for SESSION_SETUP and TREE_CONNECT at SMB 2.0.2, 2.1, and 3.1.1. The managed client rejected 17 final SESSION_SETUP signatures before sending a tree request. The pinned client proceeded to TREE_CONNECT, where both servers denied the 15 correctly signed plaintext requests and closed both connections carrying an SMB 3.1.1 AES-128-CCM tree request. The managed host reported `AuthenticationTagMismatchException` on its encrypted connection. All 20 audited Samba handshakes verified with the negotiated keys and completed the workflow. [Handshake calculations](#session-setup-and-tree-connect-at-smb-202-21-and-311)
+
+A focused replay of the 44 SMB 3.0 and 3.0.2 cases inspected the final LOGOFF exchange using keys independently derived from each fixture handshake. All 32 plaintext requests verified with AES-CMAC. The eight pinned Go replies had `STATUS_SUCCESS` and echoed the request signature, which failed reply verification in both clients. All 24 managed and Samba plaintext replies carried valid signatures. All 12 encrypted requests authenticated with the client-to-server AES-128-CCM key. The four pinned Go replies were unsigned plaintext success, which both clients accepted in the encryption profile. The eight managed and Samba replies authenticated with the server-to-client AES-128-CCM key.
+
+The pinned Go handler removes the session before the reply path looks up the signing and encryption keys. Its plaintext reply retains the request's signed bit and signature. The managed host retains the retired session's keys through response encoding and then disposes of them. Both clients complete LOGOFF there. The managed probe also retains the baseline's additional QUERY_INFO for `FileStandardInformation` before READ, from the example's `Stream.CopyToAsync` length check. The Go example uses `io.ReadAll`. [Pinned LOGOFF dispatch](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/dispatch.go#L199-L208) · [Pinned response signing](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go#L396-L418) · [Pinned response encryption](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/encryption_handlers.go#L30-L56) · [Managed response protection](../../../src/Smb.Server/ServerConnection.cs#L289) · [Managed example](ClientExample.cs.txt) · [Go example](client-example.go)
+
+The first supplemental replay missed the final LOGOFF exchange in the Samba server-signing SMB 3.0 managed-client case. A full replay captured all 44 exchanges. In 30 further SMB 3.0 server-signing runs per client, both clients completed 29 workflows. The managed client rejected an unsigned `STATUS_PENDING` on READ and the pinned client rejected one on WRITE. Both returned `signing required` and left `hello.txt` in their disposable shares. The release history records the same Samba interim-reply issue on WRITE. [Earlier Samba result](../../../docs/release-checklist.md#open-release-gates)
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+  --matrix /tmp/smb-dialect-bc01904 --verify --handshake-audit --managed-revision bc01904
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+  --verify-capture /tmp/smb-dialect-bc01904/dialect-matrix.json
+```
