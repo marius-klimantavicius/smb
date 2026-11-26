@@ -58,6 +58,7 @@ if (fixtureShares is not null)
     ("Successful NTLMv2 file compounds with and without required signing", CompoundFiles.RunAsync),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),
     ("Read results and edited metadata from a local backend wrapper", BackendContract.RunAsync),
+    ("CREATE Stat failure, callback context and handle cleanup", BackendContract.CreateStatFailureAsync),
     ("Delete on close through a contained directory link", AliasDeleteOnClose),
     ("Custom backend failures preserve the connection", BackendFailures),
     ("Lock ranges and oplock breaks", Locks),

@@ -5,10 +5,12 @@ The [pinned Go test inventory](upstream-tests.md) maps all 40 upstream server-re
 Copy `backend_error_test.go` into `smb/server` in a temporary writable checkout of go-smb-server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` and run the following from that checkout.
 
 ```sh
-GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortBackend(ErrorContinues|MetadataAndRead)$' -v ./smb/server
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortBackend(ErrorContinues|CreateStatFailure|MetadataAndRead)$' -v ./smb/server
 ```
 
 The client observes `STATUS_ACCESS_DENIED` for an application-specific open failure, then successfully opens another file on the same connection. The managed server test also checks a backend read timeout, lazy enumeration failure, and custom pipe exception followed by successful operations. The C# pipe callback can throw an exception, while the Go interface returns only the result bytes.
+
+When Open succeeds and Stat reports a missing file, both servers pass the same live connection context to Open, Stat and cleanup Close. A permission error from Close leaves the CREATE reply at `STATUS_OBJECT_NAME_NOT_FOUND` with body `09 00 00 00 00 00 00 00`. A second CREATE succeeds on the same connection. The managed test also disposes the server while Close is waiting for cancellation and checks that the handle is released. [Managed fixture](../BackendContract.cs)
 
 The wrapped-error replay also reads from an open handle whose backend reports EOF together with a missing-file error. READ returns the final two bytes with `STATUS_SUCCESS`, then `STATUS_END_OF_FILE` when there are no bytes. A missing-file error on its own returns `STATUS_OBJECT_NAME_NOT_FOUND` and discards any bytes the backend staged. Run `tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/go-smb-server` to exercise the same requests against both hosts. [Replay](backend_status_test.go)
 

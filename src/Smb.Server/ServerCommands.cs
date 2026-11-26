@@ -274,7 +274,15 @@ internal sealed partial class ServerConnection
         }
         catch (Exception error)
         {
-            try { handle.Close(CancellationToken.None); }
+            try
+            {
+                try { handle.Close(cancellationToken); }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    // The open is not in the tree yet, so teardown cannot release it.
+                    handle.Close(CancellationToken.None);
+                }
+            }
             catch (Exception closeError) when (IsBackendError(closeError, CancellationToken.None)) { }
             if (IsBackendError(error, cancellationToken))
                 return Error(output, ToStatus(error));

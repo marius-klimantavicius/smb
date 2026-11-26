@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Smb.Authentication;
 using Smb.Server;
@@ -14,6 +15,83 @@ internal static class BackendContract
     private static readonly DateTimeOffset AccessedAt = Modified.AddMinutes(1);
     private static readonly DateTimeOffset WrittenAt = Modified.AddMinutes(2);
     private static readonly DateTimeOffset ChangedAt = Modified.AddMinutes(3);
+
+    public static async Task CreateStatFailureAsync()
+    {
+        var backend = new StatFailureBackend();
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", backend)],
+            Authentication = GuestAuthentication.CreateFactory(),
+            Log = _ => { }
+        });
+        _ = server.ListenAndServeAsync();
+        await using var client = await Peer.ConnectGuestAsync(server);
+        await client.TreeConnectAsync("share");
+        var response = await client.SendAsync(CmdCreate, Peer.CreateBody("ordinary", FileOpenIf),
+            expectedStatus: StatusObjectNameNotFound);
+        if (!response.Body.SequenceEqual(new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }))
+            throw new InvalidOperationException("CREATE did not return the empty error response for Stat.");
+        CancellationToken[] callbacks = backend.Callbacks.ToArray();
+        if (callbacks.Length != 3 || !callbacks[0].CanBeCanceled || callbacks[0].IsCancellationRequested ||
+            callbacks[0] != callbacks[1] || callbacks[0] != callbacks[2] || backend.Releases != 1)
+            throw new InvalidOperationException("Open, Stat and cleanup Close must receive the same live connection token.");
+        var next = await client.CreateAsync("next", FileOpenIf);
+        await client.CloseAsync(new WireId(next.Body[64..80]));
+
+        // Cancel the connection while Close is still waiting on its token.
+        await client.WritePacketAsync(client.Build(CmdCreate, Peer.CreateBody("shutdown", FileOpenIf)));
+        await backend.Closing.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await server.DisposeAsync();
+        if (backend.Releases != 2)
+            throw new InvalidOperationException("The handle opened during shutdown was never released.");
+    }
+
+    private sealed class StatFailureBackend : IBackend
+    {
+        private readonly Smb.Host.MemoryBackend inner = new();
+        public readonly ConcurrentQueue<CancellationToken> Callbacks = new();
+        public readonly TaskCompletionSource Closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Releases;
+
+        public IHandle Open(OpenOptions options, CancellationToken cancellationToken)
+        {
+            var handle = inner.Open(options, cancellationToken);
+            if (options.Path == "next")
+                return handle;
+            Callbacks.Enqueue(cancellationToken);
+            return new Handle(this, handle, options.Path == "shutdown");
+        }
+
+        private sealed class Handle(StatFailureBackend backend, IHandle inner, bool waitForShutdown) : IHandle
+        {
+            public FileInfo Stat(CancellationToken cancellationToken)
+            {
+                backend.Callbacks.Enqueue(cancellationToken);
+                throw new FileNotFoundException();
+            }
+
+            public void Close(CancellationToken cancellationToken)
+            {
+                backend.Callbacks.Enqueue(cancellationToken);
+                if (waitForShutdown && cancellationToken.CanBeCanceled && !backend.Closing.Task.IsCompleted)
+                {
+                    backend.Closing.SetResult();
+                    if (!cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(3)))
+                        throw new TimeoutException();
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                inner.Close(cancellationToken);
+                Interlocked.Increment(ref backend.Releases);
+                throw new UnauthorizedAccessException();
+            }
+
+            public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => inner.Read(offset, buffer, cancellationToken);
+            public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => inner.Write(offset, buffer, cancellationToken);
+            public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => inner.Enumerate(pattern, cancellationToken);
+        }
+    }
 
     public static async Task RunAsync()
     {

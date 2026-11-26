@@ -42,6 +42,64 @@ func TestPortBackendErrorContinues(t *testing.T) {
 	}
 }
 
+type portStatFailureBackend struct {
+	vfs.Backend
+	closed chan [3]context.Context
+}
+
+func (backend portStatFailureBackend) Open(ctx context.Context, options vfs.OpenOptions) (vfs.Handle, error) {
+	handle, err := backend.Backend.Open(ctx, options)
+	if err != nil || options.Path != "ordinary" {
+		return handle, err
+	}
+	return &portStatFailureHandle{Handle: handle, open: ctx, closed: backend.closed}, nil
+}
+
+type portStatFailureHandle struct {
+	vfs.Handle
+	open, stat context.Context
+	closed     chan [3]context.Context
+}
+
+func (handle *portStatFailureHandle) Stat(ctx context.Context) (vfs.FileInfo, error) {
+	handle.stat = ctx
+	return vfs.FileInfo{}, os.ErrNotExist
+}
+
+func (handle *portStatFailureHandle) Close(ctx context.Context) error {
+	_ = handle.Handle.Close(ctx)
+	handle.closed <- [3]context.Context{handle.open, handle.stat, ctx}
+	return os.ErrPermission
+}
+
+func TestPortBackendCreateStatFailure(t *testing.T) {
+	backend := portStatFailureBackend{newMemBackend(), make(chan [3]context.Context, 1)}
+	client, server := newPipeConns()
+	defer client.Close()
+	defer serveOn(newTestServer(backend), server)()
+	peer := transport.NewFramedConn(client)
+	negotiate(t, peer)
+	session := sessionSetup(t, peer)
+	tree := treeConnect(t, peer, session)
+	mustWrite(t, peer, buildCreate(session, tree, "ordinary", wire.FileOpenIf))
+	header, reply := readReply(t, peer)
+	if header.Status != wire.StatusObjectNameNotFound || !bytes.Equal(reply[wire.HeaderSize:], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("CREATE status=%#x body=%x", header.Status, reply[wire.HeaderSize:])
+	}
+	select {
+	case calls := <-backend.closed:
+		if calls[0].Done() == nil || calls[0].Err() != nil || calls[0] != calls[1] || calls[0] != calls[2] {
+			t.Fatal("Open, Stat and cleanup Close must receive the same live connection context")
+		}
+	default:
+		t.Fatal("CREATE returned before closing the handle")
+	}
+	mustWrite(t, peer, buildCreate(session, tree, "next", wire.FileOpenIf))
+	if header, _ := readReply(t, peer); header.Status != wire.StatusSuccess {
+		t.Fatalf("subsequent CREATE status=%#x", header.Status)
+	}
+}
+
 type portMetadataBackend struct {
 	vfs.Backend
 	times [4]time.Time
