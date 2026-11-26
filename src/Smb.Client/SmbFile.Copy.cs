@@ -61,7 +61,7 @@ public sealed partial class SmbFile
                 bufferSize = Math.Min(sourceFile.MaxReadSize, destinationFile.MaxWriteSize);
         }
         OperationCancellation streamContext = scope.Context.Signal is null ? cancellationToken : scope.Context;
-        return await CopyStreamAsync(source, destination, bufferSize, streamContext, allowClosed: standalone).ConfigureAwait(false);
+        return await CopyStreamAsync(source, destination, bufferSize, streamContext, standalone).ConfigureAwait(false);
     }
 
     private async Task<SmbCopyResult?> CopyOnServerAsync(SmbFile destination, OperationCancellation cancellation, bool allowClosed)
@@ -147,7 +147,7 @@ public sealed partial class SmbFile
     }
 
     private static async Task<SmbCopyResult> CopyStreamAsync(Stream source, Stream destination, int bufferSize,
-        OperationCancellation cancellation, bool allowClosed)
+        OperationCancellation cancellation, bool standalone)
     {
         if (bufferSize == 0)
             throw new SmbInternalException("the server does not support transferring file data");
@@ -155,7 +155,7 @@ public sealed partial class SmbFile
         SmbFile? sourceFile = source as SmbFile;
         SmbFile? destinationFile = destination as SmbFile;
         bool hasCombinedContext = cancellation.Signal is not null;
-        bool useFileContext = allowClosed && !hasCombinedContext;
+        bool useFileContext = standalone && !hasCombinedContext;
         using var readScope = new CancellationScope(useFileContext ? sourceFile?.share.Context ?? default : default, cancellation);
         using var writeScope = new CancellationScope(useFileContext ? destinationFile?.share.Context ?? default : default, cancellation);
         CancellationToken? requestToken = hasCombinedContext ? null : cancellation.Token;
@@ -167,13 +167,22 @@ public sealed partial class SmbFile
             while (true)
             {
                 Memory<byte> window = buffer.AsMemory(0, bufferSize);
-                int count = sourceFile is not null && (allowClosed || hasCombinedContext)
-                    ? (await sourceFile.ReadCoreAsync(window, readScope.Context, requestToken, allowClosed).ConfigureAwait(false)).Count
-                    : await source.ReadAsync(window, cancellation.Token).ConfigureAwait(false);
+                int count;
+                if (sourceFile is not null && (standalone || hasCombinedContext))
+                {
+                    var read = await sourceFile.ReadCoreAsync(window, readScope.Context, requestToken, allowClosed: standalone)
+                        .ConfigureAwait(false);
+                    if (standalone && read.Count == 0 && !read.EndOfFile)
+                        continue;
+                    count = read.Count;
+                }
+                else
+                    count = await source.ReadAsync(window, cancellation.Token).ConfigureAwait(false);
                 if (count == 0)
                     return new SmbCopyResult(copied, null);
-                if (destinationFile is not null && (allowClosed || hasCombinedContext))
-                    await destinationFile.WriteCoreAsync(window[..count], writeScope.Context, requestToken, allowClosed)
+                if (destinationFile is not null && (standalone || hasCombinedContext))
+                    await destinationFile.WriteCoreAsync(window[..count], writeScope.Context, requestToken,
+                        allowClosed: standalone, retryEmptyWrite: standalone)
                         .ConfigureAwait(false);
                 else
                     await destination.WriteAsync(window[..count], cancellation.Token).ConfigureAwait(false);

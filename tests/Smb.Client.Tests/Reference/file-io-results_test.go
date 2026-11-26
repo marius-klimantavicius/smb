@@ -127,6 +127,38 @@ func TestStandaloneFileResults(t *testing.T) {
 	t.Log("Verified counts, buffer contents, positions, error types and cleared file IDs for standalone I/O.")
 }
 
+func TestStandaloneCopyWithEmptyReplies(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		serveResultRead(server, id, 0, 2, "", 0)
+		serveResultRead(server, id, 0, 2, "ab", 0)
+		serveResultRead(server, id, 2, 2, "", erref.STATUS_ACCESS_DENIED)
+		serveResultWrite(server, id, 2, "cd", 0, 0)
+		serveResultWrite(server, id, 2, "cd", 2, 0)
+		serveResultWrite(server, id, 4, "ef", 0, erref.STATUS_DISK_FULL)
+		serveCloseHandle(server, id, 0)
+	})
+	f, err := share.OpenFile(file, os.O_RDWR, 0)
+	check(err)
+	var output bytes.Buffer
+	n, err := f.WriteTo(&output)
+	path, ok := err.(*os.PathError)
+	if n != 2 || !ok || path.Op != "read" || path.Err != os.ErrPermission || output.String() != "ab" {
+		t.Fatalf("copy to stream: %d, %v, %q", n, err, output.String())
+	}
+	checkOffsetPosition(t, f, 2)
+	n, err = f.ReadFrom(bytes.NewReader([]byte("cdef")))
+	path, ok = err.(*os.PathError)
+	if n != 2 || !ok || path.Op != "write" {
+		t.Fatalf("copy from stream: %d, %v", n, err)
+	}
+	if cause, ok := path.Err.(*smb.ResponseError); !ok || cause.Code != uint32(erref.STATUS_DISK_FULL) {
+		t.Fatalf("write error: %v", path.Err)
+	}
+	checkOffsetPosition(t, f, 3)
+	check(f.Close())
+}
+
 func TestStandaloneFileReadWithCanceledContext(t *testing.T) {
 	share := mountOffsetPeer(t, func(server net.Conn) { serveOpen(server) })
 	ctx, cancel := context.WithCancel(context.Background())

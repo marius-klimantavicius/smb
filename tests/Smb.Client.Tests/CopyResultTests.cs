@@ -34,6 +34,8 @@ internal static partial class ResponseBufferTests
         CheckCopyBytes(buffer.AsSpan(0, CopyReadSize), prefix.AsSpan(0, CopyReadSize));
         CheckCopyPosition(file, CopyReadSize);
 
+        await TestCopyWithEmptyRepliesAsync(file, peer, token);
+
         file.Position = 0;
         using (var source = new ShortCopyReader(CopyData))
         {
@@ -178,6 +180,43 @@ internal static partial class ResponseBufferTests
         if (await Task.WhenAny(receiving, copying) == copying)
             throw new InvalidOperationException("The copy ended before sending its request.", (await copying).Error);
         return await receiving;
+    }
+
+    private static async Task TestCopyWithEmptyRepliesAsync(SmbFile file, Peer peer, CancellationToken token)
+    {
+        file.Position = 0;
+        using var output = new MemoryStream();
+        Task<SmbCopyResult> copy = file.WriteToWithResultAsync(output, token);
+        Message request = await peer.ReceiveReadAsync(0, CreditAccount.PayloadPerCredit, token);
+        await peer.RespondReadAsync(request, [], token);
+        request = await ReceiveCopyRequestAsync(peer, copy, CmdRead, token);
+        CheckCopyCount((long)ClientRequestWire.DecodeRead(request.Body.Span).Offset, 0);
+        await peer.RespondReadAsync(request, CopyData[..CopyReadSize], token);
+        request = await peer.ReceiveReadAsync(CopyReadSize, CreditAccount.PayloadPerCredit, token);
+        await peer.RespondErrorAsync(request, StatusAccessDenied, token);
+        SmbCopyResult result = await copy;
+        CheckCopyCount(result.BytesCopied, CopyReadSize);
+        CheckCopyBytes(output.ToArray(), CopyData.AsSpan(0, CopyReadSize));
+        CheckCopyPosition(file, CopyReadSize);
+        if (result.Error is not SmbPathException { Operation: "read", InnerException: UnauthorizedAccessException })
+            throw new InvalidOperationException("Expected a copy read permission error.", result.Error);
+
+        using var input = new ShortCopyReader(CopyData[..(CopyReadSize * 2)]);
+        copy = file.ReadFromWithResultAsync(input, token);
+        request = await peer.ReceiveAsync(CmdWrite, token);
+        await peer.RespondAsync(request, ClientResponseWire.EncodeWrite(0, 0), token);
+        request = await ReceiveCopyRequestAsync(peer, copy, CmdWrite, token);
+        ClientWriteRequest write = ClientRequestWire.DecodeWrite(request.Body);
+        CheckCopyCount((long)write.Offset, CopyReadSize);
+        CheckCopyBytes(write.Data.Span, CopyData.AsSpan(0, CopyReadSize));
+        await peer.RespondAsync(request, ClientResponseWire.EncodeWrite(CopyReadSize, 0), token);
+        request = await peer.ReceiveAsync(CmdWrite, token);
+        await peer.RespondErrorAsync(request, DiskFull, token);
+        result = await copy;
+        CheckCopyCount(result.BytesCopied, CopyReadSize);
+        CheckCopyPosition(file, 2 * CopyReadSize - 1);
+        if (result.Error is not SmbPathException { Operation: "write", InnerException: SmbResponseException { Status: DiskFull } })
+            throw new InvalidOperationException("Expected a copy write disk-full error.", result.Error);
     }
 
     private static async Task RespondToCopyWritesAsync(Peer peer, byte[] data, CancellationToken token)
