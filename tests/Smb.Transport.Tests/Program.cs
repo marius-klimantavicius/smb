@@ -13,6 +13,9 @@ if (args is ["--measure-copies"])
 (string Name, Func<Task> Run)[] cases =
 [
     ("Coalesced and empty frames", CoalescedFrames),
+    ("Writable stream frame borrows the payload slice", WritableStreamFrame),
+    ("Writable pipe frame isolates caller-supplied storage", () => WritablePipeFrame(segmented: false)),
+    ("Writable segmented frame copies the payload once", () => WritablePipeFrame(segmented: true)),
     ("Buffered frame after a borrowed body with the writer open", () => BufferedNextFrame(splitBody: false)),
     ("Buffered frame after an assembled body with the writer open", () => BufferedNextFrame(splitBody: true)),
     ("Fragmented frame with slow consumer and a small pipe threshold", FragmentedFrame),
@@ -47,10 +50,64 @@ static async Task CoalescedFrames()
         await Throws<InvalidOperationException>(() => connection.ReadMessageAsync().AsTask());
     }
     using (var frame = (await connection.ReadMessageAsync())!)
+    {
         Equal(frame.Payload);
+        Check(frame.GetWritablePayloadMemory().IsEmpty);
+    }
     using (var frame = (await connection.ReadMessageAsync())!)
         Equal(frame.Payload, 3);
     Check(await connection.ReadMessageAsync() is null);
+}
+
+static async Task WritableStreamFrame()
+{
+    byte[] bytes = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4];
+    await using var connection = new DirectTcpConnection(new MemoryStream(bytes), DirectTcpRole.Server);
+    using var first = await connection.ReadRequiredMessageAsync();
+    var original = first.GetPayloadMemory();
+    var writable = first.GetWritablePayloadMemory();
+    Check(original.Equals(writable));
+    EditFrame(first, writable);
+    Check(bytes.AsSpan(4, 3).SequenceEqual(new byte[] { 1, 2, 3 }));
+    first.Dispose();
+    await Throws<ObjectDisposedException>(() => Task.FromResult(first.GetWritablePayloadMemory()));
+
+    using var next = await connection.ReadRequiredMessageAsync();
+    Equal(next.Payload, 4);
+}
+
+static async Task WritablePipeFrame(bool segmented)
+{
+    byte[] bytes = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4];
+    var sequence = new ReadOnlySequence<byte>(bytes);
+    if (segmented)
+    {
+        var head = new ByteSegment(bytes.AsMemory(0, 5));
+        var tail = head.Append(bytes.AsMemory(5));
+        sequence = new ReadOnlySequence<byte>(head, 0, tail, tail.Memory.Length);
+    }
+    await using var connection = new DirectTcpConnection(PipeReader.Create(sequence), new Pipe().Writer, DirectTcpRole.Client);
+    using var first = await connection.ReadRequiredMessageAsync();
+    var original = first.Payload;
+    Check(original.IsSingleSegment == !segmented);
+    var writable = first.GetWritablePayloadMemory();
+    EditFrame(first, writable);
+    Equal(original, 1, 2, 3);
+    first.Dispose();
+
+    using var next = await connection.ReadRequiredMessageAsync();
+    Equal(next.Payload, 4);
+    await connection.DisposeAsync();
+    await Throws<ObjectDisposedException>(() => Task.FromResult(next.GetWritablePayloadMemory()));
+}
+
+static void EditFrame(DirectTcpFrame frame, Memory<byte> writable)
+{
+    Check(writable.Span.SequenceEqual(new byte[] { 1, 2, 3 }));
+    writable.Span.Fill(9);
+    Check(writable.Equals(frame.GetWritablePayloadMemory()));
+    Check(frame.GetPayloadMemory().Equals(writable));
+    Equal(frame.Payload, 9, 9, 9);
 }
 
 static async Task BufferedNextFrame(bool splitBody)
@@ -81,6 +138,11 @@ static async Task BufferedNextFrame(bool splitBody)
         using (var first = await firstRead)
         {
             Equal(first.Payload, 1, 2, 3, 4, 5);
+            var original = first.GetPayloadMemory();
+            var writable = first.GetWritablePayloadMemory();
+            Check(original.Equals(writable) == splitBody);
+            writable.Span.Fill(8);
+            Equal(first.Payload, 8, 8, 8, 8, 8);
             Check(finalWrite.IsCompleted == splitBody);
         }
         Check(finalWrite.IsCompleted);
@@ -376,6 +438,18 @@ sealed class TrackingMemoryPool : MemoryPool<byte>
     {
         public Memory<byte> Memory { get; } = bytes;
         public void Dispose() => Interlocked.Decrement(ref pool._outstanding);
+    }
+}
+
+sealed class ByteSegment : ReadOnlySequenceSegment<byte>
+{
+    public ByteSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+
+    public ByteSegment Append(ReadOnlyMemory<byte> memory)
+    {
+        var next = new ByteSegment(memory) { RunningIndex = RunningIndex + Memory.Length };
+        Next = next;
+        return next;
     }
 }
 

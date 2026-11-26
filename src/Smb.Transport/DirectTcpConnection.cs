@@ -37,6 +37,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private int _bodyBytes;
     private byte[]? _body;
     private DirectTcpFrame? _frame;
+    private SequencePosition? _frameEnd;
     private Task? _disposeTask;
     private bool _writeInterrupted;
 
@@ -348,15 +349,22 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private DirectTcpFrame HoldFrame(ReadOnlySequence<byte> payload, byte[]? rented = null)
     {
         lock (_frameLock)
+        {
+            // An assembled frame already advanced the reader. A borrowed frame holds the pipe until disposal.
+            _frameEnd = rented is null ? payload.End : null;
             return _frame = new DirectTcpFrame(this, _frameLock, payload, rented);
+        }
     }
 
     // Called with the frame lock held by DirectTcpFrame or DisposeCoreAsync.
-    internal void ReleaseFrame(SequencePosition end, bool advancePipe)
+    internal void ReleaseFrame()
     {
         _frame = null;
-        if (advancePipe)
+        if (_frameEnd is { } end)
+        {
+            _frameEnd = null;
             _input.AdvanceTo(end, end);
+        }
     }
 
     private void EnsurePartialBuffer(int needed)

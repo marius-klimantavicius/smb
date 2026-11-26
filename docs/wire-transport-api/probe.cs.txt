@@ -141,11 +141,16 @@ byte[] streamInput = Convert.FromHexString(examples["stream-input"][0]);
 using var input = new MemoryStream(streamInput, writable: false);
 await using (var connection = new DirectTcpConnection(input, DirectTcpRole.Server, leaveOpen: true))
 {
-    foreach (var label in new[] { "stream-read", "stream-echo" })
+    using (var frame = await connection.ReadRequiredMessageAsync())
     {
-        using var frame = await connection.ReadRequiredMessageAsync();
-        Expect(label, Hex(frame.GetPayloadMemory().Span));
+        var original = frame.GetPayloadMemory();
+        Expect("stream-read", Hex(original.Span));
+        var writable = frame.GetWritablePayloadMemory();
+        Equal(original, (ReadOnlyMemory<byte>)writable, "contiguous stream frame reuses its buffer");
+        VerifyEditedRead(frame, writable);
     }
+    using (var frame = await connection.ReadRequiredMessageAsync())
+        Expect("stream-echo", Hex(frame.Payload.FirstSpan));
     var clean = await Throws<DirectTcpEndOfStreamException>(() => connection.ReadRequiredMessageAsync().AsTask());
     Expect("stream-eof", "true", ReferenceEquals(input, connection.UnderlyingStream).ToString().ToLowerInvariant(),
         clean.Message);
@@ -289,8 +294,12 @@ async Task VerifyCoalescedFrames(byte[] bytes, CancellationToken cancellationTok
     Equal(contiguous, again, "cached contiguous memory identity");
     await Throws<InvalidOperationException>(() => connection.ReadRequiredMessageAsync(cancellationToken).AsTask());
     byte[] owned = contiguous.ToArray();
+    var writable = first.GetWritablePayloadMemory();
+    Equal(contiguous, (ReadOnlyMemory<byte>)writable, "writable segmented frame reuses its contiguous copy");
+    VerifyEditedRead(first, writable);
     first.Dispose();
     ThrowsSync<ObjectDisposedException>(() => first.GetPayloadMemory());
+    ThrowsSync<ObjectDisposedException>(() => first.GetWritablePayloadMemory());
 
     using var second = await connection.ReadRequiredMessageAsync(cancellationToken);
     var echo = second.GetPayloadMemory();
@@ -302,6 +311,15 @@ async Task VerifyCoalescedFrames(byte[] bytes, CancellationToken cancellationTok
     await connection.DisposeAsync();
     ThrowsSync<ObjectDisposedException>(() => second.GetPayloadMemory());
     Expect("stream-read", Hex(owned));
+}
+
+void VerifyEditedRead(DirectTcpFrame frame, Memory<byte> writable)
+{
+    var data = writable[(HeaderSize + 16)..];
+    "xyz"u8.CopyTo(data.Span);
+    Expect("stream-read-edited", Hex(frame.GetPayloadMemory().Span), Hex(data.Span));
+    Equal((ReadOnlyMemory<byte>)writable, frame.Payload.First, "sequence exposes edited contiguous storage");
+    Equal(writable, frame.GetWritablePayloadMemory(), "writable view is stable for the lease");
 }
 
 async Task VerifyRetry(byte[] bytes, CancellationToken cancellationToken)

@@ -187,6 +187,9 @@ func transportExamples(read, echo []byte) {
 	first, err := framed.ReadMessage()
 	must(err)
 	fmt.Printf("stream-read\t%x\n", first)
+	data := first[wire.HeaderSize+16:]
+	copy(data, "xyz")
+	fmt.Printf("stream-read-edited\t%x\t%x\n", first, data)
 	second, err := framed.ReadMessage()
 	must(err)
 	fmt.Printf("stream-echo\t%x\n", second)

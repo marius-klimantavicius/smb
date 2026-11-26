@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 
 namespace Smb.Transport;
 
@@ -8,7 +9,6 @@ public sealed class DirectTcpFrame : IDisposable
     private readonly object _sync;
     private DirectTcpConnection? _connection;
     private ReadOnlySequence<byte> _payload;
-    // A partial read is already backed by this rental. A multi-segment pipe payload rents on demand.
     private byte[]? _rented;
 
     internal DirectTcpFrame(DirectTcpConnection connection, object sync, ReadOnlySequence<byte> payload, byte[]? rented)
@@ -45,24 +45,54 @@ public sealed class DirectTcpFrame : IDisposable
             if (_payload.IsSingleSegment)
                 return _payload.First;
 
-            int length = (int)_payload.Length;
-            if (_rented is null)
-            {
-                var buffer = ArrayPool<byte>.Shared.Rent(length);
-                try
-                {
-                    _payload.CopyTo(buffer);
-                    _rented = buffer;
-                }
-                catch
-                {
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    throw;
-                }
-            }
-
-            return _rented.AsMemory(0, length);
+            return GetRentedMemory();
         }
+    }
+
+    /// <summary>Borrows contiguous writable payload bytes until this frame or its connection is disposed.</summary>
+    /// <remarks>
+    /// Reuses frame-owned buffers and contiguous array storage in the connection's stream reader.
+    /// Other payloads are copied once into pooled memory. Subsequent frame accessors see edits.
+    /// Earlier views of the original pipe storage keep their original bytes when a copy is required.
+    /// Obtain this view before parsing fields that should reflect later edits.
+    /// </remarks>
+    public Memory<byte> GetWritablePayloadMemory()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_connection is null, this);
+            if (_payload.IsEmpty)
+                return Memory<byte>.Empty;
+
+            // A caller-supplied PipeReader may lend arrays shared with read-only consumers.
+            if (_rented is null && _connection.UnderlyingStream is not null && _payload.IsSingleSegment &&
+                MemoryMarshal.TryGetArray(_payload.First, out var segment))
+                return segment.AsMemory();
+
+            var writable = GetRentedMemory();
+            _payload = new ReadOnlySequence<byte>(writable);
+            return writable;
+        }
+    }
+
+    private Memory<byte> GetRentedMemory()
+    {
+        int length = (int)_payload.Length;
+        if (_rented is null)
+        {
+            var buffer = ArrayPool<byte>.Shared.Rent(length);
+            try
+            {
+                _payload.CopyTo(buffer);
+                _rented = buffer;
+            }
+            catch
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+                throw;
+            }
+        }
+        return _rented.AsMemory(0, length);
     }
 
     public void Dispose()
@@ -73,16 +103,13 @@ public sealed class DirectTcpFrame : IDisposable
                 return;
 
             var connection = _connection;
-            var end = _payload.End;
             var rented = _rented;
-            // A partial read has already advanced the pipe and is the only single-segment rental.
-            bool advancePipe = rented is null || !_payload.IsSingleSegment;
             _connection = null;
             _payload = default;
             _rented = null;
             if (rented is not null)
                 ArrayPool<byte>.Shared.Return(rented);
-            connection.ReleaseFrame(end, advancePipe);
+            connection.ReleaseFrame();
         }
     }
 }
