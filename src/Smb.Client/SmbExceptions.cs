@@ -6,6 +6,10 @@ public static class SmbErrors
     /// <summary>The EOF error returned by SMB file and directory result methods.</summary>
     /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
     public static EndOfStreamException EndOfFile { get; } = new("EOF");
+
+    /// <summary>The error returned when a counted writer accepts fewer bytes than requested and reports no error.</summary>
+    /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
+    public static IOException ShortWrite { get; } = new("short write");
 }
 
 public sealed class SmbTransportException(Exception? cause = null)

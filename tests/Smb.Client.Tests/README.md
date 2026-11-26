@@ -473,15 +473,19 @@ The pinned Go 1.22.2 oracle and managed .NET 10.0.114 Release suite passed these
 
 | Case | Pinned Go, two-byte chunks | Managed, four-byte chunks |
 | --- | --- | --- |
-| Full write followed by a one-byte prefix and an error | Count 3, position 4, original writer error | Count 5, position 8, original writer error |
-| Full write followed by a one-byte prefix with no error | Count 3, position 4, `io.ErrShortWrite` | Count 5, position 8, `IOException` |
+| Full write followed by a one-byte prefix and an error | Count 3, source at 4, original writer error | Count 5, source at 8, original writer error |
+| Full write followed by a one-byte prefix with no error | Count 3, source at 4, `io.ErrShortWrite` | Count 5, source at 8, `SmbErrors.ShortWrite` |
 | Empty successful read followed by one chunk and an error | Count and position 2, original reader error | Count and position 4, original reader error |
 | Empty successful read followed by one chunk and EOF | Count and position 2, success | Count and position 4, success |
 | Reader reports data and an error, and SMB WRITE fails | Count 0, position 1, `write` path error with `STATUS_DISK_FULL` | Count 0, position 3, `write` path error with `STATUS_DISK_FULL` |
 
-The managed suite also checked that independent callback cancellation can be reported with data, per-call cancellation throws with its token, and malformed counts throw. The NuGet-only consumer restored `Smb.Client` from a fresh feed and exercised both methods on the NTLM-authenticated managed loopback share. The writer accepted three of four bytes and returned its original exception with count 3 and source position 4. The reader returned three bytes with the same exception. The copy reported count and destination position 3, and a positional read confirmed the three new bytes on disk with the last byte intact. All seven package checks, three NuGet consumers and two host publish layouts passed. [Package verifier](../packaging/verify.py)
+In the two short-write cases, the destination advanced by the reported count and retained the exact prefix (`abc` in Go and `this` followed by a space in .NET). Both clients returned the same shared error on repeated calls with the message `short write`. A caller-supplied error with the same message took precedence and retained its identity. The managed baseline allocated a new `IOException` with the message `The destination accepted fewer bytes than requested.`. The managed fixture also checks that the throwing conversion creates a fresh exception and that stream copies propagate their original errors.
 
-The public API inventory still matched all 112 pinned Go declarations. The Go run also included the directory page-error, filesystem capacity, Chtimes, and metadata-after-close oracles. Remaining filesystem and metadata differences are recorded in the client package coverage. [Coverage](../../src/Smb.Client/REFERENCE-COVERAGE.md#filesystem-and-metadata-differences)
+The separately compiled NuGet consumer restored `Smb.Client` from a fresh feed and ran on an NTLM-authenticated loopback share. Its writer accepted the three-byte prefix `01 03 c3` with count and destination position 3 and source position 4. The consumer checked the shared instance on repeated short writes and the original instance when the writer supplied its own error with the same message. The reader returned three bytes with its own exception. A positional read confirmed those three bytes on disk with the last byte intact. [Package verifier](../packaging/verify.py)
+
+The managed suite also checked that independent callback cancellation can be reported with data, per-call cancellation throws with its token, and malformed counts throw.
+
+The earlier full packaging run passed all seven package checks, three NuGet consumers and two host publish layouts. The public API inventory matched all 112 pinned Go declarations. The earlier Go run also included the directory page-error, filesystem capacity, Chtimes, and metadata-after-close oracles. Remaining filesystem and metadata differences are recorded in the client package coverage. [Coverage](../../src/Smb.Client/REFERENCE-COVERAGE.md#filesystem-and-metadata-differences)
 
 ## Pinned Go file offset boundary
 

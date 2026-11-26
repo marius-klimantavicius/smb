@@ -201,20 +201,25 @@ return 0;
 
 static async Task CheckCountedCopiesAsync(SmbFile file, CancellationToken token)
 {
-    file.Position = 0;
     var failure = new IOException("callback failure");
-    using var copied = new MemoryStream();
-    SmbCopyResult download = await file.WriteToCountedAsync((buffer, callbackToken) =>
+    var shortWrite = new IOException("short write");
+    foreach (IOException writerError in new IOException[] { null, null, shortWrite })
     {
-        if (callbackToken != token)
-            throw new InvalidOperationException("The writer received a different cancellation token.");
-        int accepted = Math.Min(3, buffer.Length);
-        copied.Write(buffer.Span[..accepted]);
-        return ValueTask.FromResult(new SmbWriteResult(accepted, failure));
-    }, token);
-    if (download != new SmbCopyResult(3, failure) || file.Position != 4 ||
-        !copied.ToArray().AsSpan().SequenceEqual(new byte[] { 1, 3, 0xc3 }))
-        throw new InvalidOperationException("The counted writer lost accepted bytes, the error or the file position.");
+        file.Position = 0;
+        using var copied = new MemoryStream();
+        SmbCopyResult download = await file.WriteToCountedAsync((buffer, callbackToken) =>
+        {
+            if (callbackToken != token)
+                throw new InvalidOperationException("The writer received a different cancellation token.");
+            int accepted = Math.Min(3, buffer.Length);
+            copied.Write(buffer.Span[..accepted]);
+            return ValueTask.FromResult(new SmbWriteResult(accepted, writerError));
+        }, token);
+        if (download.BytesCopied != 3 || !ReferenceEquals(download.Error, writerError ?? SmbErrors.ShortWrite) ||
+            download.Error is not { Message: "short write" } || file.Position != 4 || copied.Position != 3 ||
+            !copied.ToArray().AsSpan().SequenceEqual(new byte[] { 1, 3, 0xc3 }))
+            throw new InvalidOperationException("The counted writer lost accepted bytes, error identity, message or position.");
+    }
 
     file.Position = 0;
     SmbCopyResult upload = await file.ReadFromCountedAsync((buffer, callbackToken) =>
@@ -229,7 +234,7 @@ static async Task CheckCountedCopiesAsync(SmbFile file, CancellationToken token)
         await file.ReadAtAsync(data, 0, token) != 4 ||
         !data.AsSpan().SequenceEqual(new byte[] { 97, 98, 99, 0xa9 }))
         throw new InvalidOperationException("The counted reader lost data, the error or the file position.");
-    Console.WriteLine("Counted copy package checks passed (download: 3 bytes, position 4; upload: 3 bytes, position 3).");
+    Console.WriteLine("Counted copy package checks passed (short write message and identity, caller error precedence, counts and positions).");
 }
 
 static async Task CheckTransportEofAsync(Dialer dialer, CancellationToken token)

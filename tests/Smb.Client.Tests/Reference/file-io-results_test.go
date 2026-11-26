@@ -299,7 +299,7 @@ func TestIndependentStreamCancellation(t *testing.T) {
 func TestStandaloneCopyCountAndError(t *testing.T) {
 	share := mountOffsetPeer(t, func(server net.Conn) {
 		id := serveOpen(server)
-		for i := 0; i < 2; i++ {
+		for i := 0; i < 3; i++ {
 			serveResultRead(server, id, 0, 2, "ab", 0)
 			serveResultRead(server, id, 2, 2, "cd", 0)
 		}
@@ -311,8 +311,8 @@ func TestStandaloneCopyCountAndError(t *testing.T) {
 	})
 	f, err := share.OpenFile(file, os.O_RDWR, 0)
 	check(err)
-	writeError := errors.New("writer accepted a prefix")
-	for _, failure := range []error{writeError, nil} {
+	writeError := errors.New("short write")
+	for _, failure := range []error{nil, nil, writeError} {
 		_, err = f.Seek(0, io.SeekStart)
 		check(err)
 		var output bytes.Buffer
@@ -327,11 +327,12 @@ func TestStandaloneCopyCountAndError(t *testing.T) {
 		if expected == nil {
 			expected = io.ErrShortWrite
 		}
-		if n != 3 || err != expected || output.String() != "abc" {
+		if n != 3 || err != expected || err.Error() != "short write" || output.String() != "abc" {
 			t.Fatalf("WriteTo = %d, %v, %q", n, err, output.String())
 		}
 		checkOffsetPosition(t, f, 4)
-		t.Logf("WriteTo: count=%d position=4 data=%q error=%v", n, output.String(), err)
+		t.Logf("WriteTo: count=%d source=4 destination=%d data=%q error=%q isShortWrite=%t isWriterError=%t",
+			n, output.Len(), output.String(), err.Error(), err == io.ErrShortWrite, err == writeError)
 	}
 
 	readError := errors.New("reader failed after producing data")

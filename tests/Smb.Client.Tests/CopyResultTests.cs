@@ -464,10 +464,10 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestCountedCopiesAsync(SmbFile file, Peer peer, CancellationToken token)
     {
-        var writeError = new IOException("writer accepted a prefix");
+        var writeError = new IOException("short write");
         var readError = new IOException("reader failed after producing data");
         var callbackCanceled = new OperationCanceledException(new CancellationToken(canceled: true));
-        foreach (Exception? failure in new Exception?[] { writeError, null, callbackCanceled })
+        foreach (Exception? failure in new Exception?[] { null, null, writeError, callbackCanceled })
         {
             file.Position = 0;
             using var output = new MemoryStream();
@@ -481,12 +481,23 @@ internal static partial class ResponseBufferTests
             }, token);
             await RespondToCopyReadsAsync(peer, 2 * CopyReadSize, token);
             SmbCopyResult result = await download;
-            CheckCopyCount(result.BytesCopied, CopyReadSize + 1);
-            if (failure is null ? result.Error is not IOException : !ReferenceEquals(result.Error, failure))
-                throw new InvalidOperationException("Expected the counted write error.", result.Error);
+            CheckCopyResult(result, CopyReadSize + 1, failure ?? SmbErrors.ShortWrite);
             CheckCopyBytes(output.ToArray(), CopyData.AsSpan(0, CopyReadSize + 1));
+            CheckCopyCount(output.Position, CopyReadSize + 1);
             CheckCopyPosition(file, 2 * CopyReadSize);
         }
+
+        if (SmbErrors.ShortWrite.Message != "short write")
+            throw new InvalidOperationException("Expected the Go short-write message.");
+
+        try
+        {
+            new SmbCopyResult(1, SmbErrors.ShortWrite).GetBytesCopiedOrThrow();
+            throw new InvalidOperationException("Expected the short-write result to throw.");
+        }
+        catch (IOException error) when (error.Message == "short write" && !ReferenceEquals(error, SmbErrors.ShortWrite)) { }
+        if (SmbErrors.ShortWrite.StackTrace is not null)
+            throw new InvalidOperationException("The shared short-write error acquired a stack trace.");
 
         foreach (Exception failure in new Exception[] { readError, new EndOfStreamException(), callbackCanceled })
         {

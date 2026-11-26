@@ -51,7 +51,7 @@ public sealed partial class SmbFile
     /// <summary>Copies to a writer that can report bytes accepted and an error in the same call.</summary>
     /// <remarks>The writer may use the buffer only during the call. It must report a count between zero and the
     /// buffer length, or -1 with an error to report no bytes. The copy includes accepted bytes when the writer
-    /// reports an error. A short write with no error ends the copy with an <see cref="IOException"/>.
+    /// reports an error. A short write with no error ends the copy with <see cref="SmbErrors.ShortWrite"/>.
     /// Per-call cancellation throws.</remarks>
     public async Task<SmbCopyResult> WriteToCountedAsync(
         Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask<SmbWriteResult>> write,
@@ -268,7 +268,7 @@ public sealed partial class SmbFile
                     if (write.Error is not null)
                         return new SmbCopyResult(copied, write.Error);
                     if (accepted != count)
-                        return new SmbCopyResult(copied, new IOException("The destination accepted fewer bytes than requested."));
+                        return new SmbCopyResult(copied, SmbErrors.ShortWrite);
                 }
                 else
                 {
