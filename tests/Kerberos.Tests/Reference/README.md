@@ -179,6 +179,26 @@ The optional native FILE checks use `KERBEROS_TEST_NATIVE_FILES` pointing to a p
 
 The managed checks load the two caches through their explicit paths, compare the returned principal and ticket metadata, and compare the native keytab bytes with a managed keytab built from the same public fixture password. The two original Go cache tests can run with `TESTPRIVILEGED=1` in a disposable container with its own `/etc/krb5.conf` and `/tmp/krb5cc_0`.
 
+## Editing an MIT-issued keytab in a package consumer
+
+On 2026-11-26, the Release NuGet package built from `0378247` matched gokrb5 v8.4.4 at `47cd2e7744531465a983bf457bac38e6ad8f4684` on all 27 metadata and outcome rows. The run used Linux x64, .NET SDK 10.0.114 with runtime 10.0.14, Go 1.22.2, and MIT krb5 1.16.1 in the pinned `kdc-latest` image. The runner creates a fresh `KEYTAB.TEST` realm and issues version-2 keytabs with random AES-256 CTS HMAC SHA-1 keys at KVNO 1. MIT `kinit -k` and `kvno -k` verified the issued file before either application edited it. [Runner](../verify-live-keytab-edits.sh) · [NuGet consumer](../../packaging/KerberosConsumer.cs) · [Go oracle](live_keytab_edits_oracle.go)
+
+| Stage | Matched result |
+| --- | --- |
+| Load issued file | File order was `app-user`, `HTTP/host.keytab.test`, `unused`. |
+| Add, reorder, and prune | Appended the issued `HTTP/backup.keytab.test` entry, moved it to the front, then removed `unused`. The managed `Entries` view obtained before the edits showed every change to `MutableEntries`. |
+| Encode and decode | Order remained backup service, client, target service. Each `QualifiedPrincipalName` ended in `@KEYTAB.TEST`. `PrincipalComponentCount` was 1 for the client and 2 for each HTTP service. Name type, both KVNO fields, enctype, and Unix timestamps matched Go at every stage. |
+| Select and authenticate | Lookup selected KVNO 1 and enctype 18 for both requested principals. Both clients logged in as `app-user@KEYTAB.TEST` and both verifiers accepted that identity for `HTTP/host.keytab.test@KEYTAB.TEST`. |
+| Remove only the target service entry locally | A fresh client still logged in and obtained a new service ticket at KVNO 1 and enctype 18. Direct lookup and verification of the fresh AP-REQ both failed because the local key was missing. Managed reported `KerberosErrorCode.NoKey` (45). Go reported its lookup error and wrapped `KRB_AP_ERR_NOKEY` (45) during verification. |
+
+Run from the repository root on Linux with Docker, the .NET 10 SDK, Go with toolchain selection, and Python 3. The runner restores the consumer from its temporary NuGet feed, diffs the two public metadata transcripts, and removes the realm and its files on exit. Timestamps reflect each fixture's issuance time, so compare the two transcripts within a run. The transcript contains no key bytes.
+
+```sh
+bash tests/Kerberos.Tests/verify-live-keytab-edits.sh
+```
+
+## Live Kerberos checks
+
 For the live checks, provision a disposable test realm with a synthetic password principal and service keytab, then set the following environment variables.
 
 | Variable | Value |

@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Formats.Asn1;
 using System.Globalization;
@@ -22,6 +23,12 @@ using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 if (args is ["--live-tgs-reply", string configPath, string cachePath, string spn, string oraclePath])
 {
     await CheckLiveTgsReplyAsync(configPath, cachePath, spn, oraclePath);
+    return 0;
+}
+
+if (args is ["--live-keytab-edits", string keytabConfig, string issuedKeytab, string extraKeytab])
+{
+    await CheckLiveKeytabEditsAsync(keytabConfig, issuedKeytab, extraKeytab);
     return 0;
 }
 
@@ -239,6 +246,115 @@ static async Task CheckLiveTgsReplyAsync(string configPath, string cachePath, st
         CryptographicOperations.ZeroMemory(issued.SessionKey.Value);
         CryptographicOperations.ZeroMemory(sessionKey.Value);
     }
+}
+
+static async Task CheckLiveKeytabEditsAsync(string configPath, string keytabPath, string extraPath)
+{
+    const string username = "app-user";
+    const string serviceName = "HTTP/host.keytab.test";
+    const string otherName = "unused";
+    const string extraName = "HTTP/backup.keytab.test";
+    const EncryptionType type = EncryptionType.Aes256CtsHmacSha1;
+    var configuration = KerberosConfiguration.Parse(File.ReadAllText(configPath));
+    string realm = configuration.Defaults.DefaultRealm;
+    var keytab = Keytab.Load(keytabPath);
+    var view = keytab.Entries;
+    var edits = keytab.MutableEntries;
+
+    PrintEntries("issued", view, username, serviceName, otherName);
+    KeytabEntry extra = Keytab.Load(extraPath).Entries.Single();
+    edits.Add(extra);
+    PrintEntries("added", view, username, serviceName, otherName, extraName);
+    edits.RemoveAt(edits.Count - 1);
+    edits.Insert(0, extra);
+    PrintEntries("reordered", view, extraName, username, serviceName, otherName);
+    edits.RemoveAt(edits.Count - 1);
+    PrintEntries("pruned", view, extraName, username, serviceName);
+    PrintEntries("reloaded", Keytab.Decode(keytab.Encode()).Entries, extraName, username, serviceName);
+
+    Select(username);
+    Select(serviceName);
+    var verifier = new KerberosService(keytab);
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+    using (var client = await LoginAsync())
+    {
+        KerberosAcceptance accepted = verifier.Verify(await CreateRequestAsync(client));
+        CryptographicOperations.ZeroMemory(accepted.SessionKey);
+        if (accepted.Username != username || accepted.Realm != realm ||
+            accepted.Credentials?.Authenticated != true || accepted.Ticket?.Service.ToString() != serviceName ||
+            accepted.Ticket.Realm != realm)
+            throw new InvalidOperationException("Unexpected identity in the accepted service ticket.");
+        Console.WriteLine($"accepted\t{accepted.Username}@{accepted.Realm}\t{accepted.Ticket.Service}@{accepted.Ticket.Realm}");
+    }
+
+    edits.RemoveAt(2);
+    PrintEntries("service-removed", view, extraName, username);
+    Throws<KerberosException>(() => keytab.GetEncryptionKey(Name(serviceName), realm, 1, type),
+        error => error.Code == KerberosErrorCode.NoKey);
+    using (var client = await LoginAsync())
+    {
+        ApplicationRequest request = await CreateRequestAsync(client);
+        Throws<KerberosException>(() => verifier.Verify(request), error => error.Code == KerberosErrorCode.NoKey);
+    }
+    Console.WriteLine("service-removed\tlookup=no-match\tverify=no-match");
+
+    void PrintEntries(string phase, IReadOnlyList<KeytabEntry> entries, params string[] names)
+    {
+        if (entries.Count != names.Length)
+            throw new InvalidOperationException($"Unexpected entry count in {phase}.");
+        for (int i = 0; i < names.Length; i++)
+        {
+            KeytabEntry entry = entries[i];
+            if (entry.QualifiedPrincipalName != $"{names[i]}@{realm}" ||
+                entry.PrincipalComponentCount != Name(names[i]).Components.Count ||
+                entry.ShortKeyVersion != 1 || entry.KeyVersion != 1 || entry.Key.Type != type)
+                throw new InvalidOperationException($"Unexpected entry metadata in {phase}.");
+            Console.WriteLine(FormattableString.Invariant(
+                $"{phase}\t{entry.QualifiedPrincipalName}\t{entry.PrincipalComponentCount}\t{(int)entry.Principal.Type}\t{entry.ShortKeyVersion}\t{entry.KeyVersion}\t{(int)entry.Key.Type}\t{entry.Timestamp.ToUnixTimeSeconds()}"));
+        }
+    }
+
+    void Select(string name)
+    {
+        (EncryptionKey selected, uint version) = keytab.GetEncryptionKey(Name(name), realm, 1, type);
+        CryptographicOperations.ZeroMemory(selected.Value);
+        if (selected.Type != type || version != 1)
+            throw new InvalidOperationException("Unexpected selected key metadata.");
+        Console.WriteLine(FormattableString.Invariant($"selected\t{name}@{realm}\t{version}\t{(int)selected.Type}"));
+    }
+
+    async Task<KerberosClient> LoginAsync()
+    {
+        var client = KerberosClient.WithKeytab(username, realm, keytab, configuration, new() { AutoRenewTickets = false });
+        try
+        {
+            await client.LoginAsync(deadline.Token);
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+        Console.WriteLine($"login\t{client.Principal}@{client.Realm}");
+        return client;
+    }
+
+    async Task<ApplicationRequest> CreateRequestAsync(KerberosClient client)
+    {
+        KerberosClientContext context = await client.CreateSpnegoTokenAsync(serviceName, wrapSpnego: false,
+            cancellationToken: deadline.Token);
+        CryptographicOperations.ZeroMemory(context.SessionKey.Value);
+        ApplicationRequest request = Spnego.DecodeKerberosRequest(context.Token);
+        Ticket ticket = request.Ticket;
+        if (ticket.Service.ToString() != serviceName || ticket.Realm != realm ||
+            ticket.EncryptedPart.Type != type || ticket.EncryptedPart.KeyVersion != 1)
+            throw new InvalidOperationException("Unexpected metadata in the issued service ticket.");
+        Console.WriteLine(FormattableString.Invariant(
+            $"ticket\t{ticket.Service}@{ticket.Realm}\t{ticket.EncryptedPart.KeyVersion}\t{(int)ticket.EncryptedPart.Type}"));
+        return request;
+    }
+
+    static PrincipalName Name(string name) => new(PrincipalNameType.Principal, name);
 }
 
 static async Task CheckConfigurationListsAsync(string fixtures)
