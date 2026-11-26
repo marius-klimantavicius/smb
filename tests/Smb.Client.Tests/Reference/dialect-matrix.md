@@ -40,6 +40,8 @@ Unencrypted file workflows returned signed `STATUS_SUCCESS` for CREATE, WRITE, C
 
 ## Settings and verification
 
+Before each Samba policy run, the fixture waits for a successful SMB2 NEGOTIATE reply on its published TCP port. Podman can accept connections while the container is still installing Samba. The readiness exchange uses its own connection and is excluded from the 98 recorded cases.
+
 All runs used Direct TCP over IPv4 loopback, NTLMv2 as the fixture user `WORKGROUP\alice`, and a fresh writable local-disk `share`. The Go and managed hosts used an SMB 3.1.1 ceiling. Samba allowed SMB2_02 through SMB3_11. Ordinary and encryption runs exchanged signing-enabled mode (`0x0001`). The client-signing runs set `RequireMessageSigning` and sent `0x0002`, and the server-signing runs used the client default and received `0x0003`. Only the required-encryption profile enabled session encryption on the servers. It used AES-128-CCM for every SMB 3 dialect, with cipher ID `0x0001` in all encrypted SMB 3.1.1 NEGOTIATE replies. Separate combined signing-and-encryption settings and other SMB 3.1.1 ciphers were outside this comparison.
 
 - Go client `hirochachacha/go-smb2 v1.1.0` at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, built with Go 1.22.2. Go server `sonroyaalmerol/go-smb-server v0.2.1-0.20260715123731-d07dc723a292` at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, built with Go 1.26.0. The launcher uses the public server options for dialect and encryption. [Module ZIP hashes](../../../docs/upstream-baseline.md#source-integrity) · [Go launcher](dialect-server.go)

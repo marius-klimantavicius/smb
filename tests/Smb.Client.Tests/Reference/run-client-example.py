@@ -14,7 +14,6 @@ import platform
 import re
 import runpy
 import shutil
-import socket
 import subprocess
 import sys
 import tarfile
@@ -346,21 +345,20 @@ exec smbd -s /fixture/smb.conf --foreground --no-process-group --debug-stdout
         binding = subprocess.check_output(
             ["podman", "port", container, "445/tcp"], text=True, timeout=10).strip()
         port = int(binding.removeprefix("127.0.0.1:"))
+        probe = runpy.run_path(str(REPO / "tests/Smb.Server.Tests/compare-native-negotiate.py"))
+        request = probe["negotiate_request"](probe["ALL_OFFERS"], 1)
         deadline = time.monotonic() + 60
         while (time.monotonic() < deadline and
                version(["podman", "inspect", "--format", "{{.State.Running}}", container]) == "true"):
             try:
-                with socket.create_connection(("127.0.0.1", port), timeout=1) as connection:
-                    # Podman may accept connections before smbd starts.
-                    connection.settimeout(0.2)
-                    if connection.recv(1) == b"":
-                        time.sleep(0.1)
-                        continue
-            except TimeoutError:
+                response = probe["read_reply"](port, request)
+            except (OSError, RuntimeError):
+                time.sleep(0.1)
+                continue
+            if response.startswith(probe["SMB2"]) and response[8:14] == bytes(6):
                 yield port
                 return
-            except ConnectionError:
-                time.sleep(0.1)
+            raise RuntimeError(f"Samba readiness NEGOTIATE failed. See {log}")
         raise RuntimeError(f"Samba failed to start. See {log}")
     finally:
         with log.open("w") as stream:
