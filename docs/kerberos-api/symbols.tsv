@@ -27,7 +27,7 @@ client	Client.Diagnostics	method	v8/client/client.go:247	exact	KerberosClient.Di
 client	Client.GetCachedTicket	method	v8/client/cache.go:101	exact	KerberosClient.GetCachedTicketAsync	src/Kerberos/KerberosClient.cs:434	—
 client	Client.GetServiceTicket	method	v8/client/TGSExchange.go:84	exact	KerberosClient.GetServiceTicketAsync	src/Kerberos/KerberosClient.cs:394	—
 client	Client.IsConfigured	method	v8/client/client.go:139	exact	KerberosClient.TryValidateConfiguration	src/Kerberos/KerberosClient.cs:214	—
-client	Client.Key	method	v8/client/client.go:119	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:997	—
+client	Client.Key	method	v8/client/client.go:119	internal	KerberosClient.GetLongTermKey	src/Kerberos/KerberosClient.cs:997	The Go method returns the selected long-term key and version to its caller. The managed client selects its key during authentication and keeps that operation private.
 client	Client.Log	method	v8/client/settings.go:75	surface	KerberosClient.Log	src/Kerberos/KerberosClient.cs:116	Writes to the configured logger using invariant composite format arguments. Go uses printf formatting.
 client	Client.Login	method	v8/client/client.go:167	exact	KerberosClient.LoginAsync	src/Kerberos/KerberosClient.cs:247	—
 client	Client.Print	method	v8/client/client.go:311	exact	KerberosClient.Print	src/Kerberos/KerberosClientDiagnostics.cs:13	—
@@ -1093,7 +1093,7 @@ pac	CredentialsInfo.DecryptEncPart	method	v8/pac/credentials_info.go:57	omitted	
 pac	CredentialsInfo.EType	field	v8/pac/credentials_info.go:20	exact	PacCredentialsInfo.EType	src/Kerberos/PacCredentialsInfo.cs:12	Unsigned 32-bit wire identifier.
 pac	CredentialsInfo.PACCredentialData	field	v8/pac/credentials_info.go:22	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
 pac	CredentialsInfo.PACCredentialDataEncrypted	field	v8/pac/credentials_info.go:21	surface	PacCredentialsInfo.PACCredentialDataEncrypted	src/Kerberos/PacCredentialsInfo.cs:15	Read-only memory over an owned copy of the opaque payload.
-pac	CredentialsInfo.Unmarshal	method	v8/pac/credentials_info.go:26	surface	KerberosPac.DecodeCredentialsInfo	src/Kerberos/PacCredentialsInfo.cs:52	Static decoder for the version-zero wire envelope and opaque payload, including an empty payload.
+pac	CredentialsInfo.Unmarshal	method	v8/pac/credentials_info.go:26	surface	KerberosPac.DecodeCredentialsInfo	src/Kerberos/PacCredentialsInfo.cs:52	Static decoder for the version-zero wire envelope and opaque payload, with partial results on read failure. The Go method also processes the credential payload.
 pac	CredentialsInfo.Version	field	v8/pac/credentials_info.go:19	exact	PacCredentialsInfo.Version	src/Kerberos/PacCredentialsInfo.cs:9	Unsigned 32-bit wire version. Decoding requires zero.
 pac	DeviceClaimsInfo	type	v8/pac/device_claims.go:14	surface	PacClaims	src/Kerberos/KerberosPacExtensions.cs:13	Flattened model also retains uncompressed size and set/metadata reserved fields. The encoded metadata object is not exposed.
 pac	DeviceClaimsInfo.ClaimsSet	field	v8/pac/device_claims.go:16	surface	PacClaims.Sources	src/Kerberos/KerberosPacExtensions.cs:14	Flattened model also retains uncompressed size and set/metadata reserved fields. The encoded metadata object is not exposed.

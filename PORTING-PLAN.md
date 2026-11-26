@@ -1,5 +1,7 @@
 # Go SMB and Kerberos porting plan
 
+The [current release checklist](docs/release-checklist.md) records the audited revision, four partial Kerberos tests, public contract differences, native client results and remaining release decisions. The phase table below defines the original exit criteria.
+
 ## Deliverables and baselines
 
 Ship a standalone C# SMB client library, a reusable SMB server library and runnable server host, and a standalone C# port of the entire pinned Go Kerberos library. The client and Kerberos libraries must build, package, and run independently of the SMB server. The server library must be usable independently of the executable, including custom authentication and filesystem backends. Production artifacts are managed C# and require no Go executable, Samba installation, or Kerberos.NET. Go and Samba serve as interoperability references during development.
@@ -15,6 +17,8 @@ The server repository is itself a library with runnable examples. The owner's se
 Keep bug-for-bug compatibility for observable behavior of the pinned revisions. Use Go behavior as the oracle for packet bytes and statuses, accepted and rejected inputs, errors, state transitions, operation ordering, cancellation, defaults, and quirks. Use idiomatic .NET public APIs while recording the mapping from every Go package and exported symbol, including compatibility aliases, to the C# equivalent. Record ambiguities and Go documentation discrepancies with evidence before choosing behavior. Any deliberate behavior change requires a separate decision and fixture.
 
 ## Initial evidence and known limits
+
+These observations describe the starting baseline. Subsequent container, Windows, package and performance results are dated in the release checklist.
 
 - On this host, the immutable server checkout passes `GOTOOLCHAIN=go1.26.0 go test ./...`. The baseline includes wire, NTLMv2, signing, encryption, Kerberos fixtures and SMB session signing, cleanup tests, and loopback Go-client interoperability. The upstream README reports Samba 4.24 results for listing and file operations. Fresh container-based testing remains a later gate.
 - The server implements Direct-TCP plus SMB 2.0.2, 2.1, 3.0, 3.0.2 (default), and 3.1.1 negotiation. Inventory core commands 0x00–0x12, related compounds, credits, sessions, trees, handles, directory and metadata operations, byte-range locks, polling change notifications, oplock breaks, and shutdown. Preserve the observed dialect-specific wire behavior. The documented signing path is AES-128-CMAC, encryption is AES-128-CCM, and 3.1.1 includes a SHA-512 preauthentication hash. These capabilities need individual verification because offering a dialect does not establish its full signing or cipher support. [Protocol documentation](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/docs/protocol.md)
