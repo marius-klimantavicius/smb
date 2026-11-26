@@ -83,6 +83,10 @@ internal static class MemoryTimestamps
 
         ((ISetInfoer)handle).SetInfo(new SetInfoRequest { LastWriteTimestamp = expectedTimestamp });
         handle.Write(0, [1]);
+        var shortRead = await client.ReadAsync(reopenedId, 2);
+        Verify(shortRead.Body[16..].SequenceEqual(new byte[] { 1 }), "short SMB READ returned the file byte");
+        await client.ReadAsync(reopenedId, 2, offset: 1, expectedStatus: StatusEndOfFile);
+        await client.ReadAsync(reopenedId, 0, expectedStatus: StatusEndOfFile);
         var afterWrite = handle.Stat();
         Verify(afterWrite.Size == 1 && afterWrite.LastWrite > legacy && afterWrite.LastWriteTimestamp is null,
             "WRITE replaced the explicit modification time");

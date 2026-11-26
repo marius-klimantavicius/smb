@@ -75,6 +75,14 @@ static void TestSparseFiles()
     const int pageSize = 4 * 1024;
     const long offset = (64L << 20) + pageSize - 2;
     Check(handle.Write(0, [7, 8]) == 2, "write initial bytes");
+    var reader = (IReadResultHandle)handle;
+    byte[] destination = [99, 99];
+    Check(reader.ReadWithResult(1, destination) == new HandleReadResult(1, false)
+        && destination.AsSpan().SequenceEqual(new byte[] { 8, 99 }), "short memory read preserves the buffer tail");
+    foreach (long position in new long[] { 2, 3 })
+        Check(reader.ReadWithResult(position, destination) == new HandleReadResult(0, false)
+            && destination.AsSpan().SequenceEqual(new byte[] { 8, 99 }), "empty memory read at or past file end");
+    Check(reader.ReadWithResult(0, Span<byte>.Empty) == new HandleReadResult(0, false), "zero-length memory read");
     Check(handle.Write(offset, [1, 2, 3, 4]) == 4, "write over 64 MiB and straddle a page");
     Check(handle.Stat().Size == offset + 4, "sparse file size");
     ReadEquals(handle, 0, 7, 8, 0, 0);

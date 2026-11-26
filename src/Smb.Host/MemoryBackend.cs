@@ -178,13 +178,17 @@ internal sealed class MemoryBackend : IBackend, IRemover
         }
     }
 
-    private sealed class Handle(MemoryBackend backend, Node node) : IHandle, IRenamer, ISetInfoer
+    private sealed class Handle(MemoryBackend backend, Node node) : IReadResultHandle, IRenamer, ISetInfoer
     {
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             using var lease = backend.Acquire(cancellationToken);
             return node.Data.Read(offset, buffer);
         }
+
+        // The Go memory handle returns a nil error even when the offset is past the end.
+        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
+            new(Read(offset, buffer, cancellationToken), IsEndOfFile: false);
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {

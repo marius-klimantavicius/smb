@@ -67,6 +67,18 @@ func TestMemoryBackendPortOracle(t *testing.T) {
 	open("second", vfs.DispositionOpenIf, true)
 	source := open("first/before", vfs.DispositionCreate, false)
 	write(source, 0, []byte{7, 8})
+	destination := []byte{99, 99}
+	if n, err := source.Read(ctx, 1, destination); n != 1 || err != nil || !bytes.Equal(destination, []byte{8, 99}) {
+		t.Fatalf("short read: got %d, %v, %v", n, err, destination)
+	}
+	for _, position := range []int64{2, 3} {
+		if n, err := source.Read(ctx, position, destination); n != 0 || err != nil || !bytes.Equal(destination, []byte{8, 99}) {
+			t.Fatalf("read at %d: got %d, %v, %v", position, n, err, destination)
+		}
+	}
+	if n, err := source.Read(ctx, 0, nil); n != 0 || err != nil {
+		t.Fatalf("zero-length read: got %d, %v", n, err)
+	}
 	const offset = (64 << 20) + (4 << 10) - 2
 	write(source, offset, []byte{1, 2, 3, 4})
 	read(source, offset-3, []byte{0, 0, 0, 1, 2, 3, 4})
