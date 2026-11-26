@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -13,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hirochachacha/go-smb2"
+	"github.com/sonroyaalmerol/go-smb-server/smb/ntlmssp"
 	"github.com/sonroyaalmerol/go-smb-server/smb/transport"
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
 	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
@@ -117,7 +120,7 @@ func TestPortShareRegistrationOrder(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			entries := [][2]string{{"IPC$", "Remote IPC"}}
-			var batches [][]vfs.Share
+			var options []Option
 			for _, batch := range test.order {
 				var shares []vfs.Share
 				for i, name := range names[batch] {
@@ -126,11 +129,11 @@ func TestPortShareRegistrationOrder(t *testing.T) {
 						shares = append(shares, registeredDiskShare(t, name, i+batch*len(names[batch])))
 					}
 				}
-				batches = append(batches, shares)
+				options = append(options, WithShares(shares...))
 			}
 			endpoint := test.endpoint
 			if endpoint == "" {
-				endpoint = listenForShareRegistration(t, batches)
+				endpoint = listenForShareRegistration(t, options...)
 			}
 			client, err := net.DialTimeout("tcp", endpoint, 5*time.Second)
 			if err != nil {
@@ -168,7 +171,78 @@ func TestPortShareRegistrationOrder(t *testing.T) {
 	}
 }
 
-func listenForShareRegistration(t *testing.T, batches [][]vfs.Share) string {
+func TestPortUnicodeDiskShareMount(t *testing.T) {
+	const bmp = "Café-漢"
+	const supplementary = bmp + "😀"
+	const replacement = bmp + "\uFFFD\uFFFD"
+	for i, test := range []struct {
+		label, registered, endpoint string
+		mounts                      []string
+		status                      uint32
+	}{
+		{"BMP", bmp, os.Getenv("SMB_UNICODE_SHARE_BMP"), []string{bmp}, wire.StatusSuccess},
+		{"supplementary", supplementary, os.Getenv("SMB_UNICODE_SHARE_SUPPLEMENTARY"), []string{supplementary}, wire.StatusBadNetworkName},
+		{"replacement", replacement, os.Getenv("SMB_UNICODE_SHARE_REPLACEMENT"), []string{supplementary, replacement}, wire.StatusSuccess},
+	} {
+		t.Run(test.label, func(t *testing.T) {
+			const domain, user, password = "WORKGROUP", "alice", "secret"
+			const dialect = 0x0302
+			endpoint := test.endpoint
+			if endpoint == "" {
+				creds := ntlmssp.NewMemoryCredentials()
+				creds.Add(domain, user, password)
+				endpoint = listenForShareRegistration(t, WithShares(registeredDiskShare(t, test.registered, i)),
+					WithAuth(ntlmssp.NewServer(creds, "FILESRV")), WithDialect(dialect))
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			var tcp net.Dialer
+			conn, err := tcp.DialContext(ctx, "tcp", endpoint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			dialer := smb2.Dialer{
+				Initiator:  &smb2.NTLMInitiator{Domain: domain, User: user, Password: password},
+				Negotiator: smb2.Negotiator{SpecifiedDialect: dialect, RequireMessageSigning: true},
+			}
+			session, err := dialer.DialContext(ctx, conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			session = session.WithContext(ctx)
+			for _, name := range test.mounts {
+				for _, path := range []string{name, `\\127.0.0.1\` + name} {
+					share, err := session.Mount(path)
+					status := wire.StatusSuccess
+					if err != nil {
+						var response *smb2.ResponseError
+						if !errors.As(err, &response) {
+							t.Fatalf("mount %q: %v", path, err)
+						}
+						status = response.Code
+					}
+					if status != test.status {
+						t.Fatalf("mount %q: TREE_CONNECT 0x%08X, want 0x%08X", path, status, test.status)
+					}
+					if status == wire.StatusSuccess {
+						share = share.WithContext(ctx)
+						marker, err := share.ReadFile("marker")
+						if err != nil || string(marker) != strconv.Itoa(i) {
+							t.Fatalf("mount %q read marker %q: %v", path, marker, err)
+						}
+						if err := share.Umount(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					t.Logf("registered %q, mount %q: TREE_CONNECT 0x%08X", test.registered, path, status)
+				}
+			}
+		})
+	}
+}
+
+func listenForShareRegistration(t *testing.T, options ...Option) string {
 	t.Helper()
 	listening := make(chan string, 1)
 	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
@@ -179,10 +253,7 @@ func listenForShareRegistration(t *testing.T, batches [][]vfs.Share) string {
 			return attr
 		},
 	}))
-	opts := []Option{WithAddr("127.0.0.1:0"), WithLogger(logger)}
-	for _, batch := range batches {
-		opts = append(opts, WithShares(batch...))
-	}
+	opts := append([]Option{WithAddr("127.0.0.1:0"), WithLogger(logger)}, options...)
 	srv, err := New(opts...)
 	if err != nil {
 		t.Fatal(err)

@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$fixture/raw" "$fixture/plain" "$fixture/encrypted" "$fixture/kerberos" "$fixture/locking"
 
-if [[ -z $mode ]]; then
+if [[ $mode != --locking-only ]]; then
     dotnet build "$repo/src/Smb.Host/Smb.Host.csproj" -c Release --nologo --artifacts-path "$fixture/managed"
 fi
 dotnet build "$repo/tests/Smb.Server.Tests/Smb.Server.Tests.csproj" -c Release --nologo --artifacts-path "$fixture/managed"
@@ -205,8 +205,30 @@ compare_share_registration_order() {
     SMB_FIXTURE_OVERLAY="$native" SMB_SHARE_REGISTRATION_FORWARD="$forward" SMB_SHARE_REGISTRATION_REVERSED="$endpoint" go_test "$test"
 }
 
+compare_unicode_share_mounts() {
+    local test=TestPortUnicodeDiskShareMount
+    local native="$fixture/go-native.json"
+    local -a names=('Café-漢' 'Café-漢😀' 'Café-漢��')
+    local -a endpoints=()
+    local i root
+    echo "Checking Unicode disk share mounts against the pinned Go server."
+    SMB_FIXTURE_OVERLAY="$native" SMB_UNICODE_SHARE_BMP= SMB_UNICODE_SHARE_SUPPLEMENTARY= SMB_UNICODE_SHARE_REPLACEMENT= go_test "$test"
+    for i in "${!names[@]}"; do
+        root="$fixture/unicode-share-$i"
+        mkdir "$root"
+        printf '%s' "$i" > "$root/marker"
+        SMB_PASSWORD=secret start_host "unicode-share-$i" "$host" ntlm-auth --addr 127.0.0.1:0 --dir "$root" \
+            --share "${names[i]}" --domain WORKGROUP --user alice --dialect 0302 --require-signing
+        endpoints+=("$endpoint")
+    done
+    echo "Replaying Unicode disk share mounts against the managed host."
+    SMB_FIXTURE_OVERLAY="$native" SMB_UNICODE_SHARE_BMP="${endpoints[0]}" \
+        SMB_UNICODE_SHARE_SUPPLEMENTARY="${endpoints[1]}" SMB_UNICODE_SHARE_REPLACEMENT="${endpoints[2]}" go_test "$test"
+}
+
 if [[ $mode == --share-registration-only ]]; then
     compare_share_registration_order
+    compare_unicode_share_mounts
     exit
 fi
 
@@ -249,6 +271,7 @@ done
 start_host registration "$test_host" --serve-go-share-roots "${share_args[@]}"
 SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortShareRegistration
 compare_share_registration_order
+compare_unicode_share_mounts
 
 start_host raw "$test_host" --serve-go-fixture "$fixture/raw"
 export SMB_FIXTURE_ENDPOINT="$endpoint" SMB_FIXTURE_ROOT="$fixture/raw"
