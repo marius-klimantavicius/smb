@@ -265,7 +265,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             try
             {
-                await ChmodCoreAsync(name, DefaultFileMode, cancellation, canceledIoCleanupContext: context).ConfigureAwait(false);
+                await ChmodCoreAsync(name, DefaultFileMode, cancellation).ConfigureAwait(false);
             }
             catch (SmbPathException retryError) when (!IsRequestCancellation(retryError, requestToken))
             {
@@ -390,7 +390,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.SetInfoAsync(FileRenameInformation, info, scope.Context).ConfigureAwait(false);
                 return 0;
-            }, context).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -407,7 +407,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, OpenReparsePoint, false,
                 scope.Context).ConfigureAwait(false);
             var response = await UseHandleAsync(file,
-                () => file.IoctlAsync(GetReparsePoint, default, file.MaxTransactSize, scope.Context), context)
+                () => file.IoctlAsync(GetReparsePoint, default, file.MaxTransactSize, scope.Context))
                 .ConfigureAwait(false);
             return DecodeSymlink(response.Output.Span);
         }
@@ -533,8 +533,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         await ChmodCoreAsync(name, permissions, scope.Context).ConfigureAwait(false);
     }
 
-    private async Task ChmodCoreAsync(string name, UnixFileMode permissions, OperationCancellation cancellation,
-        OperationCancellation canceledIoCleanupContext = default)
+    private async Task ChmodCoreAsync(string name, UnixFileMode permissions, OperationCancellation cancellation)
     {
         name = ValidatePath("chmod", name);
         try
@@ -545,7 +544,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.ChmodCoreAsync(permissions, cancellation).ConfigureAwait(false);
                 return 0;
-            }, canceledIoCleanupContext).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -632,10 +631,6 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         await file.CloseAsync().ConfigureAwait(false);
     }
-
-    // If cancellation interrupted the I/O itself, still attempt to release the remote handle.
-    private OperationCancellation CleanupAfterFailure(Exception error, OperationCancellation onCanceledIo = default) =>
-        CausedBy<OperationCanceledException>(error) ? onCanceledIo : context;
 
     public async Task<SmbFileSystemInfo> StatFileSystemAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -734,7 +729,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1), token).ConfigureAwait(false);
                 return 0;
-            }, context).ConfigureAwait(false);
+            }).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -798,17 +793,16 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
     }
 
-    private async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action,
-        OperationCancellation canceledIoCleanupContext = default)
+    private async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action)
     {
         T result;
         try
         {
             result = await action().ConfigureAwait(false);
         }
-        catch (Exception error)
+        catch
         {
-            await file.TryCloseAsync(CleanupAfterFailure(error, canceledIoCleanupContext)).ConfigureAwait(false);
+            await file.TryCloseAsync(context).ConfigureAwait(false);
             throw;
         }
         await file.CloseHandleAsync(context).ConfigureAwait(false);

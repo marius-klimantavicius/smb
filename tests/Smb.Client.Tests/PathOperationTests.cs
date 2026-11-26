@@ -10,7 +10,7 @@ internal static partial class ResponseBufferTests
         await using Peer peer = await Peer.CreateAsync(guard);
         SmbShare share = await peer.MountAsync(guard);
 
-        foreach (string operation in new[] { "rename", "readlink", "symlink" })
+        foreach (string operation in new[] { "rename", "readlink", "symlink", "truncate", "chtimes", "chmod", "statfs" })
         {
             foreach (bool cancelShare in new[] { true, false })
             {
@@ -21,10 +21,20 @@ internal static partial class ResponseBufferTests
                 {
                     "rename" => view.RenameAsync(input, destination, request),
                     "readlink" => view.ReadLinkAsync(input, request),
-                    _ => view.CreateSymbolicLinkAsync("target", input, request)
+                    "symlink" => view.CreateSymbolicLinkAsync("target", input, request),
+                    "truncate" => view.TruncateAsync(input, 4, request),
+                    "chtimes" => view.SetTimesAsync(input, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, request),
+                    "chmod" => view.ChmodAsync(input, UnixFileMode.UserRead, request),
+                    "statfs" => view.StatFileSystemAsync(input, request),
+                    _ => throw new InvalidOperationException(operation)
                 };
                 await peer.RespondCreateAsync(guard, expectedPath: path);
-                Message io = await peer.ReceiveAsync(operation == "rename" ? CmdSetInfo : CmdIoctl, guard);
+                Message io = await peer.ReceiveAsync(operation switch
+                {
+                    "readlink" or "symlink" => CmdIoctl,
+                    "chmod" or "statfs" => CmdQueryInfo,
+                    _ => CmdSetInfo
+                }, guard);
                 cancellation.Cancel();
 
                 if (cancelShare)

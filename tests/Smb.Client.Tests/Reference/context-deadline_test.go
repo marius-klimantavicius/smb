@@ -383,7 +383,7 @@ func TestMetadataCloseContext(t *testing.T) {
 }
 
 func TestPathOperationCancellation(t *testing.T) {
-	for _, operation := range []string{"rename", "readlink", "symlink"} {
+	for _, operation := range []string{"rename", "readlink", "symlink", "truncate", "chtimes", "chmod", "statfs"} {
 		t.Run(operation, func(t *testing.T) {
 			const input, path = "./data/source", `data\source`
 			const destination, newPath = "./data/moved", `data\moved`
@@ -407,14 +407,25 @@ func TestPathOperationCancellation(t *testing.T) {
 					_, err = view.Readlink(input)
 				case "symlink":
 					err = view.Symlink("target", input)
+				case "truncate":
+					err = view.Truncate(input, 4)
+				case "chtimes":
+					err = view.Chtimes(input, time.Unix(0, 0), time.Unix(0, 0))
+				case "chmod":
+					err = view.Chmod(input, 0400)
+				case "statfs":
+					_, err = view.Statfs(input)
 				}
 				result <- err
 			}()
 			serveOpen(server)
-			if operation == "rename" {
-				receive(server, w.SMB2_SET_INFO)
-			} else {
+			switch operation {
+			case "readlink", "symlink":
 				receive(server, w.SMB2_IOCTL)
+			case "chmod", "statfs":
+				receive(server, w.SMB2_QUERY_INFO)
+			default:
+				receive(server, w.SMB2_SET_INFO)
 			}
 			cancel()
 			err = <-result

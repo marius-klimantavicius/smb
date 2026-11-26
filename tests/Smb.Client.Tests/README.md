@@ -448,6 +448,8 @@ The whole-file fixture cancels the share after the peer receives CLOSE. Both cli
 
 Canceling the share while a second READ or a retried WRITE is pending returns the original path error before the peer replies. Both clients preserve the completed read prefix. The Go probe receives TREE_DISCONNECT as the next request, and the managed peer checks that per-call cancellation on a live share still sends CLOSE.
 
+The path cancellation fixture also holds a metadata request for truncate, timestamp update, permission lookup, or filesystem capacity. Go and .NET return the original operation and normalized path on share cancellation. The next Go request on the live share is TREE_DISCONNECT. The managed tests check the original token and observe CLOSE when only the per-call token is canceled. [Go fixture](Reference/context-deadline_test.go) · [Managed fixture](PathOperationTests.cs)
+
 The directory case returns a missing-file status from the first stat and a name collision from mkdir. When the share is canceled during the follow-up Lstat, both clients report the original mkdir collision. An explicitly canceled .NET per-call token still reports cancellation from the interrupted stat.
 
 When the peer withholds its CLOSE reply, canceling the share also ends the wait. Both clients report `mkdir` cancellation at the normalized path for a single directory and at the first ancestor when the initial stat of a nested directory was closing. If the CLOSE belongs to the Lstat after a mkdir collision, both clients return that original collision. [Go close fixture](Reference/mkdir-close_test.go) · [Managed close fixture](MkdirCloseTests.cs)
