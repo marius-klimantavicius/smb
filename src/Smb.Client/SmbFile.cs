@@ -629,7 +629,7 @@ public sealed partial class SmbFile : Stream
         {
             ClientIoctlResponse ioctl = ClientResponseWire.DecodeIoctl(response.Accept(CmdIoctl, admitOverflow));
             return (ioctl.Output, response.Header.Status);
-        }, payload).ConfigureAwait(false);
+        }, payload, requestHandle: this).ConfigureAwait(false);
     }
 
     internal async Task SetInfoAsync(byte infoClass, ReadOnlyMemory<byte> data, OperationCancellation token,
@@ -640,7 +640,7 @@ public sealed partial class SmbFile : Stream
         byte[] packet = ClientRequestWire.EncodeSetInfo(new(InfoFile, infoClass, 0, 0, 0, fileId, data));
 
         await share.ExchangeFileAsync(CmdSetInfo, packet, token,
-            static response => AcceptEmptyReply(CmdSetInfo, response), data.Length)
+            static response => AcceptEmptyReply(CmdSetInfo, response), data.Length, requestHandle: this)
             .ConfigureAwait(false);
     }
 
@@ -695,7 +695,7 @@ public sealed partial class SmbFile : Stream
         byte[] packet = ClientRequestWire.EncodeQueryInfo(new(type, infoClass, (uint)size, 0, 0, 0, 0, fileId, default));
 
         return await share.ExchangeFileAsync(CmdQueryInfo, packet, token,
-            static response => InfoBuffer(response.Accept(CmdQueryInfo), "query info response"), size)
+            static response => InfoBuffer(response.Accept(CmdQueryInfo), "query info response"), size, requestHandle: this)
             .ConfigureAwait(false);
     }
 
@@ -765,7 +765,7 @@ public sealed partial class SmbFile : Stream
             throw new SmbInternalException($"payload size {payloadSize} exceeds max transact size {MaxTransactSize}");
     }
 
-    // go-smb2 samples the handle after acquiring credit for each data chunk or directory page.
+    // go-smb2 samples the handle after acquiring credit for the request.
     internal void ClearClosedFileId(ushort command, Span<byte> body)
     {
         if (state == HandleState.Open)
@@ -774,6 +774,9 @@ public sealed partial class SmbFile : Stream
         {
             CmdRead or CmdWrite => ClientRequestWire.DataFileIdOffset,
             CmdQueryDirectory => ClientRequestWire.DirectoryFileIdOffset,
+            CmdIoctl => ClientRequestWire.IoctlFileIdOffset,
+            CmdQueryInfo => ClientRequestWire.QueryInfoFileIdOffset,
+            CmdSetInfo => ClientRequestWire.SetInfoFileIdOffset,
             _ => throw new InvalidOperationException("Unexpected command for a deferred file ID.")
         };
         body.Slice(offset, 16).Clear();

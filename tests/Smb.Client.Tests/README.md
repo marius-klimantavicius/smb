@@ -392,6 +392,8 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-seek-sync_test.go" cmd/file-close-oracle/
 GOTOOLCHAIN=go1.26.0 go test ./cmd/file-close-oracle \
     -run '^(TestFile(Close(DuringRead)?|ReadEof|MetadataAfterClose|SeekAndSyncAfterClose)|TestAbandonedFileClose)$' -v -count=1
+GOTOOLCHAIN=go1.26.0 go test -race -count=5 -v ./cmd/file-close-oracle \
+    -run '^TestFileMetadataAndCopyWaitingForCredit$'
 ```
 
 | Go operation | Result observed against the scripted peer |
@@ -417,6 +419,10 @@ Managed `CloseAsync` serializes CLOSE calls on the same handle. The fixture canc
 After a successful close, Go's public `File.Stat`, `Statfs`, `Truncate`, and `Chmod` sent QUERY_INFO or SET_INFO with all 16 file ID bytes set to zero. Each returned an `os.PathError` with its operation and file path when the peer replied with `STATUS_INVALID_HANDLE`. Successful replies returned the supplied file and volume metadata or completed the update. `Chmod` queried basic information first. When that query succeeded, its SET_INFO request used the same zero ID and a SET_INFO failure surfaced as a `chmod` path error. A negative truncate returned `os.ErrInvalid` locally.
 
 At `ba894ae`, the four managed calls threw `ObjectDisposedException` after an explicit close and sent no metadata requests. The managed regression now checks the peer's results, statuses and zero IDs, the original ID on open handles, and the local errors from stream length and disposal. [Go metadata fixture](Reference/file-metadata-after-close_test.go) · [Managed metadata fixture](FileMetadataAfterCloseTests.cs)
+
+The peer holds the only credit with a positional READ and lets CLOSE complete after a handle stat, truncate, or same-share copy starts. It grants no credit until it replies to READ. After successful CLOSE, both clients send zero file IDs in QUERY_INFO, SET_INFO, and the copy's resume-key IOCTL. The peer returns `STATUS_INVALID_HANDLE`, which appears in the stat and truncate path errors and the copy link error. After denied CLOSE, both clients send the original ID, return the supplied stat size, complete the truncate, or copy seven bytes with one COPYCHUNK. [Go oracle](Reference/file-metadata-after-close_test.go) · [Managed regression](FileMetadataAfterCloseTests.cs)
+
+The managed fixture verifies the signed requests against the NTLM session key. It also checks that the stat still advertises the negotiated 1 MiB output window with a one-credit charge and that a queued stat reports the original per-call cancellation token. Running each fixture case independently against the managed implementation at `b6b8db0` showed that all three commands sent `01000000000000000200000000000000` after successful CLOSE. [Managed regression](FileMetadataAfterCloseTests.cs)
 
 At `89b1385`, go-smb2 and C# opened a regular file read/write and issued the four metadata calls before and after closing it. Both repository hosts returned `STATUS_INVALID_HANDLE` (0xC0000008) for each closed-handle call. Samba 4.22.10 with required signing returned `STATUS_FILE_CLOSED` (0xC0000128) for all four. Both clients preserved the peer’s status, operation and path in every case.
 

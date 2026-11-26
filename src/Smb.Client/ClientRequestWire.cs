@@ -84,6 +84,9 @@ internal static class ClientRequestWire
 
     internal const int DataFileIdOffset = 16;
     internal const int DirectoryFileIdOffset = 8;
+    internal const int IoctlFileIdOffset = 8;
+    internal const int QueryInfoFileIdOffset = 24;
+    internal const int SetInfoFileIdOffset = 16;
 
     internal static byte[] EncodeRead(ClientReadRequest fields, ReadOnlySpan<byte> channelInformation)
     {
@@ -162,7 +165,7 @@ internal static class ClientRequestWire
 
     internal static byte[] EncodeIoctl(ClientIoctlRequest fields)
     {
-        byte[] packet = ClientFileWire.WithId(57, 56 + Math.Max(1, fields.Input.Length), 8, fields.FileId);
+        byte[] packet = ClientFileWire.WithId(57, 56 + Math.Max(1, fields.Input.Length), IoctlFileIdOffset, fields.FileId);
         Span<byte> bytes = packet.Body();
         Put32(bytes[4..], fields.ControlCode);
         if (!fields.Input.IsEmpty)
@@ -193,7 +196,7 @@ internal static class ClientRequestWire
 
     internal static byte[] EncodeQueryInfo(ClientQueryInfoRequest fields)
     {
-        byte[] packet = ClientFileWire.WithId(41, 40 + Math.Max(1, fields.Input.Length), 24, fields.FileId);
+        byte[] packet = ClientFileWire.WithId(41, 40 + Math.Max(1, fields.Input.Length), QueryInfoFileIdOffset, fields.FileId);
         Span<byte> bytes = packet.Body();
         bytes[2] = fields.InfoType;
         bytes[3] = fields.FileInfoClass;
@@ -223,7 +226,7 @@ internal static class ClientRequestWire
 
     internal static byte[] EncodeSetInfo(ClientSetInfoRequest fields)
     {
-        byte[] packet = ClientFileWire.WithId(33, 32 + Math.Max(1, fields.Input.Length), 16, fields.FileId);
+        byte[] packet = ClientFileWire.WithId(33, 32 + Math.Max(1, fields.Input.Length), SetInfoFileIdOffset, fields.FileId);
         Span<byte> bytes = packet.Body();
         bytes[2] = fields.InfoType;
         bytes[3] = fields.FileInfoClass;

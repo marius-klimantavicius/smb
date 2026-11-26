@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Client;
+using Smb.Cryptography;
 using Smb.Transport;
 using Smb.Wire;
 using static Smb.Client.ClientWire;
@@ -60,6 +61,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestCloseBetweenIoChunksAsync);
         await RunScenarioAsync(TestAbandonedFilesAsync);
         await RunScenarioAsync(TestFileMetadataAfterCloseAsync);
+        await RunScenarioAsync(TestMetadataAndCopyWaitingForCreditAsync);
         await RunScenarioAsync(TestDialTransportOwnershipAsync);
         await RunScenarioAsync(TestDeadlinesAsync);
         await RunScenarioAsync(TestCanceledClientOperationsAsync);
@@ -1186,6 +1188,7 @@ internal static partial class ResponseBufferTests
         private const ulong SessionId = 13;
         private const uint TreeId = 17;
         internal static readonly WireId FileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        private SmbSigner? clientSignatureVerifier;
 
         internal ClientConnection Client { get; } = client;
 
@@ -1217,17 +1220,20 @@ internal static partial class ResponseBufferTests
         }
 
         internal async Task<SmbSession> EstablishSessionAsync(CancellationToken token, uint ioLimit = MaxPayload,
-            uint? writeLimit = null)
+            uint? writeLimit = null, bool verifyClientSignatures = false)
         {
             using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
             Task handshake = Client.EstablishAsync(new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, initiator, token);
-            await CompleteHandshakeAsync(server, token, ioLimit, writeLimit);
+            AcceptResult completed = await CompleteHandshakeAsync(server, token, ioLimit, writeLimit);
             await handshake;
+            if (verifyClientSignatures)
+                clientSignatureVerifier = new SmbSigner(completed.SessionKey ?? throw new InvalidOperationException("Missing NTLM session key."),
+                    SmbSigningAlgorithm.HmacSha256);
 
             return new SmbSession(Client, "loopback", default);
         }
 
-        internal static async Task CompleteHandshakeAsync(DirectTcpConnection server, CancellationToken token,
+        internal static async Task<AcceptResult> CompleteHandshakeAsync(DirectTcpConnection server, CancellationToken token,
             uint ioLimit = MaxPayload, uint? writeLimit = null)
         {
             var credentials = new MemoryCredentials();
@@ -1248,11 +1254,13 @@ internal static partial class ResponseBufferTests
             AcceptResult completed = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
             await RespondAsync(server, setup, ClientResponseWire.EncodeSessionSetup(0, completed.OutputToken), token,
                 sessionId: SessionId);
+            return completed;
         }
 
-        internal async Task<SmbShare> MountAsync(CancellationToken token, uint ioLimit = MaxPayload, uint? writeLimit = null)
+        internal async Task<SmbShare> MountAsync(CancellationToken token, uint ioLimit = MaxPayload, uint? writeLimit = null,
+            bool verifyClientSignatures = false)
         {
-            SmbSession session = await EstablishSessionAsync(token, ioLimit, writeLimit);
+            SmbSession session = await EstablishSessionAsync(token, ioLimit, writeLimit, verifyClientSignatures);
             return await CompleteMountAsync(session.MountAsync("fixture", token), token);
         }
 
@@ -1269,7 +1277,14 @@ internal static partial class ResponseBufferTests
             return RespondAsync(tree, EncodeBody(treeResponse.Append), token, treeId: TreeId);
         }
 
-        internal Task<Message> ReceiveAsync(ushort command, CancellationToken token) => ReceiveAsync(server, command, token);
+        internal async Task<Message> ReceiveAsync(ushort command, CancellationToken token)
+        {
+            Message message = await ReceiveAsync(server, command, token);
+            if (clientSignatureVerifier is { } verifier &&
+                ((message.Header.Flags & FlagSigned) == 0 || !verifier.Verify(message.Packet.ToArray())))
+                throw new InvalidOperationException($"Invalid signature for client command {command}.");
+            return message;
+        }
 
         internal static async Task<Message> ReceiveAsync(DirectTcpConnection server, ushort command, CancellationToken token)
         {
@@ -1404,6 +1419,7 @@ internal static partial class ResponseBufferTests
 
         public async ValueTask DisposeAsync()
         {
+            clientSignatureVerifier?.Dispose();
             await Client.DisposeAsync();
             await server.DisposeAsync();
         }
