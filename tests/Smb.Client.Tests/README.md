@@ -435,12 +435,14 @@ cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/context-deadline_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/mkdir-close_test.go" cmd/context-deadline-oracle/
-go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile|MkdirCloseCancellation|MetadataCloseContext|WholeFileCloseContext|WholeFileCanceledIO)$' -v -count=1 -timeout=20s
+go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation|MkdirAllExistingFile|MkdirCloseCancellation|MetadataCloseContext|PathOperationCancellation|WholeFileCloseContext|WholeFileCanceledIO)$' -v -count=1 -timeout=20s
 ```
 
 The metadata fixture withholds the final CLOSE reply after successful stat, lstat, truncate, and timestamp requests. Canceling the opening share ends the call in both clients, with the normalized path and operation preserved. Lstat reports the closing error as `stat`. The peer then sends the late reply and the original share remains usable. A separate managed check cancels only the call token during CLOSE and confirms that stat completes when the reply arrives. [Managed fixture](MetadataCloseContextTests.cs)
 
 The same metadata comparison cancels pending CLOSE after a successful symbolic-link request, a refused symbolic-link request with delete cleanup, and a refused truncate. Both clients report the original operation and path. A prior server refusal keeps precedence. The directory comparison verifies that canceling during a glob’s final CLOSE returns the sorted paths collected before EOF.
+
+The path-operation fixture cancels the share while rename SET_INFO or a readlink or symlink IOCTL has no reply. Both clients return the original cancellation with normalized paths. The next request comes from the active share, so the peer observes neither CLOSE nor a delete disposition for the canceled view. The managed fixture also cancels only the call token during each operation and verifies CLOSE, plus delete disposition for the pending symlink. [Managed path-operation checks](PathOperationTests.cs)
 
 The whole-file fixture cancels the share after the peer receives CLOSE. Both clients return collected bytes after EOF, report a `close` path error after a successful write, and preserve an earlier read or write error. A failed read still returns the completed prefix. The managed cases also cancel the per-call token during CLOSE after successful I/O. [Go fixture](Reference/context-deadline_test.go) · [Managed fixture](WholeFileCloseContextTests.cs)
 
@@ -483,6 +485,10 @@ mkdir -p cmd/symlink-targets-oracle
 cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,symlink-targets_test.go,symlink-targets.tsv} cmd/symlink-targets-oracle/
 GOWORK=off go test ./cmd/symlink-targets-oracle -run '^TestSymlinkTargets$' -v -count=1 -timeout=20s
 ```
+
+## Rename, readlink, and symlink on Samba
+
+Pinned go-smb2 and the managed standalone client agreed on 23 calls over signed SMB 3.0.2 with Samba 4.22.10. The loopback host exported two identically seeded synthetic shares with `wide links = no`. The cases covered cross-directory file and populated-directory renames, exact-name and case-only renames, collisions, missing files and parents, leading separators, readlink on a regular file, relative and dangling link targets, duplicate links, and moving a link. Each client preserved the original files on collision. Both returned `STATUS_NOT_A_REPARSE_POINT` after the link move. Samba retained the reparse data on disk and cleared the DOS reparse-point attribute in both cases. The final paths, modes, file contents, and reparse records matched.
 
 ## Pinned Go symlink resolution and path errors
 

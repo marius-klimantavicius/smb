@@ -390,7 +390,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.SetInfoAsync(FileRenameInformation, info, scope.Context).ConfigureAwait(false);
                 return 0;
-            }).ConfigureAwait(false);
+            }, context).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -407,7 +407,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, OpenReparsePoint, false,
                 scope.Context).ConfigureAwait(false);
             var response = await UseHandleAsync(file,
-                () => file.IoctlAsync(GetReparsePoint, default, file.MaxTransactSize, scope.Context))
+                () => file.IoctlAsync(GetReparsePoint, default, file.MaxTransactSize, scope.Context), context)
                 .ConfigureAwait(false);
             return DecodeSymlink(response.Output.Span);
         }
@@ -449,18 +449,17 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.IoctlAsync(SetReparsePoint, reparse, 0, scope.Context).ConfigureAwait(false);
             }
-            catch (Exception failure)
+            catch
             {
-                var cleanup = CleanupAfterFailure(failure);
                 try
                 {
                     await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1),
-                        cleanup).ConfigureAwait(false);
+                        context).ConfigureAwait(false);
                 }
                 catch (Exception error) when (IsOperationError(error))
                 {
                 }
-                await file.TryCloseAsync(cleanup).ConfigureAwait(false);
+                await file.TryCloseAsync(context).ConfigureAwait(false);
                 throw;
             }
             await file.CloseHandleAsync(context).ConfigureAwait(false);

@@ -55,6 +55,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestFileTimesAsync);
         await RunScenarioAsync(TestFileSystemInfoAsync);
         await RunScenarioAsync(TestCreateSymbolicLinkAsync);
+        await RunScenarioAsync(TestPathOperationCancellationAsync);
         await RunScenarioAsync(TestDirectoryEndAndGlobCancellationAsync);
         await RunScenarioAsync(TestDirectoryBufferAsync);
         await RunScenarioAsync(TestDirFsGlobAsync);
@@ -695,22 +696,6 @@ internal static partial class ResponseBufferTests
                 canceled.CancellationToken == cancellation.Token);
             await peer.ExpectNoMessageAsync();
             await peer.RespondAsync(retry, ClientResponseWire.EncodeWrite(1, 0), token);
-        }
-
-        using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
-        {
-            SmbShare view = share.WithContext(cancellation.Token);
-            Task link = view.CreateSymbolicLinkAsync("target", "link");
-            await peer.RespondCreateAsync(token);
-            await peer.ReceiveAsync(CmdIoctl, token);
-            cancellation.Cancel();
-            Message rollback = await peer.ReceiveAsync(CmdSetInfo, token);
-            ClientSetInfoRequest fields = ClientRequestWire.DecodeSetInfo(rollback.Body);
-            if (fields.FileInfoClass != FileDispositionInformation || fields.Input.Span[0] != 1)
-                throw new InvalidOperationException("The canceled reparse operation did not remove its placeholder.");
-            await peer.RespondAsync(rollback, ClientResponseWire.EncodeEmpty(CmdSetInfo), token);
-            await peer.RespondCloseAsync(token);
-            await ExpectCanceledAsync(link);
         }
 
         using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))

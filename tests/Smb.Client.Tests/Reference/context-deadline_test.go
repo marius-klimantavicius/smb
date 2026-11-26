@@ -382,6 +382,63 @@ func TestMetadataCloseContext(t *testing.T) {
 	check(<-done)
 }
 
+func TestPathOperationCancellation(t *testing.T) {
+	for _, operation := range []string{"rename", "readlink", "symlink"} {
+		t.Run(operation, func(t *testing.T) {
+			const input, path = "./data/source", `data\source`
+			const destination, newPath = "./data/moved", `data\moved`
+			client, server := deadlinePair(t)
+			go handshake(server)
+			dialer := deadlineDialer()
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			view := share.WithContext(ctx)
+			result := make(chan error, 1)
+			go func() {
+				var err error
+				switch operation {
+				case "rename":
+					err = view.Rename(input, destination)
+				case "readlink":
+					_, err = view.Readlink(input)
+				case "symlink":
+					err = view.Symlink("target", input)
+				}
+				result <- err
+			}()
+			serveOpen(server)
+			if operation == "rename" {
+				receive(server, w.SMB2_SET_INFO)
+			} else {
+				receive(server, w.SMB2_IOCTL)
+			}
+			cancel()
+			err = <-result
+			if operation == "rename" {
+				var link *os.LinkError
+				if !errors.As(err, &link) || link.Op != operation || link.Old != path || link.New != newPath {
+					t.Fatalf("unexpected rename result: %v", err)
+				}
+				assertContextError(t, link.Err, false, "")
+			} else {
+				var pathErr *os.PathError
+				if !errors.As(err, &pathErr) || pathErr.Op != operation || pathErr.Path != path {
+					t.Fatalf("unexpected %s result: %v", operation, err)
+				}
+				assertContextError(t, pathErr.Err, false, "")
+			}
+			// The canceled operation returns without sending CLOSE or setting delete disposition.
+			go func() { result <- share.Umount() }()
+			reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+			check(<-result)
+		})
+	}
+}
+
 func TestWholeFileCloseContext(t *testing.T) {
 	for _, test := range []struct {
 		name            string
