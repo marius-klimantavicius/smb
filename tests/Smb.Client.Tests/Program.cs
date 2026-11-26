@@ -10,8 +10,14 @@ if (args is ["filesystem-reference", ..])
     return;
 }
 
+if (args is ["exact-local-offsets"])
+{
+    await ResponseBufferTests.RunExactLocalFileTimesAsync();
+    return;
+}
+
 if (args.Length != 0 && !string.Equals(args[0], "interop", StringComparison.Ordinal))
-    throw new ArgumentException("Expected 'interop', 'filesystem-reference', or no arguments.");
+    throw new ArgumentException("Expected 'interop', 'filesystem-reference', 'exact-local-offsets', or no arguments.");
 
 TestStatus();
 TestPath();

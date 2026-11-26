@@ -13,8 +13,8 @@ import (
 func main() {
 	const epoch = 116444736000000000
 	fmt.Println("# read\tname\tfour FILETIMEs (hex)\tcreation ns\taccess ns\twrite ns\tchange ns")
-	read("mixed", nil, 133486382451234567, epoch+math.MaxInt64/100+1, epoch+math.MinInt64/100-1, epoch-12345678)
-	read("limits", nil, 0, math.MaxUint64, epoch, 1<<63)
+	read("read", "mixed", nil, 133486382451234567, epoch+math.MaxInt64/100+1, epoch+math.MinInt64/100-1, epoch-12345678)
+	read("read", "limits", nil, 0, math.MaxUint64, epoch, 1<<63)
 
 	fmt.Println("# read-local\tzone\tfour FILETIMEs (hex)\tfour Unix nanoseconds\tfour offset seconds")
 	ny, err := time.LoadLocation("America/New_York")
@@ -25,13 +25,23 @@ func main() {
 	const justBefore = ((19 << 64) - 4) / 100
 	spring := uint64(epoch + time.Date(1969, 4, 27, 7, 0, 0, 0, time.UTC).UnixNano()/100)
 	fall := uint64(epoch + time.Date(2024, 11, 3, 6, 0, 0, 0, time.UTC).UnixNano()/100)
-	read(ny.String(), ny, spring+justBefore, spring, fall+justBefore, fall)
+	read("read-local", ny.String(), ny, spring+justBefore, spring, fall+justBefore, fall)
 
 	kolkata, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {
 		panic(err)
 	}
-	read(kolkata.String(), kolkata, epoch+justBefore, epoch, 133486382451234567, epoch+justBefore+1)
+	read("read-local", kolkata.String(), kolkata, epoch+justBefore, epoch, 133486382451234567, epoch+justBefore+1)
+	historical := uint64(epoch + time.Date(1905, 1, 2, 3, 4, 5, 123456700, time.UTC).UnixNano()/100)
+	kolkataTransition := uint64(epoch + time.Date(1905, 12, 31, 18, 38, 50, 0, time.UTC).UnixNano()/100)
+	read("read-exact-local", kolkata.String(), kolkata, historical, kolkataTransition+justBefore, kolkataTransition, kolkataTransition+1)
+
+	manila, err := time.LoadLocation("Asia/Manila")
+	if err != nil {
+		panic(err)
+	}
+	manilaTransition := uint64(epoch + time.Date(1844, 12, 31, 15, 56, 8, 0, time.UTC).UnixNano()/100)
+	read("read-exact-local", manila.String(), manila, epoch+math.MaxInt64/100+1, manilaTransition+justBefore, manilaTransition, epoch+math.MinInt64/100-1)
 
 	fmt.Println("# write\tname\taccess ns\twrite ns\tFILE_BASIC_INFORMATION (hex)")
 	write("normal", time.Unix(1704164645, 123456700), time.Unix(-2, 765432200))
@@ -47,14 +57,10 @@ func main() {
 	write("past-tick", time.Unix(0, -101), time.Unix(0, 101))
 }
 
-func read(name string, zone *time.Location, filetimes ...uint64) {
+func read(kind, name string, zone *time.Location, filetimes ...uint64) {
 	bytes := make([]byte, len(filetimes)*8)
 	for i, value := range filetimes {
 		binary.LittleEndian.PutUint64(bytes[i*8:], value)
-	}
-	kind := "read"
-	if zone != nil {
-		kind = "read-local"
 	}
 	fmt.Printf("%s\t%s\t%x", kind, name, bytes)
 	var times []time.Time

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Smb.Client;
 using static Smb.Client.ClientWire;
@@ -6,12 +7,88 @@ using static Smb.Wire.WireConstants;
 internal static partial class ResponseBufferTests
 {
     private const string TimestampFile = "remote.bin";
+    private static string TimestampVectors => Path.Combine(AppContext.BaseDirectory, "Reference", "file-times.tsv");
+
+    internal static Task RunExactLocalFileTimesAsync() => RunScenarioAsync(TestExactLocalFileTimesAsync);
+
+    private static async Task TestExactLocalFileTimesAsync(CancellationToken token)
+    {
+        string? zone = Environment.GetEnvironmentVariable("TZ");
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+        foreach (string line in File.ReadLines(TimestampVectors))
+        {
+            string[] row = line.Split('\t');
+            if (row[0] is not ("read-local" or "read-exact-local") || row[1] != zone)
+                continue;
+
+            TimeSpan[] offsets = Array.ConvertAll(row[7..], value => TimeSpan.FromSeconds(ParseNanoseconds(value)));
+            await TestReadTimesAsync(peer, share, row[1], Convert.FromHexString(row[2]),
+                Array.ConvertAll(row[3..7], ParseNanoseconds), null, token, offsets);
+        }
+
+        if (zone == "Asia/Manila")
+        {
+            SmbFileStat limits = new()
+            {
+                CreationTimeUnixNanoseconds = long.MinValue,
+                LastWriteTimeUnixNanoseconds = long.MaxValue
+            };
+            if (limits.CreationTimeUnixNanoseconds != long.MinValue || limits.LastWriteTimeUnixNanoseconds != long.MaxValue ||
+                limits.CreationTimeExactLocalOffset != TimeSpan.FromSeconds(-57_368) ||
+                limits.LastWriteTimeExactLocalOffset != TimeSpan.FromHours(8))
+                throw new InvalidOperationException("The signed nanosecond limits lost their instants or exact local offsets.");
+        }
+
+        // Managed-only zone changes must not expose offsets from the launch zone.
+        string? previousZone = Environment.GetEnvironmentVariable("TZ");
+        try
+        {
+            Environment.SetEnvironmentVariable("TZ", "Etc/UTC");
+            TimeZoneInfo.ClearCachedData();
+            var stat = new SmbFileStat { LastWriteTimeUnixNanoseconds = -2_051_124_954_876_543_300 };
+            if (stat.LastWriteTime.Offset != TimeSpan.Zero || stat.LastWriteTimeExactLocalOffset is not null)
+                throw new InvalidOperationException("A managed-only TZ change exposed the native launch offset.");
+            Environment.SetEnvironmentVariable("TZ", previousZone);
+            stat = stat with { LastWriteTimeUnixNanoseconds = stat.LastWriteTimeUnixNanoseconds };
+            if (stat.LastWriteTimeExactLocalOffset is not null)
+                throw new InvalidOperationException("The native launch offset was used with a different cached zone.");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TZ", previousZone);
+            TimeZoneInfo.ClearCachedData();
+        }
+    }
+
+    private static async Task TestExactLocalTimeProcessesAsync(CancellationToken token)
+    {
+        if (!LinuxLocalTime.IsSupported)
+            return;
+
+        foreach (string zone in new[] { "Asia/Kolkata", "Asia/Manila", "America/New_York" })
+        {
+            if (!File.Exists(Path.Combine("/usr/share/zoneinfo", zone)))
+                continue;
+
+            var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+            if (Path.GetFileNameWithoutExtension(start.FileName) == "dotnet")
+                start.ArgumentList.Add(typeof(ResponseBufferTests).Assembly.Location);
+            start.ArgumentList.Add("exact-local-offsets");
+            start.Environment["TZ"] = zone;
+            start.Environment.Remove("TZDIR");
+            using Process child = Process.Start(start)!;
+            await child.WaitForExitAsync(token);
+            if (child.ExitCode != 0)
+                throw new InvalidOperationException($"The {zone} local-offset tests exited with status {child.ExitCode}.");
+        }
+    }
 
     private static async Task TestFileTimesAsync(CancellationToken token)
     {
         await using Peer peer = await Peer.CreateAsync(token);
         SmbShare share = await peer.MountAsync(token);
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "file-times.tsv")))
+        foreach (string line in File.ReadLines(TimestampVectors))
         {
             if (line.StartsWith('#'))
                 continue;
@@ -27,6 +104,8 @@ internal static partial class ResponseBufferTests
                 case "read-local":
                     if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                         await TestLocalReadTimesAsync(peer, share, row, token);
+                    break;
+                case "read-exact-local":
                     break;
                 case "write":
                     byte[] expected = Convert.FromHexString(row[4]);
@@ -48,6 +127,8 @@ internal static partial class ResponseBufferTests
                     throw new InvalidOperationException($"Unknown file timestamp fixture {line}.");
             }
         }
+
+        await TestExactLocalTimeProcessesAsync(token);
     }
 
     private static long ParseNanoseconds(string value) => long.Parse(value, CultureInfo.InvariantCulture);
@@ -73,28 +154,28 @@ internal static partial class ResponseBufferTests
     }
 
     private static async Task TestReadTimesAsync(Peer peer, SmbShare share, string label, byte[] wire,
-        long[] expected, TimeSpan[]? offsets, CancellationToken token)
+        long[] expected, TimeSpan[]? offsets, CancellationToken token, TimeSpan[]? exact = null)
     {
         Task<SmbFileStat> stat = share.StatAsync(TimestampFile, token);
         await peer.RespondCreateAsync(token, timestamps: wire);
         await peer.RespondCloseAsync(token);
         SmbFileStat result = await stat;
-        CheckTimestamps(result, expected, $"Stat {label}", offsets);
+        CheckTimestamps(result, expected, $"Stat {label}", offsets, exact);
 
         Task<SmbFileStat> lstat = share.LstatAsync(TimestampFile, token);
         await peer.RespondCreateAsync(token, timestamps: wire);
         await peer.RespondCloseAsync(token);
-        CheckTimestamps(await lstat, expected, $"Lstat {label}", offsets);
+        CheckTimestamps(await lstat, expected, $"Lstat {label}", offsets, exact);
 
         SmbDirectoryFileSystem dir = share.DirFS("directory");
         Task<SmbFileStat> dirStat = dir.StatAsync(TimestampFile, token);
         await peer.RespondCreateAsync(token, timestamps: wire, expectedPath: @"directory\remote.bin");
         await peer.RespondCloseAsync(token);
-        CheckTimestamps(await dirStat, expected, $"DirFS Stat {label}", offsets);
+        CheckTimestamps(await dirStat, expected, $"DirFS Stat {label}", offsets, exact);
 
         var (statName, size, allocation, attributes, creation, access, write, change) = result;
         TimeSpan[] originalOffsets = [creation.Offset, access.Offset, write.Offset, change.Offset];
-        CheckTimestamps(result with { Name = "copy" }, expected, $"record copy {label}", originalOffsets);
+        CheckTimestamps(result with { Name = "copy" }, expected, $"record copy {label}", originalOffsets, exact);
         var assigned = new SmbFileStat(statName, size, allocation, attributes, default(DateTimeOffset), default, default, default)
         {
             CreationTimeUnixNanoseconds = expected[0],
@@ -102,7 +183,10 @@ internal static partial class ResponseBufferTests
             LastWriteTimeUnixNanoseconds = expected[2],
             ChangeTimeUnixNanoseconds = expected[3]
         };
-        CheckTimestamps(assigned, expected, $"exact initializer {label}", originalOffsets);
+        CheckTimestamps(assigned, expected, $"exact initializer {label}", originalOffsets, exact);
+        var updated = new SmbFileStat();
+        updated.UpdateFrom(result);
+        CheckTimestamps(updated, expected, $"UpdateFrom {label}", originalOffsets, exact);
         CheckTimestamps(assigned with { LastWriteTimeUnixNanoseconds = long.MinValue, ChangeTimeUnixNanoseconds = long.MaxValue },
             [expected[0], expected[1], long.MinValue, long.MaxValue], $"signed limits {label}", null);
         DateTimeOffset changed = DateTimeOffset.UnixEpoch.AddTicks(123).ToOffset(TimeSpan.FromMinutes(345));
@@ -112,8 +196,14 @@ internal static partial class ResponseBufferTests
         CheckTimestamps(result with { LastAccessTime = changed, ChangeTime = changed },
             [expected[0], 12_300, expected[2], 12_300], $"access and change copy {label}",
             [creation.Offset, changed.Offset, write.Offset, changed.Offset]);
-        CheckTimestamps(result with { LastAccessTime = result.LastAccessTime },
+        SmbFileStat replaced = result with { LastAccessTime = result.LastAccessTime };
+        CheckTimestamps(replaced,
             [expected[0], expected[1] / 100 * 100, expected[2], expected[3]], $"same-tick copy {label}", originalOffsets);
+        if (replaced.LastAccessTimeExactLocalOffset is not null ||
+            replaced.CreationTimeExactLocalOffset != result.CreationTimeExactLocalOffset ||
+            replaced.LastWriteTimeExactLocalOffset != result.LastWriteTimeExactLocalOffset ||
+            replaced.ChangeTimeExactLocalOffset != result.ChangeTimeExactLocalOffset)
+            throw new InvalidOperationException($"Replacing a DateTimeOffset changed local offset provenance incorrectly for {label}.");
         CheckTimestamps(new SmbFileStat(statName, size, allocation, attributes, changed, access, write, change),
             [12_300, expected[1] / 100 * 100, expected[2] / 100 * 100, expected[3] / 100 * 100],
             $"DateTimeOffset constructor {label}", [changed.Offset, access.Offset, write.Offset, change.Offset]);
@@ -126,7 +216,7 @@ internal static partial class ResponseBufferTests
         byte[] allInformation = new byte[96];
         wire.CopyTo(allInformation, 0);
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(allInformation), token);
-        CheckTimestamps(await stat, expected, $"file Stat {label}", offsets);
+        CheckTimestamps(await stat, expected, $"file Stat {label}", offsets, exact);
         Task close = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(token);
         await close;
@@ -143,10 +233,10 @@ internal static partial class ResponseBufferTests
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
         await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
         await peer.RespondCloseAsync(token);
-        CheckTimestamps((await entries).Single(), expected, $"DirFS directory entry {label}", offsets);
+        CheckTimestamps((await entries).Single(), expected, $"DirFS directory entry {label}", offsets, exact);
     }
 
-    private static void CheckTimestamps(SmbFileStat stat, long[] expected, string label, TimeSpan[]? offsets)
+    private static void CheckTimestamps(SmbFileStat stat, long[] expected, string label, TimeSpan[]? offsets, TimeSpan[]? exact = null)
     {
         long[] actual = [stat.CreationTimeUnixNanoseconds, stat.LastAccessTimeUnixNanoseconds,
             stat.LastWriteTimeUnixNanoseconds, stat.ChangeTimeUnixNanoseconds];
@@ -162,6 +252,13 @@ internal static partial class ResponseBufferTests
         if (offsets is not null && !dates.Select(static date => date.Offset).SequenceEqual(offsets))
             throw new InvalidOperationException($"{label}: expected UTC offsets [{string.Join(", ", offsets)}], " +
                 $"received [{string.Join(", ", dates.Select(static date => date.Offset))}].");
+
+        TimeSpan?[] exactOffsets = [stat.CreationTimeExactLocalOffset, stat.LastAccessTimeExactLocalOffset,
+            stat.LastWriteTimeExactLocalOffset, stat.ChangeTimeExactLocalOffset];
+        if (stat.ModificationTimeExactLocalOffset != stat.LastWriteTimeExactLocalOffset ||
+            (exact is not null && !exactOffsets.SequenceEqual(exact.Select(static offset => (TimeSpan?)offset))))
+            throw new InvalidOperationException($"{label}: expected exact UTC offsets [{string.Join(", ", exact ?? [])}], " +
+                $"received [{string.Join(", ", exactOffsets)}].");
     }
 
     private static async Task CheckSetTimesAsync(Peer peer, string label, Task setTimes, byte[] expected,

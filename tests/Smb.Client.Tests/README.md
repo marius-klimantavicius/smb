@@ -697,12 +697,14 @@ dotnet build "$scratch/consumer/Probe.csproj" -c Release --no-restore
 
 `Reference/file-times.tsv` records the pinned client's FILETIME decoding and the FILE_BASIC_INFORMATION payload produced by the conversions used in `Share.Chtimes`. The managed loopback tests exercise path stat and lstat, open-handle stat, DirFS stat and directory enumeration, and both timestamp setters. On Linux and macOS they also compare the local offsets from the Go vectors using the named zones. The New York vector covers 4 ns before and exactly at the April 1969 spring-forward and November 2024 fall-back transitions. The pre-epoch value truncates to the transition tick, but carries the earlier offset. The Kolkata vector includes signed sub-tick values around the Unix epoch. The tests also verify that constructing or copying a record preserves supplied offsets and that copies preserve sub-tick nanoseconds on untouched properties. The same fixture initializes all four public Unix nanosecond properties and replaces individual values on a copy. At `804d051`, an independent .NET consumer and pinned go-smb2 `FileStat` assignments agreed on all four nanosecond values for nine instants in each of UTC, Asia/Kolkata and America/New_York. The inputs included both signed limits, ±1 ns and the New York transition instants. At the minimum signed value, the Go and .NET local offsets differed by 28 seconds in Kolkata and 58 seconds in New York. Both clients retained the exact instant.
 
+On 64-bit glibc Linux, the loopback suite also launches clients with named time zones to compare the new exact offset properties against the pinned Go vectors. The tests cover New York DST transitions and the 1905 Kolkata transition from `+05:21:10` to `+05:30`, including wrapped FILETIMEs that decode to 4 ns before the transition. Manila covers the 1844 date-line change and the signed nanosecond limits. Its earlier offset of `−15:56:08` fits in `TimeSpan` and exceeds the `DateTimeOffset` range. The tests also check that a managed-only change to `TZ` and a stale `TimeZoneInfo.Local` do not attach the wrong zone's offset.
+
 Regenerate the vectors from the same checkout.
 
 ```sh
 mkdir -p cmd/file-time-vectors
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-file-times.go" cmd/file-time-vectors/main.go
-GOTOOLCHAIN=go1.26.0 go run ./cmd/file-time-vectors > "$port_root/tests/Smb.Client.Tests/Reference/file-times.tsv"
+GOTOOLCHAIN=go1.22.2 GOWORK=off go run -mod=readonly ./cmd/file-time-vectors > "$port_root/tests/Smb.Client.Tests/Reference/file-times.tsv"
 ```
 
 The public Go `Share.Chtimes` fixture checks the 40-byte SET_INFO payload and request fields against all 11 write vectors. The managed suite checks both timestamp setters against the same bytes. Cases include both timestamps set to Go's zero time, either timestamp zero while the other is one tick from the Unix epoch, and adjacent instants on both sides of an exact 100 ns tick. All eleven wire payloads matched. For DateTimeOffset inputs, the managed test uses the equivalent 100 ns tick. [Go public API fixture](Reference/chtimes_test.go) · [Managed public API fixture](FileTimeTests.cs)
@@ -733,6 +735,8 @@ mkdir -p "$share_root/fixtures"
 touch -d '2024-01-02 03:04:05.123456700 UTC' "$share_root/fixtures/winter.txt"
 touch -d '2024-07-02 03:04:05.765432100 UTC' "$share_root/fixtures/summer.txt"
 touch -d '1905-01-02 03:04:05.123456700 UTC' "$share_root/fixtures/historical.txt"
+touch -d '1905-12-31 18:38:49.999999900 UTC' "$share_root/fixtures/transition-before.txt"
+touch -d '1905-12-31 18:38:50 UTC' "$share_root/fixtures/transition-at.txt"
 ```
 
 Set `port` to the Samba loopback port, `go_checkout` to the pinned checkout, and `port_root` to the managed repository's absolute path. Build and compare the probes.
@@ -762,7 +766,18 @@ for zone in Etc/UTC Asia/Kolkata America/New_York; do
 done
 ```
 
-Run either probe with `TZ=Asia/Kolkata` and `historical.txt` to inspect the historical offset. Each timestamp column contains the signed Unix nanoseconds, local clock reading and offset in seconds. Go reports `19270` seconds and .NET reports `19320` seconds for that instant, with a 50-second difference in the displayed clock. [Go probe](Reference/probe-go-file-times.go) · [.NET probe](Reference/FileTimes.cs.txt) · [Client timestamp representation](../../src/Smb.Client/README.md#file-timestamps)
+With `TZ=Asia/Kolkata`, all three stat operations reported `-2051124954876543300` Unix nanoseconds for the write time of `historical.txt`. Pinned Go reported `08:25:15.123456700` at offset `19270` seconds. The managed `DateTimeOffset` reported `08:26:05.123456700` at offset `19320` seconds. Passing `--exact-offsets` to the .NET probe matched all of Go's columns for the historical file, the two files bracketing the transition, and the summer file. This check passed in `Asia/Kolkata`, `America/New_York` and `Etc/UTC` with Go 1.22.2, .NET 10.0.14, glibc 2.39, and Linux tzdata 2026e.
+
+```sh
+for zone in Etc/UTC Asia/Kolkata America/New_York; do
+    TZ="$zone" "$probe/go-stat" "$port" historical.txt transition-before.txt transition-at.txt summer.txt > "$probe/go.tsv"
+    TZ="$zone" dotnet "$probe/bin/Release/net10.0/Probe.dll" --exact-offsets "$port" \
+        historical.txt transition-before.txt transition-at.txt summer.txt > "$probe/managed.tsv"
+    diff -u "$probe/go.tsv" "$probe/managed.tsv" || exit 1
+done
+```
+
+Each timestamp column contains signed Unix nanoseconds, the local clock reading and the offset in seconds. [Go probe](Reference/probe-go-file-times.go) · [.NET probe](Reference/FileTimes.cs.txt) · [Client timestamp representation](../../src/Smb.Client/README.md#file-timestamps)
 
 ## Large directory enumeration
 
