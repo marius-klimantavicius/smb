@@ -21,6 +21,7 @@ import (
 
 type openFlagCase struct {
 	names        string
+	access       string // FileAccess for the managed FileMode overload
 	flags        int
 	perm         os.FileMode
 	createStatus erref.NtStatus
@@ -55,7 +56,25 @@ func openFlagCases() []openFlagCase {
 			cases = append(cases, c)
 		}
 	}
+	for _, mode := range []struct {
+		name string
+		flag int
+	}{
+		{"Open", 0}, {"CreateNew", os.O_CREATE | os.O_EXCL}, {"Create", os.O_CREATE | os.O_TRUNC},
+		{"OpenOrCreate", os.O_CREATE}, {"Append", os.O_CREATE | os.O_APPEND}, {"Truncate", os.O_TRUNC},
+	} {
+		for _, access := range []struct {
+			name string
+			flag int
+		}{{"Read", os.O_RDONLY}, {"Write", os.O_WRONLY}, {"ReadWrite", os.O_RDWR}} {
+			for _, perm := range []os.FileMode{0466, 0200} {
+				cases = append(cases, openFlagCase{names: mode.name, access: access.name, flags: mode.flag | access.flag, perm: perm})
+			}
+		}
+	}
 	return append(cases,
+		openFlagCase{names: "CreateAsync", perm: 0666},
+		openFlagCase{names: "OpenAsync"},
 		openFlagCase{names: "Append", flags: os.O_APPEND, queryStatus: erref.STATUS_ACCESS_DENIED},
 		openFlagCase{names: "ReadWrite,Append", flags: os.O_RDWR | os.O_APPEND, shortInfo: true},
 		openFlagCase{names: "ReadOnly", flags: os.O_RDONLY, createStatus: erref.STATUS_OBJECT_NAME_NOT_FOUND},
@@ -97,8 +116,17 @@ func TestOpenFlags(t *testing.T) {
 	check(err)
 	var input, expected strings.Builder
 	for _, c := range cases {
-		fmt.Fprintf(&input, "%s\t%d\n", c.names, c.perm)
-		file, err := share.OpenFile("./dir/file", c.flags, c.perm)
+		fmt.Fprintf(&input, "%s\t%d\t%s\n", c.names, c.perm, c.access)
+		var file *smb.File
+		var err error
+		switch c.names {
+		case "CreateAsync":
+			file, err = share.Create("./dir/file")
+		case "OpenAsync":
+			file, err = share.Open("./dir/file")
+		default:
+			file, err = share.OpenFile("./dir/file", c.flags, c.perm)
+		}
 		if c.createStatus != 0 {
 			path, ok := err.(*os.PathError)
 			if file != nil || !ok {

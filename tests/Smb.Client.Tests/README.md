@@ -538,6 +538,8 @@ dotnet build "$scratch/consumer/Probe.csproj" -c Release
 
 The scripted SMB 2.1 peer compares the complete CREATE request body and public open result from both clients for 128 combinations of access and creation flags, each with permissions `0466` and `0200`. This includes the combined write-only and read-write bits, exclusive with and without create, truncate, append, and sync. For append, the peer returns a length above 4 GiB that differs from the size in CREATE and checks that the client queries FILE_STANDARD_INFORMATION on the new handle. Two additional cases return a denied or short length reply. Both clients return the handle at offset zero in those cases. Three failed CREATE replies check the normalized path and error cause for a missing name, a name collision, and access denial. The peer expects the next open or tree disconnect immediately after each failed CREATE. [Go fixture](Reference/open-flags_test.go) · [Managed consumer](Reference/OpenFlags.cs.txt)
 
+The same comparison covers all six `FileMode` values with all three `FileAccess` values and both permission masks. It also calls `CreateAsync` and `OpenAsync` alongside Go’s `Share.Create` and `Share.Open`, including their default attributes. All 299 cases matched in two race-enabled runs using a fresh Release NuGet consumer on Linux x64.
+
 From the repository root, set `go_checkout` to a disposable go-smb2 v1.1.0 checkout and run the following commands with Bash.
 
 ```bash

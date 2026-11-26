@@ -16,12 +16,19 @@ await using SmbShare share = await session.MountAsync("fixture", token);
 while (Console.ReadLine() is { } line)
 {
     string[] input = line.Split('\t');
-    var flags = Enum.Parse<SmbOpenFlags>(input[0]);
     var permissions = (UnixFileMode)int.Parse(input[1]);
     SmbFile file;
     try
     {
-        file = await share.OpenFileAsync("./dir/file", flags, permissions, token);
+        const string path = "./dir/file";
+        file = input[0] switch
+        {
+            "CreateAsync" => await share.CreateAsync(path, token),
+            "OpenAsync" => await share.OpenAsync(path, token),
+            _ when input[2].Length != 0 => await share.OpenFileAsync(path, Enum.Parse<FileMode>(input[0]),
+                Enum.Parse<FileAccess>(input[2]), permissions, token),
+            _ => await share.OpenFileAsync(path, Enum.Parse<SmbOpenFlags>(input[0]), permissions, token)
+        };
     }
     catch (SmbPathException error)
     {
