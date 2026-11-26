@@ -21,6 +21,8 @@ Equal(Convert.FromHexString("e33b4ddc9c38f2199c3e7b164fcc0536"),
     NtlmCrypto.ComputeNtHash("12345678901234567890123456789012345678901234567890123456789012345678901234567890"u8),
     "MD4 multiple blocks");
 Equal(vectors["response-key"], NtlmServer.ComputeResponseKey(Password, User, Domain), "Go server response key");
+Require(NtlmServer.ComputeResponseKey(Password, "alıce", Domain).AsSpan().SequenceEqual(vectors["response-key"]),
+    "public response key for dotless i must match the pinned Go alice fixture");
 Require(NtlmServer.ComputeResponseKey(Password, "ıpek", Domain)
     .AsSpan().SequenceEqual(NtlmServer.ComputeResponseKey(Password, "Ipek", Domain)),
     "Go uppercases both usernames to IPEK for derivation");

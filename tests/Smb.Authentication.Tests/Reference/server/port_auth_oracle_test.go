@@ -20,6 +20,9 @@ func TestPortAuthServerOracle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !bytes.Equal(NTOWFv2("lab-SMBv2-password", "alıce", "TEST-LOCAL"), key) {
+		t.Fatal("expected the published alice response key for the dotless-i spelling")
+	}
 	negotiate := make([]byte, 40)
 	copy(negotiate, ntlmSignature[:])
 	negotiate[8] = 1
