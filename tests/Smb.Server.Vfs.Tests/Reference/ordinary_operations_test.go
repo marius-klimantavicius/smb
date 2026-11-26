@@ -179,3 +179,18 @@ func TestPortPipeReadStatus(t *testing.T) {
 		t.Fatalf("closed pipe read = %d, %v", n, err)
 	}
 }
+
+func TestPortMissingPipeNames(t *testing.T) {
+	backend := vfs.NewPipeBackend()
+	for _, tc := range []struct{ path, quoted string }{
+		{`\PIPE\Echo`, `"Echo"`},
+		{`\PIPE\folder\missing`, `"folder\\missing"`},
+		{"say\"hi\t\n", `"say\"hi\t\n"`},
+		{"é-📄-\u00a0-\u200b", `"é-📄-\u00a0-\u200b"`},
+	} {
+		_, err := backend.Open(context.Background(), vfs.OpenOptions{Path: tc.path})
+		if err == nil || err.Error() != "vfs: pipe "+tc.quoted+" not found" {
+			t.Errorf("opening %q: got %v", tc.path, err)
+		}
+	}
+}

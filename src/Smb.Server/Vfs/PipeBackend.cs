@@ -26,7 +26,7 @@ public sealed class PipeBackend : IBackend
         lock (_sync)
         {
             if (!_handlers.TryGetValue(path, out var handler))
-                throw new IOException($"vfs: pipe \"{path}\" not found");
+                throw new IOException($"vfs: pipe {GoText.Quote(path)} not found");
             // The Go pipe records its write timestamp before its access timestamp.
             var created = DateTimeOffset.UtcNow;
             var written = DateTimeOffset.UtcNow;

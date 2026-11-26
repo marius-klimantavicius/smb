@@ -9,6 +9,7 @@
     <DefineConstants Condition="'$(SmbLifecycleProbes)' == 'true'">$(DefineConstants);SMB_LIFECYCLE_PROBES</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/GoText.cs" Link="GoText.cs" />
     <ProjectReference Include="../Kerberos/Kerberos.csproj" />
     <ProjectReference Include="../Smb.Authentication/Smb.Authentication.csproj" />
     <ProjectReference Include="../Smb.Cryptography/Smb.Cryptography.csproj" />

@@ -9,6 +9,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/GoText.cs" Link="GoText.cs" />
     <InternalsVisibleTo Include="Kerberos.Tests" />
   </ItemGroup>
   <ItemGroup>

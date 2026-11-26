@@ -1039,7 +1039,17 @@ static void Pipes()
     var backend = new PipeBackend();
     backend.Register("echo", input => input.Reverse().ToArray());
     var pipe = (IReadResultHandle)backend.Open(new("\\PIPE\\echo", CreateDisposition.Open));
-    Throws<IOException>(() => backend.Open(new("\\PIPE\\Echo", CreateDisposition.Open)));
+    foreach (var (requested, quotedName) in new[]
+    {
+        (@"\PIPE\Echo", "\"Echo\""),
+        (@"\PIPE\folder\missing", "\"folder\\\\missing\""),
+        ("say\"hi\t\n", "\"say\\\"hi\\t\\n\""),
+        ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\"")
+    })
+    {
+        var error = Throws<IOException>(() => backend.Open(new(requested, CreateDisposition.Open)));
+        Check(error.Message == $"vfs: pipe {quotedName} not found");
+    }
     Check(pipe.Stat().Name == "echo" && !pipe.Stat().IsDir && pipe.Stat().Size == 0);
     Check(!pipe.Enumerate("*").Any());
 
@@ -1259,15 +1269,15 @@ static void Check(bool condition)
         throw new InvalidOperationException("Assertion failed.");
 }
 
-static void Throws<T>(Action action) where T : Exception
+static T Throws<T>(Action action) where T : Exception
 {
     try
     {
         action();
     }
-    catch (T)
+    catch (T error)
     {
-        return;
+        return error;
     }
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
 }
