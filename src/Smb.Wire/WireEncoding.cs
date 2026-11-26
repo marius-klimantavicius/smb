@@ -7,6 +7,9 @@ public sealed class WireFormatException(string message) : FormatException(messag
 
 public sealed class NtStatusException(uint status) : Exception
 {
+    /// <summary>Creates the zero-valued wire error with status STATUS_SUCCESS.</summary>
+    public NtStatusException() : this(0) { }
+
     public uint Status { get; set; } = status;
     public override string Message => $"ntstatus 0x{Status:X8}";
 }

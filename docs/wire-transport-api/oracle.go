@@ -156,7 +156,10 @@ func main() {
 	status := wire.NewNTError(wire.StatusAccessDenied)
 	initial := status.Error()
 	status.Status = wire.StatusNotSupported
-	fmt.Printf("status\t%s\t%s\n", initial, status.Error())
+	var zero wire.NTError
+	zeroMessage := zero.Error()
+	zero.Status = 0xDEADBEEF
+	fmt.Printf("status\t%s\t%s\t%s\t%s\n", initial, status.Error(), zeroMessage, zero.Error())
 
 	echo := wire.NewHeader(wire.CmdEcho)
 	echo.Flags = wire.FlagServerToRedir

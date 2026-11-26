@@ -173,7 +173,11 @@ var status = new NtStatusException(StatusAccessDenied);
 Equal(StatusAccessDenied, status.Status, "status code");
 var initialMessage = status.Message;
 status.Status = StatusNotSupported;
-Expect("status", initialMessage, status.Message);
+var zeroStatus = new NtStatusException();
+Equal(0u, zeroStatus.Status, "zero wire status");
+var zeroMessage = zeroStatus.Message;
+zeroStatus.Status = 0xDEADBEEF;
+Expect("status", initialMessage, status.Message, zeroMessage, zeroStatus.Message);
 
 byte[] streamInput = Convert.FromHexString(examples["stream-input"][0]);
 using var input = new MemoryStream(streamInput, writable: false);
