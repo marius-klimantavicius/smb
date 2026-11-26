@@ -16,7 +16,14 @@ import (
 )
 
 func TestStandaloneCopyDuringSeek(t *testing.T) {
-	const sourceStart, sourceEnd, targetStart, targetDuringLength, targetDuringCopy = 2, 7, 3, 13, 23
+	t.Run("small", func(t *testing.T) { checkStandaloneCopyDuringSeek(t, 2, 3) })
+	t.Run("crosses_4GiB", func(t *testing.T) { checkStandaloneCopyDuringSeek(t, 0, (1<<32)-2) })
+}
+
+func checkStandaloneCopyDuringSeek(t *testing.T, sourceStart, targetStart int64) {
+	const sourceEnd, targetSeekStep = 7, 10
+	targetDuringLength := targetStart + targetSeekStep
+	targetDuringCopy := targetDuringLength + targetSeekStep
 	sourceID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
 	destinationID := &w.FileId{Persistent: [8]byte{3}, Volatile: [8]byte{4}}
 	for _, direction := range []string{"WriteTo", "ReadFrom"} {
@@ -36,15 +43,16 @@ func TestStandaloneCopyDuringSeek(t *testing.T) {
 			check(err)
 			destination := openCopyContextFile(share, peer, "destination.bin", destinationID)
 			source := openCopyContextFile(share, peer, "source.bin", sourceID)
-			_, err = source.Seek(sourceStart, io.SeekStart)
-			check(err)
-			seekDestination := func(want int64) {
+			if got, err := source.Seek(sourceStart, io.SeekStart); got != sourceStart || err != nil {
+				t.Fatalf("source seek = %d, %v; want %d", got, err, sourceStart)
+			}
+			seekDestination := func(offset int64, whence int, want int64) {
 				t.Helper()
-				if got, err := destination.Seek(want, io.SeekStart); got != want || err != nil {
+				if got, err := destination.Seek(offset, whence); got != want || err != nil {
 					t.Fatalf("destination seek = %d, %v; want %d", got, err, want)
 				}
 			}
-			seekDestination(targetStart)
+			seekDestination(targetStart, io.SeekStart, targetStart)
 
 			result := beginContextCopy(func() (int64, error) {
 				if direction == "WriteTo" {
@@ -65,7 +73,7 @@ func TestStandaloneCopyDuringSeek(t *testing.T) {
 				t.Fatal("expected FileStandardInformation on the source handle")
 			}
 			checkCopySourceLocked(t, source)
-			seekDestination(targetDuringLength)
+			seekDestination(targetSeekStep, io.SeekCurrent, targetDuringLength)
 			info := make(offsetReply, 24)
 			le := binary.LittleEndian
 			le.PutUint64(info[8:], sourceEnd)
@@ -75,12 +83,12 @@ func TestStandaloneCopyDuringSeek(t *testing.T) {
 			request := w.IoctlRequestDecoder(chunk.Data())
 			input := chunk[request.InputOffset():][:request.InputCount()]
 			if len(input) != 56 || !bytes.Equal(input[:24], key[:24]) || le.Uint32(input[24:]) != 1 ||
-				le.Uint64(input[32:]) != sourceStart || le.Uint64(input[40:]) != targetDuringLength ||
+				le.Uint64(input[32:]) != uint64(sourceStart) || le.Uint64(input[40:]) != uint64(targetDuringLength) ||
 				le.Uint32(input[48:]) != sourceEnd {
 				t.Fatalf("unexpected COPYCHUNK input: %x", input)
 			}
 			checkCopySourceLocked(t, source)
-			seekDestination(targetDuringCopy)
+			seekDestination(targetSeekStep, io.SeekCurrent, targetDuringCopy)
 			counts := make(offsetReply, 12)
 			le.PutUint32(counts, 1)
 			le.PutUint32(counts[4:], sourceEnd)
