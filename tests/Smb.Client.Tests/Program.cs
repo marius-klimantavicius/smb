@@ -50,6 +50,13 @@ static void TestPath()
         Equal(bases[i], SmbPath.Base(paths[i]), "basename");
         Equal(directories[i], SmbPath.Dir(paths[i]), "directory name");
     }
+    var separator = SmbPath.IsPathSeparator;
+    Func<byte, bool> byteSeparator = SmbPath.IsPathSeparatorByte;
+    for (int value = 0; value <= byte.MaxValue; value++)
+    {
+        Equal(value == 0x5c, byteSeparator((byte)value), "SMB byte separator");
+        Equal(byteSeparator((byte)value), separator((char)value), "SMB character separator");
+    }
     Equal(@"dir\file", SmbPath.Normalize("././dir/file"), "path normalization");
     Equal("", SmbPath.Normalize("."), "current-directory normalization");
     Equal(".", SmbPath.NormalizePattern("."), "dot pattern");

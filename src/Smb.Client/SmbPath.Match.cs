@@ -18,9 +18,21 @@ public static partial class SmbPath
     /// <exception cref="SmbBadPatternException">The pattern is malformed.</exception>
     public static bool Match(string pattern, string name)
     {
-        pattern = NormalizePattern(pattern);
+        ArgumentNullException.ThrowIfNull(pattern);
         ArgumentNullException.ThrowIfNull(name);
-        return MatchCore(Encoding.UTF8.GetBytes(pattern), Encoding.UTF8.GetBytes(name));
+        bool normalize = NormalizePaths;
+        ReadOnlySpan<char> text = normalize ? pattern.AsSpan(CurrentDirectoryPrefixLength(pattern)) : pattern;
+
+        // A UTF-16 code unit needs at most three UTF-8 bytes, including a replacement character.
+        const int stackChars = 128;
+        Span<byte> patternBytes = text.Length <= stackChars
+            ? stackalloc byte[text.Length * 3] : new byte[Encoding.UTF8.GetByteCount(text)];
+        Span<byte> nameBytes = name.Length <= stackChars
+            ? stackalloc byte[name.Length * 3] : new byte[Encoding.UTF8.GetByteCount(name)];
+        patternBytes = patternBytes[..Encoding.UTF8.GetBytes(text, patternBytes)];
+        if (normalize)
+            patternBytes.Replace((byte)'/', (byte)PathSeparator);
+        return MatchCore(patternBytes, nameBytes[..Encoding.UTF8.GetBytes(name, nameBytes)]);
     }
 
     /// <summary>Matches an entire byte sequence against a shell pattern with *, ?, and character classes.</summary>
@@ -72,7 +84,7 @@ public static partial class SmbPath
                 return false;
 
             bool matched = false;
-            for (int i = 0; i < input.Length && input[i] != PathSeparator; i++)
+            for (int i = 0; i < input.Length && !IsPathSeparatorByte(input[i]); i++)
             {
                 int skip = i + 1;
                 consumed = MatchChunk(chunk, input[skip..]);
@@ -137,7 +149,7 @@ public static partial class SmbPath
             }
             else if (!failed && token == '?')
             {
-                failed = name[position] == PathSeparator;
+                failed = IsPathSeparatorByte(name[position]);
                 ReadNameRune(name, ref position);
             }
             else if (!failed)

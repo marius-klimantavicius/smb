@@ -10,6 +10,12 @@ dotnet run --project tests/Smb.Client.Tests
 
 The loopback checks exercise cancellation with one credit, including requests that receive an interim credit grant. They verify remote handle cleanup after cancellation, QUERY_DIRECTORY paging as grants change, and QUERY_INFO and IOCTL output windows with small grants. The clean EOF case distinguishes an SMB end-of-file response from closure of the transport.
 
+## Path helpers
+
+The public byte separator predicate matches go-smb2 v1.1.0 on all 256 inputs. A separate NuGet consumer also inferred the delegate type for the existing character predicate. The path comparison covered all three-part combinations of 17 components with normalization enabled and disabled (9,826 rows). The components included the empty string, dots, both slash styles, a drive prefix, a range, wildcards, Unicode, a newline and a null character. Go and C# agreed on base, directory, normalized path and pattern, split components, simplified pattern, validation, and the result or error of matching against `name`. [Managed path checks](Program.cs) · [Matcher boundary checks](HelperTests.cs)
+
+Four short text matches on Linux x64 with optimized .NET 10 Release code allocated zero bytes per call, down from 64–168 bytes at `afec665`. Across five paired runs on one CPU, the normalized pattern `./dir/?.csv` went from 60 to 47 ns per call. The Greek character-class case went from 68 to 72 ns. A 641-character pattern continued to allocate 1,344 bytes per call. The matcher uses a bounded stack buffer for each input of up to 128 UTF-16 code units. [Matcher](../../src/Smb.Client/SmbPath.Match.cs)
+
 ## Dialer reconfiguration
 
 Both clients reused one dialer across four independently authenticated connections. The first configuration offered SMB 2.1, required signing, and used the default credit balance of 128. The second offered SMB 2.0.2, enabled signing, used a credit balance of seven, and authenticated a different account. The supplied GUID's 16 bytes were identical on two connections. The two dials with an empty GUID setting sent distinct generated GUIDs and left that setting empty. The scripted peers verified signed LOGOFF requests and returned signed replies. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs)

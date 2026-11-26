@@ -96,6 +96,12 @@ internal static class HelperTests
 
                 var match = SmbPath.Match;
                 Equal(true, match("a?b", "a📄b"), "inferred text matcher method group");
+                foreach (int length in new[] { 127, 128, 129 })
+                {
+                    string longName = new('日', length);
+                    Equal(true, match(longName, longName), "three-byte UTF-8 names across the stack buffer boundary");
+                    Equal(false, match(longName, longName + "x"), "long literal match must consume the whole name");
+                }
                 Equal(normalize, SmbPath.Match("././dir/file", @"dir\file"), "text pattern normalization");
                 Equal(true, SmbPath.Match("\ud800", "\uFFFD"), "text matcher retains UTF-8 replacement fallback");
                 Equal("pattern", Throws<ArgumentNullException>(() => SmbPath.Match(default!, default!),

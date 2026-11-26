@@ -12,6 +12,9 @@ public static partial class SmbPath
 
     public static bool IsPathSeparator(char character) => character == PathSeparator;
 
+    /// <summary>Tests a single byte of an SMB path for the backslash separator.</summary>
+    public static bool IsPathSeparatorByte(byte value) => value == PathSeparator;
+
     internal static string Base(string path)
     {
         ReadOnlySpan<char> trimmed = path.AsSpan().TrimEnd(PathSeparator);
@@ -66,11 +69,15 @@ public static partial class SmbPath
         ArgumentNullException.ThrowIfNull(pattern);
         if (!NormalizePaths)
             return pattern;
-        pattern = pattern.Replace('/', PathSeparator);
+        return pattern[CurrentDirectoryPrefixLength(pattern)..].Replace('/', PathSeparator);
+    }
+
+    private static int CurrentDirectoryPrefixLength(ReadOnlySpan<char> path)
+    {
         int offset = 0;
-        while (pattern.AsSpan(offset).StartsWith(@".\", StringComparison.Ordinal))
+        while (path.Length - offset >= 2 && path[offset] == '.' && path[offset + 1] is '/' or PathSeparator)
             offset += 2;
-        return pattern[offset..];
+        return offset;
     }
 
     internal static string Join(params string[] elements) => Normalize(string.Join(PathSeparator, elements));
