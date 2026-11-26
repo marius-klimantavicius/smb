@@ -218,3 +218,9 @@ SHA-256 digests of the saved captures
 
 - Owned capture `c60e38f670b9aecf47ff7919be5e54c1ddcef4f48d692b8606b721733c4afc18`
 - Caller-owned stream capture `0fe59166839aa77ec2180faf7d5d7737f44bf660043c422c17840b4a81a07d1b`
+
+## Linux system timezone replay at `28917ed`
+
+Both matrices ran with `TZ` and `TZDIR` unset and a private `/etc/localtime` linked to `Asia/Kolkata`. All 98 owned-connection records and 49 caller-owned stream records matched the preceding `2c11a22` run, including all 54 and 27 handshake audits. The owned run verified 64 payloads and completed 56 logoffs. The caller-owned run verified 32 payloads and completed 28 logoffs. All 147 shares ended empty. Offline verification in a separate network namespace reproduced the same outcomes.
+
+The owned capture had SHA-256 `f061d42d0d74690c16f4426a852f54a24ba69b909ebe74ba6c49b0322254942b`. The caller-owned capture had SHA-256 `9c43eaa4b85a694f05eb619c25b80cb9fcd95141eb5a42100181ddbdc392a033`.
