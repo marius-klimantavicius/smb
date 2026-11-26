@@ -495,6 +495,51 @@ func TestPortPipeResponsePresence(t *testing.T) {
 	}
 }
 
+func TestPortPipeInputOwnership(t *testing.T) {
+	ctx := t.Context()
+	backend := vfs.NewPipeBackend()
+	var received []byte
+	backend.Register("echo", func(input []byte) []byte {
+		received = input
+		if len(input) != 0 {
+			input[0]++
+		}
+		return input
+	})
+
+	handle, err := backend.Open(ctx, vfs.OpenOptions{Path: "echo", Disposition: vfs.DispositionOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close(ctx)
+	pipe := handle.(vfs.PipeProcessor)
+	storage := []byte{6, 7, 8, 9}
+	request := storage[1:3]
+	first := pipe.ProcessPipe(ctx, request)
+	if !bytes.Equal(first, []byte{8, 8}) || len(received) != len(request) || &first[0] != &received[0] ||
+		!bytes.Equal(storage, []byte{6, 7, 8, 9}) {
+		t.Fatalf("first reply = %v, callback input = %v, caller storage = %v", first, received, storage)
+	}
+	retained := received
+	storage[2] = 42
+	retained[0] = 0xa5
+	if !bytes.Equal(first, []byte{0xa5, 8}) || storage[1] != 7 {
+		t.Fatalf("retained reply = %v, caller storage = %v", first, storage)
+	}
+	second := pipe.ProcessPipe(ctx, request)
+	if !bytes.Equal(second, []byte{8, 42}) || len(received) != len(request) || &second[0] != &received[0] ||
+		!bytes.Equal(first, []byte{0xa5, 8}) || storage[1] != 7 {
+		t.Fatalf("second reply = %v, first reply = %v, caller storage = %v", second, first, storage)
+	}
+
+	for _, input := range [][]byte{{}, nil} {
+		received = retained
+		if reply := pipe.ProcessPipe(ctx, input); reply != nil || received != nil {
+			t.Fatalf("empty request (nil=%t) produced callback input %#v and reply %#v", input == nil, received, reply)
+		}
+	}
+}
+
 func TestPortMissingPipeNames(t *testing.T) {
 	backend := vfs.NewPipeBackend()
 	for _, tc := range []struct{ path, quoted string }{

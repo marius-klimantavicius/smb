@@ -27,7 +27,7 @@ The fixtures cover local reads that fill the buffer, reads that return bytes wit
 
 In the sequential echo comparison, both VFS implementations keep the latest pending write. The first read returns `[10]`. After two more writes and a zero-length read, the next reads return `[9, 8]` from the earlier reply and `[7]` from the latest write. The read and write offsets vary throughout the sequence. [Go fixture](ordinary_operations_test.go) · [Managed fixture](../Program.cs)
 
-Replacing a registered pipe handler affects future opens. A write queued on an existing handle still reaches the original handler when a zero-length read triggers it. Subsequent reads consume the returned buffer in order across different offsets and see changes the handler makes to unread bytes. Both queued writes and direct transactions copy the caller's input. The original handle's metadata remains available after close.
+Replacing a registered pipe handler affects future opens. A write queued on an existing handle still reaches the original handler when a zero-length read triggers it. Subsequent reads consume the returned buffer in order across different offsets and see changes the handler makes to unread bytes. Queued writes copy the caller's input. The original handle's metadata remains available after close.
 
 On Linux, `Mkdir("marker")`, `Mkdir("marker/child")`, `Open("marker/child")`, `Remove("marker/child")` and `CopyChunk("marker/child", 0, 1, length)` report `ENOTDIR` when `marker` is a regular file. Adding another missing component below that file produces the same result and preserves its contents. The managed exception is an `IOException` with HResult 20. Copying zero bytes and copying one byte both open the source and produce the same error. A wholly missing branch can be removed repeatedly, and recursive creation is idempotent. An empty path passed to `Mkdir` creates the configured share root when missing. The managed root guard rejects `Remove("")`. The Go reference fixture verifies its root removal inside a disposable subdirectory.
 
@@ -36,6 +36,17 @@ On Windows, Go's `ENOTDIR` denotes Win32 error 3 (`ERROR_PATH_NOT_FOUND`). Recur
 `CopyChunk` reads and writes the same file in 65,536-byte blocks. In the forward-overlap fixture, the second read picks up three bytes the first write replaced. Appending from a full block can keep copying the newly appended bytes. A short read writes the available bytes and immediately returns EOF, including when that write extends the file. The fixtures check the complete bytes through an already open handle and a fresh disk read. A zero-length copy still opens the file for reading and writing. A missing file reports a missing-path error, and a denied write-open takes precedence over both zero length and source EOF.
 
 Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps$' -v ./smb/vfs` in the pinned checkout to verify that access-only and creation-only metadata updates retain the filesystem's current mtime. The managed command above also tests the exact handle and listing metadata and the two partial update forms on 64-bit Linux and macOS. [Platform evidence](../../../docs/ordinary-smb-api-behavior.md#macos-evidence)
+
+## Pipe transaction buffer ownership
+
+Run the standalone pipe cases with `ordinary_operations_test.go` in the pinned checkout and the existing managed VFS runner.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortPipe(InputOwnership|ResponsePresence)$' -v ./smb/vfs
+dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
+```
+
+In Go at `d07dc723` and in C#, the echo callback receives a private copy of the caller's nonempty bytes. The reply shares storage with the callback's retained input. Edits after the call confirm that the caller's buffer and the reply are independent. A repeated call on the same handle gets a fresh copy. Go passes nil to the callback for both an empty and a nil request slice. The managed callback receives an empty array for both an empty span and a span formed from a null array. The response presence check verifies a handler's nil and explicitly empty replies through Go's `ProcessPipe` and the C# package's `ProcessPipeOrNull`. [Pinned Go implementation](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/pipe.go#L122-L127) · [Go fixture](ordinary_operations_test.go) · [Managed fixture](../Program.cs) · [Package consumer](../../packaging/verify.py)
 
 ## Local SET_INFO timestamp boundaries
 

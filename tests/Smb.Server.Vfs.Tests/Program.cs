@@ -30,6 +30,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
     ("Named pipe handler replacement", PipeHandlerReplacement),
+    ("Named pipe transaction buffer ownership", PipeInputOwnership),
     ("Named pipe concurrent callbacks", ConcurrentPipeReads),
     ("SRVSVC Go fixtures", SrvsvcFixtures),
     ("SRVSVC share capture", SrvsvcShareCapture)
@@ -1336,6 +1337,43 @@ static void PipeHandlerReplacement()
     Check(original.ReadWithResult(0, output) == default && originalCalls == 1 && replacementCalls == 1);
     original.Close();
     Check(original.Stat() == info);
+}
+
+static void PipeInputOwnership()
+{
+    var backend = new PipeBackend();
+    byte[]? received = null;
+    backend.Register("echo", input =>
+    {
+        received = input;
+        if (input.Length != 0)
+            input[0]++;
+        return input;
+    });
+    var handle = backend.Open(new("echo", CreateDisposition.Open));
+    var processor = (IPipeProcessor)handle;
+    byte[] storage = [6, 7, 8, 9];
+    ReadOnlySpan<byte> request = storage.AsSpan(1, 2);
+
+    var first = processor.ProcessPipeOrNull(request);
+    var retained = received ?? throw new InvalidOperationException("The pipe callback did not receive the request.");
+    Check(ReferenceEquals(first, retained) && retained.AsSpan().SequenceEqual(new byte[] { 8, 8 }));
+    Check(storage.AsSpan().SequenceEqual(new byte[] { 6, 7, 8, 9 }));
+    storage[2] = 42;
+    retained[0] = 0xa5;
+    Check(first.AsSpan().SequenceEqual(new byte[] { 0xa5, 8 }) && storage[1] == 7);
+
+    var second = processor.ProcessPipe(request);
+    Check(ReferenceEquals(second, received) && second.AsSpan().SequenceEqual(new byte[] { 8, 42 }));
+    Check(first.AsSpan().SequenceEqual(new byte[] { 0xa5, 8 }) && storage[1] == 7);
+
+    foreach (byte[]? emptyRequest in new byte[]?[] { [], null })
+    {
+        received = null;
+        var result = processor.ProcessPipeOrNull(emptyRequest);
+        Check(result is { Length: 0 } && ReferenceEquals(result, received));
+    }
+    handle.Close();
 }
 
 static void ConcurrentPipeReads()

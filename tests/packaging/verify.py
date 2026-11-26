@@ -325,6 +325,13 @@ foreach (byte[] response in new byte[][] { [], [9] })
         throw new InvalidOperationException("Unexpected pipe response ownership or caller input.");
 }
 pipeHandle.Close();
+byte[] echoInput = null;
+pipeBackend.Register("echo", input => { echoInput = input; input[0]++; return input; });
+var echoHandle = pipeBackend.Open(new("echo", CreateDisposition.Open));
+var echoed = ((IPipeProcessor)echoHandle).ProcessPipeOrNull(pipeRequest);
+if (!ReferenceEquals(echoed, echoInput) || echoed is not [8] || pipeRequest[0] != 7)
+    throw new InvalidOperationException("Expected the echo reply to use the callback's copy of the request.");
+echoHandle.Close();
 var entry = new Smb.Server.Vfs.FileInfo("plain", 42, false, 0, default, default, default, default);
 byte[] raw = [0xe2, 0x82, 0x41];
 var rawEntry = entry.WithUtf8Name(raw);
