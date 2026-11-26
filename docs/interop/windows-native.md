@@ -1,5 +1,15 @@
 # Native Windows SMB client
 
+## Default packaged-client file workflow at `c9b3706`
+
+On 2026-11-26, Windows Server 2022 Datacenter Evaluation (20348.587) and Windows Server 2025 Standard Evaluation (26100.32230) each passed all nine SMB Release executables at `c9b3706790de1cb8de2f73b0c661a4f0e03ac279`. Both Server Core x64 guests also passed the cryptography rerun with `DOTNET_EnableHWIntrinsic=0`. The suites ran from a read-only ISO built from the candidate archive with .NET SDK 10.0.114 and self-contained `win-x64` binaries using the .NET 10.0.14 runtime. The wire suite passed 79 pinned Go vectors, and the server suite passed the local backend wrapper read-result and metadata checks. [Offline suite procedure](windows-release-37296c0.md#release-executables)
+
+An independent consumer restored `Smb.Client` and its four SMB dependencies at `1.0.0-winverify.c9b3706` from a fresh local NuGet feed. On each guest the loaded client assembly matched the package member at SHA-256 `e91fcf80ddc8153819b6140579bfe0cef46e4198f6250fb24975c57d94ab8225`. The consumer connected directly to the native SMB server on loopback TCP 445 using the default dialect offer, signing and output sizing options, and effective credit limit of 128. Both temporary NTLM sessions negotiated SMB 3.1.1 with encryption off and signing optional.
+
+Both consumers exited zero after creating, writing, flushing, closing, reopening and reading 65,537 bytes, then deleting the file, disconnecting the tree and logging off. SMB and an exclusive local NTFS reopen verified the same byte sequence with SHA-256 `5ea07e7659785552529c03843e59b785822a318d92800a44ed2aa1dc4df61400`. Both native share directories were empty before teardown. The temporary fixture shares, accounts and directories were removed. SMB client and server settings matched before and after the suites and the file workflow, and the SMB1 client feature stayed disabled.
+
+Server 2022 used the standalone November 21 backing disk. Server 2025 used the runbook backing disk and a private firmware variables copy. Both guests used private overlays with restricted IPv4 networking and private loopback SSH forwards. Both shut down and the overlays and firmware variables copy were discarded. Console logs, the package lock, assembly hashes and the probe source are retained locally under `artifacts/verification/windows-release-c9b3706` in the primary checkout. [VM runbook](/mnt/storage/VM.md) · [Overlay procedure](#reproduce-the-recheck)
+
 ## Whole-file I/O and timestamps at `8adc571`
 
 On 2026-11-26, Windows Server 2022 Datacenter Evaluation (20348.587) and Windows Server 2025 Standard Evaluation (26100.32230) each passed all nine SMB Release executables at `8adc571f0d09156100746629b445b8f521894f46`. Both Server Core x64 guests also passed the cryptography rerun with `DOTNET_EnableHWIntrinsic=0`. The run used .NET SDK 10.0.114, self-contained `win-x64` binaries and private overlays with read-only test media. Both guests shut down and their overlays were discarded. [Offline suite procedure](windows-release-37296c0.md#release-executables)
