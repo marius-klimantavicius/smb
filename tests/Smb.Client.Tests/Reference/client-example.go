@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"strconv"
@@ -40,6 +41,9 @@ func run() error {
 	multi := len(os.Args) == 3 && os.Args[2] == "multi-share"
 	if pages || reads || multi {
 		dialer.Negotiator.SpecifiedDialect = 0x0302
+	}
+	if reads {
+		dialer.Negotiator.RequireMessageSigning = true
 	}
 	matrix := len(os.Args) == 4
 	stage := func(name string) {
@@ -88,6 +92,9 @@ func run() error {
 	}
 	if reads {
 		if err := directoryReads(share); err != nil {
+			return err
+		}
+		if err := directoryReadResults(share); err != nil {
 			return err
 		}
 		return share.Umount()
@@ -279,4 +286,90 @@ func directoryRead(share *smb2.Share, scenario, path string, namesFirst bool, co
 		names = !names
 	}
 	return nil
+}
+
+func directoryReadResults(share *smb2.Share) error {
+	for _, api := range []string{"metadata", "names", "rooted"} {
+		for _, path := range []string{"empty", "listing"} {
+			read, close, err := openDirectoryResultReader(share, api, path)
+			if err != nil {
+				return err
+			}
+			if path == "listing" {
+				printDirectoryResult(api, "short", 9, read)
+			}
+			for _, count := range []int{1, 0, -1} {
+				printDirectoryResult(api, path, count, read)
+			}
+			if err := close(); err != nil {
+				return err
+			}
+		}
+
+		read, close, err := openDirectoryResultReader(share, api, "listing")
+		if err != nil {
+			return err
+		}
+		printDirectoryResult(api, "first", 1, read)
+		if err := close(); err != nil {
+			return err
+		}
+		for _, count := range []int{5, 0, -1, 4, 1} {
+			printDirectoryResult(api, "closed", count, read)
+		}
+	}
+	return nil
+}
+
+type directoryResultReader func(int) ([]string, error)
+
+func openDirectoryResultReader(share *smb2.Share, api, path string) (directoryResultReader, func() error, error) {
+	if api == "rooted" {
+		file, err := share.DirFS(path).Open(".")
+		if err != nil {
+			return nil, nil, err
+		}
+		directory := file.(fs.ReadDirFile)
+		return func(n int) ([]string, error) { return directoryResultNames(directory.ReadDir(n)) }, file.Close, nil
+	}
+	file, err := share.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if api == "names" {
+		return file.Readdirnames, file.Close, nil
+	}
+	return func(n int) ([]string, error) { return directoryResultNames(file.Readdir(n)) }, file.Close, nil
+}
+
+func directoryResultNames[T interface{ Name() string }](entries []T, err error) ([]string, error) {
+	if entries == nil {
+		return nil, err
+	}
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.Name()
+	}
+	return names, err
+}
+
+func printDirectoryResult(api, scenario string, count int, read directoryResultReader) {
+	names, err := read(count)
+	value := fmt.Sprint(names)
+	if names == nil {
+		value = "nil"
+	}
+	cause := "ok"
+	if err == io.EOF {
+		cause = "EOF"
+	} else if err != nil {
+		var path *os.PathError
+		var response *smb2.ResponseError
+		if errors.As(err, &path) && errors.As(path.Err, &response) {
+			cause = fmt.Sprintf("%s %s %08X", path.Op, path.Path, response.Code)
+		} else {
+			cause = err.Error()
+		}
+	}
+	fmt.Printf("result %s %s %d %s %s\n", api, scenario, count, value, cause)
 }

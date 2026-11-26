@@ -519,6 +519,7 @@ def run_directory_pages(scratch, clients, hosts):
 
 
 def run_directory_reads(scratch, clients, host):
+    proxy = runpy.run_path(str(REPO / "docs/interop/Linux/observe.py"))["proxy"]
     listing = scratch / "share" / "listing"
     listing.mkdir(parents=True)
     (listing.parent / "empty").mkdir()
@@ -565,12 +566,39 @@ empty metadata 1 EOF
 empty names 0 []
 empty metadata -1 []
 """
+    for api in ("metadata", "names", "rooted"):
+        eof = "[]" if api == "metadata" else "nil"
+        expected += f"""\
+result {api} empty 1 {eof} EOF
+result {api} empty 0 [] ok
+result {api} empty -1 [] ok
+result {api} short 9 [a.txt b.txt c.txt d.txt e.txt] ok
+result {api} listing 1 {eof} EOF
+result {api} listing 0 [] ok
+result {api} listing -1 [] ok
+result {api} first 1 [a.txt] ok
+result {api} closed 5 nil readdir listing C0000008
+result {api} closed 0 nil readdir listing C0000008
+result {api} closed -1 nil readdir listing C0000008
+result {api} closed 4 [b.txt c.txt d.txt e.txt] ok
+result {api} closed 1 nil readdir listing C0000008
+"""
+    expected_queries = {
+        ("request", "QUERY_DIRECTORY signed=True"): 37,
+        ("response", "QUERY_DIRECTORY signed=True status=0x00000000"): 12,
+        ("response", "QUERY_DIRECTORY signed=True status=0x80000006"): 13,
+        ("response", "QUERY_DIRECTORY signed=True status=0xc0000008"): 12,
+    }
     with listen([*host, "--addr", "127.0.0.1:0", "--dir", str(listing.parent)], scratch / "reads.log") as port:
         for client, command in clients.items():
-            result = subprocess.run([*command, port, "directory-reads"], text=True, capture_output=True, timeout=20)
+            result, wire = asyncio.run(trace_client(command, port, ["directory-reads"], proxy))
             if result.returncode or result.stderr or result.stdout != expected:
                 raise RuntimeError(f"{client} directory reads: {result}")
-            print(f"{client}: mixed directory reads matched all {len(expected.splitlines())} results", flush=True)
+            queries = {key: count for key, count in wire.items() if key[1].startswith("QUERY_DIRECTORY ")}
+            if queries != expected_queries:
+                raise RuntimeError(f"{client} directory queries: {queries}")
+            print(f"{client}: directory reads matched all {len(expected.splitlines())} results, "
+                  f"{queries['request', 'QUERY_DIRECTORY signed=True']} signed queries", flush=True)
 
 
 def record_case(host, client, command, target, root, dialect, policy, proxy, audit=None):

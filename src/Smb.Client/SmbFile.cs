@@ -372,6 +372,30 @@ public sealed partial class SmbFile : Stream
         return await ReadDirectoryCoreAsync(count, scope.Context, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Reads up to count entries and returns the entries and any error together.
+    /// A nonpositive count reads all remaining entries.</summary>
+    /// <remarks>At end of directory a positive count returns an <see cref="EndOfStreamException"/> with an empty
+    /// list for a file opened on the share, or null entries for a file opened through
+    /// <see cref="SmbDirectoryFileSystem.OpenAsync"/>. A nonpositive count can return an empty list successfully.
+    /// A failed query returns null entries and preserves buffered entries for a later read.
+    /// Per-call cancellation and disposal throw.</remarks>
+    public async Task<SmbDirectoryReadResult<SmbFileStat>> ReadDirectoryWithResultAsync(int count = 0,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return new(await ReadDirectoryAsync(count, cancellationToken).ConfigureAwait(false), null);
+        }
+        catch (EndOfStreamException error)
+        {
+            return new(OpenedThroughDirectoryAdapter ? null : Array.Empty<SmbFileStat>(), error);
+        }
+        catch (SmbPathException error) when (IsResultError(error, cancellationToken))
+        {
+            return new(null, error);
+        }
+    }
+
     internal async Task<IReadOnlyList<SmbFileStat>> ReadDirectoryCoreAsync(int count, OperationCancellation cancellation,
         CancellationToken? requestToken = null)
     {
@@ -425,12 +449,30 @@ public sealed partial class SmbFile : Stream
         return await ReadDirectoryNamesCoreAsync(count, scope.Context, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>Reads up to count names and returns the names and any error together.
+    /// A nonpositive count reads all remaining names.</summary>
+    /// <remarks>End of directory for a positive count and failed queries return null entries with the error.
+    /// A successful read always returns a list, which can be empty for a nonpositive count.
+    /// Per-call cancellation and disposal throw.</remarks>
+    public async Task<SmbDirectoryReadResult<string>> ReadDirectoryNamesWithResultAsync(int count = 0,
+        CancellationToken cancellationToken = default)
+    {
+        SmbDirectoryReadResult<SmbFileStat> result = await ReadDirectoryWithResultAsync(count, cancellationToken)
+            .ConfigureAwait(false);
+        return result is { Error: null, Entries: { } entries }
+            ? new(DirectoryNames(entries), null)
+            : new(null, result.Error);
+    }
+
     internal async Task<IReadOnlyList<string>> ReadDirectoryNamesCoreAsync(int count, OperationCancellation cancellation,
         CancellationToken? requestToken = null)
     {
         IReadOnlyList<SmbFileStat> entries = await ReadDirectoryCoreAsync(count, cancellation, requestToken).ConfigureAwait(false);
-        return entries.Select(static entry => entry.Name).ToArray();
+        return DirectoryNames(entries);
     }
+
+    private static string[] DirectoryNames(IReadOnlyList<SmbFileStat> entries) =>
+        entries.Select(static entry => entry.Name).ToArray();
 
     private void CheckCancellation(string operation, OperationCancellation cancellation)
     {

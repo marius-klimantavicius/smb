@@ -65,6 +65,16 @@ internal static partial class ResponseBufferTests
                 }
             }
 
+            if (cancelShare)
+            {
+                var result = await directory.ReadDirectoryNamesWithResultAsync(-1);
+                if (result.Entries is not null || result.Error is not SmbPathException
+                    {
+                        Operation: "readdir", Path: "entries", InnerException: SmbContextException cause
+                    } || cause.CancellationToken != context.Token)
+                    throw new InvalidOperationException("A page failure must report the opening share's canceled context.");
+            }
+
             ExpectNames((await directory.ReadDirectoryAsync(2, token)).Select(static entry => entry.Name), "c.txt", "d.txt");
             await peer.ExpectNoMessageAsync();
             await DisposeAsync(directory, closeHandle: cancelShare);
@@ -99,7 +109,13 @@ internal static partial class ResponseBufferTests
                 catch (EndOfStreamException)
                 {
                 }
-                ExpectNames(await directory.ReadDirectoryNamesAsync(-1, token));
+
+                var end = await directory.ReadDirectoryWithResultAsync(1, token);
+                if (end is not { Entries: null, Error: EndOfStreamException })
+                    throw new InvalidOperationException("Rooted metadata must report null entries with EOF.");
+                var remaining = await directory.ReadDirectoryNamesWithResultAsync(-1, token);
+                if (remaining is not { Entries.Count: 0, Error: null })
+                    throw new InvalidOperationException("Reading all names at EOF must return an empty successful result.");
                 await peer.ExpectNoMessageAsync();
                 await DisposeAsync(directory, closeHandle: cancelShare);
                 await ExpectDisposedAsync(directory.ReadDirectoryAsync(0, token));
@@ -107,12 +123,32 @@ internal static partial class ResponseBufferTests
         }
 
         SmbFile live = await OpenAsync(share, "entries");
-        Task<IReadOnlyList<string>> more = live.ReadDirectoryNamesAsync(3, token);
+        Task<SmbDirectoryReadResult<string>> more = live.ReadDirectoryNamesWithResultAsync(3, token);
         await RespondPageAsync("b.txt", "a.txt");
         await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusAccessDenied, token);
-        UnauthorizedAccessException denied = await ExpectDirectoryErrorAsync<UnauthorizedAccessException>(more, "entries");
+        ExpectDeniedResult(await more);
+
+        Task throwing = live.ReadDirectoryNamesAsync(3, token);
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusAccessDenied, token);
+        UnauthorizedAccessException denied = await ExpectDirectoryErrorAsync<UnauthorizedAccessException>(throwing, "entries");
         if (denied.InnerException is not SmbResponseException { Status: StatusAccessDenied })
             throw new InvalidOperationException("The failed directory query lost the server's status.");
+
+        Task<SmbDirectoryReadResult<SmbFileStat>> pendingMetadata = live.ReadDirectoryWithResultAsync(3, token);
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusAccessDenied, token);
+        ExpectDeniedResult(await pendingMetadata);
+
+        using (var queryCancellation = new CancellationTokenSource())
+        {
+            Task pending = live.ReadDirectoryWithResultAsync(-1, queryCancellation.Token);
+            Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+            await queryCancellation.CancelAsync();
+            SmbContextException canceledQuery = await ExpectDirectoryErrorAsync<SmbContextException>(pending, "entries");
+            if (canceledQuery.CancellationToken != queryCancellation.Token)
+                throw new InvalidOperationException("A canceled directory query must report the per-call token.");
+            await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
+        }
+
         ExpectNames((await live.ReadDirectoryAsync(1, token)).Select(static entry => entry.Name), "b.txt");
         Task<IReadOnlyList<string>> retry = live.ReadDirectoryNamesAsync(2, token);
         await RespondPageAsync("c.txt", "d.txt");
@@ -121,9 +157,9 @@ internal static partial class ResponseBufferTests
         Stream stream = live;
         Task dispose = stream.DisposeAsync().AsTask();
         Message closeRequest = await peer.ReceiveAsync(CmdClose, token);
-        Task cached = live.ReadDirectoryNamesAsync(1, token);
+        Task cached = live.ReadDirectoryNamesWithResultAsync(1, token);
         using var pendingCancellation = new CancellationTokenSource();
-        Task canceledRead = live.ReadDirectoryAsync(1, pendingCancellation.Token);
+        Task canceledRead = live.ReadDirectoryWithResultAsync(1, pendingCancellation.Token);
         if (cached.IsCompleted || canceledRead.IsCompleted)
             throw new InvalidOperationException("A cached read must wait for concurrent stream disposal.");
         await pendingCancellation.CancelAsync();
@@ -210,6 +246,23 @@ internal static partial class ResponseBufferTests
         {
             if (!actual.SequenceEqual(expected))
                 throw new InvalidOperationException($"Expected [{string.Join(", ", expected)}], got [{string.Join(", ", actual)}].");
+        }
+
+        static void ExpectDeniedResult<T>(SmbDirectoryReadResult<T> result)
+        {
+            if (result is not
+                {
+                    Entries: null,
+                    Error: SmbPathException
+                    {
+                        Operation: "readdir", Path: "entries",
+                        InnerException: UnauthorizedAccessException
+                        {
+                            InnerException: SmbResponseException { Status: StatusAccessDenied }
+                        }
+                    }
+                })
+                throw new InvalidOperationException("The directory read result must return null entries and the query error.");
         }
 
         static async Task<T> ExpectDirectoryErrorAsync<T>(Task read, string path) where T : Exception
