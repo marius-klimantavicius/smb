@@ -27,6 +27,12 @@ internal static partial class ResponseBufferTests
         if (await seekEnd != 10 || stream.Position != 10)
             throw new InvalidOperationException("Expected Stream.Seek to use the queried length.");
 
+        seekEnd = file.SeekAsync(-16, SeekOrigin.End, token);
+        await ReplyLengthAsync(await ReceiveLengthQueryAsync(Peer.FileId), length: 14);
+        if (await seekEnd != -2)
+            throw new InvalidOperationException("Seeking before the beginning lost the negative end-relative position.");
+        await ExpectOffsetErrorAsync(file.ReadAsync(new byte[1], token).AsTask(), file, -2, -3, "read");
+
         Task sync = file.SyncAsync();
         await ReplyFlushAsync(await ReceiveFlushAsync(Peer.FileId));
         await sync;
@@ -41,7 +47,7 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("Stream.Seek accepted an invalid origin.");
         }
         catch (ArgumentOutOfRangeException error) when (error.ParamName == "origin") { }
-        if (stream.Position != 10)
+        if (stream.Position != -3)
             throw new InvalidOperationException("An invalid seek origin changed the open file position.");
 
         Task close = file.CloseAsync(token);
@@ -93,6 +99,26 @@ internal static partial class ResponseBufferTests
             await live.SeekAsync(-2, SeekOrigin.Current, token) != 3)
             throw new InvalidOperationException("Expected local seeks to work on an open file with a canceled share context.");
         await ExpectCanceledAsync(live.SeekAsync(0, SeekOrigin.End, token));
+
+        Stream liveStream = live;
+        liveStream.Position = 5;
+        if (liveStream.Seek(-7, SeekOrigin.Current) != -2 || liveStream.Position != -2)
+            throw new InvalidOperationException("A local Stream seek lost its position after cancellation.");
+        try
+        {
+            liveStream.Seek(1, (SeekOrigin)3);
+            throw new InvalidOperationException("A canceled opening share hid an invalid Stream seek origin.");
+        }
+        catch (ArgumentOutOfRangeException error) when (error.ParamName == "origin") { }
+        await ExpectOffsetErrorAsync(live.ReadAsync(new byte[1], token).AsTask(), live, -2, -3, "read");
+        try
+        {
+            liveStream.Seek(0, SeekOrigin.End);
+            throw new InvalidOperationException("Expected an end-relative Stream seek to honor share cancellation.");
+        }
+        catch (SmbPathException error) when (error.Operation == "seek" && IsCancellation(error.InnerException)) { }
+        if (liveStream.Position != -3)
+            throw new InvalidOperationException("The failed end-relative Stream seek changed the position.");
 
         await ExpectInvalidOriginAsync(file, token);
         await ExpectCanceledAsync(file.SeekAsync(50, SeekOrigin.Begin, context.Token));

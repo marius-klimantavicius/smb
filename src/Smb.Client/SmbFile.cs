@@ -219,8 +219,7 @@ public sealed partial class SmbFile : Stream
     private async Task<long> SeekWithScopeAsync(long offset, SeekOrigin origin, bool requireOpen,
         CancellationToken cancellationToken)
     {
-        bool usesShareContext = requireOpen || origin == SeekOrigin.End;
-        using var scope = new CancellationScope(usesShareContext ? share.Context : default, cancellationToken);
+        using var scope = new CancellationScope(origin == SeekOrigin.End ? share.Context : default, cancellationToken);
         return await SeekCoreAsync(offset, origin, requireOpen, scope.Context).ConfigureAwait(false);
     }
 

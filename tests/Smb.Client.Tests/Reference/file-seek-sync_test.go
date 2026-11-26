@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ func TestFileSeekAndSyncAfterClose(t *testing.T) {
 		handshake(server)
 		id := serveOpen(server)
 		serveSeekEnd(server, *id, 12, 0)
+		serveSeekEnd(server, *id, 14, 0)
 		serveSync(server, *id, 0)
 		serveCloseHandle(server, id, 0)
 
@@ -36,6 +39,7 @@ func TestFileSeekAndSyncAfterClose(t *testing.T) {
 		serveSeekEnd(server, zero, 24, 0)
 		serveSync(server, zero, 0)
 		serveSync(server, zero, erref.STATUS_FILE_CLOSED)
+		serveOpen(server)
 		reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
 	}()
 
@@ -57,6 +61,11 @@ func TestFileSeekAndSyncAfterClose(t *testing.T) {
 	}
 
 	seek(-2, io.SeekEnd, 10)
+	seek(-16, io.SeekEnd, -2)
+	if n, err := opened.Read(make([]byte, 1)); n != -1 || !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("read after seeking before the beginning = %d, %v", n, err)
+	}
+	seek(0, io.SeekCurrent, -3)
 	check(opened.Sync())
 	check(opened.Close())
 	seek(5, io.SeekStart, 5)
@@ -72,7 +81,27 @@ func TestFileSeekAndSyncAfterClose(t *testing.T) {
 	checkClosedMetadataError(t, "sync", opened.Sync(), erref.STATUS_FILE_CLOSED)
 	seek(0, io.SeekCurrent, 22)
 
+	live, err := share.WithContext(ctx).Open(file)
+	check(err)
 	cancel()
+	if position, err := live.Seek(5, io.SeekStart); position != 5 || err != nil {
+		t.Fatalf("canceled local seek from start = %d, %v", position, err)
+	}
+	if position, err := live.Seek(-7, io.SeekCurrent); position != -2 || err != nil {
+		t.Fatalf("canceled local seek from current = %d, %v", position, err)
+	}
+	if position, err := live.Seek(1, 3); position != -1 || !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("canceled invalid origin = %d, %v", position, err)
+	}
+	if n, err := live.Read(make([]byte, 1)); n != -1 || !errors.Is(err, os.ErrInvalid) {
+		t.Fatalf("read at negative position = %d, %v", n, err)
+	}
+	if position, err := live.Seek(0, io.SeekEnd); position != -1 || !isCanceledPath(err, "seek") {
+		t.Fatalf("canceled end-relative seek on open handle = %d, %v", position, err)
+	}
+	if position, err := live.Seek(0, io.SeekCurrent); position != -3 || err != nil {
+		t.Fatalf("position after failed read and end-relative seek = %d, %v", position, err)
+	}
 	position, err = opened.Seek(0, io.SeekEnd)
 	if position != -1 || !isCanceledPath(err, "seek") {
 		t.Fatalf("canceled seek = %d, %v", position, err)
