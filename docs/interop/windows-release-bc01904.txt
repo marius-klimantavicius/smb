@@ -1,0 +1,115 @@
+Windows SMB release evidence | 2026-11-26
+Production candidate bc019045ffb8463a14fbfa463bc6878396ba8a7d
+Windows suite candidate 0ff329ed0a258dde7b4be3de51a1c69126895e54 (notification test only)
+Go d07dc723a2926177b4bc20c806d95cb2c3b1c70a | Go 1.26.0
+.NET SDK 10.0.114 | win-x64 runtime 10.0.14 | CoreCLR 10.0.1426.52326
+
+Windows Server 2022 20348.587 | Server Core x64
+  Redirector RequireSecuritySignature=False, EnableSecuritySignature=True; FS-SMB1 installed=False.
+  Before and after SMB client and server policy matched.
+  Both SMB1 feature checks showed it disabled.
+  SMB Release executables (notification test correction)
+    Smb.Authentication.Tests exit 0
+    Smb.Client.Consumer.Tests exit 0
+    Smb.Client.Tests exit 0
+    Smb.Cryptography.Tests exit 0
+    Smb.Host.Tests exit 0
+    Smb.Server.Tests exit 0
+    Smb.Server.Vfs.Tests exit 0
+    Smb.Transport.Tests exit 0
+    Smb.Wire.Tests exit 0
+    Smb.Cryptography.Tests with DOTNET_EnableHWIntrinsic=0 exit 0
+    Original probe against both servers: OperationCanceledException at LocalChangeNotifications.cs:78.
+    Corrected probe: PASS against managed and pinned Go; Go replay exit 0; file length 7.
+  Managed client to native Windows
+    filesystem=NTFS
+    dialect=0x0311 requires_signing=True guest=False encrypted=False
+    write=ok flush=ok close=ok
+    whole-file readback=65537 sha256=5ea07e7659785552529c03843e59b785822a318d92800a44ed2aa1dc4df61400 exclusive_reopen=ok
+    mtime_ns input=1704164645123456789 smb=1704164645123456700 ntfs=1704164645123456700
+    remove=ok unmount=ok logoff=ok
+    client_exit=0 observer_exit=0
+    remaining_files=0
+    fixture_cleanup=ok
+    19 signed requests and 19 signed replies after SESSION_SETUP.
+    Successful commands included TREE_CONNECT, CREATE, WRITE, FLUSH, CLOSE, READ, SET_INFO, TREE_DISCONNECT, LOGOFF.
+  Windows redirector to Samba 4.22.10
+    10.0.2.102 samba-control: map=0 seed=256 bytes file=4096 bytes remove=True unmap=0.
+    10.0.2.103 samba-prime-go: map=0 seed=256 bytes file=4096 bytes remove=True unmap=0.
+    10.0.2.104 samba-prime-managed: map=0 seed=256 bytes file=4096 bytes remove=True unmap=0.
+    SMB_COM_NEGOTIATE -> wildcard 0x02ff -> dialect 0x0302 -> NTLMSSP 1/2/3 -> signed SESSION_SETUP success.
+    Signed, unencrypted SMB 3.0.2; signed CREATE, WRITE, FLUSH, READ, CLOSE and SET_INFO success.
+    All readbacks SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c; only seed.bin remained.
+  Windows redirector to the project hosts
+    10.0.2.100 go-fresh: Windows error 121, net.exe exit 2.
+      2 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    10.0.2.101 managed-fresh: Windows error 121, net.exe exit 2.
+      2 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    10.0.2.103 go-reused: Windows error 121, net.exe exit 2.
+      1 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    10.0.2.104 managed-reused: Windows error 121, net.exe exit 2.
+      1 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    Offer: NT LM 0.12, SMB 2.002, SMB 2.???. Only seed.bin remained on each backend.
+  Windows shutdown and QEMU exit 0. Private overlay and firmware copy removed.
+
+Windows Server 2025 26100.32230 | Server Core x64
+  Redirector RequireSecuritySignature=True, EnableSecuritySignature=True; FS-SMB1 installed=False.
+  Before and after SMB client and server policy matched.
+  The post-run SSH command timed out after capturing both complete policy records.
+  SMB1 feature state was recorded before the workflow.
+  SMB Release executables (notification test correction)
+    Smb.Authentication.Tests exit 0
+    Smb.Client.Consumer.Tests exit 0
+    Smb.Client.Tests exit 0
+    Smb.Cryptography.Tests exit 0
+    Smb.Host.Tests exit 0
+    Smb.Server.Tests exit 0
+    Smb.Server.Vfs.Tests exit 0
+    Smb.Transport.Tests exit 0
+    Smb.Wire.Tests exit 0
+    Smb.Cryptography.Tests with DOTNET_EnableHWIntrinsic=0 exit 0
+    Original probe against both servers: OperationCanceledException at LocalChangeNotifications.cs:78.
+    Corrected probe: PASS against managed and pinned Go; Go replay exit 0; file length 7.
+  Managed client to native Windows
+    filesystem=NTFS
+    dialect=0x0311 requires_signing=True guest=False encrypted=False
+    write=ok flush=ok close=ok
+    whole-file readback=65537 sha256=5ea07e7659785552529c03843e59b785822a318d92800a44ed2aa1dc4df61400 exclusive_reopen=ok
+    mtime_ns input=1704164645123456789 smb=1704164645123456700 ntfs=1704164645123456700
+    remove=ok unmount=ok logoff=ok
+    client_exit=0 observer_exit=0
+    remaining_files=0
+    fixture_cleanup=ok
+    19 signed requests and 19 signed replies after SESSION_SETUP.
+    Successful commands included TREE_CONNECT, CREATE, WRITE, FLUSH, CLOSE, READ, SET_INFO, TREE_DISCONNECT, LOGOFF.
+  Windows redirector to Samba 4.22.10
+    10.0.2.102 samba-control: map=0 seed=256 bytes file=4096 bytes remove=True unmap=0.
+    10.0.2.103 samba-prime-go: map=0 seed=256 bytes file=4096 bytes remove=True unmap=0.
+    10.0.2.104 samba-prime-managed: map=0 seed=256 bytes file=4096 bytes remove=True unmap=0.
+    SMB_COM_NEGOTIATE -> wildcard 0x02ff -> dialect 0x0302 -> NTLMSSP 1/2/3 -> signed SESSION_SETUP success.
+    Signed, unencrypted SMB 3.0.2; signed CREATE, WRITE, FLUSH, READ, CLOSE and SET_INFO success.
+    All readbacks SHA-256 6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c; only seed.bin remained.
+  Windows redirector to the project hosts
+    10.0.2.100 go-fresh: Windows error 64, net.exe exit 2.
+      2 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    10.0.2.101 managed-fresh: Windows error 64, net.exe exit 2.
+      2 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    10.0.2.103 go-reused: Windows error 64, net.exe exit 2.
+      1 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    10.0.2.104 managed-reused: Windows error 64, net.exe exit 2.
+      1 TCP connections sent SMB_COM_NEGOTIATE; SMB responses=0, SESSION_SETUP requests=0.
+    Offer: NT LM 0.12, SMB 2.002, SMB 2.???. Only seed.bin remained on each backend.
+  Windows shutdown and QEMU exit 0. Private overlay and firmware copy removed.
+
+Direct SMB2 loopback comparison | PASS 18 exchanges, 6 matched pairs and 6 required-signing controls
+Linux Release server suite and pinned Go notification replay | PASS
+Backing disk and firmware file stats matched before and after.
+
+Updated main snapshot 3af90d7 plus test correction (4cff0329e972a0f6b7e86607d69dc8de74073298)
+Updated main snapshot 8fe5407 plus test correction (d4e86f3a9d2d64165cec84e02d7a7ba9f05b2a7a)
+  4cff032 | Windows Server 2022 | all nine SMB suites and software-only crypto exit 0.
+  4cff032 | Windows Server 2025 | all nine SMB suites and software-only crypto exit 0.
+  d4e86f3 | Windows Server 2022 | all nine SMB suites and software-only crypto exit 0.
+    Signed SMB 3.1.1 reverse workflow passed with the same SHA-256; fixture cleanup and policy checks passed.
+  d4e86f3 | Windows Server 2025 | all nine SMB suites and software-only crypto exit 0.
+    Signed SMB 3.1.1 reverse workflow passed with the same SHA-256; fixture cleanup and policy checks passed.
