@@ -18,6 +18,18 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def check_security(name, attempts, protection):
+    for attempt in attempts:
+        require(len(attempt) >= 2 and attempt[0] ==
+                "request: NEGOTIATE signed=False offers=0x0302 security=0x0002",
+                f"{name}: guest did not require signing at SMB 3.0.2")
+        reply = re.fullmatch(r"response: NEGOTIATE signed=False status=0x00000000 "
+                             r"dialect=0x0302 security=0x0001 caps=0x([0-9a-f]{8})", attempt[1])
+        require(reply, f"{name}: server did not advertise SMB 3.0.2 with signing enabled")
+        require(bool(int(reply.group(1), 16) & 0x40) == (protection == "encrypt"),
+                f"{name}: SMB encryption capability did not match the fixture profile")
+
+
 def check_challenge(name, address, case, guest, attempts):
     require(case.count("mount error(22): Invalid argument") == 2 and
             case.count("valid-password mount exit=32") == 1,
@@ -42,7 +54,7 @@ def check_challenge(name, address, case, guest, attempts):
     return "known mount failure at the wrapped Type 2 challenge (both passwords)"
 
 
-def check_file_service(name, address, case, attempts, protection):
+def check_file_service(name, address, case, attempts, protection, matched_security):
     bad, good = attempts
     require(case.count("mount error(13): Permission denied") == 1 and
             bad[-1] == "response: SESSION_SETUP signed=False status=0xc000006d" and
@@ -57,6 +69,10 @@ def check_file_service(name, address, case, attempts, protection):
                    "unmount passed"):
         require(case.count(marker) == 1, f"{name}: missing or repeated guest stage {marker!r}")
     if protection == "encrypt":
+        if matched_security:
+            require(any(re.fullmatch(r"response: SESSION_SETUP signed=(True|False) "
+                                     r"status=0x00000000 session_flags=0x0004", line) for line in good),
+                    f"{name}: successful session did not require encryption")
         require("request: ENCRYPTED_TRANSFORM" in good and "response: ENCRYPTED_TRANSFORM" in good,
                 f"{name}: missing two-way encrypted traffic for the successful mount")
     else:
@@ -67,7 +83,7 @@ def check_file_service(name, address, case, attempts, protection):
     return "file workflow passed"
 
 
-def check(guest, wire, protection):
+def check(guest, wire, protection, matched_security=False):
     blocks = re.split(r"^=== (\w+) //(\S+)/share:1445 ===$", guest, flags=re.MULTILINE)
     require(blocks[1::3] == list(TARGETS), "incomplete or unexpected guest cases")
     require("guest checks complete" in guest.splitlines(), "guest did not finish")
@@ -87,9 +103,11 @@ def check(guest, wire, protection):
         connections = by_port.get(port, {})
         require(len(connections) == 2, f"{name}: expected one SMB connection per password")
         attempts = [connections[key] for key in sorted(connections)]
+        if matched_security:
+            check_security(name, attempts, protection)
         results = [line for line in case if line.startswith("RESULT ")]
         if results == [f"RESULT {name} pass"]:
-            outcome = check_file_service(name, address, case, attempts, protection)
+            outcome = check_file_service(name, address, case, attempts, protection, matched_security)
         elif results == [f"RESULT {name} mount-failed"] and name != "Samba":
             outcome = check_challenge(name, address, case, guest, attempts)
         else:
@@ -102,8 +120,9 @@ if __name__ == "__main__":
     parser.add_argument("protection", choices=("sign", "encrypt"))
     parser.add_argument("guest", type=Path)
     parser.add_argument("wire", type=Path)
+    parser.add_argument("--matched-security", action="store_true")
     args = parser.parse_args()
     try:
-        check(args.guest.read_text(), args.wire.read_text(), args.protection)
+        check(args.guest.read_text(), args.wire.read_text(), args.protection, args.matched_security)
     except ValueError as error:
         parser.exit(1, f"{error}\n")

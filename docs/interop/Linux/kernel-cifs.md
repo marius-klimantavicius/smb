@@ -1,5 +1,27 @@
 # Phase 5 Linux kernel CIFS verification
 
+## Matched protection at `bc01904`
+
+The 2026-11-26 diskless KVM rerun tested current main `bc019045ffb8463a14fbfa463bc6878396ba8a7d`, pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, and Samba 4.19.5. Both runs used Linux `6.8.0-138-generic`, CIFS 2.47, `mount.cifs` 7.0, SMB 3.0.2, the same NTLMv2 fixture credentials, and a fresh writable share per target. [Guest serial logs and SMB headers](kernel-cifs-bc01904.txt)
+
+| Stage | Signed | Encrypted |
+| --- | --- | --- |
+| NEGOTIATE | All three negotiated SMB 3.0.2 and advertised signing enabled (`0x0001`). The guest required signing. | The same signing settings applied. All three also advertised encryption capability (`0x40`), the hosts required session encryption, and the guest used `seal`. |
+| Samba SESSION_SETUP | The raw Type 2 challenge reached NTLMSSP AUTHENTICATE. The wrong password returned `STATUS_LOGON_FAILURE` and errno 13. The correct password completed signed session setup. | The same password checks passed. The successful session set `SMB2_SESSION_FLAG_ENCRYPT_DATA` (`0x0004`). |
+| Samba file service | Signed TREE_CONNECT, create/write, FLUSH, byte-for-byte readback, stat, rename, delete, empty listing, and unmount passed. | The same stages passed. The observer saw encrypted transforms in both directions. |
+| Go and C# SESSION_SETUP | Both returned `STATUS_MORE_PROCESSING_REQUIRED` with a SPNEGO-wrapped Type 2 challenge in response to the kernel's raw Type 1. Both attempts on each host exited 32 with errno 22 before NTLMSSP AUTHENTICATE. | The same failure occurred with both passwords on both hosts. |
+
+The kernel logged `blob signature incorrect` on Go and C# in both profiles. The observer reported identical NEGOTIATE and SESSION_SETUP fields for the two hosts through the failure. Their password validation, TREE_CONNECT, and file stages remain unverified by this kernel client. The rerun exposed no managed-only regression. The Samba readback in both profiles matched 2,097,152 bytes and SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. Both guests powered down, all backends were empty, and the fixture listeners, container, and temporary files were removed.
+
+```sh
+docs/interop/Linux/run-kernel-cifs.sh bc01904 smb-ad-client-fixture:ubuntu24 --matched-signing --kernel-only
+docs/interop/Linux/run-kernel-cifs.sh bc01904 smb-ad-client-fixture:ubuntu24 --encrypted --kernel-only
+```
+
+The named profiles set the disposable Samba control to signing enabled and match the project hosts' session encryption policy. The checker verifies the advertised policy, the Samba file workflow, and the exact challenge and kernel error for each failed mount. A zero exit confirms the recorded outcomes, including the known mount failures. [Guest runner](run-kernel-cifs.sh) · [Result checker](check-kernel-cifs.py)
+
+## Earlier runs
+
 On 2026-11-25, the Linux kernel CIFS client in a disposable KVM guest completed authenticated, signed SMB 3.0.2 create, write, read, hash, and delete against Samba. The same mount against each repository host stopped at the first NTLM challenge. [Guest serial log and SMB headers](kernel-cifs.txt)
 
 The signed run at managed `7f93d70` reproduced both project hosts’ errno 22 at the NTLM challenge. Samba 4.19.5 returned errno 13 for the wrong password and completed the signed workflow with the valid account, including the 2 MiB readback, rename, delete and unmount. The separate signed `smbclient` tree-connect control passed on all three hosts. All three backing directories were empty after cleanup. Reproduce with `docs/interop/Linux/run-kernel-cifs.sh 7f93d70 smb-ad-client-fixture:ubuntu24 --matched-signing`.
@@ -59,4 +81,4 @@ docs/interop/Linux/run-kernel-cifs.sh \
 
 QEMU used restricted user networking with three explicit guest forwards to fixture-only loopback ports. Samba ran in a disposable container with `--network none` and an isolated password database. The tested host had CIFS absent from `/proc/modules`, `/proc/filesystems` and `/proc/self/mountinfo` before and after the guest run. The guest unmounted Samba, unloaded CIFS and powered down. The runner verified the three empty backends, stopped the hosts and relays, removed the Samba container and temporary directory, and confirmed the six fixture listeners had closed. [KVM runner](run-kernel-cifs.sh) · [Guest init](kernel-cifs-init.sh) · [QEMU user networking](https://www.qemu.org/docs/master/system/qemu-manpage.html)
 
-Append `--matched-signing` to keep signing enabled on both project hosts while the guest and userspace clients still require it. The 2026-11-26 comparison ran this mode and repeated the original server-required signing profile before and after the C# negotiate-validation fix. [Rerun results](release-gates.md)
+The earlier comparisons used Samba with mandatory signing in each profile and share-level encryption in the encrypted profile. Use the runner from `bc01904` to reproduce those historical settings. [Earlier rerun results](release-gates.md)

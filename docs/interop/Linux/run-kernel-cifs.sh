@@ -2,22 +2,50 @@
 # Run the Linux CIFS client in a diskless KVM guest.
 set -euo pipefail
 
-if (($# < 2 || $# > 3)); then
-    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE [--matched-signing|--encrypted]" >&2
+if (($# < 2 || $# > 4)); then
+    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE [--matched-signing|--encrypted] [--kernel-only]" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 candidate=$(git -C "$repo" rev-parse --verify "$1^{commit}")
 samba_image=$2
+shift 2
+profile=
+kernel_only=false
+for option in "$@"; do
+    case $option in
+        --matched-signing|--encrypted)
+            if [[ -n $profile ]]; then
+                echo "Select one protection profile" >&2
+                exit 2
+            fi
+            profile=$option
+            ;;
+        --kernel-only) kernel_only=true ;;
+        *) echo "Unknown option: $option" >&2; exit 2 ;;
+    esac
+done
 host_mode=ntlm-auth
 managed_signing=()
+samba_signing=mandatory
+samba_encryption=default
+check_options=()
 protection=sign
-case ${3:-} in
+case $profile in
     "") managed_signing=(--require-signing) ;;
-    --matched-signing) ;;
-    --encrypted) host_mode=encrypted; protection=encrypt ;;
-    *) echo "Unknown profile: $3" >&2; exit 2 ;;
+    --matched-signing)
+        samba_signing=auto
+        samba_encryption=off
+        check_options=(--matched-security)
+        ;;
+    --encrypted)
+        host_mode=encrypted
+        protection=encrypt
+        samba_signing=auto
+        samba_encryption=required
+        check_options=(--matched-security)
+        ;;
 esac
 release=6.8.0-138-generic
 go_pin=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
@@ -86,9 +114,11 @@ download_package kernel \
 download_package cifs-utils \
     c/cifs-utils/cifs-utils_7.0-2ubuntu0.6_amd64.deb \
     21e900803a525a917e9f16d216abc607e32e9dbd86b61483fec5958285c19852
-download_package smbclient \
-    s/samba/smbclient_4.19.5+dfsg-4ubuntu9.8_amd64.deb \
-    ab520b31809a9da1a898809e085e487248b7939278be5aa0bcec1fc06af1269c
+if ! "$kernel_only"; then
+    download_package smbclient \
+        s/samba/smbclient_4.19.5+dfsg-4ubuntu9.8_amd64.deb \
+        ab520b31809a9da1a898809e085e487248b7939278be5aa0bcec1fc06af1269c
+fi
 kernel="$fixture/kernel/boot/vmlinuz-$release"
 chmod u+r "$kernel"
 modinfo -k "$release" -F vermagic cifs | sed 's/[[:space:]]*$//'
@@ -174,7 +204,7 @@ cd control
 mkdir share private state lock cache pid ncalrpc
 useradd --no-create-home alice
 chown alice:alice /tmp/control/share
-cat >/tmp/control/smb.conf <<'CONF'
+cat >/tmp/control/smb.conf <<CONF
 [global]
 server role = standalone server
 workgroup = WORKGROUP
@@ -182,7 +212,8 @@ security = user
 passdb backend = tdbsam
 ntlm auth = ntlmv2-only
 map to guest = never
-server signing = mandatory
+server signing = $1
+server smb encrypt = $2
 server min protocol = SMB3_02
 server max protocol = SMB3_02
 interfaces = 127.0.0.1
@@ -201,9 +232,6 @@ path = /tmp/control/share
 read only = no
 valid users = alice
 CONF
-if [ "$1" = encrypt ]; then
-    printf 'smb encrypt = required\n' >>/tmp/control/smb.conf
-fi
 printf 'secret\nsecret\n' | smbpasswd -c /tmp/control/smb.conf -s -a alice
 smbd -F --no-process-group --debug-stdout -d 1 -s /tmp/control/smb.conf &
 exec python3 -u - <<'PY'
@@ -256,7 +284,7 @@ pids+=("$!")
 # Use a separate disposable mount and network namespace for smbd and its passdb.
 docker run -d --network none --name "$container" \
     --mount "type=bind,src=$fixture/samba,dst=/fixture" --entrypoint /bin/sh \
-    "$samba_image" /fixture/start.sh "$protection" >/dev/null
+    "$samba_image" /fixture/start.sh "$samba_signing" "$samba_encryption" >/dev/null
 samba_started=true
 echo "Samba image $(docker image inspect "$samba_image" --format '{{.Id}}')"
 docker exec "$container" dpkg-query -W samba
@@ -286,6 +314,7 @@ for port in 31145 32145 30145 31146 32146 30146; do
 done
 
 echo "=== Guest kernel mount probes ==="
+echo "Profile $protection (Samba signing=$samba_signing, session encryption=$samba_encryption)"
 network=user,id=fixture,restrict=on
 network+=,guestfwd=tcp:10.0.2.100:1445-cmd:nc\ -N\ 127.0.0.1\ 31146
 network+=,guestfwd=tcp:10.0.2.101:1445-cmd:nc\ -N\ 127.0.0.1\ 32146
@@ -299,22 +328,24 @@ timeout --kill-after=5s 180 qemu-system-x86_64 -accel kvm -nodefaults -no-reboot
 echo "=== Kernel guest SMB headers ==="
 cp "$fixture/wire.log" "$fixture/guest-wire.log"
 cat "$fixture/guest-wire.log"
-wire_lines=$(wc -l <"$fixture/guest-wire.log")
-echo "=== smbclient tree controls ($protection) ==="
-client="$fixture/smbclient/usr/bin/smbclient"
-"$client" --version
-for endpoint in Go:31146 CSharp:32146 Samba:30146; do
-    echo "${endpoint%:*}"
-    if timeout 15 "$client" //127.0.0.1/share -p "${endpoint#*:}" \
-        -s /dev/null -A "$guest/credentials" --use-kerberos=off --client-protection="$protection" \
-        -m SMB3_02 --option='client min protocol=SMB3_02' -c 'quit'; then
-        echo "smbclient tree passed"
-    else
-        echo "smbclient exit=$?"
-    fi
-done
-echo "=== smbclient SMB headers ==="
-tail -n "+$((wire_lines + 1))" "$fixture/wire.log"
+if ! "$kernel_only"; then
+    wire_lines=$(wc -l <"$fixture/guest-wire.log")
+    echo "=== smbclient tree controls ($protection) ==="
+    client="$fixture/smbclient/usr/bin/smbclient"
+    "$client" --version
+    for endpoint in Go:31146 CSharp:32146 Samba:30146; do
+        echo "${endpoint%:*}"
+        if timeout 15 "$client" //127.0.0.1/share -p "${endpoint#*:}" \
+            -s /dev/null -A "$guest/credentials" --use-kerberos=off --client-protection="$protection" \
+            -m SMB3_02 --option='client min protocol=SMB3_02' -c 'quit'; then
+            echo "smbclient tree passed"
+        else
+            echo "smbclient exit=$?"
+        fi
+    done
+    echo "=== smbclient SMB headers ==="
+    tail -n "+$((wire_lines + 1))" "$fixture/wire.log"
+fi
 
 backends_empty=true
 for share in go-share cs-share; do
@@ -328,5 +359,5 @@ if [[ -n $remaining ]]; then backends_empty=false; fi
 echo "Host CIFS state after guest exit"
 host_cifs
 
-python3 "$here/check-kernel-cifs.py" "$protection" "$fixture/guest.log" "$fixture/guest-wire.log"
+python3 "$here/check-kernel-cifs.py" "$protection" "$fixture/guest.log" "$fixture/guest-wire.log" "${check_options[@]}"
 "$backends_empty"
