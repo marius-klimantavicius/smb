@@ -261,9 +261,8 @@ internal static class HelperTests
         Equal(expectedResponse, Msrpc.DecodeResponseHeader(response, callId), "enumeration response header");
         Throws<SmbInvalidResponseException>(() => Msrpc.DecodeResponseHeader(response.AsSpan(0, 23), callId),
             "truncated enumeration response header");
-        using var stub = new MemoryStream();
-        Equal(true, Msrpc.AppendResponse(stub, response, expectedResponse, first: true), "complete response fragment");
-        Equal("A", Msrpc.DecodeShareNames(stub.ToArray()).Single(), "enumeration with Windows result 5");
+        Equal("A", Msrpc.DecodeShareNames(response.AsSpan(Msrpc.ResponseHeaderSize)).Single(),
+            "enumeration with Windows result 5");
 
         const string utf16 = "A📄\0";
         var destination = new byte[12];

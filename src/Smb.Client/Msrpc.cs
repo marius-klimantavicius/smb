@@ -78,15 +78,6 @@ internal static class Msrpc
         return new(header, U32(packet[16..]), U16(packet[20..]), packet[22]);
     }
 
-    internal static bool AppendResponse(MemoryStream stub, ReadOnlySpan<byte> fragment, MsrpcResponseHeader response,
-        bool first)
-    {
-        if (response.Header.First != first || response.ContextId != 0)
-            throw Broken(ShareEnumFormat);
-        stub.Write(fragment[ResponseHeaderSize..]);
-        return response.Header.Last;
-    }
-
     internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub)
     {
         uint level = ReadUInt32(ref stub);
@@ -109,9 +100,9 @@ internal static class Msrpc
                 for (int i = 0; i < names.Length; i++)
                 {
                     ReadOnlySpan<byte> record = records[(i * recordSize)..];
-                    names[i] = U32(record) == 0 ? "" : ReadString(ref stub);
+                    names[i] = U32(record) == 0 ? "" : Utf16(ReadStringBytes(ref stub));
                     if (level == 1 && U32(record[8..]) != 0)
-                        _ = ReadString(ref stub);
+                        _ = ReadStringBytes(ref stub);
                 }
             }
             else if (count != 0)
@@ -168,7 +159,7 @@ internal static class Msrpc
         return value;
     }
 
-    private static string ReadString(ref ReadOnlySpan<byte> stub)
+    private static ReadOnlySpan<byte> ReadStringBytes(ref ReadOnlySpan<byte> stub)
     {
         uint maxCount = ReadUInt32(ref stub);
         uint offset = ReadUInt32(ref stub);
@@ -179,7 +170,7 @@ internal static class Msrpc
         int padding = bytes % 4;
         if (padding > stub.Length - bytes)
             throw Broken(ShareEnumFormat);
-        string value = Utf16(stub[..bytes]);
+        var value = stub[..bytes];
         stub = stub[(bytes + padding)..];
         return value;
     }

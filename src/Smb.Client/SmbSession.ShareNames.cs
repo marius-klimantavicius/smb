@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using static Smb.Wire.WireConstants;
 
@@ -52,9 +53,8 @@ public sealed partial class SmbSession
     private static async Task<IReadOnlyList<string>> ReadShareNamesAsync(SmbFile pipe, ReadOnlyMemory<byte> pending,
         uint status, uint callId, OperationCancellation cancellation)
     {
-        using var stub = new MemoryStream();
+        ArrayBufferWriter<byte>? assembled = null;
         byte[]? buffer = null;
-        bool first = true;
         // The first overflow READ fills the unused IOCTL window, even when it starts a new RPC fragment.
         bool readBeforeParsing = status == ClientWire.BufferOverflow;
         while (true)
@@ -69,15 +69,21 @@ public sealed partial class SmbSession
 
                 if (pending.Length >= length)
                 {
-                    bool last = Msrpc.AppendResponse(stub, pending.Span[..length], response, first);
+                    if (response.Header.First != (assembled is null) || response.ContextId != 0)
+                        throw ClientWire.Broken("net share enum response");
+                    var body = pending[Msrpc.ResponseHeaderSize..length];
                     pending = pending[length..];
-                    if (last)
+                    if (response.Header.Last)
                     {
                         if (!pending.IsEmpty)
                             throw ClientWire.Broken("net share enum response");
-                        return Msrpc.DecodeShareNames(stub.GetBuffer().AsSpan(0, (int)stub.Length));
+                        if (assembled is null)
+                            return Msrpc.DecodeShareNames(body.Span);
+                        assembled.Write(body.Span);
+                        return Msrpc.DecodeShareNames(assembled.WrittenSpan);
                     }
-                    first = false;
+                    assembled ??= new ArrayBufferWriter<byte>();
+                    assembled.Write(body.Span);
                     continue;
                 }
             }
