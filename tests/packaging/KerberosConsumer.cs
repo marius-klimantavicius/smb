@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -98,7 +99,82 @@ CheckProfileSalts(args[0]);
 CheckProfileHashFactory();
 await CheckConfigurationListsAsync(args[0]);
 await CheckClientConfigAsync(args[0]);
+await CheckHttpTransportAsync(client);
 return await CheckMetadataAndLogging(args[0]);
+
+static async Task CheckHttpTransportAsync(KerberosClient kerberos)
+{
+    const string header = "X-Package-Transport";
+    using var port = new TcpListener(IPAddress.Loopback, 0);
+    port.Start();
+    Uri uri = new($"http://127.0.0.1:{((IPEndPoint)port.LocalEndpoint).Port}/");
+    port.Stop();
+    using var listener = new HttpListener();
+    listener.Prefixes.Add(uri.AbsoluteUri);
+    listener.Start();
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+    foreach (bool supplyClient in new[] { false, true })
+    {
+        using var supplied = supplyClient ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) : null;
+        TimeSpan initialTimeout = TimeSpan.FromSeconds(5);
+        if (supplied is not null)
+        {
+            supplied.Timeout = initialTimeout;
+            supplied.DefaultRequestHeaders.Add(header, "supplied");
+        }
+
+        using var wrapper = new KerberosHttpClient(kerberos, http: supplied);
+        HttpClient transport = wrapper.HttpClient;
+        if (!ReferenceEquals(transport, wrapper.HttpClient) || (supplied is not null &&
+            (!ReferenceEquals(transport, supplied) || transport.Timeout != initialTimeout ||
+                transport.DefaultRequestHeaders.GetValues(header).Single() != "supplied")))
+            throw new InvalidOperationException("The wrapper must expose its actual HTTP client and its settings.");
+
+        TimeSpan timeout = TimeSpan.FromSeconds(2);
+        transport.Timeout = timeout;
+        transport.DefaultRequestHeaders.Remove(header);
+        transport.DefaultRequestHeaders.Add(header, "configured");
+        if (transport.Timeout != timeout || transport.DefaultRequestHeaders.GetValues(header).Single() != "configured")
+            throw new InvalidOperationException("The wrapper's HTTP client must expose updated settings.");
+
+        await CheckHeaderAsync(wrapper.GetAsync(uri, deadline.Token), "configured");
+        transport.DefaultRequestHeaders.Remove(header);
+        transport.DefaultRequestHeaders.Add(header, "updated");
+        Task<HttpResponseMessage> send = wrapper.GetAsync(uri, deadline.Token);
+        HttpListenerContext stalled = await listener.GetContextAsync().WaitAsync(deadline.Token);
+        try
+        {
+            if (stalled.Request.Headers[header] != "updated")
+                throw new InvalidOperationException("The wrapper must send updated default headers.");
+            using HttpResponseMessage unexpected = await send;
+            throw new InvalidOperationException("The wrapper did not apply the configured HTTP timeout.");
+        }
+        catch (TaskCanceledException ex) when (ex.InnerException is TimeoutException)
+        {
+        }
+        finally
+        {
+            stalled.Response.Abort();
+        }
+
+        wrapper.Dispose();
+        if (supplied is null)
+            Throws<ObjectDisposedException>(() => transport.Timeout = initialTimeout);
+        else
+            await CheckHeaderAsync(supplied.GetAsync(uri, deadline.Token), "updated");
+    }
+
+    async Task CheckHeaderAsync(Task<HttpResponseMessage> send, string expected)
+    {
+        HttpListenerContext context = await listener.GetContextAsync().WaitAsync(deadline.Token);
+        using (HttpListenerResponse reply = context.Response)
+            reply.ContentLength64 = 0;
+        using HttpResponseMessage response = await send;
+        if (response.StatusCode != HttpStatusCode.OK || context.Request.Headers[header] != expected)
+            throw new InvalidOperationException("Unexpected loopback response or default request header.");
+    }
+}
 
 static async Task CheckLiveTgsReplyAsync(string configPath, string cachePath, string spn, string oraclePath)
 {

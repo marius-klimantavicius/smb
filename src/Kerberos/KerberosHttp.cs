@@ -274,6 +274,10 @@ public sealed class KerberosHttpClient : IDisposable
         this.http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
     }
 
+    /// <summary>Gets the HTTP client used to send requests, including its default headers and timeout.</summary>
+    /// <remarks>The wrapper disposes the HTTP client it creates. A supplied client remains owned by the caller.</remarks>
+    public HttpClient HttpClient => http;
+
     /// <summary>Sends a request and answers at most one bare Negotiate challenge per redirect hop.</summary>
     /// <remarks>Returns a repeated bare 401 after sending a Negotiate authorization header.</remarks>
     public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken = default)
