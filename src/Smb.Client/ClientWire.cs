@@ -115,7 +115,8 @@ internal static class ClientWire
     }
 }
 
-internal readonly record struct ClientResponse(Header Header, ReadOnlyMemory<byte> Packet, int ReadLength = 0)
+internal readonly record struct ClientResponse(Header Header, ReadOnlyMemory<byte> Packet, int ReadLength = 0,
+    ushort BorrowedCredits = 0)
 {
     internal ReadOnlyMemory<byte> Body => Packet.IsEmpty ? default : Packet[HeaderSize..];
 

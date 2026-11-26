@@ -728,7 +728,7 @@ internal static partial class ResponseBufferTests
 
         string destination = new('x', (int)bytesPerCredit / 2 - 1);
         Task rename = share.RenameAsync("old", destination, token);
-        await peer.RespondCreateAsync(token, expectedPath: "old");
+        await peer.RespondCreateAsync(token, creditGrant: 0, expectedPath: "old");
         // The next request must be cleanup. An indivisible SET_INFO cannot spend a credit the peer never granted.
         await peer.RespondCloseAsync(token);
         try

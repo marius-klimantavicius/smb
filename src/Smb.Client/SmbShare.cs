@@ -670,14 +670,35 @@ public sealed partial class SmbShare : IAsyncDisposable
     internal int MaximumPayload(uint size) => tree.Connection.MaximumPayload(size);
     internal NegotiatedParameters Parameters => tree.Connection.Parameters;
 
-    internal async ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet,
+    internal ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet,
         OperationCancellation cancellation, int payloadSize = 0,
         Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default)
     {
         if (tree.DisconnectState == SmbTree.State.Disposed)
             throw new SmbResponseException(StatusNetworkNameDeleted);
-        return await tree.Connection.ExchangeAsync(command, packet, cancellation, tree.Id, tree.Flags,
-            payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer).ConfigureAwait(false);
+        return tree.Connection.ExchangeAsync(command, packet, cancellation, tree.Id, tree.Flags,
+            payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer);
+    }
+
+    internal async ValueTask<T> ExchangeFileAsync<T>(ushort command, byte[] packet, OperationCancellation cancellation,
+        Func<ClientResponse, T> decode, int payloadSize = 0, Memory<byte> readBuffer = default,
+        ReadOnlyMemory<byte> writeBuffer = default)
+    {
+        ClientResponse response = await ExchangeAsync(command, packet, cancellation, payloadSize, readBuffer, writeBuffer)
+            .ConfigureAwait(false);
+        // The receiver already applied the peer's grant. A failed file exchange also returns its original loan.
+        bool succeeded = false;
+        try
+        {
+            T result = decode(response);
+            succeeded = response.Header.Status == StatusSuccess;
+            return result;
+        }
+        finally
+        {
+            if (!succeeded)
+                tree.Connection.RefundFileLoan(response.BorrowedCredits);
+        }
     }
 
     private async Task DisconnectAsync(bool disposing, OperationCancellation context, CancellationToken token)
@@ -759,21 +780,32 @@ public sealed partial class SmbShare : IAsyncDisposable
     private async Task<SmbFile> OpenHandleAsync(string name, uint access, uint attributes, uint sharing,
         uint disposition, uint options, bool follow, bool canRead, bool canWrite, OperationCancellation token)
     {
-        for (int i = 0; i < 8; i++)
+        // CREATE keeps its loans across symlink redirects and refunds them if the open fails.
+        ushort borrowed = 0;
+        try
         {
-            byte[] packet = Create(name, access, attributes, sharing, disposition, options);
-            ClientResponse response = await ExchangeAsync(CmdCreate, packet, token).ConfigureAwait(false);
-            try
+            for (int i = 0; i < 8; i++)
             {
-                (WireId id, SmbFileStat stat) = Opened(name, response.Accept(CmdCreate));
-                return new SmbFile(this, id, name, stat, canRead, canWrite);
+                byte[] packet = Create(name, access, attributes, sharing, disposition, options);
+                ClientResponse response = await ExchangeAsync(CmdCreate, packet, token).ConfigureAwait(false);
+                borrowed += response.BorrowedCredits;
+                try
+                {
+                    (WireId id, SmbFileStat stat) = Opened(name, response.Accept(CmdCreate));
+                    return new SmbFile(this, id, name, stat, canRead, canWrite);
+                }
+                catch (SmbResponseException error) when (follow && error.Status == StoppedOnSymlink && error.ErrorData.Count != 0)
+                {
+                    name = ResolveSymlinkError(name, error.ErrorData[0].Span);
+                }
             }
-            catch (SmbResponseException error) when (follow && error.Status == StoppedOnSymlink && error.ErrorData.Count != 0)
-            {
-                name = ResolveSymlinkError(name, error.ErrorData[0].Span);
-            }
+            throw new SmbInternalException("Too many levels of symbolic links");
         }
-        throw new SmbInternalException("Too many levels of symbolic links");
+        catch
+        {
+            tree.Connection.RefundFileLoan(borrowed);
+            throw;
+        }
     }
 
     private static async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action,

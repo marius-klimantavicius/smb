@@ -65,7 +65,8 @@ mkdir -p cmd/dialer-reconfiguration
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/dialer-reconfiguration_test.go" cmd/dialer-reconfiguration/
-GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialer(Reconfiguration|CreditRequests|LifecycleCreditRequests)$' -v -count=1 -timeout=20s
+GOTOOLCHAIN=go1.22.2 GOWORK=off go test -mod=readonly ./cmd/dialer-reconfiguration \
+  -run '^TestDialer(Reconfiguration|CreditRequests|LifecycleCreditRequests|FileCreditRequests)$' -v -count=1 -timeout=20s
 ```
 
 ### Credits for tree and session operations
@@ -74,7 +75,25 @@ TREE_CONNECT, TREE_DISCONNECT, LOGOFF, and file CLOSE send a credit charge of on
 
 The signed SMB 2.1 fixture caps the balance at one. The first TREE_CONNECT grants zero, so CREATE must use the existing credit. CREATE then grants zero and exhausts the balance. A subsequent CREATE waits and can be canceled without sending a frame or taking a message ID. CLOSE, TREE_DISCONNECT, and the next TREE_CONNECT all proceed with the empty balance. The second TREE_CONNECT grants one credit, which allows another CREATE. The balance is empty again for the second CLOSE, TREE_DISCONNECT, and LOGOFF. Both clients send message IDs 3 through 11, each with a charge of one. Their credit requests are `1, 2, 3, 4, 5, 5, 6, 7, 8`. On the managed `d48e5bd` base, the first CREATE stalled waiting for a grant. [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs) · [Go fixture](Reference/dialer-reconfiguration_test.go)
 
-The comparison covers ordinary synchronous replies. Two file credit differences remain visible in the source. Go compares each interim and final credit grant against the full request count. The managed client tracks the remaining request count after the first interim grant. Go also refunds the full loan when several file operations return an error, including a WRITE that receives an SMB error status. The managed client accounts for the grant on that authenticated response and refunds the unreturned loan on local cancellation. [Go receive accounting](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L732-L752) · [Go WRITE refund](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1655-L1690) · [Managed receive accounting](../../src/Smb.Client/ClientConnection.cs)
+### Credits for pending replies and file errors
+
+Two signed SMB 2.1 traces use a maximum local balance of two and advertise large MTU support. Both begin with TREE_CONNECT requesting one credit and receiving zero, followed by CREATE requesting two and receiving two. The peers check signatures, message IDs, credit requests, charges, file handles and I/O lengths through the public APIs. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs)
+
+| Trace | Operation | Message ID | Charge | Request | Reply grants |
+| --- | --- | ---: | ---: | ---: | --- |
+| Pending | First READ, with `STATUS_PENDING` and a successful final reply | 5 | 2 | 2 | 1 interim, 1 final |
+| Pending | Second READ, sent while the first is pending | 7 | 1 | 2 | 0 |
+| Pending | Third READ, sent after the first completes and completed before the second | 8 | 1 | 2 | 5 |
+| File errors | CREATE returns `STATUS_OBJECT_NAME_NOT_FOUND` | 5 | 1 | 1 | 0 |
+| File errors | READ returns `STATUS_END_OF_FILE` | 6 | 2 | 3 | 0 |
+| File errors | WRITE returns `STATUS_ACCESS_DENIED` | 8 | 2 | 5 | 1 |
+| File errors | READ succeeds with one byte | 10 | 2 | 6 | 0 |
+
+Both grants to the pending READ are compared with its original request of two. Each grant makes one credit available and adds one credit to the next request. Both clients deliver the three READ results to their respective callers. The managed consumer at `a4c272a` requested one credit on the second READ. The managed receiver continues to use the interim grant when calculating how much of a canceled request's loan to return. The existing cancellation fixture checks that a late reply leaves the next request's buffer and credits alone. [Pinned receive accounting](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L732-L752) · [Managed receive accounting](../../src/Smb.Client/ClientConnection.cs) · [Cancellation fixture](ResponseBufferTests.cs)
+
+The receiver applies the peer's grant and records any request shortfall. The file operation then refunds its loan before returning the error or handling EOF. The zero-grant CREATE and EOF cases leave two credits available for the next operation. The denied WRITE grants one and refunds its two-credit loan, and the next READ still uses at most two credits. That final short READ consumes both credits. A subsequent CREATE waits on the empty balance and can be canceled without sending a frame. The managed consumer at `a4c272a` sent the EOF READ with charge one and request two after the missing CREATE. [Pinned CREATE refunds](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L907-L977) · [Pinned READ refund](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1226-L1261) · [Pinned WRITE refund](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1655-L1690) · [Pinned balance cap](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L52-L76)
+
+The complete managed client and consumer suites passed on .NET SDK 10.0.114. Both new pinned Go traces passed 30 runs with the Go 1.22.2 race detector. The packaged example completed file I/O and cleanup on both hosts with the established LOGOFF results. [Packaged example runner](Reference/run-client-example.py) · [Recorded LOGOFF results](../../docs/go-smb2-internal-accounting.md#standalone-example-on-authenticated-loopback)
 
 ## Session logoff
 

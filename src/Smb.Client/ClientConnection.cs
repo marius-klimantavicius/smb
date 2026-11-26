@@ -225,6 +225,12 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
     }
 
+    internal void RefundFileLoan(ushort borrowed)
+    {
+        if (borrowed != 0)
+            credits.Grant(borrowed, 0);
+    }
+
     private async Task<Exception?> WriteRegisteredFrameAsync(byte[] frame)
     {
         try
@@ -473,7 +479,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                 if (!request.ReceivedPending)
                 {
                     request.RecordPending(header.AsyncId, header.Credit);
-                    credits.Grant(header.Credit, 0);
+                    credits.Grant(header.Credit, request.RequestedCredits);
                 }
                 return;
             }
@@ -483,13 +489,13 @@ internal sealed class ClientConnection : IAsyncDisposable
 
             if (invalid is not null)
             {
-                credits.Grant(request.UnreturnedLoan, request.UnreturnedRequest);
+                credits.Grant(request.UnreturnedLoan, request.ReceivedPending ? (ushort)0 : request.RequestedCredits);
                 request.Fail(invalid);
             }
             else
             {
-                credits.Grant(header.Credit, request.UnreturnedRequest);
-                request.Complete(header, packet, ownsPacket);
+                credits.Grant(header.Credit, request.RequestedCredits);
+                request.Complete(header, packet, ownsPacket, credits);
             }
         }
     }
@@ -527,11 +533,13 @@ internal sealed class ClientConnection : IAsyncDisposable
     private sealed class OutstandingRequest(
         ulong messageId, ushort command, uint treeId, ushort requested, ushort borrowed, Memory<byte> readBuffer, uint readLength)
     {
+        private readonly ushort borrowedCredits = borrowed;
+
         // A request's registry entry, credits, and borrowed caller buffer are retired under the same lock.
         internal object Gate { get; } = new();
         internal ulong MessageId { get; } = messageId;
         internal uint TreeId { get; } = treeId;
-        internal ushort UnreturnedRequest { get; private set; } = requested;
+        internal ushort RequestedCredits { get; } = requested;
         internal ushort UnreturnedLoan { get; private set; } = borrowed;
         internal bool ReceivedPending { get; private set; }
         internal ulong AsyncId { get; private set; }
@@ -542,7 +550,6 @@ internal sealed class ClientConnection : IAsyncDisposable
         {
             ReceivedPending = true;
             AsyncId = asyncId;
-            UnreturnedRequest = (ushort)Math.Max(0, UnreturnedRequest - credits);
             UnreturnedLoan = (ushort)Math.Max(0, UnreturnedLoan - credits);
         }
 
@@ -559,7 +566,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             readBuffer = default;
         }
 
-        internal void Complete(Header header, ReadOnlyMemory<byte> packet, bool ownsPacket)
+        internal void Complete(Header header, ReadOnlyMemory<byte> packet, bool ownsPacket, CreditAccount credits)
         {
             if (!readBuffer.IsEmpty && header.Command == command && header.Status == StatusSuccess)
             {
@@ -570,10 +577,11 @@ internal sealed class ClientConnection : IAsyncDisposable
                         throw Broken("read response");
 
                     data.CopyTo(readBuffer);
-                    Completion.TrySetResult(new ClientResponse(header, default, data.Length));
+                    Completion.TrySetResult(new ClientResponse(header, default, data.Length, borrowedCredits));
                 }
                 catch (SmbInvalidResponseException error)
                 {
+                    credits.Grant(borrowedCredits, 0);
                     Completion.TrySetException(error);
                 }
                 finally
@@ -584,7 +592,8 @@ internal sealed class ClientConnection : IAsyncDisposable
             else
             {
                 // The pipe frame can be released as soon as this method returns.
-                Completion.TrySetResult(new ClientResponse(header, ownsPacket ? packet : packet.ToArray()));
+                Completion.TrySetResult(new ClientResponse(header, ownsPacket ? packet : packet.ToArray(),
+                    BorrowedCredits: borrowedCredits));
             }
         }
     }
