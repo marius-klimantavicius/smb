@@ -417,6 +417,26 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
     }
 
+    /// <summary>Reads a symbolic link and returns its target and path error together.</summary>
+    /// <remarks>Share context cancellation returns a path error. Per-call cancellation during open
+    /// or the reparse query and local disposal failures throw through the same path as
+    /// <see cref="ReadLinkAsync"/>.</remarks>
+    public async Task<SmbReadLinkResult> ReadLinkWithResultAsync(string name,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return new(await ReadLinkAsync(name, cancellationToken).ConfigureAwait(false), null);
+        }
+        catch (SmbPathException error) when (
+            error.InnerException is not SmbResponseException { IsLocalTreeDisposal: true } &&
+            !CausedBy<ObjectDisposedException>(error) &&
+            !(cancellationToken.IsCancellationRequested && CausedBy<OperationCanceledException>(error)))
+        {
+            return new(string.Empty, error);
+        }
+    }
+
     public async Task CreateSymbolicLinkAsync(string target, string linkPath,
         CancellationToken cancellationToken = default)
     {
@@ -684,7 +704,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default)
     {
         if (tree.DisconnectState == SmbTree.State.Disposed)
-            throw new SmbResponseException(StatusNetworkNameDeleted);
+            throw new SmbResponseException(StatusNetworkNameDeleted) { IsLocalTreeDisposal = true };
         return tree.Connection.ExchangeAsync(command, packet, cancellation, tree.Id, tree.Flags,
             payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer);
     }

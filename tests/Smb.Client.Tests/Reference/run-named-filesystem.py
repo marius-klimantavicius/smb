@@ -284,8 +284,6 @@ def verify_context_error(go, managed, *, isolated):
             expect(expected["value"], 0, f"{call} position")
         if call == "readlink":
             expect(expected["value"], "", "Go readlink value")
-            # ReadLinkAsync throws on error, so no string is returned to the caller.
-            expected = {**expected, "value": None}
         expect(managed_cases[call], expected, call)
 
     if not isolated:

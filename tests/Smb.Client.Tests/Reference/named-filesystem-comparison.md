@@ -37,14 +37,14 @@ The full replay compares memory residue by name and disk residue by the local sn
 
 ## Isolated `TestContextError` replay
 
-The previous live mapping checked only the canceled `Create("aaa")`. The other 13 named cases already had paired live mappings, including their later assertions on Samba. The focused replay adds the rest of `TestContextError` using the managed client at `c452a86` and the verified Go v1.1.0 source. It records the values discarded by the pinned test while retaining its assertions and call order. Both clients used SMB 3.0 with NTLM on disposable shares served by the managed disk host and Samba 4.22.10. [Managed checks](../ContextErrorReferenceTests.cs)
+The previous live mapping checked only the canceled `Create("aaa")`. The other 13 named cases already had paired live mappings, including their later assertions on Samba. The focused replay adds the rest of `TestContextError` and records the values discarded by the pinned test while retaining its assertions and call order. Both clients use SMB 3.0 with NTLM on disposable shares served by the managed disk host and Samba 4.22.10. The first replay at `c452a86` recorded the exception from `ReadLinkAsync`. The current replay records the target and error from `ReadLinkWithResultAsync`. [Managed checks](../ContextErrorReferenceTests.cs)
 
 | Observation | Result |
 | --- | --- |
 | Error identity | Five unwrapped context errors, two link errors (`rename` and `symlink` from `aaa` to `bbb`), and 32 path errors. Each had the ordinary canceled cause and a false timeout flag. The exact messages, operation labels and paths matched. |
 | Path and operation labels | Share path errors named `aaa`. Handle errors named the empty path after opening `.`. `Create`, `Open`, `OpenFile`, `ReadDir`, `ReadFile` and `WriteFile` reported `open`. `Lstat`, `Stat` and `RemoveAll` reported `stat`. |
 | Counts and positions | Both reads and both stream copies returned `0`. The three writes and end-relative seek returned `-1` with their errors. The three beginning-relative seeks succeeded at `0`. |
-| Absent values | Whole-file read and both handle directory queries had nil or null results. Go `Readlink` returned an empty string with the error. Managed `ReadLinkAsync` threw the matching path exception. |
+| Absent values | Whole-file read and both handle directory queries had nil or null results. Both readlink calls returned an empty string with the matching `readlink` path error. |
 | Requests and cleanup | The second TCP connection carried no SMB frames. The authenticated connection carried the setup, two mounts, and a single successful root `CREATE`. The canceled calls sent no requests. Both clients received success replies for two tree disconnects and LOGOFF. Managed `DisposeAsync` also sent a successful `CLOSE`. The pinned Go test left the handle for tree teardown. The share snapshots were empty after both runs. |
 
 The live replay uses managed result APIs where they expose the value alongside the error. The existing loopback coverage verifies exception-throwing calls, and the dial tests cover transport ownership and in-flight cancellation. The full named replay retained the recorded outcomes on all four project backends and on Samba. [Offline cancellation](../DeadlineTests.cs) · [Offline dial checks](../DialTransportOwnershipTests.cs)

@@ -36,7 +36,8 @@ internal static class ContextErrorReferenceTests
         await CaptureAsync("readdir", () => view.ReadDirectoryAsync("aaa"));
         SmbReadFileResult readFile = await view.ReadFileWithResultAsync("aaa");
         Record("readfile", readFile.Data, readFile.Error);
-        await CaptureAsync("readlink", () => view.ReadLinkAsync("aaa"));
+        SmbReadLinkResult readLink = await view.ReadLinkWithResultAsync("aaa");
+        Record("readlink", readLink.Target, readLink.Error);
         await CaptureAsync("remove", () => view.RemoveAsync("aaa"));
         await CaptureAsync("removeall", () => view.RemoveAllAsync("aaa"));
         await CaptureAsync("rename", () => view.RenameAsync("aaa", "bbb"));

@@ -38,6 +38,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(token => TestGrantedTransactWindowAsync(token, useNegotiatedFileOutputSizes: true),
             $"{nameof(TestGrantedTransactWindowAsync)} with negotiated output sizes");
         await RunScenarioAsync(TestNegotiatedFileOutputBufferBoundsAsync);
+        await RunScenarioAsync(TestReadLinkResultAsync);
         await RunScenarioAsync(TestWriteFileRetriesAsync);
         await RunScenarioAsync(TestCanceledSequentialIoAsync);
         await RunScenarioAsync(TestTransportEofAsync);

@@ -39,6 +39,8 @@ public sealed class SmbResponseException(uint status, IReadOnlyList<ReadOnlyMemo
     public uint Status { get; set; } = status;
     public IReadOnlyList<ReadOnlyMemory<byte>> ErrorData { get; } = errorData ?? [];
     public override string Message => $"response error: {SmbStatus.GetMessage(Status)}";
+
+    internal bool IsLocalTreeDisposal { get; init; }
 }
 
 public sealed class SmbAlreadyExistsException(uint status) : IOException("file already exists")
