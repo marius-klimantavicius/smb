@@ -134,6 +134,156 @@ func TestFileCloseDuringRead(t *testing.T) {
 	}
 }
 
+func TestFileCloseBetweenChunks(t *testing.T) {
+	const start, chunkSize = 1, 2
+	const originalData, writeData = "abcde", "WXYZ"
+	for _, test := range []struct {
+		name         string
+		operation    string
+		closeStatus  erref.NtStatus
+		wantCount    int
+		wantPosition int64
+		wantData     string
+	}{
+		{"read/closed", "read", 0, 0, 1, "bc.."},
+		{"read/close-denied", "read", erref.STATUS_ACCESS_DENIED, 4, 5, "bcde"},
+		{"write/closed", "write", 0, -1, 0, "aWXde"},
+		{"write/close-denied", "write", erref.STATUS_ACCESS_DENIED, 4, 5, "aWXYZ"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture, err := os.CreateTemp(t.TempDir(), "remote-*.bin")
+			check(err)
+			defer fixture.Close()
+			_, err = fixture.WriteString(originalData)
+			check(err)
+
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			deadline := time.Now().Add(5 * time.Second)
+			check(client.SetDeadline(deadline))
+			check(server.SetDeadline(deadline))
+			openedID := make(chan *w.FileId, 1)
+			go func() {
+				handshakeWithIOLimit(server, chunkSize)
+				openedID <- serveOpen(server)
+			}()
+
+			dialer := smb.Dialer{MaxCreditBalance: 1, Negotiator: smb.Negotiator{SpecifiedDialect: w.SMB210},
+				Initiator: &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"}}
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			opened, err := share.OpenFile(file, os.O_RDWR, 0)
+			check(err)
+			id := <-openedID
+			_, err = opened.Seek(start, io.SeekStart)
+			check(err)
+
+			type ioResult struct {
+				count int
+				err   error
+			}
+			result := make(chan ioResult, 1)
+			buffer := []byte("....")
+			transfer := opened.Read
+			if test.operation == "write" {
+				transfer = opened.Write
+				buffer = []byte(writeData)
+			}
+			go func() {
+				count, err := transfer(buffer)
+				result <- ioResult{count, err}
+			}()
+
+			nextID, nextStatus := *id, erref.NtStatus(0)
+			if test.closeStatus == 0 {
+				nextID, nextStatus = w.FileId{}, erref.STATUS_INVALID_HANDLE
+			}
+			for chunk, offset := range []int64{start, start + chunkSize} {
+				requestID, status := *id, erref.NtStatus(0)
+				if chunk == 1 {
+					requestID, status = nextID, nextStatus
+				}
+				var packet w.PacketCodec
+				var data []byte
+				if test.operation == "read" {
+					packet = receiveFileCloseRead(server, uint64(offset), requestID)
+				} else {
+					packet = receive(server, w.SMB2_WRITE)
+					write := w.WriteRequestDecoder(packet.Data())
+					if write.IsInvalid() || write.Offset() != uint64(offset) || write.Length() != chunkSize ||
+						*write.FileId().Decode() != requestID {
+						t.Fatalf("expected %d-byte WRITE at %d with file ID %v", chunkSize, offset, requestID)
+					}
+					data = packet[write.DataOffset():][:write.Length()]
+					if want := writeData[chunk*chunkSize:][:chunkSize]; string(data) != want {
+						t.Fatalf("WRITE at %d has data %q, want %q", offset, data, want)
+					}
+				}
+				if chunk == 0 {
+					// Wait for Close to return before letting the transfer issue its next request.
+					closed := make(chan error, 1)
+					go func() { closed <- opened.Close() }()
+					serveCloseHandle(server, id, test.closeStatus)
+					if err := <-closed; test.closeStatus == 0 {
+						check(err)
+					} else if cause := closeCause(t, err); cause != os.ErrPermission {
+						t.Fatalf("expected permission denied, got %v", cause)
+					}
+				}
+				switch {
+				case status != 0:
+					reply(server, packet, 1, status, &w.ErrorResponse{})
+				case test.operation == "read":
+					replyFileCloseRead(server, packet, fixture, offset)
+				default:
+					_, err := fixture.WriteAt(data, offset)
+					check(err)
+					reply(server, packet, 1, 0, &w.WriteResponse{Count: chunkSize})
+				}
+			}
+
+			outcome := <-result
+			if outcome.count != test.wantCount {
+				t.Fatalf("%s returned %d, %v, want count %d", test.operation, outcome.count, outcome.err, test.wantCount)
+			}
+			if nextStatus == 0 {
+				check(outcome.err)
+			} else if path, ok := outcome.err.(*os.PathError); !ok || path.Op != test.operation || path.Path != file {
+				t.Fatalf("expected %s path error for %s, got %v", test.operation, file, outcome.err)
+			} else if cause, ok := path.Err.(*smb.ResponseError); !ok || cause.Code != uint32(nextStatus) {
+				t.Fatalf("expected STATUS_INVALID_HANDLE, got %v", path.Err)
+			}
+			if position, err := opened.Seek(0, io.SeekCurrent); position != test.wantPosition || err != nil {
+				t.Fatalf("position = %d, %v, want %d", position, err, test.wantPosition)
+			}
+			actualData := buffer
+			if test.operation == "write" {
+				actualData, err = os.ReadFile(fixture.Name())
+				check(err)
+			}
+			if string(actualData) != test.wantData {
+				t.Fatalf("data = %q, want %q", actualData, test.wantData)
+			}
+			t.Logf("second chunk file ID %x:%x at offset %d, count %d, position %d, data %q, error %v",
+				nextID.Persistent, nextID.Volatile, start+chunkSize, outcome.count, test.wantPosition, actualData, outcome.err)
+
+			if test.closeStatus != 0 {
+				closed := make(chan error, 1)
+				go func() { closed <- opened.Close() }()
+				serveCloseHandle(server, id, 0)
+				check(<-closed)
+			}
+			unmounted := make(chan error, 1)
+			go func() { unmounted <- share.Umount() }()
+			reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+			check(<-unmounted)
+		})
+	}
+}
+
 func receiveFileCloseRead(conn net.Conn, offset uint64, id w.FileId) w.PacketCodec {
 	packet := receive(conn, w.SMB2_READ)
 	read := w.ReadRequestDecoder(packet.Data())
