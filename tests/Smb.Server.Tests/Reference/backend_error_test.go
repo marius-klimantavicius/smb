@@ -62,6 +62,10 @@ type portMetadataHandle struct {
 
 func (handle portMetadataHandle) Stat(ctx context.Context) (vfs.FileInfo, error) {
 	info, err := handle.Handle.Stat(ctx)
+	info.Attributes = 0x03 // Supply read-only and hidden independently of the handle type.
+	if info.IsDir {
+		info.Size = 0x100000002
+	}
 	info.CreationTime, info.LastAccess, info.LastWrite, info.ChangeTime =
 		handle.times[0], handle.times[1], handle.times[2], handle.times[3]
 	return info, err
@@ -71,6 +75,9 @@ func TestPortBackendMetadataAndRead(t *testing.T) {
 	root := t.TempDir()
 	const name = "ordinary.txt"
 	if err := os.WriteFile(filepath.Join(root, name), []byte("abc"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "folder"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	local, err := vfs.NewLocalBackend(root)
@@ -120,5 +127,32 @@ func TestPortBackendMetadataAndRead(t *testing.T) {
 	send(buildRead(session, tree, id, 3, 8), wire.StatusEndOfFile)
 	send(buildRead(session, tree, id, 0, 0), wire.StatusEndOfFile)
 	checkMetadata(send(buildQueryInfo(session, tree, id, wire.FileBasicInfoClass), wire.StatusSuccess))
-	checkMetadata(send(buildClose(session, tree, id), wire.StatusSuccess))
+	checkClose := func(id [16]byte, requestFlags, responseFlags uint16, size uint64, attributes uint32) {
+		t.Helper()
+		request := buildClose(session, tree, id)
+		endian.PutUint16(request[wire.HeaderSize+2:], requestFlags)
+		got := send(request, wire.StatusSuccess)
+		want := make([]byte, 60)
+		endian.PutUint16(want, 60)
+		endian.PutUint16(want[2:], responseFlags)
+		for i, timestamp := range times {
+			endian.PutUint64(want[8+i*8:], wire.TimeToFiletime(timestamp))
+		}
+		endian.PutUint64(want[40:], size)
+		endian.PutUint64(want[48:], size)
+		endian.PutUint32(want[56:], attributes)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("CLOSE flags=%#x: got %x, want %x", requestFlags, got, want)
+		}
+		t.Logf("CLOSE flags=%#04x body=%x", requestFlags, got)
+	}
+	checkClose(id, 0, 0, 3, 0x20)
+	opened := send(buildCreate(session, tree, name, wire.FileOpen), wire.StatusSuccess)
+	checkClose([16]byte(opened[64:80]), wire.CloseFlagPostQueryAttrib, 1, 3, 0x20)
+	for _, flags := range []uint16{0x8000, 0x8001} {
+		request := buildCreate(session, tree, "folder", wire.FileOpen)
+		endian.PutUint32(request[wire.HeaderSize+40:], wire.FileDirectoryFile)
+		opened := send(request, wire.StatusSuccess)
+		checkClose([16]byte(opened[64:80]), flags, flags&1, 0x100000002, 0x10)
+	}
 }

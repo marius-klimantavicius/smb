@@ -12,6 +12,8 @@ The client observes `STATUS_ACCESS_DENIED` for an application-specific open fail
 
 The metadata and READ fixture wraps a disposable disk file. Both servers send the wrapper's four edited timestamps in CREATE, QUERY_INFO, and CLOSE. A read for eight bytes starting at offset one returns `bc` with a two-byte count. A read at the end of the file and a zero-length read both return `STATUS_END_OF_FILE`. The managed fixture verifies that the server invokes `ReadWithResult` for each request. At managed revision `151cda4`, the inherited exact timestamps took precedence over the wrapper's edits and the server called its count-only method. Run the managed fixture with `dotnet run --project tests/Smb.Server.Tests -c Release`. [Managed fixture](../BackendContract.cs)
 
+The same Go test prints four 60-byte CLOSE bodies, which the managed fixture checks byte for byte. Both servers return the four timestamps and both 64-bit sizes with or without the post-query flag. Request flags `0x0000`, `0x0001`, `0x8000` and `0x8001` produce response flags `0`, `1`, `0` and `1`. The wrapper supplies read-only and hidden attributes (`0x03`) for both handles. The file response reports archive (`0x20`) and size 3. The directory response reports directory (`0x10`) and the wrapper's size of 4,294,967,298. The four reserved bytes are zero in every response.
+
 ## Listener and logging
 
 Copy `listener_logging_test.go` into `smb/server` in the pinned checkout and run:

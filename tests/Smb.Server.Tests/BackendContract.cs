@@ -21,6 +21,7 @@ internal static class BackendContract
         string path = Path.Combine(scratch.Path, "ordinary.txt");
         File.WriteAllText(path, "abc");
         File.SetLastWriteTimeUtc(path, Modified.UtcDateTime);
+        Directory.CreateDirectory(Path.Combine(scratch.Path, "folder"));
         var backend = new Backend(new LocalBackend(scratch.Path));
         await using var server = new SmbServer(new SmbServerOptions
         {
@@ -47,8 +48,30 @@ internal static class BackendContract
 
         var query = await client.QueryInfoAsync(id, InfoFile, FileBasicInfoClass, 40);
         CheckMetadata(query.Body[8..]);
-        var closed = await client.CloseAsync(id);
-        CheckMetadata(closed.Body[8..]);
+
+        // These 60-byte bodies come from TestPortBackendMetadataAndRead in the pinned Go server.
+        const string times = "800082df561ed90180060c7c283dda01804ccf9f283dda01809292c3283dda01";
+        const string fileSizesAndAttributes = "0300000000000000030000000000000020000000";
+        const string directorySizesAndAttributes = "0200000001000000020000000100000010000000";
+        await CheckCloseAsync(id, 0, "3c00000000000000" + times + fileSizesAndAttributes);
+        var reopened = await client.CreateAsync("ordinary.txt", FileOpen);
+        await CheckCloseAsync(new WireId(reopened.Body[64..80]), CloseFlagPostQueryAttrib,
+            "3c00010000000000" + times + fileSizesAndAttributes);
+        var directory = await client.CreateAsync("folder", FileOpen, FileDirectoryFile);
+        await CheckCloseAsync(new WireId(directory.Body[64..80]), 0x8000,
+            "3c00000000000000" + times + directorySizesAndAttributes);
+        directory = await client.CreateAsync("folder", FileOpen, FileDirectoryFile);
+        await CheckCloseAsync(new WireId(directory.Body[64..80]), 0x8001,
+            "3c00010000000000" + times + directorySizesAndAttributes);
+
+        async Task CheckCloseAsync(WireId fileId, ushort flags, string expected)
+        {
+            byte[] request = Peer.CloseBody(fileId);
+            WriteUInt16LittleEndian(request.AsSpan(2), flags);
+            var reply = await client.SendAsync(CmdClose, request);
+            if (!reply.Body.SequenceEqual(Convert.FromHexString(expected)))
+                throw new InvalidOperationException($"CLOSE flags 0x{flags:x4} returned {Convert.ToHexString(reply.Body)}, expected {expected}.");
+        }
     }
 
     private static void CheckMetadata(ReadOnlySpan<byte> times)
@@ -92,7 +115,12 @@ internal static class BackendContract
                 {
                     ChangeTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(Modified))
                 };
-                return info with { CreationTime = CreatedAt, LastAccess = AccessedAt, LastWrite = WrittenAt, ChangeTime = ChangedAt };
+                return info with
+                {
+                    Attributes = 0x03,
+                    Size = info.IsDir ? 0x100000002 : info.Size,
+                    CreationTime = CreatedAt, LastAccess = AccessedAt, LastWrite = WrittenAt, ChangeTime = ChangedAt
+                };
             }
         }
     }
