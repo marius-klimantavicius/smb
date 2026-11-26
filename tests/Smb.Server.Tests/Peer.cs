@@ -10,25 +10,25 @@ using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
-internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
+internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = null) : IAsyncDisposable
 {
-    private readonly CancellationTokenSource timeout = new(TimeSpan.FromSeconds(8));
+    private readonly CancellationTokenSource timeout = new(lifetime ?? TimeSpan.FromSeconds(8));
     private ulong messageId;
 
     public ulong SessionId { get; set; }
     public uint TreeId { get; set; }
     public SmbSigner? Signer { get; set; }
 
-    public static Task<Peer> ConnectAsync(SmbServer server) =>
-        ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."));
+    public static Task<Peer> ConnectAsync(SmbServer server, TimeSpan? lifetime = null) =>
+        ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."), lifetime);
 
-    public static async Task<Peer> ConnectAsync(EndPoint endpoint)
+    public static async Task<Peer> ConnectAsync(EndPoint endpoint, TimeSpan? lifetime = null)
     {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
             await socket.ConnectAsync(endpoint);
-            return new Peer(new DirectTcpConnection(socket, DirectTcpRole.Client));
+            return new Peer(new DirectTcpConnection(socket, DirectTcpRole.Client), lifetime);
         }
         catch
         {
@@ -37,9 +37,9 @@ internal sealed class Peer(DirectTcpConnection transport) : IAsyncDisposable
         }
     }
 
-    public static async Task<Peer> ConnectGuestAsync(SmbServer server)
+    public static async Task<Peer> ConnectGuestAsync(SmbServer server, TimeSpan? lifetime = null)
     {
-        var client = await ConnectAsync(server);
+        var client = await ConnectAsync(server, lifetime);
         try
         {
             await client.NegotiateAsync(DialectSMB302);

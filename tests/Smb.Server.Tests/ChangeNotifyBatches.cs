@@ -35,7 +35,8 @@ internal static class ChangeNotifyBatches
             Authentication = GuestAuthentication.CreateFactory()
         });
         _ = server.ListenAndServeAsync();
-        await using var client = await Peer.ConnectGuestAsync(server);
+        // The batches share one peer and queue thousands of watches across seven polling rounds.
+        await using var client = await Peer.ConnectGuestAsync(server, TimeSpan.FromSeconds(30));
         await client.TreeConnectAsync("share");
         var directory = new WireId((await client.CreateAsync("", FileOpen)).Body[64..80]);
 
