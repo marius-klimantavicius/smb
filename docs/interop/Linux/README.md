@@ -6,6 +6,8 @@ The Phase 5 Linux kernel CIFS guest completed signed SMB 3.0.2 file operations a
 
 The 2026-11-26 rerun reproduced the shared kernel and Kerberos failures and verified signed and encrypted NTLMv2 transfers with libsmb2. It also found and fixed the signing-mode mismatch that prevented `smbclient` from finishing the required-signing tree connection on C#. [Rerun results and commands](release-gates.md)
 
+The rerun at `0cd490b` exercised explicit FLUSH, handle and path metadata, rename, and delete across kernel CIFS, `smbclient`, and libsmb2 with signed and encrypted NTLMv2. [File operation results and transfer hashes](file-service-0cd490b.md)
+
 ## Builds and fixture
 
 | Component | Version or source |

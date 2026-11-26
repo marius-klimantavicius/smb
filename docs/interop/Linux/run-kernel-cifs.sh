@@ -2,18 +2,23 @@
 # Run the Linux CIFS client in a diskless KVM guest.
 set -euo pipefail
 
-if (($# < 2 || $# > 3)) || [[ ${3:-} != "" && ${3:-} != --matched-signing ]]; then
-    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE [--matched-signing]" >&2
+if (($# < 2 || $# > 3)); then
+    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE [--matched-signing|--encrypted]" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(git -C "$here" rev-parse --show-toplevel)
 candidate=$(git -C "$repo" rev-parse --verify "$1^{commit}")
 samba_image=$2
-managed_signing=(--require-signing)
-if [[ ${3:-} == --matched-signing ]]; then
-    managed_signing=()
-fi
+host_mode=ntlm-auth
+managed_signing=()
+protection=sign
+case ${3:-} in
+    "") managed_signing=(--require-signing) ;;
+    --matched-signing) ;;
+    --encrypted) host_mode=encrypted; protection=encrypt ;;
+    *) echo "Unknown profile: $3" >&2; exit 2 ;;
+esac
 release=6.8.0-138-generic
 go_pin=d07dc723a2926177b4bc20c806d95cb2c3b1c70a
 export GOTOOLCHAIN=go1.26.0
@@ -22,7 +27,7 @@ container="kernel-cifs-${fixture##*.}"
 pids=()
 samba_started=false
 ports_started=false
-ports='( sport = :31145 or sport = :32145 or sport = :33145 or sport = :31146 or sport = :32146 or sport = :33146 )'
+ports='( sport = :31145 or sport = :32145 or sport = :30145 or sport = :31146 or sport = :32146 or sport = :30146 )'
 
 cleanup() {
     local result=$?
@@ -111,7 +116,7 @@ with zipfile.ZipFile(module["Zip"]) as archive:
 print(Path(sys.argv[3]) / f'{module["Path"]}@{module["Version"]}')
 PY
 )
-(cd "$go_source" && go mod verify && CGO_ENABLED=0 go build -trimpath -o "$fixture/go-host" ./examples/ntlm-auth)
+(cd "$go_source" && go mod verify && CGO_ENABLED=0 go build -trimpath -o "$fixture/go-host" "./examples/$host_mode")
 
 echo "C# $candidate"
 echo ".NET SDK $(dotnet --version)"
@@ -128,7 +133,7 @@ guest="$fixture/guest"
 mkdir -p "$guest"/{bin,dev,etc,mnt/smb,modules,proc,sys,tmp}
 install -m 755 "$here/kernel-cifs-init.sh" "$guest/init"
 install -m 755 "$(command -v busybox)" "$guest/bin/busybox"
-for applet in awk cat cmp cp dmesg grep hostname insmod ip ls mount poweroff rm rmmod sed sha256sum sleep timeout umount uname; do
+for applet in awk cat cmp cp dmesg grep hostname insmod ip ls mount mv poweroff rm rmmod sed sha256sum sleep stat sync timeout umount uname; do
     ln -s busybox "$guest/bin/$applet"
 done
 helper="$fixture/cifs-utils/sbin/mount.cifs"
@@ -142,6 +147,7 @@ ln -s /proc/mounts "$guest/etc/mtab"
 umask 077
 printf 'username=alice\ndomain=WORKGROUP\npassword=secret\n' >"$guest/credentials"
 sed 's/password=.*/password=wrong-fixture-password/' "$guest/credentials" >"$guest/bad-credentials"
+printf '%s\n' "$protection" >"$guest/protection"
 python3 -c 'import sys; sys.stdout.buffer.write(bytes(range(256)) * 8192)' >"$guest/payload.bin"
 for module in nls_utf8 cmac ccm cifs; do
     modprobe -S "$release" --show-depends "$module"
@@ -195,6 +201,9 @@ path = /tmp/control/share
 read only = no
 valid users = alice
 CONF
+if [ "$1" = encrypt ]; then
+    printf 'smb encrypt = required\n' >>/tmp/control/smb.conf
+fi
 printf 'secret\nsecret\n' | smbpasswd -c /tmp/control/smb.conf -s -a alice
 smbd -F --no-process-group --debug-stdout -d 1 -s /tmp/control/smb.conf &
 exec python3 -u - <<'PY'
@@ -241,13 +250,13 @@ fi
 ports_started=true
 "$fixture/go-host" -addr 127.0.0.1:31145 -dir "$fixture/go-share" >"$fixture/go.log" 2>&1 &
 pids+=("$!")
-dotnet "$fixture/csharp-bin/Smb.Host.dll" ntlm-auth --addr 127.0.0.1:32145 \
+dotnet "$fixture/csharp-bin/Smb.Host.dll" "$host_mode" --addr 127.0.0.1:32145 \
     --dir "$fixture/cs-share" --dialect 0302 "${managed_signing[@]}" >"$fixture/cs.log" 2>&1 &
 pids+=("$!")
 # Use a separate disposable mount and network namespace for smbd and its passdb.
 docker run -d --network none --name "$container" \
     --mount "type=bind,src=$fixture/samba,dst=/fixture" --entrypoint /bin/sh \
-    "$samba_image" /fixture/start.sh >/dev/null
+    "$samba_image" /fixture/start.sh "$protection" >/dev/null
 samba_started=true
 echo "Samba image $(docker image inspect "$samba_image" --format '{{.Id}}')"
 docker exec "$container" dpkg-query -W samba
@@ -259,13 +268,13 @@ if [[ ! -S $fixture/samba/smb.sock ]]; then
     docker logs "$container"
     exit 1
 fi
-socat TCP-LISTEN:33145,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$fixture/samba/smb.sock" >"$fixture/relay.log" 2>&1 &
+socat TCP-LISTEN:30145,bind=127.0.0.1,reuseaddr,fork "UNIX-CONNECT:$fixture/samba/smb.sock" >"$fixture/relay.log" 2>&1 &
 pids+=("$!")
 python3 "$here/observe.py" --bind 127.0.0.1 --live \
-    31146:127.0.0.1:31145 32146:127.0.0.1:32145 33146:127.0.0.1:33145 >"$fixture/wire.log" 2>&1 &
+    31146:127.0.0.1:31145 32146:127.0.0.1:32145 30146:127.0.0.1:30145 >"$fixture/wire.log" 2>&1 &
 pids+=("$!")
 
-for port in 31145 32145 33145 31146 32146 33146; do
+for port in 31145 32145 30145 31146 32146 30146; do
     for ((attempt=0; attempt<50; attempt++)); do
         [[ -n $(ss -ltnH "sport = :$port") ]] && break
         sleep 0.1
@@ -280,7 +289,7 @@ echo "=== Guest kernel mount probes ==="
 network=user,id=fixture,restrict=on
 network+=,guestfwd=tcp:10.0.2.100:1445-cmd:nc\ -N\ 127.0.0.1\ 31146
 network+=,guestfwd=tcp:10.0.2.101:1445-cmd:nc\ -N\ 127.0.0.1\ 32146
-network+=,guestfwd=tcp:10.0.2.102:1445-cmd:nc\ -N\ 127.0.0.1\ 33146
+network+=,guestfwd=tcp:10.0.2.102:1445-cmd:nc\ -N\ 127.0.0.1\ 30146
 timeout --kill-after=5s 180 qemu-system-x86_64 -accel kvm -nodefaults -no-reboot \
     -display none -monitor none -serial stdio -m 256 -smp 1 \
     -kernel "$kernel" -initrd "$fixture/initramfs.cpio.gz" \
@@ -291,13 +300,13 @@ echo "=== Kernel guest SMB headers ==="
 cp "$fixture/wire.log" "$fixture/guest-wire.log"
 cat "$fixture/guest-wire.log"
 wire_lines=$(wc -l <"$fixture/guest-wire.log")
-echo "=== Signed smbclient tree controls ==="
+echo "=== smbclient tree controls ($protection) ==="
 client="$fixture/smbclient/usr/bin/smbclient"
 "$client" --version
-for endpoint in Go:31146 CSharp:32146 Samba:33146; do
+for endpoint in Go:31146 CSharp:32146 Samba:30146; do
     echo "${endpoint%:*}"
     if timeout 15 "$client" //127.0.0.1/share -p "${endpoint#*:}" \
-        -s /dev/null -A "$guest/credentials" --use-kerberos=off --client-protection=sign \
+        -s /dev/null -A "$guest/credentials" --use-kerberos=off --client-protection="$protection" \
         -m SMB3_02 --option='client min protocol=SMB3_02' -c 'quit'; then
         echo "smbclient tree passed"
     else
@@ -323,9 +332,14 @@ grep -q '^guest checks complete$' "$fixture/guest.log"
 grep -q '^RESULT Samba pass$' "$fixture/guest.log"
 grep -q '^RESULT Go ' "$fixture/guest.log"
 grep -q '^RESULT CSharp ' "$fixture/guest.log"
-grep -q '^33146:.* response: SESSION_SETUP signed=False status=0xc000006d$' "$fixture/guest-wire.log"
-for command in TREE_CONNECT CREATE WRITE READ SET_INFO; do
-    grep -q "^33146:.* request: $command signed=True" "$fixture/guest-wire.log"
-    grep -q "^33146:.* response: $command signed=True status=0x00000000" "$fixture/guest-wire.log"
-done
+grep -q '^30146:.* response: SESSION_SETUP signed=False status=0xc000006d$' "$fixture/guest-wire.log"
+if [[ $protection == encrypt ]]; then
+    grep -q '^30146:.* request: ENCRYPTED_TRANSFORM$' "$fixture/guest-wire.log"
+    grep -q '^30146:.* response: ENCRYPTED_TRANSFORM$' "$fixture/guest-wire.log"
+else
+    for command in TREE_CONNECT CREATE WRITE FLUSH READ QUERY_INFO SET_INFO; do
+        grep -q "^30146:.* request: $command signed=True" "$fixture/guest-wire.log"
+        grep -q "^30146:.* response: $command signed=True status=0x00000000" "$fixture/guest-wire.log"
+    done
+fi
 "$backends_empty"

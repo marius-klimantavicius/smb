@@ -19,19 +19,32 @@ mount.cifs -V
 printf 'Guest CIFS module version '
 cat /sys/module/cifs/version
 sha256sum /payload.bin
+protection=$(cat /protection)
+mount_options=port=1445,vers=3.02,sec=ntlmsspi,cache=none,nosharesock,nodfs
+if [ "$protection" = encrypt ]; then
+    mount_options=$mount_options,seal
+fi
 
 mount_probe() {
     timeout 20 mount.cifs "//$address/share" /mnt/smb \
-        -o "credentials=$1,port=1445,vers=3.02,sec=ntlmsspi,cache=none,nosharesock,nodfs"
+        -o "credentials=$1,$mount_options"
 }
 
 file_probe() {
     cp /payload.bin /mnt/smb/probe.bin || { echo "create/write failed"; return 1; }
     echo "create/write passed"
+    sync /mnt/smb/probe.bin || { echo "flush failed"; return 1; }
+    echo "flush passed"
     cat /mnt/smb/probe.bin >/readback.bin || { echo "read failed"; return 1; }
     cmp /payload.bin /readback.bin || { echo "byte comparison failed"; return 1; }
     sha256sum /readback.bin
-    rm /mnt/smb/probe.bin || { echo "remove failed"; return 1; }
+    size=$(stat -c '%s' /mnt/smb/probe.bin) || { echo "stat failed"; return 1; }
+    test "$size" = 2097152 || { echo "unexpected file size: $size"; return 1; }
+    echo "stat passed (size=$size)"
+    mv /mnt/smb/probe.bin /mnt/smb/renamed.bin || { echo "rename failed"; return 1; }
+    test ! -e /mnt/smb/probe.bin || { echo "original name still exists"; return 1; }
+    echo "rename passed"
+    rm /mnt/smb/renamed.bin || { echo "remove failed"; return 1; }
     listing=$(ls -A /mnt/smb) || { echo "listing after removal failed"; return 1; }
     test -z "$listing" || { echo "share still contains: $listing"; return 1; }
     echo "remove and empty listing passed"
