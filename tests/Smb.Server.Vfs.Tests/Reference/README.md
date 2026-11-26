@@ -113,6 +113,27 @@ On Linux with `statx`, the managed listing retains native filename bytes when th
 
 A native Linux i386 probe at `919a0c0` checked the glibc 2.39 `readdir64` record offsets and reopened each of the four SMB disk fixture files by its original name bytes. The pinned Go VFS fixture also passed under `GOARCH=386`. Managed execution covered Linux x64. Darwin x64 and arm64 passed managed publishing and Go cross-compilation. Native APFS execution remains open.
 
+## Native macOS VFS
+
+Run the cases on Intel and Apple silicon with the respective native process architectures. Choose a writable APFS directory, make a disposable scratch directory there, and use its physical path. The local backend rejects symbolic links above the share root, so use `/private/var/...` when macOS reports a temporary path under `/var/...`.
+
+```sh
+scratch=$(mktemp -d "$TMPDIR/smb-platform.XXXXXXXX")
+export TMPDIR=$(cd "$scratch" && pwd -P)
+sw_vers
+uname -m
+diskutil info "$(df "$TMPDIR" | awk 'END { print $1 }')"
+```
+
+From this repository's root, run `dotnet run --project tests/Smb.Server.Vfs.Tests -c Release` or execute the staged self-contained `Smb.Server.Vfs.Tests` apphost for the architecture. In the pinned Go checkout with `ordinary_operations_test.go` and `directory_mutation_test.go` copied into `smb/vfs`, run the following.
+
+```sh
+GOTOOLCHAIN=go1.26.0 go env GOHOSTARCH GOARCH
+GOTOOLCHAIN=go1.26.0 go test -count=1 -v -run '^TestPort(LocalPartialTimestamps|DirectoryEntryMetadataTiming)$' ./smb/vfs
+```
+
+Save both outputs. The managed timestamp check prints process architecture and the stored mtime after verifying preservation across access-only and creation-only updates and agreement between handle stat and the listing. Compare the exact stored mtime to Go for the requested `1704164645.123456789` and record any precision loss. Both runners print names and sizes for the two enumeration passes. The managed directory replacement and ancestor redirection checks also exercise Darwin `fstat` and `fstatat`. [Recheck and outstanding native evidence](../../../docs/interop/smb-platform-0cd490b.md#recheck-at-bc01904)
+
 ## Filesystem search pattern fixtures
 
 The C# VFS runner reads `file-pattern.json`. From this directory, verify its expected results against the Go standard library on the current OS.

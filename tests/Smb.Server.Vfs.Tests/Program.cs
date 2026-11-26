@@ -464,6 +464,8 @@ static void TimestampPrecision()
         if (OperatingSystem.IsLinux())
             Check(initial.Nanoseconds == 123456789);
         CheckPartialUpdates(diskHandle, initial);
+        Console.WriteLine(FormattableString.Invariant(
+            $"{System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} mtime before and after both partial updates = {initial.UnixSeconds}.{initial.Nanoseconds:D9}"));
     }
 
     if (OperatingSystem.IsLinux() && Environment.Is64BitProcess)
@@ -668,13 +670,18 @@ static void EnumerationMutation()
         (string, long)[] expected = OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()
             ? [("a", 1), ("b", 3)]
             : [("a", 1), ("b", 1), ("c", 1)];
+        var second = listing.Select(entry => (entry.Name, entry.Size)).ToArray();
         Check(first.SequenceEqual(expected));
-        Check(listing.Select(entry => (entry.Name, entry.Size)).SequenceEqual([("a", 1L), ("b", 3L), ("d", 4L)]));
+        Check(second.SequenceEqual([("a", 1L), ("b", 3L), ("d", 4L)]));
+        Console.WriteLine($"Directory entries during mutation [{FormatEntries(first)}], after mutation [{FormatEntries(second)}]");
     }
     finally
     {
         directory.Close();
     }
+
+    static string FormatEntries(IEnumerable<(string Name, long Size)> entries) =>
+        string.Join(" ", entries.Select(entry => FormattableString.Invariant($"{entry.Name}:{entry.Size}")));
 }
 
 static void EnumerationDirectoryReplacement()
