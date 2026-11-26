@@ -300,39 +300,60 @@ func TestPortDirectoryPages(t *testing.T) {
 	t.Run("filesystem information", func(t *testing.T) {
 		checkFilesystemInformation(t, fc, session, tree, id)
 	})
-	t.Run("close skipped after missing file", func(t *testing.T) {
-		open := buildCreate(session, tree, filepath.Base(directory)+"\\missing.txt", wire.FileOpen)
-		next := (len(open) + 7) &^ 7
-		endian.PutUint32(open[20:], uint32(next))
-		endian.PutUint64(open[24:], 300)
+	t.Run("commands skipped after missing file", func(t *testing.T) {
 		var relatedID [16]byte
 		for i := range relatedID {
 			relatedID[i] = 0xff
 		}
-		closeRequest := buildClose(^uint64(0), ^uint32(0), relatedID)
-		endian.PutUint32(closeRequest[16:], wire.FlagRelatedOps)
-		endian.PutUint64(closeRequest[24:], 301)
-		packet := make([]byte, next+len(closeRequest))
-		copy(packet, open)
-		copy(packet[next:], closeRequest)
-		mustWrite(t, fc, packet)
+		const errorEnd = wire.HeaderSize + 8
+		for i, withQuery := range []bool{false, true} {
+			firstID := uint64(300 + 3*i)
+			requests := [][]byte{buildCreate(session, tree, filepath.Base(directory)+"\\missing.txt", wire.FileOpen)}
+			if withQuery {
+				query := buildQueryInfo(^uint64(0), ^uint32(0), relatedID, wire.FileAllInformation)
+				requests = append(requests, query[:wire.HeaderSize+40])
+			}
+			requests = append(requests, buildClose(^uint64(0), ^uint32(0), relatedID))
+			var packet []byte
+			for n, request := range requests {
+				endian.PutUint64(request[24:], firstID+uint64(n))
+				if n != 0 {
+					endian.PutUint32(request[16:], wire.FlagRelatedOps)
+				}
+				if n+1 == len(requests) {
+					packet = append(packet, request...)
+				} else {
+					next := (len(request) + 7) &^ 7
+					endian.PutUint32(request[20:], uint32(next))
+					packet = append(packet, request...)
+					packet = append(packet, make([]byte, next-len(request))...)
+				}
+			}
+			mustWrite(t, fc, packet)
 
-		first, reply := readReply(t, fc)
-		if first.Command != wire.CmdCreate || first.Status != wire.StatusObjectNameNotFound || first.MessageId != 300 {
-			t.Fatalf("missing CREATE: command %d status %x message %d", first.Command, first.Status, first.MessageId)
+			first, reply := readReply(t, fc)
+			if first.Command != wire.CmdCreate || first.Status != wire.StatusObjectNameNotFound || first.MessageId != firstID ||
+				first.NextCommand != errorEnd || len(reply) != errorEnd+(len(requests)-1)*wire.HeaderSize ||
+				!bytes.Equal(reply[wire.HeaderSize:errorEnd], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+				t.Fatalf("missing CREATE with query %v: frame %x", withQuery, reply)
+			}
+			for n, request := range requests[1:] {
+				var skipped wire.Header
+				offset := errorEnd + n*wire.HeaderSize
+				if err := skipped.Parse(reply[offset:]); err != nil {
+					t.Fatal(err)
+				}
+				wantNext := uint32(wire.HeaderSize)
+				if n+2 == len(requests) {
+					wantNext = 0
+				}
+				if skipped.Command != endian.Uint16(request[12:]) || skipped.Status != first.Status ||
+					skipped.Flags&wire.FlagRelatedOps == 0 || skipped.NextCommand != wantNext ||
+					skipped.MessageId != endian.Uint64(request[24:]) || skipped.SessionId != ^uint64(0) || skipped.TreeId != ^uint32(0) {
+					t.Fatalf("unexpected skipped header at %d: %+v", offset, skipped)
+				}
+			}
 		}
-		if first.NextCommand < 64 || uint64(first.NextCommand)+64 != uint64(len(reply)) {
-			t.Fatalf("expected header-only CLOSE at %d in %d-byte compound", first.NextCommand, len(reply))
-		}
-		var last wire.Header
-		if err := last.Parse(reply[first.NextCommand:]); err != nil {
-			t.Fatal(err)
-		}
-		if last.Command != wire.CmdClose || last.Status != first.Status || last.Flags&wire.FlagRelatedOps == 0 ||
-			last.NextCommand != 0 || last.MessageId != 301 || last.SessionId != ^uint64(0) || last.TreeId != ^uint32(0) {
-			t.Fatalf("unexpected related CLOSE header: %+v", last)
-		}
-		t.Logf("CREATE status %x; skipped CLOSE at %d contains exactly 64 bytes", first.Status, first.NextCommand)
 	})
 	path := filepath.Join(directory, "a.txt")
 	stamp := time.Date(2023, 2, 3, 4, 5, 6, 123456700, time.UTC)
@@ -354,6 +375,19 @@ func TestPortDirectoryPages(t *testing.T) {
 	copy(fileID[:], msg[128:144])
 	t.Run("file information", func(t *testing.T) {
 		checkFileInformation(t, fc, session, tree, fileID, stat)
+	})
+	t.Run("empty input QUERY_INFO minimum", func(t *testing.T) {
+		for i, compound := range []bool{false, true} {
+			req := buildQueryInfo(session, tree, fileID, wire.FileAllInformation)[:wire.HeaderSize+40]
+			messageID := uint64(2010 + 2*i)
+			endian.PutUint64(req[24:], messageID)
+			hdr, msg, base := sendQuery(t, fc, session, tree, req, compound)
+			if hdr.Command != wire.CmdQueryInfo || hdr.MessageId != messageID || hdr.NextCommand != 0 ||
+				hdr.Status != wire.StatusInvalidParameter ||
+				!bytes.Equal(msg[base+wire.HeaderSize:], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+				t.Fatalf("40-byte QUERY_INFO with preceding ECHO %v: frame %x", compound, msg)
+			}
+		}
 	})
 	t.Run("read offsets", func(t *testing.T) {
 		for i, compound := range []bool{false, true} {
