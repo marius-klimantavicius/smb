@@ -779,6 +779,35 @@ done
 
 Each timestamp column contains signed Unix nanoseconds, the local clock reading and the offset in seconds. [Go probe](Reference/probe-go-file-times.go) · [.NET probe](Reference/FileTimes.cs.txt) · [Client timestamp representation](../../src/Smb.Client/README.md#file-timestamps)
 
+### Default Linux time zones
+
+Fresh processes using Go 1.22.2 and .NET 10.0.14 read the same nine files through share stat, DirFS stat, and open-handle stat on Samba 4.19.5-Ubuntu. All 675 timestamp observations matched for signed Unix nanoseconds, local clock readings reconstructed from exact offsets, and offset seconds. Each observation set included all four timestamp fields and the modification-time alias. The control at `b2b1f86` returned null for the exact offsets in all five configurations. Its managed `DateTimeOffset` output matched the candidate byte for byte.
+
+| Process configuration | Matched timestamp fields | Example offsets in seconds |
+| --- | ---: | --- |
+| Unset `TZ`, Kolkata symlink at `/etc/localtime` | 135 | `19270` just before the 1905 transition, `19800` at it |
+| Unset `TZ`, Kolkata data as a regular file at `/etc/localtime` | 135 | `19270`, `19800` at the same instants |
+| Unset `TZ`, New York symlink at `/etc/localtime` | 135 | `-18000`, `-14400` at the 1969 spring transition and the reverse at the 2024 fall transition |
+| Empty `TZ`, Kolkata system zone | 135 | `0` throughout |
+| Empty `TZ`, Kolkata system zone and a custom `TZDIR/Universal` containing Kolkata data | 135 | `0` throughout |
+
+Run the probes above under Bubblewrap to give each process a private `/etc/localtime`. Retain the five files above and add files at `1969-04-27 06:59:59.999999900 UTC`, `1969-04-27 07:00:00 UTC`, `2024-11-03 05:59:59.999999900 UTC`, and `2024-11-03 06:00:00 UTC` with `touch -d` to reproduce the New York boundaries. Pass the same names to both probes. The Go probe must be built with `GOTOOLCHAIN=go1.22.2`.
+
+~~~bash
+box=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /etc)
+zone=(--symlink /usr/share/zoneinfo/Asia/Kolkata /etc/localtime)
+settings=(--unsetenv TZ --unsetenv TZDIR)
+files=(historical.txt transition-before.txt transition-at.txt winter.txt summer.txt)
+"${box[@]}" "${zone[@]}" "${settings[@]}" "$probe/go-stat" "$port" "${files[@]}" > "$probe/go.tsv"
+"${box[@]}" "${zone[@]}" "${settings[@]}" dotnet "$probe/bin/Release/net10.0/Probe.dll" \
+    --exact-offsets "$port" "${files[@]}" > "$probe/managed.tsv"
+diff -u "$probe/go.tsv" "$probe/managed.tsv"
+~~~
+
+Repeat with `--ro-bind` in place of `--symlink` for the regular file, and with `America/New_York` in place of `Asia/Kolkata` for the New York case. Repeat the Kolkata symlink case with `--setenv TZ ''` in place of `--unsetenv TZ` for UTC. To test the shadowed file, link `Universal` to the Kolkata TZif in a temporary directory and use `--setenv TZDIR` with that directory's absolute path.
+
+The managed loopback checks also passed with Kolkata, New York, and Manila symlinks, the regular Kolkata file, and empty `TZ`. They exercise directory entries, managed-only `TZ` changes, stale managed zones after restoring `TZ`, and wrapped FILETIMEs 4 ns before the Kolkata and New York transitions. With `TZ` unset, both a missing `/etc/localtime` and a synthetic TZif with no matching installed zone retained null exact offsets in the metadata decoder. [Decode latency, allocations, and reproduction](../performance/client-metadata-system-zone.md)
+
 ## Large directory enumeration
 
 Run `python3 tests/Smb.Client.Tests/Reference/run-client-example.py --directory-pages` on Linux with Podman. The runner builds the pinned Go client and server from their verified module archives, packs the standalone .NET client, and seeds three disposable shares with 3,100 files in reverse name order. Both clients use SMB 3.0.2. Each performs a sorted whole-directory read, then opens the directory again and asks for 113 entries at a time through EOF. The runner checks every name and size against the disk fixture, compares the order seen by the clients, and counts wire requests and end-of-directory replies.

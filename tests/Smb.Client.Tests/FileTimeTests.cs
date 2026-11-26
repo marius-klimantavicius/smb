@@ -9,28 +9,40 @@ internal static partial class ResponseBufferTests
     private const string TimestampFile = "remote.bin";
     private static string TimestampVectors => Path.Combine(AppContext.BaseDirectory, "Reference", "file-times.tsv");
 
-    internal static Task RunExactLocalFileTimesAsync() => RunScenarioAsync(TestExactLocalFileTimesAsync);
+    internal static Task RunExactLocalFileTimesAsync(string? systemZone) =>
+        RunScenarioAsync(token => TestExactLocalFileTimesAsync(systemZone, token));
 
-    private static async Task TestExactLocalFileTimesAsync(CancellationToken token)
+    private static async Task TestExactLocalFileTimesAsync(string? systemZone, CancellationToken token)
     {
         string? zone = Environment.GetEnvironmentVariable("TZ");
+        if ((zone ?? systemZone) is null || (zone is not null && systemZone is not null))
+            throw new InvalidOperationException("Specify the fixture zone only when TZ is unset.");
+
+        bool utc = zone is "";
+        string? vectorZone = zone ?? systemZone;
+        int checkedVectors = 0;
         await using Peer peer = await Peer.CreateAsync(token);
         SmbShare share = await peer.MountAsync(token);
         foreach (string line in File.ReadLines(TimestampVectors))
         {
             string[] row = line.Split('\t');
-            if (row[0] is not ("read-local" or "read-exact-local") || row[1] != zone)
+            if (row[0] is not ("read-local" or "read-exact-local") || (!utc && row[1] != vectorZone))
                 continue;
 
-            TimeSpan[] offsets = Array.ConvertAll(row[7..], value => TimeSpan.FromSeconds(ParseNanoseconds(value)));
+            TimeSpan[] offsets = utc ? new TimeSpan[4] :
+                Array.ConvertAll(row[7..], value => TimeSpan.FromSeconds(ParseNanoseconds(value)));
             byte[] wire = Convert.FromHexString(row[2]);
             long[] times = Array.ConvertAll(row[3..7], ParseNanoseconds);
-            await TestReadTimesAsync(peer, share, row[1], wire, times, null, token, offsets);
-            if (row[0] == "read-exact-local" && zone == "Asia/Kolkata")
+            TimeSpan[]? projectedOffsets = utc || row[0] == "read-local" ? offsets : null;
+            await TestReadTimesAsync(peer, share, row[1], wire, times, projectedOffsets, token, offsets);
+            checkedVectors++;
+            if (row[0] == "read-exact-local" && vectorZone == "Asia/Kolkata")
                 TestDirectoryTimeZoneChanges(wire, times, offsets);
         }
+        if (checkedVectors == 0)
+            throw new InvalidOperationException($"No timestamp vectors for {vectorZone}.");
 
-        if (zone == "Asia/Manila")
+        if (vectorZone == "Asia/Manila")
         {
             SmbFileStat limits = new()
             {
@@ -44,22 +56,23 @@ internal static partial class ResponseBufferTests
         }
 
         // Managed-only zone changes must not expose offsets from the launch zone.
-        string? previousZone = Environment.GetEnvironmentVariable("TZ");
+        string otherZone = utc ? "Asia/Kolkata" : "Etc/UTC";
+        TimeSpan otherOffset = utc ? TimeSpan.FromHours(5.5) : TimeSpan.Zero;
         try
         {
-            Environment.SetEnvironmentVariable("TZ", "Etc/UTC");
+            Environment.SetEnvironmentVariable("TZ", otherZone);
             TimeZoneInfo.ClearCachedData();
-            var stat = new SmbFileStat { LastWriteTimeUnixNanoseconds = -2_051_124_954_876_543_300 };
-            if (stat.LastWriteTime.Offset != TimeSpan.Zero || stat.LastWriteTimeExactLocalOffset is not null)
+            var stat = new SmbFileStat { LastWriteTimeUnixNanoseconds = 1_704_164_645_123_456_700 };
+            if (stat.LastWriteTime.Offset != otherOffset || stat.LastWriteTimeExactLocalOffset is not null)
                 throw new InvalidOperationException("A managed-only TZ change exposed the native launch offset.");
-            Environment.SetEnvironmentVariable("TZ", previousZone);
+            Environment.SetEnvironmentVariable("TZ", zone);
             stat = stat with { LastWriteTimeUnixNanoseconds = stat.LastWriteTimeUnixNanoseconds };
             if (stat.LastWriteTimeExactLocalOffset is not null)
                 throw new InvalidOperationException("The native launch offset was used with a different cached zone.");
         }
         finally
         {
-            Environment.SetEnvironmentVariable("TZ", previousZone);
+            Environment.SetEnvironmentVariable("TZ", zone);
             TimeZoneInfo.ClearCachedData();
         }
     }
@@ -116,9 +129,9 @@ internal static partial class ResponseBufferTests
         if (!LinuxLocalTime.IsSupported)
             return;
 
-        foreach (string zone in new[] { "Asia/Kolkata", "Asia/Manila", "America/New_York" })
+        foreach (string zone in new[] { "Asia/Kolkata", "Asia/Manila", "America/New_York", "" })
         {
-            if (!File.Exists(Path.Combine("/usr/share/zoneinfo", zone)))
+            if (!File.Exists(Path.Combine("/usr/share/zoneinfo", zone == "" ? "Asia/Kolkata" : zone)))
                 continue;
 
             var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };

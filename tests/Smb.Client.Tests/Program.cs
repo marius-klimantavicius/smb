@@ -4,9 +4,9 @@ using Smb.Client;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
-if (args is ["measure-metadata", var offsets])
+if (args is ["measure-metadata", var offsets, .. var verifiedZone] && verifiedZone.Length <= 1)
 {
-    MetadataMeasurements.Run(offsets);
+    MetadataMeasurements.Run(offsets, verifiedZone.SingleOrDefault());
     return;
 }
 
@@ -16,9 +16,9 @@ if (args is ["filesystem-reference", ..])
     return;
 }
 
-if (args is ["exact-local-offsets"])
+if (args is ["exact-local-offsets", .. var systemZone] && systemZone.Length <= 1)
 {
-    await ResponseBufferTests.RunExactLocalFileTimesAsync();
+    await ResponseBufferTests.RunExactLocalFileTimesAsync(systemZone.SingleOrDefault());
     return;
 }
 

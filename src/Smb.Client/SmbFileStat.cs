@@ -121,12 +121,12 @@ public sealed record SmbFileStat(
     /// <summary>Gets the exact local UTC offset for the change time, or null if unavailable.</summary>
     public TimeSpan? ChangeTimeExactLocalOffset => change.ExactLocalOffset;
 
-    internal readonly record struct TimestampZone(TimeZoneInfo LocalZone, bool CaptureExactOffset)
+    internal readonly record struct TimestampZone(TimeZoneInfo LocalZone, LinuxLocalTime.OffsetSource OffsetSource)
     {
         internal static TimestampZone Capture()
         {
             TimeZoneInfo zone = TimeZoneInfo.Local;
-            return new(zone, LinuxLocalTime.TryMatchLocalZone(zone));
+            return new(zone, LinuxLocalTime.MatchLocalZone(zone));
         }
     }
 
@@ -166,7 +166,12 @@ public sealed record SmbFileStat(
 
         internal static Timestamp FromNanoseconds(long value, TimestampZone zone) =>
             new(ClientFiletime.ToDateTimeOffset(value, zone.LocalZone), (sbyte)(value % 100),
-                zone.CaptureExactOffset ? LinuxLocalTime.GetUtcOffsetSeconds(value) : null);
+                zone.OffsetSource switch
+                {
+                    LinuxLocalTime.OffsetSource.Utc => 0,
+                    LinuxLocalTime.OffsetSource.Libc => LinuxLocalTime.GetUtcOffsetSeconds(value),
+                    _ => null
+                });
 
         // DateTimeOffset compares instants. Local offset provenance is presentation metadata as well.
         public bool Equals(Timestamp other) => utcTicks == other.utcTicks && remainder == other.remainder;

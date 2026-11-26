@@ -1,0 +1,100 @@
+round=1 revision=control setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=<none>
+ShareStatCreate	1013384	276.66 ns/op	168.00 B/op
+FileStatQueryInfo	1105516	273.73 ns/op	168.00 B/op
+DirectoryPage128	10855	27483.95 ns/op	23752.00 B/op
+round=1 revision=candidate setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=Asia/Kolkata
+ShareStatCreate	72812	4061.81 ns/op	168.00 B/op
+FileStatQueryInfo	73141	4181.96 ns/op	168.00 B/op
+DirectoryPage128	3047	95527.80 ns/op	23752.00 B/op
+round=1 revision=control setting=empty
+TZ=<empty> local=UTC exact-api=True verified=<none>
+ShareStatCreate	1786071	169.76 ns/op	168.00 B/op
+FileStatQueryInfo	1784619	168.75 ns/op	168.00 B/op
+DirectoryPage128	24863	12136.81 ns/op	23752.00 B/op
+round=1 revision=candidate setting=empty
+TZ=<empty> local=UTC exact-api=True verified=UTC
+ShareStatCreate	570771	527.36 ns/op	168.00 B/op
+FileStatQueryInfo	561968	527.29 ns/op	168.00 B/op
+DirectoryPage128	23882	12524.42 ns/op	23752.00 B/op
+round=2 revision=candidate setting=empty
+TZ=<empty> local=UTC exact-api=True verified=UTC
+ShareStatCreate	567764	527.74 ns/op	168.00 B/op
+FileStatQueryInfo	568777	526.12 ns/op	168.00 B/op
+DirectoryPage128	23991	12592.15 ns/op	23752.00 B/op
+round=2 revision=control setting=empty
+TZ=<empty> local=UTC exact-api=True verified=<none>
+ShareStatCreate	1799133	167.72 ns/op	168.00 B/op
+FileStatQueryInfo	1778211	169.40 ns/op	168.00 B/op
+DirectoryPage128	24719	12071.87 ns/op	23752.00 B/op
+round=2 revision=candidate setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=Asia/Kolkata
+ShareStatCreate	74203	3996.62 ns/op	168.00 B/op
+FileStatQueryInfo	75796	3961.33 ns/op	168.00 B/op
+DirectoryPage128	3248	93848.25 ns/op	23752.00 B/op
+round=2 revision=control setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=<none>
+ShareStatCreate	1098914	273.10 ns/op	168.00 B/op
+FileStatQueryInfo	1121756	267.03 ns/op	168.00 B/op
+DirectoryPage128	11323	26594.05 ns/op	23752.00 B/op
+round=3 revision=control setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=<none>
+ShareStatCreate	1031940	289.30 ns/op	168.00 B/op
+FileStatQueryInfo	1088218	275.69 ns/op	168.00 B/op
+DirectoryPage128	11002	27504.68 ns/op	23752.00 B/op
+round=3 revision=candidate setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=Asia/Kolkata
+ShareStatCreate	74122	4009.11 ns/op	168.00 B/op
+FileStatQueryInfo	75178	3974.24 ns/op	168.00 B/op
+DirectoryPage128	3218	92669.02 ns/op	23752.00 B/op
+round=3 revision=control setting=empty
+TZ=<empty> local=UTC exact-api=True verified=<none>
+ShareStatCreate	1812293	165.45 ns/op	168.00 B/op
+FileStatQueryInfo	1808237	165.77 ns/op	168.00 B/op
+DirectoryPage128	24421	12265.76 ns/op	23752.00 B/op
+round=3 revision=candidate setting=empty
+TZ=<empty> local=UTC exact-api=True verified=UTC
+ShareStatCreate	577107	517.76 ns/op	168.00 B/op
+FileStatQueryInfo	577088	520.16 ns/op	168.00 B/op
+DirectoryPage128	23939	12541.98 ns/op	23752.00 B/op
+round=4 revision=candidate setting=empty
+TZ=<empty> local=UTC exact-api=True verified=UTC
+ShareStatCreate	577509	521.69 ns/op	168.00 B/op
+FileStatQueryInfo	576004	587.80 ns/op	168.00 B/op
+DirectoryPage128	24005	12442.87 ns/op	23752.00 B/op
+round=4 revision=control setting=empty
+TZ=<empty> local=UTC exact-api=True verified=<none>
+ShareStatCreate	1798321	165.65 ns/op	168.00 B/op
+FileStatQueryInfo	1799389	166.20 ns/op	168.00 B/op
+DirectoryPage128	24960	11977.26 ns/op	23752.00 B/op
+round=4 revision=candidate setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=Asia/Kolkata
+ShareStatCreate	74241	3968.23 ns/op	168.00 B/op
+FileStatQueryInfo	75772	3966.95 ns/op	168.00 B/op
+DirectoryPage128	3174	94822.24 ns/op	23752.00 B/op
+round=4 revision=control setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=<none>
+ShareStatCreate	1096648	275.01 ns/op	168.00 B/op
+FileStatQueryInfo	1121722	267.98 ns/op	168.00 B/op
+DirectoryPage128	11239	26656.86 ns/op	23752.00 B/op
+round=5 revision=control setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=<none>
+ShareStatCreate	1103422	271.89 ns/op	168.00 B/op
+FileStatQueryInfo	1118014	268.23 ns/op	168.00 B/op
+DirectoryPage128	11311	26495.67 ns/op	23752.00 B/op
+round=5 revision=candidate setting=unset
+TZ=<unset> local=Asia/Kolkata exact-api=True verified=Asia/Kolkata
+ShareStatCreate	74168	3980.52 ns/op	168.00 B/op
+FileStatQueryInfo	75357	3968.33 ns/op	168.00 B/op
+DirectoryPage128	3231	92852.09 ns/op	23752.00 B/op
+round=5 revision=control setting=empty
+TZ=<empty> local=UTC exact-api=True verified=<none>
+ShareStatCreate	1790372	168.24 ns/op	168.00 B/op
+FileStatQueryInfo	1799864	167.66 ns/op	168.00 B/op
+DirectoryPage128	24534	12225.29 ns/op	23752.00 B/op
+round=5 revision=candidate setting=empty
+TZ=<empty> local=UTC exact-api=True verified=UTC
+ShareStatCreate	573021	521.67 ns/op	168.00 B/op
+FileStatQueryInfo	569321	523.80 ns/op	168.00 B/op
+DirectoryPage128	23894	12613.17 ns/op	23752.00 B/op

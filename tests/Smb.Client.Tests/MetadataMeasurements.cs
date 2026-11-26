@@ -13,7 +13,7 @@ internal static class MetadataMeasurements
     private static readonly string[] TimeProperties = [nameof(SmbFileStat.CreationTime), nameof(SmbFileStat.LastAccessTime),
         nameof(SmbFileStat.LastWriteTime), nameof(SmbFileStat.ChangeTime)];
 
-    internal static void Run(string offsets)
+    internal static void Run(string offsets, string? verifiedZone = null)
     {
         bool exactApi = offsets switch
         {
@@ -22,9 +22,10 @@ internal static class MetadataMeasurements
             _ => throw new ArgumentException("Expected 'pre-offset' or 'exact-offset'.", nameof(offsets))
         };
         string? tz = Environment.GetEnvironmentVariable("TZ");
-        if (!OperatingSystem.IsLinux() || tz is not (null or "Asia/Kolkata") ||
+        if (!OperatingSystem.IsLinux() || tz is not (null or "" or "Asia/Kolkata") ||
             Environment.GetEnvironmentVariable("TZDIR") is not null)
-            throw new InvalidOperationException("Use Linux with TZ unset or Asia/Kolkata and TZDIR unset.");
+            throw new InvalidOperationException("Use Linux with TZ unset, empty or Asia/Kolkata and TZDIR unset.");
+        verifiedZone ??= tz == "Asia/Kolkata" ? tz : null;
 
         PropertyInfo?[] exactProperties = Array.ConvertAll(TimeProperties,
             name => typeof(SmbFileStat).GetProperty(name + "ExactLocalOffset"));
@@ -64,8 +65,15 @@ internal static class MetadataMeasurements
         }
         ReadOnlyMemory<byte> directory = ClientResponseWire.EncodeInfo(page).AsMemory(HeaderSize);
 
-        int[]? modernOffsets = tz is null ? null : [19800, 19800, 19800, 19800];
-        Console.WriteLine($"TZ={tz ?? "<unset>"} local={TimeZoneInfo.Local.Id} exact-api={exactApi}");
+        int[]? modernOffsets = verifiedZone switch
+        {
+            null => null,
+            "UTC" => new int[4],
+            "Asia/Kolkata" => [19800, 19800, 19800, 19800],
+            _ => throw new ArgumentException("Expected 'UTC' or 'Asia/Kolkata'.", nameof(verifiedZone))
+        };
+        string tzLabel = tz switch { null => "<unset>", "" => "<empty>", _ => tz };
+        Console.WriteLine($"TZ={tzLabel} local={TimeZoneInfo.Local.Id} exact-api={exactApi} verified={verifiedZone ?? "<none>"}");
         Measure("ShareStatCreate", () => ClientFileWire.Opened(path, create).Stat,
             stat => Verify(stat, name, size, modern, modernOffsets));
         Measure("FileStatQueryInfo", () =>
@@ -81,7 +89,7 @@ internal static class MetadataMeasurements
                 throw new InvalidOperationException($"Expected 128 directory entries, received {entries.Count}.");
             for (int index = 0; index < entries.Count; index++)
                 Verify(entries[index], Name(index), size + index, index == 1 ? historicalTimes : ModernTimes(index),
-                    index == 1 && tz is not null ? historicalOffsets : modernOffsets);
+                    index == 1 && verifiedZone == "Asia/Kolkata" ? historicalOffsets : modernOffsets);
         });
 
         void Verify(SmbFileStat stat, string expectedName, long expectedSize, long[] times, int[]? exactSeconds)
