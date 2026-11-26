@@ -138,3 +138,26 @@ python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
   --verify-capture /tmp/smb-dialect-bc01904/dialect-matrix.json
 ```
+
+## Failed-dial ownership and file output sizing at `5932a74`
+
+On 2026-11-26, the Linux x64 live matrix and offline capture verifier passed at `5932a74fe7ab4c6d5a6c3fc61ea55fa596c7d92c`, which includes the failed-dial receiver and negotiated file output sizing changes. The packaged client and host used .NET SDK `10.0.114` and runtime `10.0.14`, with the pinned Go peers and Samba `4.22.10-r0` described above. Direct comparisons with the saved `47257f2` and `3863626` captures matched all 98 identities, stages, first errors, readback counts and hashes, wire counts, and share contents. The full 54 handshake records also matched the saved `5a3f19b` and `3863626` captures, including the NTLMv2 proof, negotiated fields, and signing and encryption results.
+
+All 36 Samba workflows completed through LOGOFF. Across the three hosts, 56 workflows completed through LOGOFF and eight verified the 12-byte payload and cleaned up before the pinned Go host's signed LOGOFF rejection. The 34 earlier stops reproduced 17 final SESSION_SETUP signature rejections, 15 signed TREE_CONNECT denials, and two encrypted TREE_CONNECT EOFs. All 98 shares ended empty.
+
+For a second live run, the packaged example opened a `TcpClient` and passed its `NetworkStream` to `DialAsync` with `leaveOpen: true` in place of `ConnectAsync`. All 49 managed case records, including 27 handshake records, matched the owned-connection run. There were 28 complete workflows, four signed LOGOFF rejections after cleanup, and 17 final SESSION_SETUP signature rejections. All 49 shares ended empty. [Packaged example](ClientExample.cs.txt)
+
+Both clients printed `Hello world!` and left empty shares in all four default-offer example pairings. Both completed LOGOFF on the managed host and reproduced the signed LOGOFF rejection on the pinned Go host. The Release client and consumer suites passed. The client suite exercised failed dial on connected sockets, owned streams, and caller-owned streams. It also verified caller access to the stream after successful LOGOFF. The scripted credit-window checks passed in both output sizing modes, and a caller-owned `NetworkStream` replay of the same checks matched the owned-socket results, including truncated QUERY_INFO and oversized READ reply rejection. [Ownership fixture](../DialTransportOwnershipTests.cs) · [Credit-window fixtures](../ResponseBufferTests.cs) · [Example mapping](../../../docs/go-smb2-internal-accounting.md#standalone-example-on-authenticated-loopback)
+
+```sh
+revision=5932a74fe7ab4c6d5a6c3fc61ea55fa596c7d92c
+capture=$(mktemp -d)
+runner=tests/Smb.Client.Tests/Reference/run-client-example.py
+python3 "$runner" --matrix "$capture/matrix" --verify --handshake-audit --managed-revision "$revision"
+python3 "$runner" --verify-capture "$capture/matrix/dialect-matrix.json"
+python3 "$runner"
+dotnet run --project tests/Smb.Client.Tests -c Release
+dotnet run --project tests/Smb.Client.Consumer.Tests -c Release
+```
+
+The full capture SHA-256 was `5e2d78591c3b4299e3e527a0ffc4dff56bebc24be5d2269b6a8d1de2633d0715`. The caller-owned stream capture SHA-256 was `a7ae081baa0913bbf68cd61b5bdc4cd29ed5d9bf732c266907ad354809bd96c2`.
