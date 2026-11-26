@@ -934,11 +934,14 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         Describe(name, length, directory, lastWrite.ToDateTimeOffset(), lastWrite);
 
     private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite,
-        FiletimeTimestamp exactLastWrite) =>
-        new(name, length, directory, 0, lastWrite, lastWrite, lastWrite, DateTimeOffset.UtcNow)
+        FiletimeTimestamp exactLastWrite)
+    {
+        var localWrite = lastWrite.ToLocalTime();
+        return new(name, length, directory, 0, localWrite, localWrite, localWrite, DateTimeOffset.Now)
         {
             CreationTimestamp = exactLastWrite,
             LastAccessTimestamp = exactLastWrite,
             LastWriteTimestamp = exactLastWrite
         };
+    }
 }

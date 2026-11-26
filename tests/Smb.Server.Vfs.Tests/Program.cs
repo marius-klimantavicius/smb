@@ -256,8 +256,20 @@ static void Metadata()
     var info = file.Stat();
     Check(info.Name == "original" && info.Size == 2 && !info.IsDir && info.Attributes == 0);
     Check(info.LastWrite == write && info.LastAccess == write && info.CreationTime == write);
+    Check(info.LastWrite.EqualsExact(write.ToLocalTime()) && info.LastAccess.EqualsExact(info.LastWrite)
+        && info.CreationTime.EqualsExact(info.LastWrite) && info.ChangeTime.EqualsExact(info.ChangeTime.ToLocalTime()));
     Check(info.ChangeTime >= before && info.ChangeTime <= DateTimeOffset.UtcNow);
     Check(File.GetLastAccessTimeUtc(Path.Combine(root.Path, "parent", "original")) == access.UtcDateTime);
+    var parent = backend.Open(new("parent", CreateDisposition.Open, createDir: true));
+    try
+    {
+        var entry = parent.Enumerate("original").Single();
+        Check(entry.LastWrite.EqualsExact(info.LastWrite) && entry.LastWriteTimestamp == info.LastWriteTimestamp);
+    }
+    finally
+    {
+        parent.Close();
+    }
     var revised = info with { LastWrite = write.AddDays(1) };
     Check(revised.LastWrite == write.AddDays(1) && revised.LastWriteTimestamp is null);
     Check(revised.CreationTimestamp == info.CreationTimestamp && revised.LastAccessTimestamp == info.LastAccessTimestamp);
@@ -1281,7 +1293,10 @@ static void Pipes()
         var error = Throws<IOException>(() => backend.Open(new(requested, CreateDisposition.Open)));
         Check(error.Message == $"vfs: pipe {quotedName} not found");
     }
-    Check(pipe.Stat().Name == "echo" && !pipe.Stat().IsDir && pipe.Stat().Size == 0);
+    var info = pipe.Stat();
+    Check(info.Name == "echo" && !info.IsDir && info.Size == 0);
+    foreach (var time in new[] { info.CreationTime, info.LastWrite, info.LastAccess, info.ChangeTime })
+        Check(time.EqualsExact(time.ToLocalTime()));
     Check(!pipe.Enumerate("*").Any());
 
     Span<byte> output = stackalloc byte[2];

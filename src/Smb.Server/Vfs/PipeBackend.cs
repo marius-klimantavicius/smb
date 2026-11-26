@@ -51,11 +51,11 @@ public sealed class PipeBackend : IBackend
             if (!_handlers.TryGetValue(path, out var handler))
                 throw new IOException($"vfs: pipe {GoText.Quote(path)} not found");
             // The Go pipe records its write timestamp before its access timestamp.
-            var created = DateTimeOffset.UtcNow;
-            var written = DateTimeOffset.UtcNow;
-            var accessed = DateTimeOffset.UtcNow;
+            var created = DateTimeOffset.Now;
+            var written = DateTimeOffset.Now;
+            var accessed = DateTimeOffset.Now;
             return new PipeHandle(handler, new FileInfo(path, 0, false, 0,
-                created, accessed, written, DateTimeOffset.UtcNow));
+                created, accessed, written, DateTimeOffset.Now));
         }
     }
 

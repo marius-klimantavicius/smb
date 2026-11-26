@@ -28,6 +28,8 @@ internal static class MemoryTimestamps
         var id = new WireId((await client.CreateAsync(name, FileOpenIf)).Body[64..80]);
 
         var handle = backend.Open(new OpenOptions(name, CreateDisposition.Open));
+        var created = handle.Stat().LastWrite;
+        Verify(created.EqualsExact(created.ToLocalTime()), "local offset on creation");
         ulong expectedFiletime = 0;
         FiletimeTimestamp expectedTimestamp = default;
         string vectors = Path.Combine(AppContext.BaseDirectory, "Reference", "set-info-timestamps.txt");
@@ -88,6 +90,7 @@ internal static class MemoryTimestamps
         await client.ReadAsync(reopenedId, 2, offset: 1, expectedStatus: StatusEndOfFile);
         await client.ReadAsync(reopenedId, 0, expectedStatus: StatusEndOfFile);
         var afterWrite = handle.Stat();
+        Verify(afterWrite.LastWrite.EqualsExact(afterWrite.LastWrite.ToLocalTime()), "local offset after WRITE");
         Verify(afterWrite.Size == 1 && afterWrite.LastWrite > legacy && afterWrite.LastWriteTimestamp is null,
             "WRITE replaced the explicit modification time");
         var overwritten = backend.Open(new OpenOptions(name, CreateDisposition.Overwrite));

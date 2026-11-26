@@ -84,7 +84,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
         public bool IsDirectory { get; } = isDirectory;
         public Dictionary<string, Node> Children { get; } = new(StringComparer.Ordinal);
         public SparseFile Data { get; } = new();
-        public DateTimeOffset Time { get; set; } = DateTimeOffset.UtcNow;
+        public DateTimeOffset Time { get; set; } = DateTimeOffset.Now;
         public FiletimeTimestamp? Timestamp { get; set; }
 
         public FileInfo Stat() => new(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time)
@@ -194,7 +194,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
         {
             using var lease = backend.Acquire(cancellationToken);
             node.Data.Write(offset, buffer);
-            node.Time = DateTimeOffset.UtcNow;
+            node.Time = DateTimeOffset.Now;
             node.Timestamp = null;
             return buffer.Length;
         }
