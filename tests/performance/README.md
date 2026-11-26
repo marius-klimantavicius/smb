@@ -1,5 +1,7 @@
 # SMB read and write benchmark
 
+[Phase 5 integrated validation at `151cda4`](phase5-151cda4.md) records allocation, copies, teardown, and signed and encrypted transfers against pinned Go and the pre-batching managed control.
+
 [Phase 5 validation at `7e6e63c`](phase5-7e6e63c.md) compares the current release candidate with pinned Go and the previous managed baseline on the same CPU set.
 
 [Phase 5 post-integration validation at `ef4969f`](phase5-ef4969f.md) records the paired transfer, framing, and lifecycle reruns, including CPU affinity and concurrent host load.
