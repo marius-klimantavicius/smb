@@ -58,4 +58,4 @@ The fixture opens one directory with three files. It checks the record chain, na
 
 The pinned server counts the output buffer offset from the start of the whole SMB response for both QUERY_DIRECTORY and QUERY_INFO. Each command reports 72 alone and 144 following a 72-byte ECHO response. Clients interpreting the latter field relative to the second SMB header see an offset 72 bytes past the payload start. The port preserves this upstream behavior.
 
-The same fixture reads `abc` from a local file. Both hosts report data offset 80 for standalone READ. Following ECHO, the pinned server reports 152 from the frame start and the managed server reports 80 from the READ header.
+The same fixture reads `abc` from a local file. Both hosts report data offset 80 for standalone READ. Following a 72-byte ECHO, both report 152 from the frame start. The same assertion runs against both hosts.

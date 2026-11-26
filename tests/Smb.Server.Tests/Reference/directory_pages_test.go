@@ -183,9 +183,6 @@ func TestPortDirectoryPages(t *testing.T) {
 			}
 			offset := int(endian.Uint16(body[2:]))
 			want := base + 80
-			if endpoint != "" {
-				want = 80 // The managed server measures READ data offsets from their command header.
-			}
 			if offset != want {
 				t.Errorf("READ offset %d, want %d", offset, want)
 			}

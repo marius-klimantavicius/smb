@@ -394,7 +394,6 @@ internal sealed partial class ServerConnection
         }
         if (length == 0)
             return Error(output, StatusEndOfFile);
-        WriteUInt16LittleEndian(response.Span[2..], HeaderSize + 16);
         ReadResponseSetCount(output, response.Span, length);
         return StatusSuccess;
     }
