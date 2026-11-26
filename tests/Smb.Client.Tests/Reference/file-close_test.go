@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -117,6 +118,73 @@ func TestFileClose(t *testing.T) {
 	check(share.Umount())
 	<-done
 	t.Log("Canceled close leaves the handle open and sends no CLOSE. Cleanup disconnects the tree.")
+}
+
+func TestAbandonedFileClose(t *testing.T) {
+	for _, name := range []string{"open", "denied explicit close"} {
+		t.Run(name, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			defer server.Close()
+			deadline := time.Now().Add(5 * time.Second)
+			check(client.SetDeadline(deadline))
+			check(server.SetDeadline(deadline))
+
+			denyFirst := name == "denied explicit close"
+			closed, peerResult := make(chan struct{}), make(chan interface{}, 1)
+			go func() {
+				defer func() { peerResult <- recover() }()
+				handshake(server)
+				id := serveOpen(server)
+				if denyFirst {
+					serveCloseHandle(server, id, erref.STATUS_ACCESS_DENIED)
+				}
+				serveCloseHandle(server, id, 0)
+				close(closed)
+				reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+			}()
+
+			dialer := smb.Dialer{MaxCreditBalance: 1, Negotiator: smb.Negotiator{SpecifiedDialect: w.SMB210},
+				Initiator: &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"}}
+			session, err := dialer.Dial(client)
+			check(err)
+			share, err := session.Mount("fixture")
+			check(err)
+			abandonFile(t, share, denyFirst)
+
+			// GC schedules finalizers without waiting for them. Keep the tree live until the peer sees CLOSE.
+			runtime.GC()
+			ticker := time.NewTicker(20 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-closed:
+					check(share.Umount())
+					if err := <-peerResult; err != nil {
+						t.Fatalf("peer after CLOSE: %v", err)
+					}
+					return
+				case err := <-peerResult:
+					t.Fatalf("peer waiting for automatic CLOSE: %v", err)
+				case <-ticker.C:
+					runtime.GC()
+				}
+			}
+		})
+	}
+}
+
+//go:noinline
+func abandonFile(t *testing.T, share *smb.Share, denyFirst bool) {
+	t.Helper()
+	opened, err := share.Open(file)
+	check(err)
+	if denyFirst {
+		if cause := closeCause(t, opened.Close()); cause != os.ErrPermission {
+			t.Fatalf("expected permission denied on explicit close, got %v", cause)
+		}
+	}
+	runtime.KeepAlive(opened)
 }
 
 func TestFileReadEof(t *testing.T) {
