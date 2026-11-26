@@ -73,3 +73,7 @@ At `23b57be9b7c35cf09bf58507ab0b08254e76868c`, the live and saved-capture verifi
 The pinned Go client suite gave 22 passes and 13 failures on each project disk host at SMB 3.0. All 35 named outcomes and diagnostics, 33 supplemental observations, and the suite and probe filesystem snapshots matched a fresh `36bc1f3` replay and the checked-in reference. [Upstream suite and reproduction](../README.md#pinned-go-smb2-suite-against-both-servers)
 
 On Samba 4.22.10 with the upstream `tmp` and read-only `tmp2` shares, all 35 pinned Go tests passed at the default credit balance. The managed `interop` run with `SMB_CLIENT_PROFILE=samba` passed all five dialects with `SMB_CLIENT_MAX_CREDITS=128` and again with `SMB_CLIENT_MAX_CREDITS=1`. The writable share was empty after each run. [Managed file workflows](../Program.cs)
+
+## Integrated server READ and NEGOTIATE verification
+
+The live matrix and saved-capture verifier at `90aa8c3` matched all 98 outcomes after the server began using backend short-read results and the wire parser began reusing caller-supplied negotiate context segments. All 36 Samba workflows passed. Across the matrix, 56 workflows completed through LOGOFF, eight verified file contents and cleanup before LOGOFF failed, 17 stopped at SESSION_SETUP, and 17 stopped at TREE_CONNECT (15 signature failures and two EOFs). To reproduce, use the matrix command above with `--managed-revision 90aa8c3` and a fresh output directory.
