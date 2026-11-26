@@ -26,6 +26,53 @@ def normalize(value):
     return re.sub(r"testDir-\d+-", "testDir-PID-", value)
 
 
+def observe_context_error(client):
+    # Instrument the verified test in the scratch copy, retaining its operations and assertions.
+    source = client / "smb2_test.go"
+    original = source.read_text()
+    start = original.index("func TestContextError(")
+    end = original.index("\nfunc ", start + 1)
+    body = original[start:end].replace("\n\tcancel()", "\n\tcancel()" + """
+
+    var value interface{}
+    record := func(call string, value interface{}, err error) {
+        result := map[string]interface{}{"value": value, "wrapper": nil, "operation": nil,
+            "path": nil, "newPath": nil, "canceled": false, "timeout": false, "message": nil}
+        cause := err
+        switch e := err.(type) {
+        case *os.PathError:
+            result["wrapper"], result["operation"], result["path"] = "path", e.Op, e.Path
+            cause = e.Err
+        case *os.LinkError:
+            result["wrapper"], result["operation"], result["path"], result["newPath"] = "link", e.Op, e.Old, e.New
+            cause = e.Err
+        case *smb2.ContextError:
+            result["wrapper"] = "context"
+        }
+        if e, ok := cause.(*smb2.ContextError); ok {
+            result["canceled"], result["timeout"] = e.Err == context.Canceled, e.Timeout()
+        }
+        if err != nil {
+            result["message"] = err.Error()
+        }
+        data, marshalErr := json.Marshal(result)
+        if marshalErr != nil {
+            t.Fatal(marshalErr)
+        }
+        t.Logf("context-case %s %s", call, data)
+    }
+""", 1).replace("\n\t_, err = ", "\n\tvalue, err = ")
+    body, checks = re.subn(r'\n\t(checkError[12]\("([^"]+)", err\))',
+                           r'\n\trecord("\2", value, err)\n\tvalue = nil\n\t\1', body)
+    seek = "f.Seek(0, io.SeekStart)"
+    if checks != 39 or body.count("\n\t" + seek) != 3:
+        raise RuntimeError("Unexpected pinned TestContextError inventory")
+    for index in range(1, 4):
+        body = body.replace("\n\t" + seek,
+                            f'\n\tvalue, err = {seek}\n\trecord("rewind{index}", value, err)\n\tvalue = nil', 1)
+    source.write_text(original[:start] + body + original[end:])
+
+
 def inspect_frame(direction, frame, pending, replies):
     while frame.startswith(b"\xfeSMB") and len(frame) >= 64:
         status, command, _, _, next_command, message_id = struct.unpack_from("<IHHIIQ", frame, 8)
@@ -43,7 +90,7 @@ def inspect_frame(direction, frame, pending, replies):
         frame = frame[next_command:]
 
 
-async def replay(port, config, client_src, command, is_go, prefix):
+async def replay(port, config, client_src, command, is_go, prefix, context_only):
     connections = []
 
     async def relay(reader, writer):
@@ -62,7 +109,8 @@ async def replay(port, config, client_src, command, is_go, prefix):
             (client_src / "client_conf.json").write_text(json.dumps(config))
         else:
             auth, tree = config["session"], config["tree_conn"]
-            command = [*command, "filesystem-reference", "127.0.0.1", str(proxy_port),
+            mode = ["--context-error"] if context_only else []
+            command = [*command, "filesystem-reference", *mode, "127.0.0.1", str(proxy_port),
                        auth["user"], auth["passwd"], auth["domain"], tree["share1"], tree["share2"]]
         with prefix.with_suffix(".stdout").open("w") as stdout, prefix.with_suffix(".stderr").open("w") as stderr:
             status = await asyncio.to_thread(subprocess.run, command, cwd=client_src, env=SUITE["GO_ENV"],
@@ -78,26 +126,54 @@ async def replay(port, config, client_src, command, is_go, prefix):
         raise RuntimeError(f"{prefix.name}: expected one SMB 3.0 negotiation, got {negotiations}")
     if any("ENCRYPTED_TRANSFORM" in description for _, description in counts):
         raise RuntimeError(f"{prefix.name}: expected ordinary plaintext SMB traffic")
+    stdout = prefix.with_suffix(".stdout")
     if is_go:
-        tests = SUITE["named_results"](prefix.with_suffix(".stdout"), proxy_port)
+        events = [json.loads(line) for line in stdout.read_text().splitlines()]
+        context_error = {}
+        for event in events:
+            output = event.get("Output", "")
+            if event.get("Test") == "TestContextError" and "context-case " in output:
+                call, value = output.split("context-case ", 1)[1].split(" ", 1)
+                if call in context_error:
+                    raise RuntimeError(f"Duplicate Go cancellation observation for {call}")
+                context_error[call] = json.loads(value)
+        if context_only:
+            status.check_returncode()
+            cases = {event["Test"]: event["Action"] for event in events if "Test" in event
+                     and event["Action"] in ("pass", "skip", "fail")}
+            tests = {(SUITE["ROOT_PACKAGE"], test): {"result": outcome} for test, outcome in cases.items()}
+            names = {"TestContextError"}
+        else:
+            tests = SUITE["named_results"](stdout, proxy_port)
+            names = LIVE
+            case = tests[SUITE["ROOT_PACKAGE"], "TestContextError"]
+            diagnostics = [line for line in case.pop("output", []) if "context-case " not in line]
+            if diagnostics:
+                case["output"] = diagnostics
         if status.returncode != int(any(test["result"] == "fail" for test in tests.values())):
             raise RuntimeError(f"{prefix.name}: exit {status.returncode} differs from the named results")
-        observed = {"checks": {test: tests[SUITE["ROOT_PACKAGE"], test] for test in sorted(LIVE)}}
+        observed = {"checks": {test: tests[SUITE["ROOT_PACKAGE"], test] for test in sorted(names)},
+                    "contextError": context_error}
     else:
         status.check_returncode()
-        observed = json.loads(prefix.with_suffix(".stdout").read_text())
+        observed = json.loads(stdout.read_text())
     return {
         **observed,
+        "connections": len(captures),
+        "empty_connections": sum(not wire for wire, _ in captures),
         "wire": {" ".join(key): value for key, value in sorted(counts.items())},
         "replies": [reply for _, replies in captures for reply in replies],
     }
 
 
-def run_fixture(name, port, config, roots, client_src, managed, root_reader, output, is_go):
+def run_fixture(name, port, config, roots, client_src, managed, root_reader, output, is_go, context_only):
     who = "go" if is_go else "managed"
     label = f"{name}-{who}-client"
-    command = ["go", "test", "-count=1", "-json", "-timeout=60s", "./..."] if is_go else managed
-    result = asyncio.run(replay(port, config, client_src, command, is_go, output / label))
+    command = managed
+    if is_go:
+        command = ["go", "test", "-count=1", "-json", "-timeout=60s"]
+        command += ["-run", "^TestContextError$", "."] if context_only else ["./..."]
+    result = asyncio.run(replay(port, config, client_src, command, is_go, output / label, context_only))
     config["transport"]["port"] = int(port)
     if roots:
         result["residue"] = SUITE["snapshot"](roots)
@@ -190,10 +266,60 @@ def verify(backend, go, managed):
         expect(managed["checks"][name], notes, name + " managed observations")
 
 
+def verify_context_error(go, managed, *, isolated):
+    def expect(actual, expected, check):
+        if actual != expected:
+            raise RuntimeError(f"TestContextError {check}: expected {expected!r}, got {actual!r}")
+
+    expect(go["checks"]["TestContextError"]["result"], "pass", "Go case")
+    expect(managed["checks"]["TestContextError"], [], "managed case")
+    go_cases, managed_cases = go["contextError"], managed["contextError"]
+    expect(len(go_cases), 42, "Go observation count")
+    expect(list(managed_cases), list(go_cases), "call order")
+    for call, expected in go_cases.items():
+        rewind = call.startswith("rewind")
+        expect(expected["canceled"], not rewind, f"{call} Go context identity")
+        expect(expected["timeout"], False, f"{call} Go timeout")
+        if rewind:
+            expect(expected["value"], 0, f"{call} position")
+        if call == "readlink":
+            expect(expected["value"], "", "Go readlink value")
+            # ReadLinkAsync throws on error, so no string is returned to the caller.
+            expected = {**expected, "value": None}
+        expect(managed_cases[call], expected, call)
+
+    if not isolated:
+        return
+
+    expect(managed["logoff"], None, "managed logoff")
+    for run, disposal_close in [(go, 0), (managed, 1)]:
+        expect(run["connections"], 2, "TCP connections")
+        expect(run["empty_connections"], 1, "canceled dial without SMB traffic")
+        expect(run["replies"], [(5, "", "0x00000000")], "root CREATE reply")
+        for direction in ("request", "response"):
+            commands = Counter()
+            for key, count in run["wire"].items():
+                observed_direction, command, *fields = key.split()
+                if observed_direction != direction:
+                    continue
+                if direction == "response":
+                    challenge = command == "SESSION_SETUP" and "token=NTLMSSP-2" in fields
+                    status = "0xc0000016" if challenge else "0x00000000"
+                    expect(f"status={status}" in fields, True, key)
+                    if command == "SESSION_SETUP" and not challenge:
+                        expect("session_flags=0x0000" in fields, True, "authenticated session flags")
+                commands[command] += count
+            expect(commands, Counter(NEGOTIATE=1, SESSION_SETUP=2, TREE_CONNECT=2, CREATE=1,
+                                     CLOSE=disposal_close, TREE_DISCONNECT=2, LOGOFF=1), direction + " commands")
+        expect(run["residue"], dict.fromkeys(run["residue"], {}), "share residue")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new directory for observations and raw logs")
     parser.add_argument("--samba", action="store_true", help="also run the Samba 4.22.10 control with Podman")
+    parser.add_argument("--context-error", action="store_true",
+                        help="run only TestContextError on the managed disk example and optional Samba control")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True)
@@ -211,33 +337,45 @@ def main():
         work = Path(tmp)
         env = SUITE["GO_ENV"]
         client = HARNESS["download"](HARNESS["CLIENT"], SUITE["CLIENT"], HARNESS["CLIENT_ZIP_SHA256"], env, work)
-        server = HARNESS["download"](HARNESS["SERVER"], SUITE["SERVER"], HARNESS["SERVER_ZIP_SHA256"], env, work)
+        observe_context_error(client)
+        modes = [("disk", "multi-share"), ("memory", "mem-backend")]
         root_reader = work / "root-reader"
-        run(["go", "build", "-mod=readonly", "-o", root_reader, HERE / "probe-go-reference-operations.go"],
-            cwd=client, env=env)
+        if args.context_error:
+            modes = modes[:1]
+        else:
+            server = HARNESS["download"](HARNESS["SERVER"], SUITE["SERVER"], HARNESS["SERVER_ZIP_SHA256"], env, work)
+            run(["go", "build", "-mod=readonly", "-o", root_reader, HERE / "probe-go-reference-operations.go"],
+                cwd=client, env=env)
 
-        for backend, mode in [("disk", "multi-share"), ("memory", "mem-backend")]:
-            executable = work / mode
-            run(["go", "build", "-mod=readonly", "-o", executable, f"./examples/{mode}"], cwd=server, env=env)
+        for backend, mode in modes:
+            hosts = [("managed", ["dotnet", str(managed_binaries["host"]), mode])]
+            if not args.context_error:
+                executable = work / mode
+                run(["go", "build", "-mod=readonly", "-o", executable, f"./examples/{mode}"], cwd=server, env=env)
+                hosts.insert(0, ("go", [str(executable)]))
             if backend == "memory":
                 config["session"].update(user="guest", passwd="")
                 config["tree_conn"].update(share1="share", share2="share")
-            for host, command in [("go", [str(executable)]), ("managed", ["dotnet", str(managed_binaries["host"]), mode])]:
+            for host, command in hosts:
                 label = f"{backend}-{host}-host"
                 results = []
                 for is_go, fixture in [(True, "go-client"), (False, "managed-client")]:
                     if backend == "disk":
                         with SUITE["running_server"](host, command, fixture, work, output) as (port, roots):
                             results.append(run_fixture(label, port, config, roots, client, managed,
-                                                       root_reader, output, is_go))
+                                                       root_reader, output, is_go, args.context_error))
                     else:
                         flag = "-addr" if host == "go" else "--addr"
                         with HARNESS["listen"]([*command, flag, "127.0.0.1:0"],
                                                output / f"{label}-{fixture}-server.log") as port:
                             results.append(run_fixture(label, port, config, {}, client, managed,
-                                                       root_reader, output, is_go))
-                verify(backend, *results)
-                print(f"{label}: 14 mapped cases and residue match", flush=True)
+                                                       root_reader, output, is_go, args.context_error))
+                verify_context_error(*results, isolated=args.context_error)
+                if args.context_error:
+                    print(f"{label}: 39 canceled calls, three local seeks, and cleanup verified", flush=True)
+                else:
+                    verify(backend, *results)
+                    print(f"{label}: 14 mapped cases and residue match", flush=True)
 
         if args.samba:
             config["session"].update(user="alice", passwd="secret")
@@ -249,10 +387,15 @@ def main():
                 root = fixture / "share"
                 root.mkdir(mode=0o777)
                 root.chmod(0o777)
-                results = [run_fixture("samba", port, config, {"tmp": root}, client, managed, root_reader, output, is_go)
+                results = [run_fixture("samba", port, config, {"tmp": root}, client, managed, root_reader, output, is_go,
+                                       args.context_error)
                            for is_go in (True, False)]
-            verify("samba", *results)
-            print("samba: 14 mapped cases and empty share match", flush=True)
+            verify_context_error(*results, isolated=args.context_error)
+            if args.context_error:
+                print("samba: 39 canceled calls, three local seeks, and cleanup verified", flush=True)
+            else:
+                verify("samba", *results)
+                print("samba: 14 mapped cases and empty share match", flush=True)
 
 
 if __name__ == "__main__":

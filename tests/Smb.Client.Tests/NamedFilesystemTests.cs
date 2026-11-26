@@ -12,15 +12,27 @@ internal static class NamedFilesystemTests
 
     internal static async Task RunAsync(string[] args)
     {
+        bool contextOnly = args is ["--context-error", ..];
+        if (contextOnly)
+            args = args[1..];
         var (host, port, user, password, domain, first, second) =
             args is [var h, var p, var u, var pw, var d, var f, var s] ? (h, p, u, pw, d, f, s) :
             throw new ArgumentException("Expected host, port, user, password, domain, and two share names.");
         using var initiator = new NtlmInitiator(user, password, domain);
         var dialer = new Dialer { Initiator = initiator, Negotiator = new() { SpecifiedDialect = SmbDialect.Smb300 } };
-        await using SmbSession session = await dialer.ConnectAsync(host, int.Parse(port, CultureInfo.InvariantCulture));
+        int serverPort = int.Parse(port, CultureInfo.InvariantCulture);
+        await using SmbSession session = await dialer.ConnectAsync(host, serverPort);
         await using SmbShare share = await session.MountAsync(first);
         await using SmbShare otherShare = await session.MountAsync(second);
         var results = new Dictionary<string, List<string>>();
+        IReadOnlyDictionary<string, ContextErrorReferenceTests.Observation>? contextError = null;
+
+        if (contextOnly)
+        {
+            await RunContextErrorAsync();
+            await FinishAsync();
+            return;
+        }
 
         await InDirectory("TestDirFS", async (root, notes) =>
         {
@@ -206,15 +218,7 @@ internal static class NamedFilesystemTests
             Check(notes, "copied data", Encoding.ASCII.GetString(await share.ReadFileAsync(dst)), "hello world!");
         });
 
-        // The offline cancellation fixture covers the remaining API calls on the same canceled views.
-        await Run("TestContextError", async notes =>
-        {
-            using var canceled = new CancellationTokenSource();
-            SmbShare view = share.WithContext(canceled.Token);
-            await using SmbFile file = await view.OpenAsync(".");
-            canceled.Cancel();
-            Check(notes, "canceled share open", await ProbeOpenAsync(() => view.CreateAsync("aaa")), "open aaa: canceled");
-        });
+        await RunContextErrorAsync();
 
         await InDirectory("TestRemoveAll", async (root, _) =>
         {
@@ -248,18 +252,26 @@ internal static class NamedFilesystemTests
             }
         });
 
-        await otherShare.UnmountAsync();
-        await share.UnmountAsync();
-        string? logoff = null;
-        try
+        await FinishAsync();
+
+        Task RunContextErrorAsync() => Run("TestContextError", async _ =>
+            contextError = await ContextErrorReferenceTests.RunAsync(dialer, host, serverPort, session, share));
+
+        async Task FinishAsync()
         {
-            await session.LogoffAsync();
+            await otherShare.UnmountAsync();
+            await share.UnmountAsync();
+            string? logoff = null;
+            try
+            {
+                await session.LogoffAsync();
+            }
+            catch (SmbInvalidResponseException error) when (error.RawMessage == "unverified packet returned")
+            {
+                logoff = error.Message;
+            }
+            Console.WriteLine(JsonSerializer.Serialize(new { checks = results, contextError, logoff }, JsonSerializerOptions.Web));
         }
-        catch (SmbInvalidResponseException error) when (error.RawMessage == "unverified packet returned")
-        {
-            logoff = error.Message;
-        }
-        Console.WriteLine(JsonSerializer.Serialize(new { checks = results, logoff }));
 
         Task InDirectory(string name, Func<string, List<string>, Task> test) =>
             Run(name, async notes =>

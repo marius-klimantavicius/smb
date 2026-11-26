@@ -179,7 +179,7 @@ The authenticated example workflow compares the pinned Go and packaged .NET clie
 | `TestListSharenames` | `ListShareNamesAsync` over `IPC$`. Samba returns its configured names. The pinned fixtures return empty results to both clients. |
 | `TestServerSideCopy` | `WriteToAsync` copies between SMB files on Samba and the integration fixture reads back the destination. Offline cases cover `ReadFromWithResultAsync`, `WriteToWithResultAsync`, and the stream-copy fallback. |
 | `TestRemoveAll` | `RemoveAllAsync` removes nested files and directories. The focused offline case covers EOF after the last child has disappeared. |
-| `TestContextError` | Canceled session, share, and file calls on the loopback fixture verify the session, path, and link exception forms and emit no request. Separate dial tests verify cancellation before and during negotiation. |
+| `TestContextError` | The paired live replay verifies all 39 canceled calls and teardown on authenticated SMB 3.0 shares. Loopback checks also cover the throwing APIs and cancellation before and during negotiation. [Live results and replay](Reference/named-filesystem-comparison.md#isolated-testcontexterror-replay) |
 | `TestGlob` | `GlobAsync` verifies literal names, ranges, question marks, nested wildcards, ordering and empty results. |
 | `TestDirFS` | `DirFS` with `OpenAsync`, `StatAsync`, `ReadDirectoryAsync`, and `ReadFileAsync` traverses rooted directories and retrieves nested files. The managed APIs expose directory reads for the application to compose into a walk. |
 | `TestGlobFS` | `DirFS(...).GlobAsync` verifies relative results for literal and wildcard patterns, including nested results. |

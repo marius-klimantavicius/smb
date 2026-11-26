@@ -1,6 +1,6 @@
 # SMB 3.0 named filesystem comparison
 
-The managed client and go-smb2 v1.1.0 matched the 14 live filesystem cases on the Go and managed disk examples and on their memory examples. This extends the [named suite at fdcb697](named-suite-fdcb697.md), which ran the Go client on both servers. The paired replay used NTLMv2, ordinary signing policy, and each client's default credit balance of 128. It built the managed sources at `de2e333` and verified the pinned Go client and server module digests.
+The managed client and go-smb2 v1.1.0 matched the 14 live filesystem cases on the Go and managed disk examples and on their memory examples. This extends the [named suite at fdcb697](named-suite-fdcb697.md), which ran the Go client on both servers. The original paired replay used NTLMv2, ordinary signing policy, and each client's default credit balance of 128. It built the managed sources at `de2e333` and verified the pinned Go client and server module digests.
 
 | Fixture | Pinned Go outcomes and managed equivalents | Residue after either client |
 | --- | --- | --- |
@@ -26,14 +26,28 @@ The disk cases that call `Mkdir` stopped at their first directory CREATE. Both c
 | `TestListSharenames` | A successful call returned an empty list on both project backends. The first missing name was `IPC$`. Samba exposed `IPC$`, `tmp`, and `tmp2`. |
 | `TestServerSideCopy` | Copy returned the expected length and destination contents. Memory left both source and destination as literal backslash names. Samba removed the tree. |
 | `TestRemoveAll` | The call succeeded and the top-level memory directory disappeared. The independent root inventory still contained `<root>\hello.txt`, `<root>\hello`, and `<root>\hello\hello.txt`. Samba removed the full nested tree. |
-| `TestContextError` | The live comparison opened `.` on the share view, canceled it and verified the canceled `open aaa` path error. The remaining canceled calls are exercised by the managed [offline fixture](../DeadlineTests.cs) and [dial tests](../DialTransportOwnershipTests.cs). |
+| `TestContextError` | All 39 canceled calls and the three local seeks matched the pinned test's errors and comparable return values. See [the isolated replay](#isolated-testcontexterror-replay) for cleanup and the API differences. |
 | `TestGlob` | All five results on memory were null, including the no-match case for which the Go test expected an allocated empty slice. Samba matched the four populated results and the empty result. |
 
 Both clients received `STATUS_NO_MORE_FILES` for all 12 memory directory queries. The two memory handle-stat replies both carried transport status success, and both clients rejected their response format. The ordinary managed client reproduced the recorded first failing operations and returned results without requiring a production fix.
 
 The earlier interop runner already covered successful file I/O, rename, timestamp round trips, chmod, copy, symlinks, share enumeration, glob patterns, and general cancellation on related fixtures. This replay adds the upstream setup and stopping points, including the initial disk collisions, memory enumeration from SMB-created paths, and named cleanup residue. The Samba control checks the later assertions reached with a server that creates nested paths, returns valid handle metadata, and enforces readonly attributes.
 
-The live mapping leaves the rest of `TestContextError` to the existing offline checks. It compares memory residue by name and disk residue by the local snapshot. The Go suite defers teardown without inspecting the API return values. The managed replay records its LOGOFF result separately, including the already documented verification error on Go hosts. [Earlier paired client evidence](dialect-matrix.md#results)
+The full replay compares memory residue by name and disk residue by the local snapshot. The Go suite defers teardown without inspecting the API return values. The managed replay records its LOGOFF result separately, including the already documented verification error on Go hosts. [Earlier paired client evidence](dialect-matrix.md#results)
+
+## Isolated `TestContextError` replay
+
+The previous live mapping checked only the canceled `Create("aaa")`. The other 13 named cases already had paired live mappings, including their later assertions on Samba. The focused replay adds the rest of `TestContextError` using the managed client at `c452a86` and the verified Go v1.1.0 source. It records the values discarded by the pinned test while retaining its assertions and call order. Both clients used SMB 3.0 with NTLM on disposable shares served by the managed disk host and Samba 4.22.10. [Managed checks](../ContextErrorReferenceTests.cs)
+
+| Observation | Result |
+| --- | --- |
+| Error identity | Five unwrapped context errors, two link errors (`rename` and `symlink` from `aaa` to `bbb`), and 32 path errors. Each had the ordinary canceled cause and a false timeout flag. The exact messages, operation labels and paths matched. |
+| Path and operation labels | Share path errors named `aaa`. Handle errors named the empty path after opening `.`. `Create`, `Open`, `OpenFile`, `ReadDir`, `ReadFile` and `WriteFile` reported `open`. `Lstat`, `Stat` and `RemoveAll` reported `stat`. |
+| Counts and positions | Both reads and both stream copies returned `0`. The three writes and end-relative seek returned `-1` with their errors. The three beginning-relative seeks succeeded at `0`. |
+| Absent values | Whole-file read and both handle directory queries had nil or null results. Go `Readlink` returned an empty string with the error. Managed `ReadLinkAsync` threw the matching path exception. |
+| Requests and cleanup | The second TCP connection carried no SMB frames. The authenticated connection carried the setup, two mounts, and a single successful root `CREATE`. The canceled calls sent no requests. Both clients received success replies for two tree disconnects and LOGOFF. Managed `DisposeAsync` also sent a successful `CLOSE`. The pinned Go test left the handle for tree teardown. The share snapshots were empty after both runs. |
+
+The live replay uses managed result APIs where they expose the value alongside the error. The existing loopback coverage verifies exception-throwing calls, and the dial tests cover transport ownership and in-flight cancellation. The full named replay retained the recorded outcomes on all four project backends and on Samba. [Offline cancellation](../DeadlineTests.cs) · [Offline dial checks](../DialTransportOwnershipTests.cs)
 
 ## Replay
 
@@ -42,4 +56,11 @@ Use .NET 10, Go 1.26.0, and Python 3.12 or later. Add `--samba` to run the ordin
 ```sh
 capture=$(mktemp -d)
 python3 tests/Smb.Client.Tests/Reference/run-named-filesystem.py "$capture/results" --samba
+```
+
+Use `--context-error` to isolate the cancellation trace on the managed disk example. Add `--samba` to capture the same isolated trace on Samba.
+
+```sh
+capture=$(mktemp -d)
+python3 tests/Smb.Client.Tests/Reference/run-named-filesystem.py "$capture/results" --context-error --samba
 ```
