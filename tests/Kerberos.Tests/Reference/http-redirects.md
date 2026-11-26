@@ -26,3 +26,11 @@ repo="$PWD"
 ) | diff -u tests/Kerberos.Tests/Reference/http-redirects.txt -
 dotnet run --project tests/Kerberos.Tests/Kerberos.Tests.csproj --configuration Release
 ```
+
+## Application redirect callback
+
+The pinned Go callback received exactly one preceding request on each invocation because gokrb5 starts a new HTTP send for every hop. On POST → 307 it saw the proposed POST with a body. On the following 303 it saw a GET with no body. After the callback allowed that redirect, the final GET sent the original bytes and the header set by the callback. Returning `http.ErrUseLastResponse` preserved the status and readable body. Returning an application error preserved its identity and the redirect status. Neither decision consumed a lifetime redirect slot. [Go callback oracle](http_redirect_callback_oracle.go) · [Loopback package consumer](../../packaging/KerberosConsumer.cs)
+
+The C# callback receives the preceding request through `response.RequestMessage`. Returning `false` corresponds to `http.ErrUseLastResponse`. A thrown application error is available through `HttpRequestException.InnerException`, and `StatusCode` carries the response status. Go can return the closed response alongside that error. .NET attaches content headers to `HttpContent`, so during a rewrite the callback sees a null content object. Redirects still follow the wrapper’s origin and scheme rules if the callback edits the destination.
+
+To replay the callback check, use the same pinned module and Go toolchain as above, substituting `http_redirect_callback_oracle.go` for `http_redirect_oracle.go`. Run `python3 tests/packaging/verify.py` from the repository root to exercise the published C# API.

@@ -281,6 +281,15 @@ public sealed class KerberosHttpClient : IDisposable
     /// <remarks>The wrapper disposes the HTTP client it creates. A supplied client remains owned by the caller.</remarks>
     public HttpClient HttpClient => http;
 
+    /// <summary>Inspects the proposed next request and the response that triggered the redirect.</summary>
+    /// <remarks>
+    /// Return true to follow, or false to return the readable response to the sender. Throwing rejects
+    /// the redirect. The response's RequestMessage is the preceding hop. The callback runs before
+    /// the lifetime limit and may edit the next request. A method rewrite presents an empty body
+    /// before replay. Concurrent sends can invoke the callback concurrently.
+    /// </remarks>
+    public Func<HttpRequestMessage, HttpResponseMessage, bool>? CheckRedirect { get; init; }
+
     /// <summary>Sends a request and answers at most one bare Negotiate challenge per redirect hop.</summary>
     /// <remarks>Returns a repeated bare 401 after sending a Negotiate authorization header.</remarks>
     public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken = default)
@@ -326,13 +335,6 @@ public sealed class KerberosHttpClient : IDisposable
                 if (!rewritesMethod && rewrittenBody && sameOriginChain)
                     return response;
 
-                response.Dispose();
-                lock (redirectLock)
-                {
-                    if (redirectsRemaining == 0)
-                        throw new HttpRequestException($"Stopped after {RedirectLimit} HTTP redirects.");
-                    redirectsRemaining--;
-                }
                 HttpMethod method = current.Method;
                 if (rewritesMethod)
                     method = method == HttpMethod.Head ? HttpMethod.Head : HttpMethod.Get;
@@ -340,13 +342,64 @@ public sealed class KerberosHttpClient : IDisposable
                     payload = null;
                 rewrittenBody = payload is not null && (rewritesMethod || rewrittenBody);
                 HttpRequestMessage redirect = Copy(current, method, target, payload, rewrittenBody);
-                redirect.Headers.Authorization = null;
-                redirect.Headers.ProxyAuthorization = null;
-                redirect.Headers.Host = null;
-                if (!sameOrigin)
-                    redirect.Headers.Remove("Cookie");
-                if (payload is null && current.Content is not null)
-                    redirect.Headers.TransferEncoding.Clear();
+                try
+                {
+                    if (!sameOrigin)
+                    {
+                        redirect.Headers.Authorization = null;
+                        redirect.Headers.ProxyAuthorization = null;
+                        redirect.Headers.Remove("Cookie");
+                    }
+                    if (CheckRedirect is { } check)
+                    {
+                        response.RequestMessage ??= current;
+                        if (!AllowRedirect(check, redirect, response, payload, rewritesMethod))
+                        {
+                            redirect.Dispose();
+                            return response;
+                        }
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (redirect.RequestUri is not { IsAbsoluteUri: true } next ||
+                            next.Scheme is not ("http" or "https") || source.Scheme == "https" && next.Scheme == "http")
+                            throw new HttpRequestException("The redirect callback selected an unsupported destination.");
+                        if (!SameOrigin(source, next))
+                        {
+                            sameOriginChain = false;
+                            redirect.Headers.Remove("Cookie");
+                        }
+                        if (!sameOriginChain && (rewritesMethod || rewrittenBody))
+                        {
+                            redirect.Content?.Dispose();
+                            redirect.Content = null;
+                            payload = null;
+                            rewrittenBody = false;
+                        }
+                        else if (payload is null && redirect.Content is { } supplied)
+                        {
+                            payload = await supplied.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                            // A body supplied by CheckRedirect has no Go GetBody replay function.
+                            rewrittenBody = payload.Length != 0;
+                        }
+                    }
+                    lock (redirectLock)
+                    {
+                        if (redirectsRemaining == 0)
+                            throw new HttpRequestException($"Stopped after {RedirectLimit} HTTP redirects.", null, status);
+                        redirectsRemaining--;
+                    }
+                    redirect.Headers.Authorization = null;
+                    redirect.Headers.ProxyAuthorization = null;
+                    redirect.Headers.Host = null;
+                    if (payload is null && current.Content is not null)
+                        redirect.Headers.TransferEncoding.Clear();
+                }
+                catch
+                {
+                    redirect.Dispose();
+                    response.Dispose();
+                    throw;
+                }
+                response.Dispose();
                 if (current != request)
                     current.Dispose();
                 current = redirect;
@@ -357,6 +410,42 @@ public sealed class KerberosHttpClient : IDisposable
         {
             if (current != request)
                 current.Dispose();
+        }
+    }
+
+    private static bool AllowRedirect(Func<HttpRequestMessage, HttpResponseMessage, bool> check,
+        HttpRequestMessage redirect, HttpResponseMessage response, byte[]? payload, bool rewritesMethod)
+    {
+        HttpContent? replay = redirect.Content;
+        // Go gives the callback a separate reader on a 307/308 and no reader after a method rewrite.
+        using var preview = !rewritesMethod && replay is not null && payload is not null ? new ByteArrayContent(payload) : null;
+        if (preview is not null && replay is not null)
+            foreach (var header in replay.Headers)
+                preview.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        redirect.Content = preview;
+        try
+        {
+            return check(redirect, response);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            throw new HttpRequestException("The application rejected the HTTP redirect.", error, response.StatusCode);
+        }
+        finally
+        {
+            // gokrb5 restores the original reader after the callback whenever the source had a body.
+            if (replay is not null)
+            {
+                if (preview is not null)
+                {
+                    replay.Headers.Clear();
+                    foreach (var header in preview.Headers)
+                        replay.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+                if (redirect.Content != preview)
+                    redirect.Content?.Dispose();
+                redirect.Content = replay;
+            }
         }
     }
 

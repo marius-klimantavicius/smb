@@ -305,6 +305,23 @@ internal static class KerberosHttpTests
         using HttpResponseMessage otherOrigin = await fixedService.GetAsync(new Uri(uri, "/cross-origin"));
         Equal(HttpStatusCode.Unauthorized, otherOrigin.StatusCode);
         Equal("Negotiate", otherOrigin.Headers.WwwAuthenticate.Single().ToString());
+
+        using var retargeted = new KerberosHttpClient(kerberos, http: http)
+        {
+            CheckRedirect = (next, redirectResponse) =>
+            {
+                Equal("/local-rewrite", redirectResponse.RequestMessage!.RequestUri!.AbsolutePath);
+                Equal("/local-target", next.RequestUri!.AbsolutePath);
+                Equal(null, next.Content);
+                next.RequestUri = new("http://two.example/other-target");
+                return true;
+            }
+        };
+        using var post = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, "/local-rewrite"))
+            { Content = new StringContent("sample upload") };
+        post.Headers.Add("Cookie", "example=first-origin");
+        using var moved = await retargeted.SendAsync(post);
+        Equal(HttpStatusCode.OK, moved.StatusCode);
     }
 
     private static async Task CheckRedirectLifetimeAsync()

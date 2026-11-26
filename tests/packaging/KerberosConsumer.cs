@@ -117,6 +117,7 @@ CheckProfileHashFactory();
 await CheckConfigurationListsAsync(args[0]);
 await CheckClientConfigAsync(args[0]);
 await CheckHttpTransportAsync(client);
+await CheckHttpRedirectCallbackAsync(client);
 return await CheckMetadataAndLogging(args[0]);
 
 static async Task CheckHttpTransportAsync(KerberosClient kerberos)
@@ -192,6 +193,105 @@ static async Task CheckHttpTransportAsync(KerberosClient kerberos)
         using HttpResponseMessage response = await send;
         if (response.StatusCode != HttpStatusCode.OK || context.Request.Headers[header] != expected)
             throw new InvalidOperationException("Unexpected loopback response or default request header.");
+    }
+}
+
+static async Task CheckHttpRedirectCallbackAsync(KerberosClient kerberos)
+{
+    using var port = new TcpListener(IPAddress.Loopback, 0);
+    port.Start();
+    Uri address = new($"http://127.0.0.1:{((IPEndPoint)port.LocalEndpoint).Port}/");
+    port.Stop();
+    using var listener = new HttpListener();
+    listener.Prefixes.Add(address.AbsoluteUri);
+    listener.Start();
+    using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    CancellationToken token = guard.Token;
+    var rejected = new InvalidOperationException("application rejected redirect");
+    string mode = "return";
+    int checks = 0;
+    using var client = new KerberosHttpClient(kerberos)
+    {
+        CheckRedirect = (next, response) =>
+        {
+            checks++;
+            bool first = response.RequestMessage!.RequestUri!.AbsolutePath == "/start";
+            if (next.RequestUri!.AbsolutePath != (first ? "/middle" : "/end") ||
+                next.Method != (first ? HttpMethod.Post : HttpMethod.Get) ||
+                (next.Content is not null) != first)
+                throw new InvalidOperationException("Unexpected proposed redirect request.");
+            if (first && mode == "allow")
+            {
+                using var preview = next.Content!;
+                using var reader = new StreamReader(preview.ReadAsStream());
+                if (reader.ReadToEnd() != "abc")
+                    throw new InvalidOperationException("Unexpected redirect preview body.");
+            }
+            next.Headers.Remove("X-Decision");
+            next.Headers.Add("X-Decision", "allowed");
+            return mode switch { "return" => false, "throw" => throw rejected, _ => true };
+        }
+    };
+
+    foreach (string decision in new[] { "return", "throw", "allow" })
+    {
+        mode = decision;
+        Task<HttpResponseMessage> send = client.PostAsync(new(address, "start"), new StringContent("abc"), token);
+        await ReplyAsync("/start", 307, "/middle");
+        if (decision == "allow")
+        {
+            await ReplyAsync("/middle", 303, "/end");
+            await ReplyAsync("/end", 200, null);
+        }
+        try
+        {
+            using HttpResponseMessage response = await send;
+            if ((int)response.StatusCode != (decision == "return" ? 307 : 200) ||
+                await response.Content.ReadAsStringAsync(token) != (decision == "return" ? "redirect body" : "abc"))
+                throw new InvalidOperationException("Unexpected redirect result.");
+            if (decision == "throw")
+                throw new InvalidOperationException("Expected a callback error.");
+        }
+        catch (HttpRequestException error) when (decision == "throw" &&
+            ReferenceEquals(error.InnerException, rejected) && (int?)error.StatusCode == 307) { }
+    }
+
+    for (int i = 0; i < 9; i++)
+    {
+        mode = i == 7 ? "return" : "allow";
+        Task<HttpResponseMessage> send = client.GetAsync(new(address, "middle"), token);
+        await ReplyAsync("/middle", 303, "/end");
+        if (i < 7)
+            await ReplyAsync("/end", 200, null);
+        try
+        {
+            using HttpResponseMessage response = await send;
+            if (i == 8 || (int)response.StatusCode != (i == 7 ? 303 : 200))
+                throw new InvalidOperationException("Unexpected redirect limit.");
+        }
+        catch (HttpRequestException error) when (i == 8 && error.StatusCode == HttpStatusCode.SeeOther &&
+            error.InnerException is null) { }
+    }
+    if (checks != 13)
+        throw new InvalidOperationException("Expected the callback for every eligible hop.");
+
+    async Task ReplyAsync(string path, int status, string? location)
+    {
+        var context = await listener.GetContextAsync().WaitAsync(token);
+        using var response = context.Response;
+        if (context.Request.Url!.AbsolutePath != path ||
+            path == "/end" && context.Request.Headers["X-Decision"] != "allowed")
+            throw new InvalidOperationException("Unexpected redirected request.");
+        using var reader = new StreamReader(context.Request.InputStream);
+        string body = await reader.ReadToEndAsync(token);
+        if (path == "/end" && context.Request.HttpMethod != "GET")
+            throw new InvalidOperationException("Expected a redirected GET.");
+        response.StatusCode = status;
+        if (location is not null)
+            response.RedirectLocation = location;
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(location is null ? body : "redirect body");
+        response.ContentLength64 = bytes.Length;
+        await response.OutputStream.WriteAsync(bytes, token);
     }
 }
 
