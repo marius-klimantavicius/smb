@@ -83,6 +83,17 @@ go run -mod=readonly /path/to/smb/tests/Kerberos.Tests/Reference/profile_oracle.
   | diff -u /path/to/smb/tests/Kerberos.Tests/Reference/profile-salts.txt -
 ```
 
+## Standalone RFC 8009 string-to-key
+
+The Go oracle checks both RFC 8009 Appendix A base keys and synthetic cases with unprefixed binary salts, an empty salt, and zero and negative iteration counts. It also checks an external profile that supplies a SHA-512 factory, a 73-byte reported size, and distinct `RandomToKey` and `DeriveKey` callbacks. The same profile under enctype 20 produces a 32-byte PBKDF2 seed. The cases verify callback order, derive-key error propagation, malformed parameters and explicit salt prefixing with arbitrary name bytes. The packaged consumer replays the oracle's outputs and checks the managed overflow for iteration counts above `Int32.MaxValue`. [RFC 8009 Appendix A](https://www.rfc-editor.org/rfc/rfc8009.html#appendix-A) · [Go oracle](rfc8009_string_to_key_oracle.go) · [Fixture](rfc8009-string-to-key.txt) · [NuGet consumer](../../packaging/KerberosConsumer.cs)
+
+From the pinned upstream `v8` module, regenerate the vectors and compare them with the committed fixture.
+
+```sh
+go run -mod=readonly /path/to/smb/tests/Kerberos.Tests/Reference/rfc8009_string_to_key_oracle.go \
+  | diff -u /path/to/smb/tests/Kerberos.Tests/Reference/rfc8009-string-to-key.txt -
+```
+
 ## Standalone password key derivation
 
 The Go oracle calls the public `crypto.GetKeyFromPassword` with synthetic passwords, the principal `alice/service`, the realm `PA.TËST` and 38 PA-DATA cases. The fixture records the inputs, selected profile, key label, exact key bytes and upstream errors. The packaged C# consumer checks those results across all six profiles, including binary salt, absent and empty salt, initial and explicit parameters, profile changes, input ordering and failures. It also checks managed errors for empty enctype-info lists and a PBKDF2 count above `Int32.MaxValue`. [Go oracle](password_key_oracle.go) · [Fixture](password-keys.txt) · [Package consumer](../../packaging/KerberosConsumer.cs)

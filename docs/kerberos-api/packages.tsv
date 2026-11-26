@@ -10,7 +10,7 @@ crypto/etype	library	1	0	22	22	0	0	0	0	0
 crypto/rfc3961	library	3	2	12	4	8	0	0	0	0
 crypto/rfc3962	library	2	0	8	0	8	0	0	0	0
 crypto/rfc4757	library	4	1	9	2	7	0	0	0	0
-crypto/rfc8009	library	2	0	15	4	11	0	0	0	0
+crypto/rfc8009	library	2	0	15	8	7	0	0	0	0
 examples/example-AD.go	example	1	0	4	0	4	0	0	0	0
 examples/example.go	example	1	0	0	0	0	0	0	0	0
 examples/httpClient.go	example	1	0	0	0	0	0	0	0	0

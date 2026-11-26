@@ -289,8 +289,8 @@ crypto	Aes256CtsHmacSha96.RandomToKey	method	v8/crypto/aes256-cts-hmac-sha1-96.g
 crypto	Aes256CtsHmacSha96.StringToKey	method	v8/crypto/aes256-cts-hmac-sha1-96.go:73	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Accepts raw salt bytes and textual parameters.
 crypto	Aes256CtsHmacSha96.VerifyChecksum	method	v8/crypto/aes256-cts-hmac-sha1-96.go:123	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
 crypto	Aes256CtsHmacSha96.VerifyIntegrity	method	v8/crypto/aes256-cts-hmac-sha1-96.go:113	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	—
-crypto	DecryptEncPart	func	v8/crypto/crypto.go:160	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:623	—
-crypto	DecryptMessage	func	v8/crypto/crypto.go:165	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:626	—
+crypto	DecryptEncPart	func	v8/crypto/crypto.go:160	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:722	—
+crypto	DecryptMessage	func	v8/crypto/crypto.go:165	exact	KerberosCryptography.Decrypt	src/Kerberos/KerberosCryptography.cs:725	—
 crypto	Des3CbcSha1Kd	type	v8/crypto/des3-cbc-sha1-kd.go:19	surface	EncryptionType.Des3CbcSha1	src/Kerberos/ProtocolTypes.cs:14	GetProfile with this ID returns the EncryptionProfile receiver.
 crypto	Des3CbcSha1Kd.DecryptData	method	v8/crypto/des3-cbc-sha1-kd.go:113	exact	EncryptionProfile.DecryptData	src/Kerberos/KerberosCryptography.cs:52	—
 crypto	Des3CbcSha1Kd.DecryptMessage	method	v8/crypto/des3-cbc-sha1-kd.go:118	exact	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	—
@@ -314,7 +314,7 @@ crypto	Des3CbcSha1Kd.StringToKey	method	v8/crypto/des3-cbc-sha1-kd.go:75	exact	E
 crypto	Des3CbcSha1Kd.VerifyChecksum	method	v8/crypto/des3-cbc-sha1-kd.go:133	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
 crypto	Des3CbcSha1Kd.VerifyIntegrity	method	v8/crypto/des3-cbc-sha1-kd.go:123	exact	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	—
 crypto	GetChksumEtype	func	v8/crypto/crypto.go:42	exact	KerberosCryptography.GetChecksumProfile	src/Kerberos/KerberosCryptography.cs:106	—
-crypto	GetEncryptedData	func	v8/crypto/crypto.go:140	exact	KerberosCryptography.Encrypt	src/Kerberos/KerberosCryptography.cs:602	—
+crypto	GetEncryptedData	func	v8/crypto/crypto.go:140	exact	KerberosCryptography.Encrypt	src/Kerberos/KerberosCryptography.cs:701	—
 crypto	GetEtype	func	v8/crypto/crypto.go:16	exact	KerberosCryptography.GetProfile	src/Kerberos/KerberosCryptography.cs:88	—
 crypto	GetKeyFromPassword	func	v8/crypto/crypto.go:71	exact	KerberosCryptography.GetKeyFromPassword	src/Kerberos/KerberosCryptography.cs:210	Returns the password-derived key, selected profile and error using the ordered PA-DATA input.
 crypto	RC4HMAC	type	v8/crypto/rc4-hmac.go:18	surface	EncryptionType.Rc4Hmac	src/Kerberos/ProtocolTypes.cs:19	GetProfile with this ID returns the EncryptionProfile receiver.
@@ -339,17 +339,17 @@ crypto	RC4HMAC.RandomToKey	method	v8/crypto/rc4-hmac.go:77	exact	EncryptionProfi
 crypto	RC4HMAC.StringToKey	method	v8/crypto/rc4-hmac.go:72	exact	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Ignores salt bytes and parameters as Go does.
 crypto	RC4HMAC.VerifyChecksum	method	v8/crypto/rc4-hmac.go:127	exact	EncryptionProfile.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:64	—
 crypto	RC4HMAC.VerifyIntegrity	method	v8/crypto/rc4-hmac.go:117	surface	EncryptionProfile.VerifyIntegrity	src/Kerberos/KerberosCryptography.cs:58	Managed verification derives the signing key from the base key and usage. Go uses the supplied signing key directly and ignores usage.
-crypto/common	GetChecksumHash	func	v8/crypto/common/common.go:84	exact	KerberosCryptography.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:776	—
-crypto/common	GetHash	func	v8/crypto/common/common.go:71	exact	KerberosCryptography.GetKeyedHash	src/Kerberos/KerberosCryptography.cs:763	—
-crypto/common	GetIntegrityHash	func	v8/crypto/common/common.go:89	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:772	—
-crypto/common	GetUsageKc	func	v8/crypto/common/common.go:103	exact	KerberosCryptography.ChecksumUsage	src/Kerberos/KerberosCryptography.cs:360	—
-crypto/common	GetUsageKe	func	v8/crypto/common/common.go:110	exact	KerberosCryptography.EncryptionUsage	src/Kerberos/KerberosCryptography.cs:362	—
-crypto/common	GetUsageKi	func	v8/crypto/common/common.go:117	exact	KerberosCryptography.IntegrityUsage	src/Kerberos/KerberosCryptography.cs:364	—
-crypto/common	IterationsToS2Kparams	func	v8/crypto/common/common.go:128	exact	KerberosCryptography.FormatIterationParameters	src/Kerberos/KerberosCryptography.cs:345	—
-crypto/common	PKCS7Pad	func	v8/crypto/common/common.go:32	exact	KerberosCryptography.Pkcs7Pad	src/Kerberos/KerberosCryptography.cs:483	—
-crypto/common	PKCS7Unpad	func	v8/crypto/common/common.go:47	exact	KerberosCryptography.Pkcs7Unpad	src/Kerberos/KerberosCryptography.cs:494	—
-crypto/common	VerifyChecksum	func	v8/crypto/common/common.go:94	exact	KerberosCryptography.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:794	Raw-span overload recomputes the common HMAC and compares in fixed time. A derivation failure returns false, including for an empty checksum.
-crypto/common	ZeroPad	func	v8/crypto/common/common.go:16	exact	KerberosCryptography.ZeroPad	src/Kerberos/KerberosCryptography.cs:474	—
+crypto/common	GetChecksumHash	func	v8/crypto/common/common.go:84	exact	KerberosCryptography.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:875	—
+crypto/common	GetHash	func	v8/crypto/common/common.go:71	exact	KerberosCryptography.GetKeyedHash	src/Kerberos/KerberosCryptography.cs:862	—
+crypto/common	GetIntegrityHash	func	v8/crypto/common/common.go:89	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:871	—
+crypto/common	GetUsageKc	func	v8/crypto/common/common.go:103	exact	KerberosCryptography.ChecksumUsage	src/Kerberos/KerberosCryptography.cs:459	—
+crypto/common	GetUsageKe	func	v8/crypto/common/common.go:110	exact	KerberosCryptography.EncryptionUsage	src/Kerberos/KerberosCryptography.cs:461	—
+crypto/common	GetUsageKi	func	v8/crypto/common/common.go:117	exact	KerberosCryptography.IntegrityUsage	src/Kerberos/KerberosCryptography.cs:463	—
+crypto/common	IterationsToS2Kparams	func	v8/crypto/common/common.go:128	exact	KerberosCryptography.FormatIterationParameters	src/Kerberos/KerberosCryptography.cs:441	—
+crypto/common	PKCS7Pad	func	v8/crypto/common/common.go:32	exact	KerberosCryptography.Pkcs7Pad	src/Kerberos/KerberosCryptography.cs:582	—
+crypto/common	PKCS7Unpad	func	v8/crypto/common/common.go:47	exact	KerberosCryptography.Pkcs7Unpad	src/Kerberos/KerberosCryptography.cs:593	—
+crypto/common	VerifyChecksum	func	v8/crypto/common/common.go:94	exact	KerberosCryptography.VerifyChecksum	src/Kerberos/KerberosCryptography.cs:893	Raw-span overload recomputes the common HMAC and compares in fixed time. A derivation failure returns false, including for an empty checksum.
+crypto/common	ZeroPad	func	v8/crypto/common/common.go:16	exact	KerberosCryptography.ZeroPad	src/Kerberos/KerberosCryptography.cs:573	—
 crypto/etype	EType	type	v8/crypto/etype/etype.go:7	exact	IEncryptionType	src/Kerberos/IEncryptionType.cs:7	Caller-defined implementations can be passed to standalone profile overloads. Client and service negotiation selects built-ins.
 crypto/etype	EType.DecryptData	interface method	v8/crypto/etype/etype.go:19	exact	IEncryptionType.DecryptData	src/Kerberos/IEncryptionType.cs:32	—
 crypto/etype	EType.DecryptMessage	interface method	v8/crypto/etype/etype.go:20	exact	IEncryptionType.DecryptMessage	src/Kerberos/IEncryptionType.cs:35	—
@@ -372,50 +372,50 @@ crypto/etype	EType.RandomToKey	interface method	v8/crypto/etype/etype.go:14	exac
 crypto/etype	EType.StringToKey	interface method	v8/crypto/etype/etype.go:13	exact	IEncryptionType.StringToKeyWithSaltBytes	src/Kerberos/IEncryptionType.cs:54	Accepts raw salt bytes and textual parameters. Custom profiles implement this method to opt in.
 crypto/etype	EType.VerifyChecksum	interface method	v8/crypto/etype/etype.go:27	exact	IEncryptionType.VerifyChecksum	src/Kerberos/IEncryptionType.cs:45	—
 crypto/etype	EType.VerifyIntegrity	interface method	v8/crypto/etype/etype.go:25	exact	IEncryptionType.VerifyIntegrity	src/Kerberos/IEncryptionType.cs:42	—
-crypto/rfc3961	DES3DecryptData	func	v8/crypto/rfc3961/encryption.go:73	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:463	Select the built-in rfc3961 profile.
+crypto/rfc3961	DES3DecryptData	func	v8/crypto/rfc3961/encryption.go:73	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:562	Select the built-in rfc3961 profile.
 crypto/rfc3961	DES3DecryptMessage	func	v8/crypto/rfc3961/encryption.go:94	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
-crypto/rfc3961	DES3EncryptData	func	v8/crypto/rfc3961/encryption.go:17	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:444	Select the built-in rfc3961 profile.
+crypto/rfc3961	DES3EncryptData	func	v8/crypto/rfc3961/encryption.go:17	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:543	Select the built-in rfc3961 profile.
 crypto/rfc3961	DES3EncryptMessage	func	v8/crypto/rfc3961/encryption.go:39	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
 crypto/rfc3961	DES3RandomToKey	func	v8/crypto/rfc3961/keyDerivation.go:58	surface	KerberosCryptography.RandomToKey	src/Kerberos/KerberosCryptography.cs:145	Select the built-in rfc3961 profile.
 crypto/rfc3961	DES3StringToKey	func	v8/crypto/rfc3961/keyDerivation.go:68	surface	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Select the built-in rfc3961 profile and pass raw salt bytes. Go’s helper also takes an EType argument.
-crypto/rfc3961	DeriveKey	func	v8/crypto/rfc3961/keyDerivation.go:44	exact	KerberosCryptography.DeriveRfc3961Key	src/Kerberos/KerberosCryptography.cs:987	Calls the supplied profile's DeriveRandom followed by RandomToKey.
-crypto/rfc3961	DeriveRandom	func	v8/crypto/rfc3961/keyDerivation.go:24	surface	KerberosCryptography.DeriveRfc3961Random	src/Kerberos/KerberosCryptography.cs:955	Uses the supplied profile's block and seed bit lengths. Callback exceptions propagate from every round. Go returns a zero-filled seed with the first encryption error and ignores later error values.
-crypto/rfc3961	Nfold	func	v8/crypto/rfc3961/nfold.go:20	exact	KerberosCryptography.NFoldBits	src/Kerberos/KerberosCryptography.cs:524	Uses the requested bit count for folding and returns whole bytes. NFold takes a byte count.
-crypto/rfc3961	PseudoRandom	func	v8/crypto/rfc3961/keyDerivation.go:75	exact	KerberosCryptography.PseudoRandom	src/Kerberos/KerberosCryptography.cs:435	—
+crypto/rfc3961	DeriveKey	func	v8/crypto/rfc3961/keyDerivation.go:44	exact	KerberosCryptography.DeriveRfc3961Key	src/Kerberos/KerberosCryptography.cs:1116	Calls the supplied profile's DeriveRandom followed by RandomToKey.
+crypto/rfc3961	DeriveRandom	func	v8/crypto/rfc3961/keyDerivation.go:24	surface	KerberosCryptography.DeriveRfc3961Random	src/Kerberos/KerberosCryptography.cs:1084	Uses the supplied profile's block and seed bit lengths. Callback exceptions propagate from every round. Go returns a zero-filled seed with the first encryption error and ignores later error values.
+crypto/rfc3961	Nfold	func	v8/crypto/rfc3961/nfold.go:20	exact	KerberosCryptography.NFoldBits	src/Kerberos/KerberosCryptography.cs:623	Uses the requested bit count for folding and returns whole bytes. NFold takes a byte count.
+crypto/rfc3961	PseudoRandom	func	v8/crypto/rfc3961/keyDerivation.go:75	exact	KerberosCryptography.PseudoRandom	src/Kerberos/KerberosCryptography.cs:534	—
 crypto/rfc3961	RandomToKey	func	v8/crypto/rfc3961/keyDerivation.go:53	surface	System.Byte[]	System.Private.CoreLib::System.Byte[]	Identity operation on the supplied array. Profile-based RandomToKey can copy the data.
-crypto/rfc3961	VerifyIntegrity	func	v8/crypto/rfc3961/encryption.go:114	exact	KerberosCryptography.VerifyRfc3961Integrity	src/Kerberos/KerberosCryptography.cs:883	Verifies the supplied plaintext and trailing tag.
-crypto/rfc3962	DecryptData	func	v8/crypto/rfc3962/encryption.go:62	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:463	Select the built-in rfc3962 profile.
+crypto/rfc3961	VerifyIntegrity	func	v8/crypto/rfc3961/encryption.go:114	exact	KerberosCryptography.VerifyRfc3961Integrity	src/Kerberos/KerberosCryptography.cs:1012	Verifies the supplied plaintext and trailing tag.
+crypto/rfc3962	DecryptData	func	v8/crypto/rfc3962/encryption.go:62	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:562	Select the built-in rfc3962 profile.
 crypto/rfc3962	DecryptMessage	func	v8/crypto/rfc3962/encryption.go:72	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
-crypto/rfc3962	EncryptData	func	v8/crypto/rfc3962/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:444	Select the built-in rfc3962 profile.
+crypto/rfc3962	EncryptData	func	v8/crypto/rfc3962/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:543	Select the built-in rfc3962 profile.
 crypto/rfc3962	EncryptMessage	func	v8/crypto/rfc3962/encryption.go:25	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
-crypto/rfc3962	S2KparamsToItertions	func	v8/crypto/rfc3962/keyDerivation.go:37	surface	KerberosCryptography.ParseIterationParameters	src/Kerberos/KerberosCryptography.cs:323	Managed parser throws for invalid hex or length. Go also returns a fallback number alongside the error.
+crypto/rfc3962	S2KparamsToItertions	func	v8/crypto/rfc3962/keyDerivation.go:37	surface	KerberosCryptography.ParseIterationParameters	src/Kerberos/KerberosCryptography.cs:419	Managed parser throws for invalid hex or length. Go also returns a fallback number alongside the error.
 crypto/rfc3962	StringToKey	func	v8/crypto/rfc3962/keyDerivation.go:17	surface	EncryptionProfile.StringToKeyWithSaltBytes	src/Kerberos/KerberosCryptography.cs:31	Choose the AES-SHA1 profile and pass raw salt bytes and textual parameters. Go’s helper also takes an EType argument.
 crypto/rfc3962	StringToKeyIter	func	v8/crypto/rfc3962/keyDerivation.go:31	surface	KerberosCryptography.StringToKey	src/Kerberos/KerberosCryptography.cs:175	Choose the AES-SHA1 profile and pass numeric iterations. For byte salts pass the formatted count to StringToKeyWithSaltBytes on the profile. The managed PBKDF2 count must fit Int32.
-crypto/rfc3962	StringToPBKDF2	func	v8/crypto/rfc3962/keyDerivation.go:26	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:315	Supply the profile and salt octets directly. Positive iteration counts must fit Int32.
+crypto/rfc3962	StringToPBKDF2	func	v8/crypto/rfc3962/keyDerivation.go:26	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:316	Supply the profile and salt octets directly. Positive iteration counts must fit Int32.
 crypto/rfc4757	Checksum	func	v8/crypto/rfc4757/checksum.go:11	surface	EncryptionProfile.GetChecksumHash	src/Kerberos/KerberosCryptography.cs:61	Use the RC4 profile, key, data and usage to obtain the checksum bytes.
-crypto/rfc4757	DecryptData	func	v8/crypto/rfc4757/encryption.go:31	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:463	Select the built-in rfc4757 profile.
+crypto/rfc4757	DecryptData	func	v8/crypto/rfc4757/encryption.go:31	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:562	Select the built-in rfc4757 profile.
 crypto/rfc4757	DecryptMessage	func	v8/crypto/rfc4757/encryption.go:60	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the RC4 profile. Go ignores the export argument.
-crypto/rfc4757	EncryptData	func	v8/crypto/rfc4757/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:444	Select RC4 and read Ciphertext from the returned pair.
+crypto/rfc4757	EncryptData	func	v8/crypto/rfc4757/encryption.go:15	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:543	Select RC4 and read Ciphertext from the returned pair.
 crypto/rfc4757	EncryptMessage	func	v8/crypto/rfc4757/encryption.go:37	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the RC4 profile. Go ignores the export argument. Read Ciphertext from the result.
 crypto/rfc4757	HMAC	func	v8/crypto/rfc4757/checksum.go:36	exact	System.Security.Cryptography.HMACMD5.HashData	System.Security.Cryptography::System.Security.Cryptography.HMACMD5.HashData	Use the key and data overload.
 crypto/rfc4757	StringToKey	func	v8/crypto/rfc4757/keyDerivation.go:14	surface	KerberosCryptography.StringToKey	src/Kerberos/KerberosCryptography.cs:175	Select the built-in rfc4757 profile.
-crypto/rfc4757	UsageToMSMsgType	func	v8/crypto/rfc4757/msgtype.go:6	exact	KerberosCryptography.MicrosoftMessageType	src/Kerberos/KerberosCryptography.cs:366	—
+crypto/rfc4757	UsageToMSMsgType	func	v8/crypto/rfc4757/msgtype.go:6	exact	KerberosCryptography.MicrosoftMessageType	src/Kerberos/KerberosCryptography.cs:465	—
 crypto/rfc4757	VerifyIntegrity	func	v8/crypto/rfc4757/encryption.go:77	surface	System.Security.Cryptography.HMACMD5.HashData	System.Security.Cryptography::System.Security.Cryptography.HMACMD5.HashData	HMAC the supplied plaintext. Compare with the profile-length prefix using CryptographicOperations.FixedTimeEquals.
-crypto/rfc8009	DecryptData	func	v8/crypto/rfc8009/encryption.go:75	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:463	Select the built-in rfc8009 profile.
+crypto/rfc8009	DecryptData	func	v8/crypto/rfc8009/encryption.go:75	surface	KerberosCryptography.DecryptData	src/Kerberos/KerberosCryptography.cs:562	Select the built-in rfc8009 profile.
 crypto/rfc8009	DecryptMessage	func	v8/crypto/rfc8009/encryption.go:89	surface	EncryptionProfile.DecryptMessage	src/Kerberos/KerberosCryptography.cs:55	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument.
-crypto/rfc8009	DeriveKey	func	v8/crypto/rfc8009/keyDerivation.go:27	surface	KerberosCryptography.DeriveKey	src/Kerberos/KerberosCryptography.cs:368	Select the built-in rfc8009 profile.
-crypto/rfc8009	DeriveRandom	func	v8/crypto/rfc8009/keyDerivation.go:19	surface	KerberosCryptography.DeriveRandom	src/Kerberos/KerberosCryptography.cs:386	Select the built-in rfc8009 profile.
-crypto/rfc8009	EncryptData	func	v8/crypto/rfc8009/encryption.go:18	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:444	Select the built-in rfc8009 profile.
+crypto/rfc8009	DeriveKey	func	v8/crypto/rfc8009/keyDerivation.go:27	surface	KerberosCryptography.DeriveKey	src/Kerberos/KerberosCryptography.cs:467	Select the built-in rfc8009 profile.
+crypto/rfc8009	DeriveRandom	func	v8/crypto/rfc8009/keyDerivation.go:19	surface	KerberosCryptography.DeriveRandom	src/Kerberos/KerberosCryptography.cs:485	Select the built-in rfc8009 profile.
+crypto/rfc8009	EncryptData	func	v8/crypto/rfc8009/encryption.go:18	surface	KerberosCryptography.EncryptData	src/Kerberos/KerberosCryptography.cs:543	Select the built-in rfc8009 profile.
 crypto/rfc8009	EncryptMessage	func	v8/crypto/rfc8009/encryption.go:32	surface	EncryptionProfile.EncryptMessage	src/Kerberos/KerberosCryptography.cs:49	Use the corresponding built-in profile. Go’s low-level helper accepts an EType argument. Both the next IV and ciphertext are returned.
-crypto/rfc8009	GetIntegityHash	func	v8/crypto/rfc8009/encryption.go:109	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:865	Accepts the original IV and ciphertext as separate arguments.
-crypto/rfc8009	GetSaltP	func	v8/crypto/rfc8009/keyDerivation.go:111	surface	System.String.Concat	System.Private.CoreLib::System.String.Concat	For arbitrary enctype names concatenate name, NUL and salt. KerberosCryptography.Sha2Salt handles configured profile names.
-crypto/rfc8009	KDF_HMAC_SHA2	func	v8/crypto/rfc8009/keyDerivation.go:91	exact	KerberosCryptography.Sha2KdfBits	src/Kerberos/KerberosCryptography.cs:933	Takes an output length in bits.
+crypto/rfc8009	GetIntegityHash	func	v8/crypto/rfc8009/encryption.go:109	exact	KerberosCryptography.GetIntegrityHash	src/Kerberos/KerberosCryptography.cs:994	Accepts the original IV and ciphertext as separate arguments.
+crypto/rfc8009	GetSaltP	func	v8/crypto/rfc8009/keyDerivation.go:111	exact	KerberosCryptography.Sha2Salt	src/Kerberos/KerberosCryptography.cs:451	Supply the enctype name and salt bytes directly. The text-name overload encodes the name as UTF-8.
+crypto/rfc8009	KDF_HMAC_SHA2	func	v8/crypto/rfc8009/keyDerivation.go:91	exact	KerberosCryptography.Sha2KdfBits	src/Kerberos/KerberosCryptography.cs:1062	Takes an output length in bits.
 crypto/rfc8009	RandomToKey	func	v8/crypto/rfc8009/keyDerivation.go:62	surface	System.Byte[]	System.Private.CoreLib::System.Byte[]	Identity operation on the supplied array. Profile-based RandomToKey can copy the data.
-crypto/rfc8009	S2KparamsToItertions	func	v8/crypto/rfc8009/keyDerivation.go:119	exact	KerberosCryptography.TryParseSha2IterationParameters	src/Kerberos/KerberosCryptography.cs:332	Returns false and 32768 for malformed input.
-crypto/rfc8009	StringToKey	func	v8/crypto/rfc8009/keyDerivation.go:67	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:315	Parse the textual iteration parameters. Supply the salt verbatim, then call RandomToKey and DeriveKey with the kerberos label.
-crypto/rfc8009	StringToKeyIter	func	v8/crypto/rfc8009/keyDerivation.go:76	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:315	Supply the salt verbatim, then call RandomToKey and DeriveKey with the kerberos label.
-crypto/rfc8009	StringToPBKDF2	func	v8/crypto/rfc8009/keyDerivation.go:82	surface	KerberosCryptography.DerivePbkdf2	src/Kerberos/KerberosCryptography.cs:315	Supply the profile and salt octets directly. Positive iteration counts must fit Int32.
-crypto/rfc8009	VerifyIntegrity	func	v8/crypto/rfc8009/encryption.go:118	exact	KerberosCryptography.VerifyRfc8009Integrity	src/Kerberos/KerberosCryptography.cs:870	Checks the tag over the zero IV and encrypted body.
+crypto/rfc8009	S2KparamsToItertions	func	v8/crypto/rfc8009/keyDerivation.go:119	exact	KerberosCryptography.TryParseSha2IterationParameters	src/Kerberos/KerberosCryptography.cs:428	Returns false and 32768 for malformed input.
+crypto/rfc8009	StringToKey	func	v8/crypto/rfc8009/keyDerivation.go:67	exact	KerberosCryptography.Sha2StringToKey	src/Kerberos/KerberosCryptography.cs:330	Supply explicit hexadecimal parameters and salt bytes. Positive iteration counts must fit Int32.
+crypto/rfc8009	StringToKeyIter	func	v8/crypto/rfc8009/keyDerivation.go:76	exact	KerberosCryptography.Sha2StringToKeyIter	src/Kerberos/KerberosCryptography.cs:335	Uses the supplied salt and profile callbacks. Positive iteration counts must fit Int32.
+crypto/rfc8009	StringToPBKDF2	func	v8/crypto/rfc8009/keyDerivation.go:82	exact	KerberosCryptography.Sha2StringToPbkdf2	src/Kerberos/KerberosCryptography.cs:354	Uses the profile hash factory and reported key size, with 32 bytes for enctype 20.
+crypto/rfc8009	VerifyIntegrity	func	v8/crypto/rfc8009/encryption.go:118	exact	KerberosCryptography.VerifyRfc8009Integrity	src/Kerberos/KerberosCryptography.cs:999	Checks the tag over the zero IV and encrypted body.
 examples/example-AD.go	NewSessionMgr	func	v8/examples/example-AD.go:133	surface	KerberosCookieSessions.ctor	src/Kerberos/KerberosCookieSessions.cs:35	The managed example supplies its cookie keys at construction.
 examples/example-AD.go	SessionMgr	type	v8/examples/example-AD.go:127	surface	KerberosCookieSessions	src/Kerberos/KerberosCookieSessions.cs:24	Example session store maps to the managed cookie implementation for KerberosIdentity.
 examples/example-AD.go	SessionMgr.Get	method	v8/examples/example-AD.go:142	surface	KerberosCookieSessions.GetAsync	src/Kerberos/KerberosCookieSessions.cs:100	The example uses the cookie session store to read and write caller-keyed byte values.
@@ -871,54 +871,54 @@ krberror	Krberror.RootCause	field	v8/krberror/error.go:24	exact	KerberosOperatio
 krberror	NetworkingError	const	v8/krberror/error.go:13	exact	KerberosOperationError.NetworkingError	src/Kerberos/KerberosOperationError.cs:8	—
 krberror	New	func	v8/krberror/error.go:39	exact	KerberosOperationError.ctor	src/Kerberos/KerberosOperationError.cs:16	—
 krberror	NewErrorf	func	v8/krberror/error.go:56	exact	KerberosOperationError.Create	src/Kerberos/KerberosOperationError.cs:36	—
-messages	APRep	type	v8/messages/APRep.go:15	exact	ApplicationReply	src/Kerberos/ApplicationMessages.cs:266	—
-messages	APRep.EncPart	field	v8/messages/APRep.go:18	exact	ApplicationReply.EncryptedPart	src/Kerberos/ApplicationMessages.cs:266	—
+messages	APRep	type	v8/messages/APRep.go:15	exact	ApplicationReply	src/Kerberos/ApplicationMessages.cs:279	—
+messages	APRep.EncPart	field	v8/messages/APRep.go:18	exact	ApplicationReply.EncryptedPart	src/Kerberos/ApplicationMessages.cs:279	—
 messages	APRep.MsgType	field	v8/messages/APRep.go:17	surface	KerberosIana.MessageType.KRB_AP_REP	src/Kerberos/KerberosIana.cs:393	Format-specific constant. No writable message-type field.
-messages	APRep.PVNO	field	v8/messages/APRep.go:16	exact	ApplicationReply.Version	src/Kerberos/ApplicationMessages.cs:266	—
-messages	APRep.Unmarshal	method	v8/messages/APRep.go:30	exact	ApplicationReply.Decode	src/Kerberos/ApplicationMessages.cs:268	—
-messages	APReq	type	v8/messages/APReq.go:30	exact	ApplicationRequest	src/Kerberos/ApplicationMessages.cs:209	—
-messages	APReq.APOptions	field	v8/messages/APReq.go:33	exact	ApplicationRequest.Options	src/Kerberos/ApplicationMessages.cs:209	—
+messages	APRep.PVNO	field	v8/messages/APRep.go:16	exact	ApplicationReply.Version	src/Kerberos/ApplicationMessages.cs:279	—
+messages	APRep.Unmarshal	method	v8/messages/APRep.go:30	exact	ApplicationReply.Decode	src/Kerberos/ApplicationMessages.cs:281	—
+messages	APReq	type	v8/messages/APReq.go:30	exact	ApplicationRequest	src/Kerberos/ApplicationMessages.cs:222	—
+messages	APReq.APOptions	field	v8/messages/APReq.go:33	exact	ApplicationRequest.Options	src/Kerberos/ApplicationMessages.cs:222	—
 messages	APReq.Authenticator	field	v8/messages/APReq.go:36	surface	KerberosAcceptance.Authenticator	src/Kerberos/KerberosService.cs:29	The accepted authenticator exposes checksum, subkey and top-level authorization type IDs. The decoded envelope retains its encrypted field.
-messages	APReq.DecryptAuthenticator	method	v8/messages/APReq.go:73	internal	ApplicationRequest.DecryptAuthenticator	src/Kerberos/ApplicationMessages.cs:245	—
-messages	APReq.EncryptedAuthenticator	field	v8/messages/APReq.go:35	exact	ApplicationRequest.Authenticator	src/Kerberos/ApplicationMessages.cs:209	—
-messages	APReq.Marshal	method	v8/messages/APReq.go:115	exact	ApplicationRequest.Encode	src/Kerberos/ApplicationMessages.cs:256	—
+messages	APReq.DecryptAuthenticator	method	v8/messages/APReq.go:73	internal	ApplicationRequest.DecryptAuthenticator	src/Kerberos/ApplicationMessages.cs:258	—
+messages	APReq.EncryptedAuthenticator	field	v8/messages/APReq.go:35	exact	ApplicationRequest.Authenticator	src/Kerberos/ApplicationMessages.cs:222	—
+messages	APReq.Marshal	method	v8/messages/APReq.go:115	exact	ApplicationRequest.Encode	src/Kerberos/ApplicationMessages.cs:269	—
 messages	APReq.MsgType	field	v8/messages/APReq.go:32	surface	KerberosIana.MessageType.KRB_AP_REQ	src/Kerberos/KerberosIana.cs:392	Format-specific constant. No writable message-type field.
-messages	APReq.PVNO	field	v8/messages/APReq.go:31	exact	ApplicationRequest.Version	src/Kerberos/ApplicationMessages.cs:209	—
-messages	APReq.Ticket	field	v8/messages/APReq.go:34	exact	ApplicationRequest.Ticket	src/Kerberos/ApplicationMessages.cs:209	—
-messages	APReq.Unmarshal	method	v8/messages/APReq.go:94	exact	ApplicationRequest.Decode	src/Kerberos/ApplicationMessages.cs:211	—
+messages	APReq.PVNO	field	v8/messages/APReq.go:31	exact	ApplicationRequest.Version	src/Kerberos/ApplicationMessages.cs:222	—
+messages	APReq.Ticket	field	v8/messages/APReq.go:34	exact	ApplicationRequest.Ticket	src/Kerberos/ApplicationMessages.cs:222	—
+messages	APReq.Unmarshal	method	v8/messages/APReq.go:94	exact	ApplicationRequest.Decode	src/Kerberos/ApplicationMessages.cs:224	—
 messages	APReq.Verify	method	v8/messages/APReq.go:143	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:100	Verify using service policy and replay state. The result is KerberosAcceptance.
-messages	ASRep	type	v8/messages/KDCRep.go:48	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Use the common envelope and its request-kind discriminator.
+messages	ASRep	type	v8/messages/KDCRep.go:48	surface	KdcReply	src/Kerberos/KdcMessages.cs:416	Use the common envelope and its request-kind discriminator.
 messages	ASRep.DecryptEncPart	method	v8/messages/KDCRep.go:216	surface	KerberosClient.DecryptAsReply	src/Kerberos/KerberosClientAsReply.cs:36	Requires the configured client's ordinary AS request and password or keytab. Returns the validated decoded part and clears the temporary reply-decryption key. Go returns that key and mutates the reply.
-messages	ASRep.KDCRepFields	embedded	v8/messages/KDCRep.go:49	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Embedded fields are flattened. See the separate KDC field rows.
-messages	ASRep.Marshal	method	v8/messages/KDCRep.go:108	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:441	—
-messages	ASRep.Unmarshal	method	v8/messages/KDCRep.go:81	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:418	—
+messages	ASRep.KDCRepFields	embedded	v8/messages/KDCRep.go:49	surface	KdcReply	src/Kerberos/KdcMessages.cs:416	Embedded fields are flattened. See the separate KDC field rows.
+messages	ASRep.Marshal	method	v8/messages/KDCRep.go:108	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:456	—
+messages	ASRep.Unmarshal	method	v8/messages/KDCRep.go:81	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:433	—
 messages	ASRep.Verify	method	v8/messages/KDCRep.go:248	surface	KerberosClient.VerifyAsReply	src/Kerberos/KerberosClientAsReply.cs:18	Verifies with client credentials and returns normally on success. Go also stores decrypted reply state.
-messages	ASReq	type	v8/messages/KDCReq.go:45	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Use the common envelope and its request-kind discriminator.
-messages	ASReq.KDCReqFields	embedded	v8/messages/KDCReq.go:46	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Embedded fields are flattened. See the separate KDC field rows.
-messages	ASReq.Marshal	method	v8/messages/KDCReq.go:351	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:392	—
-messages	ASReq.Unmarshal	method	v8/messages/KDCReq.go:273	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:377	—
-messages	EncAPRepPart	type	v8/messages/APRep.go:22	exact	ApplicationReplyPart	src/Kerberos/ApplicationMessages.cs:289	—
-messages	EncAPRepPart.CTime	field	v8/messages/APRep.go:23	exact	ApplicationReplyPart.ClientTime	src/Kerberos/ApplicationMessages.cs:289	—
-messages	EncAPRepPart.Cusec	field	v8/messages/APRep.go:24	exact	ApplicationReplyPart.ClientMicroseconds	src/Kerberos/ApplicationMessages.cs:289	—
-messages	EncAPRepPart.SequenceNumber	field	v8/messages/APRep.go:26	exact	ApplicationReplyPart.SequenceNumber	src/Kerberos/ApplicationMessages.cs:292	—
-messages	EncAPRepPart.Subkey	field	v8/messages/APRep.go:25	exact	ApplicationReplyPart.Subkey	src/Kerberos/ApplicationMessages.cs:291	—
-messages	EncAPRepPart.Unmarshal	method	v8/messages/APRep.go:43	exact	ApplicationReplyPart.Decode	src/Kerberos/ApplicationMessages.cs:294	—
-messages	EncKDCRepPart	type	v8/messages/KDCRep.go:58	exact	KdcReplyPart	src/Kerberos/KdcMessages.cs:572	—
-messages	EncKDCRepPart.AuthTime	field	v8/messages/KDCRep.go:64	exact	KdcReplyPart.AuthTime	src/Kerberos/KdcMessages.cs:572	—
-messages	EncKDCRepPart.CAddr	field	v8/messages/KDCRep.go:70	exact	KdcReplyPart.Addresses	src/Kerberos/KdcMessages.cs:583	—
-messages	EncKDCRepPart.EncPAData	field	v8/messages/KDCRep.go:71	exact	KdcReplyPart.Preauthentication	src/Kerberos/KdcMessages.cs:587	—
-messages	EncKDCRepPart.EndTime	field	v8/messages/KDCRep.go:66	exact	KdcReplyPart.EndTime	src/Kerberos/KdcMessages.cs:573	—
-messages	EncKDCRepPart.Flags	field	v8/messages/KDCRep.go:63	exact	KdcReplyPart.Flags	src/Kerberos/KdcMessages.cs:572	—
-messages	EncKDCRepPart.Key	field	v8/messages/KDCRep.go:59	exact	KdcReplyPart.Key	src/Kerberos/KdcMessages.cs:572	—
-messages	EncKDCRepPart.KeyExpiration	field	v8/messages/KDCRep.go:62	exact	KdcReplyPart.KeyExpiration	src/Kerberos/KdcMessages.cs:580	—
-messages	EncKDCRepPart.LastReqs	field	v8/messages/KDCRep.go:60	exact	KdcReplyPart.LastRequests	src/Kerberos/KdcMessages.cs:579	—
-messages	EncKDCRepPart.Marshal	method	v8/messages/KDCRep.go:206	exact	KdcReplyPart.Encode	src/Kerberos/KdcMessages.cs:609	—
-messages	EncKDCRepPart.Nonce	field	v8/messages/KDCRep.go:61	exact	KdcReplyPart.Nonce	src/Kerberos/KdcMessages.cs:572	—
-messages	EncKDCRepPart.RenewTill	field	v8/messages/KDCRep.go:67	exact	KdcReplyPart.RenewUntil	src/Kerberos/KdcMessages.cs:582	—
-messages	EncKDCRepPart.SName	field	v8/messages/KDCRep.go:69	exact	KdcReplyPart.Service	src/Kerberos/KdcMessages.cs:573	—
-messages	EncKDCRepPart.SRealm	field	v8/messages/KDCRep.go:68	exact	KdcReplyPart.ServiceRealm	src/Kerberos/KdcMessages.cs:573	—
-messages	EncKDCRepPart.StartTime	field	v8/messages/KDCRep.go:65	exact	KdcReplyPart.StartTime	src/Kerberos/KdcMessages.cs:581	—
-messages	EncKDCRepPart.Unmarshal	method	v8/messages/KDCRep.go:191	exact	KdcReplyPart.Decode	src/Kerberos/KdcMessages.cs:637	—
+messages	ASReq	type	v8/messages/KDCReq.go:45	surface	KdcRequest	src/Kerberos/KdcMessages.cs:288	Use the common envelope and its request-kind discriminator.
+messages	ASReq.KDCReqFields	embedded	v8/messages/KDCReq.go:46	surface	KdcRequest	src/Kerberos/KdcMessages.cs:288	Embedded fields are flattened. See the separate KDC field rows.
+messages	ASReq.Marshal	method	v8/messages/KDCReq.go:351	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:407	—
+messages	ASReq.Unmarshal	method	v8/messages/KDCReq.go:273	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:392	—
+messages	EncAPRepPart	type	v8/messages/APRep.go:22	exact	ApplicationReplyPart	src/Kerberos/ApplicationMessages.cs:302	—
+messages	EncAPRepPart.CTime	field	v8/messages/APRep.go:23	exact	ApplicationReplyPart.ClientTime	src/Kerberos/ApplicationMessages.cs:302	—
+messages	EncAPRepPart.Cusec	field	v8/messages/APRep.go:24	exact	ApplicationReplyPart.ClientMicroseconds	src/Kerberos/ApplicationMessages.cs:302	—
+messages	EncAPRepPart.SequenceNumber	field	v8/messages/APRep.go:26	exact	ApplicationReplyPart.SequenceNumber	src/Kerberos/ApplicationMessages.cs:305	—
+messages	EncAPRepPart.Subkey	field	v8/messages/APRep.go:25	exact	ApplicationReplyPart.Subkey	src/Kerberos/ApplicationMessages.cs:304	—
+messages	EncAPRepPart.Unmarshal	method	v8/messages/APRep.go:43	exact	ApplicationReplyPart.Decode	src/Kerberos/ApplicationMessages.cs:307	—
+messages	EncKDCRepPart	type	v8/messages/KDCRep.go:58	exact	KdcReplyPart	src/Kerberos/KdcMessages.cs:587	—
+messages	EncKDCRepPart.AuthTime	field	v8/messages/KDCRep.go:64	exact	KdcReplyPart.AuthTime	src/Kerberos/KdcMessages.cs:587	—
+messages	EncKDCRepPart.CAddr	field	v8/messages/KDCRep.go:70	exact	KdcReplyPart.Addresses	src/Kerberos/KdcMessages.cs:602	—
+messages	EncKDCRepPart.EncPAData	field	v8/messages/KDCRep.go:71	exact	KdcReplyPart.Preauthentication	src/Kerberos/KdcMessages.cs:613	—
+messages	EncKDCRepPart.EndTime	field	v8/messages/KDCRep.go:66	exact	KdcReplyPart.EndTime	src/Kerberos/KdcMessages.cs:588	—
+messages	EncKDCRepPart.Flags	field	v8/messages/KDCRep.go:63	exact	KdcReplyPart.Flags	src/Kerberos/KdcMessages.cs:587	—
+messages	EncKDCRepPart.Key	field	v8/messages/KDCRep.go:59	exact	KdcReplyPart.Key	src/Kerberos/KdcMessages.cs:587	—
+messages	EncKDCRepPart.KeyExpiration	field	v8/messages/KDCRep.go:62	exact	KdcReplyPart.KeyExpiration	src/Kerberos/KdcMessages.cs:596	—
+messages	EncKDCRepPart.LastReqs	field	v8/messages/KDCRep.go:60	exact	KdcReplyPart.LastRequests	src/Kerberos/KdcMessages.cs:595	—
+messages	EncKDCRepPart.Marshal	method	v8/messages/KDCRep.go:206	exact	KdcReplyPart.Encode	src/Kerberos/KdcMessages.cs:635	—
+messages	EncKDCRepPart.Nonce	field	v8/messages/KDCRep.go:61	exact	KdcReplyPart.Nonce	src/Kerberos/KdcMessages.cs:587	—
+messages	EncKDCRepPart.RenewTill	field	v8/messages/KDCRep.go:67	exact	KdcReplyPart.RenewUntil	src/Kerberos/KdcMessages.cs:598	—
+messages	EncKDCRepPart.SName	field	v8/messages/KDCRep.go:69	exact	KdcReplyPart.Service	src/Kerberos/KdcMessages.cs:588	—
+messages	EncKDCRepPart.SRealm	field	v8/messages/KDCRep.go:68	exact	KdcReplyPart.ServiceRealm	src/Kerberos/KdcMessages.cs:588	—
+messages	EncKDCRepPart.StartTime	field	v8/messages/KDCRep.go:65	exact	KdcReplyPart.StartTime	src/Kerberos/KdcMessages.cs:597	—
+messages	EncKDCRepPart.Unmarshal	method	v8/messages/KDCRep.go:191	exact	KdcReplyPart.Decode	src/Kerberos/KdcMessages.cs:663	—
 messages	EncKrbCredPart	type	v8/messages/KRBCred.go:33	surface	KerberosCredentialPartMetadata	src/Kerberos/KerberosCredentialPartMetadata.cs:7	Read-only metadata from already unprotected application-tag-29 DER.
 messages	EncKrbCredPart.Nouce	field	v8/messages/KRBCred.go:35	surface	KerberosCredentialPartMetadata.Nonce	src/Kerberos/KerberosCredentialPartMetadata.cs:13	Read-only credential-part metadata.
 messages	EncKrbCredPart.RAddress	field	v8/messages/KRBCred.go:39	surface	KerberosCredentialPartMetadata.Recipient	src/Kerberos/KerberosCredentialPartMetadata.cs:17	Read-only credential-part metadata.
@@ -948,36 +948,36 @@ messages	EncTicketPart.RenewTill	field	v8/messages/Ticket.go:45	exact	KerberosTi
 messages	EncTicketPart.StartTime	field	v8/messages/Ticket.go:43	exact	KerberosTicketMetadata.EncodedStartTime	src/Kerberos/KerberosService.cs:35	Nullable encoded start on the accepted ticket. StartTime separately falls back to AuthTime.
 messages	EncTicketPart.Transited	field	v8/messages/Ticket.go:41	exact	KerberosTicketMetadata.Transited	src/Kerberos/KerberosService.cs:34	On the accepted ticket.
 messages	EncTicketPart.Unmarshal	method	v8/messages/Ticket.go:117	internal	EncryptedTicketPart.Decode	src/Kerberos/ApplicationMessages.cs:92	—
-messages	KDCRepFields	type	v8/messages/KDCRep.go:36	exact	KdcReply	src/Kerberos/KdcMessages.cs:401	—
-messages	KDCRepFields.CName	field	v8/messages/KDCRep.go:41	exact	KdcReply.Client	src/Kerberos/KdcMessages.cs:401	—
-messages	KDCRepFields.CRealm	field	v8/messages/KDCRep.go:40	exact	KdcReply.ClientRealm	src/Kerberos/KdcMessages.cs:401	—
+messages	KDCRepFields	type	v8/messages/KDCRep.go:36	exact	KdcReply	src/Kerberos/KdcMessages.cs:416	—
+messages	KDCRepFields.CName	field	v8/messages/KDCRep.go:41	exact	KdcReply.Client	src/Kerberos/KdcMessages.cs:416	—
+messages	KDCRepFields.CRealm	field	v8/messages/KDCRep.go:40	exact	KdcReply.ClientRealm	src/Kerberos/KdcMessages.cs:416	—
 messages	KDCRepFields.DecryptedEncPart	field	v8/messages/KDCRep.go:44	surface	KdcExchangeResult.ReplyMetadata	src/Kerberos/KerberosClient.cs:61	Successful AS/TGS client exchanges expose validated reply metadata and ordered encrypted PA-DATA. DecryptAsReply returns the full validated AS reply part, including the session key, to its caller. DecryptTgsReplyPart returns the full TGS reply part for the established session key.
-messages	KDCRepFields.EncPart	field	v8/messages/KDCRep.go:43	exact	KdcReply.EncryptedPart	src/Kerberos/KdcMessages.cs:401	—
-messages	KDCRepFields.MsgType	field	v8/messages/KDCRep.go:38	surface	KdcReply.RequestType	src/Kerberos/KdcMessages.cs:401	Compute the reply type as (int)RequestType + 1.
-messages	KDCRepFields.PAData	field	v8/messages/KDCRep.go:39	exact	KdcReply.Preauthentication	src/Kerberos/KdcMessages.cs:409	—
-messages	KDCRepFields.PVNO	field	v8/messages/KDCRep.go:37	exact	KdcReply.Version	src/Kerberos/KdcMessages.cs:405	—
-messages	KDCRepFields.Ticket	field	v8/messages/KDCRep.go:42	exact	KdcReply.Ticket	src/Kerberos/KdcMessages.cs:401	—
+messages	KDCRepFields.EncPart	field	v8/messages/KDCRep.go:43	exact	KdcReply.EncryptedPart	src/Kerberos/KdcMessages.cs:416	—
+messages	KDCRepFields.MsgType	field	v8/messages/KDCRep.go:38	surface	KdcReply.RequestType	src/Kerberos/KdcMessages.cs:416	Compute the reply type as (int)RequestType + 1.
+messages	KDCRepFields.PAData	field	v8/messages/KDCRep.go:39	exact	KdcReply.Preauthentication	src/Kerberos/KdcMessages.cs:424	—
+messages	KDCRepFields.PVNO	field	v8/messages/KDCRep.go:37	exact	KdcReply.Version	src/Kerberos/KdcMessages.cs:420	—
+messages	KDCRepFields.Ticket	field	v8/messages/KDCRep.go:42	exact	KdcReply.Ticket	src/Kerberos/KdcMessages.cs:416	—
 messages	KDCReqBody	type	v8/messages/KDCReq.go:71	exact	KdcRequestBody	src/Kerberos/KdcMessages.cs:127	—
-messages	KDCReqBody.AdditionalTickets	field	v8/messages/KDCReq.go:83	exact	KdcRequestBody.AdditionalTickets	src/Kerberos/KdcMessages.cs:136	—
-messages	KDCReqBody.Addresses	field	v8/messages/KDCReq.go:81	exact	KdcRequestBody.Addresses	src/Kerberos/KdcMessages.cs:134	—
-messages	KDCReqBody.CName	field	v8/messages/KDCReq.go:73	exact	KdcRequestBody.Client	src/Kerberos/KdcMessages.cs:130	—
+messages	KDCReqBody.AdditionalTickets	field	v8/messages/KDCReq.go:83	exact	KdcRequestBody.AdditionalTickets	src/Kerberos/KdcMessages.cs:149	—
+messages	KDCReqBody.Addresses	field	v8/messages/KDCReq.go:81	exact	KdcRequestBody.Addresses	src/Kerberos/KdcMessages.cs:139	—
+messages	KDCReqBody.CName	field	v8/messages/KDCReq.go:73	exact	KdcRequestBody.Client	src/Kerberos/KdcMessages.cs:132	—
 messages	KDCReqBody.EType	field	v8/messages/KDCReq.go:80	exact	KdcRequestBody.EncryptionTypes	src/Kerberos/KdcMessages.cs:127	—
-messages	KDCReqBody.EncAuthData	field	v8/messages/KDCReq.go:82	exact	KdcRequestBody.EncryptedAuthorizationData	src/Kerberos/KdcMessages.cs:135	—
-messages	KDCReqBody.From	field	v8/messages/KDCReq.go:76	exact	KdcRequestBody.From	src/Kerberos/KdcMessages.cs:132	—
-messages	KDCReqBody.KDCOptions	field	v8/messages/KDCReq.go:72	exact	KdcRequestBody.Options	src/Kerberos/KdcMessages.cs:129	—
-messages	KDCReqBody.Marshal	method	v8/messages/KDCReq.go:403	exact	KdcRequestBody.Encode	src/Kerberos/KdcMessages.cs:176	—
+messages	KDCReqBody.EncAuthData	field	v8/messages/KDCReq.go:82	exact	KdcRequestBody.EncryptedAuthorizationData	src/Kerberos/KdcMessages.cs:148	—
+messages	KDCReqBody.From	field	v8/messages/KDCReq.go:76	exact	KdcRequestBody.From	src/Kerberos/KdcMessages.cs:134	—
+messages	KDCReqBody.KDCOptions	field	v8/messages/KDCReq.go:72	exact	KdcRequestBody.Options	src/Kerberos/KdcMessages.cs:131	—
+messages	KDCReqBody.Marshal	method	v8/messages/KDCReq.go:403	exact	KdcRequestBody.Encode	src/Kerberos/KdcMessages.cs:192	—
 messages	KDCReqBody.Nonce	field	v8/messages/KDCReq.go:79	exact	KdcRequestBody.Nonce	src/Kerberos/KdcMessages.cs:127	—
-messages	KDCReqBody.RTime	field	v8/messages/KDCReq.go:78	exact	KdcRequestBody.RenewUntil	src/Kerberos/KdcMessages.cs:133	—
+messages	KDCReqBody.RTime	field	v8/messages/KDCReq.go:78	exact	KdcRequestBody.RenewUntil	src/Kerberos/KdcMessages.cs:135	—
 messages	KDCReqBody.Realm	field	v8/messages/KDCReq.go:74	exact	KdcRequestBody.Realm	src/Kerberos/KdcMessages.cs:127	—
-messages	KDCReqBody.SName	field	v8/messages/KDCReq.go:75	exact	KdcRequestBody.Service	src/Kerberos/KdcMessages.cs:131	—
+messages	KDCReqBody.SName	field	v8/messages/KDCReq.go:75	exact	KdcRequestBody.Service	src/Kerberos/KdcMessages.cs:133	—
 messages	KDCReqBody.Till	field	v8/messages/KDCReq.go:77	exact	KdcRequestBody.Till	src/Kerberos/KdcMessages.cs:127	—
-messages	KDCReqBody.Unmarshal	method	v8/messages/KDCReq.go:319	exact	KdcRequestBody.Decode	src/Kerberos/KdcMessages.cs:183	—
-messages	KDCReqFields	type	v8/messages/KDCReq.go:36	exact	KdcRequest	src/Kerberos/KdcMessages.cs:273	—
-messages	KDCReqFields.MsgType	field	v8/messages/KDCReq.go:38	surface	KdcRequest.Type	src/Kerberos/KdcMessages.cs:273	Request kind has the numeric request message type.
-messages	KDCReqFields.PAData	field	v8/messages/KDCReq.go:39	exact	KdcRequest.Preauthentication	src/Kerberos/KdcMessages.cs:284	—
-messages	KDCReqFields.PVNO	field	v8/messages/KDCReq.go:37	exact	KdcRequest.Version	src/Kerberos/KdcMessages.cs:277	—
-messages	KDCReqFields.Renewal	field	v8/messages/KDCReq.go:41	exact	KdcRequest.Renewal	src/Kerberos/KdcMessages.cs:280	—
-messages	KDCReqFields.ReqBody	field	v8/messages/KDCReq.go:40	exact	KdcRequest.Body	src/Kerberos/KdcMessages.cs:273	—
+messages	KDCReqBody.Unmarshal	method	v8/messages/KDCReq.go:319	exact	KdcRequestBody.Decode	src/Kerberos/KdcMessages.cs:199	—
+messages	KDCReqFields	type	v8/messages/KDCReq.go:36	exact	KdcRequest	src/Kerberos/KdcMessages.cs:288	—
+messages	KDCReqFields.MsgType	field	v8/messages/KDCReq.go:38	surface	KdcRequest.Type	src/Kerberos/KdcMessages.cs:288	Request kind has the numeric request message type.
+messages	KDCReqFields.PAData	field	v8/messages/KDCReq.go:39	exact	KdcRequest.Preauthentication	src/Kerberos/KdcMessages.cs:299	—
+messages	KDCReqFields.PVNO	field	v8/messages/KDCReq.go:37	exact	KdcRequest.Version	src/Kerberos/KdcMessages.cs:292	—
+messages	KDCReqFields.Renewal	field	v8/messages/KDCReq.go:41	exact	KdcRequest.Renewal	src/Kerberos/KdcMessages.cs:295	—
+messages	KDCReqFields.ReqBody	field	v8/messages/KDCReq.go:40	exact	KdcRequest.Body	src/Kerberos/KdcMessages.cs:288	—
 messages	KRBCred	type	v8/messages/KRBCred.go:24	exact	KerberosCredentialMessage	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.DecryptEncPart	method	v8/messages/KRBCred.go:81	missing	-	src/Kerberos/CredentialMessage.cs:5	Standalone metadata decoding requires already unprotected DER. The typed caller-key decryption operation is missing.
 messages	KRBCred.DecryptedEncPart	field	v8/messages/KRBCred.go:29	missing	-	src/Kerberos/CredentialMessage.cs:5	The envelope carries encrypted data. Decode already unprotected DER separately for nonsecret metadata.
@@ -986,23 +986,23 @@ messages	KRBCred.MsgType	field	v8/messages/KRBCred.go:26	surface	KerberosIana.Me
 messages	KRBCred.PVNO	field	v8/messages/KRBCred.go:25	exact	KerberosCredentialMessage.Version	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.Tickets	field	v8/messages/KRBCred.go:27	exact	KerberosCredentialMessage.Tickets	src/Kerberos/CredentialMessage.cs:5	—
 messages	KRBCred.Unmarshal	method	v8/messages/KRBCred.go:58	exact	KerberosCredentialMessage.Decode	src/Kerberos/CredentialMessage.cs:7	—
-messages	KRBError	type	v8/messages/KRBError.go:19	exact	KerberosErrorMessage	src/Kerberos/KdcMessages.cs:679	—
-messages	KRBError.CName	field	v8/messages/KRBError.go:28	exact	KerberosErrorMessage.Client	src/Kerberos/KdcMessages.cs:686	—
-messages	KRBError.CRealm	field	v8/messages/KRBError.go:27	exact	KerberosErrorMessage.ClientRealm	src/Kerberos/KdcMessages.cs:685	—
-messages	KRBError.CTime	field	v8/messages/KRBError.go:22	exact	KerberosErrorMessage.ClientTime	src/Kerberos/KdcMessages.cs:683	—
-messages	KRBError.Cusec	field	v8/messages/KRBError.go:23	exact	KerberosErrorMessage.ClientMicroseconds	src/Kerberos/KdcMessages.cs:684	—
-messages	KRBError.EData	field	v8/messages/KRBError.go:32	exact	KerberosErrorMessage.Data	src/Kerberos/KdcMessages.cs:688	—
-messages	KRBError.EText	field	v8/messages/KRBError.go:31	exact	KerberosErrorMessage.Text	src/Kerberos/KdcMessages.cs:687	—
-messages	KRBError.Error	method	v8/messages/KRBError.go:74	surface	KerberosErrorMessage.ToException	src/Kerberos/KdcMessages.cs:752	Read the Message property of the returned exception.
-messages	KRBError.ErrorCode	field	v8/messages/KRBError.go:26	exact	KerberosErrorMessage.Code	src/Kerberos/KdcMessages.cs:679	—
-messages	KRBError.Marshal	method	v8/messages/KRBError.go:64	exact	KerberosErrorMessage.Encode	src/Kerberos/KdcMessages.cs:728	—
+messages	KRBError	type	v8/messages/KRBError.go:19	exact	KerberosErrorMessage	src/Kerberos/KdcMessages.cs:704	—
+messages	KRBError.CName	field	v8/messages/KRBError.go:28	exact	KerberosErrorMessage.Client	src/Kerberos/KdcMessages.cs:711	—
+messages	KRBError.CRealm	field	v8/messages/KRBError.go:27	exact	KerberosErrorMessage.ClientRealm	src/Kerberos/KdcMessages.cs:710	—
+messages	KRBError.CTime	field	v8/messages/KRBError.go:22	exact	KerberosErrorMessage.ClientTime	src/Kerberos/KdcMessages.cs:708	—
+messages	KRBError.Cusec	field	v8/messages/KRBError.go:23	exact	KerberosErrorMessage.ClientMicroseconds	src/Kerberos/KdcMessages.cs:709	—
+messages	KRBError.EData	field	v8/messages/KRBError.go:32	exact	KerberosErrorMessage.Data	src/Kerberos/KdcMessages.cs:713	—
+messages	KRBError.EText	field	v8/messages/KRBError.go:31	exact	KerberosErrorMessage.Text	src/Kerberos/KdcMessages.cs:712	—
+messages	KRBError.Error	method	v8/messages/KRBError.go:74	surface	KerberosErrorMessage.ToException	src/Kerberos/KdcMessages.cs:777	Read the Message property of the returned exception.
+messages	KRBError.ErrorCode	field	v8/messages/KRBError.go:26	exact	KerberosErrorMessage.Code	src/Kerberos/KdcMessages.cs:704	—
+messages	KRBError.Marshal	method	v8/messages/KRBError.go:64	exact	KerberosErrorMessage.Encode	src/Kerberos/KdcMessages.cs:753	—
 messages	KRBError.MsgType	field	v8/messages/KRBError.go:21	surface	KerberosIana.MessageType.KRB_ERROR	src/Kerberos/KerberosIana.cs:399	Format-specific constant. No writable message-type field.
-messages	KRBError.PVNO	field	v8/messages/KRBError.go:20	exact	KerberosErrorMessage.Version	src/Kerberos/KdcMessages.cs:682	—
-messages	KRBError.Realm	field	v8/messages/KRBError.go:29	exact	KerberosErrorMessage.ServiceRealm	src/Kerberos/KdcMessages.cs:680	—
-messages	KRBError.SName	field	v8/messages/KRBError.go:30	exact	KerberosErrorMessage.Service	src/Kerberos/KdcMessages.cs:680	—
-messages	KRBError.STime	field	v8/messages/KRBError.go:24	exact	KerberosErrorMessage.ServerTime	src/Kerberos/KdcMessages.cs:679	—
-messages	KRBError.Susec	field	v8/messages/KRBError.go:25	exact	KerberosErrorMessage.ServerMicroseconds	src/Kerberos/KdcMessages.cs:679	—
-messages	KRBError.Unmarshal	method	v8/messages/KRBError.go:51	exact	KerberosErrorMessage.Decode	src/Kerberos/KdcMessages.cs:703	—
+messages	KRBError.PVNO	field	v8/messages/KRBError.go:20	exact	KerberosErrorMessage.Version	src/Kerberos/KdcMessages.cs:707	—
+messages	KRBError.Realm	field	v8/messages/KRBError.go:29	exact	KerberosErrorMessage.ServiceRealm	src/Kerberos/KdcMessages.cs:705	—
+messages	KRBError.SName	field	v8/messages/KRBError.go:30	exact	KerberosErrorMessage.Service	src/Kerberos/KdcMessages.cs:705	—
+messages	KRBError.STime	field	v8/messages/KRBError.go:24	exact	KerberosErrorMessage.ServerTime	src/Kerberos/KdcMessages.cs:704	—
+messages	KRBError.Susec	field	v8/messages/KRBError.go:25	exact	KerberosErrorMessage.ServerMicroseconds	src/Kerberos/KdcMessages.cs:704	—
+messages	KRBError.Unmarshal	method	v8/messages/KRBError.go:51	exact	KerberosErrorMessage.Decode	src/Kerberos/KdcMessages.cs:728	—
 messages	KRBPriv	type	v8/messages/KRBPriv.go:19	exact	KerberosPrivateMessage	src/Kerberos/ProtectedMessages.cs:53	—
 messages	KRBPriv.DecryptEncPart	method	v8/messages/KRBPriv.go:98	exact	KerberosPrivateMessage.Decrypt	src/Kerberos/ProtectedMessages.cs:82	—
 messages	KRBPriv.DecryptedEncPart	field	v8/messages/KRBPriv.go:23	surface	KerberosPrivateMessage.Decrypt	src/Kerberos/ProtectedMessages.cs:82	Use the encrypted envelope and separate returned plaintext.
@@ -1037,29 +1037,29 @@ messages	KrbCredInfo.RenewTill	field	v8/messages/KRBCred.go:51	surface	KerberosC
 messages	KrbCredInfo.SName	field	v8/messages/KRBCred.go:53	surface	KerberosCredentialInfoMetadata.Service	src/Kerberos/KerberosCredentialPartMetadata.cs:65	Read-only credential-part metadata.
 messages	KrbCredInfo.SRealm	field	v8/messages/KRBCred.go:52	surface	KerberosCredentialInfoMetadata.ServiceRealm	src/Kerberos/KerberosCredentialPartMetadata.cs:64	Read-only credential-part metadata.
 messages	KrbCredInfo.StartTime	field	v8/messages/KRBCred.go:49	surface	KerberosCredentialInfoMetadata.StartTime	src/Kerberos/KerberosCredentialPartMetadata.cs:61	Read-only credential-part metadata.
-messages	LastReq	type	v8/messages/KDCRep.go:75	exact	KdcLastRequest	src/Kerberos/KdcMessages.cs:524	—
-messages	LastReq.LRType	field	v8/messages/KDCRep.go:76	exact	KdcLastRequest.Type	src/Kerberos/KdcMessages.cs:524	—
-messages	LastReq.LRValue	field	v8/messages/KDCRep.go:77	exact	KdcLastRequest.Time	src/Kerberos/KdcMessages.cs:524	—
+messages	LastReq	type	v8/messages/KDCRep.go:75	exact	KdcLastRequest	src/Kerberos/KdcMessages.cs:539	—
+messages	LastReq.LRType	field	v8/messages/KDCRep.go:76	exact	KdcLastRequest.Type	src/Kerberos/KdcMessages.cs:539	—
+messages	LastReq.LRValue	field	v8/messages/KDCRep.go:77	exact	KdcLastRequest.Time	src/Kerberos/KdcMessages.cs:539	—
 messages	MarshalTicketSequence	func	v8/messages/Ticket.go:154	exact	Ticket.EncodeSequence	src/Kerberos/ApplicationMessages.cs:33	—
-messages	NewAPReq	func	v8/messages/APReq.go:40	exact	ApplicationRequest.Create	src/Kerberos/ApplicationMessages.cs:229	—
-messages	NewASReq	func	v8/messages/KDCReq.go:105	exact	KdcRequest.CreateAsRequest	src/Kerberos/KdcMessages.cs:295	—
-messages	NewASReqForChgPasswd	func	v8/messages/KDCReq.go:96	exact	KdcRequest.CreateAsRequestForPasswordChange	src/Kerberos/KdcMessages.cs:312	—
-messages	NewASReqForTGT	func	v8/messages/KDCReq.go:87	exact	KdcRequest.CreateAsRequestForTgt	src/Kerberos/KdcMessages.cs:307	—
-messages	NewKRBError	func	v8/messages/KRBError.go:36	exact	KerberosErrorMessage.Create	src/Kerberos/KdcMessages.cs:691	—
+messages	NewAPReq	func	v8/messages/APReq.go:40	exact	ApplicationRequest.Create	src/Kerberos/ApplicationMessages.cs:242	—
+messages	NewASReq	func	v8/messages/KDCReq.go:105	exact	KdcRequest.CreateAsRequest	src/Kerberos/KdcMessages.cs:310	—
+messages	NewASReqForChgPasswd	func	v8/messages/KDCReq.go:96	exact	KdcRequest.CreateAsRequestForPasswordChange	src/Kerberos/KdcMessages.cs:327	—
+messages	NewASReqForTGT	func	v8/messages/KDCReq.go:87	exact	KdcRequest.CreateAsRequestForTgt	src/Kerberos/KdcMessages.cs:322	—
+messages	NewKRBError	func	v8/messages/KRBError.go:36	exact	KerberosErrorMessage.Create	src/Kerberos/KdcMessages.cs:716	—
 messages	NewKRBPriv	func	v8/messages/KRBPriv.go:37	surface	ProtectedMessageBody.ctor	src/Kerberos/ProtectedMessages.cs:6	Construct the body, then call KerberosPrivateMessage.Encrypt.
-messages	NewTGSReq	func	v8/messages/KDCReq.go:157	exact	KdcRequest.CreateTgsRequest	src/Kerberos/KdcMessages.cs:326	—
+messages	NewTGSReq	func	v8/messages/KDCReq.go:157	exact	KdcRequest.CreateTgsRequest	src/Kerberos/KdcMessages.cs:341	—
 messages	NewTicket	func	v8/messages/Ticket.go:57	missing	-	src/Kerberos/ApplicationMessages.cs:8	No standalone issuance constructor or ticket-part encoder.
-messages	NewUser2UserTGSReq	func	v8/messages/KDCReq.go:167	exact	KdcRequest.CreateUserToUserTgsRequest	src/Kerberos/KdcMessages.cs:334	—
-messages	TGSRep	type	v8/messages/KDCRep.go:53	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Use the common envelope and its request-kind discriminator.
-messages	TGSRep.DecryptEncPart	method	v8/messages/KDCRep.go:305	exact	KdcReply.DecryptTgsReplyPart	src/Kerberos/KdcMessages.cs:502	Authenticates with the established session key and key usage 8. Requires the advertised enctype to match the key and returns an independent KdcReplyPart. Go derives the profile from the key and stores the result on the reply.
-messages	TGSRep.KDCRepFields	embedded	v8/messages/KDCRep.go:54	surface	KdcReply	src/Kerberos/KdcMessages.cs:401	Embedded fields are flattened. See the separate KDC field rows.
-messages	TGSRep.Marshal	method	v8/messages/KDCRep.go:163	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:441	—
-messages	TGSRep.Unmarshal	method	v8/messages/KDCRep.go:136	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:418	—
-messages	TGSRep.Verify	method	v8/messages/KDCRep.go:320	surface	KdcReply.VerifyTgsReply	src/Kerberos/KdcMessages.cs:460	Supply the original request and the authenticated part returned by DecryptTgsReplyPart.
-messages	TGSReq	type	v8/messages/KDCReq.go:50	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Use the common envelope and its request-kind discriminator.
-messages	TGSReq.KDCReqFields	embedded	v8/messages/KDCReq.go:51	surface	KdcRequest	src/Kerberos/KdcMessages.cs:273	Embedded fields are flattened. See the separate KDC field rows.
-messages	TGSReq.Marshal	method	v8/messages/KDCReq.go:377	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:392	—
-messages	TGSReq.Unmarshal	method	v8/messages/KDCReq.go:296	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:377	—
+messages	NewUser2UserTGSReq	func	v8/messages/KDCReq.go:167	exact	KdcRequest.CreateUserToUserTgsRequest	src/Kerberos/KdcMessages.cs:349	—
+messages	TGSRep	type	v8/messages/KDCRep.go:53	surface	KdcReply	src/Kerberos/KdcMessages.cs:416	Use the common envelope and its request-kind discriminator.
+messages	TGSRep.DecryptEncPart	method	v8/messages/KDCRep.go:305	exact	KdcReply.DecryptTgsReplyPart	src/Kerberos/KdcMessages.cs:517	Authenticates with the established session key and key usage 8. Requires the advertised enctype to match the key and returns an independent KdcReplyPart. Go derives the profile from the key and stores the result on the reply.
+messages	TGSRep.KDCRepFields	embedded	v8/messages/KDCRep.go:54	surface	KdcReply	src/Kerberos/KdcMessages.cs:416	Embedded fields are flattened. See the separate KDC field rows.
+messages	TGSRep.Marshal	method	v8/messages/KDCRep.go:163	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:456	—
+messages	TGSRep.Unmarshal	method	v8/messages/KDCRep.go:136	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:433	—
+messages	TGSRep.Verify	method	v8/messages/KDCRep.go:320	surface	KdcReply.VerifyTgsReply	src/Kerberos/KdcMessages.cs:475	Supply the original request and the authenticated part returned by DecryptTgsReplyPart.
+messages	TGSReq	type	v8/messages/KDCReq.go:50	surface	KdcRequest	src/Kerberos/KdcMessages.cs:288	Use the common envelope and its request-kind discriminator.
+messages	TGSReq.KDCReqFields	embedded	v8/messages/KDCReq.go:51	surface	KdcRequest	src/Kerberos/KdcMessages.cs:288	Embedded fields are flattened. See the separate KDC field rows.
+messages	TGSReq.Marshal	method	v8/messages/KDCReq.go:377	exact	KdcRequest.Encode	src/Kerberos/KdcMessages.cs:407	—
+messages	TGSReq.Unmarshal	method	v8/messages/KDCReq.go:296	exact	KdcRequest.Decode	src/Kerberos/KdcMessages.cs:392	—
 messages	Ticket	type	v8/messages/Ticket.go:27	exact	Ticket	src/Kerberos/ApplicationMessages.cs:8	—
 messages	Ticket.Decrypt	method	v8/messages/Ticket.go:201	internal	Ticket.Decrypt	src/Kerberos/ApplicationMessages.cs:41	—
 messages	Ticket.DecryptEncPart	method	v8/messages/Ticket.go:189	internal	Ticket.Decrypt	src/Kerberos/ApplicationMessages.cs:41	Private keytab selection occurs in KerberosService.Verify, then the internal ticket decryptor runs.
@@ -1295,7 +1295,7 @@ spnego	NegTokenResp.Unmarshal	method	v8/spnego/negotiationToken.go:182	exact	Spn
 spnego	NegTokenResp.Verify	method	v8/spnego/negotiationToken.go:199	exact	SpnegoResponseToken.Verify	src/Kerberos/Spnego.cs:117	—
 spnego	NegTokenTarg	type	v8/spnego/negotiationToken.go:64	surface	SpnegoResponseToken	src/Kerberos/Spnego.cs:108	Defined Go response type shares the underlying fields. See selector notes.
 spnego	NewClient	func	v8/spnego/http.go:55	exact	KerberosHttpClient.ctor	src/Kerberos/KerberosHttp.cs:268	—
-spnego	NewKRB5TokenAPREQ	func	v8/spnego/krb5Token.go:164	surface	ApplicationRequest.Create	src/Kerberos/ApplicationMessages.cs:229	Supply a constructed authenticator with Spnego.AuthenticatorChecksum and the AP flags, then wrap in KerberosMechanismToken.
+spnego	NewKRB5TokenAPREQ	func	v8/spnego/krb5Token.go:164	surface	ApplicationRequest.Create	src/Kerberos/ApplicationMessages.cs:242	Supply a constructed authenticator with Spnego.AuthenticatorChecksum and the AP flags, then wrap in KerberosMechanismToken.
 spnego	NewNegTokenInitKRB5	func	v8/spnego/negotiationToken.go:289	surface	SpnegoInitialToken.FromKerberos	src/Kerberos/Spnego.cs:35	Supply the KerberosMechanismToken for the caller’s issued ticket.
 spnego	SPNEGO	type	v8/spnego/spnego.go:18	exact	SpnegoMechanism	src/Kerberos/SpnegoMechanism.cs:6	—
 spnego	SPNEGO.AcceptSecContext	method	v8/spnego/spnego.go:69	exact	SpnegoMechanism.AcceptSecurityContext	src/Kerberos/SpnegoMechanism.cs:40	—
@@ -1451,40 +1451,40 @@ test/testdata	TEST_PRINCIPALNAME_NAMESTRING	var	v8/test/testdata/test_vectors.go
 test/testdata	TEST_REALM	const	v8/test/testdata/test_vectors.go:8	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	TEST_TIME	const	v8/test/testdata/test_vectors.go:11	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
 test/testdata	TEST_TIME_FORMAT	const	v8/test/testdata/test_vectors.go:10	test-only	-	tests/Kerberos.Tests/Reference/README.md	Upstream test data. No standalone managed library export is intended.
-types	ADAndOr	type	v8/types/AuthorizationData.go:31	exact	ConditionalAuthorizationData	src/Kerberos/ProtocolTypes.cs:614	—
-types	ADAndOr.ConditionCount	field	v8/types/AuthorizationData.go:32	exact	ConditionalAuthorizationData.ConditionCount	src/Kerberos/ProtocolTypes.cs:614	—
-types	ADAndOr.Elements	field	v8/types/AuthorizationData.go:33	exact	ConditionalAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:614	—
-types	ADIfRelevant	type	v8/types/AuthorizationData.go:20	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:387	Sequence of AuthorizationData values. The codec returns the collection.
-types	ADKDCIssued	type	v8/types/AuthorizationData.go:23	exact	KdcIssuedAuthorizationData	src/Kerberos/ProtocolTypes.cs:584	—
-types	ADKDCIssued.ADChecksum	field	v8/types/AuthorizationData.go:24	exact	KdcIssuedAuthorizationData.Checksum	src/Kerberos/ProtocolTypes.cs:584	—
-types	ADKDCIssued.Elements	field	v8/types/AuthorizationData.go:27	exact	KdcIssuedAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:584	—
-types	ADKDCIssued.IRealm	field	v8/types/AuthorizationData.go:25	exact	KdcIssuedAuthorizationData.IssuerRealm	src/Kerberos/ProtocolTypes.cs:586	—
-types	ADKDCIssued.Isname	field	v8/types/AuthorizationData.go:26	exact	KdcIssuedAuthorizationData.Issuer	src/Kerberos/ProtocolTypes.cs:587	—
-types	ADKDCIssued.Unmarshal	method	v8/types/AuthorizationData.go:40	exact	KdcIssuedAuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:589	—
-types	ADMandatoryForKDC	type	v8/types/AuthorizationData.go:37	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:387	Sequence of AuthorizationData values. The codec returns the collection.
-types	Authenticator	type	v8/types/Authenticator.go:20	exact	KerberosAuthenticator	src/Kerberos/ApplicationMessages.cs:113	—
-types	Authenticator.AVNO	field	v8/types/Authenticator.go:21	exact	KerberosAuthenticator.Version	src/Kerberos/ApplicationMessages.cs:117	—
-types	Authenticator.AuthorizationData	field	v8/types/Authenticator.go:29	exact	KerberosAuthenticator.AuthorizationData	src/Kerberos/ApplicationMessages.cs:124	—
-types	Authenticator.CName	field	v8/types/Authenticator.go:23	exact	KerberosAuthenticator.Client	src/Kerberos/ApplicationMessages.cs:113	—
-types	Authenticator.CRealm	field	v8/types/Authenticator.go:22	exact	KerberosAuthenticator.Realm	src/Kerberos/ApplicationMessages.cs:113	—
-types	Authenticator.CTime	field	v8/types/Authenticator.go:26	exact	KerberosAuthenticator.Time	src/Kerberos/ApplicationMessages.cs:113	—
-types	Authenticator.Cksum	field	v8/types/Authenticator.go:24	exact	KerberosAuthenticator.Checksum	src/Kerberos/ApplicationMessages.cs:118	—
-types	Authenticator.Cusec	field	v8/types/Authenticator.go:25	exact	KerberosAuthenticator.Microseconds	src/Kerberos/ApplicationMessages.cs:113	—
-types	Authenticator.GenerateSeqNumberAndSubKey	method	v8/types/Authenticator.go:51	surface	KerberosAuthenticator.GenerateSeqNumberAndSubKey	src/Kerberos/ApplicationMessages.cs:146	Returns an edited record with the generated sequence number and subkey.
-types	Authenticator.Marshal	method	v8/types/Authenticator.go:74	exact	KerberosAuthenticator.Encode	src/Kerberos/ApplicationMessages.cs:191	—
-types	Authenticator.SeqNumber	field	v8/types/Authenticator.go:28	exact	KerberosAuthenticator.SequenceNumber	src/Kerberos/ApplicationMessages.cs:120	—
-types	Authenticator.SubKey	field	v8/types/Authenticator.go:27	exact	KerberosAuthenticator.Subkey	src/Kerberos/ApplicationMessages.cs:119	—
-types	Authenticator.Unmarshal	method	v8/types/Authenticator.go:68	exact	KerberosAuthenticator.Decode	src/Kerberos/ApplicationMessages.cs:171	—
-types	AuthorizationData	type	v8/types/AuthorizationData.go:11	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:387	Sequence of AuthorizationData values. The codec returns the collection.
-types	AuthorizationData.Unmarshal	method	v8/types/AuthorizationData.go:46	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:387	Static decoder returns the sequence.
-types	AuthorizationDataEntry	type	v8/types/AuthorizationData.go:14	exact	AuthorizationData	src/Kerberos/ProtocolTypes.cs:377	—
-types	AuthorizationDataEntry.ADData	field	v8/types/AuthorizationData.go:16	exact	AuthorizationData.Data	src/Kerberos/ProtocolTypes.cs:377	—
-types	AuthorizationDataEntry.ADType	field	v8/types/AuthorizationData.go:15	exact	AuthorizationData.Type	src/Kerberos/ProtocolTypes.cs:377	—
-types	AuthorizationDataEntry.Unmarshal	method	v8/types/AuthorizationData.go:52	exact	AuthorizationData.DecodeEntry	src/Kerberos/ProtocolTypes.cs:380	—
-types	Checksum	type	v8/types/Cryptosystem.go:28	exact	KerberosChecksum	src/Kerberos/ProtocolTypes.cs:191	—
-types	Checksum.Checksum	field	v8/types/Cryptosystem.go:30	exact	KerberosChecksum.Value	src/Kerberos/ProtocolTypes.cs:191	—
-types	Checksum.CksumType	field	v8/types/Cryptosystem.go:29	exact	KerberosChecksum.Type	src/Kerberos/ProtocolTypes.cs:191	—
-types	Checksum.Unmarshal	method	v8/types/Cryptosystem.go:55	exact	KerberosChecksum.Decode	src/Kerberos/ProtocolTypes.cs:193	—
+types	ADAndOr	type	v8/types/AuthorizationData.go:31	exact	ConditionalAuthorizationData	src/Kerberos/ProtocolTypes.cs:643	—
+types	ADAndOr.ConditionCount	field	v8/types/AuthorizationData.go:32	exact	ConditionalAuthorizationData.ConditionCount	src/Kerberos/ProtocolTypes.cs:643	—
+types	ADAndOr.Elements	field	v8/types/AuthorizationData.go:33	exact	ConditionalAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:643	—
+types	ADIfRelevant	type	v8/types/AuthorizationData.go:20	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:396	Sequence of AuthorizationData values. The codec returns the collection.
+types	ADKDCIssued	type	v8/types/AuthorizationData.go:23	exact	KdcIssuedAuthorizationData	src/Kerberos/ProtocolTypes.cs:613	—
+types	ADKDCIssued.ADChecksum	field	v8/types/AuthorizationData.go:24	exact	KdcIssuedAuthorizationData.Checksum	src/Kerberos/ProtocolTypes.cs:613	—
+types	ADKDCIssued.Elements	field	v8/types/AuthorizationData.go:27	exact	KdcIssuedAuthorizationData.Entries	src/Kerberos/ProtocolTypes.cs:613	—
+types	ADKDCIssued.IRealm	field	v8/types/AuthorizationData.go:25	exact	KdcIssuedAuthorizationData.IssuerRealm	src/Kerberos/ProtocolTypes.cs:615	—
+types	ADKDCIssued.Isname	field	v8/types/AuthorizationData.go:26	exact	KdcIssuedAuthorizationData.Issuer	src/Kerberos/ProtocolTypes.cs:616	—
+types	ADKDCIssued.Unmarshal	method	v8/types/AuthorizationData.go:40	exact	KdcIssuedAuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:618	—
+types	ADMandatoryForKDC	type	v8/types/AuthorizationData.go:37	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:396	Sequence of AuthorizationData values. The codec returns the collection.
+types	Authenticator	type	v8/types/Authenticator.go:20	exact	KerberosAuthenticator	src/Kerberos/ApplicationMessages.cs:126	—
+types	Authenticator.AVNO	field	v8/types/Authenticator.go:21	exact	KerberosAuthenticator.Version	src/Kerberos/ApplicationMessages.cs:130	—
+types	Authenticator.AuthorizationData	field	v8/types/Authenticator.go:29	exact	KerberosAuthenticator.AuthorizationData	src/Kerberos/ApplicationMessages.cs:137	—
+types	Authenticator.CName	field	v8/types/Authenticator.go:23	exact	KerberosAuthenticator.Client	src/Kerberos/ApplicationMessages.cs:126	—
+types	Authenticator.CRealm	field	v8/types/Authenticator.go:22	exact	KerberosAuthenticator.Realm	src/Kerberos/ApplicationMessages.cs:126	—
+types	Authenticator.CTime	field	v8/types/Authenticator.go:26	exact	KerberosAuthenticator.Time	src/Kerberos/ApplicationMessages.cs:126	—
+types	Authenticator.Cksum	field	v8/types/Authenticator.go:24	exact	KerberosAuthenticator.Checksum	src/Kerberos/ApplicationMessages.cs:131	—
+types	Authenticator.Cusec	field	v8/types/Authenticator.go:25	exact	KerberosAuthenticator.Microseconds	src/Kerberos/ApplicationMessages.cs:126	—
+types	Authenticator.GenerateSeqNumberAndSubKey	method	v8/types/Authenticator.go:51	surface	KerberosAuthenticator.GenerateSeqNumberAndSubKey	src/Kerberos/ApplicationMessages.cs:159	Returns an edited record with the generated sequence number and subkey.
+types	Authenticator.Marshal	method	v8/types/Authenticator.go:74	exact	KerberosAuthenticator.Encode	src/Kerberos/ApplicationMessages.cs:204	—
+types	Authenticator.SeqNumber	field	v8/types/Authenticator.go:28	exact	KerberosAuthenticator.SequenceNumber	src/Kerberos/ApplicationMessages.cs:133	—
+types	Authenticator.SubKey	field	v8/types/Authenticator.go:27	exact	KerberosAuthenticator.Subkey	src/Kerberos/ApplicationMessages.cs:132	—
+types	Authenticator.Unmarshal	method	v8/types/Authenticator.go:68	exact	KerberosAuthenticator.Decode	src/Kerberos/ApplicationMessages.cs:184	—
+types	AuthorizationData	type	v8/types/AuthorizationData.go:11	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:396	Sequence of AuthorizationData values. The codec returns the collection.
+types	AuthorizationData.Unmarshal	method	v8/types/AuthorizationData.go:46	surface	AuthorizationData.Decode	src/Kerberos/ProtocolTypes.cs:396	Static decoder returns the sequence.
+types	AuthorizationDataEntry	type	v8/types/AuthorizationData.go:14	exact	AuthorizationData	src/Kerberos/ProtocolTypes.cs:386	—
+types	AuthorizationDataEntry.ADData	field	v8/types/AuthorizationData.go:16	exact	AuthorizationData.Data	src/Kerberos/ProtocolTypes.cs:386	—
+types	AuthorizationDataEntry.ADType	field	v8/types/AuthorizationData.go:15	exact	AuthorizationData.Type	src/Kerberos/ProtocolTypes.cs:386	—
+types	AuthorizationDataEntry.Unmarshal	method	v8/types/AuthorizationData.go:52	exact	AuthorizationData.DecodeEntry	src/Kerberos/ProtocolTypes.cs:389	—
+types	Checksum	type	v8/types/Cryptosystem.go:28	exact	KerberosChecksum	src/Kerberos/ProtocolTypes.cs:197	—
+types	Checksum.Checksum	field	v8/types/Cryptosystem.go:30	exact	KerberosChecksum.Value	src/Kerberos/ProtocolTypes.cs:197	—
+types	Checksum.CksumType	field	v8/types/Cryptosystem.go:29	exact	KerberosChecksum.Type	src/Kerberos/ProtocolTypes.cs:197	—
+types	Checksum.Unmarshal	method	v8/types/Cryptosystem.go:55	exact	KerberosChecksum.Decode	src/Kerberos/ProtocolTypes.cs:199	—
 types	ETypeInfo	type	v8/types/PAData.go:65	surface	EncryptionTypeInfoEntry.DecodeSequence	src/Kerberos/EncryptionTypeInfo.cs:31	Sequence of EncryptionTypeInfoEntry values. The codec returns the collection.
 types	ETypeInfo.Unmarshal	method	v8/types/PAData.go:114	surface	EncryptionTypeInfoEntry.DecodeSequence	src/Kerberos/EncryptionTypeInfo.cs:31	Static decoder returns the sequence.
 types	ETypeInfo2	type	v8/types/PAData.go:75	surface	EncryptionTypeInfo2Entry.DecodeSequence	src/Kerberos/EncryptionTypeInfo.cs:107	Sequence of EncryptionTypeInfo2Entry values. The codec returns the collection.
@@ -1498,36 +1498,36 @@ types	ETypeInfoEntry	type	v8/types/PAData.go:59	exact	EncryptionTypeInfoEntry	sr
 types	ETypeInfoEntry.EType	field	v8/types/PAData.go:60	exact	EncryptionTypeInfoEntry.Type	src/Kerberos/EncryptionTypeInfo.cs:22	—
 types	ETypeInfoEntry.Salt	field	v8/types/PAData.go:61	exact	EncryptionTypeInfoEntry.Salt	src/Kerberos/EncryptionTypeInfo.cs:22	—
 types	ETypeInfoEntry.Unmarshal	method	v8/types/PAData.go:120	exact	EncryptionTypeInfoEntry.Decode	src/Kerberos/EncryptionTypeInfo.cs:27	—
-types	EncryptedData	type	v8/types/Cryptosystem.go:14	exact	EncryptedData	src/Kerberos/ProtocolTypes.cs:158	—
-types	EncryptedData.Cipher	field	v8/types/Cryptosystem.go:17	exact	EncryptedData.Cipher	src/Kerberos/ProtocolTypes.cs:158	—
-types	EncryptedData.EType	field	v8/types/Cryptosystem.go:15	exact	EncryptedData.Type	src/Kerberos/ProtocolTypes.cs:158	—
-types	EncryptedData.KVNO	field	v8/types/Cryptosystem.go:16	exact	EncryptedData.KeyVersion	src/Kerberos/ProtocolTypes.cs:158	—
-types	EncryptedData.Marshal	method	v8/types/Cryptosystem.go:40	exact	EncryptedData.Encode	src/Kerberos/ProtocolTypes.cs:164	—
-types	EncryptedData.Unmarshal	method	v8/types/Cryptosystem.go:34	exact	EncryptedData.Decode	src/Kerberos/ProtocolTypes.cs:162	—
+types	EncryptedData	type	v8/types/Cryptosystem.go:14	exact	EncryptedData	src/Kerberos/ProtocolTypes.cs:164	—
+types	EncryptedData.Cipher	field	v8/types/Cryptosystem.go:17	exact	EncryptedData.Cipher	src/Kerberos/ProtocolTypes.cs:164	—
+types	EncryptedData.EType	field	v8/types/Cryptosystem.go:15	exact	EncryptedData.Type	src/Kerberos/ProtocolTypes.cs:164	—
+types	EncryptedData.KVNO	field	v8/types/Cryptosystem.go:16	exact	EncryptedData.KeyVersion	src/Kerberos/ProtocolTypes.cs:164	—
+types	EncryptedData.Marshal	method	v8/types/Cryptosystem.go:40	exact	EncryptedData.Encode	src/Kerberos/ProtocolTypes.cs:170	—
+types	EncryptedData.Unmarshal	method	v8/types/Cryptosystem.go:34	exact	EncryptedData.Decode	src/Kerberos/ProtocolTypes.cs:168	—
 types	EncryptionKey	type	v8/types/Cryptosystem.go:22	exact	EncryptionKey	src/Kerberos/ProtocolTypes.cs:119	—
 types	EncryptionKey.KeyType	field	v8/types/Cryptosystem.go:23	exact	EncryptionKey.Type	src/Kerberos/ProtocolTypes.cs:119	—
 types	EncryptionKey.KeyValue	field	v8/types/Cryptosystem.go:24	exact	EncryptionKey.Value	src/Kerberos/ProtocolTypes.cs:119	—
 types	EncryptionKey.Unmarshal	method	v8/types/Cryptosystem.go:49	exact	EncryptionKey.Decode	src/Kerberos/ProtocolTypes.cs:132	—
 types	GenerateEncryptionKey	func	v8/types/Cryptosystem.go:61	exact	EncryptionKey.Generate	src/Kerberos/ProtocolTypes.cs:126	Samples ReportedKeySize bytes directly for the supplied profile type. Use KerberosCryptography.GenerateKey for a protocol key.
-types	GetHostAddress	func	v8/types/HostAddress.go:25	exact	HostAddress.Parse	src/Kerberos/ProtocolTypes.cs:218	—
+types	GetHostAddress	func	v8/types/HostAddress.go:25	exact	HostAddress.Parse	src/Kerberos/ProtocolTypes.cs:224	—
 types	GetPAEncTSEncAsnMarshalled	func	v8/types/PAData.go:45	surface	PreauthenticationTimestamp.Create	src/Kerberos/PreauthenticationTimestamp.cs:9	Call Encode on the sampled timestamp.
-types	HostAddress	type	v8/types/HostAddress.go:19	exact	HostAddress	src/Kerberos/ProtocolTypes.cs:215	—
-types	HostAddress.AddrType	field	v8/types/HostAddress.go:20	exact	HostAddress.Type	src/Kerberos/ProtocolTypes.cs:215	—
-types	HostAddress.Address	field	v8/types/HostAddress.go:21	exact	HostAddress.Address	src/Kerberos/ProtocolTypes.cs:215	—
-types	HostAddress.Equal	method	v8/types/HostAddress.go:152	exact	HostAddress.Matches	src/Kerberos/ProtocolTypes.cs:333	—
-types	HostAddress.GetAddress	method	v8/types/HostAddress.go:50	surface	HostAddress.GetAddressBytes	src/Kerberos/ProtocolTypes.cs:286	Use the byte view for the raw Go string. GetAddress provides a text projection.
-types	HostAddressFromNetIP	func	v8/types/HostAddress.go:107	exact	HostAddress.FromIpAddress	src/Kerberos/ProtocolTypes.cs:263	—
-types	HostAddresses	type	v8/types/HostAddress.go:16	surface	HostAddress.DecodeSequence	src/Kerberos/ProtocolTypes.cs:255	Sequence of HostAddress values. The codec returns the collection.
-types	HostAddresses.Contains	method	v8/types/HostAddress.go:160	exact	HostAddress.Contains	src/Kerberos/ProtocolTypes.cs:335	—
-types	HostAddresses.Equal	method	v8/types/HostAddress.go:170	exact	HostAddress.ListsMatch	src/Kerberos/ProtocolTypes.cs:339	—
-types	HostAddressesContains	func	v8/types/HostAddress.go:142	exact	HostAddress.Contains	src/Kerberos/ProtocolTypes.cs:335	—
-types	HostAddressesEqual	func	v8/types/HostAddress.go:122	exact	HostAddress.ListsMatch	src/Kerberos/ProtocolTypes.cs:339	—
-types	HostAddressesFromNetIPs	func	v8/types/HostAddress.go:99	exact	HostAddress.FromIpAddresses	src/Kerberos/ProtocolTypes.cs:273	—
-types	IsFlagSet	func	v8/types/KerberosFlags.go:59	exact	KerberosFlags.IsSet	src/Kerberos/ProtocolTypes.cs:475	—
-types	LocalHostAddresses	func	v8/types/HostAddress.go:57	exact	HostAddress.GetLocalAddresses	src/Kerberos/ProtocolTypes.cs:288	—
+types	HostAddress	type	v8/types/HostAddress.go:19	exact	HostAddress	src/Kerberos/ProtocolTypes.cs:221	—
+types	HostAddress.AddrType	field	v8/types/HostAddress.go:20	exact	HostAddress.Type	src/Kerberos/ProtocolTypes.cs:221	—
+types	HostAddress.Address	field	v8/types/HostAddress.go:21	exact	HostAddress.Address	src/Kerberos/ProtocolTypes.cs:221	—
+types	HostAddress.Equal	method	v8/types/HostAddress.go:152	exact	HostAddress.Matches	src/Kerberos/ProtocolTypes.cs:342	—
+types	HostAddress.GetAddress	method	v8/types/HostAddress.go:50	surface	HostAddress.GetAddressBytes	src/Kerberos/ProtocolTypes.cs:295	Use the byte view for the raw Go string. GetAddress provides a text projection.
+types	HostAddressFromNetIP	func	v8/types/HostAddress.go:107	exact	HostAddress.FromIpAddress	src/Kerberos/ProtocolTypes.cs:272	—
+types	HostAddresses	type	v8/types/HostAddress.go:16	surface	HostAddress.DecodeSequence	src/Kerberos/ProtocolTypes.cs:261	Sequence of HostAddress values. The codec returns the collection.
+types	HostAddresses.Contains	method	v8/types/HostAddress.go:160	exact	HostAddress.Contains	src/Kerberos/ProtocolTypes.cs:344	—
+types	HostAddresses.Equal	method	v8/types/HostAddress.go:170	exact	HostAddress.ListsMatch	src/Kerberos/ProtocolTypes.cs:348	—
+types	HostAddressesContains	func	v8/types/HostAddress.go:142	exact	HostAddress.Contains	src/Kerberos/ProtocolTypes.cs:344	—
+types	HostAddressesEqual	func	v8/types/HostAddress.go:122	exact	HostAddress.ListsMatch	src/Kerberos/ProtocolTypes.cs:348	—
+types	HostAddressesFromNetIPs	func	v8/types/HostAddress.go:99	exact	HostAddress.FromIpAddresses	src/Kerberos/ProtocolTypes.cs:282	—
+types	IsFlagSet	func	v8/types/KerberosFlags.go:59	exact	KerberosFlags.IsSet	src/Kerberos/ProtocolTypes.cs:504	—
+types	LocalHostAddresses	func	v8/types/HostAddress.go:57	exact	HostAddress.GetLocalAddresses	src/Kerberos/ProtocolTypes.cs:297	—
 types	MethodData	type	v8/types/PAData.go:23	surface	PreauthenticationData.DecodeSequence	src/Kerberos/KdcMessages.cs:14	Sequence of PreauthenticationData values. The codec returns the collection.
-types	NewAuthenticator	func	v8/types/Authenticator.go:33	exact	KerberosAuthenticator.Create	src/Kerberos/ApplicationMessages.cs:133	—
-types	NewKrbFlags	func	v8/types/KerberosFlags.go:11	surface	KerberosFlags	src/Kerberos/ProtocolTypes.cs:428	Use default(KerberosFlags).
+types	NewAuthenticator	func	v8/types/Authenticator.go:33	exact	KerberosAuthenticator.Create	src/Kerberos/ApplicationMessages.cs:146	—
+types	NewKrbFlags	func	v8/types/KerberosFlags.go:11	surface	KerberosFlags	src/Kerberos/ProtocolTypes.cs:457	Use default(KerberosFlags).
 types	NewPrincipalName	func	v8/types/PrincipalName.go:19	exact	PrincipalName.ctor	src/Kerberos/ProtocolTypes.cs:71	—
 types	PAData	type	v8/types/PAData.go:14	exact	PreauthenticationData	src/Kerberos/KdcMessages.cs:8	—
 types	PAData.GetETypeInfo	method	v8/types/PAData.go:138	exact	PreauthenticationData.GetETypeInfo	src/Kerberos/KdcMessages.cs:81	Checks the PA type and reads the first DER sequence.
@@ -1542,12 +1542,12 @@ types	PAEncTSEnc	type	v8/types/PAData.go:29	exact	PreauthenticationTimestamp	src
 types	PAEncTSEnc.PATimestamp	field	v8/types/PAData.go:30	exact	PreauthenticationTimestamp.Time	src/Kerberos/PreauthenticationTimestamp.cs:6	—
 types	PAEncTSEnc.PAUSec	field	v8/types/PAData.go:31	exact	PreauthenticationTimestamp.Microseconds	src/Kerberos/PreauthenticationTimestamp.cs:6	—
 types	PAEncTSEnc.Unmarshal	method	v8/types/PAData.go:108	exact	PreauthenticationTimestamp.Decode	src/Kerberos/PreauthenticationTimestamp.cs:19	—
-types	PAEncTimestamp	type	v8/types/PAData.go:26	exact	EncryptedData	src/Kerberos/ProtocolTypes.cs:158	—
-types	PAEncTimestamp.Unmarshal	method	v8/types/PAData.go:102	exact	EncryptedData.Decode	src/Kerberos/ProtocolTypes.cs:162	—
-types	PAReqEncPARep	type	v8/types/PAData.go:78	exact	KerberosChecksum	src/Kerberos/ProtocolTypes.cs:191	—
-types	PAReqEncPARep.Chksum	field	v8/types/PAData.go:80	exact	KerberosChecksum.Value	src/Kerberos/ProtocolTypes.cs:191	—
-types	PAReqEncPARep.ChksumType	field	v8/types/PAData.go:79	exact	KerberosChecksum.Type	src/Kerberos/ProtocolTypes.cs:191	—
-types	PAReqEncPARep.Unmarshal	method	v8/types/PAData.go:96	exact	KerberosChecksum.Decode	src/Kerberos/ProtocolTypes.cs:193	—
+types	PAEncTimestamp	type	v8/types/PAData.go:26	exact	EncryptedData	src/Kerberos/ProtocolTypes.cs:164	—
+types	PAEncTimestamp.Unmarshal	method	v8/types/PAData.go:102	exact	EncryptedData.Decode	src/Kerberos/ProtocolTypes.cs:168	—
+types	PAReqEncPARep	type	v8/types/PAData.go:78	exact	KerberosChecksum	src/Kerberos/ProtocolTypes.cs:197	—
+types	PAReqEncPARep.Chksum	field	v8/types/PAData.go:80	exact	KerberosChecksum.Value	src/Kerberos/ProtocolTypes.cs:197	—
+types	PAReqEncPARep.ChksumType	field	v8/types/PAData.go:79	exact	KerberosChecksum.Type	src/Kerberos/ProtocolTypes.cs:197	—
+types	PAReqEncPARep.Unmarshal	method	v8/types/PAData.go:96	exact	KerberosChecksum.Decode	src/Kerberos/ProtocolTypes.cs:199	—
 types	ParseSPNString	func	v8/types/PrincipalName.go:59	exact	PrincipalName.Parse	src/Kerberos/ProtocolTypes.cs:74	—
 types	PrincipalName	type	v8/types/PrincipalName.go:13	exact	PrincipalName	src/Kerberos/ProtocolTypes.cs:69	—
 types	PrincipalName.Equal	method	v8/types/PrincipalName.go:37	exact	PrincipalName.Matches	src/Kerberos/ProtocolTypes.cs:82	—
@@ -1555,12 +1555,12 @@ types	PrincipalName.GetSalt	method	v8/types/PrincipalName.go:27	exact	PrincipalN
 types	PrincipalName.NameString	field	v8/types/PrincipalName.go:15	exact	PrincipalName.Components	src/Kerberos/ProtocolTypes.cs:69	—
 types	PrincipalName.NameType	field	v8/types/PrincipalName.go:14	exact	PrincipalName.Type	src/Kerberos/ProtocolTypes.cs:69	—
 types	PrincipalName.PrincipalNameString	method	v8/types/PrincipalName.go:51	exact	PrincipalName.ToString	src/Kerberos/ProtocolTypes.cs:86	—
-types	SetFlag	func	v8/types/KerberosFlags.go:26	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the value returned by With(index, true).
-types	SetFlags	func	v8/types/KerberosFlags.go:19	exact	KerberosFlags.SetFlags	src/Kerberos/ProtocolTypes.cs:489	Accepts a read-only span of indices and returns the edited value.
-types	TypedData	type	v8/types/TypedData.go:6	exact	KerberosTypedData	src/Kerberos/ProtocolTypes.cs:550	—
-types	TypedData.DataType	field	v8/types/TypedData.go:7	exact	KerberosTypedData.Type	src/Kerberos/ProtocolTypes.cs:550	—
-types	TypedData.DataValue	field	v8/types/TypedData.go:8	exact	KerberosTypedData.Data	src/Kerberos/ProtocolTypes.cs:550	—
-types	TypedDataSequence	type	v8/types/TypedData.go:12	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:552	Sequence of KerberosTypedData values. The codec returns the collection.
-types	TypedDataSequence.Unmarshal	method	v8/types/TypedData.go:15	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:552	Static decoder returns the sequence.
-types	UnsetFlag	func	v8/types/KerberosFlags.go:46	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:485	Assign the value returned by With(index, false).
-types	UnsetFlags	func	v8/types/KerberosFlags.go:39	exact	KerberosFlags.UnsetFlags	src/Kerberos/ProtocolTypes.cs:493	Accepts a read-only span of indices and returns the edited value.
+types	SetFlag	func	v8/types/KerberosFlags.go:26	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:514	Assign the value returned by With(index, true).
+types	SetFlags	func	v8/types/KerberosFlags.go:19	exact	KerberosFlags.SetFlags	src/Kerberos/ProtocolTypes.cs:518	Accepts a read-only span of indices and returns the edited value.
+types	TypedData	type	v8/types/TypedData.go:6	exact	KerberosTypedData	src/Kerberos/ProtocolTypes.cs:579	—
+types	TypedData.DataType	field	v8/types/TypedData.go:7	exact	KerberosTypedData.Type	src/Kerberos/ProtocolTypes.cs:579	—
+types	TypedData.DataValue	field	v8/types/TypedData.go:8	exact	KerberosTypedData.Data	src/Kerberos/ProtocolTypes.cs:579	—
+types	TypedDataSequence	type	v8/types/TypedData.go:12	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:581	Sequence of KerberosTypedData values. The codec returns the collection.
+types	TypedDataSequence.Unmarshal	method	v8/types/TypedData.go:15	surface	KerberosTypedData.DecodeSequence	src/Kerberos/ProtocolTypes.cs:581	Static decoder returns the sequence.
+types	UnsetFlag	func	v8/types/KerberosFlags.go:46	surface	KerberosFlags.With	src/Kerberos/ProtocolTypes.cs:514	Assign the value returned by With(index, false).
+types	UnsetFlags	func	v8/types/KerberosFlags.go:39	exact	KerberosFlags.UnsetFlags	src/Kerberos/ProtocolTypes.cs:522	Accepts a read-only span of indices and returns the edited value.

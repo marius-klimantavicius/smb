@@ -297,7 +297,8 @@ public static class KerberosCryptography
         }
 
         if (IsSha2(profile))
-            salt = Sha2Salt(profile, salt);
+            return new(type, Sha2StringToKeyIter(profile, password, Sha2Salt(profile.Name, salt),
+                iterations ?? (uint)profile.DefaultIterations));
 
         byte[] initial = DerivePbkdf2(profile, password, salt, iterations ?? (uint)profile.DefaultIterations);
         try { return new(type, DeriveKey(type, initial, "kerberos"u8)); }
@@ -317,7 +318,102 @@ public static class KerberosCryptography
         ArgumentNullException.ThrowIfNull(profile);
         int iterationCount = checked((int)Math.Max(iterations, 1));
         ArgumentNullException.ThrowIfNull(password);
-        return Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), salt, iterationCount, profile.Hash, profile.KeySize);
+        return DerivePbkdf2(password, salt, iterationCount, profile.Hash, profile.KeySize);
+    }
+
+    private static byte[] DerivePbkdf2(string password, ReadOnlySpan<byte> salt, int iterations,
+        HashAlgorithmName hash, int keySize)
+        => Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), salt, iterations, hash, keySize);
+
+    /// <summary>Derives an RFC 8009 key using the supplied salt bytes and eight hexadecimal parameter digits.</summary>
+    /// <remarks>Use <see cref="Sha2Salt(string, ReadOnlySpan{byte})"/> to add an enctype prefix when required.</remarks>
+    public static byte[] Sha2StringToKey(IEncryptionType profile, string password, ReadOnlySpan<byte> salt, string parameters)
+        => Sha2StringToKeyIter(profile, password, salt, ParseIterationParameters(parameters));
+
+    /// <summary>Derives an RFC 8009 key using the supplied salt bytes and iteration count.</summary>
+    /// <remarks>Passes the PBKDF2 output to the profile's RandomToKey and derives the key with the kerberos label.</remarks>
+    public static byte[] Sha2StringToKeyIter(IEncryptionType profile, string password, ReadOnlySpan<byte> salt, long iterations)
+    {
+        byte[] seed = Sha2StringToPbkdf2(profile, password, salt, iterations);
+        try
+        {
+            byte[] temporaryKey = profile.RandomToKey(seed);
+            byte[]? key = null;
+            try { return key = profile.DeriveKey(temporaryKey, "kerberos"u8); }
+            finally
+            {
+                if (!ReferenceEquals(temporaryKey, key))
+                    CryptographicOperations.ZeroMemory(temporaryKey);
+            }
+        }
+        finally { CryptographicOperations.ZeroMemory(seed); }
+    }
+
+    /// <summary>Computes the PBKDF2 seed for RFC 8009 using the supplied salt bytes and profile's hash.</summary>
+    /// <remarks>Counts below one use one iteration. Positive counts must fit in an Int32.</remarks>
+    public static byte[] Sha2StringToPbkdf2(IEncryptionType profile, string password, ReadOnlySpan<byte> salt, long iterations)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(password);
+        int iterationCount = checked((int)Math.Max(iterations, 1));
+        int keySize = profile.ReportedKeySize;
+        if (profile.Type == EncryptionType.Aes256CtsHmacSha384)
+            keySize = Aes256Sha2.KeySize;
+        ArgumentOutOfRangeException.ThrowIfNegative(keySize);
+        return profile is EncryptionProfile builtIn && IsSha2(builtIn)
+            ? DerivePbkdf2(password, salt, iterationCount, profile.Hash, keySize)
+            : DerivePbkdf2(profile, password, salt, iterationCount, keySize);
+    }
+
+    private static byte[] DerivePbkdf2(IEncryptionType profile, string password, ReadOnlySpan<byte> salt,
+        int iterations, int keySize)
+    {
+        Func<HashAlgorithm> createHash = profile.GetHashFunc();
+        using HashAlgorithm inner = createHash();
+        using HashAlgorithm outer = createHash();
+        byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
+        try
+        {
+            using var hmac = new ProfileHmac(profile, inner, outer, passwordBytes, checked(salt.Length + sizeof(uint)));
+            int digestSize = hmac.DigestSize;
+            byte[] result = new byte[keySize];
+            byte[] digest = new byte[digestSize];
+            byte[] block = new byte[digestSize];
+            try
+            {
+                int offset = 0;
+                for (uint counter = 1; offset < result.Length; counter++)
+                {
+                    salt.CopyTo(hmac.Input);
+                    BinaryPrimitives.WriteUInt32BigEndian(hmac.Input[salt.Length..], counter);
+                    hmac.Compute(salt.Length + sizeof(uint), digest);
+                    digest.CopyTo(block, 0);
+                    for (int round = 1; round < iterations; round++)
+                    {
+                        digest.CopyTo(hmac.Input);
+                        hmac.Compute(digestSize, digest);
+                        for (int i = 0; i < digestSize; i++)
+                            block[i] ^= digest[i];
+                    }
+
+                    int count = Math.Min(digestSize, result.Length - offset);
+                    block.AsSpan(0, count).CopyTo(result.AsSpan(offset));
+                    offset += count;
+                }
+                return result;
+            }
+            catch
+            {
+                CryptographicOperations.ZeroMemory(result);
+                throw;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(digest);
+                CryptographicOperations.ZeroMemory(block);
+            }
+        }
+        finally { CryptographicOperations.ZeroMemory(passwordBytes); }
     }
 
     public static uint ParseIterationParameters(string parameters)
@@ -347,13 +443,16 @@ public static class KerberosCryptography
 
     public static string Sha2Salt(EncryptionProfile profile, string salt) => profile.Name + "\0" + salt;
 
-    internal static byte[] Sha2Salt(EncryptionProfile profile, ReadOnlySpan<byte> salt)
+    /// <summary>Prepends the UTF-8 enctype name and a NUL byte to the supplied salt.</summary>
+    public static byte[] Sha2Salt(string enctypeName, ReadOnlySpan<byte> salt)
+        => Sha2Salt(Encoding.UTF8.GetBytes(enctypeName), salt);
+
+    /// <summary>Prepends the enctype name bytes and a NUL byte to the supplied salt.</summary>
+    public static byte[] Sha2Salt(ReadOnlySpan<byte> enctypeName, ReadOnlySpan<byte> salt)
     {
-        string prefix = Sha2Salt(profile, string.Empty);
-        int prefixSize = Encoding.UTF8.GetByteCount(prefix);
-        byte[] prefixedSalt = new byte[checked(prefixSize + salt.Length)];
-        Encoding.UTF8.GetBytes(prefix, prefixedSalt);
-        salt.CopyTo(prefixedSalt.AsSpan(prefixSize));
+        byte[] prefixedSalt = new byte[checked(enctypeName.Length + 1 + salt.Length)];
+        enctypeName.CopyTo(prefixedSalt);
+        salt.CopyTo(prefixedSalt.AsSpan(enctypeName.Length + 1));
         return prefixedSalt;
     }
 
@@ -809,55 +908,85 @@ public static class KerberosCryptography
         Func<HashAlgorithm> createHash = profile.GetHashFunc();
         using HashAlgorithm inner = createHash();
         using HashAlgorithm outer = createHash();
-        int blockSize = profile.HmacBlockSize ?? inner switch
-        {
-            MD5 or SHA1 or SHA256 => 64,
-            SHA384 or SHA512 => 128,
-            SHA3_256 => 136,
-            SHA3_384 => 104,
-            SHA3_512 => 72,
-            _ => throw new NotSupportedException("The profile must specify the HMAC block size for its hash.")
-        };
-        int digestSize = BytesFromBits(inner.HashSize);
-        if (blockSize < digestSize)
-            throw new CryptographicException("The HMAC block size cannot be smaller than its digest.");
-
-        byte[] pad = new byte[blockSize];
-        byte[] input = data.ToArray();
+        using var hmac = new ProfileHmac(profile, inner, outer, key, data.Length);
+        data.CopyTo(hmac.Input);
+        byte[] digest = new byte[hmac.DigestSize];
         try
         {
-            if (key.Length > blockSize)
-            {
-                if (!inner.TryComputeHash(key, pad, out _))
-                    throw new CryptographicException("The hash output exceeded the HMAC block size.");
-            }
-            else
-            {
-                key.CopyTo(pad);
-            }
+            hmac.Compute(data.Length, digest);
+            return digest[..BytesFromBits(profile.IntegrityBits)];
+        }
+        finally { CryptographicOperations.ZeroMemory(digest); }
+    }
 
-            for (int i = 0; i < pad.Length; i++)
-                pad[i] ^= 0x36;
-            inner.TransformBlock(pad, 0, pad.Length, null, 0);
-            inner.TransformBlock(input, 0, input.Length, null, 0);
-            inner.TransformFinalBlock([], 0, 0);
+    private sealed class ProfileHmac : IDisposable
+    {
+        private readonly HashAlgorithm inner;
+        private readonly HashAlgorithm outer;
+        private readonly int blockSize;
+        private readonly byte[] innerInput;
+        private readonly byte[] outerInput;
 
-            for (int i = 0; i < pad.Length; i++)
-                pad[i] ^= 0x36 ^ 0x5c;
-            outer.TransformBlock(pad, 0, pad.Length, null, 0);
-            byte[] digest = inner.Hash!;
+        public ProfileHmac(IEncryptionType profile, HashAlgorithm inner, HashAlgorithm outer,
+            ReadOnlySpan<byte> key, int inputSize)
+        {
+            this.inner = inner;
+            this.outer = outer;
+            blockSize = profile.HmacBlockSize ?? inner switch
+            {
+                MD5 or SHA1 or SHA256 => 64,
+                SHA384 or SHA512 => 128,
+                SHA3_256 => 136,
+                SHA3_384 => 104,
+                SHA3_512 => 72,
+                _ => throw new NotSupportedException("The profile must specify the HMAC block size for its hash.")
+            };
+            DigestSize = BytesFromBits(inner.HashSize);
+            if (blockSize < DigestSize)
+                throw new CryptographicException("The HMAC block size cannot be smaller than its digest.");
+
+            innerInput = new byte[checked(blockSize + Math.Max(inputSize, DigestSize))];
+            outerInput = new byte[checked(blockSize + DigestSize)];
+            Span<byte> innerPad = innerInput.AsSpan(0, blockSize);
             try
             {
-                outer.TransformBlock(digest, 0, digest.Length, null, 0);
-                outer.TransformFinalBlock([], 0, 0);
-                return outer.Hash![..BytesFromBits(profile.IntegrityBits)];
+                if (key.Length > blockSize)
+                    ComputeHash(inner, key, innerPad[..DigestSize]);
+                else
+                    key.CopyTo(innerPad);
+
+                for (int i = 0; i < blockSize; i++)
+                {
+                    outerInput[i] = (byte)(innerPad[i] ^ 0x5c);
+                    innerPad[i] ^= 0x36;
+                }
             }
-            finally { CryptographicOperations.ZeroMemory(digest); }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
-        finally
+
+        public int DigestSize { get; }
+        public Span<byte> Input => innerInput.AsSpan(blockSize);
+
+        public void Compute(int inputSize, Span<byte> destination)
         {
-            CryptographicOperations.ZeroMemory(pad);
-            CryptographicOperations.ZeroMemory(input);
+            ComputeHash(inner, innerInput.AsSpan(0, blockSize + inputSize), outerInput.AsSpan(blockSize));
+            ComputeHash(outer, outerInput, destination);
+        }
+
+        private static void ComputeHash(HashAlgorithm hash, ReadOnlySpan<byte> input, Span<byte> digest)
+        {
+            if (!hash.TryComputeHash(input, digest, out int written) || written != digest.Length)
+                throw new CryptographicException("The hash output size does not match the HMAC digest size.");
+        }
+
+        public void Dispose()
+        {
+            CryptographicOperations.ZeroMemory(innerInput);
+            CryptographicOperations.ZeroMemory(outerInput);
         }
     }
 

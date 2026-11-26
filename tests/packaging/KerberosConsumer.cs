@@ -109,6 +109,7 @@ if (!string.Equals(tokenIds, "010002000300", StringComparison.Ordinal))
 
 CheckCryptoPrimitives();
 CheckRfc3961Derivation();
+CheckRfc8009StringToKey(args[0]);
 CheckCommonChecksum();
 CheckFlagBatches(args[0]);
 CheckKeyGeneration(args[0]);
@@ -918,6 +919,74 @@ static void CheckCryptoPrimitives()
         throw new InvalidOperationException("Unexpected RFC 8009 string-to-key parameters.");
 }
 
+static void CheckRfc8009StringToKey(string referenceDirectory)
+{
+    foreach (string line in File.ReadLines(Path.Combine(referenceDirectory, "rfc8009-string-to-key.txt")))
+    {
+        string[] fields = line.Split(' ');
+        if (fields[0] == "salt")
+        {
+            byte[] name = Decode(fields[1]);
+            byte[] salt = Decode(fields[2]);
+            byte[] expected = Decode(fields[3]);
+            Bytes(expected, KerberosCryptography.Sha2Salt(name, salt));
+            string textName = Encoding.UTF8.GetString(name);
+            if (name.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(textName)))
+                Bytes(expected, KerberosCryptography.Sha2Salt(textName, salt));
+            continue;
+        }
+
+        var id = (EncryptionType)int.Parse(fields[1], CultureInfo.InvariantCulture);
+        long iterations = long.Parse(fields[2], CultureInfo.InvariantCulture);
+        string password = Encoding.UTF8.GetString(Decode(fields[3]));
+        byte[] saltBuffer = [0x7f, .. Decode(fields[4]), 0x7f];
+        ReadOnlySpan<byte> rawSalt = saltBuffer.AsSpan(1, saltBuffer.Length - 2);
+        var custom = fields[0] == "custom" ? new ExternalRfc8009Profile(id) : null;
+        IEncryptionType profile = custom is null ? KerberosCryptography.GetProfile(id) : custom;
+        byte[] key = Decode(fields[6]);
+        Bytes(Decode(fields[5]), KerberosCryptography.Sha2StringToPbkdf2(profile, password, rawSalt, iterations));
+        if (custom is not null)
+        {
+            if (!custom.Calls.SequenceEqual(["hash"]))
+                throw new InvalidOperationException("Unexpected RFC 8009 PBKDF2 callbacks.");
+            custom.Calls.Clear();
+        }
+        Bytes(key, KerberosCryptography.Sha2StringToKeyIter(profile, password, rawSalt, iterations));
+        CheckCallbacks(custom);
+        if (iterations >= 0)
+        {
+            string parameters = iterations.ToString("X8", CultureInfo.InvariantCulture);
+            Bytes(key, KerberosCryptography.Sha2StringToKey(profile, password, rawSalt, parameters));
+            CheckCallbacks(custom);
+        }
+    }
+
+    var invalid = new ExternalRfc8009Profile((EncryptionType)(-8009));
+    foreach (string parameters in new[] { "", "1234", "0000000G" })
+        Throws<FormatException>(() => KerberosCryptography.Sha2StringToKey(invalid, "password", "salt"u8, parameters));
+    Throws<OverflowException>(() => KerberosCryptography.Sha2StringToKey(invalid, "password", "salt"u8, "80000000"));
+    Throws<OverflowException>(() => KerberosCryptography.Sha2StringToKeyIter(invalid, "password", "salt"u8, (long)int.MaxValue + 1));
+    if (invalid.Calls.Count != 0)
+        throw new InvalidOperationException("Invalid RFC 8009 parameters reached the profile.");
+
+    var failure = new CryptographicException("Synthetic derivation error.");
+    invalid.DerivationError = failure;
+    Throws<CryptographicException>(() => KerberosCryptography.Sha2StringToKeyIter(invalid, "password", "salt"u8, 1),
+        error => ReferenceEquals(error, failure));
+    CheckCallbacks(invalid);
+
+    static byte[] Decode(string field) => field == "-" ? [] : Convert.FromHexString(field);
+
+    static void CheckCallbacks(ExternalRfc8009Profile? profile)
+    {
+        if (profile is null)
+            return;
+        if (!profile.Calls.SequenceEqual(["hash", "random-to-key", "derive-key"]))
+            throw new InvalidOperationException("Unexpected RFC 8009 string-to-key callback order.");
+        profile.Calls.Clear();
+    }
+}
+
 static void CheckCommonChecksum()
 {
     IEncryptionType aes = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha256);
@@ -1326,6 +1395,36 @@ sealed class ExternalRfc3961Profile(int seedBits = 57, int failRound = 0, bool e
     {
         Calls.Add($"random-to-key:{Convert.ToHexString(seed)}");
         return KeyOutput;
+    }
+}
+
+sealed class ExternalRfc8009Profile(EncryptionType id) : ExternalKeyGenerationProfile, IEncryptionType
+{
+    public new EncryptionType Type => id;
+    public new int ReportedKeySize => 73;
+    public List<string> Calls { get; } = [];
+    public CryptographicException? DerivationError { get; set; }
+
+    public Func<HashAlgorithm> GetHashFunc()
+    {
+        Calls.Add("hash");
+        return SHA512.Create;
+    }
+
+    public new byte[] RandomToKey(ReadOnlySpan<byte> seed)
+    {
+        Calls.Add("random-to-key");
+        byte[] key = [.. seed, 0xa5];
+        key.AsSpan(0, seed.Length).Reverse();
+        return key;
+    }
+
+    public new byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label)
+    {
+        Calls.Add("derive-key");
+        if (DerivationError is not null)
+            throw DerivationError;
+        return [.. key, .. label];
     }
 }
 

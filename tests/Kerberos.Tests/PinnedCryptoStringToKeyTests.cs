@@ -76,8 +76,14 @@ internal static partial class PinnedCryptoTests
         {
             string name = $"RFC 8009 {test.Type} string-to-key";
             EncryptionProfile profile = KerberosCryptography.GetProfile(test.Type);
-            Bytes(name, "prefixed salt", test.SaltPrefix + saltHex, KerberosCryptography.Sha2Salt(profile, salt));
+            byte[] prefixedSalt = KerberosCryptography.Sha2Salt(profile.Name, salt);
+            Bytes(name, "prefixed salt", test.SaltPrefix + saltHex, prefixedSalt);
             Bytes(name, "key", test.Key, profile.StringToKeyWithSaltBytes("password", salt, "00008000"));
+            Bytes(name, "default key", test.Key, profile.StringToKeyWithSaltBytes("password", salt));
+            Bytes(name, "standalone parameters", test.Key,
+                KerberosCryptography.Sha2StringToKey(profile, "password", prefixedSalt, "00008000"));
+            Bytes(name, "standalone iteration count", test.Key,
+                KerberosCryptography.Sha2StringToKeyIter(profile, "password", prefixedSalt, 32768));
         }
     }
 
