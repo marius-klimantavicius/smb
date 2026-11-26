@@ -228,6 +228,23 @@ static async Task CheckClientConfigAsync(string fixtures)
         encodeReply: request => EncodeReply(request, passwordKey, AS_REP_ENCPART, 25));
     KdcExchangeResult authentication = await asExchange;
     CheckPreauthentication(authentication);
+    using (var offline = KerberosClient.WithPassword("user", realm, "fixture", replacement,
+        new() { AutoRenewTickets = false, TimeProvider = clock }))
+    {
+        KdcReplyPart part = offline.DecryptAsReply(authentication.Request, authentication.Reply);
+        try
+        {
+            if (part.Nonce != authentication.Request.Body.Nonce || !part.HasPreauthentication ||
+                part.Key.Type != fixture.Key.Type || !CryptographicOperations.FixedTimeEquals(part.Key.Value, fixture.Key.Value) ||
+                offline.GetSessionTimes(realm) is not null || offline.GetServiceCacheMetadata().ToJson() != "null")
+                throw new InvalidOperationException("The packaged client did not return the offline AS reply part.");
+            Bytes(PreauthenticationData.EncodeSequence(fixture.Preauthentication),
+                PreauthenticationData.EncodeSequence(part.Preauthentication));
+            part.Preauthentication[0].Value[0] ^= 1;
+            CheckPreauthentication(authentication);
+        }
+        finally { CryptographicOperations.ZeroMemory(part.Key.Value); }
+    }
 
     Task<KdcExchangeResult> tgsExchange = exchangeClient.GenerateAndExchangeTgsAsync(
         new(PrincipalNameType.Principal, service), realm, cancellationToken: token);

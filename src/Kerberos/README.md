@@ -25,7 +25,7 @@ For custom KDC requests, start with `CreateAsRequest` or `CreateTgsRequest`, the
 
 Inspect cached service SPNs and lifetimes, including expired entries, through `client.GetServiceCacheMetadata().Entries`. Call `client.RemoveCachedTicket(spn)` with the issued SPN or `client.ClearCachedTickets()` to evict all service tickets while retaining the TGT sessions. Applications may set `CredentialCache.Path` after loading the cache.
 
-Use `client.VerifyAsReply(request, reply)` to validate a received AS reply offline with the client's configured password or keytab. Pass the request as sent, including its preauthentication data. Verification uses the configured clock and leaves the messages and client state untouched.
+Use `client.DecryptAsReply(request, reply)` to decrypt and validate a received AS reply offline with the client's configured password or keytab. Pass the request as sent, including its preauthentication data. The returned `KdcReplyPart` includes the session key, ticket times, flags, addresses, and encrypted PA-DATA. The caller owns the returned buffers and should clear `part.Key.Value` with `CryptographicOperations.ZeroMemory` after use. Use `client.VerifyAsReply(request, reply)` when you only need validation. Both methods use the configured clock and leave the messages and client state untouched.
 
 ## Credential identity
 

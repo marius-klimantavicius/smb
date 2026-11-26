@@ -216,33 +216,49 @@ internal static class Asn1MessageFixtureTests
             withKeytab.VerifyAsReply(request, reply);
             withPassword.VerifyAsReply(request, reply);
 
-            // The verifier discards the decrypted part. Inspect the nonsecret fields of the same public capture.
-            (EncryptionKey key, _) = keytab.GetEncryptionKey(reply.Client, realm, reply.EncryptedPart.KeyVersion, enctype);
+            KdcReplyPart keytabPart = withKeytab.DecryptAsReply(request, reply);
             try
             {
-                KdcReplyPart part = reply.Decrypt(key);
+                CheckPart(keytabPart);
+                KdcReplyPart passwordPart = withPassword.DecryptAsReply(request, reply);
                 try
                 {
-                    fixture.Equal(enctype, part.Key.Type, "decrypted key type");
-                    fixture.Sequence([new(0, DateTimeOffset.UnixEpoch)], part.LastRequests, "decrypted last requests");
-                    fixture.Equal(nonce, part.Nonce, "decrypted nonce");
-                    fixture.Equal<DateTimeOffset?>(null, part.KeyExpiration, "decrypted key expiration");
-                    fixture.Equal(authTime, part.AuthTime, "decrypted authentication time");
-                    fixture.Equal<DateTimeOffset?>(null, part.StartTime, "decrypted start time");
-                    fixture.Equal(new DateTimeOffset(2017, 2, 8, 5, 37, 2, TimeSpan.Zero), part.EndTime, "decrypted end time");
-                    fixture.Equal<DateTimeOffset?>(new(2017, 2, 8, 5, 50, 2, TimeSpan.Zero), part.RenewUntil, "decrypted renew until");
-                    fixture.Equal(realm, part.ServiceRealm, "decrypted service realm");
-                    fixture.Equal(PrincipalNameType.ServiceInstance, part.Service.Type, "decrypted service type");
-                    fixture.Sequence(["krbtgt", realm], part.Service.Components, "decrypted service name");
+                    CheckPart(passwordPart);
+                    fixture.Equal(true, CryptographicOperations.FixedTimeEquals(keytabPart.Key.Value, passwordPart.Key.Value),
+                        "matching session keys");
                 }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(part.Key.Value);
-                }
+                finally { CryptographicOperations.ZeroMemory(passwordPart.Key.Value); }
             }
-            finally
+            finally { CryptographicOperations.ZeroMemory(keytabPart.Key.Value); }
+
+            var cache = CredentialCache.Decode(existingFixture("ccache"));
+            using var cacheClient = KerberosClient.FromCredentialCache(cache, configuration, options);
+            KerberosTicketTimes cachedSession = cacheClient.GetSessionTimes(realm)
+                ?? throw new InvalidOperationException("The FILE cache fixture lacks a TGT session.");
+            string cachedServices = cacheClient.GetServiceCacheMetadata().ToJson();
+            try
             {
-                CryptographicOperations.ZeroMemory(key.Value);
+                _ = cacheClient.DecryptAsReply(request, reply);
+                throw new InvalidOperationException("A FILE cache supplied credentials for AS reply decryption.");
+            }
+            catch (KerberosException error) when (error.Code == KerberosErrorCode.NoKey) { }
+            fixture.Equal(cachedSession, cacheClient.GetSessionTimes(realm), "retained TGT session");
+            fixture.Equal(cachedServices, cacheClient.GetServiceCacheMetadata().ToJson(), "retained service cache");
+
+            void CheckPart(KdcReplyPart part)
+            {
+                fixture.Equal(enctype, part.Key.Type, "decrypted key type");
+                fixture.Equal(32, part.Key.Value.Length, "decrypted key size");
+                fixture.Sequence([new(0, DateTimeOffset.UnixEpoch)], part.LastRequests, "decrypted last requests");
+                fixture.Equal(nonce, part.Nonce, "decrypted nonce");
+                fixture.Equal<DateTimeOffset?>(null, part.KeyExpiration, "decrypted key expiration");
+                fixture.Equal(authTime, part.AuthTime, "decrypted authentication time");
+                fixture.Equal<DateTimeOffset?>(null, part.StartTime, "decrypted start time");
+                fixture.Equal(new DateTimeOffset(2017, 2, 8, 5, 37, 2, TimeSpan.Zero), part.EndTime, "decrypted end time");
+                fixture.Equal<DateTimeOffset?>(new(2017, 2, 8, 5, 50, 2, TimeSpan.Zero), part.RenewUntil, "decrypted renew until");
+                fixture.Equal(realm, part.ServiceRealm, "decrypted service realm");
+                fixture.Equal(PrincipalNameType.ServiceInstance, part.Service.Type, "decrypted service type");
+                fixture.Sequence(["krbtgt", realm], part.Service.Components, "decrypted service name");
             }
         }
 

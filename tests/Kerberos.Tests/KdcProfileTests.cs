@@ -49,7 +49,7 @@ internal static class KdcProfileTests
                 using var verifier = usingKeytab
                     ? KerberosClient.WithKeytab(username, realm, clientKeytab, offlineConfiguration, offlineOptions)
                     : KerberosClient.WithPassword(username, realm, password, offlineConfiguration, offlineOptions);
-                VerifyAsReply(verifier, clock, asExchange, checkMismatches: id == EncryptionType.Aes128CtsHmacSha1);
+                CheckOfflineAsReply(verifier, clock, asExchange, profile, checkMismatches: id == EncryptionType.Aes128CtsHmacSha1);
                 asExchange.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
 
                 var (principal, _) = PrincipalName.Parse(service);
@@ -85,7 +85,7 @@ internal static class KdcProfileTests
                     CryptographicOperations.ZeroMemory(context.SessionKey.Value);
                     CryptographicOperations.ZeroMemory(acceptance.SessionKey);
                 }
-                Console.WriteLine($"{profile.Name} {(usingKeytab ? "keytab" : "password")} AS exchange, offline AS verification, TGS, and service validation passed.");
+                Console.WriteLine($"{profile.Name} {(usingKeytab ? "keytab" : "password")} AS exchange, offline AS decryption and verification, TGS, and service validation passed.");
             }
         }
 
@@ -129,7 +129,8 @@ internal static class KdcProfileTests
         Console.WriteLine("Kerberos cached service-ticket renewal reproduced the pinned KDC rejection.");
     }
 
-    private static void VerifyAsReply(KerberosClient verifier, VerificationClock clock, KdcExchangeResult exchange, bool checkMismatches)
+    private static void CheckOfflineAsReply(KerberosClient verifier, VerificationClock clock, KdcExchangeResult exchange,
+        EncryptionProfile profile, bool checkMismatches)
     {
         byte[] requestBytes = exchange.Request.Encode();
         byte[] replyBytes = exchange.Reply.Encode();
@@ -137,6 +138,21 @@ internal static class KdcProfileTests
         KdcRequestBody body = request.Body;
         KdcReply reply = KdcReply.Decode(replyBytes);
         verifier.VerifyAsReply(request, reply);
+        KdcReplyPart part = verifier.DecryptAsReply(request, reply);
+        try
+        {
+            if (part.Key.Type != profile.Type || part.Key.Value.Length != profile.KeySize ||
+                exchange.ReplyMetadata is not { } metadata || part.ApplicationTag != metadata.ApplicationTag ||
+                part.Nonce != body.Nonce || part.ServiceRealm != metadata.ServiceRealm || !part.Service.Matches(metadata.Service) ||
+                part.Flags != metadata.Flags || !part.LastRequests.SequenceEqual(metadata.LastRequests) ||
+                part.KeyExpiration != metadata.KeyExpiration || part.AuthTime != metadata.AuthTime ||
+                part.StartTime != metadata.StartTime || part.EndTime != metadata.EndTime || part.RenewUntil != metadata.RenewUntil ||
+                !HostAddress.ListsMatch(part.Addresses, metadata.Addresses) || part.HasPreauthentication != metadata.HasPreauthentication ||
+                !PreauthenticationData.EncodeSequence(part.Preauthentication).AsSpan()
+                    .SequenceEqual(PreauthenticationData.EncodeSequence(metadata.Preauthentication)))
+                throw new InvalidOperationException("The offline AS reply part differs from the issued key and exchange metadata.");
+        }
+        finally { CryptographicOperations.ZeroMemory(part.Key.Value); }
 
         if (checkMismatches)
         {
@@ -174,14 +190,14 @@ internal static class KdcProfileTests
 
         void Reject(KerberosErrorCode expected, KdcRequest sent, KdcReply response)
         {
-            try { verifier.VerifyAsReply(sent, response); }
+            try { verifier.DecryptAsReply(sent, response); }
             catch (KerberosException error) when (error.Code == expected) { return; }
             throw new InvalidOperationException($"Offline AS verification should have rejected the mismatch with {expected}.");
         }
 
         void RejectRequest(KdcRequest sent)
         {
-            try { verifier.VerifyAsReply(sent, reply); }
+            try { verifier.DecryptAsReply(sent, reply); }
             catch (ArgumentException error) when (error.ParamName == "request") { return; }
             throw new InvalidOperationException("Offline AS verification accepted a request for a different client or realm.");
         }

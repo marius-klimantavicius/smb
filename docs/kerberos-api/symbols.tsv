@@ -888,7 +888,7 @@ messages	APReq.Ticket	field	v8/messages/APReq.go:34	exact	ApplicationRequest.Tic
 messages	APReq.Unmarshal	method	v8/messages/APReq.go:94	exact	ApplicationRequest.Decode	src/Kerberos/ApplicationMessages.cs:211	—
 messages	APReq.Verify	method	v8/messages/APReq.go:143	surface	KerberosService.Verify	src/Kerberos/KerberosService.cs:100	Verify using service policy and replay state. The result is KerberosAcceptance.
 messages	ASRep	type	v8/messages/KDCRep.go:48	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Use the common envelope and its request-kind discriminator.
-messages	ASRep.DecryptEncPart	method	v8/messages/KDCRep.go:216	internal	KerberosClient.VerifyAuthenticationReply	src/Kerberos/KerberosClientAsReply.cs:33	Client-side key selection and reply decryption. The full operation is not exposed standalone.
+messages	ASRep.DecryptEncPart	method	v8/messages/KDCRep.go:216	surface	KerberosClient.DecryptAsReply	src/Kerberos/KerberosClientAsReply.cs:36	Requires the configured client's ordinary AS request and password or keytab. Returns the validated decoded part and clears the temporary reply-decryption key. Go returns that key and mutates the reply.
 messages	ASRep.KDCRepFields	embedded	v8/messages/KDCRep.go:49	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Embedded fields are flattened. See the separate KDC field rows.
 messages	ASRep.Marshal	method	v8/messages/KDCRep.go:108	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:415	—
 messages	ASRep.Unmarshal	method	v8/messages/KDCRep.go:81	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:392	—
@@ -951,7 +951,7 @@ messages	EncTicketPart.Unmarshal	method	v8/messages/Ticket.go:117	internal	Encry
 messages	KDCRepFields	type	v8/messages/KDCRep.go:36	exact	KdcReply	src/Kerberos/KdcMessages.cs:375	—
 messages	KDCRepFields.CName	field	v8/messages/KDCRep.go:41	exact	KdcReply.Client	src/Kerberos/KdcMessages.cs:375	—
 messages	KDCRepFields.CRealm	field	v8/messages/KDCRep.go:40	exact	KdcReply.ClientRealm	src/Kerberos/KdcMessages.cs:375	—
-messages	KDCRepFields.DecryptedEncPart	field	v8/messages/KDCRep.go:44	surface	KdcExchangeResult.ReplyMetadata	src/Kerberos/KerberosClient.cs:61	Successful AS/TGS client exchanges expose validated reply metadata and ordered encrypted PA-DATA on the result. The client stores the session key in its ticket state.
+messages	KDCRepFields.DecryptedEncPart	field	v8/messages/KDCRep.go:44	surface	KdcExchangeResult.ReplyMetadata	src/Kerberos/KerberosClient.cs:61	Successful AS/TGS client exchanges expose validated reply metadata and ordered encrypted PA-DATA. DecryptAsReply returns the full validated AS reply part, including the session key, to its caller.
 messages	KDCRepFields.EncPart	field	v8/messages/KDCRep.go:43	exact	KdcReply.EncryptedPart	src/Kerberos/KdcMessages.cs:375	—
 messages	KDCRepFields.MsgType	field	v8/messages/KDCRep.go:38	surface	KdcReply.RequestType	src/Kerberos/KdcMessages.cs:375	Compute the reply type as (int)RequestType + 1.
 messages	KDCRepFields.PAData	field	v8/messages/KDCRep.go:39	exact	KdcReply.Preauthentication	src/Kerberos/KdcMessages.cs:383	—
