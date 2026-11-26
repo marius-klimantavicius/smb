@@ -30,6 +30,7 @@ if (args is ["--measure-copies"])
     ("Cancellation during a blocked write", CanceledWrite),
     ("Cancellation of a queued stream write keeps the connection writable", CanceledQueuedStreamWrite),
     ("Required and optional EOF during header and body reads", ReadEndOfStream),
+    ("A stream I/O error ends the current frame read", StreamReadErrors),
     ("Invalid frame type and error recovery", RejectedFrames),
     ("Caller streams receive separate header and body writes", StreamWrites),
     ("Owned stream write failures preserve the accepted prefix", () => StreamWriteErrors(leaveOpen: false)),
@@ -532,6 +533,41 @@ static async Task ReadEndOfStream()
                 Check(truncated.Message == context + "unexpected EOF");
             }
         }
+    }
+}
+
+static async Task StreamReadErrors()
+{
+    foreach (var role in Enum.GetValues<DirectTcpRole>())
+    foreach (bool leaveOpen in new[] { false, true })
+    foreach (bool body in new[] { false, true })
+    {
+        byte[] prefix = body ? [0, 0, 0, 4, 1, 2] : [0, 0];
+        var failure = new IOException("Read interrupted by the stream.");
+        bool failed = false;
+        using var input = new ShortReadStream([.. prefix, 0, 0, 0, 1, 9])
+        {
+            BeforeRead = (position, _) =>
+            {
+                if (failed || position != prefix.Length)
+                    return ValueTask.CompletedTask;
+                failed = true;
+                return ValueTask.FromException(failure);
+            }
+        };
+        await using var connection = new DirectTcpConnection(input, role, leaveOpen);
+        var error = await Throws<IOException>(() => connection.ReadRequiredMessageAsync().AsTask());
+        if (role == DirectTcpRole.Server)
+        {
+            string part = body ? "body" : "header";
+            Check(error.Message == $"transport: read frame {part}: {failure.Message}" && ReferenceEquals(error.InnerException, failure));
+        }
+        else
+        {
+            Check(ReferenceEquals(error, failure));
+        }
+        using var next = await connection.ReadRequiredMessageAsync();
+        Equal(next.Payload, 9);
     }
 }
 

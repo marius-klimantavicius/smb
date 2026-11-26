@@ -135,10 +135,13 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                         bounded.ReadLimit = _headerBytes < HeaderLength ? HeaderLength - _headerBytes : _bodyLength - _bodyBytes;
                     result = await _input.ReadAsync(cancellationToken).ConfigureAwait(false);
                 }
-                catch (IOException error) when (_role == DirectTcpRole.Server)
+                catch (IOException error)
                 {
                     string part = _headerBytes < HeaderLength ? "header" : "body";
-                    throw new IOException($"transport: read frame {part}: {error.Message}", error);
+                    ReleasePartialFrame();
+                    if (_role == DirectTcpRole.Server)
+                        throw new IOException($"transport: read frame {part}: {error.Message}", error);
+                    throw;
                 }
                 var buffer = result.Buffer;
                 if (result.IsCanceled)
