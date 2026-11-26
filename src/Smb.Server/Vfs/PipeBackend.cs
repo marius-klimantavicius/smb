@@ -151,6 +151,7 @@ public sealed class PipeBackend : IBackend
         public FileInfo Stat(CancellationToken cancellationToken) => info;
 
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => [];
+        public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) => [];
 
         public byte[] ProcessPipe(ReadOnlySpan<byte> input, CancellationToken cancellationToken) =>
             ProcessPipeOrNull(input, cancellationToken) ?? [];

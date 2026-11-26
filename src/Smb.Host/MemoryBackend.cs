@@ -207,10 +207,16 @@ internal sealed class MemoryBackend : IBackend, IRemover
             return node.Stat();
         }
 
-        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
+        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
+            EnumeratePattern(pattern is "" or "*" ? [] : Encoding.UTF8.GetBytes(pattern), cancellationToken);
+
+        public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) =>
+            EnumeratePattern(pattern.SequenceEqual("*"u8) ? [] : pattern.ToArray(), cancellationToken);
+
+        private IEnumerable<FileInfo> EnumeratePattern(byte[] pattern, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return pattern is "" or "*" ? EnumerateAll() : EnumerateMatches();
+            return pattern.Length == 0 ? EnumerateAll() : EnumerateMatches();
 
             IEnumerable<FileInfo> EnumerateAll()
             {
@@ -225,12 +231,11 @@ internal sealed class MemoryBackend : IBackend, IRemover
             IEnumerable<FileInfo> EnumerateMatches()
             {
                 using var lease = backend.Acquire(cancellationToken);
-                byte[] match = Encoding.UTF8.GetBytes(pattern);
                 var entries = new List<(byte[] Key, Node Child)>();
                 foreach (var (name, child) in node.Children)
                 {
                     byte[] key = Encoding.UTF8.GetBytes(name);
-                    if (MatchesGlob(match, key))
+                    if (MatchesGlob(pattern, key))
                         entries.Add((key, child));
                 }
 

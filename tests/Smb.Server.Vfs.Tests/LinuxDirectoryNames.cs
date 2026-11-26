@@ -33,6 +33,13 @@ internal static class LinuxDirectoryNames
                 Check("??A", [0, 2]);
                 Check("��A", [2]);
                 Check("?", [3]);
+                CheckBytes([0xe2, 0x82, 0x41], [0]);
+                CheckBytes([(byte)'*', 0x82, 0x41], [0]);
+                CheckBytes([0xff], [3]);
+                CheckBytes("[�]"u8.ToArray(), [3]);
+                CheckBytes([], [0, 1, 2, 3]);
+                CheckBadPattern([(byte)'[', 0xff, (byte)']'], """vfs: bad search pattern "[\xff]": syntax error in pattern""");
+                CheckBadPattern([0xff, (byte)'['], """vfs: bad search pattern "\xff[": syntax error in pattern""");
                 // The listing must also work when only the malformed bytes produce replacement characters.
                 File.Delete(Path.Combine(root.Path, "��A"));
                 Check("*", [0, 1, 3]);
@@ -54,9 +61,26 @@ internal static class LinuxDirectoryNames
             }
             finally { directory.Close(); }
 
-            void Check(string pattern, int[] indices)
+            void CheckBadPattern(byte[] pattern, string message)
             {
-                var entries = directory.Enumerate(pattern).ToArray();
+                try { _ = directory.EnumerateBytes(pattern).ToArray(); }
+                catch (ArgumentException error) when (error.ParamName == "pattern" && error.Message == message) { return; }
+                throw new InvalidOperationException($"Expected the search pattern error {message}.");
+            }
+
+            void CheckBytes(byte[] pattern, int[] indices)
+            {
+                var listing = directory.EnumerateBytes(pattern);
+                string display = Convert.ToHexString(pattern);
+                pattern.AsSpan().Fill((byte)'z');
+                CheckEntries(display, listing, indices);
+            }
+
+            void Check(string pattern, int[] indices) => CheckEntries(pattern, directory.Enumerate(pattern), indices);
+
+            void CheckEntries(string pattern, IEnumerable<Smb.Server.Vfs.FileInfo> listing, int[] indices)
+            {
+                var entries = listing.ToArray();
                 if (entries.Length != indices.Length)
                     throw new InvalidOperationException($"Pattern {pattern} returned {entries.Length} entries instead of {indices.Length}.");
                 for (int i = 0; i < entries.Length; i++)

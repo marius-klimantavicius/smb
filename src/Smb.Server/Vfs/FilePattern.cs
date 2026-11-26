@@ -7,25 +7,20 @@ using System.Text;
 
 namespace Smb.Server.Vfs;
 
-internal static class FilePattern
+internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 {
-    public static Predicate<string> Compile(string pattern)
-    {
-        if (pattern == "*")
-            return static name => !name.Contains(Path.DirectorySeparatorChar);
+    private static readonly FilePattern Star = new("*"u8.ToArray());
 
-        byte[] utf8Pattern = Encoding.UTF8.GetBytes(pattern);
-        return name => Matches(utf8Pattern, name, pattern);
-    }
+    public bool IsEmpty => bytes.IsEmpty;
 
-    internal static Func<ReadOnlySpan<byte>, bool> CompileUtf8(string pattern)
-    {
-        byte[] utf8Pattern = Encoding.UTF8.GetBytes(pattern);
-        return name => Matches(utf8Pattern, name, pattern);
-    }
+    public static FilePattern FromString(string pattern) =>
+        pattern == "*" ? Star : new(Encoding.UTF8.GetBytes(pattern));
 
-    private static bool Matches(ReadOnlySpan<byte> pattern, string name, string originalPattern)
+    public bool Matches(string name)
     {
+        if (bytes.Span.SequenceEqual("*"u8))
+            return !name.Contains(Path.DirectorySeparatorChar);
+
         int capacity = Encoding.UTF8.GetMaxByteCount(name.Length);
         byte[]? rented = null;
         Span<byte> buffer = capacity <= 1024
@@ -35,7 +30,7 @@ internal static class FilePattern
         try
         {
             int length = Encoding.UTF8.GetBytes(name, buffer);
-            return Matches(pattern, buffer[..length], originalPattern);
+            return Matches(buffer[..length]);
         }
         finally
         {
@@ -44,8 +39,9 @@ internal static class FilePattern
         }
     }
 
-    private static bool Matches(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name, string originalPattern)
+    public bool Matches(ReadOnlySpan<byte> name)
     {
+        ReadOnlySpan<byte> pattern = bytes.Span;
         byte separator = (byte)Path.DirectorySeparatorChar;
         bool allowEscape = separator != '\\';
         while (!pattern.IsEmpty)
@@ -66,7 +62,7 @@ internal static class FilePattern
             // classes may then start on a UTF-8 continuation byte.
             for (int start = 0; ; start++)
             {
-                int consumed = MatchChunk(chunk, name[start..], separator, allowEscape, originalPattern);
+                int consumed = MatchChunk(chunk, name[start..], separator, allowEscape);
                 if (consumed >= 0 && (!pattern.IsEmpty || start + consumed == name.Length))
                 {
                     name = name[(start + consumed)..];
@@ -104,8 +100,8 @@ internal static class FilePattern
         return pattern.Length;
     }
 
-    private static int MatchChunk(ReadOnlySpan<byte> chunk, ReadOnlySpan<byte> name, byte separator,
-        bool allowEscape, string originalPattern)
+    private int MatchChunk(ReadOnlySpan<byte> chunk, ReadOnlySpan<byte> name, byte separator,
+        bool allowEscape)
     {
         int length = name.Length;
         bool failed = false;
@@ -121,7 +117,7 @@ internal static class FilePattern
             {
                 case (byte)'[':
                     int value = failed ? 0 : ReadNameRune(ref name);
-                    failed |= !MatchClass(ref chunk, value, allowEscape, originalPattern);
+                    failed |= !MatchClass(ref chunk, value, allowEscape);
                     break;
                 case (byte)'?':
                     if (!failed)
@@ -134,7 +130,7 @@ internal static class FilePattern
                     if (token == '\\' && allowEscape)
                     {
                         if (chunk.IsEmpty)
-                            throw new BadPatternException(originalPattern);
+                            throw new BadPatternException(bytes.Span);
                         token = chunk[0];
                         chunk = chunk[1..];
                     }
@@ -149,7 +145,7 @@ internal static class FilePattern
         return failed ? -1 : length - name.Length;
     }
 
-    private static bool MatchClass(ref ReadOnlySpan<byte> chunk, int value, bool allowEscape, string originalPattern)
+    private bool MatchClass(ref ReadOnlySpan<byte> chunk, int value, bool allowEscape)
     {
         bool negated = !chunk.IsEmpty && chunk[0] == '^';
         if (negated)
@@ -158,12 +154,12 @@ internal static class FilePattern
         bool matched = false;
         do
         {
-            int lower = ReadClassRune(ref chunk, allowEscape, originalPattern);
+            int lower = ReadClassRune(ref chunk, allowEscape);
             int upper = lower;
             if (chunk[0] == '-')
             {
                 chunk = chunk[1..];
-                upper = ReadClassRune(ref chunk, allowEscape, originalPattern);
+                upper = ReadClassRune(ref chunk, allowEscape);
             }
             matched |= lower <= value && value <= upper;
         } while (chunk[0] != ']');
@@ -172,14 +168,14 @@ internal static class FilePattern
         return matched != negated;
     }
 
-    private static int ReadClassRune(ref ReadOnlySpan<byte> chunk, bool allowEscape, string originalPattern)
+    private int ReadClassRune(ref ReadOnlySpan<byte> chunk, bool allowEscape)
     {
         if (chunk.IsEmpty || chunk[0] is (byte)'-' or (byte)']')
-            throw new BadPatternException(originalPattern);
+            throw new BadPatternException(bytes.Span);
         if (chunk[0] == '\\' && allowEscape)
             chunk = chunk[1..];
         if (Rune.DecodeFromUtf8(chunk, out Rune rune, out int length) != OperationStatus.Done || length == chunk.Length)
-            throw new BadPatternException(originalPattern);
+            throw new BadPatternException(bytes.Span);
 
         chunk = chunk[length..];
         return rune.Value;
@@ -192,8 +188,11 @@ internal static class FilePattern
         return status == OperationStatus.Done ? rune.Value : Rune.ReplacementChar.Value;
     }
 
-    private sealed class BadPatternException(string pattern) : ArgumentException(null, nameof(pattern))
+    private sealed class BadPatternException : ArgumentException
     {
-        public override string Message { get; } = $"vfs: bad search pattern {GoText.Quote(pattern)}: syntax error in pattern";
+        public BadPatternException(ReadOnlySpan<byte> pattern) : base(null, nameof(pattern)) =>
+            Message = $"vfs: bad search pattern {GoText.Quote(pattern)}: syntax error in pattern";
+
+        public override string Message { get; }
     }
 }

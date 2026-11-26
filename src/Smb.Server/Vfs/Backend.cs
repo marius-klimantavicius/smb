@@ -148,6 +148,12 @@ public interface IHandle
     void Close(CancellationToken cancellationToken = default);
     FileInfo Stat(CancellationToken cancellationToken = default);
     IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken = default);
+
+    /// <summary>Enumerates using the supplied pattern bytes, including non-UTF-8 filename bytes on Linux.</summary>
+    /// <remarks>The default implementation forwards valid UTF-8 patterns to the text overload.</remarks>
+    IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken = default) =>
+        Utf8.IsValid(pattern) ? Enumerate(Encoding.UTF8.GetString(pattern), cancellationToken)
+            : throw new NotSupportedException("This handle accepts only valid UTF-8 search patterns.");
 }
 
 /// <summary>A handle that can distinguish a short or empty read from end of file.</summary>

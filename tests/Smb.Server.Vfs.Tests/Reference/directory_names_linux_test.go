@@ -3,6 +3,7 @@ package vfs_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,7 +39,7 @@ func TestPortLinuxDirectoryNameBytes(t *testing.T) {
 	for _, tc := range []struct {
 		pattern string
 		indices []int
-	}{{"*", []int{0, 1, 2, 3}}, {"??A", []int{0, 2}}, {"��A", []int{2}}, {"?", []int{3}}} {
+	}{{"*", []int{0, 1, 2, 3}}, {"??A", []int{0, 2}}, {"��A", []int{2}}, {"?", []int{3}}, {"\xe2\x82A", []int{0}}, {"*\x82A", []int{0}}, {"\xff", []int{3}}, {"[�]", []int{3}}} {
 		var got []int
 		for entry, err := range dir.Enumerate(ctx, tc.pattern) {
 			if err != nil {
@@ -52,6 +53,16 @@ func TestPortLinuxDirectoryNameBytes(t *testing.T) {
 		}
 		if !slices.Equal(got, tc.indices) {
 			t.Fatalf("pattern %q: got %v, want %v", tc.pattern, got, tc.indices)
+		}
+	}
+	for _, pattern := range []string{"[\xff]", "\xff["} {
+		want := fmt.Sprintf("vfs: bad search pattern %q: %v", pattern, filepath.ErrBadPattern)
+		var got error
+		for _, got = range dir.Enumerate(ctx, pattern) {
+			break
+		}
+		if got == nil || got.Error() != want {
+			t.Fatalf("pattern %q: got %v, want %s", pattern, got, want)
 		}
 	}
 	if err := os.Remove(filepath.Join(root, "��A")); err != nil {

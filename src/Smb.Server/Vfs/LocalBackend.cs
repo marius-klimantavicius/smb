@@ -590,7 +590,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             }
         }
 
-        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
+        public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
+            Enumerate(FilePattern.FromString(pattern));
+
+        public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) =>
+            Enumerate(new FilePattern(pattern.ToArray()));
+
+        private IEnumerable<FileInfo> Enumerate(FilePattern pattern)
         {
             SafeFileHandle? listingDirectory = null;
             var snapshot = new List<ListingEntry>();
@@ -644,15 +650,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 }
                 else
                     snapshot.Sort(static (left, right) => Utf8StringOrder.Compare(left.Name, right.Name));
-                Predicate<string>? matches = null;
-                Func<ReadOnlySpan<byte>, bool>? matchesBytes = null;
                 foreach (ListingEntry entry in snapshot)
                 {
-                    if (pattern.Length != 0)
+                    if (!pattern.IsEmpty)
                     {
                         bool matched = entry.NativeName is { } bytes
-                            ? (matchesBytes ??= FilePattern.CompileUtf8(pattern))(bytes.AsSpan(0, bytes.Length - 1))
-                            : (matches ??= FilePattern.Compile(pattern))(entry.Name);
+                            ? pattern.Matches(bytes.AsSpan(0, bytes.Length - 1))
+                            : pattern.Matches(entry.Name);
                         if (!matched)
                             continue;
                     }

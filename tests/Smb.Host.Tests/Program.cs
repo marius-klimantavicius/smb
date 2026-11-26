@@ -163,6 +163,10 @@ static void TestBytePatterns()
         "three-byte names");
     Check(root.Enumerate("????").Select(entry => entry.Name).SequenceEqual(expected[9..]), "four-byte names");
     Check(root.Enumerate("é").Single().Name == "é", "literal match distinguishes canonically equivalent names");
+    byte[] bytePattern = [0xc3, (byte)'?'];
+    var byteListing = root.EnumerateBytes(bytePattern);
+    bytePattern[0] = (byte)'z';
+    Check(byteListing.Single().Name == "é", "byte literal and wildcard match the two bytes of the name");
     Check(root.Enumerate("a*").Select(entry => entry.Name).SequenceEqual(["a", "ab"]), "case-sensitive wildcard");
 }
 

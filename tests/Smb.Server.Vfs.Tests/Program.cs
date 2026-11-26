@@ -851,11 +851,11 @@ static void FilePatterns()
         string pattern = fixture.GetProperty("pattern").GetString()!;
         string name = fixture.GetProperty("name").GetString()!;
         string expected = fixture.GetProperty(platform).GetString()!;
-        Predicate<string> matches = FilePattern.Compile(pattern);
+        var matcher = FilePattern.FromString(pattern);
         string result;
         try
         {
-            result = matches(name) ? "match" : "miss";
+            result = matcher.Matches(name) ? "match" : "miss";
         }
         catch (ArgumentException error) when (error.ParamName == "pattern")
         {
@@ -1308,6 +1308,7 @@ static void Pipes()
     foreach (var time in new[] { info.CreationTime, info.LastWrite, info.LastAccess, info.ChangeTime })
         Check(time.EqualsExact(time.ToLocalTime()));
     Check(!pipe.Enumerate("*").Any());
+    Check(!pipe.EnumerateBytes([0xff]).Any());
 
     Span<byte> output = stackalloc byte[2];
     Check(pipe.Read(900, output) == 0);
