@@ -112,7 +112,7 @@ internal static partial class ResponseBufferTests
         UnauthorizedAccessException denied = await ExpectDirectoryErrorAsync<UnauthorizedAccessException>(more, "entries");
         if (denied.InnerException is not SmbResponseException { Status: StatusAccessDenied })
             throw new InvalidOperationException("The failed directory query lost the server's status.");
-        ExpectNames(await live.ReadDirectoryNamesAsync(1, token), "a.txt");
+        ExpectNames((await live.ReadDirectoryAsync(1, token)).Select(static entry => entry.Name), "a.txt");
 
         Stream stream = live;
         Task dispose = stream.DisposeAsync().AsTask();
@@ -130,6 +130,25 @@ internal static partial class ResponseBufferTests
         await dispose;
         await ExpectDisposedAsync(cached);
         await peer.ExpectNoMessageAsync();
+
+        foreach (bool cancelShare in new[] { true, false })
+        {
+            using var cancellation = new CancellationTokenSource();
+            Task<IReadOnlyList<SmbFileStat>> listing = cancelShare
+                ? share.WithContext(cancellation.Token).ReadDirectoryAsync("entries")
+                : share.ReadDirectoryAsync("entries", cancellation.Token);
+            await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
+            await RespondPageAsync("b.txt", "a.txt");
+            await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusNoMoreFiles, token);
+            Message close = await peer.ReceiveAsync(CmdClose, token);
+            cancellation.Cancel();
+            if (cancelShare)
+                await listing.WaitAsync(token);
+            else if (listing.IsCompleted)
+                throw new InvalidOperationException("Per-call cancellation interrupted the directory's deferred close.");
+            await peer.RespondErrorAsync(close, StatusAccessDenied, token);
+            ExpectNames((await listing).Select(static entry => entry.Name), "a.txt", "b.txt");
+        }
 
         async Task<SmbFile> OpenAsync(SmbShare view, string path)
         {

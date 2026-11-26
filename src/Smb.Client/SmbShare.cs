@@ -558,15 +558,18 @@ public sealed partial class SmbShare : IAsyncDisposable
     {
         using var scope = new CancellationScope(context, cancellationToken);
         SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
+        OperationCancellation closeContext = default;
         try
         {
             IReadOnlyList<SmbFileStat> list = await file.ReadDirectoryCoreAsync(0, scope.Context)
                 .ConfigureAwait(false);
+            // After EOF, go-smb2 defers Close using the opening share's context and ignores its error.
+            closeContext = context;
             return list.OrderBy(static entry => entry.Name, SmbNameComparer.Instance).ToArray();
         }
         finally
         {
-            await file.TryCloseAsync().ConfigureAwait(false);
+            await file.TryCloseAsync(closeContext).ConfigureAwait(false);
         }
     }
 
