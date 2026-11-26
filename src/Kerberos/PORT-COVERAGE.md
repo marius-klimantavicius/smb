@@ -29,7 +29,7 @@ The [upstream test inventory](../../tests/Kerberos.Tests/Reference/upstream-test
 ## Behavior and remaining verification
 
 - The credential gob codec preserves Go registration names and wire schemas for structs, typed maps, mixed interface slices, numeric aliases, exact Go timestamps and opaque custom-marshaled values. `GoAttributes` and `SetGoAttribute` expose these values. Managed JSON encoding projects the values to JSON and omits the Go registration metadata. Custom-marshaled application data round-trips as inert bytes. JSON diagnostics omit secret key material.
-- Standalone ticket issuance and typed KRB-CRED payload decoding remain gaps in public message coverage. The client obtains ticket grants from a KDC.
+- The client obtains ticket grants from a KDC. Standalone ticket issuance and typed caller-key KRB-CRED decryption remain gaps. The KRB-CRED plaintext metadata decoder exposes ticket information and discards key-value octets.
 - PAC credential coverage is limited to the version, encryption type and opaque ciphertext envelope. Credential decryption, plaintext credential decoding and supplemental credential processing are outside this surface.
 - The process-wide replay cache expires entries periodically, with the retention set by first use, and checks and adds atomically. A custom time provider gets a separate cache for deterministic verification. Standalone service verification rejects a presented invalid PAC by default. The SMB adapter treats PAC errors as best-effort.
 - The Triple DES compatibility path handles adjacent components that the BCL rejects. AES-256 SHA-384 reports the upstream 24-byte seed and integrity key size, and uses the 32-byte encryption key required by AES.

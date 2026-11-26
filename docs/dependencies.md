@@ -53,7 +53,7 @@ The roots column includes each pinned module itself and the versions selected by
 
 ## Versions required by graph edges
 
-Each version below appears in at least one requirement graph. Each listed graph selects a higher version of that module.
+Each version below appears in at least one requirement graph and is selected by none of the roots. A version selected by one root can also appear as a superseded requirement in another root's graph. It appears once in the selected versions table.
 
 | Go module | Version | Graphs | License | Archive SHA-256 |
 | --- | --- | --- | --- | --- |

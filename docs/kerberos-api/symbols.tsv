@@ -1051,7 +1051,7 @@ messages	NewTGSReq	func	v8/messages/KDCReq.go:157	exact	KdcRequest.CreateTgsRequ
 messages	NewTicket	func	v8/messages/Ticket.go:57	missing	-	src/Kerberos/ApplicationMessages.cs:8	No standalone issuance constructor or ticket-part encoder.
 messages	NewUser2UserTGSReq	func	v8/messages/KDCReq.go:167	exact	KdcRequest.CreateUserToUserTgsRequest	src/Kerberos/KdcMessages.cs:308	—
 messages	TGSRep	type	v8/messages/KDCRep.go:53	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Use the common envelope and its request-kind discriminator.
-messages	TGSRep.DecryptEncPart	method	v8/messages/KDCRep.go:305	exact	KdcReply.DecryptTgsReplyPart	src/Kerberos/KdcMessages.cs:476	Authenticates with the established session key and key usage 8. Returns an independent KdcReplyPart.
+messages	TGSRep.DecryptEncPart	method	v8/messages/KDCRep.go:305	exact	KdcReply.DecryptTgsReplyPart	src/Kerberos/KdcMessages.cs:476	Authenticates with the established session key and key usage 8. Requires the advertised enctype to match the key and returns an independent KdcReplyPart. Go derives the profile from the key and stores the result on the reply.
 messages	TGSRep.KDCRepFields	embedded	v8/messages/KDCRep.go:54	surface	KdcReply	src/Kerberos/KdcMessages.cs:375	Embedded fields are flattened. See the separate KDC field rows.
 messages	TGSRep.Marshal	method	v8/messages/KDCRep.go:163	exact	KdcReply.Encode	src/Kerberos/KdcMessages.cs:415	—
 messages	TGSRep.Unmarshal	method	v8/messages/KDCRep.go:136	exact	KdcReply.Decode	src/Kerberos/KdcMessages.cs:392	—
@@ -1151,7 +1151,7 @@ pac	KerbValidationInfo.Unmarshal	method	v8/pac/kerb_validation_info.go:68	exact	
 pac	KerbValidationInfo.UserAccountControl	field	v8/pac/kerb_validation_info.go:54	exact	PacLogonInfo.UserAccountControl	src/Kerberos/KerberosPac.cs:66	—
 pac	KerbValidationInfo.UserFlags	field	v8/pac/kerb_validation_info.go:48	exact	PacLogonInfo.UserFlags	src/Kerberos/KerberosPac.cs:65	—
 pac	KerbValidationInfo.UserID	field	v8/pac/kerb_validation_info.go:44	exact	PacLogonInfo.UserId	src/Kerberos/KerberosPac.cs:64	—
-pac	KerbValidationInfo.UserSessionKey	field	v8/pac/kerb_validation_info.go:49	missing	-	src/Kerberos/KerberosPac.cs:232	Decoder skips this field.
+pac	KerbValidationInfo.UserSessionKey	field	v8/pac/kerb_validation_info.go:49	missing	-	src/Kerberos/KerberosPac.cs:235	Decoder skips this field.
 pac	NTLMSupCredLMOWF	const	v8/pac/supplemental_cred.go:15	exact	PacNtlmSupplementalCredentialFlagIndex.LmOwf	src/Kerberos/PacNtlmSupplementalCredentialFlagIndex.cs:7	Supplemental credential flag index.
 pac	NTLMSupCredNTOWF	const	v8/pac/supplemental_cred.go:17	exact	PacNtlmSupplementalCredentialFlagIndex.NtOwf	src/Kerberos/PacNtlmSupplementalCredentialFlagIndex.cs:10	Supplemental credential flag index.
 pac	NTLMSupplementalCred	type	v8/pac/supplemental_cred.go:21	omitted	-	src/Kerberos/PORT-COVERAGE.md:33	Credential payload processing is outside the envelope scope.
