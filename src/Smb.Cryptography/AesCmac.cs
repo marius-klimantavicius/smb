@@ -31,7 +31,7 @@ public static class AesCmac
                 throw;
             }
         }
-        return new Cmac(encryptor, bulkEncryptor);
+        return new Cmac(encryptor, bulkEncryptor, useBulk ? key : default);
     }
 
     public static void HashData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message, Span<byte> tag)

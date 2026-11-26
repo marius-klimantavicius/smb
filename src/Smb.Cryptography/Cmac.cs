@@ -8,6 +8,8 @@ namespace Smb.Cryptography;
 /// <remarks>Instances maintain digest state and are not thread-safe.</remarks>
 public sealed class Cmac : IDisposable
 {
+    // A 4 KiB transfer plus the SMB header, command fields and alignment.
+    private const int ShortSigningMessageSize = 4096 + 256;
     private readonly ICryptoTransform encryptor;
     private readonly ICryptoTransform? bulkEncryptor;
     private readonly byte[] fullBlockKey;
@@ -15,6 +17,7 @@ public sealed class Cmac : IDisposable
     private byte[] state;
     private byte[] scratch;
     private readonly byte[] digest;
+    private readonly Aes128Cmac? shortMessages;
     private int position;
     private bool disposed;
 
@@ -24,7 +27,7 @@ public sealed class Cmac : IDisposable
     {
     }
 
-    internal Cmac(ICryptoTransform encryptor, ICryptoTransform? bulkEncryptor)
+    internal Cmac(ICryptoTransform encryptor, ICryptoTransform? bulkEncryptor, ReadOnlySpan<byte> signingKey = default)
     {
         ArgumentNullException.ThrowIfNull(encryptor);
         int size = encryptor.InputBlockSize;
@@ -44,6 +47,8 @@ public sealed class Cmac : IDisposable
             DoubleBlock(fullBlockKey);
             fullBlockKey.CopyTo(partialBlockKey, 0);
             DoubleBlock(partialBlockKey);
+            if (signingKey.Length == 16 && Aes128Cmac.IsSupported)
+                shortMessages = new Aes128Cmac(signingKey);
         }
         catch
         {
@@ -106,6 +111,12 @@ public sealed class Cmac : IDisposable
 
     internal void HashMessage(ReadOnlySpan<byte> message, Span<byte> tag)
     {
+        if (shortMessages is not null && message.Length <= ShortSigningMessageSize)
+        {
+            shortMessages.HashMessage(message, tag, fullBlockKey, partialBlockKey);
+            return;
+        }
+
         if (bulkEncryptor is not null && message.Length >= 128)
         {
             HashBulk(bulkEncryptor, message, tag);
@@ -173,6 +184,7 @@ public sealed class Cmac : IDisposable
         CryptographicOperations.ZeroMemory(state);
         CryptographicOperations.ZeroMemory(scratch);
         CryptographicOperations.ZeroMemory(digest);
+        shortMessages?.Dispose();
         encryptor.Dispose();
         bulkEncryptor?.Dispose();
     }

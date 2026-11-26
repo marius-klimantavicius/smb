@@ -90,17 +90,17 @@ static void TestSignatures()
 
     byte[] bulkSigningKey = "0123456789abcdef"u8.ToArray();
     using var shared = new SmbSigner(bulkSigningKey);
-    Parallel.For(0, 64, iteration =>
+    int[] sizes = [64, 65, 79, 80, 112, 127, 128, 129, 256, 4176, 4208, 4351, 4352, 4353, 8192, 8203, 16384, 16403];
+    Parallel.For(0, sizes.Length * 4, iteration =>
     {
-        int[] sizes = [64, 127, 128, 129, 8192, 8203, 16384, 16403];
         byte[] bytes = FixtureBytes(sizes[iteration % sizes.Length]);
         bytes[3] = (byte)iteration;
         bytes.AsSpan(48, 16).Clear();
         Span<byte> tag = stackalloc byte[16];
         AesCmac.HashData(bulkSigningKey, bytes, tag);
         shared.Sign(bytes);
-        Check(tag.SequenceEqual(bytes.AsSpan(48, 16)), $"bulk CMAC packet length {bytes.Length}");
-        Check(shared.Verify(bytes), "shared signer resets its CBC state");
+        Check(tag.SequenceEqual(bytes.AsSpan(48, 16)), $"CMAC packet length {bytes.Length}");
+        Check(shared.Verify(bytes), "shared signer resets its digest state");
     });
 }
 
