@@ -38,7 +38,7 @@ internal static class PacReferenceTests
             throw new InvalidOperationException("PAC lookup returned unexpected logon information.");
 
         CheckClientMetadata(pac, verified);
-        CheckValidationInfo(fixture, verified);
+        CheckValidationInfo(fixture, pac.Buffers.Single(buffer => buffer.Type == 1).Data.Span, verified);
         CheckReservedMetadata(pac, verified.Logon);
         CheckUserFlagIndices(verified.Logon.UserFlags);
         CheckSignatures(pac);
@@ -220,9 +220,11 @@ internal static class PacReferenceTests
             KerberosPac.DecodeUpnDnsInfo(oddUpn));
     }
 
-    private static void CheckValidationInfo(Func<string, byte[]> fixture, VerifiedKerberosPac verified)
+    private static void CheckValidationInfo(Func<string, byte[]> fixture, ReadOnlySpan<byte> testLogon, VerifiedKerberosPac verified)
     {
-        var microsoft = KerberosPac.DecodeLogonInfo(fixture("pac-logon-ms"));
+        byte[] microsoftLogon = fixture("pac-logon-ms");
+        CheckFixtureSessionKey(microsoftLogon, "Microsoft");
+        var microsoft = KerberosPac.DecodeLogonInfo(microsoftLogon);
         AssertLogon(microsoft, new(
             127906621709256401, long.MaxValue, long.MaxValue, 127871522948371479, 127872386948371479, 127932002948371479,
             "lzhu", "Liqiang(Larry) Zhu", "ntds2.bat", "", "", "", 4180, 0, 2914711, 513, 32,
@@ -234,16 +236,21 @@ internal static class PacReferenceTests
                 .. ResourceSids(MicrosoftDomain, 3101812, 3291368, 3291341, 3322973, 3479105, 3271400, 3283393,
                     3338537, 3038991, 3037999, 3248111, 3038983)], "S-1-0", []));
 
-        AssertLogon(verified.Logon, new(
+        CheckFixtureSessionKey(testLogon, "TEST");
+        PacLogonInfo expectedTestLogon = new(
             131385595918257669, long.MaxValue, long.MaxValue, 131385289889687500, 131386153889687500, long.MaxValue,
             "testuser1", "Test1 User1", "", "", "", "", 216, 0, 1105, 513, 32,
             "ADDC", "TEST", TestDomain, 528, 0, 0, 0, 0, Groups(513, 1108, 1109, 1115, 1116),
-            ResourceSids(TestDomain, 1114, 1111), "S-1-0", []));
+            ResourceSids(TestDomain, 1114, 1111), "S-1-0", []);
+        AssertLogon(KerberosPac.DecodeLogonInfo(testLogon), expectedTestLogon);
+        AssertLogon(verified.Logon, expectedTestLogon);
         if (!verified.GroupSids.SequenceEqual(new[] { 513, 1108, 1109, 1115, 1116, 1114, 1111 }
             .Select(rid => $"{TestDomain}-{rid}")))
             throw new InvalidOperationException("Unexpected verified PAC group SIDs.");
 
-        var trust = KerberosPac.DecodeLogonInfo(fixture("pac-logon-trust"));
+        byte[] trustLogon = fixture("pac-logon-trust");
+        CheckFixtureSessionKey(trustLogon, "domain trust");
+        var trust = KerberosPac.DecodeLogonInfo(trustLogon);
         AssertLogon(trust, new(
             131524562210524099, long.MaxValue, long.MaxValue, 131521417762202823, 131522281762202823, long.MaxValue,
             "testuser1", "Test1 User1", "", "", "", "", 46, 0, 1106, 513, 544,
@@ -254,6 +261,15 @@ internal static class PacReferenceTests
             $"{ResourceDomain}-1107", $"{ResourceDomain}-1108"];
         if (!trust.GetGroupSids().SequenceEqual(trustGroups))
             throw new InvalidOperationException("Unexpected domain-trust PAC group SIDs.");
+    }
+
+    private static void CheckFixtureSessionKey(ReadOnlySpan<byte> encoding, string fixture)
+    {
+        // In these NDR vectors, two eight-byte blocks follow the fixed UserFlags field.
+        const int sessionKeyOffset = 140;
+        const int sessionKeyLength = 16;
+        if (encoding.Slice(sessionKeyOffset, sessionKeyLength).ContainsAnyExcept((byte)0))
+            throw new InvalidOperationException($"Expected two zero blocks in the {fixture} PAC fixture.");
     }
 
     private static void CheckReservedMetadata(KerberosPac pac, PacLogonInfo expected)

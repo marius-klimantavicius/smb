@@ -1,4 +1,4 @@
-// Verify the inert EncKrbCredPart vectors with pinned gokrb5 v8.4.4.
+// Verify the published and supplemental EncKrbCredPart vectors with pinned gokrb5 v8.4.4.
 package main
 
 import (
@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"reflect"
 	"strings"
 
 	"github.com/jcmturner/gokrb5/v8/messages"
@@ -18,6 +17,10 @@ func main() {
 	input, err := os.ReadFile(os.Args[1])
 	check(err == nil, "read metadata fixtures")
 	parts := make(map[string]messages.EncKrbCredPart)
+	pinned := map[string]string{
+		"full":             testdata.MarshaledKRB5enc_cred_part,
+		"optional-omitted": testdata.MarshaledKRB5enc_cred_partOptionalsNULL,
+	}
 	for _, line := range strings.Split(string(input), "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -25,15 +28,19 @@ func main() {
 		name, encoded, ok := strings.Cut(line, "\t")
 		check(ok, "fixture row")
 		part := decode(encoded)
-		for _, info := range part.TicketInfo {
-			check(info.Key.KeyValue != nil && len(info.Key.KeyValue) == 0, "inert key field")
+		if expected, ok := pinned[name]; ok {
+			check(strings.EqualFold(encoded, expected), name+" matches the published DER")
+			delete(pinned, name)
+		} else {
+			for _, info := range part.TicketInfo {
+				check(info.Key.KeyValue != nil && len(info.Key.KeyValue) == 0, "inert key field")
+			}
 		}
 		parts[name] = part
 	}
+	check(len(pinned) == 0, "both published vectors are present")
 
-	checkRedacted(parts["full"], testdata.MarshaledKRB5enc_cred_part)
 	omitted := parts["optional-omitted"]
-	checkRedacted(omitted, testdata.MarshaledKRB5enc_cred_partOptionalsNULL)
 	check(omitted.Nouce == 0 && omitted.Timestamp.IsZero() && omitted.Usec == 0, "omitted part scalars")
 	check(omitted.SAddress.Address == nil && omitted.RAddress.Address == nil, "omitted part addresses")
 	bare := omitted.TicketInfo[0]
@@ -64,7 +71,7 @@ func main() {
 	noEntries := parts["empty-ticket-info"]
 	check(noEntries.TicketInfo != nil && len(noEntries.TicketInfo) == 0 && noEntries.Nouce == 4294967295 && noEntries.Usec == -1,
 		"present empty ticket-info with 64-bit Go integers")
-	fmt.Println("EncKrbCredPart metadata matches pinned Go for all four fixtures")
+	fmt.Println("Both published EncKrbCredPart vectors and both supplemental fixtures match pinned Go")
 }
 
 func decode(encoded string) messages.EncKrbCredPart {
@@ -73,18 +80,6 @@ func decode(encoded string) messages.EncKrbCredPart {
 	var part messages.EncKrbCredPart
 	check(part.Unmarshal(der) == nil, "decode standalone credential part")
 	return part
-}
-
-func checkRedacted(actual messages.EncKrbCredPart, encoded string) {
-	expected := decode(encoded)
-	actual.TicketInfo = append([]messages.KrbCredInfo(nil), actual.TicketInfo...)
-	for i := range expected.TicketInfo {
-		expected.TicketInfo[i].Key.KeyValue = nil
-	}
-	for i := range actual.TicketInfo {
-		actual.TicketInfo[i].Key.KeyValue = nil
-	}
-	check(reflect.DeepEqual(actual, expected), "redacted public fixture metadata")
 }
 
 func check(ok bool, field string) {

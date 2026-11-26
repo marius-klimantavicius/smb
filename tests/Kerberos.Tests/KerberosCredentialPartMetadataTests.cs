@@ -14,6 +14,7 @@ internal static class KerberosCredentialPartMetadataTests
 
         byte[] fullInput = fixtures["full"];
         var full = KerberosCredentialPartMetadata.Decode(fullInput);
+        CheckPinnedKeyValues(fullInput, "full");
         Array.Clear(fullInput);
         Check(full.TicketInfo.Count == 2, "full ticket count");
         Check(full.Nonce == 42 && full.Timestamp == SampleTime && full.Microseconds == 123456, "full nonce and time");
@@ -22,7 +23,9 @@ internal static class KerberosCredentialPartMetadataTests
         foreach (var info in full.TicketInfo)
             CheckFullInfo(info);
 
-        var omitted = KerberosCredentialPartMetadata.Decode(fixtures["optional-omitted"]);
+        byte[] omittedInput = fixtures["optional-omitted"];
+        var omitted = KerberosCredentialPartMetadata.Decode(omittedInput);
+        CheckPinnedKeyValues(omittedInput, "optional-omitted");
         Check(omitted.TicketInfo.Count == 2, "optional-omitted ticket count");
         Check(omitted.Nonce == 0 && omitted.Timestamp == default && omitted.Microseconds == 0, "omitted part scalars");
         Check(omitted.Sender is null && omitted.Recipient is null, "omitted part addresses");
@@ -70,6 +73,20 @@ internal static class KerberosCredentialPartMetadataTests
         Rejects("7D15 3013 A011 300F 300D A00B 3009 A003 020100 A102 0500", "key value with wrong ASN.1 type");
         Rejects("7D06 3004 A002 3000 00", "trailing data");
         Rejects("7C06 3004 A002 3000", "wrong application tag");
+    }
+
+    private static void CheckPinnedKeyValues(ReadOnlyMemory<byte> encoding, string fixture)
+    {
+        AsnReader body = KerberosAsn.ReadApplication(encoding, KerberosIana.ApplicationTag.EncKrbCredPart);
+        AsnReader entries = KerberosAsn.Read(body, 0, static field => field.ReadSequence());
+        for (int index = 0; index < 2; index++)
+        {
+            AsnReader entry = entries.ReadSequence();
+            EncryptionKey key = KerberosAsn.Read(entry, 0, EncryptionKey.Read);
+            Check((int)key.Type == 1 && key.Value.AsSpan().SequenceEqual("12345678"u8),
+                $"{fixture} ticket {index + 1} synthetic key field");
+        }
+        entries.ThrowIfNotEmpty();
     }
 
     private static void CheckFullInfo(KerberosCredentialInfoMetadata info)
