@@ -69,10 +69,12 @@ public sealed partial class SmbSession : IAsyncDisposable
 
 internal sealed class SmbTree(ClientConnection connection, string path, uint id, uint flags)
 {
+    internal enum State { Mounted, Unmounted, Disposed }
+
     internal ClientConnection Connection { get; } = connection;
     internal string Path { get; } = path;
     internal uint Id { get; } = id;
     internal uint Flags { get; } = flags;
     internal SemaphoreSlim DisconnectGate { get; } = new(1);
-    internal volatile bool Disconnected;
+    internal volatile State DisconnectState;
 }

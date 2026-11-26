@@ -53,6 +53,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     internal SmbShare WithOperationContext(OperationCancellation cancellation) => new(tree, cancellation);
 
     /// <summary>Sends a tree disconnect request and validates the reply, including on repeated calls.</summary>
+    /// <remarks>After a successful unmount, file and directory requests still use the original tree ID.</remarks>
     public Task UnmountAsync(CancellationToken cancellationToken = default) =>
         DisconnectAsync(disposing: false, context, cancellationToken);
 
@@ -673,7 +674,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         OperationCancellation cancellation, int payloadSize = 0,
         Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default)
     {
-        if (tree.Disconnected)
+        if (tree.DisconnectState == SmbTree.State.Disposed)
             throw new SmbResponseException(StatusNetworkNameDeleted);
         return await tree.Connection.ExchangeAsync(command, packet, cancellation, tree.Id, tree.Flags,
             payloadSize: payloadSize, readBuffer: readBuffer, writeBuffer: writeBuffer).ConfigureAwait(false);
@@ -693,12 +694,17 @@ public sealed partial class SmbShare : IAsyncDisposable
 
         try
         {
-            if (disposing && tree.Disconnected)
-                return;
-            ClientResponse response = await tree.Connection.ExchangeAsync(CmdTreeDisconnect, ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), scope.Context,
-                tree.Id, tree.Flags).ConfigureAwait(false);
-            ClientResponseWire.DecodeEmpty(CmdTreeDisconnect, response.Accept(CmdTreeDisconnect).Span);
-            tree.Disconnected = true;
+            if (!disposing || tree.DisconnectState == SmbTree.State.Mounted)
+            {
+                ClientResponse response = await tree.Connection.ExchangeAsync(CmdTreeDisconnect,
+                    ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), scope.Context, tree.Id, tree.Flags).ConfigureAwait(false);
+                ClientResponseWire.DecodeEmpty(CmdTreeDisconnect, response.Accept(CmdTreeDisconnect).Span);
+            }
+
+            if (disposing)
+                tree.DisconnectState = SmbTree.State.Disposed;
+            else if (tree.DisconnectState == SmbTree.State.Mounted)
+                tree.DisconnectState = SmbTree.State.Unmounted;
         }
         finally
         {

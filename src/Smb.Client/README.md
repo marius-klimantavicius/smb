@@ -20,7 +20,9 @@ Use `Dialer.DialAsync` to start from an already-connected socket or a duplex str
 
 `SmbShare.UnmountAsync` sends TREE_DISCONNECT for the same tree on each explicit call, including through views created by `WithContext` or `WithDeadline`. It honors the view's context and the per-call cancellation token. The peer's reply determines the result. A peer that has already removed the tree can return `STATUS_NETWORK_NAME_DELETED`, which surfaces as `SmbResponseException`. If cancellation ends the wait for a sent request, the peer may still disconnect the tree before a retry.
 
-`SmbShare.DisposeAsync` uses a separate cleanup context. Once an explicit unmount or disposal receives a valid success reply, subsequent disposal calls on the share or its views complete without sending another TREE_DISCONNECT.
+After a successful `UnmountAsync`, file and directory requests through the share, its context views, and existing `SmbFile` handles still use the original tree ID. Local argument checks and cancellation still apply. For requests sent to the peer, its reply determines the result. A server that removed the tree typically returns `STATUS_NETWORK_NAME_DELETED`, which path-based operations expose as the cause of an `SmbPathException`.
+
+`SmbShare.DisposeAsync` uses a separate cleanup context. Once an explicit unmount or disposal receives a valid success reply, subsequent disposal calls on the share or its views complete without sending another TREE_DISCONNECT. After disposal completes, ordinary SMB requests through those views and existing handles fail locally.
 
 ## Cancellation and deadlines
 

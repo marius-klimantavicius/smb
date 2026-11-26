@@ -213,13 +213,17 @@ The pinned Go and managed clients each mounted a share over NTLMv2 and SMB 3.0, 
 
 The scripted peers also accept a repeated disconnect, reject a request with access denied, and send a malformed success reply. The fixtures check cancellation and deadline expiry before sending, cancellation while waiting, and retry after a late reply. The managed fixture also checks per-call cancellation, cleanup after a failed or canceled explicit call, and concurrent disposal. [Go oracle](Reference/share-unmount_test.go) · [Managed regression](ShareUnmountTests.cs)
 
+After a successful explicit unmount, both scripted clients still send file and directory requests with the original session and tree IDs. The peer returns `STATUS_INVALID_PARAMETER` for open and mkdir, accepts a stat and a read, and returns `STATUS_NETWORK_NAME_DELETED` for a directory query. An invalid path takes precedence over an already-canceled context. Pre-cancellation and deadline expiry for valid paths send no request. Canceling a sent READ leaves the caller's buffer intact after a late reply. The managed fixture also checks that a queued request can proceed, replies for a different session are ignored, and disposal retains its local behavior.
+
+On a disposable Samba 4.19.5-Ubuntu share over loopback with NTLMv2, SMB 3.0 and mandatory signing, Go v1.1.0 and the updated managed client each sent nine signed requests with the original tree and session IDs after a successful TREE_DISCONNECT. These were four CREATEs for open, stat, directory listing and mkdir, READ and WRITE on the existing file, QUERY_DIRECTORY on the existing directory, and two more CREATEs. Samba returned signed `STATUS_NETWORK_NAME_DELETED` (`0xC00000C9`) on all nine. The clients reported invalid-path, pre-cancellation and deadline errors without sending requests. For one of the final CREATEs, a loopback relay held Samba's original reply for 700 ms and the caller canceled after 300 ms. Both clients reported cancellation and accepted the status from the following CREATE. LOGOFF succeeded in both sessions. At `2c4f08b`, the same managed probe sent zero tree requests after disconnect and returned its local `STATUS_NETWORK_NAME_DELETED` for valid paths, including canceled and expired calls.
+
 From a disposable checkout of go-smb2 at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, set `port_root` to the managed repository's absolute path and run the oracle.
 
 ```sh
 mkdir -p cmd/share-unmount-oracle
 cp "$port_root/tests/Smb.Client.Tests/Reference/"{generate-read-file.go,file-close_test.go,share-unmount_test.go} \
     cmd/share-unmount-oracle/
-GOTOOLCHAIN=go1.26.0 go test -v -count=1 -run '^TestShareUnmount$' ./cmd/share-unmount-oracle
+go test -v -count=1 -run '^(TestShareUnmount|TestShareOperationsAfterUnmount)$' ./cmd/share-unmount-oracle
 ```
 
 Run the managed cases with `dotnet run --project tests/Smb.Client.Tests -c Release`.

@@ -27,6 +27,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestCancelDuringFlushAsync);
         await RunScenarioAsync(TestShareEnumerationAsync);
         await RunScenarioAsync(TestExplicitUnmountAsync);
+        await RunScenarioAsync(TestShareOperationsAfterUnmountAsync);
         await RunScenarioAsync(TestUnmountCancellationAndDisposalAsync);
         await RunScenarioAsync(TestGrantedTransactWindowAsync);
         await RunScenarioAsync(TestWriteFileErrorsAsync);
