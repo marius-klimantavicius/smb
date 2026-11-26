@@ -1,5 +1,9 @@
 # Host example reference fixtures
 
+## Listener flags and exit status
+
+On Linux, the pinned `localdisk` example and `Smb.Host localdisk` both used the last `-addr` flag and stopped parsing at the first positional argument. Both accepted `--addr=127.0.0.1:` with a disposable share root and exited with status 0 on SIGTERM. An occupied loopback port or an address missing its port caused both disk hosts to exit with status 1. In memory mode, the pinned example logged the same failures and exited with status 0. The managed host exits with status 1 for startup failures in both modes.
+
 ## In-memory backend
 
 Run `dotnet run --project tests/Smb.Host.Tests -c Release` from this repository. To repeat the upstream comparison, copy `memory_backend_test.go` and `memory_enumeration_test.go` into `examples/mem-backend` in a temporary writable checkout of go-smb-server at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. Run the following from that Go checkout.

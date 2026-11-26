@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,33 @@ func TestPortDirectoryPages(t *testing.T) {
 	var id [16]byte
 	copy(id[:], response[128:144])
 	endian := binary.LittleEndian
+	t.Run("regular file enumeration", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("checks Linux ENOTDIR mapping")
+		}
+		open := buildCreate(session, tree, filepath.Join(filepath.Base(directory), names[0]), wire.FileOpen)
+		endian.PutUint64(open[24:], 15)
+		mustWrite(t, fc, open)
+		hdr, reply := readReply(t, fc)
+		if hdr.Status != wire.StatusSuccess || len(reply) < 144 {
+			t.Fatalf("regular file open: status %x, length %d", hdr.Status, len(reply))
+		}
+		fileID := [16]byte(reply[128:144])
+		query := buildQueryDirectory(session, tree, fileID, "*")
+		endian.PutUint64(query[24:], 16)
+		mustWrite(t, fc, query)
+		hdr, _ = readReply(t, fc)
+		if hdr.Command != wire.CmdQueryDirectory || hdr.Status != wire.StatusAccessDenied {
+			t.Fatalf("regular file enumeration: command %d, status %x, want ACCESS_DENIED", hdr.Command, hdr.Status)
+		}
+		close := buildClose(session, tree, fileID)
+		endian.PutUint64(close[24:], 17)
+		mustWrite(t, fc, close)
+		hdr, _ = readReply(t, fc)
+		if hdr.Status != wire.StatusSuccess {
+			t.Fatalf("regular file close: status %x", hdr.Status)
+		}
+	})
 	const directoryInfo = wire.FileDirectoryInformation
 	const idBoth = wire.FileIdBothDirectoryInformation
 	for i, tc := range []struct {

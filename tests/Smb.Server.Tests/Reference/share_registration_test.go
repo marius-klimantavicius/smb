@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"net"
 	"os"
@@ -14,6 +15,48 @@ import (
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
 	"github.com/sonroyaalmerol/go-smb-server/smb/wire"
 )
+
+type portNamingShare struct {
+	vfs.Share
+	onReadName func()
+}
+
+func (s portNamingShare) Name() string {
+	s.onReadName()
+	return s.Share.Name()
+}
+
+func TestPortShareRegistrationSnapshot(t *testing.T) {
+	backend, err := vfs.NewLocalBackend(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := vfs.NewDiskShare("share", backend)
+	other := vfs.NewDiskShare("other", backend)
+	registrations := make([]vfs.Share, 2)
+	registrations[0] = portNamingShare{vfs.NewDiskShare("first", backend), func() { registrations[1] = other }}
+	registrations[1] = original
+	srv, err := New(WithShares(registrations...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registrations[1] != other || srv.shareByName["share"] != original || srv.shareByName["other"] != nil {
+		t.Fatal("the share map did not preserve the original registrations")
+	}
+	ctx := context.Background()
+	pipe, err := srv.shareByName["IPC$"].Backend().Open(ctx, vfs.OpenOptions{Path: "srvsvc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close(ctx)
+	request := make([]byte, 24)
+	request[0], request[3], request[4], request[8], request[22] = 5, 3, 0x10, 24, 15
+	want := vfs.SrvsvcHandler([][2]string{{"IPC$", "Remote IPC"}, {"first", ""}, {"share", ""}})(request)
+	got := pipe.(vfs.PipeProcessor).ProcessPipe(ctx, request)
+	if !bytes.Equal(got, want) {
+		t.Fatalf("SRVSVC response = %x, want %x", got, want)
+	}
+}
 
 func TestPortShareRegistration(t *testing.T) {
 	client, peer := newPipeConns()

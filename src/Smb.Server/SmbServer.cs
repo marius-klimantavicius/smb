@@ -61,16 +61,18 @@ public sealed class SmbServer : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options.Authentication);
         if (options.Address is null)
             ArgumentNullException.ThrowIfNull(options.EndPoint);
-        if (options.Shares.Count == 0)
+        // Copy caller registrations before invoking any share callbacks.
+        var registrations = options.Shares.ToArray();
+        if (registrations.Length == 0)
             throw new ArgumentException("server: at least one share is required", nameof(options));
         this.options = options;
-        var shares = new Dictionary<string, IShare>(StringComparer.Ordinal);
-        foreach (var share in options.Shares)
+        var shares = new Dictionary<string, IShare>(registrations.Length, StringComparer.Ordinal);
+        foreach (var share in registrations)
             shares[share.Name] = share;
         if (!shares.ContainsKey("IPC$"))
         {
             var names = new List<(string Name, string Remark)> { ("IPC$", "Remote IPC") };
-            names.AddRange(options.Shares.Select(share => (share.Name, string.Empty)));
+            names.AddRange(registrations.Select(share => (share.Name, string.Empty)));
             var backend = new PipeBackend();
             backend.Register("srvsvc", Srvsvc.CreateHandler(names));
             shares.Add("IPC$", new DiskShare("IPC$", backend));

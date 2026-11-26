@@ -97,7 +97,7 @@ Both fixtures pause an echo callback for the request `[1, 9]`, queue another wri
 Copy `directory_mutation_test.go` into `smb/vfs` in the pinned Go checkout. Run the fixture with Go 1.26.0 on the target OS.
 
 ```sh
-GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortDirectoryEntryMetadataTiming$' -v ./smb/vfs
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortDirectory(EntryMetadataTiming|EnumerationPathErrors)$' -v ./smb/vfs
 ```
 
 The fixture starts a listing of three one-byte files. After the first result it grows `b` to three bytes, removes `c`, and creates the four-byte `d`. Both the Go and managed fixtures enumerate the same listing again after the first pass completes.
@@ -108,6 +108,8 @@ The fixture starts a listing of three one-byte files. After the first result it 
 | Windows Server 2022 NTFS | `a:1 b:1 c:1` | `a:1 b:3 d:4` |
 
 Go sorts the names before yielding any results. On Linux ext4, it reads metadata for each normal entry after the name matches and skips failed lookups. Windows supplies metadata with the directory records, so entries from the first pass retain their original sizes and `c` still appears. The managed VFS also checks that a suspended Unix listing ends if the directory is replaced and that an out-of-share link replacement is denied.
+
+`TestPortDirectoryEnumerationPathErrors` in the same fixture reuses a listing while the handle's original path refers to a regular file, is absent, and refers to a new directory. Both servers reported `ENOTDIR`, a missing path, and the new directory's child in that order on Linux. The managed baseline exposed the first two errors as `DirectoryNotFoundException`. The regular-file case now raises `IOException` with HResult 20. In all three cases the open handle continues to identify the original file.
 
 On Linux with `statx`, the managed listing retains native filename bytes when the BCL supplies a name containing U+FFFD. The ext4 fixture creates `e2 82 41`, `水🌲`, literal `��A`, and `ff`, with four distinct file sizes. Pinned Go and the managed backend return the original bytes in that order. The pattern `??A` matches both names displayed as `��A`, while the literal pattern matches only the valid UTF-8 name. Removing the literal name preserves the remaining order and metadata. A relative link with the byte name `ff 4c` reports the link entry's size. To replay Go, overlay the fixture into the pinned `smb/vfs` package and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLinuxDirectoryNameBytes$' ./smb/vfs`. [Go fixture](directory_names_linux_test.go) · [Managed fixture](../LinuxDirectoryNames.cs)
 
@@ -154,3 +156,5 @@ dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
 The Go test prints the complete RPC responses used by the managed fixture for empty shares, an initial entry, and a replacement. Both fixtures cover nil or null, appending to an initially empty collection, and appending and replacing entries within the original capacity. Go continues reading its original array after an append reallocates. The managed fixture also verifies array and array-segment views and checks that `List<T>` and its read-only wrapper see a replacement after growth while retaining the initial count as the limit.
 
 The registration-order vector contains `IPC$`, `DATA`, `caf\u00e9`, `data`, `DATA`, and `cafe\u0301`, in that order. The escapes identify the composed and decomposed spellings. A loopback check registered the five disk shares on each server and read identical 392-byte responses through their default `IPC$` pipes. With the same registrations, the pinned Go client's `ListSharenames` and the managed client's `ListShareNamesAsync` each returned an empty list without error on both servers. Each decoder sees a zero entry count before the encoded records. [Server fixture](../../Smb.Server.Tests/Program.cs) [Client interoperability runner](../../Smb.Client.Tests/README.md)
+
+`TestPortShareRegistrationSnapshot` registers `first` and `share`. Reading the first share's name replaces the second entry in the caller's array with `other`. The pinned Go server keeps `share` in the tree map and in the default SRVSVC response. The managed baseline returned `STATUS_BAD_NETWORK_NAME` for `share`. After copying registrations before invoking name getters, the managed loopback fixture mounts `share`, rejects `other`, and returns `IPC$`, `first`, and `share` in registration order. [Go registration fixture](../../Smb.Server.Tests/Reference/share_registration_test.go) [Managed loopback fixture](../../Smb.Server.Tests/Program.cs)

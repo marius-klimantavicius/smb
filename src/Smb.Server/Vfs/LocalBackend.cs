@@ -585,9 +585,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 lock (paths)
                 {
                     (_, directoryPath, bool followedLink) = ResolveSharePath(root, originalPath);
-                    var directoryEntries = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry,
-                        new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false });
-                    using var entries = directoryEntries.GetEnumerator();
+                    IEnumerator<ListingEntry?> scan;
+                    try
+                    {
+                        scan = new FileSystemEnumerable<ListingEntry?>(directoryPath, SnapshotEntry,
+                            new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }).GetEnumerator();
+                    }
+                    catch (DirectoryNotFoundException) when (!OperatingSystem.IsWindows())
+                    {
+                        // The BCL uses the same exception for ENOENT and ENOTDIR.
+                        CheckDirectoryAncestors(directoryPath);
+                        throw;
+                    }
+                    using var entries = scan;
                     if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                     {
                         // A trailing separator requires a directory even if the path changed after opening the scan.

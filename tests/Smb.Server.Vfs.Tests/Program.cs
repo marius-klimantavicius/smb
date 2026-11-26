@@ -18,6 +18,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local SET_INFO timestamp boundaries", SetInfoTimestampBoundaries.Run),
     ("Windows local file and directory metadata", WindowsLocalMetadata),
     ("Directory enumeration", Enumeration),
+    ("Directory enumeration distinguishes a regular file from a missing path", EnumerationPathErrors),
     ("Linux directory names with original bytes", LinuxDirectoryNames.Run),
     ("Directory enumeration during file changes", EnumerationMutation),
     ("Directory enumeration after replacing the directory", EnumerationDirectoryReplacement),
@@ -643,6 +644,35 @@ static void Enumeration()
     created.Close();
     backend.Remove("listing");
     Check(!Directory.Exists(Path.Combine(root.Path, "listing")));
+}
+
+static void EnumerationPathErrors()
+{
+    if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+        return;
+
+    using var root = new ScratchDirectory();
+    var backend = new LocalBackend(root.Path);
+    string path = Path.Combine(root.Path, "entry");
+    File.WriteAllText(path, "file");
+    var handle = backend.Open(new("entry", CreateDisposition.Open));
+    try
+    {
+        var listing = handle.Enumerate("*");
+        Check(Throws<IOException>(() => listing.ToArray()).HResult == 20);
+
+        File.Move(path, Path.Combine(root.Path, "renamed"));
+        Throws<DirectoryNotFoundException>(() => listing.ToArray());
+
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "child"), "data");
+        Check(listing.Single().Name == "child");
+        Check(!handle.Stat().IsDir);
+    }
+    finally
+    {
+        handle.Close();
+    }
 }
 
 static void EnumerationMutation()

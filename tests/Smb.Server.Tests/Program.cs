@@ -391,8 +391,20 @@ static async Task Notifications()
 static async Task Pipes()
 {
     using var fixture = new Scratch();
-    await using var server = Start(new LocalBackend(fixture.Path));
+    var backend = new LocalBackend(fixture.Path);
+    var other = new DiskShare("other", backend);
+    IShare[] registrations = [];
+    registrations = [new NamingShare("first", backend, () => registrations[1] = other), new DiskShare("share", backend)];
+    await using var server = new SmbServer(new SmbServerOptions
+    {
+        EndPoint = new(IPAddress.Loopback, 0),
+        Shares = registrations,
+        Authentication = GuestAuthentication.CreateFactory()
+    });
+    _ = server.ListenAndServeAsync();
     await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+    await client.TreeConnectAsync("other", StatusBadNetworkName);
     await client.TreeConnectAsync("IPC$");
     var validation = await client.IoctlAsync(FSCTLValidateNegotiateInfo);
     Check(ReadUInt16LittleEndian(validation.Body[70..]) == DialectSMB302);
@@ -411,7 +423,7 @@ static async Task Pipes()
 
     byte[] enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
     var enumeration = await client.IoctlAsync(FSCTLPipeTransceive, pipe, enumerate);
-    PipeHandler handler = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("share", "")]);
+    PipeHandler handler = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("first", ""), ("share", "")]);
     Check(enumeration.Body[48..].SequenceEqual(handler(enumerate)));
     await client.CloseAsync(pipe);
 }
@@ -489,6 +501,20 @@ static void Check(bool ok, [System.Runtime.CompilerServices.CallerArgumentExpres
 {
     if (!ok)
         throw new InvalidOperationException($"Assertion failed ({condition}).");
+}
+
+internal sealed class NamingShare(string name, IBackend backend, Action onReadName) : IShare
+{
+    public string Name
+    {
+        get
+        {
+            onReadName();
+            return name;
+        }
+    }
+
+    public IBackend Backend { get; } = backend;
 }
 
 internal sealed class Scratch : IDisposable
