@@ -304,3 +304,16 @@ Capture SHA-256 digests
 
 - Owned connection `dd875a4b1810063691f099a4d64a7649f08c5959f3dc124df4adce2f738aa189`
 - Caller-owned stream `dc5f6658b319a62d7350d4fa727461f152bbf26e97dcaa83952ef44f23a5d886`
+
+## Linux receive-loop EOF verification at `4e13adb`
+
+On 2026-11-26, the live and offline Linux x64 verifiers passed at `4e13adb2a85521eac9de1abff70690f67c3f512e` with the pinned Go peers and Samba 4.22.10. All 98 owned and 49 caller-owned stream outcome records matched the saved `1ce3bd3` captures, including completed stages, exact first errors, readback counts and hashes, sorted wire counts, and share residue. The new captures passed 54 and 27 handshake audits respectively, and the caller-owned records matched the managed subset of the owned run, including all audit fields. The runs verified 64 and 32 readbacks and completed 56 and 28 logoffs respectively. All 147 disposable shares ended empty. [Reproduction commands](#reproduce-the-caller-owned-stream-run)
+
+The two previously recorded disconnects reproduced at `mount` with `connection error: EOF` in the pinned Go client. Each project host closed the required-encryption SMB 3.1.1 connection after one encrypted TREE_CONNECT and before replying. The audit verified both requests with the SMB 3.1.1 AES-128-CCM key, and the managed host again logged `AuthenticationTagMismatchException`. The managed client stopped at `dial` on both hosts in both ownership modes when it rejected the final SESSION_SETUP signature. [Handshake analysis](#session-setup-and-tree-connect-at-smb-202-21-and-311)
+
+The existing Release client and transport tests passed. The client file-read fixture checked exact reference identity of the `SmbTransportException.Cause` for EOF at the start of a header or payload and unexpected EOF after part of either. [File-read fixture](../FileIoResultTests.cs)
+
+Capture SHA-256 digests
+
+- Owned connection `6e3b8fc631e3fd59a44ff005599a3005f77a1686eb3d830d60052461668c82ee`
+- Caller-owned stream `6b6f9d8f1b0020dd6db8b50327dce158b50ed8428f0322d523e305412f151f62`
