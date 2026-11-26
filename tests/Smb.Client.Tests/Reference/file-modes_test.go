@@ -72,10 +72,24 @@ func TestFileModes(t *testing.T) {
 			t.Fatalf("observation %d differs\nGo:  %s\n.NET: %s", i+1, line, got[i])
 		}
 	}
-	t.Logf("%d mode observations, stat before and after truncate, %d local directory entry edits and the exhaustive mode byte digest agree", len(attributes)*4, len(attributes))
+	t.Logf("%d mode observations, stat before and after truncate, %d local directory entry edits, %d fresh entries and the exhaustive mode byte digest agree",
+		len(attributes)*4, len(attributes), len(attributes))
 }
 
 func modeName(attributes uint32) string { return fmt.Sprintf("mode-%08x", attributes) }
+
+func directoryStat(entry fs.DirEntry) *smb.FileStat {
+	info, err := entry.Info()
+	check(err)
+	again, err := entry.Info()
+	check(err)
+	stat := info.Sys().(*smb.FileStat)
+	if info != stat || again != info || again.Sys() != stat ||
+		entry.Name() != stat.Name() || entry.Type() != stat.Mode().Type() || entry.IsDir() != stat.IsDir() {
+		panic("directory entry lost its metadata reference or disagrees with its file info")
+	}
+	return stat
+}
 
 func goFileModes(address string, names []string) string {
 	conn, err := net.DialTimeout("tcp", address, 5*time.Second)
@@ -132,38 +146,65 @@ func goFileModes(address string, names []string) string {
 		}
 		check(opened.Close())
 	}
-	directory, err := share.DirFS("").Open("listing")
+	rooted := share.DirFS("listing")
+	directory, err := rooted.Open(".")
 	check(err)
-	entries, err := directory.(fs.ReadDirFile).ReadDir(-1)
+	reader := directory.(fs.ReadDirFile)
+	first, err := reader.ReadDir(1)
 	check(err)
-	for _, entry := range entries {
-		info, err := entry.Info()
-		check(err)
-		if entry.Type() != info.Mode().Type() || entry.IsDir() != info.IsDir() {
-			panic("directory entry flags differ from its file info")
+	rest, err := reader.ReadDir(-1)
+	check(err)
+	entries := append(first, rest...)
+	if len(first) != 1 || len(entries) != len(names) {
+		panic("unexpected directory page lengths")
+	}
+	type entrySnapshot struct {
+		stat  *smb.FileStat
+		value smb.FileStat
+	}
+	originals := make(map[string]entrySnapshot, len(entries))
+	for i, entry := range entries {
+		stat := directoryStat(entry)
+		if entry.Name() != names[i] {
+			panic("unexpected directory entry name or page order")
 		}
-		printStat("entry", info, nil)
+		originals[names[i]] = entrySnapshot{stat, *stat}
+		printStat("entry", stat, nil)
 	}
 	check(directory.Close())
-	for _, entry := range entries {
-		info, err := entry.Info()
-		check(err)
-		stat := info.Sys().(*smb.FileStat)
+	for i, entry := range entries {
+		stat := directoryStat(entry)
+		original := originals[names[i]]
+		if stat != original.stat || *stat != original.value {
+			panic("closing the handle or editing a sibling changed the entry")
+		}
 		stat.FileName += "-edited"
 		stat.FileAttributes ^= w.FILE_ATTRIBUTE_READONLY | w.FILE_ATTRIBUTE_DIRECTORY | w.FILE_ATTRIBUTE_REPARSE_POINT
 		stat.EndOfFile, stat.AllocationSize = 17, 512
 		stat.CreationTime, stat.LastAccessTime = time.Unix(0, 101), time.Unix(0, -101)
 		stat.LastWriteTime = time.Unix(0, 400).In(time.FixedZone("example", 3*3600))
 		stat.ChangeTime = time.Unix(0, -205)
-		again, err := entry.Info()
-		check(err)
-		if again != info || entry.IsDir() != info.IsDir() {
+		again := directoryStat(entry)
+		if again != stat {
 			panic("directory entry lost its metadata reference")
 		}
 		_, offset := again.ModTime().Zone()
-		fmt.Fprintf(&output, "edit\t%s\t%08x\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
-			entry.Name(), uint32(entry.Type()), again.Size(), stat.AllocationSize, stat.CreationTime.UnixNano(),
+		fmt.Fprintf(&output, "edit\t%s\t%08x\t%t\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
+			entry.Name(), uint32(entry.Type()), entry.IsDir(), again.Size(), stat.AllocationSize, stat.CreationTime.UnixNano(),
 			stat.LastAccessTime.UnixNano(), again.ModTime().UnixNano(), offset, stat.ChangeTime.UnixNano())
+	}
+	fresh, err := fs.ReadDir(rooted, ".")
+	check(err)
+	if len(fresh) != len(entries) {
+		panic("unexpected fresh listing length")
+	}
+	for _, entry := range fresh {
+		stat := directoryStat(entry)
+		original, ok := originals[entry.Name()]
+		if !ok || stat == original.stat || *stat != original.value {
+			panic("fresh listing did not return independent original metadata")
+		}
+		printStat("fresh", stat, nil)
 	}
 	check(share.Umount())
 	check(session.Logoff())
@@ -232,7 +273,6 @@ func serveFileModes(peer net.Conn, attributes []uint32) {
 		serveCloseHandle(peer, id, 0)
 	}
 
-	open(w.FILE_ATTRIBUTE_DIRECTORY, w.FILE_SYNCHRONOUS_IO_NONALERT)
 	const recordSize = 96
 	page := make(modePayload, recordSize*len(attributes))
 	for i, attr := range attributes {
@@ -247,9 +287,12 @@ func serveFileModes(peer net.Conn, attributes []uint32) {
 			binary.LittleEndian.PutUint16(entry[64+j*2:], code)
 		}
 	}
-	reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 1, 0, &w.QueryDirectoryResponse{Output: page})
-	reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 1, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
-	serveCloseHandle(peer, id, 0)
+	for i := 0; i < 2; i++ {
+		open(w.FILE_ATTRIBUTE_DIRECTORY, w.FILE_SYNCHRONOUS_IO_NONALERT)
+		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 1, 0, &w.QueryDirectoryResponse{Output: page})
+		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 1, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
+		serveCloseHandle(peer, id, 0)
+	}
 	reply(peer, receive(peer, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
 	reply(peer, receive(peer, w.SMB2_LOGOFF), 1, 0, &w.LogoffResponse{})
 }

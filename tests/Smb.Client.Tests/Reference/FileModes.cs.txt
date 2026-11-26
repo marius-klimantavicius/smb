@@ -32,17 +32,33 @@ foreach (string name in args[1..])
     }
 }
 
+SmbDirectoryFileSystem rooted = share.DirFS("listing");
+string[] names = args[1..];
 IReadOnlyList<SmbFileStat> entries;
-await using (SmbFile directory = await share.DirFS("").OpenAsync("listing", token))
+var originals = new Dictionary<string, (SmbFileStat Entry, SmbFileStat Value)>(StringComparer.Ordinal);
+await using (SmbFile directory = await rooted.OpenAsync(".", token))
 {
-    entries = await directory.ReadDirectoryAsync(cancellationToken: token);
-    foreach (SmbFileStat entry in entries)
+    var first = await directory.ReadDirectoryWithResultAsync(1, token);
+    if (first is not { Entries.Count: 1, Error: null })
+        throw new InvalidOperationException("Unexpected first directory page.");
+    entries = [.. first.Entries, .. await directory.ReadDirectoryAsync(-1, token)];
+    if (entries.Count != names.Length)
+        throw new InvalidOperationException("Unexpected directory listing length.");
+    for (int i = 0; i < entries.Count; i++)
+    {
+        SmbFileStat entry = entries[i];
+        if (entry.Name != names[i])
+            throw new InvalidOperationException("Unexpected directory entry name or page order.");
+        originals.Add(entry.Name, (entry, entry with { }));
         PrintStat("entry", entry);
+    }
 }
 for (int i = 0; i < entries.Count; i++)
 {
     SmbFileStat entry = entries[i];
-    var original = entry with { };
+    var (alias, original) = originals[names[i]];
+    if (!ReferenceEquals(entry, alias) || entry != original)
+        throw new InvalidOperationException("Closing the handle or editing a sibling changed the entry.");
     var edited = entry with
     {
         Name = entry.Name + "-edited",
@@ -58,10 +74,20 @@ for (int i = 0; i < entries.Count; i++)
     edited.UpdateFrom(original);
     if (entry == original || edited != original || !ReferenceEquals(entry, entries[i]))
         throw new InvalidOperationException("Unexpected metadata aliasing.");
-    SmbFileStat again = entries[i];
-    Console.WriteLine($"edit\t{again.Name}\t{again.GoFileType:x8}\t{again.Size}\t{again.AllocationSize}\t" +
+    SmbFileStat again = alias;
+    Console.WriteLine($"edit\t{again.Name}\t{again.GoFileType:x8}\t{(again.IsDirectory ? "true" : "false")}\t{again.Size}\t{again.AllocationSize}\t" +
         $"{again.CreationTimeUnixNanoseconds}\t{again.LastAccessTimeUnixNanoseconds}\t{again.ModificationTimeUnixNanoseconds}\t" +
         $"{(int)again.ModificationTime.Offset.TotalSeconds}\t{again.ChangeTimeUnixNanoseconds}");
+}
+
+IReadOnlyList<SmbFileStat> fresh = await rooted.ReadDirectoryAsync(".", token);
+if (fresh.Count != entries.Count)
+    throw new InvalidOperationException("Unexpected fresh listing length.");
+foreach (SmbFileStat entry in fresh)
+{
+    if (!originals.TryGetValue(entry.Name, out var original) || ReferenceEquals(entry, original.Entry) || entry != original.Value)
+        throw new InvalidOperationException("Fresh listing did not return independent original metadata.");
+    PrintStat("fresh", entry);
 }
 
 await share.UnmountAsync(token);
