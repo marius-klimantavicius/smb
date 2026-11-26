@@ -13,7 +13,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Recursive Mkdir and Remove with missing and regular-file parents", RecursivePathComponents),
     ("Metadata and rename", Metadata),
     ("Removing a file with another handle open", LocalRemoveSharing),
-    ("Local path operations after close", ClosedLocalHandle),
+    ("Local error identity and path operations after close", ClosedLocalHandle),
     ("Local SET_INFO timestamp precision", TimestampPrecision),
     ("Local SET_INFO timestamp boundaries", SetInfoTimestampBoundaries.Run),
     ("Windows local file and directory metadata", WindowsLocalMetadata),
@@ -334,27 +334,47 @@ static void ClosedLocalHandle()
     string source = Path.Combine(parent, "source");
     string target = Path.Combine(parent, "target");
     File.WriteAllText(target, "other");
-    IHandle handle = backend.Open(new("parent/source", CreateDisposition.OverwriteIf));
+    IHandle handle = backend.Open(new("parent/./source", CreateDisposition.OverwriteIf));
     Check(handle is not IDisposable && handle is not IAsyncDisposable);
     Check(handle.Write(0, "disk"u8) == 4);
+    var reader = (IReadResultHandle)handle;
+    byte[] buffer = new byte[2];
+    Check(reader.ReadWithResult(3, buffer) == new HandleReadResult(1, true) && buffer[0] == (byte)'k');
+    Check(reader.ReadWithResult(4, buffer) == new HandleReadResult(0, true));
     handle.Close();
     Check(File.ReadAllText(source) == "disk");
 
+    string statOperation = OperatingSystem.IsWindows() ? "GetFileType" : "stat";
+    int? statNativeError = OperatingSystem.IsWindows() ? 6 : null;
+    var previousDisposal = Throws<ObjectDisposedException>(() => ObjectDisposedException.ThrowIf(true, handle));
+    void CheckClosed(string operation, Action action, int? nativeError = null)
+    {
+        var error = Throws<ObjectDisposedException>(action);
+        Check(error is LocalHandleClosedException closed && closed.Operation == operation &&
+            closed.Path == source && closed.NativeErrorCode == nativeError);
+        Check(error.ObjectName == previousDisposal.ObjectName && error.HResult == previousDisposal.HResult &&
+            error.Message == previousDisposal.Message);
+    }
+
     var set = (ISetInfoer)handle;
     var rename = (IRenamer)handle;
-    Throws<ObjectDisposedException>(() => handle.Stat());
-    Throws<ObjectDisposedException>(() => handle.Read(0, new byte[1]));
-    Throws<ObjectDisposedException>(() => handle.Write(0, "x"u8));
-    Check(((IReadResultHandle)handle).ReadWithResult(long.MaxValue, []) == default);
+    CheckClosed(statOperation, () => handle.Stat(), statNativeError);
+    CheckClosed("read", () => handle.Read(0, buffer));
+    CheckClosed("read", () => reader.ReadWithResult(4, buffer));
+    CheckClosed("write", () => handle.Write(0, "x"u8));
+    Check(reader.ReadWithResult(long.MaxValue, []) == default);
     Check(handle.Write(long.MaxValue, []) == 0);
-    Throws<ArgumentOutOfRangeException>(() => handle.Read(-1, []));
-    Throws<ArgumentOutOfRangeException>(() => handle.Write(-1, "x"u8));
+    foreach (byte[] bytes in new[] { Array.Empty<byte>(), buffer })
+    {
+        Check(Throws<ArgumentOutOfRangeException>(() => handle.Read(-1, bytes)).ParamName == "offset");
+        Check(Throws<ArgumentOutOfRangeException>(() => handle.Write(-1, bytes)).ParamName == "offset");
+    }
     IHandle appendHandle = backend.Open(new("parent/source", CreateDisposition.Open, append: true));
     appendHandle.Close();
     Check(appendHandle.Read(0, []) == 0);
     Throws<IOException>(() => appendHandle.Write(-1, []));
     Throws<IOException>(() => appendHandle.Write(0, "x"u8));
-    Throws<ObjectDisposedException>(() => handle.Close());
+    CheckClosed("close", () => handle.Close());
     Throws<ArgumentNullException>(() => set.SetInfo(null!));
 
     var stamp = DateTimeOffset.FromUnixTimeSeconds(1704164645).AddTicks(1234567);
@@ -366,7 +386,7 @@ static void ClosedLocalHandle()
     FileAttributes attributes = File.GetAttributes(source);
     set.SetInfo(new());
     set.SetInfo(new() { ChangeTime = write, Attributes = 0x01 });
-    Throws<ObjectDisposedException>(() => set.SetInfo(new() { EndOfFile = -1, LastWriteTime = write, Attributes = 0x02 }));
+    CheckClosed("truncate", () => set.SetInfo(new() { EndOfFile = -1, LastWriteTime = write, Attributes = 0x02 }));
     Check(new System.IO.FileInfo(source).Length == 4 && File.GetAttributes(source) == attributes);
     Check(File.GetLastAccessTimeUtc(source) == stamp.UtcDateTime && File.GetLastWriteTimeUtc(source) == stamp.UtcDateTime);
 
@@ -411,8 +431,9 @@ static void ClosedLocalHandle()
     Check(!File.Exists(source) && File.ReadAllText(target) == "disk");
     Throws<ObjectNameCollisionException>(() => rename.Rename("target", false));
     Throws<FileNotFoundException>(() => rename.Rename("source", true));
-    Throws<FileNotFoundException>(() => set.SetInfo(new() { LastWriteTime = stamp }));
-    Throws<ObjectDisposedException>(() => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
+    Check(Throws<FileNotFoundException>(() => set.SetInfo(new() { LastWriteTime = stamp })).FileName == source);
+    CheckClosed(statOperation, () => handle.Stat(), statNativeError);
+    CheckClosed("truncate", () => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
     set.SetInfo(new());
     Check(File.ReadAllText(target) == "disk");
 
@@ -420,13 +441,13 @@ static void ClosedLocalHandle()
     File.WriteAllText(Path.Combine(source, "marker"), "fresh");
     set.SetInfo(new() { LastWriteTime = stamp });
     Check(Directory.GetLastWriteTimeUtc(source) == stamp.UtcDateTime && File.GetLastWriteTimeUtc(target) == write.UtcDateTime);
-    Throws<ObjectDisposedException>(() => handle.Stat());
+    CheckClosed(statOperation, () => handle.Stat(), statNativeError);
     IHandle directory = backend.Open(new("parent/source", CreateDisposition.Open));
     directory.Close();
     Check(directory.Enumerate("*").Single().Name == "marker");
     rename.Rename("ignored/moved", false);
     Check(!Directory.Exists(source) && File.ReadAllText(Path.Combine(parent, "moved", "marker")) == "fresh");
-    Throws<ObjectDisposedException>(() => directory.Stat());
+    CheckClosed(statOperation, () => directory.Stat(), statNativeError);
 
     IHandle rootHandle = backend.Open(new("", CreateDisposition.Open));
     rootHandle.Close();
@@ -441,7 +462,7 @@ static void ClosedLocalHandle()
         Throws<UnauthorizedAccessException>(() => set.SetInfo(new() { LastWriteTime = stamp }));
         Throws<UnauthorizedAccessException>(() => rename.Rename("ignored/escaped", false));
         Throws<UnauthorizedAccessException>(() => ((ISetInfoer)directory).SetInfo(new() { Attributes = 0x02 }));
-        Throws<ObjectDisposedException>(() => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
+        CheckClosed("truncate", () => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
         Check(new System.IO.FileInfo(source).LinkTarget == external && File.GetLastWriteTimeUtc(external) == initialWrite);
         Check(File.ReadAllText(external) == "outside");
     }

@@ -434,7 +434,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             if (buffer.IsEmpty)
                 return default;
-            CheckOpen();
+            CheckOpen("read");
             if (file is null)
                 throw new IOException("Cannot read a directory as a file.");
             int count = ReadAt(file.SafeFileHandle, buffer, offset);
@@ -448,7 +448,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             ArgumentOutOfRangeException.ThrowIfNegative(offset);
             if (buffer.IsEmpty)
                 return 0;
-            CheckOpen();
+            CheckOpen("write");
             if (file is null || readOnlyHandle)
                 throw new UnauthorizedAccessException("The handle is read-only.");
             RandomAccess.Write(file.SafeFileHandle, buffer, offset);
@@ -459,7 +459,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             lock (paths)
             {
-                CheckOpen();
+                CheckOpen("close");
                 _closed = true;
                 file?.Dispose();
                 directory?.Dispose();
@@ -470,7 +470,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             lock (paths)
             {
-                CheckOpen();
+                if (OperatingSystem.IsWindows())
+                    CheckOpen("GetFileType", 6); // ERROR_INVALID_HANDLE in Go's closed-file Stat.
+                else
+                    CheckOpen("stat");
                 if (file is not null)
                 {
                     var handle = file.SafeFileHandle;
@@ -488,7 +491,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             {
                 if (request.EndOfFile.HasValue)
                 {
-                    CheckOpen();
+                    CheckOpen("truncate");
                     if (file is null || readOnlyHandle)
                         throw new UnauthorizedAccessException("The handle is read-only.");
                     RandomAccess.SetLength(file.SafeFileHandle, request.EndOfFile.Value);
@@ -726,7 +729,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             public byte[]? NativeName => NameValue as byte[];
         }
 
-        private void CheckOpen() => ObjectDisposedException.ThrowIf(_closed, this);
+        private void CheckOpen(string operation, int? nativeErrorCode = null)
+        {
+            if (_closed)
+                throw new LocalHandleClosedException(GetType().FullName!, operation, originalPath, nativeErrorCode);
+        }
     }
 
     private static SafeFileHandle OpenDirectory(string path)

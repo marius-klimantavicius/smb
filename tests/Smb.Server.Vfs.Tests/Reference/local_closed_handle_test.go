@@ -3,6 +3,7 @@ package vfs_test
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,12 +36,28 @@ func TestPortLocalClosedHandle(t *testing.T) {
 	source := filepath.Join(parent, "source")
 	target := filepath.Join(parent, "target")
 	must(os.WriteFile(target, []byte("other"), 0644))
-	h, err := backend.Open(ctx, vfs.OpenOptions{Path: "parent/source", Disposition: vfs.DispositionOverwriteIf})
+	h, err := backend.Open(ctx, vfs.OpenOptions{Path: "parent/./source", Disposition: vfs.DispositionOverwriteIf})
 	must(err)
+	checkPathError := func(op string, err, reason error) *os.PathError {
+		t.Helper()
+		var pathError *os.PathError
+		if !errors.As(err, &pathError) || pathError.Op != op || pathError.Path != source ||
+			(reason != nil && !errors.Is(err, reason)) {
+			t.Fatalf("%s error = %#v, want path %q and reason %v", op, err, source, reason)
+		}
+		return pathError
+	}
 	n, err := h.Write(ctx, 0, []byte("disk"))
 	must(err)
 	if n != 4 {
 		t.Fatalf("write = %d, want 4", n)
+	}
+	buf := make([]byte, 2)
+	if n, err = h.Read(ctx, 3, buf); n != 1 || buf[0] != 'k' || err != io.EOF {
+		t.Fatalf("partial EOF = %d, %v, %v", n, buf[:n], err)
+	}
+	if n, err = h.Read(ctx, 4, buf); n != 0 || err != io.EOF {
+		t.Fatalf("EOF = %d, %v", n, err)
 	}
 	must(h.Close(ctx))
 	set := h.(vfs.SetInfoer)
@@ -60,23 +77,32 @@ func TestPortLocalClosedHandle(t *testing.T) {
 		return info
 	}
 	checkData(source, "disk")
-	closedStat := os.ErrClosed
+	statOp, closedStat := "stat", os.ErrClosed
 	if runtime.GOOS == "windows" {
+		statOp = "GetFileType"
 		closedStat = syscall.Errno(6) // ERROR_INVALID_HANDLE from GetFileType
 	}
 	_, err = h.Stat(ctx)
-	checkError("stat", err, closedStat)
+	checkPathError(statOp, err, closedStat)
 	_, err = h.Read(ctx, 0, make([]byte, 1))
-	checkError("read", err, os.ErrClosed)
+	checkPathError("read", err, os.ErrClosed)
+	_, err = h.Read(ctx, 4, buf)
+	checkPathError("read", err, os.ErrClosed)
 	_, err = h.Write(ctx, 0, []byte("x"))
-	checkError("write", err, os.ErrClosed)
-	checkError("second close", h.Close(ctx), os.ErrClosed)
-	for _, operation := range []func(context.Context, int64, []byte) (int, error){h.Read, h.Write} {
-		if n, err := operation(ctx, 1<<63-1, nil); n != 0 || err != nil {
+	checkPathError("write", err, os.ErrClosed)
+	checkPathError("close", h.Close(ctx), os.ErrClosed)
+	for _, operation := range []struct {
+		op string
+		io func(context.Context, int64, []byte) (int, error)
+	}{{"readat", h.Read}, {"writeat", h.Write}} {
+		if n, err := operation.io(ctx, 1<<63-1, nil); n != 0 || err != nil {
 			t.Fatalf("empty I/O = %d, %v", n, err)
 		}
-		if _, err := operation(ctx, -1, nil); err == nil || errors.Is(err, os.ErrClosed) {
-			t.Fatalf("negative offset error = %v", err)
+		for _, bytes := range [][]byte{nil, buf} {
+			n, err := operation.io(ctx, -1, bytes)
+			if reason := checkPathError(operation.op, err, nil).Err; n != 0 || reason.Error() != "negative offset" {
+				t.Fatalf("negative offset = %d, %v", n, err)
+			}
 		}
 	}
 	appendHandle, err := backend.Open(ctx, vfs.OpenOptions{Path: "parent/source", Disposition: vfs.DispositionOpen, Append: true})
@@ -102,7 +128,7 @@ func TestPortLocalClosedHandle(t *testing.T) {
 	length := int64(-1)
 	must(set.SetInfo(ctx, &vfs.SetInfoRequest{}))
 	must(set.SetInfo(ctx, &vfs.SetInfoRequest{ChangeTime: &write, Attributes: &ignored}))
-	checkError("truncate before metadata", set.SetInfo(ctx, &vfs.SetInfoRequest{
+	checkPathError("truncate", set.SetInfo(ctx, &vfs.SetInfoRequest{
 		EndOfFile: &length, LastWriteTime: &write, Attributes: &readonly,
 	}), os.ErrClosed)
 	if info := stat(source); info.Size() != 4 || !info.ModTime().Equal(stamp) || info.Mode() != initialMode {
@@ -130,8 +156,10 @@ func TestPortLocalClosedHandle(t *testing.T) {
 	checkError("old name after rename", err, os.ErrNotExist)
 	checkError("collision before missing source", rename.Rename(ctx, "target", false), os.ErrExist)
 	checkError("same name with missing source", rename.Rename(ctx, "source", true), os.ErrNotExist)
-	checkError("timestamp at missing original path", set.SetInfo(ctx, &vfs.SetInfoRequest{LastWriteTime: &stamp}), os.ErrNotExist)
-	checkError("truncate before missing path", set.SetInfo(ctx, &vfs.SetInfoRequest{
+	checkPathError("chtimes", set.SetInfo(ctx, &vfs.SetInfoRequest{LastWriteTime: &stamp}), os.ErrNotExist)
+	_, err = h.Stat(ctx)
+	checkPathError(statOp, err, closedStat)
+	checkPathError("truncate", set.SetInfo(ctx, &vfs.SetInfoRequest{
 		EndOfFile: &length, LastWriteTime: &stamp,
 	}), os.ErrClosed)
 	must(set.SetInfo(ctx, &vfs.SetInfoRequest{}))
@@ -145,7 +173,7 @@ func TestPortLocalClosedHandle(t *testing.T) {
 		t.Fatal("metadata update did not use the replacement at the original path")
 	}
 	_, err = h.Stat(ctx)
-	checkError("stat with replacement present", err, closedStat)
+	checkPathError(statOp, err, closedStat)
 	must(rename.Rename(ctx, "ignored/moved", false))
 	checkData(filepath.Join(parent, "moved", "marker"), "fresh")
 	t.Log("closed stat and truncation fail on the descriptor; rename and basic metadata use the original path")

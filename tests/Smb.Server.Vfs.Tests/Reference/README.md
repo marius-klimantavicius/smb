@@ -81,7 +81,7 @@ dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
 dotnet run --project tests/Smb.Server.Tests -c Release
 ```
 
-The fixtures use disposable files and read fresh data and metadata by path between calls. For Windows, use the cross-compile and self-contained publish commands below, with `'-test.run=^TestPortLocalClosedHandle$'` for the Go executable. [Comparison and results](../../../docs/ordinary-smb-api-behavior.md#closed-local-handles)
+The fixtures verify operation, original path and closed reason after explicit close, including cases where the original path is missing or has been replaced. They compare the disposed results with open-file EOF, missing-path metadata errors and negative offsets, and read fresh data and metadata by path between calls. For Windows, use the cross-compile and self-contained publish commands below, with `'-test.run=^TestPortLocalClosedHandle$'` for the Go executable. [Comparison and results](../../../docs/ordinary-smb-api-behavior.md#closed-local-handles)
 
 ## Windows file and directory metadata
 
