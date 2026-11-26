@@ -218,6 +218,11 @@ func TestPortRecursivePathComponents(t *testing.T) {
 		if _, err := backend.Open(ctx, vfs.OpenOptions{Path: path, Disposition: vfs.DispositionOpen}); !errors.Is(err, syscall.ENOTDIR) {
 			t.Errorf("Open(%q): %v, want ENOTDIR", path, err)
 		}
+		for _, length := range []int64{0, 1} {
+			if err := backend.CopyChunk(ctx, path, 0, 1, length); !errors.Is(err, syscall.ENOTDIR) {
+				t.Errorf("CopyChunk(%q, length=%d): %v, want ENOTDIR", path, length, err)
+			}
+		}
 		err := backend.Remove(ctx, path)
 		if runtime.GOOS == "windows" {
 			check(err)

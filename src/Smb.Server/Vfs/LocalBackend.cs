@@ -181,7 +181,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         lock (_paths)
         {
-            string path = Resolve(Root, sourcePath);
+            string path = Resolve(Root, sourcePath, checkUnixOpenParents: !OperatingSystem.IsWindows());
             using var source = File.OpenHandle(path, FileMode.Open, FileAccess.Read, HandleSharing);
             using var destination = File.OpenHandle(path, FileMode.Open, FileAccess.Write, HandleSharing);
             if (length <= 0)
@@ -209,8 +209,8 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         }
     }
 
-    private static string Resolve(string root, string path) =>
-        ResolveSharePath(root, SharePath(root, path)).TargetPath;
+    private static string Resolve(string root, string path, bool checkUnixOpenParents = false) =>
+        ResolveSharePath(root, SharePath(root, path), checkUnixOpenParents).TargetPath;
 
     private static string SharePath(string root, string path)
     {

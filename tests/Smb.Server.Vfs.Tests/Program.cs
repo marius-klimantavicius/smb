@@ -198,6 +198,8 @@ static void RecursivePathComponents()
     foreach (string path in new[] { "marker/child", "marker/child/leaf" })
     {
         Check(Throws<IOException>(() => backend.Open(new(path, CreateDisposition.Open))).HResult == notDirectory);
+        foreach (int length in new[] { 0, 1 })
+            Check(Throws<IOException>(() => backend.CopyChunk(path, 0, 1, length)).HResult == notDirectory);
         if (OperatingSystem.IsWindows())
             backend.Remove(path);
         else
