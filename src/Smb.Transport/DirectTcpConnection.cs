@@ -83,9 +83,9 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         if (leaveOpen)
             _boundedInput = new FrameBoundedReadStream(stream);
 
-        var inputOptions = socket is not null && !leaveOpen
+        var inputOptions = socket is not null
             ? new StreamPipeReaderOptions(bufferSize: 64 * 1024, minimumReadSize: 4096, leaveOpen: true, useZeroByteReads: true)
-            : new StreamPipeReaderOptions(leaveOpen: true, useZeroByteReads: socket is not null);
+            : new StreamPipeReaderOptions(leaveOpen: true);
         _input = PipeReader.Create(_boundedInput ?? stream, inputOptions);
         _output = socket is null
             ? PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: leaveOpen))
