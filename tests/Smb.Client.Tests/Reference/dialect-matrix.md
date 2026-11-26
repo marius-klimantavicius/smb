@@ -65,3 +65,11 @@ python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
 ```
 
 For an exploratory run, use `--matrix` on its own. `--managed-revision` defaults to `HEAD` and selects a committed revision. The recorder exits successfully when it collects all cases. Run `--verify-capture` on its JSON to review per-case differences from the baseline, including changes that fix inherited failures.
+
+## Integrated client credit verification
+
+At `23b57be9b7c35cf09bf58507ab0b08254e76868c`, the live and saved-capture verifiers passed all 98 cases. Every case matched the `36bc1f3` capture, including the completed stages, first error, byte count and SHA-256, wire summary, and empty share. All 36 Samba cases passed. Across the three hosts, 56 completed through LOGOFF, eight verified the bytes and cleaned up before the inherited LOGOFF failure, and 34 stopped during setup or tree connect. Reproduce with the matrix command above using `--managed-revision 23b57be` and a new output directory. [Previous integrated run](../../../docs/release-checklist.md#open-release-gates)
+
+The pinned Go client suite gave 22 passes and 13 failures on each project disk host at SMB 3.0. All 35 named outcomes and diagnostics, 33 supplemental observations, and the suite and probe filesystem snapshots matched a fresh `36bc1f3` replay and the checked-in reference. [Upstream suite and reproduction](../README.md#pinned-go-smb2-suite-against-both-servers)
+
+On Samba 4.22.10 with the upstream `tmp` and read-only `tmp2` shares, all 35 pinned Go tests passed at the default credit balance. The managed `interop` run with `SMB_CLIENT_PROFILE=samba` passed all five dialects with `SMB_CLIENT_MAX_CREDITS=128` and again with `SMB_CLIENT_MAX_CREDITS=1`. The writable share was empty after each run. [Managed file workflows](../Program.cs)
