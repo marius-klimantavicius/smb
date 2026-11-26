@@ -540,6 +540,65 @@ func TestPortPipeInputOwnership(t *testing.T) {
 	}
 }
 
+func TestPortPipeBufferedRequestPresence(t *testing.T) {
+	ctx := t.Context()
+	backend := vfs.NewPipeBackend()
+	var requests [][]byte
+	backend.Register("echo", func(input []byte) []byte {
+		requests = append(requests, input)
+		return input
+	})
+	handle, err := backend.Open(ctx, vfs.OpenOptions{Path: "echo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close(ctx)
+	write := func(input []byte) {
+		t.Helper()
+		if n, err := handle.Write(ctx, 0, input); n != len(input) || err != nil {
+			t.Fatalf("write = %d, %v, want %d bytes", n, err, len(input))
+		}
+	}
+	read := func(want []byte, wantCalls int) {
+		t.Helper()
+		out := make([]byte, 1)
+		n, err := handle.Read(ctx, 0, out)
+		if n != len(want) || err != nil || !bytes.Equal(out[:n], want) || len(requests) != wantCalls {
+			t.Fatalf("read = %d, %v into %v after %d calls, want %v after %d calls", n, err, out, len(requests), want, wantCalls)
+		}
+	}
+
+	read(nil, 0)
+	for _, input := range [][]byte{{}, nil} {
+		write(input)
+		read(nil, len(requests)+1)
+		if got := requests[len(requests)-1]; got != nil {
+			t.Fatalf("empty write on a fresh buffer passed %#v", got)
+		}
+		write([]byte{7, 8})
+		write(input)
+		read(nil, len(requests)+1)
+		if got := requests[len(requests)-1]; got == nil || len(got) != 0 {
+			t.Fatalf("empty write over pending bytes passed %#v", got)
+		}
+	}
+	request := []byte{7, 8}
+	write(request)
+	request[0] = 9
+	read([]byte{7}, 5)
+	requests[4][1] = 10
+	read([]byte{10}, 5)
+	if request[1] != 8 {
+		t.Fatalf("caller storage after mutating the echoed request = %v", request)
+	}
+	write(nil)
+	read(nil, 6)
+	read(nil, 6)
+	if requests[5] != nil || !bytes.Equal(requests[4], []byte{7, 10}) {
+		t.Fatalf("callback inputs after detaching the write buffer = %#v", requests[4:])
+	}
+}
+
 func TestPortMissingPipeNames(t *testing.T) {
 	backend := vfs.NewPipeBackend()
 	for _, tc := range []struct{ path, quoted string }{

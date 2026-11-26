@@ -2,15 +2,38 @@ namespace Smb.Server.Vfs;
 
 public delegate byte[]? PipeHandler(byte[] rpcData);
 
+/// <summary>Handles pipe requests that may be null and returns a reply that may be null.</summary>
+public delegate byte[]? NullablePipeHandler(byte[]? rpcData);
+
 public sealed class PipeBackend : IBackend
 {
     private readonly object _sync = new();
-    private readonly Dictionary<string, PipeHandler> _handlers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, NullablePipeHandler> _handlers = new(StringComparer.Ordinal);
 
+    /// <summary>Registers a pipe handler that always receives a non-null request array.</summary>
     public void Register(string name, PipeHandler handler)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(handler);
+        RegisterHandler(name, input => handler(input ?? []));
+    }
+
+    /// <summary>Registers a pipe handler with the pinned Go pipe's request nullability.</summary>
+    /// <remarks>
+    /// Direct transactions pass null for empty input. On the buffered Write/Read path, an empty write
+    /// on a fresh or consumed buffer passes null. An empty write over pending bytes passes an empty array.
+    /// Replacing a registration affects future opens. Use <see cref="IPipeProcessor.ProcessPipeOrNull"/>
+    /// for direct transactions that preserve null replies.
+    /// </remarks>
+    public void RegisterNullable(string name, NullablePipeHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(handler);
+        RegisterHandler(name, handler);
+    }
+
+    private void RegisterHandler(string name, NullablePipeHandler handler)
+    {
         lock (_sync)
             _handlers[name] = handler;
     }
@@ -36,7 +59,7 @@ public sealed class PipeBackend : IBackend
         }
     }
 
-    private sealed class PipeHandle(PipeHandler handler, FileInfo info) : IReadResultHandle, IPipeProcessor
+    private sealed class PipeHandle(NullablePipeHandler handler, FileInfo info) : IReadResultHandle, IPipeProcessor
     {
         private readonly object _sync = new();
         private byte[]? _request;
@@ -69,7 +92,10 @@ public sealed class PipeBackend : IBackend
                 _offset = 0;
             }
 
-            byte[] input = request.Length == requestLength ? request : request.AsSpan(0, requestLength).ToArray();
+            // A zero-sized buffer marks a pending write that Go would store as nil.
+            byte[]? input = request.Length == 0 ? null : request;
+            if (input is not null && input.Length != requestLength)
+                input = input.AsSpan(0, requestLength).ToArray();
             byte[] response = handler(input) ?? [];
             lock (_sync)
             {
@@ -130,6 +156,6 @@ public sealed class PipeBackend : IBackend
             ProcessPipeOrNull(input, cancellationToken) ?? [];
 
         public byte[]? ProcessPipeOrNull(ReadOnlySpan<byte> input, CancellationToken cancellationToken) =>
-            handler(input.ToArray());
+            handler(input.IsEmpty ? null : input.ToArray());
     }
 }

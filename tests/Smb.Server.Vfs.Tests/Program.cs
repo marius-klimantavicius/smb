@@ -30,7 +30,10 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local share link policy", ShareLinks),
     ("Named pipe requests and responses", Pipes),
     ("Named pipe handler replacement", PipeHandlerReplacement),
-    ("Named pipe transaction buffer ownership", PipeInputOwnership),
+    ("Named pipe transaction buffer ownership", () => PipeInputOwnership(nullable: false)),
+    ("Nullable named pipe transaction buffer ownership", () => PipeInputOwnership(nullable: true)),
+    ("Nullable named pipe buffered requests", NullablePipeBufferedRequests),
+    ("Nullable named pipe replies and handler replacement", NullablePipeRepliesAndReplacement),
     ("Named pipe concurrent callbacks", ConcurrentPipeReads),
     ("SRVSVC Go fixtures", SrvsvcFixtures),
     ("SRVSVC share capture", SrvsvcShareCapture)
@@ -1283,10 +1286,12 @@ static void Pipes()
         return null;
     });
     var empty = (IReadResultHandle)backend.Open(new("empty", CreateDisposition.Open));
-    Check(empty.Write(0, [1]) == 1);
     Check(empty.Write(0, []) == 0);
     Check(empty.ReadWithResult(0, output) == default && emptyCalls == 1);
-    Check(empty.ReadWithResult(0, output) == default && emptyCalls == 1);
+    Check(empty.Write(0, [1]) == 1);
+    Check(empty.Write(0, []) == 0);
+    Check(empty.ReadWithResult(0, output) == default && emptyCalls == 2);
+    Check(empty.ReadWithResult(0, output) == default && emptyCalls == 2);
 
     pipe.Close();
     pipe.Write(0, [5]);
@@ -1339,17 +1344,21 @@ static void PipeHandlerReplacement()
     Check(original.Stat() == info);
 }
 
-static void PipeInputOwnership()
+static void PipeInputOwnership(bool nullable)
 {
     var backend = new PipeBackend();
     byte[]? received = null;
-    backend.Register("echo", input =>
+    byte[]? Echo(byte[]? input)
     {
         received = input;
-        if (input.Length != 0)
+        if (input is { Length: > 0 })
             input[0]++;
         return input;
-    });
+    }
+    if (nullable)
+        backend.RegisterNullable("echo", Echo);
+    else
+        backend.Register("echo", Echo);
     var handle = backend.Open(new("echo", CreateDisposition.Open));
     var processor = (IPipeProcessor)handle;
     byte[] storage = [6, 7, 8, 9];
@@ -1369,11 +1378,83 @@ static void PipeInputOwnership()
 
     foreach (byte[]? emptyRequest in new byte[]?[] { [], null })
     {
-        received = null;
+        received = retained;
         var result = processor.ProcessPipeOrNull(emptyRequest);
-        Check(result is { Length: 0 } && ReferenceEquals(result, received));
+        Check(nullable ? result is null : result is { Length: 0 });
+        Check(ReferenceEquals(result, received));
+        Check(processor.ProcessPipe(emptyRequest).Length == 0);
     }
     handle.Close();
+}
+
+static void NullablePipeBufferedRequests()
+{
+    var backend = new PipeBackend();
+    var requests = new List<byte[]?>();
+    backend.RegisterNullable("echo", input =>
+    {
+        requests.Add(input);
+        return input;
+    });
+    var handle = (IReadResultHandle)backend.Open(new("echo", CreateDisposition.Open));
+    byte[] output = new byte[2];
+    Check(handle.ReadWithResult(0, output) == default && requests.Count == 0);
+    foreach (byte[]? emptyRequest in new byte[]?[] { [], null })
+    {
+        int before = requests.Count;
+        Check(handle.Write(0, emptyRequest) == 0);
+        Check(handle.ReadWithResult(0, output) == default && requests.Count == before + 1 && requests[^1] is null);
+
+        Check(handle.Write(0, [7, 8]) == 2);
+        Check(handle.Write(0, emptyRequest) == 0);
+        Check(handle.ReadWithResult(0, output) == default && requests.Count == before + 2 &&
+            requests[^1] is { Length: 0 });
+    }
+
+    byte[] request = [7, 8];
+    Check(handle.Write(0, request) == 2);
+    request[0] = 9;
+    Check(handle.ReadWithResult(0, output.AsSpan(0, 1)) == new HandleReadResult(1, false) && output[0] == 7);
+    var retained = requests[^1] ?? throw new InvalidOperationException("The pipe callback did not receive the request.");
+    retained[1] = 10;
+    Check(handle.ReadWithResult(0, output) == new HandleReadResult(1, false) && output[0] == 10 && request[1] == 8);
+    Check(handle.Write(0, []) == 0);
+    Check(handle.ReadWithResult(0, output) == default && requests.Count == 6 && requests[^1] is null);
+    Check(handle.ReadWithResult(0, output) == default && requests.Count == 6);
+    handle.Close();
+}
+
+static void NullablePipeRepliesAndReplacement()
+{
+    var backend = new PipeBackend();
+    var options = new OpenOptions("service", CreateDisposition.Open);
+    backend.Register("service", input => input);
+    var original = backend.Open(options);
+
+    byte[]? reply = null;
+    backend.RegisterNullable("service", input =>
+    {
+        Check(input is null);
+        return reply;
+    });
+    var nullableHandle = backend.Open(options);
+    var nullable = (IPipeProcessor)nullableHandle;
+    Check(((IPipeProcessor)original).ProcessPipeOrNull([]) is { Length: 0 });
+    Check(nullable.ProcessPipeOrNull([]) is null && nullable.ProcessPipe([]).Length == 0);
+
+    reply = new byte[0];
+    Check(ReferenceEquals(nullable.ProcessPipeOrNull([]), reply) && ReferenceEquals(nullable.ProcessPipe([]), reply));
+    reply = [9];
+    Check(ReferenceEquals(nullable.ProcessPipeOrNull([]), reply));
+
+    backend.Register("service", input => [3, .. input]);
+    var replacement = backend.Open(options);
+    Check(((IPipeProcessor)replacement).ProcessPipe([]).AsSpan().SequenceEqual(new byte[] { 3 }));
+    Check(ReferenceEquals(nullable.ProcessPipeOrNull([]), reply));
+    Check(((IPipeProcessor)original).ProcessPipeOrNull([]) is { Length: 0 });
+    replacement.Close();
+    nullableHandle.Close();
+    original.Close();
 }
 
 static void ConcurrentPipeReads()

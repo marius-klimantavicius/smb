@@ -42,11 +42,15 @@ Run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLocalPartialTimestamps
 Run the standalone pipe cases with `ordinary_operations_test.go` in the pinned checkout and the existing managed VFS runner.
 
 ```sh
-GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortPipe(InputOwnership|ResponsePresence)$' -v ./smb/vfs
+GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortPipe(BufferedRequestPresence|HandlerReplacement|InputOwnership|ReadStatus|ResponsePresence)$' -v ./smb/vfs
 dotnet run --project tests/Smb.Server.Vfs.Tests -c Release
 ```
 
-In Go at `d07dc723` and in C#, the echo callback receives a private copy of the caller's nonempty bytes. The reply shares storage with the callback's retained input. Edits after the call confirm that the caller's buffer and the reply are independent. A repeated call on the same handle gets a fresh copy. Go passes nil to the callback for both an empty and a nil request slice. The managed callback receives an empty array for both an empty span and a span formed from a null array. The response presence check verifies a handler's nil and explicitly empty replies through Go's `ProcessPipe` and the C# package's `ProcessPipeOrNull`. [Pinned Go implementation](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/pipe.go#L122-L127) · [Go fixture](ordinary_operations_test.go) · [Managed fixture](../Program.cs) · [Package consumer](../../packaging/verify.py)
+For direct transactions, pinned Go passes nil to the callback for both empty and nil request slices. `RegisterNullable` makes both equivalent spans produce null in C#. With either managed registration method, the echo callback receives a private copy of nonempty input, and its reply shares the callback's storage. A repeated transaction gets a fresh copy. Go's `ProcessPipe` and managed `ProcessPipeOrNull` preserve the handler's nil and explicitly empty replies. Managed `ProcessPipe` converts a null reply to an empty array. [Pinned Go transaction](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/pipe.go#L122-L127) · [Go fixture](ordinary_operations_test.go) · [Managed fixture](../Program.cs)
+
+For buffered Write/Read, pinned Go and `RegisterNullable` both supply nil or null to the callback for an empty write on a fresh or consumed buffer. An empty write that replaces pending nonempty data supplies a present, zero-length request. An idle read calls no handler. The buffered echo test changes an unread reply byte through the callback's retained request and observes it on the next read. Managed `Register` always supplies a non-null array. Replacing a registration in either direction between `Register` and `RegisterNullable` selects the new callback on subsequent opens, and existing handles continue calling the handler captured at open. [Pinned Go buffered pipe](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/vfs/pipe.go#L70-L104) · [Go fixture](ordinary_operations_test.go) · [Managed fixture](../Program.cs)
+
+On Linux, all five pinned Go pipe cases and all nine managed SMB Release suites passed. The pinned Go concurrent-read and close cases also passed with the race detector.
 
 ## Local SET_INFO timestamp boundaries
 
