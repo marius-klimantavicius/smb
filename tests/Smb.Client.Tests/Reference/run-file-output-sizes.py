@@ -117,7 +117,7 @@ def run(scratch, output):
         print(f"Samba {HARNESS['SAMBA_PACKAGE']}, NTLMv2, signing optional, encryption off", file=output)
         print(f".NET SDK {subprocess.check_output(['dotnet', '--version'], text=True).strip()}", file=output)
 
-        commands = {"go": [go], "bounded": ["dotnet", managed], "negotiated": ["dotnet", managed]}
+        commands = {"go": [go], "bounded": ["dotnet", managed], "default": ["dotnet", managed]}
         for dialect, credits in (("0302", 1), ("0302", 128), ("0202", 1)):
             comparisons = {}
             for mode, command in commands.items():
@@ -134,8 +134,8 @@ def run(scratch, output):
                 comparisons[mode] = check(results, wire, dialect, credits, mode)
                 if sorted(path.name for path in root.iterdir()) != ["listing", "seed.txt"] or seed.read_bytes() != b"abc":
                     raise AssertionError("File operations left unexpected files or changed the seeded contents")
-            if comparisons["go"] != comparisons["negotiated"]:
-                raise AssertionError(f"Go and negotiated mode differ for {dialect}/{credits}: {comparisons}")
+            if comparisons["go"] != comparisons["default"]:
+                raise AssertionError(f"Go and the managed default differ for {dialect}/{credits}: {comparisons}")
             if (dialect, credits) != ("0302", 1) and comparisons["go"] != comparisons["bounded"]:
                 raise AssertionError(f"Go and bounded mode differ for {dialect}/{credits}: {comparisons}")
 

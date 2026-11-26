@@ -34,7 +34,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     private ushort sessionFlags;
 
     internal ClientConnection(DirectTcpConnection transport, ushort maxCredits, bool leaveOpen = false,
-        bool useNegotiatedFileOutputSizes = false)
+        bool useNegotiatedFileOutputSizes = true)
     {
         this.transport = transport;
         this.useNegotiatedFileOutputSizes = useNegotiatedFileOutputSizes;

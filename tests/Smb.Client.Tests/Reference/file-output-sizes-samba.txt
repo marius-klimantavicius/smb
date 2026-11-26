@@ -88,7 +88,7 @@ response	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
 request	41	LOGOFF	1	1	yes	0x00000000	-
 response	41	LOGOFF	1	1	yes	0x00000000	-
 
-SMB 0x0302, local limit 1, negotiated
+SMB 0x0302, local limit 1, default
 directory	0xc000000d
 path-stat	ok
 handle-stat	0xc000000d
@@ -218,7 +218,7 @@ response	100	TREE_DISCONNECT	1	1	yes	0x00000000	-
 request	101	LOGOFF	1	1	yes	0x00000000	-
 response	101	LOGOFF	1	1	yes	0x00000000	-
 
-SMB 0x0302, local limit 128, negotiated
+SMB 0x0302, local limit 128, default
 directory	ok
 path-stat	ok
 handle-stat	ok
@@ -350,7 +350,7 @@ response	40	TREE_DISCONNECT	1	1	yes	0x00000000	-
 request	41	LOGOFF	1	1	yes	0x00000000	-
 response	41	LOGOFF	1	1	yes	0x00000000	-
 
-SMB 0x0202, local limit 1, negotiated
+SMB 0x0202, local limit 1, default
 directory	ok
 path-stat	ok
 handle-stat	ok

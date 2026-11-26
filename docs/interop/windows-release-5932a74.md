@@ -36,7 +36,7 @@ An independent Release consumer restored `Smb.Client` version `1.0.0-winreg.5932
 
 With sufficient credits, both sizing modes charged 16 credits and advertised 1,048,576 bytes for all three affected operations. Both servers returned the expected directory entry, full handle metadata and relative symbolic link target. For the reduced-credit runs, the relay held replies to eight ordinary positional reads after the standard dial. Each held read returned the three seed bytes on release. The relay repeated the hold before the reparse point query because the server granted more credits during the preceding operations.
 
-| Operation | Observed charge | Default output limit and result | Negotiated output limit and result |
+| Operation | Observed charge | Bounded output at `5932a74` (default then) | Negotiated output at `5932a74` (opt-in then) |
 | --- | ---: | --- | --- |
 | QUERY_DIRECTORY | 4 | 262,144 bytes. Entry returned and enumeration completed. | 1,048,576 bytes. `STATUS_INVALID_PARAMETER`. |
 | QUERY_INFO FileAllInformation | 9 | 589,824 bytes. Handle stat returned size 3. | 1,048,576 bytes. `STATUS_INVALID_PARAMETER`. |

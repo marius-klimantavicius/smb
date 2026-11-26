@@ -12,9 +12,10 @@ var dialer = new Dialer
 {
     Initiator = initiator,
     MaxCreditBalance = credits,
-    UseNegotiatedFileOutputSizes = args[3] == "negotiated",
     Negotiator = new Negotiator { SpecifiedDialect = dialect }
 };
+if (args[3] == "bounded")
+    dialer.UseNegotiatedFileOutputSizes = false;
 await using SmbSession session = await dialer.ConnectAsync("127.0.0.1", port, token);
 await using SmbShare share = await session.MountAsync("share", token);
 

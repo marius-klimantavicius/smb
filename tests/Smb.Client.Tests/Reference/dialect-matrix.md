@@ -108,7 +108,7 @@ At `23b57be9b7c35cf09bf58507ab0b08254e76868c`, the live and saved-capture verifi
 
 The pinned Go client suite gave 22 passes and 13 failures on each project disk host at SMB 3.0. All 35 named outcomes and diagnostics, 33 supplemental observations, and the suite and probe filesystem snapshots matched a fresh `36bc1f3` replay and the checked-in reference. [Upstream suite and reproduction](../README.md#pinned-go-smb2-suite-against-both-servers)
 
-On Samba 4.22.10 with the upstream `tmp` and read-only `tmp2` shares, all 35 pinned Go tests passed at the default credit balance. The managed `interop` run with `SMB_CLIENT_PROFILE=samba` passed all five dialects with `SMB_CLIENT_MAX_CREDITS=128` and again with `SMB_CLIENT_MAX_CREDITS=1`. The writable share was empty after each run. [Managed file workflows](../Program.cs)
+On Samba 4.22.10 with the upstream `tmp` and read-only `tmp2` shares, all 35 pinned Go tests passed at the default credit balance. At `23b57be` the managed `interop` run with `SMB_CLIENT_PROFILE=samba` used bounded output sizing and passed all five dialects with `SMB_CLIENT_MAX_CREDITS=128` and again with `SMB_CLIENT_MAX_CREDITS=1`. The writable share was empty after each run. [Managed file workflows](../Program.cs)
 
 ## Integrated server READ and NEGOTIATE verification
 

@@ -647,7 +647,7 @@ internal static partial class ResponseBufferTests
                 }
                 await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
                 Message pending = await peer.ReceiveAsync(CmdQueryDirectory, token);
-                AssertWindow(pending, U32(pending.Body.Span[28..]), credits: 1, CreditAccount.PayloadPerCredit);
+                AssertWindow(pending, U32(pending.Body.Span[28..]), credits: 1, Peer.MaxPayload);
                 source.Cancel();
                 if (!cancelShare)
                     await peer.RespondCloseAsync(token);
@@ -666,7 +666,7 @@ internal static partial class ResponseBufferTests
             SmbFile file = await open;
             Task<SmbFileStat> stat = file.StatAsync(token);
             Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
-            AssertWindow(query, U32(query.Body.Span[4..]), credits: 1, CreditAccount.PayloadPerCredit);
+            AssertWindow(query, U32(query.Body.Span[4..]), credits: 1, Peer.MaxPayload);
             await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token);
             await stat;
 
@@ -981,7 +981,7 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestNegotiatedFileOutputBufferBoundsAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token, useNegotiatedFileOutputSizes: true);
+        await using Peer peer = await Peer.CreateAsync(token);
         SmbShare share = await peer.MountAsync(token);
         const string path = "file";
         Task<SmbFile> open = share.OpenAsync(path, token);
@@ -1183,7 +1183,7 @@ internal static partial class ResponseBufferTests
         internal ClientConnection Client { get; } = client;
 
         internal static async Task<Peer> CreateAsync(CancellationToken token, ushort maxCredits = 1,
-            bool useNegotiatedFileOutputSizes = false)
+            bool useNegotiatedFileOutputSizes = true)
         {
             var (socket, server) = await OpenPairAsync(token);
             var transport = new DirectTcpConnection(socket, DirectTcpRole.Client);

@@ -15,11 +15,12 @@ public sealed class Dialer
 
     /// <summary>Uses go-smb2 v1.1.0 output sizing for directory queries, full file stat and reparse point reads.</summary>
     /// <remarks>
-    /// By default these requests limit their output size to the credits available. With this option they advertise
-    /// the negotiated transaction limit (up to 1 MiB, or 64 KiB without large MTU), even when the credit charge
-    /// covers fewer bytes. A peer can reject such a request with STATUS_INVALID_PARAMETER.
+    /// The default is <see langword="true"/>. These requests advertise the negotiated transaction limit
+    /// (up to 1 MiB, or 64 KiB without large MTU), even when the credit charge covers fewer bytes.
+    /// A peer can reject such a request with STATUS_INVALID_PARAMETER. Set this to <see langword="false"/>
+    /// to cap the advertised output by the available credits as well.
     /// </remarks>
-    public bool UseNegotiatedFileOutputSizes { get; set; }
+    public bool UseNegotiatedFileOutputSizes { get; set; } = true;
 
     /// <summary>Gets this dialer's negotiation options or replaces them with a copy of the supplied options.</summary>
     public Negotiator Negotiator
