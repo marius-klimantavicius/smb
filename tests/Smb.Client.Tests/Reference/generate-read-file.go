@@ -102,10 +102,14 @@ func handshake(conn net.Conn) {
 }
 
 func handshakeWithIOLimit(conn net.Conn, limit uint32) {
+	handshakeWithIOLimits(conn, limit, limit)
+}
+
+func handshakeWithIOLimits(conn net.Conn, readLimit, writeLimit uint32) {
 	reply(conn, receive(conn, w.SMB2_NEGOTIATE), 1, 0, &w.NegotiateResponse{
 		SecurityMode: w.SMB2_NEGOTIATE_SIGNING_ENABLED, DialectRevision: w.SMB210,
 		Capabilities:    w.SMB2_GLOBAL_CAP_LARGE_MTU,
-		MaxTransactSize: 1024 * 1024, MaxReadSize: limit, MaxWriteSize: limit,
+		MaxTransactSize: 1024 * 1024, MaxReadSize: readLimit, MaxWriteSize: writeLimit,
 		SystemTime: &w.Filetime{}, ServerStartTime: &w.Filetime{},
 	})
 

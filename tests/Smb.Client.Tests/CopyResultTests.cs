@@ -9,6 +9,77 @@ internal static partial class ResponseBufferTests
     private static readonly byte[] CopyData = "this is a partial read test data"u8.ToArray();
     private static readonly WireId CopyDestinationId = new([3, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]);
 
+    private static async Task TestCrossConnectionCopyAsync(CancellationToken token)
+    {
+        const int sourceStart = 2;
+        const int destinationStart = 3;
+        byte[] sourceData = "--abcdefghijklm"u8.ToArray();
+        await using Peer left = await Peer.CreateAsync(token);
+        await using Peer right = await Peer.CreateAsync(token);
+        SmbShare leftShare = await left.MountAsync(token, ioLimit: 5, writeLimit: 7);
+        SmbShare rightShare = await right.MountAsync(token, ioLimit: 4, writeLimit: 3);
+
+        await CopyAsync(left, leftShare, right, rightShare, readFrom: false);
+        await CopyAsync(right, rightShare, left, leftShare, readFrom: true);
+
+        async Task CopyAsync(Peer reader, SmbShare sourceShare, Peer writer, SmbShare destinationShare, bool readFrom)
+        {
+            SmbFile source = await OpenCopyFileAsync(reader, sourceShare, "source.bin", Peer.FileId, token);
+            SmbFile destination = await OpenCopyFileAsync(writer, destinationShare, "destination.bin", CopyDestinationId, token);
+            await source.SeekAsync(sourceStart, SeekOrigin.Begin, token);
+            await destination.SeekAsync(destinationStart, SeekOrigin.Begin, token);
+            Task<SmbCopyResult> copy = readFrom
+                ? destination.ReadFromWithResultAsync(source, token)
+                : source.WriteToWithResultAsync(destination, token);
+
+            async Task ReadAsync(int offset, uint size)
+            {
+                Message request = await reader.ReceiveReadAsync((ulong)offset, size, token);
+                if (offset == sourceData.Length)
+                    await reader.RespondErrorAsync(request, StatusEndOfFile, token);
+                else
+                    await reader.RespondReadAsync(request, sourceData[offset..Math.Min(offset + (int)size, sourceData.Length)], token);
+            }
+
+            async Task WriteAsync(int offset, byte[] data)
+            {
+                Message request = await writer.ReceiveWriteAsync((ulong)offset, data, token, CopyDestinationId);
+                await writer.RespondAsync(request, ClientResponseWire.EncodeWrite((uint)data.Length, 0), token);
+            }
+
+            if (readFrom)
+            {
+                // The destination's seven-byte buffer spans two source READs per window.
+                await ReadAsync(2, 4);
+                await ReadAsync(6, 3);
+                await WriteAsync(3, "abcdefg"u8.ToArray());
+                await ReadAsync(9, 4);
+                await ReadAsync(13, 3); // Two bytes remain.
+                await WriteAsync(10, "hijklm"u8.ToArray());
+                await ReadAsync(15, 4);
+            }
+            else
+            {
+                // The source's five-byte buffer takes two destination WRITEs per full window.
+                await ReadAsync(2, 5);
+                await WriteAsync(3, "abc"u8.ToArray());
+                await WriteAsync(6, "de"u8.ToArray());
+                await ReadAsync(7, 5);
+                await WriteAsync(8, "fgh"u8.ToArray());
+                await WriteAsync(11, "ij"u8.ToArray());
+                await ReadAsync(12, 5); // Three bytes remain.
+                await WriteAsync(13, "klm"u8.ToArray());
+                await ReadAsync(15, 5);
+            }
+
+            CheckCopyResult(await copy, 13, null);
+            CheckCopyPosition(source, 15);
+            CheckCopyPosition(destination, 16);
+            await DisposeCopyFileAsync(reader, source, Peer.FileId, token);
+            await DisposeCopyFileAsync(writer, destination, CopyDestinationId, token);
+        }
+    }
+
     private static async Task TestCopyResultsAsync(CancellationToken token)
     {
         await using Peer peer = await Peer.CreateAsync(token);

@@ -47,6 +47,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestFileIoResultsAsync);
         await RunScenarioAsync(TestFileIoResultCancellationAndTransportAsync);
         await RunScenarioAsync(TestCopyResultsAsync);
+        await RunScenarioAsync(TestCrossConnectionCopyAsync);
         await RunScenarioAsync(TestSameHandleCopyAsync);
         await RunScenarioAsync(TestDirectoryAdapterCopyDispatchAsync);
         await RunScenarioAsync(TestCopyContextAsync);
@@ -1211,18 +1212,19 @@ internal static partial class ResponseBufferTests
             }
         }
 
-        internal async Task<SmbSession> EstablishSessionAsync(CancellationToken token, uint ioLimit = MaxPayload)
+        internal async Task<SmbSession> EstablishSessionAsync(CancellationToken token, uint ioLimit = MaxPayload,
+            uint? writeLimit = null)
         {
             using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
             Task handshake = Client.EstablishAsync(new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, initiator, token);
-            await CompleteHandshakeAsync(server, token, ioLimit);
+            await CompleteHandshakeAsync(server, token, ioLimit, writeLimit);
             await handshake;
 
             return new SmbSession(Client, "loopback", default);
         }
 
         internal static async Task CompleteHandshakeAsync(DirectTcpConnection server, CancellationToken token,
-            uint ioLimit = MaxPayload)
+            uint ioLimit = MaxPayload, uint? writeLimit = null)
         {
             var credentials = new MemoryCredentials();
             credentials.Add("FIXTURE", "local", "synthetic");
@@ -1230,7 +1232,7 @@ internal static partial class ResponseBufferTests
             Message negotiate = await ReceiveAsync(server, CmdNegotiate, token);
             byte[] parameters = ClientResponseWire.EncodeNegotiate(
                 new(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
-                    MaxPayload, ioLimit, ioLimit, default, default, 0, 0, 0, default, default), null);
+                    MaxPayload, ioLimit, writeLimit ?? ioLimit, default, default, 0, 0, 0, default, default), null);
             await RespondAsync(server, negotiate, parameters, token);
 
             Message setup = await ReceiveAsync(server, CmdSessionSetup, token);
@@ -1244,9 +1246,9 @@ internal static partial class ResponseBufferTests
                 sessionId: SessionId);
         }
 
-        internal async Task<SmbShare> MountAsync(CancellationToken token, uint ioLimit = MaxPayload)
+        internal async Task<SmbShare> MountAsync(CancellationToken token, uint ioLimit = MaxPayload, uint? writeLimit = null)
         {
-            SmbSession session = await EstablishSessionAsync(token, ioLimit);
+            SmbSession session = await EstablishSessionAsync(token, ioLimit, writeLimit);
             return await CompleteMountAsync(session.MountAsync("fixture", token), token);
         }
 

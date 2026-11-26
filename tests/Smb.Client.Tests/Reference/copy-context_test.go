@@ -152,10 +152,86 @@ func TestStandaloneCopyContexts(t *testing.T) {
 	})
 }
 
+func TestStandaloneCrossConnectionCopy(t *testing.T) {
+	const sourceData = "--abcdefghijklm"
+	sourceID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
+	destinationID := &w.FileId{Persistent: [8]byte{3}, Volatile: [8]byte{4}}
+	leftShare, left := mountCopyPeer(t, 5, 7)
+	rightShare, right := mountCopyPeer(t, 4, 3)
+
+	copyBetween := func(t *testing.T, sourceShare *smb.Share, reader net.Conn, destinationShare *smb.Share, writer net.Conn, readFrom bool) {
+		source := openCopyContextFile(sourceShare, reader, "source.bin", sourceID)
+		destination := openCopyContextFile(destinationShare, writer, "destination.bin", destinationID)
+		_, err := source.Seek(2, io.SeekStart)
+		check(err)
+		_, err = destination.Seek(3, io.SeekStart)
+		check(err)
+		result := beginContextCopy(func() (int64, error) {
+			if readFrom {
+				return destination.ReadFrom(source)
+			}
+			return source.WriteTo(destination)
+		})
+		read := func(offset int, size uint32) {
+			if offset == len(sourceData) {
+				serveResultRead(reader, sourceID, uint64(offset), size, "", erref.STATUS_END_OF_FILE)
+				return
+			}
+			end := offset + int(size)
+			if end > len(sourceData) {
+				end = len(sourceData)
+			}
+			serveResultRead(reader, sourceID, uint64(offset), size, sourceData[offset:end], 0)
+		}
+		write := func(offset uint64, data string) {
+			serveResultWrite(writer, destinationID, offset, data, uint32(len(data)), 0)
+		}
+
+		if readFrom {
+			read(2, 4)
+			read(6, 3)
+			write(3, "abcdefg")
+			read(9, 4)
+			read(13, 3) // Two bytes remain.
+			write(10, "hijklm")
+			read(15, 4)
+		} else {
+			read(2, 5)
+			write(3, "abc")
+			write(6, "de")
+			read(7, 5)
+			write(8, "fgh")
+			write(11, "ij")
+			read(12, 5) // Three bytes remain.
+			write(13, "klm")
+			read(15, 5)
+		}
+
+		got := <-result
+		if got.count != 13 || got.err != nil {
+			t.Fatalf("copy = %d, %v, want 13 bytes and no error", got.count, got.err)
+		}
+		checkOffsetPosition(t, source, 15)
+		checkOffsetPosition(t, destination, 16)
+		go serveCloseHandle(reader, sourceID, 0)
+		check(source.Close())
+		go serveCloseHandle(writer, destinationID, 0)
+		check(destination.Close())
+	}
+
+	t.Run("write-to", func(t *testing.T) { copyBetween(t, leftShare, left, rightShare, right, false) })
+	t.Run("read-from", func(t *testing.T) { copyBetween(t, rightShare, right, leftShare, left, true) })
+}
+
 func mountCopyContextPeer(t *testing.T) (*smb.Share, net.Conn) {
 	t.Helper()
+	return mountCopyPeer(t, 2, 2)
+}
+
+func mountCopyPeer(t *testing.T, readLimit, writeLimit uint32) (*smb.Share, net.Conn) {
+	t.Helper()
 	client, peer := deadlinePair(t)
-	go handshakeWithIOLimit(peer, 2)
+	go handshakeWithIOLimits(peer, readLimit, writeLimit)
 	dialer := deadlineDialer()
 	session, err := dialer.Dial(client)
 	check(err)
