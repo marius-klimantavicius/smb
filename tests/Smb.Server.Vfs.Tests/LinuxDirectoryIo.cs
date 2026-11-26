@@ -27,16 +27,7 @@ internal static class LinuxDirectoryIo
             foreach (long offset in new long[] { -1, 0, long.MaxValue })
             foreach (byte[] buffer in new byte[][] { [], [0xa5, 0xa5] })
             {
-                int bytesRead = 0;
-                Exception? readError = null;
-                try
-                {
-                    bytesRead = handle.Read(offset, buffer);
-                }
-                catch (Exception error)
-                {
-                    readError = error;
-                }
+                var (bytesRead, readError) = handle.ReadWithError(offset, buffer);
                 var write = handle.WriteWithResult(offset, buffer);
 
                 string request = $"closed={closed}, offset={offset}, size={buffer.Length}";
