@@ -1,0 +1,220 @@
+Windows redirector release recheck | 2026-11-26
+Managed 7e6e63cc643c981dcb82a84632df52e942ea2d4d
+Go d07dc723a2926177b4bc20c806d95cb2c3b1c70a
+.NET SDK 10.0.114 | Go 1.26.0 | QEMU 8.2.2 | Samba 4.22.10-r0
+Selected console and SMB metadata. Flow numbers are local to each case.
+The relay recorded headers and NTLM message types without retaining NTLM tokens.
+Samba signed file workflows are shown once per OS. The additional Samba probes
+primed the two addresses later used for the project-host retests.
+
+Windows Server 2022
+  ProductName      : Windows Server 2022 Datacenter Evaluation
+  CurrentBuild     : 20348
+  UBR              : 587
+  InstallationType : Server Core
+  FS-SMB1     False
+  RequireSecuritySignature  : False
+  EnableSecuritySignature   : True
+  EnableInsecureGuestLogons : True
+  RequireEncryption         : (unavailable)
+  BlockNTLM                 : (unavailable)
+  Smb2DialectMin            : (unavailable)
+  Smb2DialectMax            : (unavailable)
+
+  Offline Release
+    suite_exit=0 suite=Kerberos.CacheConsumer.Tests
+    suite_exit=0 suite=Kerberos.ConfigurationConsumer.Tests
+    suite_exit=0 suite=Kerberos.Tests
+    suite_exit=0 suite=Smb.Authentication.Tests
+    suite_exit=0 suite=Smb.Client.Tests
+    suite_exit=0 suite=Smb.Cryptography.Tests
+    suite_exit=0 suite=Smb.Host.Tests
+    suite_exit=0 suite=Smb.Server.Tests
+    suite_exit=0 suite=Smb.Server.Vfs.Tests
+    suite_exit=0 suite=Smb.Transport.Tests
+    suite_exit=0 suite=Smb.Wire.Tests
+
+Samba control on 10.0.2.102
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 response NEGOTIATE signed=False status=0x00000000 dialect=0x02ff security=0x0003 caps=0x00000007
+  TCP 1 response NEGOTIATE credits=1 security_buffer_bytes=74
+  TCP 1 request NEGOTIATE signed=False offers=0x0202,0x0210,0x0300,0x0302,0x0311 security=0x0001
+  TCP 1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000027
+  TCP 1 response NEGOTIATE credits=1 security_buffer_bytes=74
+  TCP 1 request SESSION_SETUP signed=False token=NTLMSSP-1 format=wrapped ntlm-flags=0xe2088297
+  TCP 1 response SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0xe28a8215
+  TCP 1 request SESSION_SETUP signed=False token=NTLMSSP-3 format=wrapped ntlm-flags=0xe2888215
+  TCP 1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  TCP 1 request TREE_CONNECT signed=True
+  TCP 1 response TREE_CONNECT signed=True status=0x00000000
+  TCP 1 request READ signed=True
+  TCP 1 response READ signed=True status=0x00000000
+  TCP 1 request WRITE signed=True
+  TCP 1 response WRITE signed=False status=0x00000103
+  TCP 1 response WRITE signed=True status=0x00000000
+  TCP 1 request FLUSH signed=True
+  TCP 1 response FLUSH signed=True status=0x00000000
+  TCP 1 request SET_INFO signed=True
+  TCP 1 response SET_INFO signed=True status=0x00000000
+  samba-prime-go exit=0, workflow=PASS
+  samba-prime-managed exit=0, workflow=PASS
+
+go-fresh on 10.0.2.100
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+  TCP 2 TCP_CONNECTED
+  TCP 2 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 2 request EOF
+  TCP 2 response EOF
+
+managed-fresh on 10.0.2.101
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+  TCP 2 TCP_CONNECTED
+  TCP 2 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 2 request EOF
+  TCP 2 response EOF
+
+go-reused on 10.0.2.103
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+
+managed-reused on 10.0.2.104
+  Windows System error 121 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+
+Final Samba, Go and managed share contents: seed.bin only.
+
+Windows Server 2025
+  ProductName      : Windows Server 2025 Standard Evaluation
+  CurrentBuild     : 26100
+  UBR              : 32230
+  InstallationType : Server Core
+  FS-SMB1     False
+  RequireSecuritySignature  : True
+  EnableSecuritySignature   : True
+  EnableInsecureGuestLogons : False
+  RequireEncryption         : False
+  BlockNTLM                 : False
+  Smb2DialectMin            : 0
+  Smb2DialectMax            : 65535
+
+  Offline Release
+    suite_exit=0 suite=Kerberos.CacheConsumer.Tests
+    suite_exit=0 suite=Kerberos.ConfigurationConsumer.Tests
+    suite_exit=0 suite=Kerberos.Tests
+    suite_exit=0 suite=Smb.Authentication.Tests
+    suite_exit=0 suite=Smb.Client.Tests
+    suite_exit=0 suite=Smb.Cryptography.Tests
+    suite_exit=0 suite=Smb.Host.Tests
+    suite_exit=0 suite=Smb.Server.Tests
+    suite_exit=0 suite=Smb.Server.Vfs.Tests
+    suite_exit=0 suite=Smb.Transport.Tests
+    suite_exit=0 suite=Smb.Wire.Tests
+
+Samba control on 10.0.2.102
+  Windows map_exit=0
+  Windows Dialect    : 3.0.2
+  Windows Signed     : True
+  Windows Encrypted  : False
+  Windows seed_verified=256
+  Windows file_verified=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+  Windows file_removed=True
+  Windows unmap_exit=0
+  Windows workflow=PASS
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 response NEGOTIATE signed=False status=0x00000000 dialect=0x02ff security=0x0003 caps=0x00000007
+  TCP 1 response NEGOTIATE credits=1 security_buffer_bytes=74
+  TCP 1 request NEGOTIATE signed=False offers=0x0202,0x0210,0x0300,0x0302,0x0311 security=0x0002
+  TCP 1 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000027
+  TCP 1 response NEGOTIATE credits=1 security_buffer_bytes=74
+  TCP 1 request SESSION_SETUP signed=False token=NTLMSSP-1 format=wrapped ntlm-flags=0xe2088297
+  TCP 1 response SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0xe28a8215
+  TCP 1 request SESSION_SETUP signed=False token=NTLMSSP-3 format=wrapped ntlm-flags=0xe2888215
+  TCP 1 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+  TCP 1 request TREE_CONNECT signed=True
+  TCP 1 response TREE_CONNECT signed=True status=0x00000000
+  TCP 1 request READ signed=True
+  TCP 1 response READ signed=True status=0x00000000
+  TCP 1 request WRITE signed=True
+  TCP 1 response WRITE signed=False status=0x00000103
+  TCP 1 response WRITE signed=True status=0x00000000
+  TCP 1 request FLUSH signed=True
+  TCP 1 response FLUSH signed=False status=0x00000103
+  TCP 1 response FLUSH signed=True status=0x00000000
+  TCP 1 request SET_INFO signed=True
+  TCP 1 response SET_INFO signed=True status=0x00000000
+  samba-prime-go exit=0, workflow=PASS
+  samba-prime-managed exit=0, workflow=PASS
+
+go-fresh on 10.0.2.100
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+  TCP 2 TCP_CONNECTED
+  TCP 2 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 2 request EOF
+  TCP 2 response EOF
+
+managed-fresh on 10.0.2.101
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+  TCP 2 TCP_CONNECTED
+  TCP 2 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 2 request EOF
+  TCP 2 response EOF
+
+go-reused on 10.0.2.103
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+
+managed-reused on 10.0.2.104
+  Windows System error 64 has occurred.
+  Windows map_exit=2
+  TCP 1 TCP_CONNECTED
+  TCP 1 request SMB_COM_NEGOTIATE NT LM 0.12,SMB 2.002,SMB 2.???
+  TCP 1 request EOF
+  TCP 1 response EOF
+
+Final Samba, Go and managed share contents: seed.bin only.
+
+Loopback direct NEGOTIATE comparison with the same managed host build
+  PASS 18 exchanges, 6 matched pairs and 6 required-signing controls

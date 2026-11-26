@@ -1,5 +1,93 @@
 # Native Windows SMB client
 
+## Release recheck at `7e6e63c`
+
+Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230
+ran all 11 self-contained `win-x64` Release test executables from
+`7e6e63cc643c981dcb82a84632df52e942ea2d4d`. Both guests passed every
+executable. The 2025 overlay used the runbook's base disk. The 2022 overlay
+used an independent full copy of the runbook's base disk from November 21
+because the shared guest was running. The guest authentication, SMB dialect
+and signing settings were left as found. [Release console and wire excerpts](windows-native-7e6e63c.txt)
+
+For this recheck the two project hosts used their default SMB 3.0.2 ceiling,
+signing enabled, encryption optional, and the same synthetic NTLM account.
+The Samba 4.22.10 control required signing, used the same ceiling and account,
+and disabled multichannel to keep the redirector on the forwarded endpoint.
+
+| Fixture | Server 2022 | Server 2025 | Last completed stage |
+| --- | --- | --- | --- |
+| Pinned Go `d07dc723`, fresh and Samba-primed addresses | System error 121 | System error 64 | TCP connect. The initial multi-protocol negotiate went unanswered. |
+| Managed `7e6e63c`, fresh and Samba-primed addresses | System error 121 | System error 64 | TCP connect. The initial multi-protocol negotiate went unanswered. |
+| Samba 4.22.10, signing required | Passed | Passed | Signed SMB 3.0.2 NTLM authentication, tree connect, 256-byte seed read, 4,096-byte write, flush and verified readback, deletion and unmap. |
+
+Both guests had the SMB1 feature disabled and used the SMB1-format
+`SMB_COM_NEGOTIATE` wrapper at all project-host addresses. Samba answered
+with the SMB2 wildcard `0x02ff` and then negotiated `0x0302`. The project
+hosts reproduced the upstream negotiation gap and stalled before
+`SESSION_SETUP`. The earlier run below observed direct SMB2 negotiation
+on reused addresses with a different dialect policy. The separate loopback
+replay passed all 18 direct SMB2 exchanges, including six matched pairs
+with server GUIDs normalized. Native signed file serving remains open.
+[Matched direct SMB2 replay](windows-direct-negotiate.md)
+
+### Reproduce the recheck
+
+Use the [VM runbook](/mnt/storage/VM.md) and
+[PowerShell probe](windows-native-probe.ps1). Create the overlays on
+inactive backing disks with `qemu-img create -f qcow2 -F qcow2 -b "$base" "$overlay"`.
+The 2022 fallback was the standalone disk at
+`/mnt/storage/containers/vsmb-standalone/root-fZoFeDd1/system.qcow2`.
+Use QEMU user networking with
+`restrict=on,ipv6=off`, per-guest SSH forwards, and guest TCP 445 forwards
+with metadata logging as described below. Keep the 2025 firmware variables in
+a private copy.
+
+Build the managed host and publish the test executables from the tested
+revision. Use a disposable source export for publishing because restoring the
+Windows RID updates the package lock files.
+
+```sh
+dotnet build src/Smb.Host/Smb.Host.csproj -c Release -p:RestoreLockedMode=true
+for project in tests/*.Tests/*.csproj; do
+    suite=$(basename "$project" .csproj)
+    dotnet publish "$project" -c Release -r win-x64 --self-contained true \
+        --artifacts-path "$run/build" -o "$run/cd/$suite" || exit 1
+done
+xorriso -as mkisofs -quiet -J -R -V SMBPORTCHECK -o "$run/suites.iso" "$run/cd"
+```
+
+Mount the ISO as a read-only virtual CD, use `Get-Volume` to find
+`SMBPORTCHECK`, and launch each suite's `.exe` from its matching directory.
+Run the executables from a writable working directory such as `$env:TEMP`.
+Start the two Linux fixtures in separate shells and run the direct SMB2
+comparison as a separate loopback check.
+
+```sh
+export GOTOOLCHAIN=go1.26.0 GOWORK=off
+pin=github.com/sonroyaalmerol/go-smb-server@v0.2.1-0.20260715123731-d07dc723a292
+upstream=$(go mod download -json "$pin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')
+(cd "$upstream" && go build -mod=readonly -o "$run/go-default" ./examples/ntlm-auth)
+"$run/go-default" --addr 127.0.0.1:0 --dir "$go_share"
+dotnet src/Smb.Host/bin/Release/net10.0/Smb.Host.dll ntlm-auth --addr 127.0.0.1:0 --dir "$managed_share"
+python3 tests/Smb.Server.Tests/compare-native-negotiate.py src/Smb.Host/bin/Release/net10.0/Smb.Host.dll
+```
+
+Map `10.0.2.100` to Go and `10.0.2.101` to the managed host. Run the
+Samba control on `10.0.2.102` through `10.0.2.104` first and stop Samba
+before routing `10.0.2.103` to Go and `10.0.2.104` to the managed host.
+The Samba fixture used the pinned Alpine image and packages from
+[the dialect matrix](../../tests/Smb.Client.Tests/Reference/dialect-matrix.md),
+with the share, seed and signing configuration below. Run the probe with
+a unique `-Tag` for each mapping and use `-SeedIsZero 1` for Samba or
+`0` for the project hosts.
+
+```powershell
+.\windows-native-probe.ps1 -Endpoint 10.0.2.102 -User 'WORKGROUP\alice' -Password secret -Tag samba -SeedIsZero 1
+```
+
+## Original native probes
+
 Windows Server 2022 build 20348.587 and Server 2025 build 26100.32230 ran the same native share probe against Go `d07dc723`, C# Release `4618261`, and Samba 4.22.10. Both guests were Server Core. Each used a disposable qcow2 overlay and a restricted QEMU network with explicit TCP 445 forwards to loopback fixtures. [VM runbook](/mnt/storage/VM.md) · [Console and protocol log](windows-native.txt)
 
 | Fixture | Server 2022 | Server 2025 | Last successful stage |
