@@ -42,9 +42,15 @@ func main() {
 	for _, fixture := range []scenario{
 		{"small-close-error", 1, 3, []int{3, eof}, erref.STATUS_ACCESS_DENIED},
 		{"exact-small", 1, 600, []int{600, eof}, 0},
+		{"below-minimum-window", 1, 510, []int{eof}, 0},
+		{"at-minimum-window", 1, 511, []int{eof}, 0},
+		{"above-minimum-window", 1, 512, []int{eof}, 0},
 		{"empty", 1, 0, []int{eof}, 0},
 		{"growth", 1, 0, []int{0, full, full, full, 2, eof}, 0},
 		{"page-growth", 1, 32750, []int{full, eof}, 0},
+		{"at-credit-boundary", 2, credit - 1, []int{eof}, 0},
+		{"above-credit-boundary-one-credit", 1, credit, []int{3, eof}, 0},
+		{"above-credit-boundary-two-credits", 2, credit, []int{3, eof}, 0},
 		{"large-exact-with-credit-trimming", 8, mebibyte + 17, []int{full, full, 17, eof}, 0},
 		{"multi-chunk-eof", 16, mebibyte + 17, []int{full, eof, eof}, 0},
 		{"size-overflow", 1, math.MaxInt64, []int{2, eof}, 0},
@@ -105,16 +111,21 @@ func handshakeWithIOLimit(conn net.Conn, limit uint32) {
 	setup := receive(conn, w.SMB2_SESSION_SETUP)
 	initial, err := spnego.DecodeNegTokenInit(w.SessionSetupRequestDecoder(setup.Data()).SecurityBuffer())
 	check(err)
-	challenge, err := ntlm.NewServer("FIXTURE").Challenge(initial.MechToken)
+	acceptor := ntlm.NewServer("FIXTURE")
+	acceptor.AddAccount("local", "synthetic")
+	challenge, err := acceptor.Challenge(initial.MechToken)
 	check(err)
 	token, err := spnego.EncodeNegTokenResp(1, spnego.NlmpOid, challenge, nil)
 	check(err)
 	reply(conn, setup, 1, erref.STATUS_MORE_PROCESSING_REQUIRED, &w.SessionSetupResponse{
-		PacketHeader: w.PacketHeader{SessionId: 13}, SessionFlags: w.SMB2_SESSION_FLAG_IS_GUEST,
+		PacketHeader:   w.PacketHeader{SessionId: 13},
 		SecurityBuffer: token,
 	})
-	reply(conn, receive(conn, w.SMB2_SESSION_SETUP), 1, 0,
-		&w.SessionSetupResponse{SessionFlags: w.SMB2_SESSION_FLAG_IS_GUEST})
+	setup = receive(conn, w.SMB2_SESSION_SETUP)
+	authenticate, err := spnego.DecodeNegTokenResp(w.SessionSetupRequestDecoder(setup.Data()).SecurityBuffer())
+	check(err)
+	check(acceptor.Authenticate(authenticate.ResponseToken))
+	reply(conn, setup, 1, 0, &w.SessionSetupResponse{})
 	reply(conn, receive(conn, w.SMB2_TREE_CONNECT), 1, 0, &w.TreeConnectResponse{
 		PacketHeader: w.PacketHeader{TreeId: 17}, ShareType: w.SMB2_SHARE_TYPE_DISK,
 	})
@@ -123,7 +134,12 @@ func handshakeWithIOLimit(conn net.Conn, limit uint32) {
 func serveReadFile(conn net.Conn, fixture scenario) []string {
 	now := &w.Filetime{}
 	fileID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
-	reply(conn, receive(conn, w.SMB2_CREATE), fixture.credits, 0, &w.CreateResponse{
+	open := receive(conn, w.SMB2_CREATE)
+	create := w.CreateRequestDecoder(open.Data())
+	if create.DesiredAccess() != w.GENERIC_READ || create.CreateDisposition() != w.FILE_OPEN {
+		panic("expected a read-only open of the existing file")
+	}
+	reply(conn, open, fixture.credits, 0, &w.CreateResponse{
 		EndofFile: fixture.size, FileId: fileID,
 		CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
 	})

@@ -147,13 +147,24 @@ GOTOOLCHAIN=go1.26.0 go run ./cmd/client-constants csharp > "$port_root/src/Smb.
 
 ## Pinned Go whole-file read vectors
 
-`Reference/read-file.tsv` records READ offsets, lengths, and credit charges from `Share.ReadFile` running against a scripted peer. It also records the result and hash of the returned bytes, including partial data on errors. The managed loopback test replays the peer replies and compares both the requests and the API results. Regenerate the vectors from the same checkout with Go 1.26.0 on linux/amd64.
+`Reference/read-file.tsv` records READ offsets, lengths, and credit charges from `Share.ReadFile` running against a scripted SMB 2.1 peer. Both peers verify synthetic NTLM credentials and check that the client opens the existing file for reading. The managed loopback test replays the peer replies and compares requests, return values, and the hash of returned bytes, including partial data on errors.
+
+Run the Go comparisons from a disposable copy of the pinned go-smb2 v1.1.0 module.
 
 ```sh
 mkdir -p cmd/read-file-vectors
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" cmd/read-file-vectors/main.go
-GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > "$port_root/tests/Smb.Client.Tests/Reference/read-file.tsv"
+GOARCH=386 CGO_ENABLED=0 GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > read-file-386.tsv
+GOARCH=amd64 CGO_ENABLED=0 GOTOOLCHAIN=go1.26.0 go run ./cmd/read-file-vectors > read-file-amd64.tsv
+cmp read-file-386.tsv read-file-amd64.tsv
+cmp read-file-386.tsv "$port_root/tests/Smb.Client.Tests/Reference/read-file.tsv"
 ```
+
+On 2026-11-26, Go 1.26.0 on Linux 386 and amd64 produced identical traces for all 35 READs across 16 cases. .NET 10.0.14 matched them in a self-contained Windows x86 process under a disposable Wine 10.0 prefix and on Linux x64.
+
+With advertised sizes of 510, 511, and 512 bytes, the first READ lengths were 512, 512, and 513 bytes. A 65,535-byte advertisement used one credit for 65,536 bytes even with two credits available. A 65,536-byte advertisement produced first READs of 65,536 bytes with one credit and 65,537 bytes with two credits. Both then requested 65,534 bytes at offset 3. The signed-overflow fixture advertised `Int64.MaxValue` and sent 512- and 510-byte READs at offsets 0 and 2.
+
+The native capacity boundary used a separate allocation-free check. The Go probe compiled the `intSize` and `maxInt` constants and the sizing statements from `Share.ReadFile` before `make`, with the file size supplied as an `int64`. The managed runner calls its production sizing helper directly. These checks sent zero SMB requests. On 32-bit, the capacity is 2,147,483,646 for size 2,147,483,645 and caps at 2,147,483,647 for sizes 2,147,483,646 through `Int64.MaxValue - 1`. Before this fix, the managed x86 check returned 2,147,483,648 at size 2,147,483,647. Both runtimes add the EOF byte before applying the 512-byte minimum and the native cap. The separate managed excessive-hint regression also sends two 65,536-byte READs with one credit at size `Int64.MaxValue - 1`, using a small returned payload. [Wire traces](Reference/read-file.tsv) · [Managed checks](ResponseBufferTests.cs)
 
 ## Pinned Go file close
 

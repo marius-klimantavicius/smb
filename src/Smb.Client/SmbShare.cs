@@ -576,8 +576,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
         try
         {
-            // The extra byte is for the EOF probe. Go's signed addition can wrap to a small initial window.
-            long capacity = Math.Max(unchecked(file.InitialStat.Size + 1), 512L);
+            long capacity = GetInitialReadFileCapacity(file.InitialStat.Size);
             while (true)
             {
                 if (completed == capacity)
@@ -597,6 +596,12 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             await file.TryCloseAsync().ConfigureAwait(false);
         }
+    }
+
+    internal static long GetInitialReadFileCapacity(long size)
+    {
+        // Add the EOF probe before clamping to Go's native int range. Signed overflow falls back to 512.
+        return Math.Clamp(unchecked(size + 1), 512L, nint.MaxValue);
     }
 
     private static long GrowReadFileCapacity(int capacity)

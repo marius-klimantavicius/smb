@@ -21,6 +21,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(token => TestCancelReadAsync(statusPending: true, token),
             $"{nameof(TestCancelReadAsync)} with STATUS_PENDING");
         await RunScenarioAsync(TestShareReadFileReferenceAsync);
+        TestShareReadFileCapacity();
         await RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);
         await RunScenarioAsync(TestShareCleanupAsync);
         await RunScenarioAsync(TestCancelDuringFlushAsync);
@@ -261,7 +262,11 @@ internal static partial class ResponseBufferTests
             SmbShare share = await peer.MountAsync(token);
             const string name = "remote.bin";
             Task<byte[]> read = share.ReadFileAsync(name, token);
-            await peer.RespondCreateAsync(token, advertisedSize, creditBalance);
+            Message open = await peer.ReceiveAsync(CmdCreate, token);
+            ClientCreateRequest create = ClientRequestWire.DecodeCreate(open.Body);
+            if (create.Name != name || create.DesiredAccess != ClientFileWire.GenericRead || create.CreateDisposition != FileOpen)
+                throw new InvalidOperationException($"{scenario} did not open the existing file for reading.");
+            await peer.RespondCreateAsync(open, token, advertisedSize, creditBalance);
             string[] reads = fixture[4].Split(',');
             for (int i = 0; i < reads.Length; i++)
             {
@@ -310,6 +315,27 @@ internal static partial class ResponseBufferTests
             string digest = Convert.ToHexStringLower(SHA256.HashData(contents.Span));
             if (result != fixture[7] || contents.Length != expectedLength || digest != fixture[6])
                 throw new InvalidOperationException($"{scenario} did not return the reference data and error.");
+        }
+    }
+
+    private static void TestShareReadFileCapacity()
+    {
+        const long max32 = int.MaxValue;
+        bool is32Bit = IntPtr.Size == 4;
+        (long Size, long Capacity)[] cases =
+        [
+            (max32 - 2, max32 - 1),
+            (max32 - 1, max32),
+            (max32, is32Bit ? max32 : max32 + 1),
+            (max32 + 1, is32Bit ? max32 : max32 + 2),
+            (long.MaxValue - 1, is32Bit ? max32 : long.MaxValue),
+            (long.MaxValue, 512),
+        ];
+        foreach (var (size, expected) in cases)
+        {
+            long capacity = SmbShare.GetInitialReadFileCapacity(size);
+            if (capacity != expected)
+                throw new InvalidOperationException($"Expected {expected} for size {size} in a {IntPtr.Size * 8}-bit process, got {capacity}.");
         }
     }
 
