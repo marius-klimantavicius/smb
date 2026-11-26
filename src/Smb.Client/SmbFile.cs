@@ -180,7 +180,7 @@ public sealed partial class SmbFile : Stream
                     new(0, (uint)amount, unchecked((ulong)(offset + sent)), fileId, 0, 0, 0, 0, 0, default, default), default);
                 uint count = await share.ExchangeFileAsync(CmdWrite, packet, cancellation,
                     static response => ClientResponseWire.DecodeWrite(response.Accept(CmdWrite).Span).Count, amount,
-                    writeBuffer: buffer.Slice(sent, amount))
+                    writeBuffer: buffer.Slice(sent, amount), dataHandle: this)
                     .ConfigureAwait(false);
                 // The Go-style APIs retry a successful zero-byte write at the same offset.
                 if (count > U32(packet.Body()[4..]) || (count == 0 && !retryEmptyWrite))
@@ -742,7 +742,7 @@ public sealed partial class SmbFile : Stream
                     {
                         response.Accept(CmdRead);
                         return response.ReadLength;
-                    }, amount, readBuffer: destination).ConfigureAwait(false);
+                    }, amount, readBuffer: destination, dataHandle: this).ConfigureAwait(false);
                 }
                 catch (SmbResponseException error) when (error.Status == StatusEndOfFile && (!rawErrors || count != 0))
                 {
@@ -766,6 +766,13 @@ public sealed partial class SmbFile : Stream
     {
         if (MaxTransactSize < payloadSize)
             throw new SmbInternalException($"payload size {payloadSize} exceeds max transact size {MaxTransactSize}");
+    }
+
+    // Go takes the READ/WRITE file ID after borrowing the credits for each chunk.
+    internal void ClearClosedDataFileId(Span<byte> body)
+    {
+        if (state != HandleState.Open)
+            body.Slice(ClientRequestWire.DataFileIdOffset, 16).Clear();
     }
 
     private WireId GetFileId(bool allowClosed)

@@ -57,6 +57,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestSeekAndSyncAsync);
         await RunScenarioAsync(TestFileCloseAsync);
         await RunScenarioAsync(TestFileCloseDuringReadAsync);
+        await RunScenarioAsync(TestCloseBetweenIoChunksAsync);
         await RunScenarioAsync(TestAbandonedFilesAsync);
         await RunScenarioAsync(TestFileMetadataAfterCloseAsync);
         await RunScenarioAsync(TestDialTransportOwnershipAsync);

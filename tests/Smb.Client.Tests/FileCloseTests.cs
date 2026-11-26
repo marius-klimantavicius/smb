@@ -135,6 +135,98 @@ internal static partial class ResponseBufferTests
             IsPath(error, file, "read", cause => cause is SmbResponseException { Status: StatusInvalidHandle });
     }
 
+    private static async Task TestCloseBetweenIoChunksAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+        foreach (bool closed in new[] { true, false })
+        {
+            SmbFile reader = await OpenAsync();
+            byte[] buffer = "...."u8.ToArray();
+            var reading = reader.ReadWithResultAsync(buffer, token);
+            Message first = await peer.ReceiveReadAsync(1, 2, token);
+            await CloseAsync(reader, closed);
+            await peer.RespondReadAsync(first, "bc"u8.ToArray(), token);
+            WireId nextId = closed ? default : Peer.FileId;
+            Message second = await peer.ReceiveReadAsync(3, 2, token, nextId);
+            if (closed)
+            {
+                await peer.RespondErrorAsync(second, StatusInvalidHandle, token);
+                Check(await reading, 0, error => IsPath(error, reader, "read", IsInvalidHandle));
+            }
+            else
+            {
+                await peer.RespondReadAsync(second, "de"u8.ToArray(), token);
+                Check(await reading, 4);
+            }
+            if (!buffer.AsSpan().SequenceEqual(closed ? "bc.."u8 : "bcde"u8))
+                throw new InvalidOperationException("Chunked READ lost completed bytes.");
+            if (await reader.SeekAsync(0, SeekOrigin.Current, token) != (closed ? 1 : 5))
+                throw new InvalidOperationException("Unexpected position after chunked READ.");
+            if (!closed)
+                await CloseAsync(reader, true);
+            await reader.DisposeAsync();
+
+            SmbFile writer = await OpenAsync();
+            var writing = writer.WriteWithResultAsync("WXYZ"u8.ToArray(), token);
+            first = await peer.ReceiveWriteAsync(1, "WX"u8.ToArray(), token);
+            await CloseAsync(writer, closed);
+            await peer.RespondAsync(first, ClientResponseWire.EncodeWrite(2, 0), token);
+            second = await peer.ReceiveWriteAsync(3, "YZ"u8.ToArray(), token, nextId);
+            if (closed)
+            {
+                await peer.RespondErrorAsync(second, StatusInvalidHandle, token);
+                Check(await writing, -1, error => IsPath(error, writer, "write", IsInvalidHandle));
+            }
+            else
+            {
+                await peer.RespondAsync(second, ClientResponseWire.EncodeWrite(2, 0), token);
+                Check(await writing, 4);
+            }
+            if (await writer.SeekAsync(0, SeekOrigin.Current, token) != (closed ? 0 : 5))
+                throw new InvalidOperationException("Unexpected position after chunked WRITE.");
+            if (!closed)
+                await CloseAsync(writer, true);
+            await writer.DisposeAsync();
+        }
+
+        // The second positional operation has started but cannot send until the first returns its credit.
+        await using SmbFile file = await OpenAsync();
+        var active = file.ReadAtWithResultAsync(new byte[1], 0, token);
+        Message held = await peer.ReceiveReadAsync(0, 1, token);
+        var queued = file.WriteAtWithResultAsync(new byte[] { 1 }, 0, token);
+        Task close = file.CloseAsync(token);
+        Message closeRequest = await peer.ReceiveAsync(CmdClose, token);
+        await peer.RespondAsync(closeRequest, Peer.EncodeBody(new CloseResponse().Append), token, creditGrant: 0);
+        await close;
+        await peer.RespondReadAsync(held, [1], token);
+        Check(await active, 1);
+        Message released = await peer.ReceiveWriteAsync(0, [1], token, default(WireId));
+        await peer.RespondErrorAsync(released, StatusInvalidHandle, token);
+        Check(await queued, -1, error => IsPath(error, file, "write", IsInvalidHandle));
+
+        async Task<SmbFile> OpenAsync()
+        {
+            var opening = share.OpenFileAsync("chunked", FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
+            await peer.RespondCreateAsync(token);
+            SmbFile result = await opening;
+            result.Position = 1;
+            return result;
+        }
+
+        async Task CloseAsync(SmbFile target, bool succeeds)
+        {
+            Task attempt = target.CloseAsync(token);
+            await peer.RespondCloseAsync(token, succeeds ? StatusSuccess : StatusAccessDenied);
+            if (succeeds)
+                await attempt;
+            else
+                await ExpectPathErrorAsync(attempt, "close", "chunked", error => error is UnauthorizedAccessException);
+        }
+
+        static bool IsInvalidHandle(Exception? cause) => cause is SmbResponseException { Status: StatusInvalidHandle };
+    }
+
     private static async Task TestAbandonedFilesAsync(CancellationToken token)
     {
         await using Peer peer = await Peer.CreateAsync(token);

@@ -82,9 +82,11 @@ internal static class ClientRequestWire
         WriteCreateContexts(bytes, 56 + nameLength, 48, contexts);
     }
 
+    internal const int DataFileIdOffset = 16;
+
     internal static byte[] EncodeRead(ClientReadRequest fields, ReadOnlySpan<byte> channelInformation)
     {
-        byte[] packet = ClientFileWire.WithId(49, 48 + Math.Max(1, channelInformation.Length), 16, fields.FileId);
+        byte[] packet = ClientFileWire.WithId(49, 48 + Math.Max(1, channelInformation.Length), DataFileIdOffset, fields.FileId);
         Span<byte> bytes = packet.Body();
         bytes[2] = fields.Padding;
         bytes[3] = fields.Flags;
@@ -116,7 +118,7 @@ internal static class ClientRequestWire
 
     internal static byte[] EncodeWritePrefix(ClientWriteRequest fields, ReadOnlySpan<byte> channelInformation)
     {
-        byte[] packet = ClientFileWire.WithId(49, 48 + channelInformation.Length, 16, fields.FileId);
+        byte[] packet = ClientFileWire.WithId(49, 48 + channelInformation.Length, DataFileIdOffset, fields.FileId);
         Span<byte> bytes = packet.Body();
         Put16(bytes[2..], checked((ushort)packet.Length));
         Put32(bytes[4..], fields.Length);
