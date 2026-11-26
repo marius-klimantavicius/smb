@@ -66,6 +66,42 @@ python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
 
 For an exploratory run, use `--matrix` on its own. `--managed-revision` defaults to `HEAD` and selects a committed revision. The recorder exits successfully when it collects all cases. Run `--verify-capture` on its JSON to review per-case differences from the baseline, including changes that fix inherited failures.
 
+## Session setup and tree connect at SMB 2.0.2, 2.1 and 3.1.1
+
+At managed revision `5a3f19ba7543522a8a0fb755f69ad298e6b0153c`, the full matrix again recorded 56 passes, eight LOGOFF failures, 17 client-side SESSION_SETUP failures, 15 signed TREE_CONNECT denials and two TREE_CONNECT EOFs. The handshake audit covered all 54 cases at these three dialects, including 20 passing Samba controls. Each project host, proxy and published Samba port used a dynamically allocated loopback port.
+
+Both clients advertised `0x00000044` (large MTU and encryption) and sent zero SESSION_SETUP capabilities in both legs. At SMB 3.1.1 both offered SHA-512 with a 32-byte salt and AES-128-GCM followed by AES-128-CCM. The first stable difference from Samba came from the servers' NEGOTIATE replies. The managed host matched pinned Go for the shared policies.
+
+| NEGOTIATE response | Pinned Go and managed host | Samba 4.22.10 |
+| --- | --- | --- |
+| SMB 2.0.2 capabilities | `0x00000004` | `0x00000001` |
+| SMB 2.1 and ordinary or signing-required SMB 3.1.1 capabilities | `0x00000004` | `0x00000007` |
+| Encryption-required SMB 3.1.1 capabilities | `0x00000044` | `0x00000007`, with AES-128-CCM in the cipher context |
+| SMB 3.1.1 SHA-512 context | Zero-byte salt, following the cipher context when present | 32-byte salt, preceding the cipher context when present |
+| NEGOTIATE security token | Empty | 74 bytes |
+
+The NTLMv2 proof independently verified on all 54 connections. Both project hosts returned the same 23-byte final SPNEGO response with accept-completed and the NTLM mechanism. Samba returned a 29-byte accept-completed response with a mechanism-list MIC. The project hosts also set the encryption flag on the intermediate challenge in the required-encryption profile. Samba first set it on the final success. These response differences are shared with pinned Go. The cryptographic check identifies the server's final SESSION_SETUP signature as the first difference that stops the managed client. [Go negotiation and session setup](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/dispatch.go) · [Managed negotiation and session setup](../../../src/Smb.Server/ServerCommands.cs#L98)
+
+| Dialect and command | Pinned Go and managed host | Samba control |
+| --- | --- | --- |
+| SMB 2.0.2 and 2.1 final SESSION_SETUP | Signature matches SMB 3.0 AES-CMAC | Signature matches HMAC-SHA256 with the NTLM session key |
+| SMB 3.1.1 final SESSION_SETUP | Signature matches SMB 3.0 AES-CMAC | Signature matches AES-CMAC with the SMB 3.1.1 transcript-derived key |
+| Plaintext TREE_CONNECT | Pinned Go client signs with the negotiated dialect's key. Both servers reply `STATUS_ACCESS_DENIED` with an SMB 3.0 AES-CMAC signature. | Both clients' requests and Samba's success replies verify with the negotiated dialect's key. |
+| Encryption-required SMB 3.1.1 TREE_CONNECT | Both Go-client requests authenticate with the transcript-derived client-to-server AES-128-CCM key. Each server closes the connection before replying. | Both clients' requests and Samba's replies authenticate with the transcript-derived AES-128-CCM keys for their directions. |
+
+Both project servers install SMB 3.0 signing and cipher keys after authentication, independently of the negotiated dialect. At SMB 3.1.1 they accumulate a SHA-512 transcript starting at the digest of the empty string, and their key derivation does not consume it. The audit used a zero-filled 64-byte starting value and hashed the two NEGOTIATE messages, the first SESSION_SETUP request and challenge, and the final SESSION_SETUP request. The resulting key verified the Samba final response and the available SMB 3.1.1 tree signatures or transforms. In the encryption-required cases, the Go client's TREE_CONNECT matched the SMB 3.1.1 cipher key alone while both project servers opened transforms with the SMB 3.0 key. [Managed key selection](../../../src/Smb.Server/ServerCommands.cs#L190) · [MS-SMB2 negotiate hash](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/3b29f3af-86f9-4962-8cf3-43471cb59363) · [MS-SMB2 session key and signature rules](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/5ed93f06-a1d2-4837-8954-fa8b833c2654)
+
+The managed client verifies the final SESSION_SETUP signature using the negotiated dialect before enabling the session. Pinned Go enables receive-side verification after consuming the final SESSION_SETUP response, so it first surfaces the server mismatch on the tree request. In the plaintext cases the client also rejects the denial's mismatched signature. The server's key selection is inherited and the managed client's earlier failure comes from its final-response verification. [Managed client setup](../../../src/Smb.Client/ClientConnection.cs#L92) · [Pinned Go client setup](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L216) · [Pinned Go receive loop](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L523)
+
+The optional audit used Python 3.12.3 with `cryptography` 41.0.7 and OpenSSL 3.0.13 with its legacy provider for the disposable fixture's NTLM credential. The JSON records negotiated fields and which calculations matched. The observer keeps the handshake frames and keys in memory for the fixture connection. [Audit implementation](handshake_audit.py)
+
+```sh
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+  --matrix /tmp/smb-handshake-audit --verify --handshake-audit --managed-revision 5a3f19b
+python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
+  --verify-capture /tmp/smb-handshake-audit/dialect-matrix.json
+```
+
 ## Integrated client credit verification
 
 At `23b57be9b7c35cf09bf58507ab0b08254e76868c`, the live and saved-capture verifiers passed all 98 cases. Every case matched the `36bc1f3` capture, including the completed stages, first error, byte count and SHA-256, wire summary, and empty share. All 36 Samba cases passed. Across the three hosts, 56 completed through LOGOFF, eight verified the bytes and cleaned up before the inherited LOGOFF failure, and 34 stopped during setup or tree connect. Reproduce with the matrix command above using `--managed-revision 23b57be` and a new output directory. [Previous integrated run](../../../docs/release-checklist.md#open-release-gates)

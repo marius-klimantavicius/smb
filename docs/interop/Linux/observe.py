@@ -91,7 +91,7 @@ def observe(frame, direction, counts, emit=None):
         pos += next_command
 
 
-async def proxy(client_in, client_out, host, port, label=None, emit=None):
+async def proxy(client_in, client_out, host, port, label=None, emit=None, inspect_frame=None):
     counts = Counter()
 
     async def forward(reader, writer, direction):
@@ -100,6 +100,8 @@ async def proxy(client_in, client_out, host, port, label=None, emit=None):
                 header = await reader.readexactly(4)
                 frame = await reader.readexactly(int.from_bytes(header[1:], "big"))
                 observe(frame, direction, counts, emit)
+                if inspect_frame is not None:
+                    inspect_frame(direction, frame)
                 writer.write(header + frame)
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):

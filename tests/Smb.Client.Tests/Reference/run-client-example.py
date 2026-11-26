@@ -5,6 +5,7 @@ import argparse
 import asyncio
 from collections import Counter
 from contextlib import contextmanager
+from functools import partial
 import hashlib
 import io
 import json
@@ -33,6 +34,7 @@ FIXTURE = Path(__file__).resolve().parent
 REPO = FIXTURE.parents[2]
 PACKAGES = ["Smb.Authentication", "Smb.Cryptography", "Smb.Transport", "Smb.Wire", "Smb.Client"]
 DIALECTS = ("0202", "0210", "0300", "0302", "0311")
+AUDITED_DIALECTS = ("0202", "0210", "0311")
 POLICIES = ("ordinary", "client-signing", "server-signing", "encryption")
 STAGES = ("dial", "mount", "create", "write", "seek", "read", "close", "delete", "unmount", "logoff", "complete")
 PAYLOAD = b"Hello world!"
@@ -153,6 +155,19 @@ def wire_counts(entries):
     return counts
 
 
+def expected_handshake_protection(host, dialect, policy, outcome):
+    dialect_signature = ["SMB 3.1.1 AES-CMAC" if dialect == "0311" else "HMAC-SHA256"]
+    server_signature = dialect_signature if host == "samba" else ["SMB 3.0 AES-CMAC"]
+    protection = {"final_setup_signatures": server_signature}
+    if policy == "encryption" and outcome in ("eof", "pass"):
+        protection["tree_request_ccm_keys"] = ["SMB 3.1.1"]
+        if outcome == "pass":
+            protection["tree_response_ccm_keys"] = ["SMB 3.1.1"]
+    elif outcome in ("tree", "pass"):
+        protection.update(tree_request_signatures=dialect_signature, tree_response_signatures=server_signature)
+    return protection
+
+
 def verify_matrix(report):
     if not isinstance(report, dict) or not isinstance(report.get("cases"), list):
         raise ValueError("expected a matrix report with a cases list")
@@ -202,6 +217,17 @@ def verify_matrix(report):
         for direction, description in sorted(wanted_wire.keys() | observed_wire.keys()):
             key = direction, description
             compare(f"{label} wire {direction} {description}", wanted_wire[key], observed_wire[key])
+        if report.get("handshake_audit") and case["dialect"] in AUDITED_DIALECTS:
+            audit = case.get("handshake_audit")
+            if not isinstance(audit, dict):
+                differences.append(f"{label}: missing handshake audit")
+                continue
+            if "error" in audit:
+                differences.append(f"{label} handshake audit: {audit['error']}")
+                continue
+            wanted = expected_handshake_protection(case["host"], case["dialect"], case["policy"], outcome)
+            observed = {key: value for key, value in audit.items() if key.endswith(("_signatures", "_ccm_keys"))}
+            compare(f"{label} handshake protection", wanted, observed)
 
     for identity in sorted(expected.keys() - seen):
         differences.append(f"{'/'.join(identity)}: missing case")
@@ -217,6 +243,9 @@ def verify_matrix(report):
           f"{outcomes['pass']} completed through logoff. Reproduced {outcomes['setup']} expected failures at "
           f"session setup, {outcomes['tree']} signature errors and {outcomes['eof']} EOFs at tree connect, "
           f"and {outcomes['logoff']} failures at logoff.")
+    if report.get("handshake_audit"):
+        count = sum(dialect in AUDITED_DIALECTS for _, _, dialect, _ in expected)
+        print(f"All {count} audited cases match the expected signature and encryption calculations.")
     return 0
 
 
@@ -487,8 +516,10 @@ empty metadata -1 []
             print(f"{client}: mixed directory reads matched all {len(expected.splitlines())} results", flush=True)
 
 
-def record_case(host, client, command, target, root, dialect, policy, proxy):
+def record_case(host, client, command, target, root, dialect, policy, proxy, audit=None):
     signing = "required" if policy == "client-signing" else "optional"
+    if audit is not None:
+        proxy = partial(proxy, inspect_frame=audit.observe)
     result, counts = asyncio.run(trace_client(command, target, [dialect, signing], proxy))
     output = result.stdout.splitlines()
     stages = [line for line in output if not line.startswith("readback=")]
@@ -498,15 +529,24 @@ def record_case(host, client, command, target, root, dialect, policy, proxy):
             complete != (stages[-1] == "complete") or complete == bool(result.stderr.strip()) or
             len(readback) != (1 if "close" in stages else 0)):
         raise RuntimeError(f"Invalid stage output for {host}/{client}/{dialect}/{policy}: {result}")
-    return {"host": host, "client": client, "dialect": dialect, "policy": policy,
+    case = {"host": host, "client": client, "dialect": dialect, "policy": policy,
             "completed": stages[:-1], "readback": readback[0] if readback else None,
             "failure": None if complete else {"stage": stages[-1], "error": result.stderr.strip()},
             "share_residue": sorted(path.name for path in root.iterdir()),
             "wire": [[direction, description, count] for (direction, description), count in counts.items()]}
+    if audit is not None:
+        case["handshake_audit"] = audit.summarize()
+    return case
 
 
-def run_matrix(scratch, output, clients, hosts, revision):
+def run_matrix(scratch, output, clients, hosts, revision, audit_handshake=False):
     proxy = runpy.run_path(str(REPO / "docs" / "interop" / "Linux" / "observe.py"))["proxy"]
+    audit_class = runpy.run_path(str(FIXTURE / "handshake_audit.py"))["HandshakeAudit"] if audit_handshake else None
+
+    def audit_for(dialect):
+        if audit_class is not None and dialect in AUDITED_DIALECTS:
+            return audit_class(int(dialect, 16))
+
     cases = []
     for policy in POLICIES:
         dialects = DIALECTS[2:] if policy == "encryption" else DIALECTS
@@ -527,7 +567,8 @@ def run_matrix(scratch, output, clients, hosts, revision):
                     root = scratch / name
                     root.mkdir()
                     with listen([*command, *flags, option + "dir", str(root)], output / f"{name}.log") as port:
-                        cases.append(record_case(host, client, program, port, root, dialect, policy, proxy))
+                        cases.append(record_case(host, client, program, port, root, dialect, policy, proxy,
+                                                 audit_for(dialect)))
 
         fixture = scratch / f"samba-{policy}"
         with samba(fixture, policy, output / f"samba-{policy}.log") as port:
@@ -536,7 +577,8 @@ def run_matrix(scratch, output, clients, hosts, revision):
                 for client, program in clients.items():
                     root.mkdir()
                     root.chmod(0o777)
-                    cases.append(record_case("samba", client, program, port, root, dialect, policy, proxy))
+                    cases.append(record_case("samba", client, program, port, root, dialect, policy, proxy,
+                                             audit_for(dialect)))
                     root.rename(fixture / f"{dialect}-{client}")
 
     report = {
@@ -550,6 +592,8 @@ def run_matrix(scratch, output, clients, hosts, revision):
         "unexercised": {"encryption": DIALECTS[:2], "go_server_signing": DIALECTS},
         "cases": cases,
     }
+    if audit_handshake:
+        report["handshake_audit"] = True
     (output / "dialect-matrix.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
@@ -566,10 +610,14 @@ def main():
     matrix.add_argument("--matrix", type=Path, help="write the per-dialect results and server logs to a new directory")
     matrix.add_argument("--verify-capture", type=Path, metavar="JSON", help="verify a saved dialect matrix")
     parser.add_argument("--verify", action="store_true", help="verify the new capture from --matrix")
+    parser.add_argument("--handshake-audit", action="store_true",
+                        help="audit signatures and the first encrypted exchanges at SMB 2.0.2, 2.1 and 3.1.1")
     parser.add_argument("--managed-revision", default="HEAD", help="managed source revision for the matrix")
     args = parser.parse_args()
     if args.verify and not args.matrix:
         parser.error("--verify requires --matrix")
+    if args.handshake_audit and not args.matrix:
+        parser.error("--handshake-audit requires --matrix")
     if args.verify_capture:
         try:
             return verify_matrix(json.loads(args.verify_capture.read_text()))
@@ -610,7 +658,7 @@ def main():
         run(["go", "build", "-mod=readonly", "-o", str(go_server), server_source], cwd=server, env=server_env)
         hosts = {"go": [str(go_server)], "managed": managed_host}
         if args.matrix:
-            report = run_matrix(scratch, args.matrix, clients, hosts, revision)
+            report = run_matrix(scratch, args.matrix, clients, hosts, revision, args.handshake_audit)
             if args.verify:
                 return verify_matrix(report)
         elif args.directory_pages:
