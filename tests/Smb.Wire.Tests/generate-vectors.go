@@ -95,6 +95,42 @@ func main() {
 		fmt.Printf("filetime-parts-%d,%d %d\n", tc.seconds, tc.nanos,
 			wire.TimeToFiletime(time.Unix(tc.seconds, int64(tc.nanos))))
 	}
+	showFiletimeCalendar()
+}
+
+func showFiletimeCalendar() {
+	zone := time.FixedZone("+05:45", (5*60+45)*60)
+	for _, tc := range []struct {
+		name  string
+		input time.Time
+	}{
+		{"go-zero-subtick", time.Date(1, 1, 1, 0, 0, 0, 99, time.UTC)},
+		{"before-filetime-epoch", time.Date(1600, 12, 31, 23, 59, 59, 999_999_900, time.UTC)},
+		{"filetime-epoch", time.Date(1601, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"after-filetime-epoch", time.Date(1601, 1, 1, 0, 0, 0, 100, time.UTC)},
+		{"leap-day-with-offset", time.Date(1904, 2, 29, 12, 34, 56, 123_456_789, zone)},
+		{"before-unix-epoch", time.Date(1969, 12, 31, 23, 59, 59, 999_999_999, time.UTC)},
+		{"after-unix-epoch", time.Date(1970, 1, 1, 0, 0, 0, 100, time.UTC)},
+		{"managed-max", time.Date(9999, 12, 31, 23, 59, 59, 999_999_999, time.UTC)},
+		{"after-managed-max", time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		input := tc.input
+		_, offset := input.Zone()
+		encoded := wire.TimeToFiletime(input)
+		decoded := wire.FiletimeToTime(encoded)
+		fmt.Printf("filetime-calendar-%s %d,%d,%t\t%d\t%s\t%d\t%d\t%d,%d,%t\t%s\n",
+			tc.name, input.Unix(), input.Nanosecond(), input.IsZero(), offset,
+			filetimeCalendarProjection(input), wire.TimeToFiletime(input.Truncate(100*time.Nanosecond)), encoded,
+			decoded.Unix(), decoded.Nanosecond(), decoded.IsZero(), filetimeCalendarProjection(decoded))
+	}
+}
+
+func filetimeCalendarProjection(t time.Time) string {
+	t = t.UTC()
+	if t.Year() < 1 || t.Year() > 9999 {
+		return "-"
+	}
+	return t.Format("2006-01-02T15:04:05.0000000Z")
 }
 
 func showTreeGrowth(tree wire.TreeConnectResponse) {

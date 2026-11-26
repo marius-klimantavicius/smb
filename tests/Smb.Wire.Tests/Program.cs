@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Smb.Wire;
@@ -263,7 +264,58 @@ foreach (var (time, expected) in new[]
 }
 Equal(false, new FiletimeTimestamp(-62135596800, -1).TryToDateTimeOffset(out _));
 Equal(false, new FiletimeTimestamp(253402300800, 0).TryToDateTimeOffset(out _));
+VerifyFiletimeCalendar();
 Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+
+void VerifyFiletimeCalendar()
+{
+    var calendarVectors = vectors.Where(pair => pair.Key.StartsWith("filetime-calendar-", StringComparison.Ordinal)).ToArray();
+    Equal(9, calendarVectors.Length, "FILETIME calendar fixture count");
+    foreach (var (name, expected) in calendarVectors)
+    {
+        string[] fields = expected.Split('\t');
+        var input = ReadTimestamp(fields[0]);
+        var filetime = ulong.Parse(fields[4], CultureInfo.InvariantCulture);
+        Equal(input, input.Normalize(), name);
+        Equal(filetime, Filetime.TimeToFiletime(input), name);
+        var date = VerifyProjection(input, fields[2], name);
+        if (date is { } utc)
+        {
+            var offset = TimeSpan.FromSeconds(int.Parse(fields[1], CultureInfo.InvariantCulture));
+            Equal(ulong.Parse(fields[3], CultureInfo.InvariantCulture), Filetime.TimeToFiletime(utc.ToOffset(offset)), name);
+        }
+
+        var decoded = Filetime.FiletimeToTime(filetime);
+        Equal(ReadTimestamp(fields[5]), decoded, name);
+        Equal(filetime, Filetime.TimeToFiletime(decoded), name);
+        VerifyProjection(decoded, fields[6], name);
+    }
+
+    static FiletimeTimestamp ReadTimestamp(string text)
+    {
+        string[] parts = text.Split(',');
+        return new(long.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture), bool.Parse(parts[2]));
+    }
+
+    static DateTimeOffset? VerifyProjection(FiletimeTimestamp time, string expected, string name)
+    {
+        if (expected == "-")
+        {
+            Equal(false, time.TryToDateTimeOffset(out var rejected), name);
+            Equal(default, rejected, name);
+            try { _ = time.ToDateTimeOffset(); }
+            catch (ArgumentOutOfRangeException) { return null; }
+            throw new Exception($"{name}: Expected an out-of-range calendar projection.");
+        }
+
+        var expectedDate = DateTimeOffset.ParseExact(expected, "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'",
+            CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+        Equal(true, time.TryToDateTimeOffset(out var date), name);
+        Equal(true, expectedDate.EqualsExact(date), name);
+        Equal(true, expectedDate.EqualsExact(time.ToDateTimeOffset()), name);
+        return date;
+    }
+}
 
 void VerifyFileRequests()
 {
