@@ -1,14 +1,14 @@
 namespace Smb.Client;
 
 public sealed record SmbFileStat(
-    string Name,
-    long EndOfFile,
-    long AllocationSize,
-    FileAttributes FileAttributes,
-    DateTimeOffset CreationTime,
-    DateTimeOffset LastAccessTime,
-    DateTimeOffset LastWriteTime,
-    DateTimeOffset ChangeTime)
+    string Name = "",
+    long EndOfFile = 0,
+    long AllocationSize = 0,
+    FileAttributes FileAttributes = default,
+    DateTimeOffset CreationTime = default,
+    DateTimeOffset LastAccessTime = default,
+    DateTimeOffset LastWriteTime = default,
+    DateTimeOffset ChangeTime = default)
 {
     private string name = Name;
     private long endOfFile = EndOfFile;

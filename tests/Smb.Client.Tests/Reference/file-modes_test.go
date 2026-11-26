@@ -151,6 +151,12 @@ func goFileModes(address string, names []string) string {
 	check(share.Umount())
 	check(session.Logoff())
 
+	var zero smb.FileStat
+	printStat("zero", &zero, nil)
+	if zero.Size() != 0 || zero.AllocationSize != 0 || !zero.CreationTime.IsZero() ||
+		!zero.LastAccessTime.IsZero() || !zero.ModTime().IsZero() || !zero.ChangeTime.IsZero() {
+		panic("unexpected metadata on a zero-valued file stat")
+	}
 	modes := make([]byte, 0x40000*4)
 	for attr := uint32(0); attr < 0x40000; attr++ {
 		stat := smb.FileStat{FileAttributes: attr}

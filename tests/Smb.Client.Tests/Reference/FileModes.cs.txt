@@ -59,11 +59,15 @@ await share.UnmountAsync(token);
 await session.LogoffAsync(token);
 
 // Cover every combination through the highest attribute bit defined by either client (0x20000).
-var initial = new SmbFileStat("constructed", 0, 0, 0, default, default, default, default);
+var initial = new SmbFileStat();
+PrintStat("zero", initial);
+if (initial.Size != 0 || initial.AllocationSize != 0 || initial.CreationTime != default ||
+    initial.LastAccessTime != default || initial.ModificationTime != default || initial.ChangeTime != default)
+    throw new InvalidOperationException("Unexpected metadata on a zero-valued file stat.");
 byte[] modes = new byte[0x40000 * sizeof(uint)];
 for (int attributes = 0; attributes < 0x40000; attributes++)
 {
-    SmbFileStat stat = initial with { FileAttributes = (FileAttributes)attributes };
+    var stat = new SmbFileStat(FileAttributes: (FileAttributes)attributes);
     BinaryPrimitives.WriteUInt32LittleEndian(modes.AsSpan(attributes * sizeof(uint)), stat.GoFileMode);
 }
 Console.WriteLine($"constructed\t{Convert.ToHexStringLower(SHA256.HashData(modes))}");
