@@ -23,8 +23,11 @@ internal static partial class ResponseBufferTests
                 continue;
 
             TimeSpan[] offsets = Array.ConvertAll(row[7..], value => TimeSpan.FromSeconds(ParseNanoseconds(value)));
-            await TestReadTimesAsync(peer, share, row[1], Convert.FromHexString(row[2]),
-                Array.ConvertAll(row[3..7], ParseNanoseconds), null, token, offsets);
+            byte[] wire = Convert.FromHexString(row[2]);
+            long[] times = Array.ConvertAll(row[3..7], ParseNanoseconds);
+            await TestReadTimesAsync(peer, share, row[1], wire, times, null, token, offsets);
+            if (row[0] == "read-exact-local" && zone == "Asia/Kolkata")
+                TestDirectoryTimeZoneChanges(wire, times, offsets);
         }
 
         if (zone == "Asia/Manila")
@@ -61,6 +64,53 @@ internal static partial class ResponseBufferTests
         }
     }
 
+    private static void TestDirectoryTimeZoneChanges(byte[] wire, long[] times, TimeSpan[] exact)
+    {
+        byte[] first = FileTimeDirectoryEntry(wire, "first.bin");
+        byte[] second = FileTimeDirectoryEntry(wire, "second.bin");
+        int alignedSize = (first.Length + 7) & ~7;
+        byte[] page = new byte[alignedSize + second.Length];
+        first.CopyTo(page, 0);
+        second.CopyTo(page, alignedSize);
+        Put32(page, (uint)alignedSize);
+
+        string? launchZone = Environment.GetEnvironmentVariable("TZ");
+        IReadOnlyList<SmbFileStat> original = ClientFileWire.DirectoryEntries(page);
+        try
+        {
+            Environment.SetEnvironmentVariable("TZ", "Etc/UTC");
+            TimeZoneInfo.ClearCachedData();
+            CheckUnverified(ClientFileWire.DirectoryEntries(page));
+
+            Environment.SetEnvironmentVariable("TZ", launchZone);
+            CheckUnverified(ClientFileWire.DirectoryEntries(page));
+
+            TimeZoneInfo.ClearCachedData();
+            foreach (SmbFileStat entry in ClientFileWire.DirectoryEntries(page))
+                CheckTimestamps(entry, times, "directory page after restoring launch zone", null, exact);
+            foreach (SmbFileStat entry in original)
+                CheckTimestamps(entry, times, "directory page decoded before TZ change", null, exact);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("TZ", launchZone);
+            TimeZoneInfo.ClearCachedData();
+        }
+
+        void CheckUnverified(IReadOnlyList<SmbFileStat> entries)
+        {
+            if (entries.Count != 2)
+                throw new InvalidOperationException("Expected two timestamped entries on the directory page.");
+            foreach (SmbFileStat entry in entries)
+            {
+                CheckTimestamps(entry, times, "directory page with unverified zone", new TimeSpan[4]);
+                if (entry.CreationTimeExactLocalOffset is not null || entry.LastAccessTimeExactLocalOffset is not null ||
+                    entry.LastWriteTimeExactLocalOffset is not null || entry.ChangeTimeExactLocalOffset is not null)
+                    throw new InvalidOperationException("A directory page used the previous verified zone.");
+            }
+        }
+    }
+
     private static async Task TestExactLocalTimeProcessesAsync(CancellationToken token)
     {
         if (!LinuxLocalTime.IsSupported)
@@ -86,6 +136,7 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestFileTimesAsync(CancellationToken token)
     {
+        TestCallerFileTimes();
         await using Peer peer = await Peer.CreateAsync(token);
         SmbShare share = await peer.MountAsync(token);
         foreach (string line in File.ReadLines(TimestampVectors))
@@ -129,6 +180,27 @@ internal static partial class ResponseBufferTests
         }
 
         await TestExactLocalTimeProcessesAsync(token);
+    }
+
+    private static void TestCallerFileTimes()
+    {
+        DateTimeOffset earliest = DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(14));
+        DateTimeOffset latest = DateTimeOffset.MaxValue.ToOffset(TimeSpan.FromHours(-14));
+        var stat = new SmbFileStat(CreationTime: earliest, LastWriteTime: latest);
+        var replaced = stat with { CreationTime = DateTimeOffset.MinValue, LastAccessTime = latest };
+        var updated = new SmbFileStat();
+        updated.UpdateFrom(replaced);
+
+        if (!stat.CreationTime.EqualsExact(earliest) || !stat.LastWriteTime.EqualsExact(latest) ||
+            !updated.CreationTime.EqualsExact(DateTimeOffset.MinValue) || !updated.LastAccessTime.EqualsExact(latest) ||
+            !updated.LastWriteTime.EqualsExact(latest) || !updated.ChangeTime.EqualsExact(default) ||
+            updated.CreationTimeExactLocalOffset is not null || updated.LastAccessTimeExactLocalOffset is not null ||
+            updated.LastWriteTimeExactLocalOffset is not null || updated.ChangeTimeExactLocalOffset is not null)
+            throw new InvalidOperationException("Caller-supplied timestamps lost their offsets or gained local provenance.");
+
+        SmbFileStat sameInstant = stat with { CreationTime = DateTimeOffset.MinValue };
+        if (sameInstant != stat || sameInstant.GetHashCode() != stat.GetHashCode())
+            throw new InvalidOperationException("Timestamp equality must compare instants and sub-tick remainders.");
     }
 
     private static long ParseNanoseconds(string value) => long.Parse(value, CultureInfo.InvariantCulture);
@@ -224,16 +296,21 @@ internal static partial class ResponseBufferTests
         Task<IReadOnlyList<SmbFileStat>> entries = dir.ReadDirectoryAsync(".", token);
         await peer.RespondCreateAsync(token);
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
-        byte[] name = Utf16(TimestampFile);
-        byte[] directoryInformation = new byte[FileDirInfoMinSize + name.Length];
-        wire.CopyTo(directoryInformation, 8);
-        Put32(directoryInformation.AsSpan(60), (uint)name.Length);
-        name.CopyTo(directoryInformation, FileDirInfoMinSize);
-        await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(directoryInformation), token);
+        await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(FileTimeDirectoryEntry(wire, TimestampFile)), token);
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
         await peer.RespondErrorAsync(query, StatusNoMoreFiles, token);
         await peer.RespondCloseAsync(token);
         CheckTimestamps((await entries).Single(), expected, $"DirFS directory entry {label}", offsets, exact);
+    }
+
+    private static byte[] FileTimeDirectoryEntry(byte[] wire, string name)
+    {
+        byte[] nameBytes = Utf16(name);
+        byte[] entry = new byte[FileDirInfoMinSize + nameBytes.Length];
+        wire.CopyTo(entry, 8);
+        Put32(entry.AsSpan(60), (uint)nameBytes.Length);
+        nameBytes.CopyTo(entry, FileDirInfoMinSize);
+        return entry;
     }
 
     private static void CheckTimestamps(SmbFileStat stat, long[] expected, string label, TimeSpan[]? offsets, TimeSpan[]? exact = null)

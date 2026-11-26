@@ -284,9 +284,9 @@ internal readonly record struct ClientFileMetadata(
     ClientFiletime CreationTime, ClientFiletime LastAccessTime, ClientFiletime LastWriteTime, ClientFiletime ChangeTime,
     long AllocationSize, long EndOfFile, uint FileAttributes)
 {
-    internal SmbFileStat Stat(string name) =>
+    internal SmbFileStat Stat(string name, SmbFileStat.TimestampZone? zone = null) =>
         new ClientFileBasicInformation(CreationTime, LastAccessTime, LastWriteTime, ChangeTime, FileAttributes)
-            .Stat(name, EndOfFile, AllocationSize);
+            .Stat(name, EndOfFile, AllocationSize, zone);
 }
 
 internal readonly record struct ClientCreateResponse(

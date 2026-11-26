@@ -4,6 +4,12 @@ using Smb.Client;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
+if (args is ["measure-metadata", var offsets])
+{
+    MetadataMeasurements.Run(offsets);
+    return;
+}
+
 if (args is ["filesystem-reference", ..])
 {
     await NamedFilesystemTests.RunAsync(args[1..]);
@@ -17,7 +23,7 @@ if (args is ["exact-local-offsets"])
 }
 
 if (args.Length != 0 && !string.Equals(args[0], "interop", StringComparison.Ordinal))
-    throw new ArgumentException("Expected 'interop', 'filesystem-reference', 'exact-local-offsets', or no arguments.");
+    throw new ArgumentException("Expected 'interop', 'filesystem-reference', 'exact-local-offsets', 'measure-metadata', or no arguments.");
 
 TestStatus();
 TestPath();

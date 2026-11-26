@@ -49,11 +49,16 @@ internal static class ClientFileWire
     internal static IReadOnlyList<SmbFileStat> DirectoryEntries(ReadOnlySpan<byte> entries)
     {
         var results = new List<SmbFileStat>();
+        SmbFileStat.TimestampZone? zone = null;
         while (true)
         {
             ClientDirectoryInformation entry = DecodeDirectoryEntry(entries);
             if (entry.Name is not ("." or ".."))
-                results.Add(entry.Metadata.Stat(entry.Name));
+            {
+                // Verify the zone once per page. The next response captures the current zone again.
+                zone ??= SmbFileStat.TimestampZone.Capture();
+                results.Add(entry.Metadata.Stat(entry.Name, zone));
+            }
 
             if (entry.NextOffset == 0)
                 return results;

@@ -161,7 +161,10 @@ internal readonly record struct ClientFiletime(ulong Value)
     }
 
     internal static long ToUnixNanoseconds(DateTimeOffset value) =>
-        unchecked((value.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);
+        ToUnixNanoseconds(value.UtcTicks);
+
+    internal static long ToUnixNanoseconds(long utcTicks) =>
+        unchecked((utcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);
 
     internal static ClientFiletime FromNanoseconds(long nanoseconds) =>
         new((ulong)(nanoseconds / 100 + UnixFiletimeOffset));
@@ -171,9 +174,10 @@ internal readonly record struct ClientFileBasicInformation(
     ClientFiletime CreationTime, ClientFiletime LastAccessTime, ClientFiletime LastWriteTime, ClientFiletime ChangeTime,
     uint FileAttributes)
 {
-    internal SmbFileStat Stat(string name, long size, long allocation) =>
+    internal SmbFileStat Stat(string name, long size, long allocation, SmbFileStat.TimestampZone? zone = null) =>
         new(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.Nanoseconds,
-            LastAccessTime.Nanoseconds, LastWriteTime.Nanoseconds, ChangeTime.Nanoseconds);
+            LastAccessTime.Nanoseconds, LastWriteTime.Nanoseconds, ChangeTime.Nanoseconds,
+            zone ?? SmbFileStat.TimestampZone.Capture());
 }
 
 internal readonly record struct ClientFileStandardInformation(

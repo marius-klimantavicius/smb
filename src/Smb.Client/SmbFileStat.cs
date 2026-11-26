@@ -24,15 +24,13 @@ public sealed record SmbFileStat(
 
     internal SmbFileStat(string name, long endOfFile, long allocationSize, FileAttributes fileAttributes,
         long creationTimeUnixNanoseconds, long lastAccessTimeUnixNanoseconds, long lastWriteTimeUnixNanoseconds,
-        long changeTimeUnixNanoseconds)
+        long changeTimeUnixNanoseconds, TimestampZone zone)
         : this(name, endOfFile, allocationSize, fileAttributes, default(DateTimeOffset), default, default, default)
     {
-        TimeZoneInfo zone = TimeZoneInfo.Local;
-        bool captureExactOffset = LinuxLocalTime.TryMatchLocalZone(zone);
-        creation = Timestamp.FromNanoseconds(creationTimeUnixNanoseconds, zone, captureExactOffset);
-        access = Timestamp.FromNanoseconds(lastAccessTimeUnixNanoseconds, zone, captureExactOffset);
-        write = Timestamp.FromNanoseconds(lastWriteTimeUnixNanoseconds, zone, captureExactOffset);
-        change = Timestamp.FromNanoseconds(changeTimeUnixNanoseconds, zone, captureExactOffset);
+        creation = Timestamp.FromNanoseconds(creationTimeUnixNanoseconds, zone);
+        access = Timestamp.FromNanoseconds(lastAccessTimeUnixNanoseconds, zone);
+        write = Timestamp.FromNanoseconds(lastWriteTimeUnixNanoseconds, zone);
+        change = Timestamp.FromNanoseconds(changeTimeUnixNanoseconds, zone);
     }
 
     public string Name
@@ -123,24 +121,57 @@ public sealed record SmbFileStat(
     /// <summary>Gets the exact local UTC offset for the change time, or null if unavailable.</summary>
     public TimeSpan? ChangeTimeExactLocalOffset => change.ExactLocalOffset;
 
-    private readonly record struct Timestamp(DateTimeOffset Time, sbyte Remainder = 0, TimeSpan? ExactLocalOffset = null)
+    internal readonly record struct TimestampZone(TimeZoneInfo LocalZone, bool CaptureExactOffset)
     {
-        internal long UnixNanoseconds => ClientFiletime.ToUnixNanoseconds(Time) + Remainder;
-
-        internal static Timestamp FromNanoseconds(long value)
+        internal static TimestampZone Capture()
         {
             TimeZoneInfo zone = TimeZoneInfo.Local;
-            return FromNanoseconds(value, zone, LinuxLocalTime.TryMatchLocalZone(zone));
+            return new(zone, LinuxLocalTime.TryMatchLocalZone(zone));
+        }
+    }
+
+    // A DateTimeOffset consists of UTC ticks and a whole-minute offset. Store those
+    // alongside the sub-tick remainder and the optional TZif offset in one value.
+    private readonly record struct Timestamp
+    {
+        private readonly long utcTicks;
+        private readonly int exactOffsetSeconds;
+        private readonly short offsetMinutes;
+        private readonly sbyte remainder;
+        private readonly bool hasExactOffset;
+
+        internal Timestamp(DateTimeOffset time, sbyte remainder = 0, int? exactOffsetSeconds = null)
+        {
+            utcTicks = time.UtcTicks;
+            offsetMinutes = (short)(time.Offset.Ticks / TimeSpan.TicksPerMinute);
+            this.remainder = remainder;
+            this.exactOffsetSeconds = exactOffsetSeconds.GetValueOrDefault();
+            hasExactOffset = exactOffsetSeconds.HasValue;
         }
 
-        internal static Timestamp FromNanoseconds(long value, TimeZoneInfo zone, bool captureExactOffset) =>
-            new(ClientFiletime.ToDateTimeOffset(value, zone), (sbyte)(value % 100),
-                captureExactOffset ? LinuxLocalTime.GetUtcOffset(value) : null);
+        internal DateTimeOffset Time
+        {
+            get
+            {
+                long offsetTicks = offsetMinutes * TimeSpan.TicksPerMinute;
+                return new(utcTicks + offsetTicks, new TimeSpan(offsetTicks));
+            }
+        }
+
+        internal long UnixNanoseconds => ClientFiletime.ToUnixNanoseconds(utcTicks) + remainder;
+
+        internal TimeSpan? ExactLocalOffset => hasExactOffset ? TimeSpan.FromSeconds(exactOffsetSeconds) : null;
+
+        internal static Timestamp FromNanoseconds(long value) => FromNanoseconds(value, TimestampZone.Capture());
+
+        internal static Timestamp FromNanoseconds(long value, TimestampZone zone) =>
+            new(ClientFiletime.ToDateTimeOffset(value, zone.LocalZone), (sbyte)(value % 100),
+                zone.CaptureExactOffset ? LinuxLocalTime.GetUtcOffsetSeconds(value) : null);
 
         // DateTimeOffset compares instants. Local offset provenance is presentation metadata as well.
-        public bool Equals(Timestamp other) => Time == other.Time && Remainder == other.Remainder;
+        public bool Equals(Timestamp other) => utcTicks == other.utcTicks && remainder == other.remainder;
 
-        public override int GetHashCode() => HashCode.Combine(Time, Remainder);
+        public override int GetHashCode() => HashCode.Combine(utcTicks, remainder);
     }
 
     /// <summary>Copies all metadata onto this instance, including exact timestamps and their offsets.</summary>

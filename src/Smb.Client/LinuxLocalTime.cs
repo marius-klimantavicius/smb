@@ -14,11 +14,13 @@ internal static class LinuxLocalTime
 
         // A managed TZ change does not change libc's environment. A cached
         // TimeZoneInfo can also retain an earlier zone after a managed change.
-        string? tz = Environment.GetEnvironmentVariable("TZ");
-        if (string.IsNullOrEmpty(tz) || tz != Marshal.PtrToStringUTF8(GetEnvironmentVariable("TZ")))
+        string? nativeTz = Marshal.PtrToStringUTF8(GetEnvironmentVariable("TZ"));
+        if (string.IsNullOrEmpty(nativeTz))
+            return false;
+        if (Environment.GetEnvironmentVariable("TZ") != nativeTz)
             return false;
 
-        ReadOnlySpan<char> id = tz.AsSpan(tz[0] == ':' ? 1 : 0);
+        ReadOnlySpan<char> id = nativeTz.AsSpan(nativeTz[0] == ':' ? 1 : 0);
         if (id.IsEmpty || id[0] == '/' || !id.SequenceEqual(zone.Id))
             return false;
 
@@ -35,7 +37,7 @@ internal static class LinuxLocalTime
         return true;
     }
 
-    internal static TimeSpan? GetUtcOffset(long unixNanoseconds)
+    internal static int? GetUtcOffsetSeconds(long unixNanoseconds)
     {
         (long seconds, long remainder) = Math.DivRem(unixNanoseconds, 1_000_000_000L);
         if (remainder < 0)
@@ -46,8 +48,9 @@ internal static class LinuxLocalTime
 
         // Reject leap-second data when libc's civil time does not match its
         // offset at the POSIX instant represented by SMB.
-        TimeSpan offset = TimeSpan.FromSeconds(local.UtcOffset);
-        DateTime clock = DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime + offset;
+        // TZif stores offsets as signed 32-bit seconds, even though tm_gmtoff is a C long.
+        int offset = checked((int)local.UtcOffset);
+        DateTime clock = DateTime.UnixEpoch.AddTicks((seconds + offset) * TimeSpan.TicksPerSecond);
         return clock.Year == local.Year + 1900 && clock.Month == local.Month + 1 &&
             clock.Day == local.Day && clock.Hour == local.Hour && clock.Minute == local.Minute &&
             clock.Second == local.Second ? offset : null;
