@@ -11,6 +11,7 @@ import (
 	"time"
 
 	smb "github.com/hirochachacha/go-smb2"
+	"github.com/hirochachacha/go-smb2/internal/erref"
 	w "github.com/hirochachacha/go-smb2/internal/smb2"
 )
 
@@ -35,6 +36,32 @@ func TestAppendShareCancellation(t *testing.T) {
 	}
 	if offset, err := file.Seek(0, io.SeekCurrent); offset != 0 || err != nil {
 		t.Fatalf("append position = %d, %v", offset, err)
+	}
+}
+
+func TestMkdirAllRecheckCancellation(t *testing.T) {
+	client, server := deadlinePair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		handshake(server)
+		reply(server, receive(server, w.SMB2_CREATE), 1, erref.STATUS_OBJECT_NAME_NOT_FOUND, &w.ErrorResponse{})
+		reply(server, receive(server, w.SMB2_CREATE), 1, erref.STATUS_OBJECT_NAME_COLLISION, &w.ErrorResponse{})
+		query := w.CreateRequestDecoder(receive(server, w.SMB2_CREATE).Data())
+		if query.CreateDisposition() != w.FILE_OPEN || query.CreateOptions()&w.FILE_OPEN_REPARSE_POINT == 0 {
+			t.Errorf("expected Lstat after the name collision")
+		}
+		cancel()
+	}()
+	dialer := deadlineDialer()
+	session, err := dialer.Dial(client)
+	check(err)
+	share, err := session.Mount("fixture")
+	check(err)
+	err = share.WithContext(ctx).MkdirAll("leaf", 0755)
+	var pathError *os.PathError
+	if !errors.As(err, &pathError) || pathError.Op != "mkdir" || pathError.Path != "leaf" || !errors.Is(err, os.ErrExist) {
+		t.Fatalf("unexpected MkdirAll result: %v", err)
 	}
 }
 

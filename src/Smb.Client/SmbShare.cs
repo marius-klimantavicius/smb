@@ -232,7 +232,7 @@ public sealed partial class SmbShare : IAsyncDisposable
                 if ((await StatCoreAsync(path, false, cancellation).ConfigureAwait(false)).IsDirectory)
                     return;
             }
-            catch (SmbPathException retryError) when (!CausedBy<OperationCanceledException>(retryError))
+            catch (SmbPathException retryError) when (!IsRequestCancellation(retryError, requestToken))
             {
             }
             throw;
@@ -261,7 +261,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await ChmodCoreAsync(name, DefaultFileMode, cancellation, closeContext: context).ConfigureAwait(false);
             }
-            catch (SmbPathException retryError) when (!IsRemoveRequestCancellation(retryError, requestToken))
+            catch (SmbPathException retryError) when (!IsRequestCancellation(retryError, requestToken))
             {
                 // go-smb2 preserves the original removal error if chmod fails.
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
@@ -285,7 +285,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             await RemoveWithRetryAsync(path, cancellation, requestToken).ConfigureAwait(false);
             return;
         }
-        catch (SmbPathException error) when (!IsRemoveRequestCancellation(error, requestToken))
+        catch (SmbPathException error) when (!IsRequestCancellation(error, requestToken))
         {
             if (IsMissing(error))
                 return;
@@ -329,7 +329,7 @@ public sealed partial class SmbShare : IAsyncDisposable
                 {
                     break;
                 }
-                catch (SmbPathException error) when (!IsRemoveRequestCancellation(error, requestToken))
+                catch (SmbPathException error) when (!IsRequestCancellation(error, requestToken))
                 {
                     first ??= error;
                     break;
@@ -342,7 +342,7 @@ public sealed partial class SmbShare : IAsyncDisposable
                     {
                         await RemoveAllCoreAsync(path + "\\" + name, cancellation, requestToken).ConfigureAwait(false);
                     }
-                    catch (SmbPathException error) when (!IsRemoveRequestCancellation(error, requestToken))
+                    catch (SmbPathException error) when (!IsRequestCancellation(error, requestToken))
                     {
                         first ??= error;
                     }
@@ -358,7 +358,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             await RemoveWithRetryAsync(path, cancellation, requestToken).ConfigureAwait(false);
         }
-        catch (SmbPathException error) when (!IsRemoveRequestCancellation(error, requestToken))
+        catch (SmbPathException error) when (!IsRequestCancellation(error, requestToken))
         {
             if (!IsMissing(error))
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first ?? error);
@@ -366,7 +366,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     }
 
     // A canceled share still participates in go-smb2 fallback and error selection.
-    private bool IsRemoveRequestCancellation(SmbPathException error, CancellationToken requestToken) =>
+    private bool IsRequestCancellation(SmbPathException error, CancellationToken requestToken) =>
         CausedBy<OperationCanceledException>(error) &&
         (requestToken.IsCancellationRequested || !context.Token.IsCancellationRequested);
 

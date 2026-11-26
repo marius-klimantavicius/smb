@@ -407,8 +407,10 @@ mkdir -p cmd/context-deadline-oracle
 cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/file-close_test.go" \
     "$port_root/tests/Smb.Client.Tests/Reference/context-deadline_test.go" cmd/context-deadline-oracle/
-go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation)$' -v -count=1 -timeout=20s
+go test ./cmd/context-deadline-oracle -run '^Test(ContextDeadline|AppendShareCancellation|MkdirAllRecheckCancellation)$' -v -count=1 -timeout=20s
 ```
+
+The directory case returns a missing-file status from the first stat and a name collision from mkdir. When the share is canceled during the follow-up Lstat, both clients report the original mkdir collision. An explicitly canceled .NET per-call token still reports cancellation from the interrupted stat.
 
 The Go cases cover deadline expiry and manual cancellation before and during negotiation and a file READ. `errors.Is(contextError.Err, context.DeadlineExceeded)` and `contextError.Timeout()` agree in each case. The managed loopback cases expect the corresponding `SmbContextException.IsTimeout` result and verify the late READ cannot change the caller's buffer. Explicit close reports the share context error, and managed disposal still closes the handle. The offline runner also verifies cancellation ordering, timer disposal, a 60-day deadline and sub-millisecond rounding with a controlled `TimeProvider`. [Managed deadline tests](DeadlineTests.cs)
 

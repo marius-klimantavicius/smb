@@ -57,6 +57,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestDirectoryBufferAsync);
         await RunScenarioAsync(TestDirFsGlobAsync);
         await RunScenarioAsync(TestCreateDirectoryAllCancellationAsync);
+        await RunScenarioAsync(TestCreateDirectoryAllRecheckAsync);
         await RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
         await RunScenarioAsync(TestRemoveAllCancellationAsync);
         await RunScenarioAsync(TestRemoveChmodRetryAsync);
@@ -127,6 +128,39 @@ internal static partial class ResponseBufferTests
                 return;
             }
             throw new InvalidOperationException($"Expected {expectedOperation} cancellation for '{expectedPath}'.");
+        }
+    }
+
+    private static async Task TestCreateDirectoryAllRecheckAsync(CancellationToken token)
+    {
+        foreach (bool perCall in new[] { false, true })
+        {
+            await using Peer peer = await Peer.CreateAsync(token);
+            SmbShare share = await peer.MountAsync(token);
+            using var cancellation = new CancellationTokenSource();
+            Task create = perCall
+                ? share.CreateDirectoryAllAsync("leaf", cancellationToken: cancellation.Token)
+                : share.WithContext(cancellation.Token).CreateDirectoryAllAsync("leaf");
+
+            await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, token), StatusObjectNameNotFound, token);
+            await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, token), StatusObjectNameCollision, token);
+            var recheck = ClientRequestWire.DecodeCreate((await peer.ReceiveAsync(CmdCreate, token)).Body);
+            if (recheck.Name != "leaf" || recheck.CreateDisposition != FileOpen ||
+                (recheck.CreateOptions & ClientFileWire.OpenReparsePoint) == 0)
+                throw new InvalidOperationException("Expected Lstat after the name collision.");
+            cancellation.Cancel();
+            try
+            {
+                await create;
+            }
+            catch (SmbPathException error) when (error.Path == "leaf" &&
+                (perCall ? error.Operation == "stat" && error.InnerException is SmbContextException cause &&
+                           cause.CancellationToken == cancellation.Token
+                         : error.Operation == "mkdir" && error.InnerException is SmbAlreadyExistsException))
+            {
+                continue;
+            }
+            throw new InvalidOperationException("Unexpected MkdirAll result after the canceled recheck.");
         }
     }
 
