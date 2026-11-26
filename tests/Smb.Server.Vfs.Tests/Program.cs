@@ -17,6 +17,7 @@ using FiletimeTimestamp = Smb.Wire.FiletimeTimestamp;
     ("Local SET_INFO timestamp boundaries", SetInfoTimestampBoundaries.Run),
     ("Windows local file and directory metadata", WindowsLocalMetadata),
     ("Directory enumeration", Enumeration),
+    ("Linux directory names with original bytes", LinuxDirectoryNames.Run),
     ("Directory enumeration during file changes", EnumerationMutation),
     ("Directory enumeration after replacing the directory", EnumerationDirectoryReplacement),
     ("Directory enumeration after redirecting ancestor paths", EnumerationAncestorRedirect),

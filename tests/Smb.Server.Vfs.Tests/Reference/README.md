@@ -99,6 +99,8 @@ The fixture starts a listing of three one-byte files. After the first result it 
 
 Go sorts the names before yielding any results. On Linux ext4, it reads metadata for each normal entry after the name matches and skips failed lookups. Windows supplies metadata with the directory records, so entries from the first pass retain their original sizes and `c` still appears. The managed VFS also checks that a suspended Unix listing ends if the directory is replaced and that an out-of-share link replacement is denied.
 
+On Linux with `statx`, the managed listing retains native filename bytes when the BCL supplies a name containing U+FFFD. The ext4 fixture creates `e2 82 41`, `水🌲`, literal `��A`, and `ff`, with four distinct file sizes. Pinned Go and the managed backend return the original bytes in that order. The pattern `??A` matches both names displayed as `��A`, while the literal pattern matches only the valid UTF-8 name. Removing the literal name preserves the remaining order and metadata. A relative link with the byte name `ff 4c` reports the link entry's size. To replay Go, overlay the fixture into the pinned `smb/vfs` package and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortLinuxDirectoryNameBytes$' ./smb/vfs`. [Go fixture](directory_names_linux_test.go) · [Managed fixture](../LinuxDirectoryNames.cs)
+
 ## Filesystem search pattern fixtures
 
 The C# VFS runner reads `file-pattern.json`. From this directory, verify its expected results against the Go standard library on the current OS.

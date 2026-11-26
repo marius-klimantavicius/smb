@@ -18,6 +18,12 @@ internal static class FilePattern
         return name => Matches(utf8Pattern, name, pattern);
     }
 
+    internal static Func<ReadOnlySpan<byte>, bool> CompileUtf8(string pattern)
+    {
+        byte[] utf8Pattern = Encoding.UTF8.GetBytes(pattern);
+        return name => Matches(utf8Pattern, name, pattern);
+    }
+
     private static bool Matches(ReadOnlySpan<byte> pattern, string name, string originalPattern)
     {
         int capacity = Encoding.UTF8.GetMaxByteCount(name.Length);

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Unicode;
 using Microsoft.Win32.SafeHandles;
 using Smb.Wire;
 
@@ -282,11 +283,16 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             return null;
 
         string? link = new System.IO.FileInfo(entry).LinkTarget;
+        return ResolveRelativeLinkTarget(root, Path.GetDirectoryName(entry)!, link);
+    }
+
+    private static string? ResolveRelativeLinkTarget(string root, string parentDirectory, string? link)
+    {
         if (string.IsNullOrEmpty(link) || Path.IsPathRooted(link))
             return null;
 
         char[] separators = OperatingSystem.IsWindows() ? ['/', '\\'] : ['/'];
-        string target = Path.GetDirectoryName(entry)!;
+        string target = parentDirectory;
         foreach (string part in link.Split(separators, StringSplitOptions.RemoveEmptyEntries))
         {
             if (GetAttributes(target) is not FileAttributes parent || !parent.HasFlag(FileAttributes.Directory))
@@ -543,6 +549,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             SafeFileHandle? listingDirectory = null;
             var snapshot = new List<ListingEntry>();
+            bool needsByteNames = false;
             string directoryPath;
             UnixIdentity? directoryIdentity = null;
             System.IO.FileInfo[]? pathComponents = null;
@@ -570,16 +577,30 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                         if (entries.Current is { } entry)
                             snapshot.Add(entry);
                     }
+                    if (needsByteNames)
+                        SnapshotLinuxByteNames();
                 }
 
-                snapshot.Sort(static (left, right) => Utf8StringOrder.Compare(left.Name, right.Name));
+                if (needsByteNames)
+                {
+                    // Compute each sort key once. The terminal zero in a native key sorts before any name byte.
+                    snapshot = snapshot.OrderBy(entry => entry.NativeName ?? Encoding.UTF8.GetBytes(entry.Name + "\0"),
+                        Comparer<byte[]>.Create(static (a, b) => a.AsSpan().SequenceCompareTo(b))).ToList();
+                }
+                else
+                    snapshot.Sort(static (left, right) => Utf8StringOrder.Compare(left.Name, right.Name));
                 Predicate<string>? matches = null;
+                Func<ReadOnlySpan<byte>, bool>? matchesBytes = null;
                 foreach (ListingEntry entry in snapshot)
                 {
-                    if (pattern.Length > 0)
-                        matches ??= FilePattern.Compile(pattern);
-                    if (matches is not null && !matches(entry.Name))
-                        continue;
+                    if (pattern.Length != 0)
+                    {
+                        bool matched = entry.NativeName is { } bytes
+                            ? (matchesBytes ??= FilePattern.CompileUtf8(pattern))(bytes.AsSpan(0, bytes.Length - 1))
+                            : (matches ??= FilePattern.Compile(pattern))(entry.Name);
+                        if (!matched)
+                            continue;
+                    }
 
                     UnixEntry? current = null;
                     if (directoryIdentity.HasValue)
@@ -593,13 +614,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                             if (currentPath != directoryPath || ReadUnixEntry(null, currentPath)?.Identity != directoryIdentity)
                                 yield break;
                             if (!entry.HasMetadata)
-                                current = ReadUnixEntry(listingDirectory, entry.Name);
+                                current = entry.NativeName is { } rawName ? ReadLinuxEntry(listingDirectory!, rawName)
+                                    : ReadUnixEntry(listingDirectory, entry.Name);
                         }
                     }
+                    FileInfo result;
                     if (entry.HasMetadata)
-                        yield return Describe(entry.Name, entry.Size, entry.IsDirectory, entry.LastWrite);
+                        result = Describe(entry.Name, entry.Size, entry.IsDirectory, entry.LastWrite);
                     else if (current is { IsLink: false } info)
-                        yield return Describe(entry.Name, info.Size, info.IsDirectory, info.LastWrite);
+                        result = Describe(entry.Name, info.Size, info.IsDirectory, info.LastWrite);
+                    else
+                        continue;
+                    yield return entry.NativeName is { } raw ? result.WithUtf8Name(raw.AsSpan(0, raw.Length - 1)) : result;
                 }
             }
             finally
@@ -609,6 +635,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
             ListingEntry? SnapshotEntry(ref FileSystemEntry entry)
             {
+                // The BCL decodes before exposing FileName. Native enumeration distinguishes literal U+FFFD
+                // from invalid UTF-8 and recovers the bytes required by the descriptor-relative metadata lookup.
+                if (OperatingSystem.IsLinux() && directoryIdentity.HasValue && entry.FileName.Contains('\uFFFD'))
+                {
+                    needsByteNames = true;
+                    return null;
+                }
                 bool link = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
                 if (link && ResolveRelativeSymbolicLink(root, entry.ToFullPath()) is null)
                     return null;
@@ -620,10 +653,34 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                     ? new ListingEntry(entryName, entry.Length, entry.LastWriteTimeUtc.UtcDateTime, entry.IsDirectory && !link, true)
                     : new ListingEntry(entryName);
             }
+
+            void SnapshotLinuxByteNames()
+            {
+                foreach (byte[] nativeName in LinuxDirectoryNames.Read(listingDirectory!))
+                {
+                    var bytes = nativeName.AsSpan(0, nativeName.Length - 1);
+                    if (Utf8.IsValid(bytes) && bytes.IndexOf("�"u8) < 0)
+                        continue;
+                    var entry = new ListingEntry(nativeName);
+                    if (ReadLinuxEntry(listingDirectory!, nativeName) is { IsLink: true } link)
+                    {
+                        string? target = LinuxDirectoryNames.ReadLink(listingDirectory!, nativeName);
+                        if (ResolveRelativeLinkTarget(root, directoryPath, target) is null)
+                            continue;
+                        entry = entry with { Size = link.Size, LastWrite = link.LastWrite.ToDateTimeOffset().UtcDateTime, HasMetadata = true };
+                    }
+                    snapshot.Add(entry);
+                }
+            }
         }
 
-        private readonly record struct ListingEntry(string Name, long Size = 0, DateTime LastWrite = default,
-            bool IsDirectory = false, bool HasMetadata = false);
+        // Use one reference per entry. Only names requiring native lookup carry a nul-terminated byte array.
+        private readonly record struct ListingEntry(object NameValue, long Size = 0, DateTime LastWrite = default,
+            bool IsDirectory = false, bool HasMetadata = false)
+        {
+            public string Name => NameValue as string ?? "";
+            public byte[]? NativeName => NameValue as byte[];
+        }
 
         private void CheckOpen() => ObjectDisposedException.ThrowIf(_closed, this);
     }
@@ -656,6 +713,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         return new SafeFileHandle(descriptor, ownsHandle: true);
     }
 
+    private const int LinuxAtSymlinkNoFollow = 0x100;
+    private const uint LinuxStatxBasicStats = 0x7ff;
+
     // The BCL does not expose Unix device/inode identity or the size of a directory
     // by path. Use no-follow stat relative to the listing directory for fresh metadata.
     private static UnixEntry? ReadUnixEntry(SafeFileHandle? directory, string path)
@@ -664,14 +724,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         int descriptor = directory is null ? (linux ? -100 : -2) : (int)directory.DangerousGetHandle();
         if (linux)
         {
-            const int noFollow = 0x100;
             const int emptyPath = 0x1000;
-            const uint basicStats = 0x7ff;
             try
             {
-                if (Statx(descriptor, path, noFollow | emptyPath, basicStats, out var stat) == 0)
-                    return new(new(stat.DeviceMajor, stat.DeviceMinor, stat.Inode), stat.Mode, stat.Size,
-                        stat.ModifiedSeconds, stat.ModifiedNanoseconds);
+                if (Statx(descriptor, path, LinuxAtSymlinkNoFollow | emptyPath, LinuxStatxBasicStats, out var stat) == 0)
+                    return stat.ToEntry();
             }
             catch (EntryPointNotFoundException) { } // Older libc versions may lack statx.
         }
@@ -695,6 +752,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     private readonly record struct UnixIdentity(uint DeviceMajor, uint DeviceMinor, ulong Inode);
 
+    private static UnixEntry? ReadLinuxEntry(SafeFileHandle directory, byte[] name) =>
+        Statx(directory, name, LinuxAtSymlinkNoFollow, LinuxStatxBasicStats, out var stat) == 0 ? stat.ToEntry() : null;
+
     private readonly record struct UnixEntry(UnixIdentity Identity, ushort Mode, long Size, long ModifiedSeconds, long ModifiedNanoseconds)
     {
         public bool IsDirectory => (Mode & 0xf000) == 0x4000;
@@ -712,6 +772,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         [FieldOffset(0x78)] public uint ModifiedNanoseconds;
         [FieldOffset(0x88)] public uint DeviceMajor;
         [FieldOffset(0x8c)] public uint DeviceMinor;
+
+        public readonly UnixEntry ToEntry() =>
+            new(new(DeviceMajor, DeviceMinor, Inode), Mode, Size, ModifiedSeconds, ModifiedNanoseconds);
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 144)]
@@ -791,6 +854,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     [DllImport("libc", EntryPoint = "statx")]
     private static extern int Statx(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
         int flags, uint mask, out LinuxStatx result);
+
+    [DllImport("libc", EntryPoint = "statx")]
+    private static extern int Statx(SafeFileHandle directory, byte[] name, int flags, uint mask, out LinuxStatx result);
 
     [DllImport("libc", EntryPoint = "fstat$INODE64")]
     private static extern int FStatDarwinX64(int descriptor, out DarwinStat result);

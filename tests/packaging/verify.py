@@ -253,6 +253,7 @@ sealed class ConsumerFileSystemInfo : ISmbFileSystemInfo
 }
 ''',
     "Smb.Server": '''
+using System;
 using System.Net;
 using System.Security.Cryptography;
 using Smb.Authentication;
