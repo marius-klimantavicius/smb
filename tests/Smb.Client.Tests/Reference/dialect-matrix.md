@@ -192,3 +192,29 @@ SHA-256 digests from the clean-checkout replay
 - Owned capture `45eb8e98c0774b738f60b8bf7176ad5051055106c23cc9a9b17dd9fa31544918`
 - Supplied-stream capture `f4f9270b14eae107445a680874d20d803d897b119820c049366d63ebf7372727`
 - Sorted managed records from either capture `5a13740da35c49c791fd5c44da6981bfbe71b9abab281b304aa478a7055d9e1f`
+
+## Linux loopback release gate at `2c11a22`
+
+On 2026-11-26, the live and offline verifiers passed at `2c11a221b604ea199198403868923cae3fb17bae` against the `47257f238280465c38d0018cb962e537bd5bebb5` baseline. The owned-connection run matched all 98 cases and 54 handshake audits. The caller-owned `NetworkStream` run used `DialAsync` with `leaveOpen: true` and matched all 49 managed client cases and 27 handshake audits. After sorting the wire counters, every case record in each run also matched the corresponding saved `5932a74fe7ab4c6d5a6c3fc61ea55fa596c7d92c` capture. This comparison included the completed stages, exact first error, byte count and hash, share contents, wire counts, and all recorded handshake fields.
+
+| Connection | Server | Cases | Completed LOGOFF | SESSION_SETUP signature rejection | Signed TREE_CONNECT denial | Encrypted TREE_CONNECT EOF | Signed LOGOFF rejection |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Owned | Pinned Go | 26 | 4 | 7 | 6 | 1 | 8 |
+| Owned | Managed | 36 | 16 | 10 | 9 | 1 | 0 |
+| Owned | Samba | 36 | 36 | 0 | 0 | 0 | 0 |
+| **Owned total** | | **98** | **56** | **17** | **15** | **2** | **8** |
+| Caller-owned | Pinned Go | 13 | 2 | 7 | 0 | 0 | 4 |
+| Caller-owned | Managed | 18 | 8 | 10 | 0 | 0 | 0 |
+| Caller-owned | Samba | 18 | 18 | 0 | 0 | 0 | 0 |
+| **Caller-owned total** | | **49** | **28** | **17** | **0** | **0** | **4** |
+
+In the owned run, 81 cases completed client-side session setup. Of those, 64 mounted the share, wrote and read back all 12 bytes of `Hello world!`, closed and deleted `hello.txt`, and unmounted. In the caller-owned run, all 32 cases that completed session setup reached those same milestones. Every readback had SHA-256 `c0535e4be2b79ffd93291305436bf889314e4a3faec05ecffcbb7df31ad9e51a`. The eight owned and four caller-owned LOGOFF rejections all came after file removal and unmount on the pinned Go server. All 98 owned and 49 caller-owned disposable shares were empty at the end of their cases.
+
+Across the shared profiles, the Go client reached the same setup and tree-connect stages on the two project servers. Both clients reproduced the pinned server's signed LOGOFF rejection at SMB 3.0 and 3.0.2 under the ordinary and client-signing profiles, and both completed LOGOFF on the managed server in those cases. All 49 caller-owned stream records matched the managed client subset of the owned run, including the recorded handshake fields.
+
+The runner used NTLMv2 over IPv4 loopback on Linux x86-64 (`6.8.0-138-generic`, ext4), with .NET SDK `10.0.114` and runtime `10.0.14`. It built the pinned client `82da9adcf15307deb147fbe4a0732d0e0b657e2c` with Go `1.22.2` and the pinned server `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` with Go `1.26.0`. Samba used packages `4.22.10-r0` on the pinned Alpine image with Podman `3.4.2`. Use the reproduction commands above with the full `2c11a22` revision. [Profiles and image pin](#settings-and-verification) · [Commands](#reproduce-the-caller-owned-stream-run)
+
+SHA-256 digests of the saved captures
+
+- Owned capture `c60e38f670b9aecf47ff7919be5e54c1ddcef4f48d692b8606b721733c4afc18`
+- Caller-owned stream capture `0fe59166839aa77ec2180faf7d5d7737f44bf660043c422c17840b4a81a07d1b`
