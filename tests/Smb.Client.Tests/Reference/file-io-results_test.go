@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"testing"
+	"testing/iotest"
 
 	smb "github.com/hirochachacha/go-smb2"
 	"github.com/hirochachacha/go-smb2/internal/erref"
@@ -256,6 +257,49 @@ func TestStreamCopyThroughEOF(t *testing.T) {
 	}
 	checkOffsetPosition(t, f, 3)
 	check(f.Close())
+}
+
+func TestIndependentStreamCancellation(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		serveResultWrite(server, id, 0, "ab", 2, 0)
+		for i := 0; i < 2; i++ {
+			serveResultRead(server, id, 0, 2, "ab", 0)
+			serveResultRead(server, id, 2, 2, "cd", 0)
+		}
+		serveCloseHandle(server, id, 0)
+	})
+	f, err := share.OpenFile(file, os.O_RDWR, 0)
+	check(err)
+	reader := io.MultiReader(bytes.NewBufferString("ab"), iotest.ErrReader(context.Canceled))
+	if n, err := f.ReadFrom(reader); n != 2 || err != context.Canceled {
+		t.Fatalf("ReadFrom = %d, %v", n, err)
+	}
+	checkOffsetPosition(t, f, 2)
+	for _, partial := range []int{0, 1} {
+		_, err = f.Seek(0, io.SeekStart)
+		check(err)
+		writer := &canceledStreamWriter{partial: partial}
+		n, err := f.WriteTo(writer)
+		if n != int64(2+partial) || err != context.Canceled || writer.String() != "abcd"[:2+partial] {
+			t.Fatalf("WriteTo = %d, %v, %q", n, err, writer.String())
+		}
+		checkOffsetPosition(t, f, 4)
+	}
+	check(f.Close())
+}
+
+type canceledStreamWriter struct {
+	bytes.Buffer
+	partial int
+}
+
+func (w *canceledStreamWriter) Write(p []byte) (int, error) {
+	if w.Len() == 0 {
+		return w.Buffer.Write(p)
+	}
+	n, _ := w.Buffer.Write(p[:w.partial])
+	return n, context.Canceled
 }
 
 func TestStandaloneFileReadWithCanceledContext(t *testing.T) {

@@ -210,8 +210,7 @@ public sealed partial class SmbFile
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception) &&
             (!SmbShare.CausedBy<OperationCanceledException>(exception) ||
-                (standalone && !cancellation.Token.IsCancellationRequested &&
-                    exception is SmbPathException { InnerException: SmbContextException })))
+                (standalone && !cancellation.Token.IsCancellationRequested)))
         {
             return new SmbCopyResult(copied, exception);
         }

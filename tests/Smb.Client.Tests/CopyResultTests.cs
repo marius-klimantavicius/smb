@@ -36,6 +36,7 @@ internal static partial class ResponseBufferTests
 
         await TestCopyWithEmptyRepliesAsync(file, peer, token);
         await TestStreamCopyThroughEofAsync(file, peer, token);
+        await TestIndependentStreamCancellationAsync(file, peer, token);
 
         file.Position = 0;
         using (var source = new ShortCopyReader(CopyData))
@@ -367,6 +368,28 @@ internal static partial class ResponseBufferTests
         CheckCopyPosition(file, 3);
     }
 
+    private static async Task TestIndependentStreamCancellationAsync(SmbFile file, Peer peer, CancellationToken token)
+    {
+        var streamError = new OperationCanceledException(new CancellationToken(canceled: true));
+        file.Position = 0;
+        using var source = new ShortCopyReader(CopyData[..CopyReadSize], streamError);
+        Task<SmbCopyResult> upload = file.ReadFromWithResultAsync(source, token);
+        await RespondToCopyWritesAsync(peer, CopyData[..CopyReadSize], token);
+        CheckCopyResult(await upload, CopyReadSize, streamError);
+        CheckCopyPosition(file, CopyReadSize);
+
+        foreach (int partial in new[] { 0, 1 })
+        {
+            file.Position = 0;
+            using var destination = new FailingCopyWriter(streamError, partial);
+            Task<SmbCopyResult> download = file.WriteToWithResultAsync(destination, token);
+            await RespondToCopyReadsAsync(peer, 2 * CopyReadSize, token);
+            CheckCopyResult(await download, CopyReadSize, streamError);
+            CheckCopyBytes(destination.ToArray(), CopyData.AsSpan(0, CopyReadSize + partial));
+            CheckCopyPosition(file, 2 * CopyReadSize);
+        }
+    }
+
     private static async Task RespondToCopyWritesAsync(Peer peer, byte[] data, CancellationToken token)
     {
         using var written = new MemoryStream();
@@ -504,7 +527,7 @@ internal static partial class ResponseBufferTests
         throw new InvalidOperationException("Expected the original stream error.");
     }
 
-    private sealed class ShortCopyReader(byte[] data, IOException? error = null) : MemoryStream(data, writable: false)
+    private sealed class ShortCopyReader(byte[] data, Exception? error = null) : MemoryStream(data, writable: false)
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
             error is not null && Position == Length
@@ -512,11 +535,14 @@ internal static partial class ResponseBufferTests
                 : base.ReadAsync(buffer[..Math.Min(CopyReadSize, buffer.Length)], cancellationToken);
     }
 
-    private sealed class FailingCopyWriter(IOException error) : MemoryStream
+    private sealed class FailingCopyWriter(Exception error, int acceptedBeforeFailure = 0) : MemoryStream
     {
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
-            Length >= CopyReadSize
-                ? ValueTask.FromException(error)
-                : base.WriteAsync(buffer, cancellationToken);
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Length < CopyReadSize)
+                return base.WriteAsync(buffer, cancellationToken);
+            Write(buffer.Span[..acceptedBeforeFailure]);
+            return ValueTask.FromException(error);
+        }
     }
 }
