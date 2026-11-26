@@ -22,9 +22,14 @@ public sealed class Negotiator
     private static readonly SmbDialect[] DefaultDialects =
         [SmbDialect.Smb311, SmbDialect.Smb302, SmbDialect.Smb300, SmbDialect.Smb210, SmbDialect.Smb202];
 
-    public bool RequireMessageSigning { get; init; }
-    public Guid ClientGuid { get; init; }
-    public SmbDialect SpecifiedDialect { get; init; }
+    public bool RequireMessageSigning { get; set; }
+
+    /// <summary>The client GUID, or <see cref="Guid.Empty"/> to generate fresh wire bytes for each negotiate request.</summary>
+    public Guid ClientGuid { get; set; }
+
+    public SmbDialect SpecifiedDialect { get; set; }
+
+    internal Negotiator Copy() => (Negotiator)MemberwiseClone();
 
     internal byte[] CreateRequest(SmbDialect dialect)
     {

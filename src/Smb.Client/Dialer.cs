@@ -4,12 +4,26 @@ using Smb.Transport;
 
 namespace Smb.Client;
 
-/// <summary>Negotiates and authenticates one SMB session on a Direct-TCP connection.</summary>
+/// <summary>Negotiates and authenticates one SMB session per Direct-TCP connection.</summary>
+/// <remarks>Each dial or connect call captures the current options before awaiting the connection or peer.</remarks>
 public sealed class Dialer
 {
-    public ushort MaxCreditBalance { get; init; }
-    public Negotiator Negotiator { get; init; } = new();
-    public IAuthenticationInitiator? Initiator { get; init; }
+    private Negotiator negotiator = new();
+
+    public ushort MaxCreditBalance { get; set; }
+
+    /// <summary>Gets this dialer's negotiation options or replaces them with a copy of the supplied options.</summary>
+    public Negotiator Negotiator
+    {
+        get => negotiator;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            negotiator = value.Copy();
+        }
+    }
+
+    public IAuthenticationInitiator? Initiator { get; set; }
 
     public Task<SmbSession> ConnectAsync(string host, int port = 445, CancellationToken cancellationToken = default) =>
         ConnectCoreAsync(host, port, cancellationToken);
@@ -21,7 +35,7 @@ public sealed class Dialer
     private async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
-        Validate();
+        DialSettings settings = CaptureSettings();
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
@@ -38,7 +52,7 @@ public sealed class Dialer
                 throw new SmbTransportException(exception);
             }
 
-            return await DialSocketAsync(socket, cancellation).ConfigureAwait(false);
+            return await DialConnectedSocketAsync(socket, settings, cancellation).ConfigureAwait(false);
         }
         catch
         {
@@ -58,10 +72,15 @@ public sealed class Dialer
     private Task<SmbSession> DialSocketAsync(Socket socket, OperationCancellation cancellation)
     {
         ArgumentNullException.ThrowIfNull(socket);
-        Validate();
+        return DialConnectedSocketAsync(socket, CaptureSettings(), cancellation);
+    }
+
+    private static Task<SmbSession> DialConnectedSocketAsync(Socket socket, DialSettings settings,
+        OperationCancellation cancellation)
+    {
         string server = socket.RemoteEndPoint?.ToString()
             ?? throw new ArgumentException("The socket must already be connected.", nameof(socket));
-        return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server, cancellation);
+        return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server, settings, cancellation);
     }
 
     /// <summary>Authenticates on a duplex stream carrying Direct-TCP framing.</summary>
@@ -77,8 +96,9 @@ public sealed class Dialer
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentException.ThrowIfNullOrEmpty(serverName);
-        Validate();
-        return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, cancellation);
+        DialSettings settings = CaptureSettings();
+        return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, settings,
+            cancellation);
     }
 
     private static OperationCancellation GetDeadlineContext(SmbDeadline deadline)
@@ -87,21 +107,22 @@ public sealed class Dialer
         return deadline.Context;
     }
 
-    private void Validate()
+    private DialSettings CaptureSettings()
     {
-        if (Initiator is null)
-            throw new SmbInternalException("Initiator is empty");
+        IAuthenticationInitiator initiator = Initiator ?? throw new SmbInternalException("Initiator is empty");
+        ushort maxCredits = MaxCreditBalance;
+        return new(maxCredits == 0 ? (ushort)128 : maxCredits, negotiator.Copy(), initiator);
     }
 
-    private async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName,
-        OperationCancellation cancellation)
+    private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName,
+        DialSettings settings, OperationCancellation cancellation)
     {
-        var connection = new ClientConnection(transport, MaxCreditBalance == 0 ? (ushort)128 : MaxCreditBalance);
+        var connection = new ClientConnection(transport, settings.MaxCredits);
         try
         {
-            using NtlmInitiator? ntlm = (Initiator as NtlmInitiator)?.Clone();
-            IAuthenticationInitiator initiator = ntlm is null ? Initiator! : ntlm;
-            await connection.EstablishAsync(Negotiator, initiator, cancellation).ConfigureAwait(false);
+            using NtlmInitiator? ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
+            await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation)
+                .ConfigureAwait(false);
             return new SmbSession(connection, serverName, default);
         }
         catch
@@ -110,4 +131,6 @@ public sealed class Dialer
             throw;
         }
     }
+
+    private readonly record struct DialSettings(ushort MaxCredits, Negotiator Negotiator, IAuthenticationInitiator Initiator);
 }

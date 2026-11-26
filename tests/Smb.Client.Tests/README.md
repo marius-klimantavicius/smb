@@ -10,6 +10,29 @@ dotnet run --project tests/Smb.Client.Tests
 
 The loopback checks exercise cancellation with one credit, including requests that receive an interim credit grant. They verify remote handle cleanup after cancellation, QUERY_DIRECTORY paging as grants change, and QUERY_INFO and IOCTL output windows with small grants. The clean EOF case distinguishes an SMB end-of-file response from closure of the transport.
 
+## Dialer reconfiguration
+
+Both clients reused one dialer across four independently authenticated connections. The first configuration offered SMB 2.1, required signing, and used the default credit balance of 128. The second offered SMB 2.0.2, enabled signing, used a credit balance of seven, and authenticated a different account. The supplied GUID's 16 bytes were identical on two connections. The two dials with an empty GUID setting sent distinct generated GUIDs and left that setting empty. The scripted peers verified signed LOGOFF requests and returned signed replies. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs)
+
+With one credit granted for NEGOTIATE, Go requested 126 and five credits on the initial SESSION_SETUP, while .NET requested 127 and six. Go retains its opening credit during negotiation. The managed consumer also edits the settings while a NEGOTIATE reply is pending, verifies the active dial retains its original settings, and checks rejection of a corrupted SESSION_SETUP signature. [Pinned credit account](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L14-L26) · [Pinned negotiate send](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/conn.go#L105-L114)
+
+Run the separately compiled public API consumer from this repository's root.
+
+```sh
+dotnet run --project tests/Smb.Client.Consumer.Tests -c Release
+```
+
+Run the reference fixture from a disposable go-smb2 checkout at `82da9adcf15307deb147fbe4a0732d0e0b657e2c` with `port_root` set to this repository's absolute path.
+
+```sh
+mkdir -p cmd/dialer-reconfiguration
+cp "$port_root/tests/Smb.Client.Tests/Reference/generate-read-file.go" \
+    "$port_root/tests/Smb.Client.Tests/Reference/dialer-reconfiguration_test.go" cmd/dialer-reconfiguration/
+GOWORK=off go test ./cmd/dialer-reconfiguration -run '^TestDialerReconfiguration$' -v -count=1 -timeout=20s
+```
+
+## Interoperability
+
 The optional interoperability runner uses a disposable writable share and, when configured, a read-only share. It creates and removes files and directories. Supply credentials for a synthetic local account.
 
 | Variable | Value |

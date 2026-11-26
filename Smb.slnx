@@ -17,6 +17,7 @@
     <Project Path="tests/Kerberos.ConfigurationConsumer.Tests/Kerberos.ConfigurationConsumer.Tests.csproj" />
     <Project Path="tests/Kerberos.Tests/Kerberos.Tests.csproj" />
     <Project Path="tests/Smb.Authentication.Tests/Smb.Authentication.Tests.csproj" />
+    <Project Path="tests/Smb.Client.Consumer.Tests/Smb.Client.Consumer.Tests.csproj" />
     <Project Path="tests/Smb.Client.Tests/Smb.Client.Tests.csproj" />
     <Project Path="tests/Smb.Cryptography.Tests/Smb.Cryptography.Tests.csproj" />
     <Project Path="tests/Smb.Host.Tests/Smb.Host.Tests.csproj" />
