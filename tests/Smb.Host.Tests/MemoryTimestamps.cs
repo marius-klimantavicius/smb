@@ -46,6 +46,10 @@ internal static class MemoryTimestamps
             await client.SetInfoAsync(id, FileBasicInfoClass, basic.WrittenSpan.ToArray());
             var metadata = handle.Stat();
             Verify(metadata.LastWriteTimestamp == expectedTimestamp, $"{fields[0]} stored timestamp");
+            expectedTimestamp.TryToDateTimeOffset(out var projected);
+            Verify(metadata.CreationTime.EqualsExact(projected) && metadata.LastAccess.EqualsExact(projected)
+                && metadata.LastWrite.EqualsExact(projected) && metadata.ChangeTime.EqualsExact(projected),
+                $"{fields[0]} managed timestamp projections");
             VerifyTimes((await client.QueryInfoAsync(id, InfoFile, FileBasicInfoClass, 40)).Body[8..], expectedFiletime);
         }
 
@@ -56,6 +60,7 @@ internal static class MemoryTimestamps
         VerifyTimes((await client.CloseAsync(id)).Body[8..], expectedFiletime);
         var reopened = await client.CreateAsync(name, FileOpen);
         VerifyTimes(reopened.Body[8..], expectedFiletime);
+        var reopenedId = new WireId(reopened.Body[64..80]);
         var directoryId = new WireId((await client.CreateAsync("", FileOpen)).Body[64..80]);
         VerifyTimes((await client.DirectoryAsync(directoryId, name)).Body[16..], expectedFiletime);
 
@@ -63,7 +68,7 @@ internal static class MemoryTimestamps
         ((ISetInfoer)handle).SetInfo(new SetInfoRequest { LastWriteTime = legacy });
         var stat = handle.Stat();
         Verify(stat.LastWrite.EqualsExact(legacy) && stat.LastWriteTimestamp is null, "legacy direct SET_INFO");
-        VerifyTimes((await client.QueryInfoAsync(new WireId(reopened.Body[64..80]), InfoFile, FileBasicInfoClass, 40)).Body[8..],
+        VerifyTimes((await client.QueryInfoAsync(reopenedId, InfoFile, FileBasicInfoClass, 40)).Body[8..],
             Filetime.TimeToFiletime(legacy));
 
         using var canceled = new CancellationTokenSource();
@@ -75,6 +80,17 @@ internal static class MemoryTimestamps
         }
         catch (OperationCanceledException) { }
         Verify(handle.Stat().LastWrite.EqualsExact(legacy), "canceled SET_INFO preserved stored timestamp");
+
+        ((ISetInfoer)handle).SetInfo(new SetInfoRequest { LastWriteTimestamp = expectedTimestamp });
+        handle.Write(0, [1]);
+        var afterWrite = handle.Stat();
+        Verify(afterWrite.Size == 1 && afterWrite.LastWrite > legacy && afterWrite.LastWriteTimestamp is null,
+            "WRITE replaced the explicit modification time");
+        var overwritten = backend.Open(new OpenOptions(name, CreateDisposition.Overwrite));
+        Verify(overwritten.Stat() == (afterWrite with { Size = 0 }), "overwrite truncated data and preserved timestamps");
+        VerifyTimes((await client.QueryInfoAsync(reopenedId, InfoFile, FileBasicInfoClass, 40)).Body[8..],
+            Filetime.TimeToFiletime(afterWrite.LastWrite));
+        overwritten.Close();
         handle.Close();
     }
 

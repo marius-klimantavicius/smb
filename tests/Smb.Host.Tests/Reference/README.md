@@ -18,6 +18,8 @@ The enumeration tests obtain the sequence before creating files and reuse it aft
 
 The timestamp oracle checks that the memory example preserves exact SET_INFO last-write timestamps in all four fields, including out-of-range times, and preserves the existing timestamp for a zero FILETIME. The managed tests run those cases over Direct TCP and check the timestamps returned by QUERY_INFO, CREATE, CLOSE, and QUERY_DIRECTORY.
 
+The Go and managed fixtures also write one byte after setting an exact timestamp, then open the file with the overwrite disposition. WRITE sets a fresh modification time. Overwrite truncates the file to zero bytes and preserves all four timestamps. The managed test checks that a still-open SMB handle observes the same timestamps through QUERY_INFO.
+
 ## Custom authentication
 
 Copy `custom_auth_test.go` into `examples/custom-auth` in the same pinned checkout and run the following to check credential parsing and first-match lookup.

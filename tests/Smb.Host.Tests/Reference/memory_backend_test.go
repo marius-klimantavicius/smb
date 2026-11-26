@@ -91,7 +91,8 @@ func TestMemoryBackendPortOracle(t *testing.T) {
 
 func TestMemoryBackendTimestampOracle(t *testing.T) {
 	ctx := context.Background()
-	handle, err := newMemBackend().Open(ctx, vfs.OpenOptions{Path: "timestamps", Disposition: vfs.DispositionCreate})
+	backend := newMemBackend()
+	handle, err := backend.Open(ctx, vfs.OpenOptions{Path: "timestamps", Disposition: vfs.DispositionCreate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,5 +116,21 @@ func TestMemoryBackendTimestampOracle(t *testing.T) {
 			stat.CreationTime != stat.LastWrite || stat.LastAccess != stat.LastWrite || stat.ChangeTime != stat.LastWrite {
 			t.Fatalf("FILETIME %d produced %#v", ft, stat)
 		}
+	}
+	if n, err := handle.Write(ctx, 0, []byte{1}); n != 1 || err != nil {
+		t.Fatalf("Write returned %d, %v", n, err)
+	}
+	written, err := handle.Stat(ctx)
+	if err != nil || written.Size != 1 || written.LastWrite.Equal(wire.FiletimeToTime(expected)) {
+		t.Fatalf("Stat after write returned %#v, %v", written, err)
+	}
+	overwritten, err := backend.Open(ctx, vfs.OpenOptions{Path: "timestamps", Disposition: vfs.DispositionOverwrite})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := written
+	want.Size = 0
+	if got, err := overwritten.Stat(ctx); err != nil || got != want {
+		t.Fatalf("Stat after overwrite returned %#v, %v; want %#v", got, err, want)
 	}
 }
