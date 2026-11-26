@@ -32,10 +32,11 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestShareOperationsAfterUnmountAsync);
         await RunScenarioAsync(TestUnmountCancellationAndDisposalAsync);
         await RunScenarioAsync(TestGrantedTransactWindowAsync);
-        await RunScenarioAsync(TestWriteFileErrorsAsync);
+        await RunScenarioAsync(TestWriteFileRetriesAsync);
         await RunScenarioAsync(TestCanceledSequentialIoAsync);
         await RunScenarioAsync(TestTransportEofAsync);
         await RunScenarioAsync(TestWritePositionAsync);
+        await RunScenarioAsync(TestWriteStringRetriesAsync);
         await RunScenarioAsync(TestFileIoResultsAsync);
         await RunScenarioAsync(TestFileIoResultCancellationAndTransportAsync);
         await RunScenarioAsync(TestCopyResultsAsync);
@@ -248,6 +249,55 @@ internal static partial class ResponseBufferTests
             return cause;
         }
         throw new InvalidOperationException($"Expected a write failure caused by {typeof(T).Name}.");
+    }
+
+    private static async Task TestWriteStringRetriesAsync(CancellationToken token)
+    {
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+        Task<SmbFile> open = share.OpenFileAsync("remote.bin", FileMode.Open, FileAccess.Write, cancellationToken: token);
+        await peer.RespondCreateAsync(token);
+        SmbFile file = await open;
+        file.Position = 5;
+
+        Task<int> write = file.WriteStringAsync("éAB", token);
+        await peer.RespondWriteAsync(5, [0xc3, 0xa9], 0, token);
+        Task<Message> retry = peer.ReceiveWriteAsync(5, [0xc3, 0xa9], token);
+        if (await Task.WhenAny(write, retry) == write)
+            throw new InvalidOperationException("The string write completed before retrying a zero-byte reply.", write.Exception);
+        await peer.RespondAsync(await retry, ClientResponseWire.EncodeWrite(1, 0), token);
+        await peer.RespondWriteAsync(6, [0xa9, (byte)'A'], 1, token);
+        await peer.RespondWriteAsync(7, [(byte)'A', (byte)'B'], 2, token);
+        if (await write != 4 || file.Position != 9)
+            throw new InvalidOperationException("The string write returned the wrong UTF-8 byte count or position.");
+
+        Stream stream = file;
+        Task streamWrite = stream.WriteAsync(new byte[] { 1 }, token).AsTask();
+        await peer.RespondWriteAsync(9, [1], 0, token);
+        await ExpectWriteErrorAsync<SmbInvalidResponseException>(streamWrite, file, position: 8);
+        file.Position = 9;
+
+        Task close = file.CloseAsync(token);
+        await peer.RespondCloseAsync(token);
+        await close;
+        if (await file.WriteStringAsync("", token) != 0 || await file.SeekAsync(0, SeekOrigin.Current, token) != 9)
+            throw new InvalidOperationException("An empty string write after explicit close changed the file position.");
+        write = file.WriteStringAsync("A", token);
+        await peer.RespondErrorAsync(await peer.ReceiveWriteAsync(9, [(byte)'A'], token, default(WireId)), InvalidHandle, token);
+        await ExpectPathErrorAsync(write, "write", file.Name, error => error is SmbResponseException { Status: InvalidHandle });
+        if (await file.SeekAsync(0, SeekOrigin.Current, token) != 8)
+            throw new InvalidOperationException("The failed string write after explicit close moved the wrong number of bytes.");
+
+        await file.DisposeAsync();
+        try
+        {
+            await file.WriteStringAsync("A", token);
+            throw new InvalidOperationException("Expected string writes to reject a disposed file.");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        await peer.ExpectNoMessageAsync();
     }
 
     private static async Task TestShareReadFileReferenceAsync(CancellationToken token)
@@ -497,10 +547,13 @@ internal static partial class ResponseBufferTests
         {
             Task write = share.WriteFileAsync("remote.bin", new byte[] { 1 }, cancellationToken: cancellation.Token);
             await peer.RespondCreateAsync(token);
-            await peer.ReceiveAsync(CmdWrite, token);
+            await peer.RespondWriteAsync(0, [1], 0, token);
+            Message retry = await peer.ReceiveWriteAsync(0, [1], token);
             cancellation.Cancel();
             await peer.RespondCloseAsync(token);
-            await ExpectCanceledAsync(write);
+            await ExpectPathErrorAsync(write, "write", "remote.bin", error => error is SmbContextException canceled &&
+                canceled.CancellationToken == cancellation.Token);
+            await peer.RespondAsync(retry, ClientResponseWire.EncodeWrite(1, 0), token);
         }
 
         using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -674,25 +727,45 @@ internal static partial class ResponseBufferTests
         throw new InvalidOperationException("Expected a local error for a SET_INFO input larger than the granted window.");
     }
 
-    private static async Task TestWriteFileErrorsAsync(CancellationToken token)
+    private static async Task TestWriteFileRetriesAsync(CancellationToken token)
     {
         const string path = @"folder\file";
-        const uint diskFull = 0xC000007F;
         await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+        byte[] data = "abcd"u8.ToArray();
 
-        Task write = share.WriteFileAsync("./folder/file", new byte[] { 1 }, cancellationToken: token);
-        await peer.RespondCreateAsync(token, expectedPath: path);
-        await peer.RespondAsync(await peer.ReceiveAsync(CmdWrite, token), ClientResponseWire.EncodeWrite(1, 0), token);
-        await peer.RespondCloseAsync(token, StatusAccessDenied);
-        await ExpectPathErrorAsync(write, "close", path, error => error is UnauthorizedAccessException
-            { InnerException: SmbResponseException { Status: StatusAccessDenied } });
+        foreach ((uint writeStatus, uint closeStatus) in new[]
+        {
+            (StatusSuccess, StatusSuccess), (StatusSuccess, StatusAccessDenied), (DiskFull, StatusAccessDenied),
+        })
+        {
+            Task write = share.WriteFileAsync("./folder/file", data, cancellationToken: token);
+            Message create = await peer.ReceiveAsync(CmdCreate, token);
+            ClientCreateRequest fields = ClientRequestWire.DecodeCreate(create.Body);
+            if (fields.Name != path || fields.CreateDisposition != FileOverwriteIf)
+                throw new InvalidOperationException("Expected a CREATE that creates or truncates the destination.");
+            await peer.RespondCreateAsync(create, token);
 
-        write = share.WriteFileAsync(path, new byte[] { 1 }, cancellationToken: token);
-        await peer.RespondCreateAsync(token, expectedPath: path);
-        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdWrite, token), diskFull, token);
-        await peer.RespondCloseAsync(token, StatusAccessDenied);
-        await ExpectPathErrorAsync(write, "write", path, error => error is SmbResponseException { Status: diskFull });
+            await peer.RespondWriteAsync(0, "ab"u8.ToArray(), 0, token);
+            await peer.RespondWriteAsync(0, "ab"u8.ToArray(), 1, token);
+            await peer.RespondWriteAsync(1, "bc"u8.ToArray(), 1, token);
+            Message last = await peer.ReceiveWriteAsync(2, "cd"u8.ToArray(), token);
+            if (writeStatus == StatusSuccess)
+                await peer.RespondAsync(last, ClientResponseWire.EncodeWrite(2, 0), token);
+            else
+                await peer.RespondErrorAsync(last, writeStatus, token);
+            await peer.RespondCloseAsync(token, closeStatus);
+
+            if (writeStatus != StatusSuccess)
+                await ExpectPathErrorAsync(write, "write", path, error => error is SmbResponseException { Status: DiskFull });
+            else if (closeStatus != StatusSuccess)
+                await ExpectPathErrorAsync(write, "close", path, error => error is UnauthorizedAccessException
+                    { InnerException: SmbResponseException { Status: StatusAccessDenied } });
+            else
+                await write;
+        }
+
+        await peer.ExpectNoMessageAsync();
     }
 
     private static async Task TestTransportEofAsync(CancellationToken token)
@@ -971,6 +1044,21 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException($"Expected READ length {length} at offset {offset} with minimum count 1, " +
                     $"received length {fields.Length} at offset {fields.Offset} with minimum count {fields.MinimumCount}.");
             return request;
+        }
+
+        internal async Task<Message> ReceiveWriteAsync(ulong offset, byte[] data, CancellationToken token, WireId? fileId = null)
+        {
+            Message request = await ReceiveAsync(CmdWrite, token);
+            ClientWriteRequest fields = ClientRequestWire.DecodeWrite(request.Body);
+            if (fields.Offset != offset || !fields.FileId.Equals(fileId ?? FileId) || !fields.Data.Span.SequenceEqual(data))
+                throw new InvalidOperationException($"Expected WRITE of {Convert.ToHexString(data)} at offset {offset}.");
+            return request;
+        }
+
+        internal async Task RespondWriteAsync(ulong offset, byte[] data, uint count, CancellationToken token)
+        {
+            Message request = await ReceiveWriteAsync(offset, data, token);
+            await RespondAsync(request, ClientResponseWire.EncodeWrite(count, 0), token);
         }
 
         internal Task RespondReadAsync(Message request, byte[] data, CancellationToken token, ulong asyncId = 0,

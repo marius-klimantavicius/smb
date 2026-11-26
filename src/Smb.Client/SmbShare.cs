@@ -636,7 +636,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             .ConfigureAwait(false);
         try
         {
-            await file.WriteCoreAsync(data, scope.Context).ConfigureAwait(false);
+            await file.WriteCoreAsync(data, scope.Context, retryEmptyWrite: true).ConfigureAwait(false);
         }
         catch
         {

@@ -128,6 +128,84 @@ func TestStandaloneFileResults(t *testing.T) {
 	t.Log("Verified counts, buffer contents, positions, error types and cleared file IDs for standalone I/O.")
 }
 
+func TestWriteFileWithEmptyReply(t *testing.T) {
+	cases := []struct {
+		writeStatus erref.NtStatus
+		closeStatus erref.NtStatus
+	}{
+		{0, 0},
+		{0, erref.STATUS_ACCESS_DENIED},
+		{erref.STATUS_DISK_FULL, erref.STATUS_ACCESS_DENIED},
+	}
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		for _, c := range cases {
+			id := serveOpen(server)
+			serveResultWrite(server, id, 0, "ab", 0, 0)
+			serveResultWrite(server, id, 0, "ab", 1, 0)
+			serveResultWrite(server, id, 1, "bc", 1, 0)
+			serveResultWrite(server, id, 2, "cd", 2, c.writeStatus)
+			serveCloseHandle(server, id, c.closeStatus)
+		}
+		reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+	})
+	for _, c := range cases {
+		err := share.WriteFile(file, []byte("abcd"), 0666)
+		switch {
+		case c.writeStatus != 0:
+			path, ok := err.(*os.PathError)
+			if !ok || path.Op != "write" || path.Path != file {
+				t.Fatalf("WriteFile = %v, want write path error", err)
+			}
+			if cause, ok := path.Err.(*smb.ResponseError); !ok || cause.Code != uint32(c.writeStatus) {
+				t.Fatalf("WriteFile cause = %v, want status %#x", path.Err, uint32(c.writeStatus))
+			}
+		case c.closeStatus != 0:
+			if cause := closeCause(t, err); cause != os.ErrPermission {
+				t.Fatalf("WriteFile close cause = %v, want permission denied", cause)
+			}
+		default:
+			check(err)
+		}
+	}
+	check(share.Umount())
+}
+
+func TestWriteStringWithEmptyReply(t *testing.T) {
+	share := mountOffsetPeer(t, func(server net.Conn) {
+		id := serveOpen(server)
+		serveResultWrite(server, id, 5, "é", 0, 0)
+		serveResultWrite(server, id, 5, "é", 1, 0)
+		serveResultWrite(server, id, 6, "\xa9A", 1, 0)
+		serveResultWrite(server, id, 7, "AB", 2, 0)
+		serveCloseHandle(server, id, 0)
+		serveResultWrite(server, &w.FileId{}, 9, "A", 0, erref.STATUS_INVALID_HANDLE)
+		reply(server, receive(server, w.SMB2_TREE_DISCONNECT), 1, 0, &treeDisconnectResponse{})
+	})
+	f, err := share.OpenFile(file, os.O_WRONLY, 0)
+	check(err)
+	_, err = f.Seek(5, io.SeekStart)
+	check(err)
+	if n, err := f.WriteString("éAB"); n != 4 || err != nil {
+		t.Fatalf("WriteString = (%d, %v), want (4, nil)", n, err)
+	}
+	checkOffsetPosition(t, f, 9)
+	check(f.Close())
+	if n, err := f.WriteString(""); n != 0 || err != nil {
+		t.Fatalf("empty WriteString after close = (%d, %v), want (0, nil)", n, err)
+	}
+	checkOffsetPosition(t, f, 9)
+	n, err := f.WriteString("A")
+	path, ok := err.(*os.PathError)
+	if n != -1 || !ok || path.Op != "write" || path.Path != file {
+		t.Fatalf("WriteString after close = (%d, %v), want -1 and write path error", n, err)
+	}
+	if cause, ok := path.Err.(*smb.ResponseError); !ok || cause.Code != uint32(erref.STATUS_INVALID_HANDLE) {
+		t.Fatalf("WriteString after close cause = %v, want STATUS_INVALID_HANDLE", path.Err)
+	}
+	checkOffsetPosition(t, f, 8)
+	check(share.Umount())
+}
+
 func TestStandaloneCopyWithEmptyReplies(t *testing.T) {
 	share := mountOffsetPeer(t, func(server net.Conn) {
 		id := serveOpen(server)

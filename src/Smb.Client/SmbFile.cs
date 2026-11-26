@@ -170,7 +170,7 @@ public sealed partial class SmbFile : Stream
                     writeBuffer: buffer.Slice(sent, amount))
                     .ConfigureAwait(false);
                 uint count = ClientResponseWire.DecodeWrite(response.Accept(CmdWrite).Span).Count;
-                // The result APIs follow go-smb2 by retrying a successful zero-byte write.
+                // The Go-style APIs retry a successful zero-byte write at the same offset.
                 if (count > U32(packet.Body()[4..]) || (count == 0 && !retryEmptyWrite))
                     throw Broken("write response");
                 sent += (int)count;
@@ -183,11 +183,15 @@ public sealed partial class SmbFile : Stream
         }
     }
 
+    /// <summary>Writes a UTF-8 string at the current position and returns the byte count.</summary>
+    /// <remarks>Retries successful zero-byte acknowledgements. After <see cref="CloseAsync"/>,
+    /// sends nonempty writes with a zero file ID.</remarks>
     public async Task<int> WriteStringAsync(string value, CancellationToken cancellationToken = default)
     {
         byte[] encoded = Encoding.UTF8.GetBytes(value);
-        await WriteAsync(encoded, cancellationToken).ConfigureAwait(false);
-        return encoded.Length;
+        using var scope = new CancellationScope(share.Context, cancellationToken);
+        return await WriteCoreAsync(encoded, scope.Context, cancellationToken, allowClosed: true, retryEmptyWrite: true)
+            .ConfigureAwait(false);
     }
 
     public override long Seek(long offset, SeekOrigin origin)
