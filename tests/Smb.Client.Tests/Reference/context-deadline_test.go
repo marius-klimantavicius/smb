@@ -266,7 +266,7 @@ func TestMetadataCloseContext(t *testing.T) {
 	check(err)
 	share, err := session.Mount("fixture")
 	check(err)
-	for _, operation := range []string{"stat", "lstat", "truncate", "chtimes"} {
+	for _, operation := range []string{"stat", "lstat", "truncate", "truncate-error", "chtimes", "symlink", "symlink-error"} {
 		t.Run(operation, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -279,16 +279,30 @@ func TestMetadataCloseContext(t *testing.T) {
 					_, err = view.Stat(file)
 				case "lstat":
 					_, err = view.Lstat(file)
-				case "truncate":
+				case "truncate", "truncate-error":
 					err = view.Truncate(file, 4)
 				case "chtimes":
 					err = view.Chtimes(file, time.Unix(1000, 0), time.Unix(2000, 0))
+				case "symlink", "symlink-error":
+					err = view.Symlink("target", file)
 				}
 				result <- err
 			}()
 			id := serveOpen(server)
+			if operation == "symlink" || operation == "symlink-error" {
+				req := receive(server, w.SMB2_IOCTL)
+				if operation == "symlink-error" {
+					reply(server, req, 1, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
+					reply(server, receive(server, w.SMB2_SET_INFO), 1, 0, &w.SetInfoResponse{})
+				} else {
+					reply(server, req, 1, 0, &w.IoctlResponse{CtlCode: w.FSCTL_SET_REPARSE_POINT, FileId: id, Flags: w.SMB2_0_IOCTL_IS_FSCTL})
+				}
+			}
 			if operation == "truncate" || operation == "chtimes" {
 				reply(server, receive(server, w.SMB2_SET_INFO), 1, 0, &w.SetInfoResponse{})
+			}
+			if operation == "truncate-error" {
+				reply(server, receive(server, w.SMB2_SET_INFO), 1, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
 			}
 			pending := receive(server, w.SMB2_CLOSE)
 			if *w.CloseRequestDecoder(pending.Data()).FileId().Decode() != *id {
@@ -299,7 +313,15 @@ func TestMetadataCloseContext(t *testing.T) {
 			if operation == "lstat" {
 				errorOp = "stat"
 			}
-			assertContextError(t, <-result, false, errorOp)
+			err := <-result
+			if operation == "symlink-error" || operation == "truncate-error" {
+				var path *os.PathError
+				if !errors.As(err, &path) || path.Op+"-error" != operation || path.Path != file || !errors.Is(err, os.ErrPermission) {
+					t.Fatalf("unexpected %s result: %v", operation, err)
+				}
+			} else {
+				assertContextError(t, err, false, errorOp)
+			}
 			now := &w.Filetime{}
 			reply(server, pending, 1, 0, &w.CloseResponse{
 				CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,

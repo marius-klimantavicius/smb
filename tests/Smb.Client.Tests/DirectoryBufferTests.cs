@@ -150,6 +150,18 @@ internal static partial class ResponseBufferTests
             ExpectNames((await listing).Select(static entry => entry.Name), "a.txt", "b.txt");
         }
 
+        using var globContext = new CancellationTokenSource();
+        var glob = share.WithContext(globContext.Token).GlobAsync(@"entries\*.txt");
+        await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
+        await peer.RespondCloseAsync(token);
+        await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
+        await RespondPageAsync("b.txt", "a.txt");
+        await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdQueryDirectory, token), StatusNoMoreFiles, token);
+        Message globClose = await peer.ReceiveAsync(CmdClose, token);
+        globContext.Cancel();
+        ExpectNames(await glob.WaitAsync(token), @"entries\a.txt", @"entries\b.txt");
+        await peer.RespondErrorAsync(globClose, StatusAccessDenied, token);
+
         async Task<SmbFile> OpenAsync(SmbShare view, string path)
         {
             Task<SmbFile> opened = view.DirFS(path).OpenAsync(".", token);

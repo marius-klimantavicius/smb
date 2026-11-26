@@ -265,7 +265,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             try
             {
-                await ChmodCoreAsync(name, DefaultFileMode, cancellation, errorCleanupContext: context).ConfigureAwait(false);
+                await ChmodCoreAsync(name, DefaultFileMode, cancellation, canceledIoCleanupContext: context).ConfigureAwait(false);
             }
             catch (SmbPathException retryError) when (!IsRequestCancellation(retryError, requestToken))
             {
@@ -449,20 +449,21 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.IoctlAsync(SetReparsePoint, reparse, 0, scope.Context).ConfigureAwait(false);
             }
-            catch
+            catch (Exception failure)
             {
+                var cleanup = CleanupAfterFailure(failure);
                 try
                 {
                     await file.SetInfoAsync(FileDispositionInformation, ClientMetadataWire.EncodeDisposition(1),
-                        default).ConfigureAwait(false);
+                        cleanup).ConfigureAwait(false);
                 }
                 catch (Exception error) when (IsOperationError(error))
                 {
                 }
-                await file.TryCloseAsync().ConfigureAwait(false);
+                await file.TryCloseAsync(cleanup).ConfigureAwait(false);
                 throw;
             }
-            await file.CloseHandleAsync().ConfigureAwait(false);
+            await file.CloseHandleAsync(context).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -534,7 +535,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     }
 
     private async Task ChmodCoreAsync(string name, UnixFileMode permissions, OperationCancellation cancellation,
-        OperationCancellation errorCleanupContext = default)
+        OperationCancellation canceledIoCleanupContext = default)
     {
         name = ValidatePath("chmod", name);
         try
@@ -545,7 +546,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             {
                 await file.ChmodCoreAsync(permissions, cancellation).ConfigureAwait(false);
                 return 0;
-            }, errorCleanupContext).ConfigureAwait(false);
+            }, canceledIoCleanupContext).ConfigureAwait(false);
         }
         catch (Exception exception) when (IsOperationError(exception))
         {
@@ -558,14 +559,17 @@ public sealed partial class SmbShare : IAsyncDisposable
     {
         using var scope = new CancellationScope(context, cancellationToken);
         SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
-        OperationCancellation closeContext = default;
+        OperationCancellation closeContext = context;
         try
         {
             IReadOnlyList<SmbFileStat> list = await file.ReadDirectoryCoreAsync(0, scope.Context)
                 .ConfigureAwait(false);
-            // After EOF, go-smb2 defers Close using the opening share's context and ignores its error.
-            closeContext = context;
             return list.OrderBy(static entry => entry.Name, SmbNameComparer.Instance).ToArray();
+        }
+        catch (Exception error)
+        {
+            closeContext = CleanupAfterFailure(error);
+            throw;
         }
         finally
         {
@@ -599,7 +603,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch (SmbPathException error)
         {
-            closeContext = WholeFileErrorCloseContext(error);
+            closeContext = CleanupAfterFailure(error);
             // A failed logical read can have filled several SMB chunks. Go returns the preceding windows.
             if (completed != 0)
                 error.PartialData = output.WrittenSpan[..completed].ToArray();
@@ -652,15 +656,15 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch (Exception error)
         {
-            await file.TryCloseAsync(WholeFileErrorCloseContext(error)).ConfigureAwait(false);
+            await file.TryCloseAsync(CleanupAfterFailure(error)).ConfigureAwait(false);
             throw;
         }
         await file.CloseAsync().ConfigureAwait(false);
     }
 
     // If cancellation interrupted the I/O itself, still attempt to release the remote handle.
-    private OperationCancellation WholeFileErrorCloseContext(Exception error) =>
-        error is SmbPathException { InnerException: SmbContextException } ? default : context;
+    private OperationCancellation CleanupAfterFailure(Exception error, OperationCancellation onCanceledIo = default) =>
+        CausedBy<OperationCanceledException>(error) ? onCanceledIo : context;
 
     public async Task<SmbFileSystemInfo> StatFileSystemAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -824,16 +828,16 @@ public sealed partial class SmbShare : IAsyncDisposable
     }
 
     private async Task<T> UseHandleAsync<T>(SmbFile file, Func<Task<T>> action,
-        OperationCancellation errorCleanupContext = default)
+        OperationCancellation canceledIoCleanupContext = default)
     {
         T result;
         try
         {
             result = await action().ConfigureAwait(false);
         }
-        catch
+        catch (Exception error)
         {
-            await file.TryCloseAsync(errorCleanupContext).ConfigureAwait(false);
+            await file.TryCloseAsync(CleanupAfterFailure(error, canceledIoCleanupContext)).ConfigureAwait(false);
             throw;
         }
         await file.CloseHandleAsync(context).ConfigureAwait(false);

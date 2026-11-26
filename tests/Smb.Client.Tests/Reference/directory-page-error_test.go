@@ -33,6 +33,9 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	listed := make(chan struct{})
+	globCtx, cancelGlob := context.WithCancel(context.Background())
+	defer cancelGlob()
+	globbed := make(chan struct{})
 	go func() {
 		defer close(done)
 		handshake(peer)
@@ -64,6 +67,17 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 		closeRequest := receive(peer, w.SMB2_CLOSE)
 		cancel()
 		<-listed
+		reply(peer, closeRequest, 1, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
+		open(3) // Stat checks that listing is a directory.
+		reply(peer, receive(peer, w.SMB2_CLOSE), 1, 0, &w.CloseResponse{
+			CreationTime: now, LastAccessTime: now, LastWriteTime: now, ChangeTime: now,
+		})
+		open(4)
+		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, 0, &w.QueryDirectoryResponse{Output: page})
+		reply(peer, receive(peer, w.SMB2_QUERY_DIRECTORY), 16, erref.STATUS_NO_MORE_FILES, &w.ErrorResponse{})
+		closeRequest = receive(peer, w.SMB2_CLOSE)
+		cancelGlob()
+		<-globbed
 		reply(peer, closeRequest, 1, erref.STATUS_ACCESS_DENIED, &w.ErrorResponse{})
 	}()
 	dialer := smb.Dialer{Negotiator: smb.Negotiator{SpecifiedDialect: w.SMB210}, Initiator: &smb.NTLMInitiator{User: "local", Password: "synthetic", Domain: "FIXTURE"}}
@@ -99,6 +113,11 @@ func TestDirectoryPageErrorsAndClose(t *testing.T) {
 	close(listed)
 	if err != nil || len(all) != 2 || all[0].Name() != "a" || all[1].Name() != "b" {
 		t.Fatalf("ReadDir with canceled CLOSE = %v, %v", all, err)
+	}
+	matches, err := share.WithContext(globCtx).Glob("listing\\*")
+	close(globbed)
+	if err != nil || len(matches) != 2 || matches[0] != "listing\\a" || matches[1] != "listing\\b" {
+		t.Fatalf("Glob with canceled CLOSE = %v, %v", matches, err)
 	}
 	<-done
 }
