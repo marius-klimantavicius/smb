@@ -27,6 +27,13 @@ internal static class Logging
                 };
                 await CheckHostAsync(mode, directory.FullName, options);
             }
+            using var occupied = new TcpListener(IPAddress.Loopback, 0);
+            occupied.Start();
+            foreach (string address in new[] { occupied.LocalEndpoint.ToString()!, "127.0.0.1" })
+            {
+                await CheckHostAsync("mem-backend", directory.FullName, ["--addr", address], expectedErrorExit: 0);
+                await CheckHostAsync("localdisk", directory.FullName, ["--addr", address], expectedErrorExit: 1);
+            }
         }
         finally
         {
@@ -34,7 +41,7 @@ internal static class Logging
         }
     }
 
-    private static async Task CheckHostAsync(string mode, string directory, string[] options)
+    private static async Task CheckHostAsync(string mode, string directory, string[] options, int? expectedErrorExit = null)
     {
         string hostAssembly = typeof(HostOptions).Assembly.Location;
         string hostExecutable = Path.ChangeExtension(hostAssembly, OperatingSystem.IsWindows() ? ".exe" : null);
@@ -60,6 +67,15 @@ internal static class Logging
         try
         {
             const string prefix = "SMB server listening on ";
+            if (expectedErrorExit is int exitCode)
+            {
+                string error = await process.StandardError.ReadToEndAsync(timeout.Token);
+                await process.WaitForExitAsync(timeout.Token);
+                if (process.ExitCode != exitCode || string.IsNullOrWhiteSpace(error) ||
+                    error.Contains(prefix, StringComparison.Ordinal) || await stdout != "")
+                    throw new InvalidOperationException($"Unexpected {mode} listener failure: exit {process.ExitCode}, stderr [{error}].");
+                return;
+            }
             string? line = await process.StandardError.ReadLineAsync(timeout.Token);
             if (line is null || !line.StartsWith(prefix, StringComparison.Ordinal) ||
                 !IPEndPoint.TryParse(line.AsSpan(prefix.Length), out var endpoint) ||

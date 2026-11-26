@@ -162,7 +162,15 @@ try
             RequireSigning = settings.IsEnabled("require-signing"),
             Log = Console.Error.WriteLine
         });
-        await server.ListenAndServeAsync(stopping.Token).ConfigureAwait(false);
+        try
+        {
+            await server.ListenAndServeAsync(stopping.Token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (mode == "mem-backend" && error is FormatException or System.Net.Sockets.SocketException or IOException)
+        {
+            // The Go memory example logs listener errors and returns normally.
+            Console.Error.WriteLine(error.Message);
+        }
     }
     finally
     {

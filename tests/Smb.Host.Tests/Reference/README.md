@@ -2,7 +2,7 @@
 
 ## Listener flags and exit status
 
-On Linux, the pinned `localdisk` example and `Smb.Host localdisk` both used the last `-addr` flag and stopped parsing at the first positional argument. Both accepted `--addr=127.0.0.1:` with a disposable share root and exited with status 0 on SIGTERM. An occupied loopback port or an address missing its port caused both disk hosts to exit with status 1. In memory mode, the pinned example logged the same failures and exited with status 0. The managed host exits with status 1 for startup failures in both modes.
+On Linux, the pinned `localdisk` example and `Smb.Host localdisk` both used the last `-addr` flag and stopped parsing at the first positional argument. Both accepted `--addr=127.0.0.1:` with a disposable share root and exited with status 0 on SIGTERM. An occupied loopback port or an address missing its port caused both disk hosts to exit with status 1. In `mem-backend` mode both implementations reported the listener failure on stderr and exited with status 0. The host suite exercises both addresses and exit codes through the executable. [Process checks](../Logging.cs)
 
 ## In-memory backend
 
