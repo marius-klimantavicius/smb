@@ -224,3 +224,12 @@ SHA-256 digests of the saved captures
 Both matrices ran with `TZ` and `TZDIR` unset and a private `/etc/localtime` linked to `Asia/Kolkata`. All 98 owned-connection records and 49 caller-owned stream records matched the preceding `2c11a22` run, including all 54 and 27 handshake audits. The owned run verified 64 payloads and completed 56 logoffs. The caller-owned run verified 32 payloads and completed 28 logoffs. All 147 shares ended empty. Offline verification in a separate network namespace reproduced the same outcomes.
 
 The owned capture had SHA-256 `f061d42d0d74690c16f4426a852f54a24ba69b909ebe74ba6c49b0322254942b`. The caller-owned capture had SHA-256 `9c43eaa4b85a694f05eb619c25b80cb9fcd95141eb5a42100181ddbdc392a033`.
+
+## Linux replay at `c9b3706`
+
+The live and offline verifiers matched all 98 owned-connection cases and all 49 caller-owned stream cases, including 54 and 27 handshake audits respectively. The case records agreed with both `28917ed` and `2c11a22`. All 96 workflows that reached file I/O verified the 12-byte payload, closed and deleted the file, and unmounted. Of those, 84 completed LOGOFF and 12 reproduced the pinned Go server's LOGOFF rejection. Every disposable share ended empty.
+
+| Connection ownership | Verified readbacks | Completed LOGOFF | Capture SHA-256 |
+| --- | ---: | ---: | --- |
+| Owned | 64 | 56 | `7638817d647eb48866428bf090a68278b09e2cb0aea7f906216bf52a580df148` |
+| Caller-owned | 32 | 28 | `50483c2480b1b483e344c8d1b995b50bdaf71a3d746baba31f9a21e13254c3bf` |
