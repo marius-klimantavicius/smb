@@ -160,6 +160,10 @@ try
         await file.ReadWithResultAsync(Memory<byte>.Empty, token) != new SmbReadResult(0, null))
         throw new InvalidOperationException("Packaged read results did not distinguish EOF from empty success.");
 
+    SmbReadFileResult contents = await share.ReadFileWithResultAsync(name, token);
+    if (contents.Error is not null || contents.Data is not [1, 3, 0xc3, 0xa9])
+        throw new InvalidOperationException("The packaged whole-file result lost the file contents.");
+
     await CheckCountedCopiesAsync(file, token);
 
     var beforeStart = await file.SeekWithResultAsync(-1, SeekOrigin.Begin, token);
@@ -180,6 +184,9 @@ finally
 {
     await share.RemoveAsync(name, token);
 }
+SmbReadFileResult removed = await share.DirFS(".").ReadFileWithResultAsync(name, token);
+if (removed.Data is not null || removed.Error is not { Operation: "open", Path: name })
+    throw new InvalidOperationException("The packaged DirFS result lost the open failure.");
 await share.UnmountAsync(token);
 await session.LogoffAsync(token);
 
