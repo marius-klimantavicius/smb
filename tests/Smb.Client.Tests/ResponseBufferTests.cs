@@ -66,6 +66,7 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
         await RunScenarioAsync(TestRemoveAllCancellationAsync);
         await RunScenarioAsync(TestRemoveChmodRetryAsync);
+        await RunScenarioAsync(TestRenameAndRemoveWireAsync);
     }
 
     private static async Task RunScenarioAsync(Func<CancellationToken, Task> scenario,
@@ -86,6 +87,52 @@ internal static partial class ResponseBufferTests
         catch (Exception error)
         {
             throw new InvalidOperationException($"Response-buffer scenario '{name}' failed.", error);
+        }
+    }
+
+    private static async Task TestRenameAndRemoveWireAsync(CancellationToken token)
+    {
+        const string source = "./départ/ancien.txt", destination = "././données/水📄.txt";
+        const string normalizedSource = @"départ\ancien.txt", normalizedDestination = @"données\水📄.txt";
+        await using Peer peer = await Peer.CreateAsync(token);
+        SmbShare share = await peer.MountAsync(token);
+
+        foreach (uint status in new[] { StatusSuccess, StatusObjectNameCollision })
+        {
+            Task rename = share.RenameAsync(source, destination, token);
+            await peer.RespondCreateAsync(token, expectedPath: normalizedSource);
+            await RespondSetAsync("share-rename", status);
+            await peer.RespondCloseAsync(token);
+            if (status == StatusSuccess)
+            {
+                await rename;
+                continue;
+            }
+            try
+            {
+                await rename;
+                throw new InvalidOperationException("Renaming onto an existing file succeeded.");
+            }
+            catch (SmbLinkException error) when (error.Operation == "rename" &&
+                error.OldPath == normalizedSource && error.NewPath == normalizedDestination &&
+                error.InnerException is SmbAlreadyExistsException { Status: StatusObjectNameCollision }) { }
+        }
+
+        Task remove = share.RemoveAsync(destination, token);
+        await peer.RespondCreateAsync(token, expectedPath: normalizedDestination);
+        await RespondSetAsync("share-remove", StatusSuccess);
+        await peer.RespondCloseAsync(token);
+        await remove;
+
+        async Task RespondSetAsync(string vector, uint status)
+        {
+            Message set = await peer.ReceiveAsync(CmdSetInfo, token);
+            if (!set.Body.Span.SequenceEqual(PacketCodecTests.Body(vector).Span))
+                throw new InvalidOperationException($"{vector} SET_INFO differs from pinned Go: {Convert.ToHexString(set.Body.Span)}");
+            if (status == StatusSuccess)
+                await peer.RespondAsync(set, ClientResponseWire.EncodeEmpty(CmdSetInfo), token);
+            else
+                await peer.RespondErrorAsync(set, status, token);
         }
     }
 

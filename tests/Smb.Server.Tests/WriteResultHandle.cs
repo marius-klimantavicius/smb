@@ -1,0 +1,54 @@
+using Smb.Server.Vfs;
+using FileInfo = Smb.Server.Vfs.FileInfo;
+
+internal sealed class WriteResultHandle : IHandle
+{
+    // READ exposes eight data bytes followed by the number of backend callbacks.
+    private readonly byte[] file = "........\0"u8.ToArray();
+    private bool returnZero = true;
+    private bool failAfterPrefix = true;
+
+    public FileInfo Stat(CancellationToken cancellationToken)
+    {
+        file[^1]++;
+        return new("write-results", file.Length, false, 0, default, default, default, default);
+    }
+
+    public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
+    {
+        file[^1]++;
+        if (offset == 2 && returnZero)
+        {
+            returnZero = false;
+            return 0;
+        }
+        if (offset == 4 && failAfterPrefix)
+        {
+            failAfterPrefix = false;
+            file[4] = buffer[0];
+            throw new IOException("Storage write failed.", new AggregateException(new EndOfStreamException(), new FileNotFoundException()));
+        }
+        if (offset == 6)
+            throw new EndOfStreamException();
+        if (offset == 0)
+            buffer = buffer[..Math.Min(2, buffer.Length)];
+        buffer.CopyTo(file.AsSpan((int)offset));
+        return buffer.Length;
+    }
+
+    public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
+    {
+        file[^1]++;
+        var remaining = file.AsSpan((int)offset);
+        int count = Math.Min(remaining.Length, buffer.Length);
+        remaining[..count].CopyTo(buffer);
+        return count;
+    }
+
+    public void Close(CancellationToken cancellationToken) => file[^1]++;
+    public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
+    {
+        file[^1]++;
+        return [];
+    }
+}

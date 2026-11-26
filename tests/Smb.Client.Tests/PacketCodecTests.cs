@@ -325,6 +325,7 @@ internal static class PacketCodecTests
         Equal((uint)Time.Value, Time.LowDateTime, "FILETIME low field");
         Equal((uint)(Time.Value >> 32), Time.HighDateTime, "FILETIME high field");
         Match("hard-link", ClientMetadataWire.EncodeLink(1, 0x1020304050607080, "📄"));
+        Match("hard-link-no-replace", ClientMetadataWire.EncodeLink(0, 0, @"données\水📄.txt"));
         Match("rename", ClientMetadataWire.EncodeRename(1, 7, "alpha"));
         Match("disposition", ClientMetadataWire.EncodeDisposition(1));
         Match("position", ClientMetadataWire.EncodePosition(-17));
@@ -387,7 +388,7 @@ internal static class PacketCodecTests
         Equal(17L, directory.Metadata.EndOfFile, "directory size");
     }
 
-    private static ReadOnlyMemory<byte> Body(string name) => Vector(name).AsMemory(HeaderSize);
+    internal static ReadOnlyMemory<byte> Body(string name) => Vector(name).AsMemory(HeaderSize);
     private static byte[] Vector(string name) => Convert.FromHexString(Vectors[name]);
 
     private static void MatchShared(string name, ushort command, Action<ArrayBufferWriter<byte>> append)

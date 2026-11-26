@@ -24,6 +24,8 @@ type contextualErrorBackend struct{}
 func (contextualErrorBackend) Open(_ context.Context, opts vfs.OpenOptions) (vfs.Handle, error) {
 	var cause error
 	switch opts.Path {
+	case "write-results":
+		return &portWriteResultHandle{file: []byte("........\x00"), returnZero: true, failAfterPrefix: true}, nil
 	case "byte-names":
 		return portByteDirectoryHandle{}, nil
 	case "read-status":
@@ -205,4 +207,103 @@ func TestPortBackendDirectoryNames(t *testing.T) {
 		}
 	}
 	send(buildClose(session, tree, fid), messageID, wire.StatusSuccess)
+}
+
+type portWriteResultHandle struct {
+	vfs.Handle
+	file                        []byte // Eight data bytes and a callback counter.
+	returnZero, failAfterPrefix bool
+}
+
+func (h *portWriteResultHandle) Stat(context.Context) (vfs.FileInfo, error) {
+	h.file[8]++
+	return vfs.FileInfo{Name: "write-results", Size: int64(len(h.file))}, nil
+}
+
+func (h *portWriteResultHandle) Write(_ context.Context, offset int64, p []byte) (int, error) {
+	h.file[8]++
+	switch {
+	case offset == 2 && h.returnZero:
+		h.returnZero = false
+		return 0, nil
+	case offset == 4 && h.failAfterPrefix:
+		h.failAfterPrefix = false
+		h.file[4] = p[0]
+		return 1, fmt.Errorf("storage write failed: %w", errors.Join(io.EOF, fs.ErrNotExist))
+	case offset == 6:
+		return 0, io.EOF
+	case offset == 0:
+		p = p[:min(2, len(p))]
+	}
+	return copy(h.file[offset:], p), nil
+}
+
+func (h *portWriteResultHandle) Read(_ context.Context, offset int64, p []byte) (int, error) {
+	h.file[8]++
+	return copy(p, h.file[offset:]), nil
+}
+
+func (h *portWriteResultHandle) Close(context.Context) error {
+	h.file[8]++
+	return nil
+}
+
+func TestPortBackendWriteAndFlush(t *testing.T) {
+	session, tree, send := openBackendFixture(t)
+	fid := [16]byte(send(buildCreate(session, tree, "write-results", wire.FileOpen), 3, wire.StatusSuccess)[64:80])
+	id := uint64(4)
+	exchange := func(request []byte, status uint32) []byte {
+		t.Helper()
+		body := send(request, id, status)
+		id++
+		return body
+	}
+	write := func(offset uint64, data string, status uint32, count uint32) {
+		t.Helper()
+		req := buildWrite(session, tree, fid, offset, []byte(data))
+		if len(data) == 0 {
+			req = append(req, 0) // Keep the unused Buffer byte for StructureSize 49.
+		}
+		got := exchange(req, status)
+		want := []byte{9, 0, 0, 0, 0, 0, 0, 0}
+		if status == wire.StatusSuccess {
+			want = make([]byte, 16)
+			want[0] = 17
+			binary.LittleEndian.PutUint32(want[4:], count)
+		}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("WRITE offset %d payload %q: %x, want %x", offset, data, got, want)
+		}
+	}
+	flush := func() {
+		t.Helper()
+		h := wire.NewHeader(wire.CmdFlush)
+		h.SessionId, h.TreeId, h.Credit = session, tree, 1
+		body := make([]byte, 24)
+		body[0] = 24
+		copy(body[8:], fid[:])
+		if got := exchange(append(h.Append(nil), body...), wire.StatusSuccess); !bytes.Equal(got, []byte{4, 0, 0, 0}) {
+			t.Fatalf("FLUSH: %x", got)
+		}
+	}
+	read := func(data string, calls byte) {
+		t.Helper()
+		got := exchange(buildRead(session, tree, fid, 0, 9), wire.StatusSuccess)
+		if len(got) != 25 || binary.LittleEndian.Uint32(got[4:]) != 9 || !bytes.Equal(got[16:], append([]byte(data), calls)) {
+			t.Fatalf("READ: %x, want %q and %d callbacks", got, data, calls)
+		}
+	}
+	write(0, "ABcd", wire.StatusSuccess, 2)
+	flush()
+	read("AB......", 3)
+	write(2, "CD", wire.StatusSuccess, 0)
+	write(7, "", wire.StatusSuccess, 0)
+	write(4, "efg", wire.StatusObjectNameNotFound, 0)
+	flush()
+	read("AB..e...", 7)
+	write(2, "CD", wire.StatusSuccess, 2)
+	write(4, "EFG", wire.StatusSuccess, 3)
+	write(6, "g", wire.StatusEndOfFile, 0)
+	read("ABCDEFG.", 11)
+	exchange(buildClose(session, tree, fid), wire.StatusSuccess)
 }

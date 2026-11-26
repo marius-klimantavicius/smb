@@ -515,6 +515,7 @@ internal sealed class CustomErrorBackend : IBackend
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default) =>
         options.Path switch
         {
+            "write-results" => new WriteResultHandle(),
             "retryable" => throw new CustomBackendException(),
             "missing" => throw Context(new FileNotFoundException()),
             "missing-directory" => throw Context(new DirectoryNotFoundException()),

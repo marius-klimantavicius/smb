@@ -135,7 +135,16 @@ func main() {
 
 	emit("hard-link", link)
 	emit("rename", &w.FileRenameInformationType2Encoder{ReplaceIfExists: 1, RootDirectory: 7, FileName: "alpha"})
-	emit("disposition", &w.FileDispositionInformationEncoder{DeletePending: 1})
+	// Public Share.Rename and Share.Remove use the file ID from CREATE.
+	openID := &w.FileId{Persistent: [8]byte{1}, Volatile: [8]byte{2}}
+	rename := &w.FileRenameInformationType2Encoder{FileName: `données\水📄.txt`}
+	operation := &w.SetInfoRequest{InfoType: w.SMB2_0_INFO_FILE, FileInfoClass: w.FileRenameInformation, FileId: openID, Input: rename}
+	emit("share-rename", operation)
+	emit("hard-link-no-replace", &w.FileLinkInformationType2Encoder{FileName: rename.FileName})
+	deletion := &w.FileDispositionInformationEncoder{DeletePending: 1}
+	operation.FileInfoClass, operation.Input = w.FileDispositionInformation, deletion
+	emit("share-remove", operation)
+	emit("disposition", deletion)
 	emit("position", &w.FilePositionInformationEncoder{CurrentByteOffset: -17})
 	emit("end-of-file", &w.FileEndOfFileInformationEncoder{EndOfFile: 1234})
 	basic := &w.FileBasicInformationEncoder{CreationTime: time, LastWriteTime: time, FileAttributes: 0x80}
