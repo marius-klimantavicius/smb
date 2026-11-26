@@ -1,5 +1,7 @@
 # SMB read and write benchmark
 
+[Performance and resource verification at `bc01904`](phase5-bc01904.md) measures signed 4 KiB latency, encrypted transfers, disk file cycles, transport allocations and copies, and connection teardown against the pinned Go server and the prior managed build.
+
 [Phase 5 performance at `0cd490b`](phase5-0cd490b.md) compares signed and encrypted transfers and fresh-file CREATE, WRITE, and CLOSE cycles against pinned Go and the managed revision before the CREATE handle change.
 
 [Phase 5 integrated validation at `151cda4`](phase5-151cda4.md) records allocation, copies, teardown, and signed and encrypted transfers against pinned Go and the pre-batching managed control.
