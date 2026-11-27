@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Smb.Authentication;
 
@@ -45,36 +44,6 @@ internal static class NtlmCrypto
         hmac.AppendData(second);
         hmac.AppendData(third);
         return hmac.GetHashAndReset();
-    }
-
-    internal static byte[] EncodeServerString(string value)
-    {
-        // The pinned server stores the low 16 bits of each Go rune.
-        int runeCount = 0;
-        foreach (Rune rune in value.EnumerateRunes())
-            runeCount++;
-
-        byte[] encoded = new byte[runeCount * 2];
-        int offset = 0;
-        foreach (Rune rune in value.EnumerateRunes())
-        {
-            BinaryPrimitives.WriteUInt16LittleEndian(encoded.AsSpan(offset), unchecked((ushort)rune.Value));
-            offset += 2;
-        }
-        return encoded;
-    }
-
-    internal static string DecodeServerString(ReadOnlySpan<byte> value)
-    {
-        // Decode each code unit separately, matching Go's WriteRune behavior.
-        return string.Create(value.Length / 2, value.ToArray(), static (output, bytes) =>
-        {
-            for (int i = 0; i < output.Length; i++)
-            {
-                char character = (char)BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(i * 2));
-                output[i] = char.IsSurrogate(character) ? '\uFFFD' : character;
-            }
-        });
     }
 
     private static void ProcessMd4Block(Span<uint> state, ReadOnlySpan<byte> block)

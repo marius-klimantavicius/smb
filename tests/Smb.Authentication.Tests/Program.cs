@@ -84,6 +84,23 @@ using (NtlmInitiator rawClient = CreateClient(ntHash: NtlmCrypto.ComputeNtHash(E
     rawClient.Complete([]);
 }
 
+// Account fields, challenge names and password text all use UTF-16LE code units.
+const string unicodeUser = "user𐐨";
+const string unicodeDomain = "domain📁";
+const string unicodePassword = "test-key🙂";
+const string unicodeHost = "host𐀀";
+var unicodeCredentials = new MemoryCredentials();
+unicodeCredentials.Add(unicodeDomain, unicodeUser, unicodePassword);
+var unicodeServer = new NtlmServer(unicodeCredentials, unicodeHost);
+using (var unicodeClient = new NtlmInitiator(unicodeUser, unicodePassword, unicodeDomain))
+{
+    var unicodeChallenge = await unicodeServer.AcceptAsync(unicodeClient.Negotiate());
+    var unicodeResult = await unicodeServer.AcceptAsync(unicodeClient.Authenticate(unicodeChallenge.OutputToken!));
+    Require(unicodeResult.Identity == new Identity(unicodeUser, unicodeDomain), "supplementary account identity");
+    Require(unicodeClient.Session!.TargetInfo.NetBiosComputerName == unicodeHost, "supplementary challenge name");
+    Equal(unicodeClient.SessionKey!, unicodeResult.SessionKey!, "supplementary account session");
+}
+
 var badServer = server.Clone();
 using var badClient = CreateClient("incorrect");
 var badSpnego = new SpnegoInitiator(badClient);

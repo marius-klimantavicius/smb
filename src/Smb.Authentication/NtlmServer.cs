@@ -32,7 +32,7 @@ public sealed class NtlmServer : IAuthenticator
         this.lookup = lookup;
         this.fillRandom = fillRandom;
         this.standaloneProfile = standaloneProfile;
-        targetName = standaloneProfile ? Encoding.Unicode.GetBytes(serverName) : NtlmCrypto.EncodeServerString(serverName);
+        targetName = Encoding.Unicode.GetBytes(serverName);
         if (targetName.Length > ushort.MaxValue - 8)
             throw new ArgumentException("The NTLM server name is too long.", nameof(serverName));
     }
@@ -68,13 +68,13 @@ public sealed class NtlmServer : IAuthenticator
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(domain);
 
-        byte[] passwordBytes = NtlmCrypto.EncodeServerString(password);
+        byte[] passwordBytes = Encoding.Unicode.GetBytes(password);
         byte[] hash = NtlmCrypto.ComputeNtHash(passwordBytes);
         CryptographicOperations.ZeroMemory(passwordBytes);
         try
         {
-            return NtlmCrypto.HmacMd5(hash, NtlmCrypto.EncodeServerString(GoUppercase.ToUpper(user)),
-                NtlmCrypto.EncodeServerString(domain));
+            return NtlmCrypto.HmacMd5(hash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(user)),
+                Encoding.Unicode.GetBytes(domain));
         }
         finally
         {
@@ -309,7 +309,7 @@ public sealed class NtlmServer : IAuthenticator
 
         return standaloneProfile
             ? (NtlmMessages.DecodeUnicode(domain), NtlmMessages.DecodeUnicode(user), hasMic, flags)
-            : (NtlmCrypto.DecodeServerString(domain), NtlmCrypto.DecodeServerString(user), hasMic, flags);
+            : (Encoding.Unicode.GetString(domain), Encoding.Unicode.GetString(user), hasMic, flags);
     }
 
     private static bool ReadClientChallenge(ReadOnlySpan<byte> ntResponse)
