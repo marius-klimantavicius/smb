@@ -290,7 +290,7 @@ internal sealed partial class ServerConnection
             if (sessions.Count >= 1024)
                 return Error(output, StatusInsufficientResources);
             session = new Session(options.Authentication(), negotiateHash?.ToArray());
-            header.SessionId = ++nextSession;
+            header.SessionId = server.AllocateSessionId();
             sessions.Add(header.SessionId, session);
         }
         else if (session.Identity is not null)
@@ -440,9 +440,11 @@ internal sealed partial class ServerConnection
         }
 
         BackendFileInfo info;
+        object? fileIdentity;
         try
         {
             info = handle.Stat(cancellationToken);
+            fileIdentity = info.IsDir ? null : (handle as IFileIdentity)?.FileIdentity ?? name;
         }
         catch (Exception error)
         {
@@ -466,7 +468,8 @@ internal sealed partial class ServerConnection
         WriteUInt32LittleEndian(idBytes[8..], header.TreeId);
         WriteUInt32LittleEndian(idBytes[12..], (uint)++tree.NextOpen);
         var fileId = new WireId(idBytes);
-        var open = new Open(handle, name, (request.CreateOptions & FileDeleteOnClose) != 0, info.IsDir, translatePath);
+        var byteRanges = fileIdentity is null ? null : tree.Share.ByteRanges.Attach(fileIdentity);
+        var open = new Open(handle, name, (request.CreateOptions & FileDeleteOnClose) != 0, byteRanges, translatePath);
         tree.Opens.Add(fileId, open);
         lastFileId = fileId;
 
@@ -512,12 +515,8 @@ internal sealed partial class ServerConnection
         }
 
         tree.Opens.Remove(request.FileId);
-        if (tree.Locks.TryGetValue(open.Path, out var ranges))
-        {
-            ranges.RemoveAll(range => range.Owner == open);
-            if (ranges.Count == 0)
-                tree.Locks.Remove(open.Path);
-        }
+        if (open.ByteRanges is { } ranges)
+            tree.Share.ByteRanges.Detach(ranges, open);
         open.ClearDirectoryScan();
         CancelOpenNotifications(open);
         if (open.DeletePending)
@@ -573,7 +572,9 @@ internal sealed partial class ServerConnection
         if (request.Length > MaximumReadSize || request.Offset > long.MaxValue ||
             output.WrittenCount + 16 + (long)request.Length > MaximumFrameSize)
             return Error(output, StatusInvalidParameter);
-        if (HasLockedIoRange(tree, open, request.Offset, request.Length, exclusive: false))
+        var ranges = open.ByteRanges;
+        using var rangeAccess = ranges is not null ? ranges.Sync.EnterScope() : default;
+        if (ranges?.ConflictsWithIo(open, request.Offset, request.Length, exclusive: false) == true)
             return Error(output, StatusLockConflict);
 
         var response = ReadResponseAlloc(output, (int)request.Length);
@@ -630,7 +631,9 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidParameter);
 
         var data = request.Data.Span;
-        if (HasLockedIoRange(tree, open, request.Offset, (uint)data.Length, exclusive: true))
+        var ranges = open.ByteRanges;
+        using var rangeAccess = ranges is not null ? ranges.Sync.EnterScope() : default;
+        if (ranges?.ConflictsWithIo(open, request.Offset, (uint)data.Length, exclusive: true) == true)
             return Error(output, StatusLockConflict);
         int count;
         try { count = open.Handle.Write((long)request.Offset, data, cancellationToken); }
@@ -1028,66 +1031,15 @@ internal sealed partial class ServerConnection
         request.Parse(message);
         if (!tree.Opens.TryGetValue(request.FileId, out var open))
             return Error(output, StatusInvalidHandle);
-        if (open.IsDirectory)
+        if (open.ByteRanges is not { } ranges)
             return Error(output, StatusInvalidParameter);
 
-        tree.Locks.TryGetValue(open.Path, out var existing);
-        bool batch = request.Locks.Length > 1;
-        bool unlocking = (request.Locks[0].Flags & LockFlagUnlock) != 0;
-        // A batch works on a private list so any failure leaves the tree's ranges intact.
-        List<LockRange> ranges = batch && existing is not null ? new(existing) : existing ?? [];
-        foreach (var element in request.Locks)
-        {
-            uint operation = element.Flags & ~LockFlagFailImmediately;
-            bool failImmediately = (element.Flags & LockFlagFailImmediately) != 0;
-            bool valid = unlocking
-                ? operation == LockFlagUnlock
-                : operation is (LockFlagSharedLock or LockFlagExclusiveLock) && (!batch || failImmediately);
-            if (!valid)
-                return Error(output, StatusInvalidParameter);
-
-            // Allow an element ending at the largest byte offset without wrapping its exclusive end.
-            UInt128 end = (UInt128)element.Offset + element.Length;
-            if (end > (UInt128)ulong.MaxValue + 1)
-                return Error(output, StatusInvalidLockRange);
-
-            if (unlocking)
-            {
-                int index = ranges.FindIndex(range => range.Owner == open &&
-                    range.Offset == element.Offset && range.Length == element.Length);
-                if (index < 0)
-                    return Error(output, StatusRangeNotLocked);
-                ranges.RemoveAt(index);
-                continue;
-            }
-
-            bool exclusive = operation == LockFlagExclusiveLock;
-            if (ranges.Exists(range => range.Conflicts(open, element.Offset, end, exclusive, acquiringLock: true)))
-                return Error(output, failImmediately ? StatusLockNotGranted : StatusLockConflict);
-            ranges.Add(new LockRange(open, element.Offset, element.Length, exclusive));
-        }
-
-        if (ranges.Count == 0)
-            tree.Locks.Remove(open.Path);
-        else if (ranges != existing)
-            tree.Locks[open.Path] = ranges;
+        uint status = ranges.Apply(open, request.Locks);
+        if (status != StatusSuccess)
+            return Error(output, status);
 
         LockResponseAppend(output);
         return StatusSuccess;
-    }
-
-    private static bool HasLockedIoRange(Tree tree, Open open, ulong offset, uint length, bool exclusive)
-    {
-        if (length == 0 || !tree.Locks.TryGetValue(open.Path, out var ranges))
-            return false;
-
-        UInt128 end = (UInt128)offset + length;
-        foreach (var range in ranges)
-        {
-            if (range.Conflicts(open, offset, end, exclusive, acquiringLock: false))
-                return true;
-        }
-        return false;
     }
 
     private uint Ioctl(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,

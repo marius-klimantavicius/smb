@@ -114,32 +114,38 @@ func TestPortLockingWorkflows(t *testing.T) {
 	}
 
 	const path = "locking-workflows.txt"
-	first := open("initial open", path, wire.FileOverwriteIf, exclusiveOplock, exclusiveOplock)
+	grantedOplock := byte(exclusiveOplock)
+	if managed {
+		grantedOplock = 0 // SMB2_OPLOCK_LEVEL_NONE
+	}
+	first := open("initial open", path, wire.FileOverwriteIf, exclusiveOplock, grantedOplock)
 	second := open("second open", path, wire.FileOpen, exclusiveOplock, 0)
 	if first == second {
 		t.Fatal("repeated opens returned the same FileId")
 	}
-	notice, packet := readReply(t, fc)
-	noticeBody := bytes.Clone(packet[wire.HeaderSize:])
-	wantNotice := append([]byte{1, 0, 24, 0, 1, 0, 0, 0}, first[:]...)
-	if notice.Command != wire.CmdOplockBreak || notice.Status != wire.StatusSuccess ||
-		notice.Flags != wire.FlagServerToRedir|wire.FlagAsyncCommand || notice.MessageId != 0 ||
-		notice.SessionId != session || notice.AsyncId != uint64(tree)<<32 ||
-		notice.Credit != 0 || !bytes.Equal(noticeBody, wantNotice) {
-		t.Fatalf("unexpected break header %+v or body %x", notice, noticeBody)
+	if !managed {
+		notice, packet := readReply(t, fc)
+		noticeBody := bytes.Clone(packet[wire.HeaderSize:])
+		wantNotice := append([]byte{1, 0, 24, 0, 1, 0, 0, 0}, first[:]...)
+		if notice.Command != wire.CmdOplockBreak || notice.Status != wire.StatusSuccess ||
+			notice.Flags != wire.FlagServerToRedir|wire.FlagAsyncCommand || notice.MessageId != 0 ||
+			notice.SessionId != session || notice.AsyncId != uint64(tree)<<32 ||
+			notice.Credit != 0 || !bytes.Equal(noticeBody, wantNotice) {
+			t.Fatalf("unexpected break header %+v or body %x", notice, noticeBody)
+		}
+		hdr := wire.NewHeader(wire.CmdOplockBreak)
+		hdr.SessionId, hdr.TreeId, hdr.Credit = session, tree, 1
+		ack := make([]byte, 24)
+		endian.PutUint16(ack, 24)
+		ack[2] = 1 // Accept a downgrade from exclusive to level II.
+		copy(ack[8:], first[:])
+		ackHeader, body := exchange("acknowledge break", append(hdr.Append(nil), ack...), wire.StatusSuccess)
+		if !bytes.Equal(body, append([]byte{24}, make([]byte, 23)...)) {
+			t.Fatalf("unexpected OPLOCK_BREAK ACK response %x", body)
+		}
+		t.Logf("repeated opens and oplock downgrade: notice=%x ack=%x acknowledgement flags=0x%x",
+			noticeBody, body, ackHeader.Flags)
 	}
-	hdr := wire.NewHeader(wire.CmdOplockBreak)
-	hdr.SessionId, hdr.TreeId, hdr.Credit = session, tree, 1
-	ack := make([]byte, 24)
-	endian.PutUint16(ack, 24)
-	ack[2] = 1 // Accept a downgrade from exclusive to level II.
-	copy(ack[8:], first[:])
-	ackHeader, body := exchange("acknowledge break", append(hdr.Append(nil), ack...), wire.StatusSuccess)
-	if !bytes.Equal(body, append([]byte{24}, make([]byte, 23)...)) {
-		t.Fatalf("unexpected OPLOCK_BREAK ACK response %x", body)
-	}
-	t.Logf("repeated opens and oplock downgrade: notice=%x ack=%x acknowledgement flags=0x%x",
-		noticeBody, body, ackHeader.Flags)
 
 	const standard = 24
 	const pinned = 48
@@ -173,8 +179,9 @@ func TestPortLockingWorkflows(t *testing.T) {
 		lock("acquire a range for multi-unlock", second, standard, wire.StatusSuccess, element{50, 5, exclusive})
 		lock("failed multi-unlock", second, standard, wire.StatusRangeNotLocked,
 			element{50, 5, unlock}, element{30, 10, unlock})
-		lock("failed unlock preserved the first range", first, standard, conflict, element{50, 5, exclusive})
-		t.Log("managed accepts standard LOCK bodies and rolls back failed lock and unlock batches")
+		lock("failed unlock released the first range", first, standard, wire.StatusSuccess, element{50, 5, exclusive})
+		lock("acquire a range that survives the first owner's CLOSE", second, standard, wire.StatusSuccess, element{55, 5, exclusive})
+		t.Log("managed rolls back failed acquisition batches and keeps completed unlocks")
 	} else {
 		lock("first element stayed acquired", first, pinned, conflict, element{40, 5, exclusive})
 		t.Log("pinned Go keeps earlier acquisitions after a later conflict")
@@ -189,36 +196,36 @@ func TestPortLockingWorkflows(t *testing.T) {
 	lock("lock after owner close", second, firstElement, afterClose, element{15, 5, exclusive})
 	if managed {
 		third := open("open while the other owner remains", path, wire.FileOpen, 0, 0)
-		lock("other owner's lock survives CLOSE", third, standard, conflict, element{50, 5, exclusive})
+		lock("other owner's lock survives CLOSE", third, standard, conflict, element{55, 5, exclusive})
 		closeFile("close temporary open", third)
 	}
 	closeFile("close remaining open", second)
-	reopened := open("reopen after both close", path, wire.FileOpen, exclusiveOplock, exclusiveOplock)
+	reopened := open("reopen after both close", path, wire.FileOpen, exclusiveOplock, grantedOplock)
 	if reopened == first || reopened == second {
 		t.Fatal("reopen reused a FileId")
 	}
 	lock("lock after reopening", reopened, firstElement, afterClose, element{15, 5, exclusive})
 	lock("explicit unlock on reopened file", reopened, firstElement, wire.StatusSuccess, element{15, 5, unlock})
 	lock("exclusive after explicit unlock", reopened, firstElement, wire.StatusSuccess, element{15, 5, exclusive})
-	closeFile("close current oplock holder", reopened)
-	regranted := open("request oplock after previous holder closes", path, wire.FileOpen, exclusiveOplock, exclusiveOplock)
-	closeFile("close new oplock holder", regranted)
+	closeFile("close reopened file", reopened)
+	openedAgain := open("request oplock after previous open closes", path, wire.FileOpen, exclusiveOplock, grantedOplock)
+	closeFile("close latest open", openedAgain)
 	if managed {
-		t.Log("managed CLOSE releases the closing owner's byte-range locks and permits a new oplock grant")
+		t.Log("managed CLOSE releases the closing owner's byte-range locks")
 	} else {
 		t.Log("pinned Go retains byte-range locks after CLOSE and reopen in the same tree")
 	}
 
-	// A new tree has independent range state for the same file.
 	original := open("keep a range owned in the original tree", path, wire.FileOpen, 0, 0)
+	lock("lock in the original tree", original, firstElement, wire.StatusSuccess, element{60, 5, exclusive})
+	crossTreeStatus := wire.StatusSuccess
 	if managed {
-		lock("lock in the original tree", original, standard, wire.StatusSuccess, element{15, 5, exclusive})
+		crossTreeStatus = conflict
 	}
 	tree = connectTree()
 	isolated := open("open in a new tree", path, wire.FileOpen, 0, 0)
-	lock("same range in new tree", isolated, firstElement, wire.StatusSuccess, element{15, 5, exclusive})
+	lock("same range in new tree", isolated, firstElement, crossTreeStatus, element{60, 5, exclusive})
 	closeFile("close in a new tree", isolated)
-	t.Log("a separate tree acquired the same range")
 
 	setup, _ := send(buildSessionSetup([]byte{0x60, 0x04, 0xbe, 0xef}))
 	if setup.Command != wire.CmdSessionSetup || setup.Status != wire.StatusSuccess ||
@@ -233,7 +240,6 @@ func TestPortLockingWorkflows(t *testing.T) {
 	}
 	independent := open("open in a separate session", path, wire.FileOpen, 0, 0)
 	lock("same range on the corresponding tree in a separate session", independent, firstElement,
-		wire.StatusSuccess, element{15, 5, exclusive})
+		crossTreeStatus, element{60, 5, exclusive})
 	closeFile("close in a separate session", independent)
-	t.Log("a separate session acquired the same range on its matching TreeId")
 }

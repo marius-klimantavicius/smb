@@ -59,9 +59,14 @@ Set `SmbServerOptions.Logger` to a `System.Diagnostics.TraceSource` to select st
 - The default negotiated ceiling is SMB 3.0.2. The server recognizes SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 offers. Signed and encrypted sessions use the upstream SMB 3.0 AES-CMAC and AES-CCM derivations. Negotiation of an older or newer dialect does not imply interoperability with its dialect-specific signing or encryption.
 - Share lookup is case-sensitive. A share backed by `PipeBackend`, including the default IPC$, advertises the pipe share type.
 - Local metadata applies access and modification times.
-- Byte-range locks and oplocks are tree-local.
 - Directory change notification polls immediate entries for file names, directory names, file sizes, and last-write times. It returns SMB2 CHANGE_NOTIFY responses with aligned FILE_NOTIFY_INFORMATION records.
 - The network-interface query returns an empty payload. COPYCHUNK dispatch, DFS, lease negotiation, multichannel, and persistent handles are outside the pinned server's implemented commands.
+
+## Byte-range locks
+
+SMB LOCK, READ and WRITE share byte-range state across opens of the same file within one registered share. Each lock belongs to the open that acquired it. CLOSE, tree disconnect, LOGOFF and connection teardown release the ranges of the opens they retire. Failed acquisitions roll back their batch. Unlocks proceed in order and keep completed removals if a later element fails. Contended acquisitions return immediately, including requests without the fail-immediately flag. [SMB2 lock processing](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/670c7eda-e683-4923-9477-414303959613) · [SMB2 unlock processing](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/79eb3c91-563b-4d48-a51c-0974f9d144f8)
+
+The local backend uses the identity of the opened file when the filesystem supplies one and falls back to the resolved path. The in-memory host backend uses its file node. Other backends use the SMB path supplied at open time, so aliases and renames can have separate range state. These are in-process locks on one share registration. Direct filesystem I/O, other share registrations and other server processes have independent access.
 
 ## VFS timestamps
 
@@ -81,7 +86,7 @@ FLUSH validates the open handle and calls its `Flush` method. Writable local fil
 
 The server requires an explicit authentication factory and never derives signing or encryption keys from an empty secret. Binding an existing session is unsupported. Sessions are connection-local and encrypted related commands must belong to the transform's session. Shutdown closes the listener while established connections continue. Cancel the listening token or dispose the server to stop and clean up established connections. The server rejects relative offsets that reach outside the current compound command. Reads, writes, and responses are bounded by negotiated I/O sizes or Direct-TCP frame sizes, and each connection has capped pending sessions and notifications. Encryption-required configurations reject pre-SMB 3.0 negotiation. Related operations inherit session and tree IDs, and signed compounds are verified on the original command bytes. In an encrypted session, pending or unsolicited responses use the same encryption as synchronous responses.
 
-Each open owns the byte ranges it acquires on its path. Conflicting READ and WRITE operations fail, and CLOSE releases the closing open's ranges. Multi-element lock and unlock requests apply atomically. Contended single-element requests are answered synchronously, including requests without the fail-immediately flag. [Locking workflows](../../tests/Smb.Server.Tests/Reference/README.md#locking-and-oplocks)
+The server grants uncached opens (`SMB2_OPLOCK_LEVEL_NONE`). [Locking and oplock workflows](../../tests/Smb.Server.Tests/Reference/README.md#locking-and-oplocks)
 
 The local share can open existing files and directories through a relative symbolic link within the same share. The link uses a single hop through ordinary path components. As in the pinned Go backend, a listing reports the link entry and an open handle reports the target's metadata. Absolute targets, link chains, junctions and other reparse points are rejected on open and omitted from listings. The configured root and its ancestors must be ordinary paths. Renaming or removing a supported link acts on its directory entry. Removal through a directory alias resolves the contained parent before deleting the named child entry. Keep the local tree under trusted administration because filesystem changes from outside the backend are independent of its serialization. Unix uses the native atomic directory rename when replacing an empty directory. An opened directory retains its metadata identity after a move or removal. Enumeration resolves its original share path each time, including after the handle closes.
 

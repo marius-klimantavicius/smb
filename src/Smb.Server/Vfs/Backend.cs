@@ -164,6 +164,11 @@ public interface IHandle
             : throw new NotSupportedException("This handle accepts only valid UTF-8 search patterns.");
 }
 
+internal interface IFileIdentity
+{
+    object FileIdentity { get; }
+}
+
 /// <summary>A handle that can distinguish a short or empty read from end of file.</summary>
 public interface IReadResultHandle : IHandle
 {

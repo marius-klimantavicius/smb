@@ -124,6 +124,7 @@ if (fixtureShares is not null)
     ("Custom backend failures preserve the connection", BackendFailures),
     ("Byte-range locks and uncached opens with server-required signing", () => Locks(serverRequiresSigning: true)),
     ("Byte-range locks and uncached opens with client-required signing", () => Locks(serverRequiresSigning: false)),
+    ("Signed byte-range locks across client connections and trees", SharedByteRanges.RunAsync),
     ("Change notifications, cancel and tree teardown", Notifications),
     ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
     ("NTLMv2 directory changes, completion filters and optional signing", LocalChangeNotifications.RunAsync),

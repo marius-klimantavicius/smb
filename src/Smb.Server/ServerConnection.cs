@@ -28,7 +28,6 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private readonly List<ResponsePart> parts = [];
     private readonly List<Session> retired = [];
     private ArrayBufferWriter<byte> output = new();
-    private ulong nextSession;
     private uint creditBalance = 1;
     private ushort negotiateDialect;
     private uint negotiateCapabilities;
@@ -572,9 +571,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
             {
                 // Continue closing the remaining handles if a backend reports a close failure.
             }
+            if (open.ByteRanges is { } ranges)
+                tree.Share.ByteRanges.Detach(ranges, open);
         }
         tree.Opens.Clear();
-        tree.Locks.Clear();
     }
 
     private sealed class Session(IAuthenticator authenticator, byte[]? preauthenticationHash) : IDisposable
@@ -606,20 +606,19 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         }
     }
 
-    private sealed class Tree(IShare share)
+    private sealed class Tree(SmbServer.RegisteredShare share)
     {
-        public IShare Share { get; } = share;
+        public SmbServer.RegisteredShare Share { get; } = share;
         public Dictionary<WireId, Open> Opens { get; } = [];
-        public Dictionary<string, List<LockRange>> Locks { get; } = new(StringComparer.Ordinal);
         public ulong NextOpen { get; set; }
     }
 
-    private sealed class Open(IHandle handle, string path, bool deletePending, bool isDirectory, bool translatePath)
+    private sealed class Open(IHandle handle, string path, bool deletePending, ByteRangeLocks.File? byteRanges, bool translatePath)
     {
         public IHandle Handle { get; } = handle;
         public string Path { get; } = path;
         public bool TranslatePath { get; } = translatePath;
-        public bool IsDirectory { get; } = isDirectory;
+        public ByteRangeLocks.File? ByteRanges { get; } = byteRanges;
         public bool DeletePending { get; set; } = deletePending;
         public DirectoryScan? DirectoryScan { get; set; }
 
@@ -679,14 +678,4 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     }
 
     private readonly record struct ResponsePart(Header Header, int Offset, SmbSigner? Signer);
-    private readonly record struct LockRange(Open Owner, ulong Offset, ulong Length, bool Exclusive)
-    {
-        public bool Conflicts(Open requester, ulong offset, UInt128 end, bool exclusive, bool acquiringLock)
-        {
-            if (Offset >= end || offset >= (UInt128)Offset + Length)
-                return false;
-
-            return Exclusive ? Owner != requester || (exclusive && acquiringLock) : exclusive;
-        }
-    }
 }

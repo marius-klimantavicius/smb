@@ -52,6 +52,7 @@ public sealed class SmbServer : IAsyncDisposable
     private readonly SmbServerOptions options;
     private readonly HashSet<Serving> runs = [];
     private Serving? accepting;
+    private long nextSessionId;
     private bool disposed;
 
     public SmbServer(SmbServerOptions options)
@@ -66,9 +67,9 @@ public sealed class SmbServer : IAsyncDisposable
         if (registrations.Length == 0)
             throw new ArgumentException("server: at least one share is required", nameof(options));
         this.options = options;
-        var shares = new Dictionary<string, IShare>(registrations.Length, StringComparer.Ordinal);
+        var shares = new Dictionary<string, RegisteredShare>(registrations.Length, StringComparer.Ordinal);
         foreach (var share in registrations)
-            shares[share.Name] = share;
+            shares[share.Name] = new RegisteredShare(share);
         if (!shares.ContainsKey("IPC$"))
         {
             var names = new (string Name, string Remark)[registrations.Length + 1];
@@ -77,15 +78,24 @@ public sealed class SmbServer : IAsyncDisposable
                 names[i + 1] = (registrations[i].Name, string.Empty);
             var backend = new PipeBackend();
             backend.Register("srvsvc", Srvsvc.CreateHandler(names, registrations));
-            shares.Add("IPC$", new DiskShare("IPC$", backend));
+            shares.Add("IPC$", new RegisteredShare(new DiskShare("IPC$", backend)));
         }
 
         Shares = shares;
         ServerGuid = new WireId(RandomNumberGenerator.GetBytes(16));
     }
 
-    internal IReadOnlyDictionary<string, IShare> Shares { get; }
+    internal IReadOnlyDictionary<string, RegisteredShare> Shares { get; }
     internal WireId ServerGuid { get; }
+
+    // Session IDs are part of the opaque FileId and must not collide across connections.
+    internal ulong AllocateSessionId() => (ulong)Interlocked.Increment(ref nextSessionId);
+
+    internal sealed class RegisteredShare(IShare share)
+    {
+        public IBackend Backend => share.Backend;
+        public ByteRangeLocks ByteRanges { get; } = new();
+    }
 
     internal void Trace(TraceEventType level, int id, string message, string? address = null, Exception? error = null)
     {

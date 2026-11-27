@@ -491,9 +491,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private sealed class LocalHandle(object paths, string root, string originalPath, string path, string name,
         FileRead readFile, FileStream? file, bool append, SafeFileHandle? directory = null, string? linkPath = null,
         bool readOnlyHandle = false)
-        : IReadResultHandle, ISetInfoer, IRenamer
+        : IReadResultHandle, ISetInfoer, IRenamer, IFileIdentity
     {
         private volatile bool _closed;
+
+        object IFileIdentity.FileIdentity => file is null ? path : GetFileIdentity(file.SafeFileHandle) ?? path;
 
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
             ReadWithResult(offset, buffer, cancellationToken).BytesRead;
@@ -908,6 +910,18 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private const int LinuxAtSymlinkNoFollow = 0x100;
     private const uint LinuxStatxBasicStats = 0x7ff;
 
+    private static object? GetFileIdentity(SafeFileHandle handle)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            const int fileIdInfo = 18;
+            return GetWindowsFileId(handle, fileIdInfo, out var identity, 24) &&
+                (identity.Low != 0 || identity.High != 0) ? identity : null;
+        }
+
+        return ReadUnixEntry(handle, "")?.Identity is { Inode: not 0 } unixIdentity ? unixIdentity : null;
+    }
+
     // The BCL does not expose Unix device/inode identity or the size of a directory
     // by path. Use no-follow stat relative to the listing directory for fresh metadata.
     private static UnixEntry? ReadUnixEntry(SafeFileHandle? directory, string path)
@@ -1000,6 +1014,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         public uint Tag;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct WindowsFileId(ulong VolumeSerialNumber, ulong Low, ulong High);
+
     private static void RenameSameWindowsPath(string path)
     {
         // Directory.Move rejects identical paths before NTFS can check delete sharing.
@@ -1048,6 +1065,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass,
         out FileAttributeTagInfo tagInfo, uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowsFileId(SafeFileHandle handle, int informationClass,
+        out WindowsFileId fileId, uint size);
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int OpenUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);

@@ -287,15 +287,22 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         return SendAsync(CmdSetInfo, body, expectedStatus: expectedStatus);
     }
 
-    public Task<Reply> LockAsync(WireId fileId, uint flags, uint expectedStatus = StatusSuccess, ulong offset = 0, ulong length = 100)
+    public Task<Reply> LockAsync(WireId fileId, uint flags, uint expectedStatus = StatusSuccess, ulong offset = 0, ulong length = 100) =>
+        LockAsync(fileId, expectedStatus, (offset, length, flags));
+
+    public Task<Reply> LockAsync(WireId fileId, uint expectedStatus, params (ulong Offset, ulong Length, uint Flags)[] ranges)
     {
-        byte[] body = new byte[48];
+        byte[] body = new byte[24 + 24 * ranges.Length];
         WriteUInt16LittleEndian(body, 48);
-        WriteUInt16LittleEndian(body.AsSpan(2), 1);
+        WriteUInt16LittleEndian(body.AsSpan(2), (ushort)ranges.Length);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
-        WriteUInt64LittleEndian(body.AsSpan(24), offset);
-        WriteUInt64LittleEndian(body.AsSpan(32), length);
-        WriteUInt32LittleEndian(body.AsSpan(40), flags);
+        for (int i = 0; i < ranges.Length; i++)
+        {
+            var element = body.AsSpan(24 + 24 * i);
+            WriteUInt64LittleEndian(element, ranges[i].Offset);
+            WriteUInt64LittleEndian(element[8..], ranges[i].Length);
+            WriteUInt32LittleEndian(element[16..], ranges[i].Flags);
+        }
         return SendAsync(CmdLock, body, expectedStatus: expectedStatus);
     }
 

@@ -178,8 +178,10 @@ internal sealed class MemoryBackend : IBackend, IRemover
         }
     }
 
-    private sealed class Handle(MemoryBackend backend, Node node) : IReadResultHandle, IRenamer, ISetInfoer
+    private sealed class Handle(MemoryBackend backend, Node node) : IReadResultHandle, IRenamer, ISetInfoer, IFileIdentity
     {
+        object IFileIdentity.FileIdentity => node;
+
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             using var lease = backend.Acquire(cancellationToken);
