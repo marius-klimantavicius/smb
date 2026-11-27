@@ -147,23 +147,89 @@ internal static class KerberosAdapterTests
         public void Advance(TimeSpan elapsed) => now += elapsed;
     }
 
+    internal static async Task VerifyMutualAuthenticationAsync()
+    {
+        const string name = "SMB mutual authentication";
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (client, keytab, service, _) = CreateLiveFixture();
+        await using var clientLifetime = client;
+        using var scratch = new Scratch();
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = KerberosAuthentication.CreateFactory(keytab),
+            RequireSigning = true
+        });
+        Task listener = server.ListenAndServeAsync();
+        try
+        {
+            KerberosServiceTicket ticket = await client.GetServiceTicketAsync(service, deadline.Token);
+            try
+            {
+                foreach (bool useSubkey in new[] { false, true })
+                {
+                    var context = await client.CreateSpnegoTokenAsync(service,
+                        GssContextFlags.Mutual | GssContextFlags.Integrity | GssContextFlags.Confidentiality,
+                        useSubkey: useSubkey, cancellationToken: deadline.Token);
+                    try
+                    {
+                        await using var peer = await Peer.ConnectAsync(server);
+                        await peer.NegotiateAsync(DialectSMB302);
+                        var setup = await peer.SetupAsync(context.Token, StatusSuccess);
+                        peer.Signer = VerifyMutualReply(setup, context, ticket.SessionKey, name);
+                        Check(setup.Header.SessionId != 0 && (setup.Header.Flags & FlagSigned) != 0 &&
+                            peer.Signer.Verify(setup.Packet), name);
+                        var tree = await peer.TreeConnectAsync("share");
+                        Check((tree.Header.Flags & FlagSigned) != 0 && peer.Signer.Verify(tree.Packet), name);
+                    }
+                    finally { CryptographicOperations.ZeroMemory(context.SessionKey.Value); }
+                }
+            }
+            finally { CryptographicOperations.ZeroMemory(ticket.SessionKey.Value); }
+            Console.WriteLine($"PASS {name} and signed tree with and without an initiator subkey");
+        }
+        finally
+        {
+            await server.DisposeAsync();
+            await listener;
+        }
+    }
+
+    private static SmbSigner VerifyMutualReply(Peer.Reply setup, KerberosClientContext context, EncryptionKey ticketKey, string name)
+    {
+        var response = SpnegoResponseToken.Decode(setup.Packet.AsMemory(
+            ReadUInt16LittleEndian(setup.Body[4..]), ReadUInt16LittleEndian(setup.Body[6..])));
+        Check(response.State == Smb.Kerberos.SpnegoState.AcceptCompleted &&
+            response.SupportedMechanism == Spnego.KerberosOid && response.ResponseToken is not null, name);
+        var reply = KerberosMechanismToken.Decode(response.ResponseToken!).Reply
+            ?? throw new InvalidOperationException("Expected Kerberos AP-REP.");
+        Check(reply.Version == KerberosIana.PVNO && reply.EncryptedPart.Type == ticketKey.Type, name);
+        byte[] plain = KerberosCryptography.Decrypt(reply.EncryptedPart, ticketKey, KerberosIana.KeyUsage.AP_REP_ENCPART);
+        try
+        {
+            var part = ApplicationReplyPart.Decode(plain);
+            var key = part.Subkey ?? throw new InvalidOperationException("Expected a Kerberos acceptor subkey.");
+            try
+            {
+                Check(part.ClientTime.ToUnixTimeSeconds() == context.Authenticator.Time.ToUnixTimeSeconds() &&
+                    part.ClientMicroseconds == context.Authenticator.Microseconds &&
+                    part.SequenceNumber.HasValue && key.Type == ticketKey.Type, name);
+                Check(!CryptographicOperations.FixedTimeEquals(key.Value, context.SessionKey.Value), name);
+                byte[] signingKey = SmbKeyDerivation.DeriveSigningKey(key.Value.AsSpan(0, 16));
+                try { return new SmbSigner(signingKey); }
+                finally { CryptographicOperations.ZeroMemory(signingKey); }
+            }
+            finally { CryptographicOperations.ZeroMemory(key.Value); }
+        }
+        finally { CryptographicOperations.ZeroMemory(plain); }
+    }
+
     internal static async Task VerifyPartialPacPolicyAsync()
     {
-        static string Setting(string name) => Environment.GetEnvironmentVariable(name)
-            ?? throw new InvalidOperationException($"Missing Kerberos SMB fixture setting {name}.");
-
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        string realm = Setting("KERBEROS_TEST_REALM");
-        string username = Setting("KERBEROS_TEST_USERNAME");
-        string service = Setting("KERBEROS_TEST_SERVICE");
-        Keytab keytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
-        KerberosConfiguration configuration = new()
-        {
-            Defaults = new() { DefaultRealm = realm, UdpPreferenceLimit = 1 },
-            Realms = [new(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }]
-        };
-
-        await using var client = KerberosClient.WithPassword(username, realm, Setting("KERBEROS_TEST_PASSWORD"), configuration);
+        var (client, keytab, service, username) = CreateLiveFixture();
+        await using var clientLifetime = client;
         var first = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
         AcceptResult accepted = await KerberosAuthentication.CreateFactory(keytab)().AcceptAsync(first.Token, deadline.Token);
         try
@@ -190,6 +256,24 @@ internal static class KerberosAdapterTests
         {
         }
         finally { CryptographicOperations.ZeroMemory(second.SessionKey.Value); }
+    }
+
+    private static (KerberosClient Client, Keytab Keytab, string Service, string Username) CreateLiveFixture()
+    {
+        static string Setting(string name) => Environment.GetEnvironmentVariable(name)
+            ?? throw new InvalidOperationException($"Missing Kerberos SMB fixture setting {name}.");
+
+        string realm = Setting("KERBEROS_TEST_REALM");
+        string username = Setting("KERBEROS_TEST_USERNAME");
+        string service = Setting("KERBEROS_TEST_SERVICE");
+        Keytab keytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
+        KerberosConfiguration configuration = new()
+        {
+            Defaults = new() { DefaultRealm = realm, UdpPreferenceLimit = 1 },
+            Realms = [new(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }]
+        };
+        KerberosClient client = KerberosClient.WithPassword(username, realm, Setting("KERBEROS_TEST_PASSWORD"), configuration);
+        return (client, keytab, service, username);
     }
 
     private static async Task CheckAdapterRejectionsAsync(Keytab keytab, KerberosServiceOptions options, GoFixture fixture)

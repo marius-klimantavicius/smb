@@ -35,6 +35,12 @@ if (args is ["--check-go-kerberos-acceptor"])
     return;
 }
 
+if (args is ["--check-kerberos-mutual"])
+{
+    await KerberosAdapterTests.VerifyMutualAuthenticationAsync();
+    return;
+}
+
 if (args is ["--check-go-file-compounds", var endpoint, var root])
 {
     await CompoundFiles.CompareGoAsync(IPEndPoint.Parse(endpoint), root);

@@ -22,6 +22,9 @@ public sealed record KerberosAcceptance(string Username, string Realm, byte[] Se
     public KerberosCredentials? Credentials { get; init; }
     public VerifiedKerberosPac? Pac { get; init; }
 
+    /// <summary>Whether the output token completes mutual authentication with an AP-REP.</summary>
+    public bool MutualAuthentication { get; init; }
+
     /// <summary>Metadata from the service ticket accepted by the verifier.</summary>
     public KerberosTicketMetadata? Ticket { get; init; }
 
@@ -72,6 +75,14 @@ public sealed class KerberosService
     }
 
     public KerberosAcceptance Accept(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null)
+        => Accept(token, completeMutualAuthentication: false, clientAddress);
+
+    /// <summary>Verifies a service token and includes an AP-REP if the initiator requested mutual authentication.</summary>
+    /// <remarks>When an AP-REP is sent, the returned session key is the acceptor subkey carried in the reply.</remarks>
+    public KerberosAcceptance AcceptWithMutualAuthentication(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null)
+        => Accept(token, completeMutualAuthentication: true, clientAddress);
+
+    private KerberosAcceptance Accept(ReadOnlyMemory<byte> token, bool completeMutualAuthentication, IPAddress? clientAddress)
     {
         ApplicationRequest request;
         try
@@ -94,10 +105,13 @@ public sealed class KerberosService
         {
             throw new KerberosException(KerberosErrorCode.MessageType, "Invalid Kerberos application token.", exception);
         }
-        return Verify(request, clientAddress);
+        return Verify(request, completeMutualAuthentication, clientAddress);
     }
 
     public KerberosAcceptance Verify(ApplicationRequest request, IPAddress? clientAddress = null)
+        => Verify(request, completeMutualAuthentication: false, clientAddress);
+
+    private KerberosAcceptance Verify(ApplicationRequest request, bool completeMutualAuthentication, IPAddress? clientAddress)
     {
         Ticket envelope = request.Ticket;
         (EncryptionKey serviceKey, _) = keytab.GetEncryptionKey(keytabPrincipal ?? envelope.Service,
@@ -105,6 +119,7 @@ public sealed class KerberosService
 
         EncryptionKey? sessionKey = null;
         EncryptionKey? subkey = null;
+        EncryptionKey? acceptorSubkey = null;
         try
         {
             EncryptedTicketPart ticket = envelope.Decrypt(serviceKey);
@@ -147,7 +162,14 @@ public sealed class KerberosService
             }
 
             EncryptionKey selected = subkey is { Value.Length: > 0 } ? subkey : ticket.Key;
-            byte[] response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid).Encode();
+            byte[]? mechanismReply = null;
+            if (completeMutualAuthentication && request.Options.IsSet(KerberosIana.FlagIndex.APOptionMutualRequired))
+            {
+                acceptorSubkey = KerberosCryptography.GenerateKey(ticket.Key.Type);
+                mechanismReply = CreateApplicationReply(authenticator, ticket.Key, acceptorSubkey);
+                selected = acceptorSubkey;
+            }
+            byte[] response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid, mechanismReply).Encode();
             var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm)
             {
                 Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime
@@ -159,6 +181,7 @@ public sealed class KerberosService
             {
                 Credentials = credentials,
                 Pac = pac,
+                MutualAuthentication = mechanismReply is not null,
                 Ticket = new(envelope.Version, envelope.Realm, envelope.Service, ticket.ClientRealm, ticket.Client,
                     ticket.Flags, ticket.Transited, ticket.AuthTime, ticket.StartTime, ticket.EndTime, ticket.RenewUntil,
                     ticket.Addresses, Array.AsReadOnly(ticket.AuthorizationData.Select(static entry => entry.Type).ToArray())),
@@ -179,6 +202,28 @@ public sealed class KerberosService
                 CryptographicOperations.ZeroMemory(sessionKey.Value);
             if (subkey is not null)
                 CryptographicOperations.ZeroMemory(subkey.Value);
+            if (acceptorSubkey is not null)
+                CryptographicOperations.ZeroMemory(acceptorSubkey.Value);
+        }
+    }
+
+    private static byte[] CreateApplicationReply(KerberosAuthenticator authenticator, EncryptionKey ticketKey,
+        EncryptionKey acceptorSubkey)
+    {
+        byte[] plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds)
+        {
+            Subkey = acceptorSubkey,
+            SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30)
+        }.Encode();
+        try
+        {
+            var reply = new ApplicationReply(KerberosIana.PVNO,
+                KerberosCryptography.Encrypt(plain, ticketKey, KerberosIana.KeyUsage.AP_REP_ENCPART));
+            return new KerberosMechanismToken(reply).Encode();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
         }
     }
 

@@ -2,6 +2,8 @@
 
 Managed `f4e150d` completed signed and encrypted NTLMv2 file I/O from Samba `smbclient` across the supported dialects. The encrypted SMB 3.0 and 3.0.2 validation replies matched NEGOTIATE. Samba 4.22.10 completed `get`; Ubuntu 4.19.5 completed byte-exact archive readback and still stopped at the attribute query during `get`. [Loopback results and reproduction](managed-session-protection.md)
 
+The managed host now completes Kerberos mutual authentication with `smbclient`. The signed upload passed with the authentication fix alone. Signed seed download and upload readback passed when the build also included the separate file metadata and compound fixes. [Kerberos SESSION_SETUP verification](kerberos-session-setup.md)
+
 On 2026-11-25, Samba `smbclient` and the independent libsmb2 client presented genuine Samba AD-issued CIFS tickets to both repository servers. Both servers returned signed `STATUS_SUCCESS` in SESSION_SETUP. `smbclient` subsequently reported `NT_STATUS_INTERNAL_ERROR`, and libsmb2 exited with signal 11. Both clients stopped before TREE_CONNECT with either server. The same clients completed signed and encrypted Kerberos file workflows against the Samba AD file service. [Historical Samba CLI run](../../upstream-baseline.md#kdc-and-server-tests)
 
 At `d30ad1b` the Linux kernel CIFS guest completed signed and encrypted SMB 3.0.2 file workflows against the managed host and Samba, including a byte-verified 2 MiB readback, rename, removal, and unmount. Pinned Go stopped at the NTLM challenge in both profiles. [Kernel CIFS results and reproduction](kernel-cifs.md)

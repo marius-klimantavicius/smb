@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Smb.Authentication;
 using Smb.Kerberos;
 
@@ -25,16 +26,24 @@ public static class KerberosAuthentication
             KerberosAcceptance result;
             try
             {
-                result = service.Accept(token);
+                result = service.AcceptWithMutualAuthentication(token);
             }
             catch (KerberosException)
             {
                 throw new LogonFailedException();
             }
 
+            byte[] sessionKey = result.SessionKey;
+            // Apply SMB's 128-bit GSS session key rule to the negotiated mutual context.
+            if (result.MutualAuthentication && sessionKey.Length > 16)
+            {
+                sessionKey = result.SessionKey[..16];
+                CryptographicOperations.ZeroMemory(result.SessionKey);
+            }
+
             established = true;
             return ValueTask.FromResult(new AcceptResult(result.OutputToken,
-                new Identity(result.Username, result.Realm, Groups: result.Groups), result.SessionKey));
+                new Identity(result.Username, result.Realm, Groups: result.Groups), sessionKey));
         }
     }
 }
