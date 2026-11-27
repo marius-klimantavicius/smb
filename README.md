@@ -28,6 +28,8 @@ mkdir -p ./share
 dotnet run --project src/Smb.Host -- ntlm-auth --addr 127.0.0.1:1445 --dir ./share --user alice --domain WORKGROUP
 ```
 
+On Windows Server 2025, an existing local file can be bound to a file on the managed SMB share. The probe writes through each path, verifies the backing file, and removes the binding to restore the local file. [BindFlt setup and verification](docs/interop/windows-bindlink.md)
+
 The [porting plan](PORTING-PLAN.md) identifies the pinned revisions and release criteria. Full bug-for-bug parity remains open. The coverage notes document intentional differences in authentication, credential handling, filesystem containment and input validation. [Server differences](src/Smb.Server/README.md#compatibility-decisions) · [Kerberos coverage](src/Kerberos/PORT-COVERAGE.md) · [Client protocol coverage](src/Smb.Client/REFERENCE-COVERAGE.md)
 
 The [interop results](docs/upstream-baseline.md) record both directions of Windows and Samba testing, KDC exchanges, and inherited failures. The [client interop runner](tests/Smb.Client.Tests/README.md) exercises an independent SMB server. The [performance results](tests/performance/README.md) cover transfer throughput, tail latency, frame allocation and teardown.
