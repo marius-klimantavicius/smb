@@ -25,7 +25,7 @@ internal static class LocalChangeNotifications
         var listening = server.ListenAndServeAsync();
         try
         {
-            await CompareAsync(server.LocalEndPoint!, scratch.Path);
+            await CompareAsync(server.LocalEndPoint!, scratch.Path, signCompletions: true);
         }
         finally
         {
@@ -34,7 +34,7 @@ internal static class LocalChangeNotifications
         }
     }
 
-    public static async Task CompareAsync(IPEndPoint endpoint, string root)
+    public static async Task CompareAsync(IPEndPoint endpoint, string root, bool signCompletions)
     {
         string source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
         string destination = Directory.CreateDirectory(Path.Combine(root, "destination")).FullName;
@@ -45,7 +45,7 @@ internal static class LocalChangeNotifications
         await using var peer = await Peer.ConnectAsync(endpoint);
         var negotiate = await peer.NegotiateAsync([DialectSMB302], SigningEnabled, default, CapLargeMTU);
         Check(ReadUInt16LittleEndian(negotiate.Body[2..]) == SigningEnabled, "optional signing negotiation");
-        await peer.AuthenticateNtlmAsync("alice", "secret", "TEST");
+        await peer.AuthenticateNtlmAsync("alice", "secret", "TEST", (byte)SigningEnabled);
         await peer.TreeConnectAsync("share");
         var sourceId = await OpenDirectoryAsync("source");
         var destinationId = await OpenDirectoryAsync("destination");
@@ -60,7 +60,7 @@ internal static class LocalChangeNotifications
         if (first.Header.AsyncId != removed.AsyncId)
             (first, second) = (second, first);
         CheckRecord(first, removed, 2, "old.txt");
-        CheckRecord(second, added, 1, "new.txt");
+        CheckRecord(second, added, 1, "new.txt", signedRequest: false);
 
         var file = await peer.CreateAsync("destination/new.txt", FileOpen);
         var fileId = new WireId(file.Body[64..80]);
@@ -111,7 +111,7 @@ internal static class LocalChangeNotifications
             return reply.Header;
         }
 
-        void CheckRecord(Peer.Reply reply, Header interim, uint action, string name)
+        void CheckRecord(Peer.Reply reply, Header interim, uint action, string name, bool signedRequest = true)
         {
             Check(reply.Header.Status == StatusSuccess && reply.Header.Command == CmdChangeNotify &&
                 reply.Header.MessageId == interim.MessageId && reply.Header.AsyncId == interim.AsyncId &&
@@ -121,9 +121,10 @@ internal static class LocalChangeNotifications
             Check(body.Length == 12 + encoded.Length && ReadUInt32LittleEndian(body) == 0 &&
                 ReadUInt32LittleEndian(body[4..]) == action && ReadUInt32LittleEndian(body[8..]) == encoded.Length &&
                 body[12..].SequenceEqual(encoded), $"action {action} for {name}, got {Convert.ToHexString(body)}");
-            Check((reply.Header.Flags & ~FlagSigned) == (FlagServerToRedir | FlagAsyncCommand),
-                $"unexpected completion flags for {name}");
-            if ((reply.Header.Flags & FlagSigned) != 0)
+            bool expectSignature = signCompletions && signedRequest;
+            uint flags = FlagServerToRedir | FlagAsyncCommand | (expectSignature ? FlagSigned : 0);
+            Check(reply.Header.Flags == flags, $"completion flags for {name}, got 0x{reply.Header.Flags:X8}, expected 0x{flags:X8}");
+            if (expectSignature)
                 Check(peer.Signer!.Verify(reply.Packet), $"completion signature for {name}");
         }
     }

@@ -108,7 +108,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         return body;
     }
 
-    public async Task<Reply> SetupAsync(byte[] token, uint expectedStatus)
+    public async Task<Reply> SetupAsync(byte[] token, uint expectedStatus, byte securityMode = 0)
     {
         var reply = await SendAsync(CmdSessionSetup, SetupBody(token), signed: false, expectedStatus: expectedStatus);
         SessionId = reply.Header.SessionId;
@@ -119,21 +119,22 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     {
         byte[] body = new byte[24 + token.Length];
         WriteUInt16LittleEndian(body, 25);
+        body[3] = securityMode;
         WriteUInt16LittleEndian(body.AsSpan(12), HeaderSize + 24);
         WriteUInt16LittleEndian(body.AsSpan(14), (ushort)token.Length);
         token.CopyTo(body.AsSpan(24));
         return body;
     }
 
-    public async Task AuthenticateNtlmAsync(string user, string password, string domain)
+    public async Task AuthenticateNtlmAsync(string user, string password, string domain, byte securityMode = 0)
     {
         using var ntlm = new NtlmInitiator(user, password, domain);
         var spnego = new SpnegoInitiator(ntlm);
-        var challenge = await SetupAsync(spnego.Negotiate(), StatusMoreProcessingRequired);
-        var completed = await SetupAsync(spnego.Authenticate(challenge.Body[8..]), StatusSuccess);
+        var challenge = await SetupAsync(spnego.Negotiate(), StatusMoreProcessingRequired, securityMode);
+        var completed = await SetupAsync(spnego.Authenticate(challenge.Body[8..]), StatusSuccess, securityMode);
         spnego.Complete(completed.Body[8..]);
         Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(spnego.SessionKey!));
-        if (SessionId == 0 || !Signer.Verify(completed.Packet))
+        if (SessionId == 0 || (completed.Header.Flags & FlagSigned) == 0 || !Signer.Verify(completed.Packet))
             throw new InvalidDataException("Expected a signed NTLMv2 session setup response.");
     }
 

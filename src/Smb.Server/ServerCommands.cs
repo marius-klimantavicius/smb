@@ -18,7 +18,8 @@ namespace Smb.Server;
 internal sealed partial class ServerConnection
 {
     private uint Dispatch(ReadOnlyMemory<byte> message, Header header, Session? session, ArrayBufferWriter<byte> output,
-        ref WireId lastFileId, ulong cancelId, bool encrypted, List<Session> retired, CancellationToken cancellationToken)
+        ref WireId lastFileId, ulong cancelId, bool encrypted, bool signedRequest, List<Session> retired,
+        CancellationToken cancellationToken)
     {
         if (header.Command == CmdNegotiate)
             return Negotiate(message, output);
@@ -82,7 +83,7 @@ internal sealed partial class ServerConnection
             case CmdIoctl:
                 return Ioctl(message, connected, output, cancellationToken);
             case CmdChangeNotify:
-                return ChangeNotify(message, header, connected, output, encrypted, cancellationToken);
+                return ChangeNotify(message, header, connected, output, encrypted, signedRequest, cancellationToken);
             case CmdOplockBreak:
                 return OplockBreak(message, output);
             default:

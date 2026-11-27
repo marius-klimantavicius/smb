@@ -240,9 +240,9 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     server.Trace(TraceEventType.Verbose, 7, "plaintext on encrypted session, dropping");
                     throw new InvalidDataException("Unencrypted SMB command on an encrypted session.");
                 }
-                if (((header.Flags & FlagSigned) != 0 &&
-                     (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) ||
-                    (session is { Identity: not null, RequireSigning: true } && !encrypting && (header.Flags & FlagSigned) == 0))
+                bool signedRequest = (header.Flags & FlagSigned) != 0;
+                if ((signedRequest && (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) ||
+                    (session is { Identity: not null, RequireSigning: true } && !encrypting && !signedRequest))
                     status = StatusAccessDenied;
 
                 // These fixed-field Go parsers count one unused buffer byte in their minimum.
@@ -294,7 +294,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                         try
                         {
                             status = Dispatch(command, header, session, output, ref lastFileId, cancelId,
-                                encrypting, retired, cancellationToken);
+                                encrypting, signedRequest, retired, cancellationToken);
                         }
                         catch (WireFormatException)
                         {
@@ -398,7 +398,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         }
     }
 
-    private void QueueResponse(Header header, byte[] packet, bool encrypted)
+    private void QueueResponse(Header header, byte[] packet, bool encrypted, bool signedRequest = false)
     {
         if (sessions.GetValueOrDefault(header.SessionId) is { } session)
         {
@@ -407,7 +407,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 deferred.Enqueue(cipher.Seal(packet, header.SessionId));
                 return;
             }
-            if (session.RequireSigning && session.Signer is { } signer)
+            if ((session.RequireSigning || signedRequest) && session.Signer is { } signer)
             {
                 header.Flags |= FlagSigned;
                 header.EncodeAt(packet);

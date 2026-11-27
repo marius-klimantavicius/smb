@@ -31,7 +31,7 @@ internal sealed partial class ServerConnection
     private ulong nextAsyncId;
 
     private uint ChangeNotify(ReadOnlyMemory<byte> message, Header header, Tree tree,
-        ArrayBufferWriter<byte> output, bool encrypted, CancellationToken cancellationToken)
+        ArrayBufferWriter<byte> output, bool encrypted, bool signedRequest, CancellationToken cancellationToken)
     {
         if (message.Length < HeaderSize + 32)
             return Error(output, StatusInvalidParameter);
@@ -52,7 +52,7 @@ internal sealed partial class ServerConnection
         final.AsyncId = id;
         pending.Add(id, new PendingNotification(final, open, Snapshot(open, cancellationToken),
             (ChangeNotifyFilter)ReadUInt32LittleEndian(body[24..]),
-            Math.Min(ReadUInt32LittleEndian(body[4..]), MaximumTransactSize), encrypted)
+            Math.Min(ReadUInt32LittleEndian(body[4..]), MaximumTransactSize), encrypted, signedRequest)
         {
             NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks
         });
@@ -220,7 +220,7 @@ internal sealed partial class ServerConnection
         notification.Header.Status = status;
         byte[] packet = response is null ? new byte[HeaderSize] : response.WrittenSpan.ToArray();
         notification.Header.EncodeAt(packet);
-        QueueResponse(notification.Header, packet, notification.Encrypted);
+        QueueResponse(notification.Header, packet, notification.Encrypted, notification.SignedRequest);
     }
 
     internal static bool TryAppendNotificationEvent(ArrayBufferWriter<byte> output, uint action, string name, int maximumLength)
@@ -422,7 +422,7 @@ internal sealed partial class ServerConnection
     }
 
     private sealed record PendingNotification(Header Header, Open Open, NotificationSnapshot Snapshot,
-        ChangeNotifyFilter Filter, uint MaximumLength, bool Encrypted)
+        ChangeNotifyFilter Filter, uint MaximumLength, bool Encrypted, bool SignedRequest)
     {
         public long NextPoll { get; set; }
     }

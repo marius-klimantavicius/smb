@@ -116,7 +116,7 @@ Writing `abcdef` at offset 0 and `xy` at offset 8 produces a 10-byte file with t
 
 ## Locking and oplocks
 
-The SMB 3.0.2 comparison at `bc01904` verified signed oplock acknowledgements and encrypted oplock breaks and change notifications under the corresponding required-protection policies. With signing optional, both project hosts completed signed directory watches with unsigned final replies. Candidate `5a6b7ac` signed those completions and kept unsigned watches unsigned. This differs from the pinned Go result. The managed server also canceled outstanding watches on handle, tree and session teardown, where Go kept them pending. [Managed notifications](../../../src/Smb.Server/ServerNotifications.cs) · [Managed session policy](../../../docs/server-auth-api.md)
+The SMB 3.0.2 comparison at `bc01904` verified signed oplock acknowledgements and encrypted oplock breaks and change notifications under the corresponding required-protection policies. The managed server also canceled outstanding watches on handle, tree and session teardown. Go kept them pending. [Managed notifications](../../../src/Smb.Server/ServerNotifications.cs) · [Managed session policy](../../../docs/server-auth-api.md)
 
 Run the same SMB 3.0.2 fixture against the pinned Go checkout and the managed server on disposable loopback disk shares.
 
@@ -134,7 +134,7 @@ The first workflow header difference was the signing bit in the guest CREATE res
 
 ## Directory change notifications
 
-The NTLMv2 disk-share replay moves a file between two watched directories and checks the old-name removal and new-name addition. A timestamp-only SET_INFO leaves the watches pending. Extending the file fires the size watch, and adding a file fires a watch even with a zero filter. The replay checks the final event bytes, message and async IDs, session and credit. On the optional-signing session, the pinned server sends an unsigned final notification even for a signed request. [Authenticated disk-share fixture](../LocalChangeNotifications.cs)
+The NTLMv2 disk-share replay moves a file between two watched directories and checks the old-name removal and new-name addition. A timestamp-only SET_INFO leaves the watches pending. Extending the file fires the size watch, and adding a file fires a watch even with a zero filter. The replay checks the final event bytes, message and async IDs, session and credit. With signing optional, it verifies the managed server's final signatures for signed watches and checks that an unsigned watch completes unsigned. The pinned Go server sends unsigned final notifications for both watches. [Authenticated disk-share fixture](../LocalChangeNotifications.cs)
 
 Copy `change_notify_test.go` into `smb/server` in the pinned Go checkout and run `GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortNotifyDirectoryChanges$' -v ./smb/server`. It starts a local reference server and uses a temporary directory for each case. The repository's `compare-pinned-go.sh` runs the same nine cases against the managed server. The fixture checks asynchronous status, IDs, credits, filter behavior, and the exact final body for output buffers above, at, and below one record's size. It also logs delivery time from subscription.
 

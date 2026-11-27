@@ -55,7 +55,7 @@ if (args is ["--check-go-standalone-info", var infoEndpoint, var infoRoot])
 
 if (args is ["--check-go-change-notify", var notifyEndpoint, var notifyRoot])
 {
-    await LocalChangeNotifications.CompareAsync(IPEndPoint.Parse(notifyEndpoint), notifyRoot);
+    await LocalChangeNotifications.CompareAsync(IPEndPoint.Parse(notifyEndpoint), notifyRoot, signCompletions: false);
     return;
 }
 
@@ -107,10 +107,11 @@ if (fixtureShares is not null)
     ("CREATE Stat failure, callback context and handle cleanup", BackendContract.CreateStatFailureAsync),
     ("Delete on close through a contained directory link", AliasDeleteOnClose),
     ("Custom backend failures preserve the connection", BackendFailures),
-    ("Lock ranges and oplock breaks", Locks),
+    ("Lock ranges and oplock breaks with server-required signing", () => Locks(serverRequiresSigning: true)),
+    ("Lock ranges and oplock breaks with client-required signing", () => Locks(serverRequiresSigning: false)),
     ("Change notifications, cancel and tree teardown", Notifications),
     ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
-    ("NTLMv2 directory changes and completion filters", LocalChangeNotifications.RunAsync),
+    ("NTLMv2 directory changes, completion filters and optional signing", LocalChangeNotifications.RunAsync),
     ("Share name getter order and exact IPC registration", ShareNameGetters),
     ("IPC, SRVSVC and pipe controls", Pipes),
     ("Signed SMB 3.0 and 3.0.2 filesystem controls", SignedFileSystemControls.RunAsync),
@@ -319,47 +320,56 @@ static async Task Files()
     await client.SendAsync(CmdEcho, [4, 0, 0, 0]);
 }
 
-static async Task Locks()
+static async Task Locks(bool serverRequiresSigning)
 {
     using var fixture = new Scratch();
-    byte[] key = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+    var accounts = new MemoryCredentials();
+    accounts.Add("TEST", "alice", "secret");
     await using var server = new SmbServer(new SmbServerOptions
     {
         EndPoint = new(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", new LocalBackend(fixture.Path))],
-        Authentication = () => new TwoStepAuthentication(key),
-        RequireSigning = true
+        Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+        RequireSigning = serverRequiresSigning
     });
     _ = server.ListenAndServeAsync();
     await using var client = await Peer.ConnectAsync(server);
-    await client.NegotiateAsync(DialectSMB302);
-    await client.SetupAsync([1], StatusMoreProcessingRequired);
-    await client.SetupAsync([3], StatusSuccess);
-    client.Signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(key));
-    await client.TreeConnectAsync("share");
+    byte clientSecurityMode = (byte)(serverRequiresSigning ? SigningEnabled : SigningRequired);
+    var negotiate = await client.NegotiateAsync([DialectSMB302], clientSecurityMode, default, CapLargeMTU);
+    Check(ReadUInt16LittleEndian(negotiate.Body[2..]) ==
+        (serverRequiresSigning ? SigningEnabled | SigningRequired : SigningEnabled));
+    await client.AuthenticateNtlmAsync("alice", "secret", "TEST", clientSecurityMode);
+    CheckSignature(await client.TreeConnectAsync("share"));
     const byte exclusive = 0x08;
     var first = await client.CreateAsync("lock.txt", FileOverwriteIf, requestedOplock: exclusive);
     Check(first.Body[2] == exclusive);
+    CheckSignature(first);
     var firstId = new WireId(first.Body[64..80]);
     var second = await client.CreateAsync("lock.txt", FileOpen, requestedOplock: exclusive);
     Check(second.Body[2] == 0);
+    CheckSignature(second);
     var secondId = new WireId(second.Body[64..80]);
     var broken = await client.ReceiveAsync();
     Check(broken.Header.Command == CmdOplockBreak && new WireId(broken.Body[8..24]) == firstId);
-    Check(broken.Header.SessionId == client.SessionId && (broken.Header.Flags & FlagSigned) != 0);
-    Check(client.Signer.Verify(broken.Packet));
+    CheckSignature(broken);
     byte[] acknowledgment = new byte[24];
     WriteUInt16LittleEndian(acknowledgment, 24);
     acknowledgment[2] = 1; // Accept a downgrade from exclusive to level II.
     ((ReadOnlySpan<byte>)firstId).CopyTo(acknowledgment.AsSpan(8));
-    var acknowledged = await client.SendAsync(CmdOplockBreak, acknowledgment);
-    Check((acknowledged.Header.Flags & FlagSigned) != 0 && client.Signer.Verify(acknowledged.Packet));
+    CheckSignature(await client.SendAsync(CmdOplockBreak, acknowledgment));
     await client.LockAsync(firstId, LockFlagExclusiveLock);
     await client.LockAsync(secondId, LockFlagExclusiveLock | LockFlagFailImmediately, StatusLockConflict);
     await client.LockAsync(firstId, LockFlagUnlock);
     await client.LockAsync(secondId, LockFlagSharedLock);
     await client.CloseAsync(firstId);
     await client.CloseAsync(secondId);
+    CheckSignature(await client.SendAsync(CmdLogoff, [4, 0, 0, 0]));
+
+    void CheckSignature(Peer.Reply reply)
+    {
+        Check(reply.Header.SessionId == client.SessionId && (reply.Header.Flags & FlagSigned) != 0 &&
+            client.Signer!.Verify(reply.Packet));
+    }
 }
 
 static async Task AliasDeleteOnClose()
