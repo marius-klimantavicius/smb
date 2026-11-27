@@ -1,5 +1,27 @@
 # Phase 5 Linux kernel CIFS verification
 
+## File service at `d30ad1b`
+
+The 2026-11-27 diskless KVM replay tested managed `d30ad1bbc0bb7ee39a72626a58108a6e07f1cd9d`, Samba 4.19.5, and pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. The Linux kernel `6.8.0-138-generic` guest used CIFS 2.47, `mount.cifs` 7.0, SMB 3.0.2, and `sec=ntlmsspi`. The encrypted profile added `seal` and required session encryption. [Guest serial logs and SMB headers](kernel-cifs-d30ad1b.txt)
+
+| Profile | Managed and Samba | Pinned Go |
+| --- | --- | --- |
+| Signed | Rejected the wrong password. Mounted with the correct password and completed create, write, flush, byte-for-byte readback, stat, rename, removal, empty listing, and unmount. The observer recorded signed file commands and replies. | Both mount attempts stopped at the wrapped Type 2 challenge with errno 22. |
+| Encrypted | Repeated every stage. The successful sessions returned flag `0x0004`, and the observer recorded transforms in both directions. | Both mount attempts stopped at the wrapped Type 2 challenge with errno 22. |
+
+All four successful file workflows read back 2,097,152 bytes with SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. All six backing directories were empty after the runs. The guests unmounted their shares, unloaded CIFS and powered down. The host kept CIFS unloaded, and the runner removed the disposable containers, listeners, and fixture files.
+
+At `d74ed94`, the metadata fixes let the managed signed mount complete, but Linux refused to create `probe.bin` with `ENAMETOOLONG`. `FileFsAttributeInformation` used the six-byte UTF-16LE length of the `SMB` filesystem label as the maximum filename component length. The managed response now reports a 255-character limit and stores the label byte count in its own field. The standalone server suite passed, and the Go overlay checked the managed value of 255 and the pinned server value of 6. [Filesystem attribute response](../../../src/Smb.Server/ServerCommands.cs) · [Go comparison](../../../tests/Smb.Server.Tests/Reference/directory_pages_test.go)
+
+```sh
+# Exit 1 after the managed mount succeeds and the file workflow encounters ENAMETOOLONG.
+docs/interop/Linux/run-kernel-cifs.sh d74ed94 smb-ad-client-fixture:ubuntu24 --matched-signing --kernel-only --require-managed-pass
+
+# Both profiles exit 0.
+docs/interop/Linux/run-kernel-cifs.sh d30ad1b smb-ad-client-fixture:ubuntu24 --matched-signing --kernel-only --require-managed-pass
+docs/interop/Linux/run-kernel-cifs.sh d30ad1b smb-ad-client-fixture:ubuntu24 --encrypted --kernel-only --require-managed-pass
+```
+
 ## After the raw NTLM challenge fix
 
 On 2026-11-27 the diskless KVM guest tested managed `edf04acc2d908de30751157234e025c9c59f1633`, pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, and Samba 4.19.5. It used Linux `6.8.0-138-generic`, CIFS 2.47, `mount.cifs` 7.0, and SMB 3.0.2 with client-required signing. The encrypted profile also used `seal` and required session encryption at each server. [Guest serial logs and SMB headers](kernel-cifs-edf04ac.txt)
