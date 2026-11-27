@@ -33,7 +33,7 @@ internal static class StandaloneInformation
         var listening = server.ListenAndServeAsync();
         try
         {
-            await CompareAsync(server.LocalEndPoint!, scratch.Path);
+            await CompareAsync(server.LocalEndPoint!, scratch.Path, pinnedGo: false);
         }
         finally
         {
@@ -42,7 +42,7 @@ internal static class StandaloneInformation
         }
     }
 
-    public static async Task CompareAsync(EndPoint endpoint, string root)
+    public static async Task CompareAsync(EndPoint endpoint, string root, bool pinnedGo)
     {
         await using var peer = await Peer.ConnectAsync(endpoint);
         await peer.NegotiateAsync(DialectSMB302);
@@ -55,14 +55,24 @@ internal static class StandaloneInformation
         Directory.CreateDirectory(directory);
         var (handle, _) = await OpenAsync(peer, "metadata.txt", FileNonDirectoryFile);
         var (dir, directorySize) = await OpenAsync(peer, "metadata-dir", FileDirectoryFile);
-        await CheckAttributesAsync(peer, handle, file);
+        await CheckAttributesAsync(peer, handle, file, pinnedGo);
         await SetAsync(peer, handle, InfoFile, FileEndOfFileInformation, Unsigned64(10));
         await CheckUnsupportedFileClassesAsync(peer, handle);
+        if (pinnedGo)
+        {
+            foreach (byte infoClass in new[] { FileAlternateNameInformation, FileStreamInformation, FileNormalizedNameInformation })
+                CheckError(peer, await peer.QueryInfoAsync(handle, InfoFile, infoClass, 256, StatusInvalidParameter));
+        }
+        else
+        {
+            await CheckStreamInformationAsync(peer, handle, dir);
+            CheckError(peer, await peer.QueryInfoAsync(handle, InfoFile, FileNormalizedNameInformation, 256, StatusNotSupported));
+        }
         await CheckFilesystemClassesAsync(peer, handle);
         await CheckFilesystemClassesAsync(peer, dir);
 
         Directory.SetLastWriteTimeUtc(directory, InitialWrite);
-        await CheckFileInformationAsync(peer, dir, InitialWrite, directorySize, DirectoryAttribute);
+        await CheckFileInformationAsync(peer, dir, InitialWrite, directorySize, DirectoryAttribute, pinnedGo);
         await peer.CloseAsync(dir);
         foreach (byte pending in new byte[] { 1, 0 })
         {
@@ -82,7 +92,7 @@ internal static class StandaloneInformation
         Console.WriteLine("Standalone signed NTLMv2 file and filesystem information passed.");
     }
 
-    private static async Task CheckAttributesAsync(Peer peer, WireId id, string path)
+    private static async Task CheckAttributesAsync(Peer peer, WireId id, string path, bool pinnedGo)
     {
         const UnixFileMode initialMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
         if (!OperatingSystem.IsWindows())
@@ -116,7 +126,7 @@ internal static class StandaloneInformation
 
             await SetAsync(peer, id, InfoFile, FileBasicInfoClass, Basic(Normal));
             Check(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly), "normal leaves the disk read-only bit set");
-            await CheckFileInformationAsync(peer, id, UpdatedWrite, 7, Archive);
+            await CheckFileInformationAsync(peer, id, UpdatedWrite, 7, Archive, pinnedGo);
         }
         finally
         {
@@ -127,11 +137,13 @@ internal static class StandaloneInformation
         }
     }
 
-    private static async Task CheckFileInformationAsync(Peer peer, WireId id, DateTime modified, ulong size, uint attributes)
+    private static async Task CheckFileInformationAsync(Peer peer, WireId id, DateTime modified, ulong size, uint attributes,
+        bool pinnedGo)
     {
         foreach (var (infoClass, length) in new (byte, int)[]
         {
-            (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, 84), (FileNetworkOpenInformation, 56)
+            (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 100),
+            (FileNetworkOpenInformation, 56)
         })
         {
             var before = DateTime.UtcNow.AddMilliseconds(-1);
@@ -165,10 +177,24 @@ internal static class StandaloneInformation
         }
     }
 
+    private static async Task CheckStreamInformationAsync(Peer peer, WireId file, WireId directory)
+    {
+        CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileAlternateNameInformation, 256, StatusNotSupported));
+        CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileAllInformation, 99, StatusInfoLengthMismatch));
+        CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 23, StatusInfoLengthMismatch));
+        var overflow = await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 37, StatusBufferOverflow);
+        GetQueryPayload(peer, overflow, 0);
+        GetQueryPayload(peer, await peer.QueryInfoAsync(directory, InfoFile, FileStreamInformation, 24), 0);
+        byte[] stream = GetQueryPayload(peer, await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 38), 38);
+        Check(ReadUInt32LittleEndian(stream) == 0 && ReadUInt32LittleEndian(stream.AsSpan(4)) == 14 &&
+            ReadUInt64LittleEndian(stream.AsSpan(8)) == 10 && ReadUInt64LittleEndian(stream.AsSpan(16)) == 10 &&
+            Utf16FromBytes(stream.AsSpan(24)) == "::$DATA", "default stream record after setting end-of-file");
+    }
+
     private static async Task CheckUnsupportedFileClassesAsync(Peer peer, WireId id)
     {
-        // Internal, EA, Access, Position, Mode, Alignment, AlternateName, Stream, Compression, AttributeTag, NormalizedName, Id.
-        foreach (byte infoClass in new byte[] { 6, 7, 8, 14, 16, 17, 21, 22, 28, 35, 48, 59 })
+        // Internal, EA, Access, Position, Mode, Alignment, Compression, AttributeTag, Id.
+        foreach (byte infoClass in new byte[] { 6, 7, 8, 14, 16, 17, 28, 35, 59 })
             CheckError(peer, await peer.QueryInfoAsync(id, InfoFile, infoClass, 256, StatusInvalidParameter));
         CheckError(peer, await peer.QueryInfoAsync(id, InfoFile, 15, 256, StatusInvalidParameter,
             [0, 0, 0, 0, 4, (byte)'T', (byte)'E', (byte)'S', (byte)'T', 0])); // FileFullEaInformation, GET_EA for TEST.

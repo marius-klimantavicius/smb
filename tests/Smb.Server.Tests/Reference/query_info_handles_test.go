@@ -71,6 +71,9 @@ func TestPortQueryInfoOpenHandles(t *testing.T) {
 					offset, size := 8, 24
 					if class == wire.FileAllInformation {
 						offset, size = 48, 84
+						if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+							size = 100
+						}
 					}
 					if len(body) != 8+size || !bytes.Equal(body[offset:offset+24], standard.Append(nil)) {
 						t.Fatalf("%s open %d class %d disposition %d: %x", name, index, class, pending, body)

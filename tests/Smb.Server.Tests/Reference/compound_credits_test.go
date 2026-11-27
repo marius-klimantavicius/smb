@@ -163,10 +163,17 @@ func TestPortCompoundCredits(t *testing.T) {
 	missing := buildCreate(session, tree, filepath.Base(dir)+"/absent", wire.FileOpen)
 	skipped := buildClose(^uint64(0), ^uint32(0), inherited)
 	endian.PutUint32(skipped[16:], wire.FlagRelatedOps)
+	skippedBytes := 0
+	if !native {
+		skippedBytes = 8
+	}
 	failed := exchange("missing CREATE/CLOSE", part{missing, 1, 9, wire.StatusObjectNameNotFound, 8},
-		part{skipped, 1, 4, wire.StatusObjectNameNotFound, 0})
+		part{skipped, 1, 4, wire.StatusObjectNameNotFound, skippedBytes})
 	if !bytes.Equal(failed[0], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
 		t.Fatalf("missing CREATE body: %x", failed[0])
+	}
+	if !native && !bytes.Equal(failed[1], failed[0]) {
+		t.Fatalf("skipped CLOSE body: %x", failed[1])
 	}
 	exchange("subsequent ECHO", part{echo(), 1, 12, wire.StatusSuccess, 4})
 }

@@ -1,5 +1,6 @@
 using System.Buffers;
 using Smb.Server;
+using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.WireConstants;
 using FileInfo = Smb.Server.Vfs.FileInfo;
 
@@ -33,7 +34,7 @@ internal static class CodecBufferTests
             uint status = ServerConnection.AppendDirectoryPage(writer, entries, idBoth, limit);
             if (status != expectedStatus)
                 throw new InvalidOperationException($"{name} returned status {status:X8}.");
-            Match(name, writer, backing);
+            Match(name, writer, backing, status == StatusSuccess ? prefixLength + 2 : null);
         }
 
         void VerifyNotify(string name, int room, int limit)
@@ -46,13 +47,19 @@ internal static class CodecBufferTests
             Match(name, writer, backing);
         }
 
-        void Match(string name, ArrayBufferWriter<byte> writer, Memory<byte> backing)
+        void Match(string name, ArrayBufferWriter<byte> writer, Memory<byte> backing, int? outputOffsetField = null)
         {
             string[] expected = vectors[$"codec-{name}"];
-            if (!writer.WrittenSpan.SequenceEqual(Convert.FromHexString(expected[0])))
-                throw new InvalidOperationException($"{name} produced different bytes than Go.");
-            if (!backing.Span.SequenceEqual(Convert.FromHexString(expected[1])))
-                throw new InvalidOperationException($"{name} left different bytes in the original buffer than Go.");
+            byte[] expectedBytes = Convert.FromHexString(expected[0]);
+            if (outputOffsetField is int offset)
+                WriteUInt16LittleEndian(expectedBytes.AsSpan(offset), HeaderSize + 8);
+            if (!writer.WrittenSpan.SequenceEqual(expectedBytes))
+                throw new InvalidOperationException($"{name} produced unexpected bytes.");
+            byte[] expectedBacking = Convert.FromHexString(expected[1]);
+            if (outputOffsetField is int backingOffset && writer.WrittenSpan.Overlaps(backing.Span))
+                WriteUInt16LittleEndian(expectedBacking.AsSpan(backingOffset), HeaderSize + 8);
+            if (!backing.Span.SequenceEqual(expectedBacking))
+                throw new InvalidOperationException($"{name} left unexpected bytes in the original buffer.");
         }
     }
 

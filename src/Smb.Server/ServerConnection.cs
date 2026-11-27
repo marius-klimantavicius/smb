@@ -295,6 +295,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                         }
                     }
                 }
+                else if (skippedRelated)
+                {
+                    Error(output, status);
+                }
 
                 if (output.WrittenCount > MaximumFrameSize)
                     throw new InvalidDataException("The SMB reply exceeds the Direct-TCP frame limit.");

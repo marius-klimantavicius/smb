@@ -106,7 +106,10 @@ public static class WireConstants
     public const byte FileBasicInfoClass = 0x04;
     public const byte FileStandardInfoClass = 0x05;
     public const byte FileAllInformation = 0x12;
+    public const byte FileAlternateNameInformation = 0x15;
+    public const byte FileStreamInformation = 0x16;
     public const byte FileNetworkOpenInformation = 0x22;
+    public const byte FileNormalizedNameInformation = 0x30;
 
     public const byte FileDispositionInformation = 0x0D;
     public const byte FileEndOfFileInformation = 0x14;
@@ -140,6 +143,7 @@ public static class WireConstants
     public const uint StatusCancelled = 0xC0000120;
     public const uint StatusInvalidHandle = 0xC0000008;
     public const uint StatusNotImplemented = 0xC0000002;
+    public const uint StatusInfoLengthMismatch = 0xC0000004;
     public const uint StatusInvalidParameter = 0xC000000D;
     public const uint StatusFsDriverRequired = 0xC000019C;
     public const uint StatusNoSuchFile = 0xC000000F;
@@ -161,6 +165,7 @@ public static class WireConstants
     public const uint StatusNetworkNameDeleted = 0xC00000C9;
     public const uint StatusLockConflict = 0xC0000054;
     public const uint StatusRangeNotLocked = 0xC000007A;
+    public const uint StatusBufferOverflow = 0x80000005;
     public const uint StatusNoMoreFiles = 0x80000006;
     public const uint StatusUserSessionDeleted = 0xC0000203;
 

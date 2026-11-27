@@ -105,8 +105,8 @@ internal static class CompoundFiles
             IsZero(written[2..4]) && IsZero(written[8..]), "WRITE count and reserved fields");
         int queryStart = start;
         var query = CheckSegment(peer, response, write[2], ref start, 32, pinnedGo);
-        Check(ReadUInt16LittleEndian(query) == 9 && ReadUInt16LittleEndian(query[2..]) == queryStart + 72 &&
-            ReadUInt32LittleEndian(query[4..]) == 24, "QUERY_INFO frame offset and length");
+        Check(ReadUInt16LittleEndian(query) == 9 && ReadUInt16LittleEndian(query[2..]) == (pinnedGo ? queryStart + 72 : 72) &&
+            ReadUInt32LittleEndian(query[4..]) == 24, "QUERY_INFO output offset and length");
         Check(ReadUInt64LittleEndian(query[8..]) == (ulong)DiskBytes.Length &&
             ReadUInt64LittleEndian(query[16..]) == (ulong)DiskBytes.Length &&
             ReadUInt32LittleEndian(query[24..]) == 1 && IsZero(query[28..]), "QUERY_INFO standard file information after WRITE");
@@ -121,9 +121,9 @@ internal static class CompoundFiles
         CheckCreate(CheckSegment(peer, response, read[0], ref start, 89, pinnedGo), secondId, FileOpened, DiskBytes.Length);
         int readStart = start;
         var data = CheckSegment(peer, response, read[1], ref start, 16 + Payload.Length, pinnedGo);
-        Check(ReadUInt16LittleEndian(data) == 17 && ReadUInt16LittleEndian(data[2..]) == readStart + 80 &&
+        Check(ReadUInt16LittleEndian(data) == 17 && ReadUInt16LittleEndian(data[2..]) == (pinnedGo ? readStart + 80 : 80) &&
             ReadUInt32LittleEndian(data[4..]) == Payload.Length && IsZero(data[8..16]) &&
-            data[16..].SequenceEqual(Payload), "READ frame offset, short count, and exact payload");
+            data[16..].SequenceEqual(Payload), "READ data offset, short count, and exact payload");
         CheckClose(CheckSegment(peer, response, read[2], ref start, 60, pinnedGo, last: true));
         Check(!File.Exists(path), "related CLOSE applied delete-on-close");
         await peer.CloseAsync(secondId, StatusInvalidHandle);

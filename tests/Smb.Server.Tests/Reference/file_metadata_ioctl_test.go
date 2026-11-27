@@ -82,7 +82,11 @@ func TestPortFileMetadataIoctl(t *testing.T) {
 			}
 			if form.compound {
 				var last wire.Header
-				if hdr.NextCommand != uint32(errorEnd) || len(reply) != errorEnd+wire.HeaderSize {
+				lastLength := wire.HeaderSize
+				if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+					lastLength = errorEnd
+				}
+				if hdr.NextCommand != uint32(errorEnd) || len(reply) != errorEnd+lastLength {
 					t.Fatalf("%s: next command %d in %d bytes", tc.name, hdr.NextCommand, len(reply))
 				}
 				if err := last.Parse(reply[errorEnd:]); err != nil {
@@ -91,6 +95,9 @@ func TestPortFileMetadataIoctl(t *testing.T) {
 				if last.Command != wire.CmdClose || last.MessageId != messageID+1 || last.Status != hdr.Status ||
 					last.NextCommand != 0 || last.Flags&wire.FlagRelatedOps == 0 {
 					t.Fatalf("%s: unexpected skipped CLOSE %+v", tc.name, last)
+				}
+				if lastLength == errorEnd && !bytes.Equal(reply[errorEnd+wire.HeaderSize:], reply[wire.HeaderSize:errorEnd]) {
+					t.Fatalf("%s: unexpected skipped error body %x", tc.name, reply[errorEnd+wire.HeaderSize:])
 				}
 				messageID++
 			} else if hdr.NextCommand != 0 || len(reply) != errorEnd {

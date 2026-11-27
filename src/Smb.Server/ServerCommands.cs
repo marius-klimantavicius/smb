@@ -469,6 +469,7 @@ internal sealed partial class ServerConnection
         }
         if (length == 0)
             return Error(output, StatusEndOfFile);
+        WriteUInt16LittleEndian(response.Span[2..], HeaderSize + 16);
         ReadResponseSetCount(output, response.Span, length);
         return StatusSuccess;
     }
@@ -585,12 +586,12 @@ internal sealed partial class ServerConnection
             return Error(output, StatusNoMoreFiles);
         Span<byte> body = MemoryMarshal.AsMemory(output.WrittenMemory).Span[bodyStart..];
         WriteUInt16LittleEndian(body, 9);
-        WriteUInt16LittleEndian(body[2..], (ushort)entriesStart);
+        WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
         WriteUInt32LittleEndian(body[4..], (uint)entriesLength);
         return StatusSuccess;
     }
 
-    private static uint QueryInfo(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
+    private uint QueryInfo(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
         CancellationToken cancellationToken)
     {
         var request = new QueryInfoRequest();
@@ -599,6 +600,7 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidHandle);
 
         var info = new ArrayBufferWriter<byte>(128);
+        uint status = StatusSuccess;
         if (request.InfoType == InfoFile)
         {
             BackendFileInfo stat;
@@ -632,7 +634,41 @@ internal sealed partial class ServerConnection
                     standard.Append(info);
                     break;
                 case FileAllInformation:
-                    FileAllInformationAppend(info, basic, standard);
+                    const int trailingSize = 36;
+                    if (request.OutputBufferLength < 40 + 24 + trailingSize)
+                        return QueryInfoLengthMismatch(output);
+                    basic.Append(info);
+                    standard.Append(info);
+                    // Internal, EA, access, position, mode, alignment, and the empty file name length.
+                    info.GetSpan(trailingSize)[..trailingSize].Clear();
+                    info.Advance(trailingSize);
+                    break;
+                case FileAlternateNameInformation:
+                case FileNormalizedNameInformation:
+                    // The backend does not supply 8.3 aliases or normalized paths for open handles.
+                    return Error(output, StatusNotSupported);
+                case FileStreamInformation:
+                    const int streamHeaderSize = 24;
+                    if (open.Handle is IPipeProcessor)
+                        return Error(output, StatusNotSupported);
+                    if (request.OutputBufferLength < streamHeaderSize)
+                        return QueryInfoLengthMismatch(output);
+                    if (stat.IsDir)
+                        break;
+                    byte[] streamName = Utf16ToBytes("::$DATA");
+                    if (request.OutputBufferLength < streamHeaderSize + streamName.Length)
+                    {
+                        // Only complete stream records can be returned.
+                        status = StatusBufferOverflow;
+                        break;
+                    }
+                    Span<byte> stream = info.GetSpan(streamHeaderSize)[..streamHeaderSize];
+                    WriteUInt32LittleEndian(stream, 0);
+                    WriteUInt32LittleEndian(stream[4..], (uint)streamName.Length);
+                    WriteUInt64LittleEndian(stream[8..], standard.EndOfFile);
+                    WriteUInt64LittleEndian(stream[16..], standard.AllocationSize);
+                    info.Advance(streamHeaderSize);
+                    info.Write(streamName);
                     break;
                 case FileNetworkOpenInformation:
                     Span<byte> networkOpen = info.GetSpan(56)[..56];
@@ -682,9 +718,24 @@ internal sealed partial class ServerConnection
             return Error(output, StatusNotSupported);
         }
 
-        QueryInfoResponseAppend(output,
-            info.WrittenSpan[..(int)Math.Min(request.OutputBufferLength, (uint)info.WrittenCount)]);
-        return StatusSuccess;
+        const int responseHeaderSize = 8;
+        int length = (int)Math.Min(request.OutputBufferLength, (uint)info.WrittenCount);
+        Span<byte> body = output.GetSpan(responseHeaderSize)[..responseHeaderSize];
+        WriteUInt16LittleEndian(body, 9);
+        WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
+        WriteUInt32LittleEndian(body[4..], (uint)length);
+        output.Advance(responseHeaderSize);
+        output.Write(info.WrittenSpan[..length]);
+        return status;
+    }
+
+    private uint QueryInfoLengthMismatch(ArrayBufferWriter<byte> output)
+    {
+        if (negotiateDialect == DialectSMB311)
+            new ErrorResponse { ErrorContextCount = 1, ErrorData = new byte[8] }.Append(output);
+        else
+            Error(output, StatusInfoLengthMismatch);
+        return StatusInfoLengthMismatch;
     }
 
     private static uint SetInfo(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,

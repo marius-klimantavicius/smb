@@ -49,7 +49,7 @@ if (args is ["--check-go-signed-fsctl", var fsctlEndpoint, var fsctlRoot])
 
 if (args is ["--check-go-standalone-info", var infoEndpoint, var infoRoot])
 {
-    await StandaloneInformation.CompareAsync(IPEndPoint.Parse(infoEndpoint), infoRoot);
+    await StandaloneInformation.CompareAsync(IPEndPoint.Parse(infoEndpoint), infoRoot, pinnedGo: true);
     return;
 }
 
@@ -247,7 +247,9 @@ static async Task CheckSkippedCloseAsync(Peer client)
     var response = await client.ReceiveAsync();
     Check(response.Header.Command == CmdCreate && response.Header.Status == StatusObjectNameNotFound);
     int offset = (int)response.Header.NextCommand;
-    Check(offset == HeaderSize + 8 && response.Packet.Length == offset + HeaderSize);
+    Check(offset == HeaderSize + 8 && response.Packet.Length == offset + HeaderSize + 8);
+    byte[] errorBody = [9, 0, 0, 0, 0, 0, 0, 0];
+    Check(response.Body[..8].SequenceEqual(errorBody));
     Check(client.Signer.Verify(response.Packet.AsSpan(0, offset)));
     var skipped = new Header();
     skipped.Parse(response.Packet.AsSpan(offset));
@@ -255,6 +257,7 @@ static async Task CheckSkippedCloseAsync(Peer client)
     Check(skipped.SessionId == ulong.MaxValue && skipped.TreeId == uint.MaxValue);
     Check((skipped.Flags & (FlagRelatedOps | FlagSigned)) == (FlagRelatedOps | FlagSigned));
     Check(client.Signer.Verify(response.Packet.AsSpan(offset)));
+    Check(response.Packet.AsSpan(offset + HeaderSize).SequenceEqual(errorBody));
 }
 
 static async Task Files()

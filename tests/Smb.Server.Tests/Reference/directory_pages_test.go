@@ -188,8 +188,8 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Fatalf("%s: %d unexpected bytes", tc.name, len(data))
 		}
 		t.Logf("%s: names %v, bytes %d, offset %d, header at %d", tc.name, tc.expected, size, offset, base)
-		if offset != base+72 {
-			t.Errorf("%s: output offset %d, pinned Go offset %d", tc.name, offset, base+72)
+		if want := responseBufferOffset(base, 72); offset != want {
+			t.Errorf("%s: output offset %d, want %d", tc.name, offset, want)
 		}
 	}
 	t.Run("independent scans across directory changes", func(t *testing.T) {
@@ -308,8 +308,8 @@ func TestPortDirectoryPages(t *testing.T) {
 		}
 		offset := int(endian.Uint16(body[2:]))
 		t.Logf("QUERY_INFO: bytes 24, offset %d, header at %d", offset, base)
-		if offset != base+72 {
-			t.Errorf("QUERY_INFO: offset %d, pinned Go offset %d", offset, base+72)
+		if want := responseBufferOffset(base, 72); offset != want {
+			t.Errorf("QUERY_INFO: offset %d, want %d", offset, want)
 		}
 	}
 	t.Run("filesystem information", func(t *testing.T) {
@@ -321,6 +321,11 @@ func TestPortDirectoryPages(t *testing.T) {
 			relatedID[i] = 0xff
 		}
 		const errorEnd = wire.HeaderSize + 8
+		errorBody := []byte{9, 0, 0, 0, 0, 0, 0, 0}
+		skippedSize := wire.HeaderSize
+		if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+			skippedSize = errorEnd
+		}
 		for i, withQuery := range []bool{false, true} {
 			firstID := uint64(300 + 3*i)
 			requests := [][]byte{buildCreate(session, tree, filepath.Base(directory)+"\\missing.txt", wire.FileOpen)}
@@ -348,17 +353,17 @@ func TestPortDirectoryPages(t *testing.T) {
 
 			first, reply := readReply(t, fc)
 			if first.Command != wire.CmdCreate || first.Status != wire.StatusObjectNameNotFound || first.MessageId != firstID ||
-				first.NextCommand != errorEnd || len(reply) != errorEnd+(len(requests)-1)*wire.HeaderSize ||
-				!bytes.Equal(reply[wire.HeaderSize:errorEnd], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+				first.NextCommand != errorEnd || len(reply) != errorEnd+(len(requests)-1)*skippedSize ||
+				!bytes.Equal(reply[wire.HeaderSize:errorEnd], errorBody) {
 				t.Fatalf("missing CREATE with query %v: frame %x", withQuery, reply)
 			}
 			for n, request := range requests[1:] {
 				var skipped wire.Header
-				offset := errorEnd + n*wire.HeaderSize
+				offset := errorEnd + n*skippedSize
 				if err := skipped.Parse(reply[offset:]); err != nil {
 					t.Fatal(err)
 				}
-				wantNext := uint32(wire.HeaderSize)
+				wantNext := uint32(skippedSize)
 				if n+2 == len(requests) {
 					wantNext = 0
 				}
@@ -366,6 +371,9 @@ func TestPortDirectoryPages(t *testing.T) {
 					skipped.Flags&wire.FlagRelatedOps == 0 || skipped.NextCommand != wantNext ||
 					skipped.MessageId != endian.Uint64(request[24:]) || skipped.SessionId != ^uint64(0) || skipped.TreeId != ^uint32(0) {
 					t.Fatalf("unexpected skipped header at %d: %+v", offset, skipped)
+				}
+				if skippedSize == errorEnd && !bytes.Equal(reply[offset+wire.HeaderSize:offset+skippedSize], errorBody) {
+					t.Fatalf("unexpected skipped error body at %d: %x", offset, reply[offset:offset+skippedSize])
 				}
 			}
 		}
@@ -403,9 +411,9 @@ func TestPortDirectoryPages(t *testing.T) {
 			body := msg[base+wire.HeaderSize:]
 			if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
 				// The Windows redirector sends the fixed fields without a trailing buffer byte.
-				const infoSize = 84
+				const infoSize = 100
 				if hdr.Status != wire.StatusSuccess || len(body) != 8+infoSize || endian.Uint16(body) != 9 ||
-					endian.Uint16(body[2:]) != uint16(base+72) || endian.Uint32(body[4:]) != infoSize ||
+					endian.Uint16(body[2:]) != 72 || endian.Uint32(body[4:]) != infoSize ||
 					endian.Uint64(body[8+48:]) != uint64(stat.Size()) {
 					t.Fatalf("40-byte QUERY_INFO with preceding ECHO %v: expected file metadata, got %x", compound, msg)
 				}
@@ -427,7 +435,7 @@ func TestPortDirectoryPages(t *testing.T) {
 				t.Fatalf("READ payload = %x", body)
 			}
 			offset := int(endian.Uint16(body[2:]))
-			want := base + 80
+			want := responseBufferOffset(base, 80)
 			if offset != want {
 				t.Errorf("READ offset %d, want %d", offset, want)
 			}
@@ -465,10 +473,14 @@ func checkFileInformation(t *testing.T, fc *transport.FramedConn, session uint64
 	binary.LittleEndian.PutUint64(network[32:], size)
 	binary.LittleEndian.PutUint64(network[40:], size)
 	binary.LittleEndian.PutUint32(network[48:], basic.FileAttributes)
+	all := wire.FileAllInformationAppend(nil, basic, standard)
+	if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+		all = append(all, make([]byte, 16)...)
+	}
 	checkInformationClasses(t, fc, session, tree, id, wire.InfoFile, map[byte][]byte{
 		wire.FileBasicInfoClass:         basic.Append(nil),
 		wire.FileStandardInfoClass:      standard.Append(nil),
-		wire.FileAllInformation:         wire.FileAllInformationAppend(nil, basic, standard),
+		wire.FileAllInformation:         all,
 		wire.FileNetworkOpenInformation: network,
 	})
 }
@@ -477,7 +489,14 @@ func checkInformationClasses(t *testing.T, fc *transport.FramedConn, session uin
 	t.Helper()
 	endian := binary.LittleEndian
 	checked := 0
+	managed := os.Getenv("SMB_FIXTURE_SERVER") == "managed"
+	errorBody := []byte{9, 0, 0, 0, 0, 0, 0, 0}
 	for class := 0; class <= 255; class++ {
+		const alternateName, stream, normalizedName = 21, 22, 48
+		if managed && infoType == wire.InfoFile && class == stream {
+			// Stream records and the directory case are covered by the signed standalone fixture.
+			continue
+		}
 		want := expected[byte(class)]
 		budgets := []int{128}
 		if want != nil {
@@ -498,8 +517,19 @@ func checkInformationClasses(t *testing.T, fc *transport.FramedConn, session uin
 					t.Fatalf("class %d: reply command %d, message ID %d", class, hdr.Command, hdr.MessageId)
 				}
 				if want == nil {
-					if hdr.Status != wire.StatusInvalidParameter {
+					expect := uint32(wire.StatusInvalidParameter)
+					if managed && infoType == wire.InfoFile && (class == alternateName || class == normalizedName) {
+						expect = wire.StatusNotSupported
+					}
+					if hdr.Status != expect {
 						t.Fatalf("class %d: %x", class, hdr.Status)
+					}
+					continue
+				}
+				if managed && infoType == wire.InfoFile && byte(class) == wire.FileAllInformation && n < len(want) {
+					const infoLengthMismatch = 0xc0000004
+					if hdr.Status != infoLengthMismatch || !bytes.Equal(msg[base+wire.HeaderSize:], errorBody) {
+						t.Fatalf("class %d budget %d: expected length mismatch, got %x", class, n, msg)
 					}
 					continue
 				}
@@ -526,7 +556,7 @@ func checkInformationClasses(t *testing.T, fc *transport.FramedConn, session uin
 					}
 					copy(want[24:24+width], low[:width])
 				}
-				if endian.Uint16(body) != 9 || endian.Uint16(body[2:]) != uint16(base+72) || endian.Uint32(body[4:]) != uint32(payloadSize) ||
+				if endian.Uint16(body) != 9 || endian.Uint16(body[2:]) != uint16(responseBufferOffset(base, 72)) || endian.Uint32(body[4:]) != uint32(payloadSize) ||
 					!bytes.Equal(body[8:], want[:payloadSize]) {
 					t.Fatalf("class %d length %d compound %v: %x", class, n, compound, msg[base+64:])
 				}
@@ -534,6 +564,13 @@ func checkInformationClasses(t *testing.T, fc *transport.FramedConn, session uin
 		}
 	}
 	t.Logf("matched %d replies across 256 classes", checked)
+}
+
+func responseBufferOffset(commandStart, offset int) int {
+	if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+		return offset
+	}
+	return commandStart + offset
 }
 
 func sendQuery(t *testing.T, fc *transport.FramedConn, session uint64, tree uint32, request []byte, compound bool) (wire.Header, []byte, int) {
