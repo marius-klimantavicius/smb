@@ -8,7 +8,9 @@ The 2026-11-26 rerun reproduced the shared kernel and Kerberos failures and veri
 
 The rerun at `0cd490b` exercised explicit FLUSH, handle and path metadata, rename, and delete across kernel CIFS, `smbclient`, and libsmb2 with signed and encrypted NTLMv2. [File operation results and transfer hashes](file-service-0cd490b.md)
 
-At `ca8fd93`, the signed and encrypted NTLMv2 userspace results matched `bc01904`. The managed host still served byte-verified libsmb2 transfers, while stat and missing-file compounds remained open. Signed `smbclient` still failed during download metadata and alternate-name lookup, and the encrypted profile stopped at negotiate validation. The four wire changes from the earlier temporary build remain open. [Current userspace results](userspace-file-operations-ca8fd93.md) · [Earlier compatibility trial](libsmb2-file-operations-bc01904.md#compatibility-decision)
+At `ca8fd93`, the signed and encrypted NTLMv2 userspace results matched `bc01904`. Both revisions reproduce the stat, missing-file compound, download metadata, and alternate-name failures. [Historical userspace results](userspace-file-operations-ca8fd93.md) · [Earlier compatibility trial](libsmb2-file-operations-bc01904.md#compatibility-decision)
+
+The managed metadata corrections on top of `edf04ac` pass libsmb2 handle and path stat, missing-file compounds, and signed and encrypted transfers. Signed `smbclient` downloads both test files and reports the default data stream. [Managed results and live regression](managed-file-operations.md)
 
 ## Builds and fixture
 
