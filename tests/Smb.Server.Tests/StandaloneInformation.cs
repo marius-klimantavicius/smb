@@ -68,8 +68,8 @@ internal static class StandaloneInformation
             await CheckStreamInformationAsync(peer, handle, dir);
             CheckError(peer, await peer.QueryInfoAsync(handle, InfoFile, FileNormalizedNameInformation, 256, StatusNotSupported));
         }
-        await CheckFilesystemClassesAsync(peer, handle);
-        await CheckFilesystemClassesAsync(peer, dir);
+        await CheckFilesystemClassesAsync(peer, handle, pinnedGo);
+        await CheckFilesystemClassesAsync(peer, dir, pinnedGo);
 
         Directory.SetLastWriteTimeUtc(directory, InitialWrite);
         await CheckFileInformationAsync(peer, dir, InitialWrite, directorySize, DirectoryAttribute, pinnedGo);
@@ -211,13 +211,13 @@ internal static class StandaloneInformation
         await SetAsync(peer, id, InfoFile, 40, NameInformation("METADATA.EXA", 4), StatusNotSupported); // FileShortNameInformation
     }
 
-    private static async Task CheckFilesystemClassesAsync(Peer peer, WireId id)
+    private static async Task CheckFilesystemClassesAsync(Peer peer, WireId id, bool pinnedGo)
     {
         foreach (var (infoClass, bytes) in new (byte, string)[]
         {
             (FileFsVolumeInformation, "0000000000000000040000001000000053004D00420053006800610072006500"),
             (FileFsSizeInformation, "000000000001000000000000800000000100010000000000"),
-            (FileFsAttributeInformation, "05000200FF0000000600000053004D004200")
+            (FileFsAttributeInformation, pinnedGo ? "05000200060000000600000053004D004200" : "05000200FF0000000600000053004D004200")
         })
         {
             byte[] expected = Convert.FromHexString(bytes);
