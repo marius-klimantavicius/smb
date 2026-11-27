@@ -61,7 +61,7 @@ internal sealed partial class ServerConnection
                 new TreeDisconnectResponse().Append(output);
                 return StatusSuccess;
             case CmdCreate:
-                return Create(message, header, connected, output, ref lastFileId, encrypted, cancellationToken);
+                return Create(message, header, connected, output, ref lastFileId, cancellationToken);
             case CmdClose:
                 return Close(message, connected, output, cancellationToken);
             case CmdRead:
@@ -83,7 +83,7 @@ internal sealed partial class ServerConnection
             case CmdChangeNotify:
                 return ChangeNotify(message, header, connected, output, encrypted, signedRequest, cancellationToken);
             case CmdOplockBreak:
-                return OplockBreak(message, output);
+                return AcknowledgeOplockBreak(message, connected, output);
             default:
                 return Error(output, StatusNotImplemented);
         }
@@ -413,7 +413,7 @@ internal sealed partial class ServerConnection
     }
 
     private uint Create(ReadOnlyMemory<byte> message, Header header, Tree tree, ArrayBufferWriter<byte> output,
-        ref WireId lastFileId, bool encrypted, CancellationToken cancellationToken)
+        ref WireId lastFileId, CancellationToken cancellationToken)
     {
         var request = new CreateRequest();
         request.Parse(message);
@@ -462,21 +462,10 @@ internal sealed partial class ServerConnection
         tree.Opens.Add(fileId, open);
         lastFileId = fileId;
 
-        byte oplockLevel = 0;
-        if (request.RequestedOplockLevel != 0)
-        {
-            if (tree.Oplocks.Remove(name, out var broken))
-                QueueOplockBreak(broken);
-            else
-            {
-                tree.Oplocks.Add(name, new Oplock(fileId, header.SessionId, header.TreeId, encrypted));
-                oplockLevel = request.RequestedOplockLevel;
-            }
-        }
-
         new CreateResponse
         {
-            OplockLevel = oplockLevel,
+            // The backend contract cannot coordinate cache breaks with conflicting file access.
+            OplockLevel = 0, // SMB2_OPLOCK_LEVEL_NONE
             CreateAction = request.CreateDisposition switch
             {
                 FileCreate => FileCreated,
@@ -522,7 +511,6 @@ internal sealed partial class ServerConnection
                 tree.Locks.Remove(open.Path);
         }
         open.ClearDirectoryScan();
-        tree.Oplocks.Remove(open.Path);
         CancelOpenNotifications(open);
         if (open.DeletePending)
         {
@@ -550,6 +538,21 @@ internal sealed partial class ServerConnection
         }
         response.Append(output);
         return StatusSuccess;
+    }
+
+    private static uint AcknowledgeOplockBreak(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output)
+    {
+        const int acknowledgmentSize = 24;
+        var body = message.Span[HeaderSize..];
+        if (body.Length < acknowledgmentSize || ReadUInt16LittleEndian(body) != acknowledgmentSize)
+            return Error(output, StatusInvalidParameter);
+
+        var fileId = new WireId(body[8..24]);
+        if (!tree.Opens.ContainsKey(fileId))
+            return Error(output, StatusFileClosed);
+
+        // Opens have no outstanding break because CREATE grants no client caching.
+        return Error(output, StatusInvalidDeviceState);
     }
 
     private static uint Read(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,

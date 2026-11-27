@@ -115,8 +115,8 @@ if (fixtureShares is not null)
     ("CREATE Stat failure, callback context and handle cleanup", BackendContract.CreateStatFailureAsync),
     ("Delete on close through a contained directory link", AliasDeleteOnClose),
     ("Custom backend failures preserve the connection", BackendFailures),
-    ("Lock ranges and oplock breaks with server-required signing", () => Locks(serverRequiresSigning: true)),
-    ("Lock ranges and oplock breaks with client-required signing", () => Locks(serverRequiresSigning: false)),
+    ("Byte-range locks and uncached opens with server-required signing", () => Locks(serverRequiresSigning: true)),
+    ("Byte-range locks and uncached opens with client-required signing", () => Locks(serverRequiresSigning: false)),
     ("Change notifications, cancel and tree teardown", Notifications),
     ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
     ("NTLMv2 directory changes, completion filters and optional signing", LocalChangeNotifications.RunAsync),
@@ -349,24 +349,33 @@ static async Task Locks(bool serverRequiresSigning)
     await client.AuthenticateNtlmAsync("alice", "secret", "TEST", clientSecurityMode);
     CheckSigned(await client.TreeConnectAsync("share"));
     const byte exclusive = 0x08;
-    var first = await client.CreateAsync("lock.txt", FileOverwriteIf, requestedOplock: exclusive);
-    Check(first.Body[2] == exclusive);
+    const byte batch = 0x09;
+    var first = await client.SendAsync(CmdCreate, Peer.SharedFileCreateBody("lock.txt", FileOverwriteIf, exclusive));
+    Check(first.Body[2] == 0);
     CheckSigned(first);
     var firstId = new WireId(first.Body[64..80]);
-    var second = await client.CreateAsync("lock.txt", FileOpen, requestedOplock: exclusive);
+    var second = await client.SendAsync(CmdCreate, Peer.SharedFileCreateBody("lock.txt", FileOpen, batch));
     Check(second.Body[2] == 0);
     CheckSigned(second);
     var secondId = new WireId(second.Body[64..80]);
     Check(firstId != secondId);
-    var broken = await client.ReceiveAsync();
-    Check(broken.Header.Command == CmdOplockBreak && new WireId(broken.Body[8..24]) == firstId);
-    CheckSigned(broken);
-    byte[] acknowledgment = new byte[24];
-    WriteUInt16LittleEndian(acknowledgment, 24);
-    acknowledgment[2] = 1; // Accept a downgrade from exclusive to level II.
-    ((ReadOnlySpan<byte>)firstId).CopyTo(acknowledgment.AsSpan(8));
-    var acknowledged = await client.SendAsync(CmdOplockBreak, acknowledgment);
-    CheckSigned(acknowledged);
+
+    byte[] acknowledgment = Peer.OplockAcknowledgmentBody(firstId);
+    await CheckAcknowledgment(acknowledgment[..23], StatusInvalidParameter);
+    var badStructureSize = acknowledgment.ToArray();
+    WriteUInt16LittleEndian(badStructureSize, 36);
+    await CheckAcknowledgment(badStructureSize, StatusInvalidParameter);
+    await CheckAcknowledgment(acknowledgment, StatusInvalidDeviceState);
+    var wrongPersistentId = acknowledgment.ToArray();
+    wrongPersistentId[8] ^= 1;
+    await CheckAcknowledgment(wrongPersistentId, StatusFileClosed);
+
+    uint ownerTree = client.TreeId;
+    CheckSigned(await client.TreeConnectAsync("share"));
+    Check(client.TreeId != ownerTree);
+    await CheckAcknowledgment(acknowledgment, StatusFileClosed);
+    CheckSigned(await client.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]));
+    client.TreeId = ownerTree;
 
     const uint exclusiveLock = LockFlagExclusiveLock | LockFlagFailImmediately;
     const uint sharedLock = LockFlagSharedLock | LockFlagFailImmediately;
@@ -377,6 +386,7 @@ static async Task Locks(bool serverRequiresSigning)
     CheckSigned(await client.SendAsync(CmdWrite, Peer.WriteBody(secondId, [0]), expectedStatus: StatusLockConflict));
     Check((await client.ReadAsync(firstId, 4)).Body[16..].SequenceEqual("test"u8));
     await client.CloseAsync(firstId);
+    await CheckAcknowledgment(acknowledgment, StatusFileClosed);
     CheckSignedLock(await client.LockAsync(secondId, sharedLock));
 
     var reopened = new WireId((await client.CreateAsync("lock.txt", FileOpen)).Body[64..80]);
@@ -388,10 +398,35 @@ static async Task Locks(bool serverRequiresSigning)
     CheckSignedLock(await client.LockAsync(reopened, exclusiveLock));
     CheckSignedLock(await client.LockAsync(reopened, LockFlagUnlock));
     await client.CloseAsync(reopened);
+
+    // A lease request with a read/write/handle caching context still opens the file.
+    var leaseRequest = Peer.SharedFileCreateBody("lock.txt", FileOpen, requestedOplock: 0xff);
+    int contextOffset = (leaseRequest.Length + 7) & ~7;
+    Array.Resize(ref leaseRequest, contextOffset + 56);
+    WriteUInt32LittleEndian(leaseRequest.AsSpan(48), (uint)(HeaderSize + contextOffset));
+    WriteUInt32LittleEndian(leaseRequest.AsSpan(52), 56);
+    WriteUInt16LittleEndian(leaseRequest.AsSpan(contextOffset + 4), 16);
+    WriteUInt16LittleEndian(leaseRequest.AsSpan(contextOffset + 6), 4);
+    WriteUInt16LittleEndian(leaseRequest.AsSpan(contextOffset + 10), 24);
+    WriteUInt32LittleEndian(leaseRequest.AsSpan(contextOffset + 12), 32);
+    "RqLs"u8.CopyTo(leaseRequest.AsSpan(contextOffset + 16));
+    Guid.NewGuid().TryWriteBytes(leaseRequest.AsSpan(contextOffset + 24, 16));
+    WriteUInt32LittleEndian(leaseRequest.AsSpan(contextOffset + 40), 7);
+    var lease = await client.SendAsync(CmdCreate, leaseRequest);
+    CheckSigned(lease);
+    Check(lease.Body[2] == 0 && ReadUInt32LittleEndian(lease.Body[84..]) == 0);
+    CheckSigned(await client.CloseAsync(new WireId(lease.Body[64..80])));
     CheckSigned(await client.SendAsync(CmdLogoff, [4, 0, 0, 0]));
 
     void CheckSigned(Peer.Reply reply) =>
         Check(reply.Header.SessionId == client.SessionId && (reply.Header.Flags & FlagSigned) != 0 && client.Signer!.Verify(reply.Packet));
+
+    async Task CheckAcknowledgment(byte[] body, uint status)
+    {
+        var reply = await client.SendAsync(CmdOplockBreak, body, expectedStatus: status);
+        CheckSigned(reply);
+        Check(reply.Header.TreeId == client.TreeId && reply.Body.SequenceEqual(new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }));
+    }
 
     void CheckSignedLock(Peer.Reply reply)
     {

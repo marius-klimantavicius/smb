@@ -600,7 +600,6 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         public IShare Share { get; } = share;
         public Dictionary<WireId, Open> Opens { get; } = [];
         public Dictionary<string, List<LockRange>> Locks { get; } = new(StringComparer.Ordinal);
-        public Dictionary<string, Oplock> Oplocks { get; } = new(StringComparer.Ordinal);
         public ulong NextOpen { get; set; }
     }
 
@@ -678,5 +677,4 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
             return Exclusive ? Owner != requester || (exclusive && acquiringLock) : exclusive;
         }
     }
-    private readonly record struct Oplock(WireId FileId, ulong SessionId, uint TreeId, bool Encrypted);
 }

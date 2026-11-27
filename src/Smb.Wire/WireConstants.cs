@@ -161,6 +161,8 @@ public static class WireConstants
     public const uint StatusFileIsADirectory = 0xC00000BA;
     public const uint StatusNotSupported = 0xC00000BB;
     public const uint StatusNotADirectory = 0xC0000103;
+    public const uint StatusFileClosed = 0xC0000128;
+    public const uint StatusInvalidDeviceState = 0xC0000184;
     public const uint StatusLogonFailure = 0xC000006D;
     public const uint StatusBadNetworkName = 0xC00000CC;
     public const uint StatusNetworkNameDeleted = 0xC00000C9;

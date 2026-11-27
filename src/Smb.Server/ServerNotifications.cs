@@ -255,35 +255,7 @@ internal sealed partial class ServerConnection
         QueueResponse(notification.Header, packet, notification.Encrypted, notification.SignedRequest);
     }
 
-    private void QueueOplockBreak(Oplock oplock)
-    {
-        var packet = new byte[HeaderSize + 24];
-        var header = Header.Create(CmdOplockBreak);
-        header.Flags = FlagServerToRedir | FlagAsyncCommand;
-        header.AsyncId = (ulong)oplock.TreeId << 32;
-        header.SessionId = oplock.SessionId;
-        header.EncodeAt(packet);
-        var body = packet.AsSpan(HeaderSize);
-        body[0] = 1;
-        WriteUInt16LittleEndian(body[2..], 24);
-        body[4] = 1;
-        var fileId = oplock.FileId;
-        ((ReadOnlySpan<byte>)fileId).CopyTo(body[8..]);
-        QueueResponse(header, packet, oplock.Encrypted);
-    }
-
-    private static uint OplockBreak(ReadOnlyMemory<byte> message, ArrayBufferWriter<byte> output)
-    {
-        if (message.Length < HeaderSize + 24)
-            return Error(output, StatusInvalidParameter);
-        var body = output.GetSpan(24)[..24];
-        body.Clear();
-        body[0] = 24;
-        output.Advance(24);
-        return StatusSuccess;
-    }
-
-    // Distinct byte-valued names may encode to the same display text in a notification.
+    // Distinct byte-valued names may encode to the same display text.
     private readonly record struct NotificationName(string Text, string? OriginalOctets);
 
     private readonly record struct NotificationEntry(long Size, bool IsDirectory, FiletimeTimestamp LastWrite);

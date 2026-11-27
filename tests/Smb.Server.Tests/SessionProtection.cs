@@ -12,10 +12,11 @@ internal static class SessionProtection
     public static async Task RunAsync()
     {
         byte[] key = "0123456789abcdef"u8.ToArray();
+        using var fixture = new Scratch();
         await using var server = new SmbServer(new SmbServerOptions
         {
             EndPoint = new(IPAddress.Loopback, 0),
-            Shares = [new DiskShare("share", new PipeBackend())],
+            Shares = [new DiskShare("share", new LocalBackend(fixture.Path))],
             MaximumDialect = DialectSMB311,
             RequireEncryption = true,
             Authentication = () => new TwoStepAuthentication(key)
@@ -72,12 +73,27 @@ internal static class SessionProtection
         peer.SessionId = first.Header.SessionId;
         using var encrypt = new SmbTransformCipher(SmbKeyDerivation.DeriveSmb311ClientEncryptionKey(key, firstHash), cipher);
         using var decrypt = new SmbTransformCipher(SmbKeyDerivation.DeriveSmb311ClientDecryptionKey(key, firstHash), cipher);
-        byte[] echo = peer.Build(CmdEcho, [4, 0, 0, 0]);
-        await peer.WritePacketAsync(encrypt.Seal(echo, peer.SessionId));
-        var reply = new Header();
-        reply.Parse(decrypt.Open(await peer.ReceivePacketAsync()).Span);
-        Check(reply.IsResponse && reply.Command == CmdEcho && reply.Status == StatusSuccess &&
-            reply.SessionId == peer.SessionId && reply.MessageId == ReadUInt64LittleEndian(echo.AsSpan(24)));
+        await ExchangeProtectedAsync(CmdEcho, [4, 0, 0, 0]);
+        var tree = await ExchangeProtectedAsync(CmdTreeConnect, Peer.TreeConnectBody("share"));
+        peer.TreeId = tree.Header.TreeId;
+        const byte levelII = 0x01;
+        const byte exclusive = 0x08;
+        var opened = await ExchangeProtectedAsync(CmdCreate,
+            Peer.SharedFileCreateBody("encrypted.txt", FileOverwriteIf, levelII));
+        Check(opened.Body[2] == 0);
+        var ownerId = new WireId(opened.Body[64..80]);
+        var secondOpen = await ExchangeProtectedAsync(CmdCreate,
+            Peer.SharedFileCreateBody("encrypted.txt", FileOpen, exclusive));
+        Check(secondOpen.Body[2] == 0);
+        var secondId = new WireId(secondOpen.Body[64..80]);
+        Check(ownerId != secondId);
+        var ack = Peer.OplockAcknowledgmentBody(ownerId);
+        await ExchangeProtectedAsync(CmdOplockBreak, ack, StatusInvalidDeviceState);
+        await ExchangeProtectedAsync(CmdWrite, Peer.WriteBody(ownerId, "uncached"u8.ToArray()));
+        Check((await ExchangeProtectedAsync(CmdRead, Peer.ReadBody(secondId, 8))).Body[16..].SequenceEqual("uncached"u8));
+        await ExchangeProtectedAsync(CmdClose, Peer.CloseBody(ownerId));
+        await ExchangeProtectedAsync(CmdOplockBreak, ack, StatusFileClosed);
+        await ExchangeProtectedAsync(CmdClose, Peer.CloseBody(secondId));
 
         byte[] corrupt = encrypt.Seal(peer.Build(CmdEcho, [4, 0, 0, 0]), peer.SessionId);
         corrupt[4] ^= 1; // Authentication tag.
@@ -89,6 +105,18 @@ internal static class SessionProtection
         }
         catch (EndOfStreamException)
         {
+        }
+
+        async Task<Peer.Reply> ExchangeProtectedAsync(ushort command, byte[] body, uint status = StatusSuccess)
+        {
+            byte[] request = peer.Build(command, body);
+            await peer.WritePacketAsync(encrypt.Seal(request, peer.SessionId));
+            byte[] response = decrypt.Open(await peer.ReceivePacketAsync()).ToArray();
+            var header = new Header();
+            header.Parse(response);
+            Check(header.IsResponse && header.Command == command && header.Status == status &&
+                header.SessionId == peer.SessionId && header.MessageId == ReadUInt64LittleEndian(request.AsSpan(24)));
+            return new Peer.Reply(header, response);
         }
     }
 

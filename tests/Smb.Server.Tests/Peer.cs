@@ -138,7 +138,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
             throw new InvalidDataException("Expected a signed NTLMv2 session setup response.");
     }
 
-    public async Task<Reply> TreeConnectAsync(string share, uint expectedStatus = StatusSuccess)
+    public static byte[] TreeConnectBody(string share)
     {
         byte[] path = Utf16ToBytes($@"\\server\{share}");
         byte[] body = new byte[8 + path.Length];
@@ -146,7 +146,12 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         WriteUInt16LittleEndian(body.AsSpan(4), HeaderSize + 8);
         WriteUInt16LittleEndian(body.AsSpan(6), (ushort)path.Length);
         path.CopyTo(body, 8);
-        var reply = await SendAsync(CmdTreeConnect, body, expectedStatus: expectedStatus);
+        return body;
+    }
+
+    public async Task<Reply> TreeConnectAsync(string share, uint expectedStatus = StatusSuccess)
+    {
+        var reply = await SendAsync(CmdTreeConnect, TreeConnectBody(share), expectedStatus: expectedStatus);
         TreeId = reply.Header.TreeId;
         return reply;
     }
@@ -168,15 +173,26 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public Task<Reply> CreateAsync(string path, uint disposition, uint options = 0, byte requestedOplock = 0) =>
         SendAsync(CmdCreate, CreateBody(path, disposition, options, requestedOplock));
 
-    public Task<Reply> ReadAsync(WireId fileId, uint length, ulong offset = 0, uint expectedStatus = StatusSuccess)
+    public static byte[] SharedFileCreateBody(string path, uint disposition, byte requestedOplock)
+    {
+        byte[] body = CreateBody(path, disposition, requestedOplock: requestedOplock);
+        WriteUInt32LittleEndian(body.AsSpan(24), 3); // FILE_READ_DATA | FILE_WRITE_DATA
+        WriteUInt32LittleEndian(body.AsSpan(32), 3); // FILE_SHARE_READ | FILE_SHARE_WRITE
+        return body;
+    }
+
+    public static byte[] ReadBody(WireId fileId, uint length, ulong offset = 0)
     {
         byte[] body = new byte[49];
         WriteUInt16LittleEndian(body, 49);
         WriteUInt32LittleEndian(body.AsSpan(4), length);
         WriteUInt64LittleEndian(body.AsSpan(8), offset);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(16));
-        return SendAsync(CmdRead, body, expectedStatus: expectedStatus);
+        return body;
     }
+
+    public Task<Reply> ReadAsync(WireId fileId, uint length, ulong offset = 0, uint expectedStatus = StatusSuccess) =>
+        SendAsync(CmdRead, ReadBody(fileId, length, offset), expectedStatus: expectedStatus);
 
     public static byte[] WriteBody(WireId fileId, byte[] data, ulong offset = 0)
     {
@@ -203,6 +219,14 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public Task<Reply> CloseAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
         SendAsync(CmdClose, CloseBody(fileId), expectedStatus: expectedStatus);
+
+    public static byte[] OplockAcknowledgmentBody(WireId fileId)
+    {
+        byte[] body = new byte[24];
+        WriteUInt16LittleEndian(body, 24);
+        ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
+        return body;
+    }
 
     public Task<Reply> FlushAsync(WireId fileId, uint expectedStatus = StatusSuccess) =>
         SendAsync(CmdFlush, CloseBody(fileId), expectedStatus: expectedStatus);
