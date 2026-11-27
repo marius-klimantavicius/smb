@@ -8,10 +8,9 @@ Standalone Kerberos public parity remains open. The source pins are go-smb-serve
 
 ### Native SMB file service after port acceptance
 
-- Windows Server 2025 bound an existing regular file to a signed SMB share. Writes through both the bound path and the UNC path matched the Linux backing file. Removing the binding restored the original local file and metadata. The tested Server 2022 build lacked the required user-mode entry points. [BindFlt test and reproduction](interop/windows-bindlink.md)
-
-- The Linux kernel CIFS client completed its signed and encrypted SMB 3.0.2 workflows against the managed host at `d30ad1b`, including 2 MiB readback, flush, rename, deletion, and unmount. [Kernel evidence](interop/Linux/kernel-cifs.md)
-- At `5f88f1c`, libsmb2 and Samba `smbclient` passed all six Linux userspace file workflows across optional signing, required signing, and session encryption. Coverage included compound stat, missing-file errors, nested paths, readback and cleanup. [Native userspace results](interop/Linux/managed-file-operations.md)
+- Windows Server 2025 bound an existing regular file to a signed SMB share on the managed server at `20ea2e5`. Writes through both the bound path and the UNC path matched the Linux backing file. Removing the binding restored the original local file and metadata. The tested Server 2022 build lacked the required user-mode entry points. [BindFlt test and reproduction](interop/windows-bindlink.md)
+- The Linux kernel CIFS client completed its signed and encrypted SMB 3.0.2 workflows against the managed host at `20ea2e5`, including 2 MiB readback, flush, rename, deletion, and unmount. [Kernel evidence](interop/Linux/kernel-cifs.md)
+- At `20ea2e5`, libsmb2 and Samba `smbclient` passed all six Linux userspace file workflows across optional signing, required signing, and session encryption. Coverage included compound stat, missing-file errors, nested paths, readback and cleanup. [Native userspace results](interop/Linux/managed-file-operations.md)
 - The managed server now uses the negotiated signing and encryption algorithms. The two client implementations completed all 36 managed-host workflows in the updated dialect matrix. The SMB Kerberos service returns an AP-REP on mutual authentication. [Dialect coverage](interop/Linux/managed-session-protection.md) · [Kerberos session setup](interop/Linux/kerberos-session-setup.md)
 
 ### Initial SMB port scope and subsequent fixes
