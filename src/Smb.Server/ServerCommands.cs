@@ -640,8 +640,9 @@ internal sealed partial class ServerConnection
                     basic.Append(info);
                     standard.Append(info);
                     // Internal, EA, access, position, mode, alignment, and the empty file name length.
-                    info.GetSpan(trailingSize)[..trailingSize].Clear();
-                    info.Advance(trailingSize);
+                    // Linux CIFS also requires room for the trailing byte of its packed filename buffer.
+                    info.GetSpan(trailingSize + 1)[..(trailingSize + 1)].Clear();
+                    info.Advance(trailingSize + 1);
                     break;
                 case FileAlternateNameInformation:
                 case FileNormalizedNameInformation:

@@ -411,7 +411,7 @@ func TestPortDirectoryPages(t *testing.T) {
 			body := msg[base+wire.HeaderSize:]
 			if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
 				// The Windows redirector sends the fixed fields without a trailing buffer byte.
-				const infoSize = 100
+				const infoSize = 101
 				if hdr.Status != wire.StatusSuccess || len(body) != 8+infoSize || endian.Uint16(body) != 9 ||
 					endian.Uint16(body[2:]) != 72 || endian.Uint32(body[4:]) != infoSize ||
 					endian.Uint64(body[8+48:]) != uint64(stat.Size()) {
@@ -475,7 +475,7 @@ func checkFileInformation(t *testing.T, fc *transport.FramedConn, session uint64
 	binary.LittleEndian.PutUint32(network[48:], basic.FileAttributes)
 	all := wire.FileAllInformationAppend(nil, basic, standard)
 	if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
-		all = append(all, make([]byte, 16)...)
+		all = append(all, make([]byte, 17)...)
 	}
 	checkInformationClasses(t, fc, session, tree, id, wire.InfoFile, map[byte][]byte{
 		wire.FileBasicInfoClass:         basic.Append(nil),
@@ -526,7 +526,7 @@ func checkInformationClasses(t *testing.T, fc *transport.FramedConn, session uin
 					}
 					continue
 				}
-				if managed && infoType == wire.InfoFile && byte(class) == wire.FileAllInformation && n < len(want) {
+				if managed && infoType == wire.InfoFile && byte(class) == wire.FileAllInformation && n < 100 {
 					const infoLengthMismatch = 0xc0000004
 					if hdr.Status != infoLengthMismatch || !bytes.Equal(msg[base+wire.HeaderSize:], errorBody) {
 						t.Fatalf("class %d budget %d: expected length mismatch, got %x", class, n, msg)

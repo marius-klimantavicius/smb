@@ -142,7 +142,7 @@ internal static class StandaloneInformation
     {
         foreach (var (infoClass, length) in new (byte, int)[]
         {
-            (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 100),
+            (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 101),
             (FileNetworkOpenInformation, 56)
         })
         {
@@ -181,6 +181,8 @@ internal static class StandaloneInformation
     {
         CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileAlternateNameInformation, 256, StatusNotSupported));
         CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileAllInformation, 99, StatusInfoLengthMismatch));
+        byte[] all = GetQueryPayload(peer, await peer.QueryInfoAsync(file, InfoFile, FileAllInformation, 100), 100);
+        Check(ReadUInt32LittleEndian(all.AsSpan(96)) == 0, "empty file name at the unpadded FileAllInformation limit");
         CheckError(peer, await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 23, StatusInfoLengthMismatch));
         var overflow = await peer.QueryInfoAsync(file, InfoFile, FileStreamInformation, 37, StatusBufferOverflow);
         GetQueryPayload(peer, overflow, 0);

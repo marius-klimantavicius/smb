@@ -72,7 +72,7 @@ func TestPortQueryInfoOpenHandles(t *testing.T) {
 					if class == wire.FileAllInformation {
 						offset, size = 48, 84
 						if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
-							size = 100
+							size = 101
 						}
 					}
 					if len(body) != 8+size || !bytes.Equal(body[offset:offset+24], standard.Append(nil)) {
