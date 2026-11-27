@@ -735,18 +735,11 @@ internal sealed partial class ServerConnection
         public int Offset { get; init; }
         public SmbSigner? Signer { get; init; }
 
-        public ResponsePart(Header Header, int Offset, SmbSigner? Signer)
+        public ResponsePart(Header header, int offset, SmbSigner? signer)
         {
-            this.Header = Header;
-            this.Offset = Offset;
-            this.Signer = Signer;
-        }
-
-        public void Deconstruct(out Header Header, out int Offset, out SmbSigner? Signer)
-        {
-            Header = this.Header;
-            Offset = this.Offset;
-            Signer = this.Signer;
+            Header = header;
+            Offset = offset;
+            Signer = signer;
         }
     }
 }

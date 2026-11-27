@@ -241,18 +241,11 @@ internal static class DnsServiceDiscovery
         public int Weight { get; init; }
         public KerberosEndpoint Target { get; init; }
 
-        public ServiceRecord(int Priority, int Weight, KerberosEndpoint Target)
+        public ServiceRecord(int priority, int weight, KerberosEndpoint target)
         {
-            this.Priority = Priority;
-            this.Weight = Weight;
-            this.Target = Target;
-        }
-
-        public void Deconstruct(out int Priority, out int Weight, out KerberosEndpoint Target)
-        {
-            Priority = this.Priority;
-            Weight = this.Weight;
-            Target = this.Target;
+            Priority = priority;
+            Weight = weight;
+            Target = target;
         }
     }
 }

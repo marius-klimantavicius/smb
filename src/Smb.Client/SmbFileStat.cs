@@ -136,23 +136,23 @@ public sealed record SmbFileStat
         (IsSymbolicLink ? 0x0800_0000U : 0U);
 
     public SmbFileStat(
-        string Name = "",
-        long EndOfFile = 0,
-        long AllocationSize = 0,
-        FileAttributes FileAttributes = default,
-        DateTimeOffset CreationTime = default,
-        DateTimeOffset LastAccessTime = default,
-        DateTimeOffset LastWriteTime = default,
-        DateTimeOffset ChangeTime = default)
+        string name = "",
+        long endOfFile = 0,
+        long allocationSize = 0,
+        FileAttributes fileAttributes = default,
+        DateTimeOffset creationTime = default,
+        DateTimeOffset lastAccessTime = default,
+        DateTimeOffset lastWriteTime = default,
+        DateTimeOffset changeTime = default)
     {
-        this._name = Name;
-        this._endOfFile = EndOfFile;
-        this._allocationSize = AllocationSize;
-        this._attributes = FileAttributes;
-        this._creation = new Timestamp(CreationTime);
-        this._access = new Timestamp(LastAccessTime);
-        this._write = new Timestamp(LastWriteTime);
-        this._change = new Timestamp(ChangeTime);
+        this._name = name;
+        this._endOfFile = endOfFile;
+        this._allocationSize = allocationSize;
+        this._attributes = fileAttributes;
+        this._creation = new Timestamp(creationTime);
+        this._access = new Timestamp(lastAccessTime);
+        this._write = new Timestamp(lastWriteTime);
+        this._change = new Timestamp(changeTime);
     }
 
     /// <summary>Creates the zero-valued file metadata returned by Go's <c>new(FileStat)</c>.</summary>
@@ -170,23 +170,23 @@ public sealed record SmbFileStat
     }
 
     public void Deconstruct(
-        out string Name,
-        out long EndOfFile,
-        out long AllocationSize,
-        out FileAttributes FileAttributes,
-        out DateTimeOffset CreationTime,
-        out DateTimeOffset LastAccessTime,
-        out DateTimeOffset LastWriteTime,
-        out DateTimeOffset ChangeTime)
+        out string name,
+        out long endOfFile,
+        out long allocationSize,
+        out FileAttributes fileAttributes,
+        out DateTimeOffset creationTime,
+        out DateTimeOffset lastAccessTime,
+        out DateTimeOffset lastWriteTime,
+        out DateTimeOffset changeTime)
     {
-        Name = this.Name;
-        EndOfFile = this.EndOfFile;
-        AllocationSize = this.AllocationSize;
-        FileAttributes = this.FileAttributes;
-        CreationTime = this.CreationTime;
-        LastAccessTime = this.LastAccessTime;
-        LastWriteTime = this.LastWriteTime;
-        ChangeTime = this.ChangeTime;
+        name = Name;
+        endOfFile = EndOfFile;
+        allocationSize = AllocationSize;
+        fileAttributes = FileAttributes;
+        creationTime = CreationTime;
+        lastAccessTime = LastAccessTime;
+        lastWriteTime = LastWriteTime;
+        changeTime = ChangeTime;
     }
 
     /// <summary>Copies all metadata onto this instance, including exact timestamps and their offsets.</summary>
@@ -209,16 +209,10 @@ public sealed record SmbFileStat
         public TimeZoneInfo LocalZone { get; init; }
         public LinuxLocalTime.OffsetSource OffsetSource { get; init; }
 
-        public TimestampZone(TimeZoneInfo LocalZone, LinuxLocalTime.OffsetSource OffsetSource)
+        public TimestampZone(TimeZoneInfo localZone, LinuxLocalTime.OffsetSource offsetSource)
         {
-            this.LocalZone = LocalZone;
-            this.OffsetSource = OffsetSource;
-        }
-
-        public void Deconstruct(out TimeZoneInfo LocalZone, out LinuxLocalTime.OffsetSource OffsetSource)
-        {
-            LocalZone = this.LocalZone;
-            OffsetSource = this.OffsetSource;
+            LocalZone = localZone;
+            OffsetSource = offsetSource;
         }
 
         internal static TimestampZone Capture()
@@ -286,30 +280,30 @@ public sealed record SmbFileSystemInfo : ISmbFileSystemInfo
     public ulong AvailableBlockCount { get; init; }
 
     public SmbFileSystemInfo(
-        ulong BlockSize,
-        ulong FragmentSize,
-        ulong TotalBlockCount,
-        ulong FreeBlockCount,
-        ulong AvailableBlockCount)
+        ulong blockSize,
+        ulong fragmentSize,
+        ulong totalBlockCount,
+        ulong freeBlockCount,
+        ulong availableBlockCount)
     {
-        this.BlockSize = BlockSize;
-        this.FragmentSize = FragmentSize;
-        this.TotalBlockCount = TotalBlockCount;
-        this.FreeBlockCount = FreeBlockCount;
-        this.AvailableBlockCount = AvailableBlockCount;
+        BlockSize = blockSize;
+        FragmentSize = fragmentSize;
+        TotalBlockCount = totalBlockCount;
+        FreeBlockCount = freeBlockCount;
+        AvailableBlockCount = availableBlockCount;
     }
 
     public void Deconstruct(
-        out ulong BlockSize,
-        out ulong FragmentSize,
-        out ulong TotalBlockCount,
-        out ulong FreeBlockCount,
-        out ulong AvailableBlockCount)
+        out ulong blockSize,
+        out ulong fragmentSize,
+        out ulong totalBlockCount,
+        out ulong freeBlockCount,
+        out ulong availableBlockCount)
     {
-        BlockSize = this.BlockSize;
-        FragmentSize = this.FragmentSize;
-        TotalBlockCount = this.TotalBlockCount;
-        FreeBlockCount = this.FreeBlockCount;
-        AvailableBlockCount = this.AvailableBlockCount;
+        blockSize = BlockSize;
+        fragmentSize = FragmentSize;
+        totalBlockCount = TotalBlockCount;
+        freeBlockCount = FreeBlockCount;
+        availableBlockCount = AvailableBlockCount;
     }
 }

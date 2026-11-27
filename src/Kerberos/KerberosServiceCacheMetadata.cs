@@ -12,31 +12,17 @@ public sealed record KerberosServiceCacheEntry
     public DateTimeOffset? RenewTill { get; init; }
 
     public KerberosServiceCacheEntry(
-        string Spn,
-        DateTimeOffset AuthTime,
-        DateTimeOffset StartTime,
-        DateTimeOffset EndTime,
-        DateTimeOffset? RenewTill = null)
+        string spn,
+        DateTimeOffset authTime,
+        DateTimeOffset startTime,
+        DateTimeOffset endTime,
+        DateTimeOffset? renewTill = null)
     {
-        this.Spn = Spn;
-        this.AuthTime = AuthTime;
-        this.StartTime = StartTime;
-        this.EndTime = EndTime;
-        this.RenewTill = RenewTill;
-    }
-
-    public void Deconstruct(
-        out string Spn,
-        out DateTimeOffset AuthTime,
-        out DateTimeOffset StartTime,
-        out DateTimeOffset EndTime,
-        out DateTimeOffset? RenewTill)
-    {
-        Spn = this.Spn;
-        AuthTime = this.AuthTime;
-        StartTime = this.StartTime;
-        EndTime = this.EndTime;
-        RenewTill = this.RenewTill;
+        Spn = spn;
+        AuthTime = authTime;
+        StartTime = startTime;
+        EndTime = endTime;
+        RenewTill = renewTill;
     }
 }
 

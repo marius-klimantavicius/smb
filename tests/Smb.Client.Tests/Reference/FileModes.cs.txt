@@ -102,7 +102,7 @@ if (initial.Size != 0 || initial.AllocationSize != 0 || initial.CreationTime != 
 byte[] modes = new byte[0x40000 * sizeof(uint)];
 for (int attributes = 0; attributes < 0x40000; attributes++)
 {
-    var stat = new SmbFileStat(FileAttributes: (FileAttributes)attributes);
+    var stat = new SmbFileStat(fileAttributes: (FileAttributes)attributes);
     BinaryPrimitives.WriteUInt32LittleEndian(modes.AsSpan(attributes * sizeof(uint)), stat.GoFileMode);
 }
 Console.WriteLine($"constructed\t{Convert.ToHexStringLower(SHA256.HashData(modes))}");

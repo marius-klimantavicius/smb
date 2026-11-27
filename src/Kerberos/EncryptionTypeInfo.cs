@@ -15,18 +15,11 @@ public sealed record EncryptionTypeInfo
 
     public uint? Iterations => Parameters is { Length: 4 } ? BinaryPrimitives.ReadUInt32BigEndian(Parameters) : null;
 
-    public EncryptionTypeInfo(EncryptionType Type, string? Salt, byte[]? Parameters)
+    public EncryptionTypeInfo(EncryptionType type, string? salt, byte[]? parameters)
     {
-        this.Type = Type;
-        this.Salt = Salt;
-        this.Parameters = Parameters;
-    }
-
-    public void Deconstruct(out EncryptionType Type, out string? Salt, out byte[]? Parameters)
-    {
-        Type = this.Type;
-        Salt = this.Salt;
-        Parameters = this.Parameters;
+        Type = type;
+        Salt = salt;
+        Parameters = parameters;
     }
 
     // Preserve the equality of the original text projection when raw bytes are attached to it.
@@ -45,16 +38,10 @@ public sealed record EncryptionTypeInfoEntry
     /// <summary>A UTF-8 view of <see cref="Salt"/> with replacement for invalid bytes.</summary>
     public string? SaltText => Salt is { } bytes ? Encoding.UTF8.GetString(bytes) : null;
 
-    public EncryptionTypeInfoEntry(EncryptionType Type, byte[]? Salt)
+    public EncryptionTypeInfoEntry(EncryptionType type, byte[]? salt)
     {
-        this.Type = Type;
-        this.Salt = Salt;
-    }
-
-    public void Deconstruct(out EncryptionType Type, out byte[]? Salt)
-    {
-        Type = this.Type;
-        Salt = this.Salt;
+        Type = type;
+        Salt = salt;
     }
 
     public static EncryptionTypeInfoEntry Decode(ReadOnlyMemory<byte> encoded) => KerberosAsn.Decode(encoded, Read);
@@ -132,23 +119,16 @@ public sealed record EncryptionTypeInfo2Entry
         }
     }
 
-    public EncryptionTypeInfo2Entry(EncryptionType Type, string? Salt, byte[]? Parameters)
+    public EncryptionTypeInfo2Entry(EncryptionType type, string? salt, byte[]? parameters)
     {
-        this.Type = Type;
-        this.Parameters = Parameters;
-        this._salt = Salt;
+        Type = type;
+        Parameters = parameters;
+        this._salt = salt;
     }
 
     private EncryptionTypeInfo2Entry(EncryptionType type, byte[]? saltBytes, byte[]? parameters)
         : this(type, saltBytes is null ? null : Encoding.UTF8.GetString(saltBytes), parameters)
         => _originalSaltBytes = saltBytes;
-
-    public void Deconstruct(out EncryptionType Type, out string? Salt, out byte[]? Parameters)
-    {
-        Type = this.Type;
-        Salt = this.Salt;
-        Parameters = this.Parameters;
-    }
 
     public static EncryptionTypeInfo2Entry Decode(ReadOnlyMemory<byte> encoded) => KerberosAsn.Decode(encoded, Read);
 

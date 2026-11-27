@@ -438,16 +438,10 @@ internal sealed class Peer : IAsyncDisposable
 
         public ReadOnlySpan<byte> Body => Packet.AsSpan(HeaderSize);
 
-        public Reply(Header Header, byte[] Packet)
+        public Reply(Header header, byte[] packet)
         {
-            this.Header = Header;
-            this.Packet = Packet;
-        }
-
-        public void Deconstruct(out Header Header, out byte[] Packet)
-        {
-            Header = this.Header;
-            Packet = this.Packet;
+            Header = header;
+            Packet = packet;
         }
     }
 }

@@ -71,20 +71,14 @@ public sealed record PrincipalName
     public PrincipalNameType Type { get; init; }
     public IReadOnlyList<string> Components { get; init; }
 
-    public PrincipalName(PrincipalNameType Type, IReadOnlyList<string> Components)
+    public PrincipalName(PrincipalNameType type, IReadOnlyList<string> components)
     {
-        this.Type = Type;
-        this.Components = Components;
+        Type = type;
+        Components = components;
     }
 
     public PrincipalName(PrincipalNameType type, string principal)
         : this(type, principal.Split('/')) { }
-
-    public void Deconstruct(out PrincipalNameType Type, out IReadOnlyList<string> Components)
-    {
-        Type = this.Type;
-        Components = this.Components;
-    }
 
     public static (PrincipalName Name, string Realm) Parse(string principal)
     {
@@ -137,16 +131,10 @@ public sealed record EncryptionKey
     [JsonIgnore]
     public byte[] Value { get; init; }
 
-    public EncryptionKey(EncryptionType Type, byte[] Value)
+    public EncryptionKey(EncryptionType type, byte[] value)
     {
-        this.Type = Type;
-        this.Value = Value;
-    }
-
-    public void Deconstruct(out EncryptionType Type, out byte[] Value)
-    {
-        Type = this.Type;
-        Value = this.Value;
+        Type = type;
+        Value = value;
     }
 
     /// <inheritdoc cref="Generate(IEncryptionType)"/>
@@ -200,18 +188,11 @@ public sealed record EncryptedData
     public uint KeyVersion { get; init; }
     public byte[] Cipher { get; init; }
 
-    public EncryptedData(EncryptionType Type, uint KeyVersion, byte[] Cipher)
+    public EncryptedData(EncryptionType type, uint keyVersion, byte[] cipher)
     {
-        this.Type = Type;
-        this.KeyVersion = KeyVersion;
-        this.Cipher = Cipher;
-    }
-
-    public void Deconstruct(out EncryptionType Type, out uint KeyVersion, out byte[] Cipher)
-    {
-        Type = this.Type;
-        KeyVersion = this.KeyVersion;
-        Cipher = this.Cipher;
+        Type = type;
+        KeyVersion = keyVersion;
+        Cipher = cipher;
     }
 
     public static EncryptedData Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
@@ -248,16 +229,10 @@ public sealed record KerberosChecksum
     public int Type { get; init; }
     public byte[] Value { get; init; }
 
-    public KerberosChecksum(int Type, byte[] Value)
+    public KerberosChecksum(int type, byte[] value)
     {
-        this.Type = Type;
-        this.Value = Value;
-    }
-
-    public void Deconstruct(out int Type, out byte[] Value)
-    {
-        Type = this.Type;
-        Value = this.Value;
+        Type = type;
+        Value = value;
     }
 
     public static KerberosChecksum Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
@@ -287,16 +262,10 @@ public sealed record HostAddress
     public int Type { get; init; }
     public byte[] Address { get; init; }
 
-    public HostAddress(int Type, byte[] Address)
+    public HostAddress(int type, byte[] address)
     {
-        this.Type = Type;
-        this.Address = Address;
-    }
-
-    public void Deconstruct(out int Type, out byte[] Address)
-    {
-        Type = this.Type;
-        Address = this.Address;
+        Type = type;
+        Address = address;
     }
 
     /// <summary>Parses an IP literal followed by a port field whose value is ignored.</summary>
@@ -467,16 +436,10 @@ public sealed record AuthorizationData
     public int Type { get; init; }
     public byte[] Data { get; init; }
 
-    public AuthorizationData(int Type, byte[] Data)
+    public AuthorizationData(int type, byte[] data)
     {
-        this.Type = Type;
-        this.Data = Data;
-    }
-
-    public void Deconstruct(out int Type, out byte[] Data)
-    {
-        Type = this.Type;
-        Data = this.Data;
+        Type = type;
+        Data = data;
     }
 
     /// <summary>Decodes a standalone DER authorization data entry.</summary>
@@ -567,9 +530,9 @@ public readonly record struct KerberosFlags
 
     internal int ByteLength => sizeof(uint) + (_extension?.Length ?? 0);
 
-    public KerberosFlags(uint Value)
+    public KerberosFlags(uint value)
     {
-        _value = Value;
+        _value = value;
     }
 
     /// <summary>Copies a bit string in ASN.1 bit order and zero-extends shorter values to 32 bits.</summary>
@@ -594,9 +557,9 @@ public readonly record struct KerberosFlags
         _extendedBitLength = bitLength;
     }
 
-    public void Deconstruct(out uint Value)
+    public void Deconstruct(out uint value)
     {
-        Value = this.Value;
+        value = Value;
     }
 
     /// <summary>Returns a copy of the bytes in ASN.1 bit order with zero padding in the final byte.</summary>
@@ -673,7 +636,7 @@ public readonly record struct KerberosFlags
             }
         }
 
-        return editedExtension is null ? this with { Value = value } : new(value, editedExtension, bitLength);
+        return editedExtension is null ? this with { Value = value } : new KerberosFlags(value, editedExtension, bitLength);
     }
 
     private static uint ReadValue(ReadOnlySpan<byte> bytes)
@@ -693,16 +656,10 @@ public sealed record KerberosTypedData
     public int Type { get; init; }
     public byte[]? Data { get; init; }
 
-    public KerberosTypedData(int Type, byte[]? Data)
+    public KerberosTypedData(int type, byte[]? data)
     {
-        this.Type = Type;
-        this.Data = Data;
-    }
-
-    public void Deconstruct(out int Type, out byte[]? Data)
-    {
-        Type = this.Type;
-        Data = this.Data;
+        Type = type;
+        Data = data;
     }
 
     public static IReadOnlyList<KerberosTypedData> DecodeSequence(ReadOnlyMemory<byte> encoding)
@@ -745,16 +702,10 @@ public sealed record KdcIssuedAuthorizationData
     public string? IssuerRealm { get; init; }
     public PrincipalName? Issuer { get; init; }
 
-    public KdcIssuedAuthorizationData(KerberosChecksum Checksum, IReadOnlyList<AuthorizationData> Entries)
+    public KdcIssuedAuthorizationData(KerberosChecksum checksum, IReadOnlyList<AuthorizationData> entries)
     {
-        this.Checksum = Checksum;
-        this.Entries = Entries;
-    }
-
-    public void Deconstruct(out KerberosChecksum Checksum, out IReadOnlyList<AuthorizationData> Entries)
-    {
-        Checksum = this.Checksum;
-        Entries = this.Entries;
+        Checksum = checksum;
+        Entries = entries;
     }
 
     public static KdcIssuedAuthorizationData Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, parent =>
@@ -787,16 +738,10 @@ public sealed record ConditionalAuthorizationData
     public int ConditionCount { get; init; }
     public IReadOnlyList<AuthorizationData> Entries { get; init; }
 
-    public ConditionalAuthorizationData(int ConditionCount, IReadOnlyList<AuthorizationData> Entries)
+    public ConditionalAuthorizationData(int conditionCount, IReadOnlyList<AuthorizationData> entries)
     {
-        this.ConditionCount = ConditionCount;
-        this.Entries = Entries;
-    }
-
-    public void Deconstruct(out int ConditionCount, out IReadOnlyList<AuthorizationData> Entries)
-    {
-        ConditionCount = this.ConditionCount;
-        Entries = this.Entries;
+        ConditionCount = conditionCount;
+        Entries = entries;
     }
 
     public static ConditionalAuthorizationData Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, parent =>

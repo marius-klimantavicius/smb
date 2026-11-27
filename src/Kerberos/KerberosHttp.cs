@@ -18,24 +18,12 @@ public sealed record KerberosIdentity
     public KerberosCredentials? Credentials { get; internal init; }
     public DateTimeOffset AuthTime => Credentials?.AuthTime ?? default;
 
-    public KerberosIdentity(string Username, string Realm, DateTimeOffset ValidUntil, IReadOnlyList<string> Groups)
+    public KerberosIdentity(string username, string realm, DateTimeOffset validUntil, IReadOnlyList<string> groups)
     {
-        this.Username = Username;
-        this.Realm = Realm;
-        this.ValidUntil = ValidUntil;
-        this.Groups = Groups;
-    }
-
-    public void Deconstruct(
-        out string Username,
-        out string Realm,
-        out DateTimeOffset ValidUntil,
-        out IReadOnlyList<string> Groups)
-    {
-        Username = this.Username;
-        Realm = this.Realm;
-        ValidUntil = this.ValidUntil;
-        Groups = this.Groups;
+        Username = username;
+        Realm = realm;
+        ValidUntil = validUntil;
+        Groups = groups;
     }
 
     internal static KerberosIdentity FromAcceptance(KerberosAcceptance acceptance)

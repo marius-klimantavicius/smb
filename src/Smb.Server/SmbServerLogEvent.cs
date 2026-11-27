@@ -7,18 +7,11 @@ public sealed record SmbServerLogEvent
     public string? Address { get; init; }
     public Exception? Error { get; init; }
 
-    public SmbServerLogEvent(string Message, string? Address = null, Exception? Error = null)
+    public SmbServerLogEvent(string message, string? address = null, Exception? error = null)
     {
-        this.Message = Message;
-        this.Address = Address;
-        this.Error = Error;
-    }
-
-    public void Deconstruct(out string Message, out string? Address, out Exception? Error)
-    {
-        Message = this.Message;
-        Address = this.Address;
-        Error = this.Error;
+        Message = message;
+        Address = address;
+        Error = error;
     }
 
     public override string ToString() => (Address, Error) switch

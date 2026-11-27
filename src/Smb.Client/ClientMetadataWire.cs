@@ -153,14 +153,9 @@ internal readonly record struct ClientFiletime
     internal uint HighDateTime => (uint)(Value >> 32);
     internal long Nanoseconds => unchecked(((long)Value - UnixFiletimeOffset) * 100);
 
-    public ClientFiletime(ulong Value)
+    public ClientFiletime(ulong value)
     {
-        this.Value = Value;
-    }
-
-    public void Deconstruct(out ulong Value)
-    {
-        Value = this.Value;
+        Value = value;
     }
 
     internal static DateTimeOffset ToDateTimeOffset(long unixNanoseconds, TimeZoneInfo localZone)
@@ -190,31 +185,17 @@ internal readonly record struct ClientFileBasicInformation
     public uint FileAttributes { get; init; }
 
     public ClientFileBasicInformation(
-        ClientFiletime CreationTime,
-        ClientFiletime LastAccessTime,
-        ClientFiletime LastWriteTime,
-        ClientFiletime ChangeTime,
-        uint FileAttributes)
+        ClientFiletime creationTime,
+        ClientFiletime lastAccessTime,
+        ClientFiletime lastWriteTime,
+        ClientFiletime changeTime,
+        uint fileAttributes)
     {
-        this.CreationTime = CreationTime;
-        this.LastAccessTime = LastAccessTime;
-        this.LastWriteTime = LastWriteTime;
-        this.ChangeTime = ChangeTime;
-        this.FileAttributes = FileAttributes;
-    }
-
-    public void Deconstruct(
-        out ClientFiletime CreationTime,
-        out ClientFiletime LastAccessTime,
-        out ClientFiletime LastWriteTime,
-        out ClientFiletime ChangeTime,
-        out uint FileAttributes)
-    {
-        CreationTime = this.CreationTime;
-        LastAccessTime = this.LastAccessTime;
-        LastWriteTime = this.LastWriteTime;
-        ChangeTime = this.ChangeTime;
-        FileAttributes = this.FileAttributes;
+        CreationTime = creationTime;
+        LastAccessTime = lastAccessTime;
+        LastWriteTime = lastWriteTime;
+        ChangeTime = changeTime;
+        FileAttributes = fileAttributes;
     }
 
     internal SmbFileStat Stat(string name, long size, long allocation, SmbFileStat.TimestampZone? zone = null) => new SmbFileStat(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.Nanoseconds, LastAccessTime.Nanoseconds, LastWriteTime.Nanoseconds, ChangeTime.Nanoseconds, zone ?? SmbFileStat.TimestampZone.Capture());
@@ -229,31 +210,17 @@ internal readonly record struct ClientFileStandardInformation
     public byte Directory { get; init; }
 
     public ClientFileStandardInformation(
-        long AllocationSize,
-        long EndOfFile,
-        uint NumberOfLinks,
-        byte DeletePending,
-        byte Directory)
+        long allocationSize,
+        long endOfFile,
+        uint numberOfLinks,
+        byte deletePending,
+        byte directory)
     {
-        this.AllocationSize = AllocationSize;
-        this.EndOfFile = EndOfFile;
-        this.NumberOfLinks = NumberOfLinks;
-        this.DeletePending = DeletePending;
-        this.Directory = Directory;
-    }
-
-    public void Deconstruct(
-        out long AllocationSize,
-        out long EndOfFile,
-        out uint NumberOfLinks,
-        out byte DeletePending,
-        out byte Directory)
-    {
-        AllocationSize = this.AllocationSize;
-        EndOfFile = this.EndOfFile;
-        NumberOfLinks = this.NumberOfLinks;
-        DeletePending = this.DeletePending;
-        Directory = this.Directory;
+        AllocationSize = allocationSize;
+        EndOfFile = endOfFile;
+        NumberOfLinks = numberOfLinks;
+        DeletePending = deletePending;
+        Directory = directory;
     }
 }
 
@@ -288,38 +255,20 @@ internal readonly record struct ClientQuotaInformation
     public ClientSid Sid { get; init; }
 
     public ClientQuotaInformation(
-        uint NextEntryOffset,
-        uint SidLength,
-        ClientFiletime ChangeTime,
-        long QuotaUsed,
-        long QuotaThreshold,
-        long QuotaLimit,
-        ClientSid Sid)
+        uint nextEntryOffset,
+        uint sidLength,
+        ClientFiletime changeTime,
+        long quotaUsed,
+        long quotaThreshold,
+        long quotaLimit,
+        ClientSid sid)
     {
-        this.NextEntryOffset = NextEntryOffset;
-        this.SidLength = SidLength;
-        this.ChangeTime = ChangeTime;
-        this.QuotaUsed = QuotaUsed;
-        this.QuotaThreshold = QuotaThreshold;
-        this.QuotaLimit = QuotaLimit;
-        this.Sid = Sid;
-    }
-
-    public void Deconstruct(
-        out uint NextEntryOffset,
-        out uint SidLength,
-        out ClientFiletime ChangeTime,
-        out long QuotaUsed,
-        out long QuotaThreshold,
-        out long QuotaLimit,
-        out ClientSid Sid)
-    {
-        NextEntryOffset = this.NextEntryOffset;
-        SidLength = this.SidLength;
-        ChangeTime = this.ChangeTime;
-        QuotaUsed = this.QuotaUsed;
-        QuotaThreshold = this.QuotaThreshold;
-        QuotaLimit = this.QuotaLimit;
-        Sid = this.Sid;
+        NextEntryOffset = nextEntryOffset;
+        SidLength = sidLength;
+        ChangeTime = changeTime;
+        QuotaUsed = quotaUsed;
+        QuotaThreshold = quotaThreshold;
+        QuotaLimit = quotaLimit;
+        Sid = sid;
     }
 }

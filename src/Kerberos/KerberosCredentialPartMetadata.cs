@@ -109,16 +109,10 @@ public readonly record struct KerberosCredentialFlags
     public ImmutableArray<byte> Bytes { get; init; }
     public int BitLength { get; init; }
 
-    public KerberosCredentialFlags(ImmutableArray<byte> Bytes, int BitLength)
+    public KerberosCredentialFlags(ImmutableArray<byte> bytes, int bitLength)
     {
-        this.Bytes = Bytes;
-        this.BitLength = BitLength;
-    }
-
-    public void Deconstruct(out ImmutableArray<byte> Bytes, out int BitLength)
-    {
-        Bytes = this.Bytes;
-        BitLength = this.BitLength;
+        Bytes = bytes;
+        BitLength = bitLength;
     }
 }
 
@@ -128,16 +122,10 @@ public readonly record struct KerberosCredentialAddress
     public int Type { get; init; }
     public ImmutableArray<byte> Address { get; init; }
 
-    public KerberosCredentialAddress(int Type, ImmutableArray<byte> Address)
+    public KerberosCredentialAddress(int type, ImmutableArray<byte> address)
     {
-        this.Type = Type;
-        this.Address = Address;
-    }
-
-    public void Deconstruct(out int Type, out ImmutableArray<byte> Address)
-    {
-        Type = this.Type;
-        Address = this.Address;
+        Type = type;
+        Address = address;
     }
 
     internal static KerberosCredentialAddress Read(AsnReader field) => FromHostAddress(HostAddress.Read(field));

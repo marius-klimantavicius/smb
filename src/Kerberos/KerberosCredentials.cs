@@ -296,71 +296,37 @@ public sealed class KerberosCredentials : IKerberosIdentity
         public ReadOnlyMemory<byte>? GoValidUntil { get; init; }
 
         public CredentialSnapshot(
-            string Username,
-            string DisplayName,
-            string Realm,
-            PrincipalNameType PrincipalType,
-            string[] PrincipalComponents,
-            DateTimeOffset ValidUntil,
-            bool Authenticated,
-            bool Human,
-            DateTimeOffset AuthTime,
-            Guid SessionId,
-            Dictionary<string, JsonElement>? Attributes,
-            Dictionary<string, bool>? Authorization,
-            string? SessionIdText,
-            ReadOnlyMemory<byte>? GoAuthTime,
-            ReadOnlyMemory<byte>? GoValidUntil)
+            string username,
+            string displayName,
+            string realm,
+            PrincipalNameType principalType,
+            string[] principalComponents,
+            DateTimeOffset validUntil,
+            bool authenticated,
+            bool human,
+            DateTimeOffset authTime,
+            Guid sessionId,
+            Dictionary<string, JsonElement>? attributes,
+            Dictionary<string, bool>? authorization,
+            string? sessionIdText,
+            ReadOnlyMemory<byte>? goAuthTime,
+            ReadOnlyMemory<byte>? goValidUntil)
         {
-            this.Username = Username;
-            this.DisplayName = DisplayName;
-            this.Realm = Realm;
-            this.PrincipalType = PrincipalType;
-            this.PrincipalComponents = PrincipalComponents;
-            this.ValidUntil = ValidUntil;
-            this.Authenticated = Authenticated;
-            this.Human = Human;
-            this.AuthTime = AuthTime;
-            this.SessionId = SessionId;
-            this.Attributes = Attributes;
-            this.Authorization = Authorization;
-            this.SessionIdText = SessionIdText;
-            this.GoAuthTime = GoAuthTime;
-            this.GoValidUntil = GoValidUntil;
-        }
-
-        public void Deconstruct(
-            out string Username,
-            out string DisplayName,
-            out string Realm,
-            out PrincipalNameType PrincipalType,
-            out string[] PrincipalComponents,
-            out DateTimeOffset ValidUntil,
-            out bool Authenticated,
-            out bool Human,
-            out DateTimeOffset AuthTime,
-            out Guid SessionId,
-            out Dictionary<string, JsonElement>? Attributes,
-            out Dictionary<string, bool>? Authorization,
-            out string? SessionIdText,
-            out ReadOnlyMemory<byte>? GoAuthTime,
-            out ReadOnlyMemory<byte>? GoValidUntil)
-        {
-            Username = this.Username;
-            DisplayName = this.DisplayName;
-            Realm = this.Realm;
-            PrincipalType = this.PrincipalType;
-            PrincipalComponents = this.PrincipalComponents;
-            ValidUntil = this.ValidUntil;
-            Authenticated = this.Authenticated;
-            Human = this.Human;
-            AuthTime = this.AuthTime;
-            SessionId = this.SessionId;
-            Attributes = this.Attributes;
-            Authorization = this.Authorization;
-            SessionIdText = this.SessionIdText;
-            GoAuthTime = this.GoAuthTime;
-            GoValidUntil = this.GoValidUntil;
+            Username = username;
+            DisplayName = displayName;
+            Realm = realm;
+            PrincipalType = principalType;
+            PrincipalComponents = principalComponents;
+            ValidUntil = validUntil;
+            Authenticated = authenticated;
+            Human = human;
+            AuthTime = authTime;
+            SessionId = sessionId;
+            Attributes = attributes;
+            Authorization = authorization;
+            SessionIdText = sessionIdText;
+            GoAuthTime = goAuthTime;
+            GoValidUntil = goValidUntil;
         }
     }
 }

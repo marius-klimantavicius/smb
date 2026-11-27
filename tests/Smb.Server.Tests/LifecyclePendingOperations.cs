@@ -105,16 +105,10 @@ internal static partial class LifecycleMeasurements
         public string Name { get; init; }
         public WeakReference Reference { get; init; }
 
-        public ObservedOperation(string Name, WeakReference Reference)
+        public ObservedOperation(string name, WeakReference reference)
         {
-            this.Name = Name;
-            this.Reference = Reference;
-        }
-
-        public void Deconstruct(out string Name, out WeakReference Reference)
-        {
-            Name = this.Name;
-            Reference = this.Reference;
+            Name = name;
+            Reference = reference;
         }
     }
 
@@ -126,16 +120,10 @@ internal static partial class LifecycleMeasurements
         public string Counts => $"{Reads.Length}/{Notifications.Length}";
         public string LiveCounts => $"{Reads.Count(IsLive)}/{Notifications.Count(IsLive)}";
 
-        public PendingBatch(ObservedOperation[] Reads, ObservedOperation[] Notifications)
+        public PendingBatch(ObservedOperation[] reads, ObservedOperation[] notifications)
         {
-            this.Reads = Reads;
-            this.Notifications = Notifications;
-        }
-
-        public void Deconstruct(out ObservedOperation[] Reads, out ObservedOperation[] Notifications)
-        {
-            Reads = this.Reads;
-            Notifications = this.Notifications;
+            Reads = reads;
+            Notifications = notifications;
         }
 
         public PendingBatch Except(PendingBatch current) => new PendingBatch(Reads.Except(current.Reads).ToArray(), Notifications.Except(current.Notifications).ToArray());
@@ -161,31 +149,17 @@ internal static partial class LifecycleMeasurements
         public int OpenHandles { get; init; }
 
         public OperationEvidence(
-            PendingBatch Loaded,
-            PendingBatch Completed,
-            PendingBatch BeforeTeardown,
-            Snapshot FirstTeardown,
-            int OpenHandles)
+            PendingBatch loaded,
+            PendingBatch completed,
+            PendingBatch beforeTeardown,
+            Snapshot firstTeardown,
+            int openHandles)
         {
-            this.Loaded = Loaded;
-            this.Completed = Completed;
-            this.BeforeTeardown = BeforeTeardown;
-            this.FirstTeardown = FirstTeardown;
-            this.OpenHandles = OpenHandles;
-        }
-
-        public void Deconstruct(
-            out PendingBatch Loaded,
-            out PendingBatch Completed,
-            out PendingBatch BeforeTeardown,
-            out Snapshot FirstTeardown,
-            out int OpenHandles)
-        {
-            Loaded = this.Loaded;
-            Completed = this.Completed;
-            BeforeTeardown = this.BeforeTeardown;
-            FirstTeardown = this.FirstTeardown;
-            OpenHandles = this.OpenHandles;
+            Loaded = loaded;
+            Completed = completed;
+            BeforeTeardown = beforeTeardown;
+            FirstTeardown = firstTeardown;
+            OpenHandles = openHandles;
         }
     }
 }

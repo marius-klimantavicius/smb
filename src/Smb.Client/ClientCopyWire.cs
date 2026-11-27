@@ -37,16 +37,10 @@ internal readonly record struct ClientCopyResumeKey
     public ReadOnlyMemory<byte> Key { get; init; }
     public ReadOnlyMemory<byte> Context { get; init; }
 
-    public ClientCopyResumeKey(ReadOnlyMemory<byte> Key, ReadOnlyMemory<byte> Context)
+    public ClientCopyResumeKey(ReadOnlyMemory<byte> key, ReadOnlyMemory<byte> context)
     {
-        this.Key = Key;
-        this.Context = Context;
-    }
-
-    public void Deconstruct(out ReadOnlyMemory<byte> Key, out ReadOnlyMemory<byte> Context)
-    {
-        Key = this.Key;
-        Context = this.Context;
+        Key = key;
+        Context = context;
     }
 }
 
@@ -56,18 +50,11 @@ internal readonly record struct ClientCopyChunk
     public long TargetOffset { get; init; }
     public uint Length { get; init; }
 
-    public ClientCopyChunk(long SourceOffset, long TargetOffset, uint Length)
+    public ClientCopyChunk(long sourceOffset, long targetOffset, uint length)
     {
-        this.SourceOffset = SourceOffset;
-        this.TargetOffset = TargetOffset;
-        this.Length = Length;
-    }
-
-    public void Deconstruct(out long SourceOffset, out long TargetOffset, out uint Length)
-    {
-        SourceOffset = this.SourceOffset;
-        TargetOffset = this.TargetOffset;
-        Length = this.Length;
+        SourceOffset = sourceOffset;
+        TargetOffset = targetOffset;
+        Length = length;
     }
 
     internal void Encode(Span<byte> bytes)
@@ -84,17 +71,10 @@ internal readonly record struct ClientCopyResponse
     public uint ChunksBytesWritten { get; init; }
     public uint TotalBytesWritten { get; init; }
 
-    public ClientCopyResponse(uint ChunksWritten, uint ChunksBytesWritten, uint TotalBytesWritten)
+    public ClientCopyResponse(uint chunksWritten, uint chunksBytesWritten, uint totalBytesWritten)
     {
-        this.ChunksWritten = ChunksWritten;
-        this.ChunksBytesWritten = ChunksBytesWritten;
-        this.TotalBytesWritten = TotalBytesWritten;
-    }
-
-    public void Deconstruct(out uint ChunksWritten, out uint ChunksBytesWritten, out uint TotalBytesWritten)
-    {
-        ChunksWritten = this.ChunksWritten;
-        ChunksBytesWritten = this.ChunksBytesWritten;
-        TotalBytesWritten = this.TotalBytesWritten;
+        ChunksWritten = chunksWritten;
+        ChunksBytesWritten = chunksBytesWritten;
+        TotalBytesWritten = totalBytesWritten;
     }
 }

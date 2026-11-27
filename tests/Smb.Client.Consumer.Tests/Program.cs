@@ -61,23 +61,23 @@ Require(regenerated != generated && dialer.Negotiator.ClientGuid == Guid.Empty, 
 var nextGenerated = await CheckDialAsync(first, ConnectWithDeadlineAsync, corruptSignature: true);
 Require(nextGenerated != regenerated, "fresh GUID on the next dial with the same options");
 
-await CheckGrantsAsync(0, new CreditTrace(123, 121, 120, [4], ChallengeGrant: 3, FinalGrant: 2));
-await CheckGrantsAsync(7, new CreditTrace(2, 1, 1, [4], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new CreditTrace(1, 1, 1, [9], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new CreditTrace(5, 4, 4, [2, 0], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 1, 1], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], ChallengeGrant: 2), editDuringFallback: true);
+await CheckGrantsAsync(0, new CreditTrace(123, 121, 120, [4], challengeGrant: 3, finalGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(2, 1, 1, [4], challengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(1, 1, 1, [9], challengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], challengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(5, 4, 4, [2, 0], challengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 1, 1], challengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], challengeGrant: 2), editDuringFallback: true);
 await CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]));
-var zeroChallenge = new CreditTrace(1, 2, 2, [1], ChallengeGrant: 0);
+var zeroChallenge = new CreditTrace(1, 2, 2, [1], challengeGrant: 0);
 await CheckGrantsAsync(1, zeroChallenge);
-await CheckGrantsAsync(1, new CreditTrace(2, 3, 4, [0], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 1));
-await CheckGrantsAsync(7, new CreditTrace(1, 1, 2, [9], ChallengeGrant: 2, FinalGrant: 0, IoCredits: 7));
-await CheckGrantsAsync(7, new CreditTrace(1, 2, 3, [0, 6], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 7));
+await CheckGrantsAsync(1, new CreditTrace(2, 3, 4, [0], challengeGrant: 0, finalGrant: 0, ioCredits: 1));
+await CheckGrantsAsync(7, new CreditTrace(1, 1, 2, [9], challengeGrant: 2, finalGrant: 0, ioCredits: 7));
+await CheckGrantsAsync(7, new CreditTrace(1, 2, 3, [0, 6], challengeGrant: 0, finalGrant: 0, ioCredits: 7));
 await CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]), scenario: CreditScenario.Lifecycle);
-await CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.Pending);
-await CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.FileErrors);
-await CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1], IoCredits: 1), scenario: CreditScenario.ReadFileResults);
+await CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], ioCredits: 2), scenario: CreditScenario.Pending);
+await CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], ioCredits: 2), scenario: CreditScenario.FileErrors);
+await CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1], ioCredits: 1), scenario: CreditScenario.ReadFileResults);
 using (var cancelFinalSetup = new CancellationTokenSource())
     await CheckGrantsAsync(1, zeroChallenge, cancelFinalSetup);
 
@@ -691,35 +691,19 @@ internal sealed record ExpectedDial
     public CreditTrace Credits { get; init; }
 
     public ExpectedDial(
-        SmbDialect Dialect,
-        bool SigningRequired,
-        Guid ClientGuid,
-        string User,
-        string Password,
-        CreditTrace Credits)
+        SmbDialect dialect,
+        bool signingRequired,
+        Guid clientGuid,
+        string user,
+        string password,
+        CreditTrace credits)
     {
-        this.Dialect = Dialect;
-        this.SigningRequired = SigningRequired;
-        this.ClientGuid = ClientGuid;
-        this.User = User;
-        this.Password = Password;
-        this.Credits = Credits;
-    }
-
-    public void Deconstruct(
-        out SmbDialect Dialect,
-        out bool SigningRequired,
-        out Guid ClientGuid,
-        out string User,
-        out string Password,
-        out CreditTrace Credits)
-    {
-        Dialect = this.Dialect;
-        SigningRequired = this.SigningRequired;
-        ClientGuid = this.ClientGuid;
-        User = this.User;
-        Password = this.Password;
-        Credits = this.Credits;
+        Dialect = dialect;
+        SigningRequired = signingRequired;
+        ClientGuid = clientGuid;
+        User = user;
+        Password = password;
+        Credits = credits;
     }
 }
 
@@ -734,39 +718,21 @@ internal sealed record CreditTrace
     public ushort IoCredits { get; init; }
 
     public CreditTrace(
-        ushort InitialRequest,
-        ushort FinalRequest,
-        ushort FirstOperationRequest,
-        ushort[] NegotiateGrants,
-        ushort ChallengeGrant = 1,
-        ushort FinalGrant = 1,
-        ushort IoCredits = 0)
+        ushort initialRequest,
+        ushort finalRequest,
+        ushort firstOperationRequest,
+        ushort[] negotiateGrants,
+        ushort challengeGrant = 1,
+        ushort finalGrant = 1,
+        ushort ioCredits = 0)
     {
-        this.InitialRequest = InitialRequest;
-        this.FinalRequest = FinalRequest;
-        this.FirstOperationRequest = FirstOperationRequest;
-        this.NegotiateGrants = NegotiateGrants;
-        this.ChallengeGrant = ChallengeGrant;
-        this.FinalGrant = FinalGrant;
-        this.IoCredits = IoCredits;
-    }
-
-    public void Deconstruct(
-        out ushort InitialRequest,
-        out ushort FinalRequest,
-        out ushort FirstOperationRequest,
-        out ushort[] NegotiateGrants,
-        out ushort ChallengeGrant,
-        out ushort FinalGrant,
-        out ushort IoCredits)
-    {
-        InitialRequest = this.InitialRequest;
-        FinalRequest = this.FinalRequest;
-        FirstOperationRequest = this.FirstOperationRequest;
-        NegotiateGrants = this.NegotiateGrants;
-        ChallengeGrant = this.ChallengeGrant;
-        FinalGrant = this.FinalGrant;
-        IoCredits = this.IoCredits;
+        InitialRequest = initialRequest;
+        FinalRequest = finalRequest;
+        FirstOperationRequest = firstOperationRequest;
+        NegotiateGrants = negotiateGrants;
+        ChallengeGrant = challengeGrant;
+        FinalGrant = finalGrant;
+        IoCredits = ioCredits;
     }
 }
 

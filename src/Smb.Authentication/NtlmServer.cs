@@ -186,7 +186,7 @@ public sealed class NtlmServer : IAuthenticator
             : challenge.ToArray();
         _negotiateToken = token;
         _challengeToken = challenge;
-        return new AcceptResult(OutputToken: serverToken);
+        return new AcceptResult(outputToken: serverToken);
     }
 
     private AcceptResult AcceptStandaloneNegotiate(byte[] token)
@@ -210,7 +210,7 @@ public sealed class NtlmServer : IAuthenticator
 
         _negotiateToken = token;
         _challengeToken = challenge;
-        return new AcceptResult(OutputToken: challenge.ToArray());
+        return new AcceptResult(outputToken: challenge.ToArray());
     }
 
     private async ValueTask<AcceptResult> AcceptAuthenticateAsync(byte[] token, byte[]? mechListMic,

@@ -262,16 +262,10 @@ internal sealed partial class ServerConnection
         public string Text { get; init; }
         public string? OriginalOctets { get; init; }
 
-        public NotificationName(string Text, string? OriginalOctets)
+        public NotificationName(string text, string? originalOctets)
         {
-            this.Text = Text;
-            this.OriginalOctets = OriginalOctets;
-        }
-
-        public void Deconstruct(out string Text, out string? OriginalOctets)
-        {
-            Text = this.Text;
-            OriginalOctets = this.OriginalOctets;
+            Text = text;
+            OriginalOctets = originalOctets;
         }
     }
 
@@ -281,18 +275,11 @@ internal sealed partial class ServerConnection
         public bool IsDirectory { get; init; }
         public FiletimeTimestamp LastWrite { get; init; }
 
-        public NotificationEntry(long Size, bool IsDirectory, FiletimeTimestamp LastWrite)
+        public NotificationEntry(long size, bool isDirectory, FiletimeTimestamp lastWrite)
         {
-            this.Size = Size;
-            this.IsDirectory = IsDirectory;
-            this.LastWrite = LastWrite;
-        }
-
-        public void Deconstruct(out long Size, out bool IsDirectory, out FiletimeTimestamp LastWrite)
-        {
-            Size = this.Size;
-            IsDirectory = this.IsDirectory;
-            LastWrite = this.LastWrite;
+            Size = size;
+            IsDirectory = isDirectory;
+            LastWrite = lastWrite;
         }
     }
 
@@ -309,35 +296,19 @@ internal sealed partial class ServerConnection
         public long NextPoll { get; set; }
 
         public PendingNotification(
-            Header Header,
-            Open Open,
-            ChangeNotifyFilter Filter,
-            uint MaximumLength,
-            bool Encrypted,
-            bool SignedRequest)
+            Header header,
+            Open open,
+            ChangeNotifyFilter filter,
+            uint maximumLength,
+            bool encrypted,
+            bool signedRequest)
         {
-            this.Header = Header;
-            this.Open = Open;
-            this.Filter = Filter;
-            this.MaximumLength = MaximumLength;
-            this.Encrypted = Encrypted;
-            this.SignedRequest = SignedRequest;
-        }
-
-        public void Deconstruct(
-            out Header Header,
-            out Open Open,
-            out ChangeNotifyFilter Filter,
-            out uint MaximumLength,
-            out bool Encrypted,
-            out bool SignedRequest)
-        {
-            Header = this.Header;
-            Open = this.Open;
-            Filter = this.Filter;
-            MaximumLength = this.MaximumLength;
-            Encrypted = this.Encrypted;
-            SignedRequest = this.SignedRequest;
+            Header = header;
+            Open = open;
+            Filter = filter;
+            MaximumLength = maximumLength;
+            Encrypted = encrypted;
+            SignedRequest = signedRequest;
         }
     }
 }

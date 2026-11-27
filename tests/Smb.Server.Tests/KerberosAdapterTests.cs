@@ -312,35 +312,19 @@ internal static class KerberosAdapterTests
         public GoExchange[] Exchanges { get; init; }
 
         public GoFixture(
-            byte[] Keytab,
-            byte[] ExpiryToken,
-            byte[] NtlmToken,
-            DateTimeOffset Now,
-            DateTimeOffset End,
-            GoExchange[] Exchanges)
+            byte[] keytab,
+            byte[] expiryToken,
+            byte[] ntlmToken,
+            DateTimeOffset now,
+            DateTimeOffset end,
+            GoExchange[] exchanges)
         {
-            this.Keytab = Keytab;
-            this.ExpiryToken = ExpiryToken;
-            this.NtlmToken = NtlmToken;
-            this.Now = Now;
-            this.End = End;
-            this.Exchanges = Exchanges;
-        }
-
-        public void Deconstruct(
-            out byte[] Keytab,
-            out byte[] ExpiryToken,
-            out byte[] NtlmToken,
-            out DateTimeOffset Now,
-            out DateTimeOffset End,
-            out GoExchange[] Exchanges)
-        {
-            Keytab = this.Keytab;
-            ExpiryToken = this.ExpiryToken;
-            NtlmToken = this.NtlmToken;
-            Now = this.Now;
-            End = this.End;
-            Exchanges = this.Exchanges;
+            Keytab = keytab;
+            ExpiryToken = expiryToken;
+            NtlmToken = ntlmToken;
+            Now = now;
+            End = end;
+            Exchanges = exchanges;
         }
     }
 
@@ -353,30 +337,14 @@ internal static class KerberosAdapterTests
         public byte[] Response { get; init; }
         public byte[] SessionKey { get; init; }
 
-        public GoExchange(string Name, string Username, string Realm, byte[] Token, byte[] Response, byte[] SessionKey)
+        public GoExchange(string name, string username, string realm, byte[] token, byte[] response, byte[] sessionKey)
         {
-            this.Name = Name;
-            this.Username = Username;
-            this.Realm = Realm;
-            this.Token = Token;
-            this.Response = Response;
-            this.SessionKey = SessionKey;
-        }
-
-        public void Deconstruct(
-            out string Name,
-            out string Username,
-            out string Realm,
-            out byte[] Token,
-            out byte[] Response,
-            out byte[] SessionKey)
-        {
-            Name = this.Name;
-            Username = this.Username;
-            Realm = this.Realm;
-            Token = this.Token;
-            Response = this.Response;
-            SessionKey = this.SessionKey;
+            Name = name;
+            Username = username;
+            Realm = realm;
+            Token = token;
+            Response = response;
+            SessionKey = sessionKey;
         }
     }
 

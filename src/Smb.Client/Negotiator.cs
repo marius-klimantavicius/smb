@@ -131,42 +131,22 @@ internal readonly record struct NegotiatedParameters
     public SmbCipherAlgorithm? Cipher { get; init; }
 
     public NegotiatedParameters(
-        SmbDialect Dialect,
-        bool RequireSigning,
-        uint Capabilities,
-        uint MaxTransactSize,
-        uint MaxReadSize,
-        uint MaxWriteSize,
-        bool UsePreauthentication,
-        SmbCipherAlgorithm? Cipher)
+        SmbDialect dialect,
+        bool requireSigning,
+        uint capabilities,
+        uint maxTransactSize,
+        uint maxReadSize,
+        uint maxWriteSize,
+        bool usePreauthentication,
+        SmbCipherAlgorithm? cipher)
     {
-        this.Dialect = Dialect;
-        this.RequireSigning = RequireSigning;
-        this.Capabilities = Capabilities;
-        this.MaxTransactSize = MaxTransactSize;
-        this.MaxReadSize = MaxReadSize;
-        this.MaxWriteSize = MaxWriteSize;
-        this.UsePreauthentication = UsePreauthentication;
-        this.Cipher = Cipher;
-    }
-
-    public void Deconstruct(
-        out SmbDialect Dialect,
-        out bool RequireSigning,
-        out uint Capabilities,
-        out uint MaxTransactSize,
-        out uint MaxReadSize,
-        out uint MaxWriteSize,
-        out bool UsePreauthentication,
-        out SmbCipherAlgorithm? Cipher)
-    {
-        Dialect = this.Dialect;
-        RequireSigning = this.RequireSigning;
-        Capabilities = this.Capabilities;
-        MaxTransactSize = this.MaxTransactSize;
-        MaxReadSize = this.MaxReadSize;
-        MaxWriteSize = this.MaxWriteSize;
-        UsePreauthentication = this.UsePreauthentication;
-        Cipher = this.Cipher;
+        Dialect = dialect;
+        RequireSigning = requireSigning;
+        Capabilities = capabilities;
+        MaxTransactSize = maxTransactSize;
+        MaxReadSize = maxReadSize;
+        MaxWriteSize = maxWriteSize;
+        UsePreauthentication = usePreauthentication;
+        Cipher = cipher;
     }
 }

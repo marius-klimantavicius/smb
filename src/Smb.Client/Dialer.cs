@@ -168,31 +168,17 @@ public sealed class Dialer
         public IAuthenticationInitiator Initiator { get; init; }
 
         public DialSettings(
-            ushort MaxCredits,
-            bool UseNegotiatedFileOutputSizes,
-            Negotiator Negotiator,
-            Negotiator ConfiguredNegotiator,
-            IAuthenticationInitiator Initiator)
+            ushort maxCredits,
+            bool useNegotiatedFileOutputSizes,
+            Negotiator negotiator,
+            Negotiator configuredNegotiator,
+            IAuthenticationInitiator initiator)
         {
-            this.MaxCredits = MaxCredits;
-            this.UseNegotiatedFileOutputSizes = UseNegotiatedFileOutputSizes;
-            this.Negotiator = Negotiator;
-            this.ConfiguredNegotiator = ConfiguredNegotiator;
-            this.Initiator = Initiator;
-        }
-
-        public void Deconstruct(
-            out ushort MaxCredits,
-            out bool UseNegotiatedFileOutputSizes,
-            out Negotiator Negotiator,
-            out Negotiator ConfiguredNegotiator,
-            out IAuthenticationInitiator Initiator)
-        {
-            MaxCredits = this.MaxCredits;
-            UseNegotiatedFileOutputSizes = this.UseNegotiatedFileOutputSizes;
-            Negotiator = this.Negotiator;
-            ConfiguredNegotiator = this.ConfiguredNegotiator;
-            Initiator = this.Initiator;
+            MaxCredits = maxCredits;
+            UseNegotiatedFileOutputSizes = useNegotiatedFileOutputSizes;
+            Negotiator = negotiator;
+            ConfiguredNegotiator = configuredNegotiator;
+            Initiator = initiator;
         }
     }
 }

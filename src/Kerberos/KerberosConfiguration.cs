@@ -298,14 +298,9 @@ public sealed record KerberosRealmConfiguration
         init => _passwordServers = _passwordServers with { RawHosts = value };
     }
 
-    public KerberosRealmConfiguration(string Name)
+    public KerberosRealmConfiguration(string name)
     {
-        this.Name = Name;
-    }
-
-    public void Deconstruct(out string Name)
-    {
-        Name = this.Name;
+        Name = name;
     }
 
     internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref _kdcs, static host => KerberosEndpoint.Parse(host.TrimEnd(), 88));
@@ -346,22 +341,17 @@ public sealed record KerberosRealmConfiguration
 
     private sealed record EndpointOrder
     {
-        internal static readonly EndpointOrder Unspecified = new EndpointOrder(Source: null);
+        internal static readonly EndpointOrder Unspecified = new EndpointOrder(source: null);
 
         public IReadOnlyList<string>? Source { get; init; }
         internal IReadOnlyList<string> Hosts { get; init; }
         internal IReadOnlyList<string>? RawHosts { get; init; }
         internal IReadOnlyList<string>? HostsForJson => Source is null ? null : RawHosts ?? Hosts;
 
-        public EndpointOrder(IReadOnlyList<string>? Source)
+        public EndpointOrder(IReadOnlyList<string>? source)
         {
-            this.Source = Source;
-            this.Hosts = Source is null ? [] : Array.AsReadOnly(Source.ToArray());
-        }
-
-        public void Deconstruct(out IReadOnlyList<string>? Source)
-        {
-            Source = this.Source;
+            Source = source;
+            this.Hosts = source is null ? [] : Array.AsReadOnly(source.ToArray());
         }
 
         // Lookups change the preference order while a realm may be in a hash collection.
@@ -1196,16 +1186,10 @@ public sealed record KerberosEndpoint
     public string Host { get; init; }
     public int Port { get; init; }
 
-    public KerberosEndpoint(string Host, int Port)
+    public KerberosEndpoint(string host, int port)
     {
-        this.Host = Host;
-        this.Port = Port;
-    }
-
-    public void Deconstruct(out string Host, out int Port)
-    {
-        Host = this.Host;
-        Port = this.Port;
+        Host = host;
+        Port = port;
     }
 
     public static KerberosEndpoint Parse(string endpoint, int defaultPort)

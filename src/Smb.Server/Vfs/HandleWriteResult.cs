@@ -6,16 +6,10 @@ public readonly record struct HandleWriteResult
     public int BytesWritten { get; init; }
     public Exception? Error { get; init; }
 
-    public HandleWriteResult(int BytesWritten, Exception? Error)
+    public HandleWriteResult(int bytesWritten, Exception? error)
     {
-        this.BytesWritten = BytesWritten;
-        this.Error = Error;
-    }
-
-    public void Deconstruct(out int BytesWritten, out Exception? Error)
-    {
-        BytesWritten = this.BytesWritten;
-        Error = this.Error;
+        BytesWritten = bytesWritten;
+        Error = error;
     }
 }
 

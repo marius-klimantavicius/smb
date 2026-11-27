@@ -13,16 +13,10 @@ public sealed record ProtectedMessageBody
     public long? SequenceNumber { get; init; }
     public HostAddress? Recipient { get; init; }
 
-    public ProtectedMessageBody(byte[] Data, HostAddress Sender)
+    public ProtectedMessageBody(byte[] data, HostAddress sender)
     {
-        this.Data = Data;
-        this.Sender = Sender;
-    }
-
-    public void Deconstruct(out byte[] Data, out HostAddress Sender)
-    {
-        Data = this.Data;
-        Sender = this.Sender;
+        Data = data;
+        Sender = sender;
     }
 
     public static ProtectedMessageBody DecodePrivate(ReadOnlyMemory<byte> encoded)
@@ -70,16 +64,10 @@ public sealed record KerberosPrivateMessage
     public int Version { get; init; }
     public EncryptedData EncryptedPart { get; init; }
 
-    public KerberosPrivateMessage(int Version, EncryptedData EncryptedPart)
+    public KerberosPrivateMessage(int version, EncryptedData encryptedPart)
     {
-        this.Version = Version;
-        this.EncryptedPart = EncryptedPart;
-    }
-
-    public void Deconstruct(out int Version, out EncryptedData EncryptedPart)
-    {
-        Version = this.Version;
-        EncryptedPart = this.EncryptedPart;
+        Version = version;
+        EncryptedPart = encryptedPart;
     }
 
     public static KerberosPrivateMessage Decode(ReadOnlyMemory<byte> encoded)
@@ -123,18 +111,11 @@ public sealed record KerberosSafeMessage
     public ProtectedMessageBody Body { get; init; }
     public KerberosChecksum Checksum { get; init; }
 
-    public KerberosSafeMessage(int Version, ProtectedMessageBody Body, KerberosChecksum Checksum)
+    public KerberosSafeMessage(int version, ProtectedMessageBody body, KerberosChecksum checksum)
     {
-        this.Version = Version;
-        this.Body = Body;
-        this.Checksum = Checksum;
-    }
-
-    public void Deconstruct(out int Version, out ProtectedMessageBody Body, out KerberosChecksum Checksum)
-    {
-        Version = this.Version;
-        Body = this.Body;
-        Checksum = this.Checksum;
+        Version = version;
+        Body = body;
+        Checksum = checksum;
     }
 
     public static KerberosSafeMessage Decode(ReadOnlyMemory<byte> encoded)

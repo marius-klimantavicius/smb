@@ -14,20 +14,14 @@ public readonly record struct SmbCopyResult
     public Exception? Error { get; init; }
 
     /// <summary>The byte count and I/O error from a file copy.</summary>
-    /// <param name="BytesCopied">Bytes reported by writes, including any prefix reported by a counted writer,
+    /// <param name="bytesCopied">Bytes reported by writes, including any prefix reported by a counted writer,
     /// or -1 when a server-side copy fails.</param>
-    /// <param name="Error">The I/O error, including <see cref="SmbErrors.ShortWrite"/> for a short counted write,
+    /// <param name="error">The I/O error, including <see cref="SmbErrors.ShortWrite"/> for a short counted write,
     /// or <see langword="null"/> on success.</param>
-    public SmbCopyResult(long BytesCopied, Exception? Error)
+    public SmbCopyResult(long bytesCopied, Exception? error)
     {
-        this.BytesCopied = BytesCopied;
-        this.Error = Error;
-    }
-
-    public void Deconstruct(out long BytesCopied, out Exception? Error)
-    {
-        BytesCopied = this.BytesCopied;
-        Error = this.Error;
+        BytesCopied = bytesCopied;
+        Error = error;
     }
 
     internal long GetBytesCopiedOrThrow()

@@ -9,20 +9,12 @@ public sealed record Identity
     public string Sid { get; init; }
     public IReadOnlyList<string>? Groups { get; init; }
 
-    public Identity(string Username, string Domain = "", string Sid = "", IReadOnlyList<string>? Groups = null)
+    public Identity(string username, string domain = "", string sid = "", IReadOnlyList<string>? groups = null)
     {
-        this.Username = Username;
-        this.Domain = Domain;
-        this.Sid = Sid;
-        this.Groups = Groups;
-    }
-
-    public void Deconstruct(out string Username, out string Domain, out string Sid, out IReadOnlyList<string>? Groups)
-    {
-        Username = this.Username;
-        Domain = this.Domain;
-        Sid = this.Sid;
-        Groups = this.Groups;
+        Username = username;
+        Domain = domain;
+        Sid = sid;
+        Groups = groups;
     }
 }
 
@@ -32,18 +24,11 @@ public sealed record AcceptResult
     public Identity? Identity { get; init; }
     public byte[]? SessionKey { get; init; }
 
-    public AcceptResult(byte[]? OutputToken = null, Identity? Identity = null, byte[]? SessionKey = null)
+    public AcceptResult(byte[]? outputToken = null, Identity? identity = null, byte[]? sessionKey = null)
     {
-        this.OutputToken = OutputToken;
-        this.Identity = Identity;
-        this.SessionKey = SessionKey;
-    }
-
-    public void Deconstruct(out byte[]? OutputToken, out Identity? Identity, out byte[]? SessionKey)
-    {
-        OutputToken = this.OutputToken;
-        Identity = this.Identity;
-        SessionKey = this.SessionKey;
+        OutputToken = outputToken;
+        Identity = identity;
+        SessionKey = sessionKey;
     }
 }
 
@@ -107,7 +92,7 @@ public static class GuestAuthentication
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return ValueTask.FromResult(new AcceptResult(Identity: new Identity("guest")));
+            return ValueTask.FromResult(new AcceptResult(identity: new Identity("guest")));
         }
     }
 }

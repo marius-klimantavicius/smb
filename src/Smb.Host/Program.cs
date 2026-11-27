@@ -193,18 +193,11 @@ internal sealed record UserEntry
     [JsonPropertyName("password")]
     public string? Password { get; init; }
 
-    public UserEntry(string? Domain, string? Username, string? Password)
+    public UserEntry(string? domain, string? username, string? password)
     {
-        this.Domain = Domain;
-        this.Username = Username;
-        this.Password = Password;
-    }
-
-    public void Deconstruct(out string? Domain, out string? Username, out string? Password)
-    {
-        Domain = this.Domain;
-        Username = this.Username;
-        Password = this.Password;
+        Domain = domain;
+        Username = username;
+        Password = password;
     }
 }
 

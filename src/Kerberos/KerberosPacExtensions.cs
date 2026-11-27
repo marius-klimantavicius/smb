@@ -5,16 +5,10 @@ public sealed record PacDelegationInfo
     public string ProxyTarget { get; init; }
     public IReadOnlyList<string> Services { get; init; }
 
-    public PacDelegationInfo(string ProxyTarget, IReadOnlyList<string> Services)
+    public PacDelegationInfo(string proxyTarget, IReadOnlyList<string> services)
     {
-        this.ProxyTarget = ProxyTarget;
-        this.Services = Services;
-    }
-
-    public void Deconstruct(out string ProxyTarget, out IReadOnlyList<string> Services)
-    {
-        ProxyTarget = this.ProxyTarget;
-        Services = this.Services;
+        ProxyTarget = proxyTarget;
+        Services = services;
     }
 }
 public sealed record PacDomainGroups
@@ -22,16 +16,10 @@ public sealed record PacDomainGroups
     public string DomainSid { get; init; }
     public IReadOnlyList<PacGroup> Groups { get; init; }
 
-    public PacDomainGroups(string DomainSid, IReadOnlyList<PacGroup> Groups)
+    public PacDomainGroups(string domainSid, IReadOnlyList<PacGroup> groups)
     {
-        this.DomainSid = DomainSid;
-        this.Groups = Groups;
-    }
-
-    public void Deconstruct(out string DomainSid, out IReadOnlyList<PacGroup> Groups)
-    {
-        DomainSid = this.DomainSid;
-        Groups = this.Groups;
+        DomainSid = domainSid;
+        Groups = groups;
     }
 }
 public sealed record PacDeviceInfo
@@ -44,35 +32,19 @@ public sealed record PacDeviceInfo
     public IReadOnlyList<PacDomainGroups> DomainGroups { get; init; }
 
     public PacDeviceInfo(
-        uint UserId,
-        uint PrimaryGroupId,
-        string AccountDomainSid,
-        IReadOnlyList<PacGroup> AccountGroups,
-        IReadOnlyList<PacExtraSid> ExtraSids,
-        IReadOnlyList<PacDomainGroups> DomainGroups)
+        uint userId,
+        uint primaryGroupId,
+        string accountDomainSid,
+        IReadOnlyList<PacGroup> accountGroups,
+        IReadOnlyList<PacExtraSid> extraSids,
+        IReadOnlyList<PacDomainGroups> domainGroups)
     {
-        this.UserId = UserId;
-        this.PrimaryGroupId = PrimaryGroupId;
-        this.AccountDomainSid = AccountDomainSid;
-        this.AccountGroups = AccountGroups;
-        this.ExtraSids = ExtraSids;
-        this.DomainGroups = DomainGroups;
-    }
-
-    public void Deconstruct(
-        out uint UserId,
-        out uint PrimaryGroupId,
-        out string AccountDomainSid,
-        out IReadOnlyList<PacGroup> AccountGroups,
-        out IReadOnlyList<PacExtraSid> ExtraSids,
-        out IReadOnlyList<PacDomainGroups> DomainGroups)
-    {
-        UserId = this.UserId;
-        PrimaryGroupId = this.PrimaryGroupId;
-        AccountDomainSid = this.AccountDomainSid;
-        AccountGroups = this.AccountGroups;
-        ExtraSids = this.ExtraSids;
-        DomainGroups = this.DomainGroups;
+        UserId = userId;
+        PrimaryGroupId = primaryGroupId;
+        AccountDomainSid = accountDomainSid;
+        AccountGroups = accountGroups;
+        ExtraSids = extraSids;
+        DomainGroups = domainGroups;
     }
 }
 
@@ -85,18 +57,11 @@ public sealed record PacClaim
     public PacClaimType Type { get; init; }
     public IReadOnlyList<object> Values { get; init; }
 
-    public PacClaim(string Id, PacClaimType Type, IReadOnlyList<object> Values)
+    public PacClaim(string id, PacClaimType type, IReadOnlyList<object> values)
     {
-        this.Id = Id;
-        this.Type = Type;
-        this.Values = Values;
-    }
-
-    public void Deconstruct(out string Id, out PacClaimType Type, out IReadOnlyList<object> Values)
-    {
-        Id = this.Id;
-        Type = this.Type;
-        Values = this.Values;
+        Id = id;
+        Type = type;
+        Values = values;
     }
 }
 public sealed record PacClaimSource
@@ -104,16 +69,10 @@ public sealed record PacClaimSource
     public ushort Type { get; init; }
     public IReadOnlyList<PacClaim> Claims { get; init; }
 
-    public PacClaimSource(ushort Type, IReadOnlyList<PacClaim> Claims)
+    public PacClaimSource(ushort type, IReadOnlyList<PacClaim> claims)
     {
-        this.Type = Type;
-        this.Claims = Claims;
-    }
-
-    public void Deconstruct(out ushort Type, out IReadOnlyList<PacClaim> Claims)
-    {
-        Type = this.Type;
-        Claims = this.Claims;
+        Type = type;
+        Claims = claims;
     }
 }
 public sealed record PacClaims
@@ -127,39 +86,21 @@ public sealed record PacClaims
     public byte[] SetReserved { get; init; }
 
     public PacClaims(
-        PacClaimsCompression Compression,
-        uint UncompressedSize,
-        IReadOnlyList<PacClaimSource> Sources,
-        ushort MetadataReservedType,
-        byte[] MetadataReserved,
-        ushort SetReservedType,
-        byte[] SetReserved)
+        PacClaimsCompression compression,
+        uint uncompressedSize,
+        IReadOnlyList<PacClaimSource> sources,
+        ushort metadataReservedType,
+        byte[] metadataReserved,
+        ushort setReservedType,
+        byte[] setReserved)
     {
-        this.Compression = Compression;
-        this.UncompressedSize = UncompressedSize;
-        this.Sources = Sources;
-        this.MetadataReservedType = MetadataReservedType;
-        this.MetadataReserved = MetadataReserved;
-        this.SetReservedType = SetReservedType;
-        this.SetReserved = SetReserved;
-    }
-
-    public void Deconstruct(
-        out PacClaimsCompression Compression,
-        out uint UncompressedSize,
-        out IReadOnlyList<PacClaimSource> Sources,
-        out ushort MetadataReservedType,
-        out byte[] MetadataReserved,
-        out ushort SetReservedType,
-        out byte[] SetReserved)
-    {
-        Compression = this.Compression;
-        UncompressedSize = this.UncompressedSize;
-        Sources = this.Sources;
-        MetadataReservedType = this.MetadataReservedType;
-        MetadataReserved = this.MetadataReserved;
-        SetReservedType = this.SetReservedType;
-        SetReserved = this.SetReserved;
+        Compression = compression;
+        UncompressedSize = uncompressedSize;
+        Sources = sources;
+        MetadataReservedType = metadataReservedType;
+        MetadataReserved = metadataReserved;
+        SetReservedType = setReservedType;
+        SetReserved = setReserved;
     }
 }
 

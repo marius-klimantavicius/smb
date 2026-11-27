@@ -247,43 +247,23 @@ internal readonly record struct MsrpcHeader
     internal bool Last => (PacketFlags & Msrpc.LastFragment) != 0;
 
     public MsrpcHeader(
-        byte Version,
-        byte VersionMinor,
-        byte PacketType,
-        byte PacketFlags,
-        uint DataRepresentation,
-        ushort FragmentLength,
-        ushort AuthLength,
-        uint CallId)
+        byte version,
+        byte versionMinor,
+        byte packetType,
+        byte packetFlags,
+        uint dataRepresentation,
+        ushort fragmentLength,
+        ushort authLength,
+        uint callId)
     {
-        this.Version = Version;
-        this.VersionMinor = VersionMinor;
-        this.PacketType = PacketType;
-        this.PacketFlags = PacketFlags;
-        this.DataRepresentation = DataRepresentation;
-        this.FragmentLength = FragmentLength;
-        this.AuthLength = AuthLength;
-        this.CallId = CallId;
-    }
-
-    public void Deconstruct(
-        out byte Version,
-        out byte VersionMinor,
-        out byte PacketType,
-        out byte PacketFlags,
-        out uint DataRepresentation,
-        out ushort FragmentLength,
-        out ushort AuthLength,
-        out uint CallId)
-    {
-        Version = this.Version;
-        VersionMinor = this.VersionMinor;
-        PacketType = this.PacketType;
-        PacketFlags = this.PacketFlags;
-        DataRepresentation = this.DataRepresentation;
-        FragmentLength = this.FragmentLength;
-        AuthLength = this.AuthLength;
-        CallId = this.CallId;
+        Version = version;
+        VersionMinor = versionMinor;
+        PacketType = packetType;
+        PacketFlags = packetFlags;
+        DataRepresentation = dataRepresentation;
+        FragmentLength = fragmentLength;
+        AuthLength = authLength;
+        CallId = callId;
     }
 }
 
@@ -294,24 +274,12 @@ internal readonly record struct MsrpcBindAck
     public ushort MaxRecvFrag { get; init; }
     public uint AssociationGroupId { get; init; }
 
-    public MsrpcBindAck(MsrpcHeader Header, ushort MaxXmitFrag, ushort MaxRecvFrag, uint AssociationGroupId)
+    public MsrpcBindAck(MsrpcHeader header, ushort maxXmitFrag, ushort maxRecvFrag, uint associationGroupId)
     {
-        this.Header = Header;
-        this.MaxXmitFrag = MaxXmitFrag;
-        this.MaxRecvFrag = MaxRecvFrag;
-        this.AssociationGroupId = AssociationGroupId;
-    }
-
-    public void Deconstruct(
-        out MsrpcHeader Header,
-        out ushort MaxXmitFrag,
-        out ushort MaxRecvFrag,
-        out uint AssociationGroupId)
-    {
-        Header = this.Header;
-        MaxXmitFrag = this.MaxXmitFrag;
-        MaxRecvFrag = this.MaxRecvFrag;
-        AssociationGroupId = this.AssociationGroupId;
+        Header = header;
+        MaxXmitFrag = maxXmitFrag;
+        MaxRecvFrag = maxRecvFrag;
+        AssociationGroupId = associationGroupId;
     }
 }
 
@@ -322,19 +290,11 @@ internal readonly record struct MsrpcResponseHeader
     public ushort ContextId { get; init; }
     public byte CancelCount { get; init; }
 
-    public MsrpcResponseHeader(MsrpcHeader Header, uint AllocHint, ushort ContextId, byte CancelCount)
+    public MsrpcResponseHeader(MsrpcHeader header, uint allocHint, ushort contextId, byte cancelCount)
     {
-        this.Header = Header;
-        this.AllocHint = AllocHint;
-        this.ContextId = ContextId;
-        this.CancelCount = CancelCount;
-    }
-
-    public void Deconstruct(out MsrpcHeader Header, out uint AllocHint, out ushort ContextId, out byte CancelCount)
-    {
-        Header = this.Header;
-        AllocHint = this.AllocHint;
-        ContextId = this.ContextId;
-        CancelCount = this.CancelCount;
+        Header = header;
+        AllocHint = allocHint;
+        ContextId = contextId;
+        CancelCount = cancelCount;
     }
 }

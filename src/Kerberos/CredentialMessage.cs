@@ -6,18 +6,11 @@ public sealed record KerberosCredentialMessage
     public IReadOnlyList<Ticket> Tickets { get; init; }
     public EncryptedData EncryptedPart { get; init; }
 
-    public KerberosCredentialMessage(int Version, IReadOnlyList<Ticket> Tickets, EncryptedData EncryptedPart)
+    public KerberosCredentialMessage(int version, IReadOnlyList<Ticket> tickets, EncryptedData encryptedPart)
     {
-        this.Version = Version;
-        this.Tickets = Tickets;
-        this.EncryptedPart = EncryptedPart;
-    }
-
-    public void Deconstruct(out int Version, out IReadOnlyList<Ticket> Tickets, out EncryptedData EncryptedPart)
-    {
-        Version = this.Version;
-        Tickets = this.Tickets;
-        EncryptedPart = this.EncryptedPart;
+        Version = version;
+        Tickets = tickets;
+        EncryptedPart = encryptedPart;
     }
 
     public static KerberosCredentialMessage Decode(ReadOnlyMemory<byte> encoded)

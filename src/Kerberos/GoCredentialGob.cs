@@ -434,16 +434,10 @@ internal static class GoCredentialGob
         public string Name { get; init; }
         public int Type { get; init; }
 
-        public Field(string Name, int Type)
+        public Field(string name, int type)
         {
-            this.Name = Name;
-            this.Type = Type;
-        }
-
-        public void Deconstruct(out string Name, out int Type)
-        {
-            Name = this.Name;
-            Type = this.Type;
+            Name = name;
+            Type = type;
         }
     }
     private sealed record TypeDefinition
@@ -454,22 +448,13 @@ internal static class GoCredentialGob
         public int Second { get; init; }
         public Field[] Fields { get; init; }
 
-        public TypeDefinition(GobType Kind, string Name, int First, int Second, Field[] Fields)
+        public TypeDefinition(GobType kind, string name, int first, int second, Field[] fields)
         {
-            this.Kind = Kind;
-            this.Name = Name;
-            this.First = First;
-            this.Second = Second;
-            this.Fields = Fields;
-        }
-
-        public void Deconstruct(out GobType Kind, out string Name, out int First, out int Second, out Field[] Fields)
-        {
-            Kind = this.Kind;
-            Name = this.Name;
-            First = this.First;
-            Second = this.Second;
-            Fields = this.Fields;
+            Kind = kind;
+            Name = name;
+            First = first;
+            Second = second;
+            Fields = fields;
         }
     }
     private sealed record InterfaceValue
@@ -478,18 +463,11 @@ internal static class GoCredentialGob
         public int Type { get; init; }
         public object? Value { get; init; }
 
-        public InterfaceValue(string Name, int Type, object? Value)
+        public InterfaceValue(string name, int type, object? value)
         {
-            this.Name = Name;
-            this.Type = Type;
-            this.Value = Value;
-        }
-
-        public void Deconstruct(out string Name, out int Type, out object? Value)
-        {
-            Name = this.Name;
-            Type = this.Type;
-            Value = this.Value;
+            Name = name;
+            Type = type;
+            Value = value;
         }
     }
 

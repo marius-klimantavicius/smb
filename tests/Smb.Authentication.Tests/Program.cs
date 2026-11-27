@@ -149,7 +149,7 @@ cancellation.Cancel();
 await ThrowsAsync<OperationCanceledException>(
     () => malformedServer.AcceptAsync(initial, cancellation.Token), "cancelled before handshake");
 var guest = await GuestAuthentication.CreateFactory()().AcceptAsync(ReadOnlyMemory<byte>.Empty);
-Require(guest == new AcceptResult(Identity: new Identity("guest")), "explicit guest accepts with no session key");
+Require(guest == new AcceptResult(identity: new Identity("guest")), "explicit guest accepts with no session key");
 
 var responseKey = NtlmServer.ComputeResponseKey("pw", "u", "D");
 Require(responseKey.Length == 16, "NTLMv2 response key length");

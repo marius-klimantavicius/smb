@@ -289,30 +289,16 @@ public sealed record NtlmTargetInfo
     public string DnsTreeName { get; init; }
 
     public NtlmTargetInfo(
-        string NetBiosComputerName,
-        string NetBiosDomainName,
-        string DnsComputerName,
-        string DnsDomainName,
-        string DnsTreeName)
+        string netBiosComputerName,
+        string netBiosDomainName,
+        string dnsComputerName,
+        string dnsDomainName,
+        string dnsTreeName)
     {
-        this.NetBiosComputerName = NetBiosComputerName;
-        this.NetBiosDomainName = NetBiosDomainName;
-        this.DnsComputerName = DnsComputerName;
-        this.DnsDomainName = DnsDomainName;
-        this.DnsTreeName = DnsTreeName;
-    }
-
-    public void Deconstruct(
-        out string NetBiosComputerName,
-        out string NetBiosDomainName,
-        out string DnsComputerName,
-        out string DnsDomainName,
-        out string DnsTreeName)
-    {
-        NetBiosComputerName = this.NetBiosComputerName;
-        NetBiosDomainName = this.NetBiosDomainName;
-        DnsComputerName = this.DnsComputerName;
-        DnsDomainName = this.DnsDomainName;
-        DnsTreeName = this.DnsTreeName;
+        NetBiosComputerName = netBiosComputerName;
+        NetBiosDomainName = netBiosDomainName;
+        DnsComputerName = dnsComputerName;
+        DnsDomainName = dnsDomainName;
+        DnsTreeName = dnsTreeName;
     }
 }

@@ -199,7 +199,7 @@ internal static partial class ResponseBufferTests
     {
         var earliest = DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(14));
         var latest = DateTimeOffset.MaxValue.ToOffset(TimeSpan.FromHours(-14));
-        var stat = new SmbFileStat(CreationTime: earliest, LastWriteTime: latest);
+        var stat = new SmbFileStat(creationTime: earliest, lastWriteTime: latest);
         var replaced = stat with { CreationTime = DateTimeOffset.MinValue, LastAccessTime = latest };
         var updated = new SmbFileStat();
         updated.UpdateFrom(replaced);

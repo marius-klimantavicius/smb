@@ -54,48 +54,26 @@ public sealed record KerberosServiceTicket
     public bool HasStartTime { get; init; }
 
     public KerberosServiceTicket(
-        Ticket Ticket,
-        EncryptionKey SessionKey,
-        PrincipalName Client,
-        string ClientRealm,
-        DateTimeOffset AuthTime,
-        DateTimeOffset StartTime,
-        DateTimeOffset EndTime,
-        DateTimeOffset? RenewUntil,
-        KerberosFlags Flags)
+        Ticket ticket,
+        EncryptionKey sessionKey,
+        PrincipalName client,
+        string clientRealm,
+        DateTimeOffset authTime,
+        DateTimeOffset startTime,
+        DateTimeOffset endTime,
+        DateTimeOffset? renewUntil,
+        KerberosFlags flags)
     {
-        this.Ticket = Ticket;
-        this.SessionKey = SessionKey;
-        this.Client = Client;
-        this.ClientRealm = ClientRealm;
-        this.AuthTime = AuthTime;
-        this.EndTime = EndTime;
-        this.RenewUntil = RenewUntil;
-        this.Flags = Flags;
-        this._startTime = StartTime;
+        Ticket = ticket;
+        SessionKey = sessionKey;
+        Client = client;
+        ClientRealm = clientRealm;
+        AuthTime = authTime;
+        EndTime = endTime;
+        RenewUntil = renewUntil;
+        Flags = flags;
+        this._startTime = startTime;
         this.HasStartTime = true;
-    }
-
-    public void Deconstruct(
-        out Ticket Ticket,
-        out EncryptionKey SessionKey,
-        out PrincipalName Client,
-        out string ClientRealm,
-        out DateTimeOffset AuthTime,
-        out DateTimeOffset StartTime,
-        out DateTimeOffset EndTime,
-        out DateTimeOffset? RenewUntil,
-        out KerberosFlags Flags)
-    {
-        Ticket = this.Ticket;
-        SessionKey = this.SessionKey;
-        Client = this.Client;
-        ClientRealm = this.ClientRealm;
-        AuthTime = this.AuthTime;
-        StartTime = this.StartTime;
-        EndTime = this.EndTime;
-        RenewUntil = this.RenewUntil;
-        Flags = this.Flags;
     }
 
     /// <summary>Checks the lifetime and invalid flag of already authenticated ticket metadata.</summary>
@@ -113,18 +91,11 @@ public sealed record KerberosClientContext
     public EncryptionKey SessionKey { get; init; }
     public KerberosAuthenticator Authenticator { get; init; }
 
-    public KerberosClientContext(byte[] Token, EncryptionKey SessionKey, KerberosAuthenticator Authenticator)
+    public KerberosClientContext(byte[] token, EncryptionKey sessionKey, KerberosAuthenticator authenticator)
     {
-        this.Token = Token;
-        this.SessionKey = SessionKey;
-        this.Authenticator = Authenticator;
-    }
-
-    public void Deconstruct(out byte[] Token, out EncryptionKey SessionKey, out KerberosAuthenticator Authenticator)
-    {
-        Token = this.Token;
-        SessionKey = this.SessionKey;
-        Authenticator = this.Authenticator;
+        Token = token;
+        SessionKey = sessionKey;
+        Authenticator = authenticator;
     }
 }
 
@@ -137,16 +108,16 @@ public sealed record KdcExchangeResult
     /// <remarks>This property is null on results created with the public constructor.</remarks>
     public KdcReplyMetadata? ReplyMetadata { get; internal init; }
 
-    public KdcExchangeResult(KdcRequest Request, KdcReply Reply)
+    public KdcExchangeResult(KdcRequest request, KdcReply reply)
     {
-        this.Request = Request;
-        this.Reply = Reply;
+        Request = request;
+        Reply = reply;
     }
 
-    public void Deconstruct(out KdcRequest Request, out KdcReply Reply)
+    public void Deconstruct(out KdcRequest request, out KdcReply reply)
     {
-        Request = this.Request;
-        Reply = this.Reply;
+        request = Request;
+        reply = Reply;
     }
 
     public bool Equals(KdcExchangeResult? other)
@@ -165,35 +136,19 @@ public sealed record KerberosTicketTimes
     public DateTimeOffset? RenewUntil { get; init; }
 
     public KerberosTicketTimes(
-        string Realm,
-        string Service,
-        DateTimeOffset AuthTime,
-        DateTimeOffset StartTime,
-        DateTimeOffset EndTime,
-        DateTimeOffset? RenewUntil)
+        string realm,
+        string service,
+        DateTimeOffset authTime,
+        DateTimeOffset startTime,
+        DateTimeOffset endTime,
+        DateTimeOffset? renewUntil)
     {
-        this.Realm = Realm;
-        this.Service = Service;
-        this.AuthTime = AuthTime;
-        this.StartTime = StartTime;
-        this.EndTime = EndTime;
-        this.RenewUntil = RenewUntil;
-    }
-
-    public void Deconstruct(
-        out string Realm,
-        out string Service,
-        out DateTimeOffset AuthTime,
-        out DateTimeOffset StartTime,
-        out DateTimeOffset EndTime,
-        out DateTimeOffset? RenewUntil)
-    {
-        Realm = this.Realm;
-        Service = this.Service;
-        AuthTime = this.AuthTime;
-        StartTime = this.StartTime;
-        EndTime = this.EndTime;
-        RenewUntil = this.RenewUntil;
+        Realm = realm;
+        Service = service;
+        AuthTime = authTime;
+        StartTime = startTime;
+        EndTime = endTime;
+        RenewUntil = renewUntil;
     }
 }
 
@@ -1232,23 +1187,13 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         public DateTimeOffset? StartTime { get; init; }
 
         public AcquiredTicket(
-            KerberosServiceTicket Ticket,
-            DateTimeOffset? KeyExpiration,
-            DateTimeOffset? StartTime = null)
+            KerberosServiceTicket ticket,
+            DateTimeOffset? keyExpiration,
+            DateTimeOffset? startTime = null)
         {
-            this.Ticket = Ticket;
-            this.KeyExpiration = KeyExpiration;
-            this.StartTime = StartTime;
-        }
-
-        public void Deconstruct(
-            out KerberosServiceTicket Ticket,
-            out DateTimeOffset? KeyExpiration,
-            out DateTimeOffset? StartTime)
-        {
-            Ticket = this.Ticket;
-            KeyExpiration = this.KeyExpiration;
-            StartTime = this.StartTime;
+            Ticket = ticket;
+            KeyExpiration = keyExpiration;
+            StartTime = startTime;
         }
     }
     private readonly record struct CachedServiceTicket
@@ -1257,21 +1202,11 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         public string LookupRealm { get; init; }
         public DateTimeOffset? EncodedStartTime { get; init; }
 
-        public CachedServiceTicket(KerberosServiceTicket Ticket, string LookupRealm, DateTimeOffset? EncodedStartTime)
+        public CachedServiceTicket(KerberosServiceTicket ticket, string lookupRealm, DateTimeOffset? encodedStartTime)
         {
-            this.Ticket = Ticket;
-            this.LookupRealm = LookupRealm;
-            this.EncodedStartTime = EncodedStartTime;
-        }
-
-        public void Deconstruct(
-            out KerberosServiceTicket Ticket,
-            out string LookupRealm,
-            out DateTimeOffset? EncodedStartTime)
-        {
-            Ticket = this.Ticket;
-            LookupRealm = this.LookupRealm;
-            EncodedStartTime = this.EncodedStartTime;
+            Ticket = ticket;
+            LookupRealm = lookupRealm;
+            EncodedStartTime = encodedStartTime;
         }
     }
     private readonly record struct ClientLogEntry
@@ -1280,18 +1215,11 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         public string Value { get; init; }
         public DateTimeOffset? EndTime { get; init; }
 
-        public ClientLogEntry(string Format, string Value, DateTimeOffset? EndTime)
+        public ClientLogEntry(string format, string value, DateTimeOffset? endTime)
         {
-            this.Format = Format;
-            this.Value = Value;
-            this.EndTime = EndTime;
-        }
-
-        public void Deconstruct(out string Format, out string Value, out DateTimeOffset? EndTime)
-        {
-            Format = this.Format;
-            Value = this.Value;
-            EndTime = this.EndTime;
+            Format = format;
+            Value = value;
+            EndTime = endTime;
         }
     }
 }

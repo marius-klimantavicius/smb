@@ -13,19 +13,13 @@ public readonly record struct SmbReadFileResult
     public SmbPathException? Error { get; init; }
 
     /// <summary>The contents and path error from a whole-file read.</summary>
-    /// <param name="Data">A caller-owned array containing the bytes from completed read windows.
+    /// <param name="data">A caller-owned array containing the bytes from completed read windows.
     /// This is <see langword="null"/> when opening failed and can be empty after a successful open.</param>
-    /// <param name="Error">The open or read error, or <see langword="null"/> on success.</param>
-    public SmbReadFileResult(byte[]? Data, SmbPathException? Error)
+    /// <param name="error">The open or read error, or <see langword="null"/> on success.</param>
+    public SmbReadFileResult(byte[]? data, SmbPathException? error)
     {
-        this.Data = Data;
-        this.Error = Error;
-    }
-
-    public void Deconstruct(out byte[]? Data, out SmbPathException? Error)
-    {
-        Data = this.Data;
-        Error = this.Error;
+        Data = data;
+        Error = error;
     }
 
     internal byte[] GetDataOrThrow()

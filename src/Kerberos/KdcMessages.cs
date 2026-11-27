@@ -10,16 +10,10 @@ public sealed record PreauthenticationData
     public int Type { get; init; }
     public byte[] Value { get; init; }
 
-    public PreauthenticationData(int Type, byte[] Value)
+    public PreauthenticationData(int type, byte[] value)
     {
-        this.Type = Type;
-        this.Value = Value;
-    }
-
-    public void Deconstruct(out int Type, out byte[] Value)
-    {
-        Type = this.Type;
-        Value = this.Value;
+        Type = type;
+        Value = value;
     }
 
     public static PreauthenticationData Decode(ReadOnlyMemory<byte> encoded) => KerberosAsn.Decode(encoded, Read);
@@ -168,24 +162,12 @@ public sealed record KdcRequestBody
     public EncryptedData? EncryptedAuthorizationData { get; init; }
     public IReadOnlyList<Ticket> AdditionalTickets { get; init; } = [];
 
-    public KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonce, IReadOnlyList<EncryptionType> EncryptionTypes)
+    public KdcRequestBody(string realm, DateTimeOffset till, uint nonce, IReadOnlyList<EncryptionType> encryptionTypes)
     {
-        this.Realm = Realm;
-        this.Till = Till;
-        this.Nonce = Nonce;
-        this.EncryptionTypes = EncryptionTypes;
-    }
-
-    public void Deconstruct(
-        out string Realm,
-        out DateTimeOffset Till,
-        out uint Nonce,
-        out IReadOnlyList<EncryptionType> EncryptionTypes)
-    {
-        Realm = this.Realm;
-        Till = this.Till;
-        Nonce = this.Nonce;
-        EncryptionTypes = this.EncryptionTypes;
+        Realm = realm;
+        Till = till;
+        Nonce = nonce;
+        EncryptionTypes = encryptionTypes;
     }
 
     public byte[] Encode()
@@ -348,16 +330,10 @@ public sealed record KdcRequest
     /// <summary>Whether the PA-DATA field is present, including an empty sequence.</summary>
     public bool HasPreauthentication => _preauthentication is not null;
 
-    public KdcRequest(KdcRequestType Type, KdcRequestBody Body)
+    public KdcRequest(KdcRequestType type, KdcRequestBody body)
     {
-        this.Type = Type;
-        this.Body = Body;
-    }
-
-    public void Deconstruct(out KdcRequestType Type, out KdcRequestBody Body)
-    {
-        Type = this.Type;
-        Body = this.Body;
+        Type = type;
+        Body = body;
     }
 
     /// <summary>Creates an AS request for the supplied service with an empty PA-DATA sequence.</summary>
@@ -492,31 +468,17 @@ public sealed record KdcReply
     public bool HasPreauthentication => _preauthentication is not null;
 
     public KdcReply(
-        KdcRequestType RequestType,
-        string ClientRealm,
-        PrincipalName Client,
-        Ticket Ticket,
-        EncryptedData EncryptedPart)
+        KdcRequestType requestType,
+        string clientRealm,
+        PrincipalName client,
+        Ticket ticket,
+        EncryptedData encryptedPart)
     {
-        this.RequestType = RequestType;
-        this.ClientRealm = ClientRealm;
-        this.Client = Client;
-        this.Ticket = Ticket;
-        this.EncryptedPart = EncryptedPart;
-    }
-
-    public void Deconstruct(
-        out KdcRequestType RequestType,
-        out string ClientRealm,
-        out PrincipalName Client,
-        out Ticket Ticket,
-        out EncryptedData EncryptedPart)
-    {
-        RequestType = this.RequestType;
-        ClientRealm = this.ClientRealm;
-        Client = this.Client;
-        Ticket = this.Ticket;
-        EncryptedPart = this.EncryptedPart;
+        RequestType = requestType;
+        ClientRealm = clientRealm;
+        Client = client;
+        Ticket = ticket;
+        EncryptedPart = encryptedPart;
     }
 
     public static KdcReply Decode(ReadOnlyMemory<byte> encoded)
@@ -630,16 +592,10 @@ public sealed record KdcLastRequest
     public int Type { get; init; }
     public DateTimeOffset Time { get; init; }
 
-    public KdcLastRequest(int Type, DateTimeOffset Time)
+    public KdcLastRequest(int type, DateTimeOffset time)
     {
-        this.Type = Type;
-        this.Time = Time;
-    }
-
-    public void Deconstruct(out int Type, out DateTimeOffset Time)
-    {
-        Type = this.Type;
-        Time = this.Time;
+        Type = type;
+        Time = time;
     }
 }
 
@@ -745,39 +701,21 @@ public sealed record KdcReplyPart
     }
 
     public KdcReplyPart(
-        EncryptionKey Key,
-        uint Nonce,
-        KerberosFlags Flags,
-        DateTimeOffset AuthTime,
-        DateTimeOffset EndTime,
-        string ServiceRealm,
-        PrincipalName Service)
+        EncryptionKey key,
+        uint nonce,
+        KerberosFlags flags,
+        DateTimeOffset authTime,
+        DateTimeOffset endTime,
+        string serviceRealm,
+        PrincipalName service)
     {
-        this.Key = Key;
-        this.Nonce = Nonce;
-        this.Flags = Flags;
-        this.AuthTime = AuthTime;
-        this.EndTime = EndTime;
-        this.ServiceRealm = ServiceRealm;
-        this.Service = Service;
-    }
-
-    public void Deconstruct(
-        out EncryptionKey Key,
-        out uint Nonce,
-        out KerberosFlags Flags,
-        out DateTimeOffset AuthTime,
-        out DateTimeOffset EndTime,
-        out string ServiceRealm,
-        out PrincipalName Service)
-    {
-        Key = this.Key;
-        Nonce = this.Nonce;
-        Flags = this.Flags;
-        AuthTime = this.AuthTime;
-        EndTime = this.EndTime;
-        ServiceRealm = this.ServiceRealm;
-        Service = this.Service;
+        Key = key;
+        Nonce = nonce;
+        Flags = flags;
+        AuthTime = authTime;
+        EndTime = endTime;
+        ServiceRealm = serviceRealm;
+        Service = service;
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(_encodingApplicationTag, writer =>
@@ -866,31 +804,17 @@ public sealed record KerberosErrorMessage
     public byte[]? Data { get; init; }
 
     public KerberosErrorMessage(
-        KerberosErrorCode Code,
-        DateTimeOffset ServerTime,
-        int ServerMicroseconds,
-        string ServiceRealm,
-        PrincipalName Service)
+        KerberosErrorCode code,
+        DateTimeOffset serverTime,
+        int serverMicroseconds,
+        string serviceRealm,
+        PrincipalName service)
     {
-        this.Code = Code;
-        this.ServerTime = ServerTime;
-        this.ServerMicroseconds = ServerMicroseconds;
-        this.ServiceRealm = ServiceRealm;
-        this.Service = Service;
-    }
-
-    public void Deconstruct(
-        out KerberosErrorCode Code,
-        out DateTimeOffset ServerTime,
-        out int ServerMicroseconds,
-        out string ServiceRealm,
-        out PrincipalName Service)
-    {
-        Code = this.Code;
-        ServerTime = this.ServerTime;
-        ServerMicroseconds = this.ServerMicroseconds;
-        ServiceRealm = this.ServiceRealm;
-        Service = this.Service;
+        Code = code;
+        ServerTime = serverTime;
+        ServerMicroseconds = serverMicroseconds;
+        ServiceRealm = serviceRealm;
+        Service = service;
     }
 
     /// <summary>Creates a KRB-ERROR using the current UTC time and its microsecond component.</summary>

@@ -69,7 +69,7 @@ internal static class KerberosFlagTests
     {
         const string name = "Flag values";
         KerberosFlags empty = default;
-        Equal(new KerberosFlags(Value: 0), empty, name);
+        Equal(new KerberosFlags(value: 0), empty, name);
         Equal(32, empty.BitLength, name);
         Equal("00000000", Convert.ToHexString(empty.ToByteArray()), name);
         Equal(false, empty.IsSet(-1), name);

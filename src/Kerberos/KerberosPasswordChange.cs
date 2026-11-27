@@ -22,18 +22,11 @@ public sealed record PasswordChangeData
     public PrincipalName? Target { get; init; }
     public string? Realm { get; init; }
 
-    public PasswordChangeData(byte[] NewPassword, PrincipalName? Target = null, string? Realm = null)
+    public PasswordChangeData(byte[] newPassword, PrincipalName? target = null, string? realm = null)
     {
-        this.NewPassword = NewPassword;
-        this.Target = Target;
-        this.Realm = Realm;
-    }
-
-    public void Deconstruct(out byte[] NewPassword, out PrincipalName? Target, out string? Realm)
-    {
-        NewPassword = this.NewPassword;
-        Target = this.Target;
-        Realm = this.Realm;
+        NewPassword = newPassword;
+        Target = target;
+        Realm = realm;
     }
 
     public byte[] Encode() => KerberosAsn.Encode(writer =>
@@ -64,16 +57,10 @@ public sealed record PasswordChangeRequest
     public ApplicationRequest Application { get; init; }
     public KerberosPrivateMessage PrivateMessage { get; init; }
 
-    public PasswordChangeRequest(ApplicationRequest Application, KerberosPrivateMessage PrivateMessage)
+    public PasswordChangeRequest(ApplicationRequest application, KerberosPrivateMessage privateMessage)
     {
-        this.Application = Application;
-        this.PrivateMessage = PrivateMessage;
-    }
-
-    public void Deconstruct(out ApplicationRequest Application, out KerberosPrivateMessage PrivateMessage)
-    {
-        Application = this.Application;
-        PrivateMessage = this.PrivateMessage;
+        Application = application;
+        PrivateMessage = privateMessage;
     }
 
     public static PasswordChangeRequest Decode(ReadOnlyMemory<byte> encoded)
@@ -191,10 +178,10 @@ public sealed record PasswordChangeResult
     /// <summary>The original result message octets, excluding the status. Empty for a manually constructed result.</summary>
     public ReadOnlyMemory<byte> MessageBytes { get; }
 
-    public PasswordChangeResult(PasswordChangeStatus Status, string Message)
+    public PasswordChangeResult(PasswordChangeStatus status, string message)
     {
-        this.Status = Status;
-        this.Message = Message;
+        Status = status;
+        Message = message;
     }
 
     internal PasswordChangeResult(PasswordChangeStatus status, ReadOnlySpan<byte> messageBytes)
@@ -203,10 +190,10 @@ public sealed record PasswordChangeResult
         MessageBytes = messageBytes.ToArray();
     }
 
-    public void Deconstruct(out PasswordChangeStatus Status, out string Message)
+    public void Deconstruct(out PasswordChangeStatus status, out string message)
     {
-        Status = this.Status;
-        Message = this.Message;
+        status = Status;
+        message = Message;
     }
 
     public bool Equals(PasswordChangeResult? other) => other is not null &&
@@ -226,23 +213,13 @@ public sealed record PasswordChangeReply
     public int APREPLength { get; private init; }
 
     public PasswordChangeReply(
-        ApplicationReply? Application,
-        KerberosPrivateMessage? PrivateMessage,
-        KerberosErrorMessage? Error)
+        ApplicationReply? application,
+        KerberosPrivateMessage? privateMessage,
+        KerberosErrorMessage? error)
     {
-        this.Application = Application;
-        this.PrivateMessage = PrivateMessage;
-        this.Error = Error;
-    }
-
-    public void Deconstruct(
-        out ApplicationReply? Application,
-        out KerberosPrivateMessage? PrivateMessage,
-        out KerberosErrorMessage? Error)
-    {
-        Application = this.Application;
-        PrivateMessage = this.PrivateMessage;
-        Error = this.Error;
+        Application = application;
+        PrivateMessage = privateMessage;
+        Error = error;
     }
 
     public static PasswordChangeReply Decode(ReadOnlyMemory<byte> encoded)

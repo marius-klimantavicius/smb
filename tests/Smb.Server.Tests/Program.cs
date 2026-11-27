@@ -901,7 +901,7 @@ internal sealed class TwoStepAuthentication : IAuthenticator
         var step = ++_calls;
         return token.Span switch
         {
-            [1] when step == 1 => ValueTask.FromResult(new AcceptResult(OutputToken: [2])),
+            [1] when step == 1 => ValueTask.FromResult(new AcceptResult(outputToken: [2])),
             [3] when step == 2 => ValueTask.FromResult(new AcceptResult([4], new Identity("fixture"), _key)),
             _ => throw new LogonFailedException()
         };

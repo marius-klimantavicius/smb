@@ -12,24 +12,12 @@ public sealed record Ticket
     public PrincipalName Service { get; init; }
     public EncryptedData EncryptedPart { get; init; }
 
-    public Ticket(int Version, string Realm, PrincipalName Service, EncryptedData EncryptedPart)
+    public Ticket(int version, string realm, PrincipalName service, EncryptedData encryptedPart)
     {
-        this.Version = Version;
-        this.Realm = Realm;
-        this.Service = Service;
-        this.EncryptedPart = EncryptedPart;
-    }
-
-    public void Deconstruct(
-        out int Version,
-        out string Realm,
-        out PrincipalName Service,
-        out EncryptedData EncryptedPart)
-    {
-        Version = this.Version;
-        Realm = this.Realm;
-        Service = this.Service;
-        EncryptedPart = this.EncryptedPart;
+        Version = version;
+        Realm = realm;
+        Service = service;
+        EncryptedPart = encryptedPart;
     }
 
     public static Ticket Decode(ReadOnlyMemory<byte> encoding)
@@ -89,16 +77,10 @@ public sealed record TransitedEncoding
     public int Type { get; init; }
     public byte[] Contents { get; init; }
 
-    public TransitedEncoding(int Type, byte[] Contents)
+    public TransitedEncoding(int type, byte[] contents)
     {
-        this.Type = Type;
-        this.Contents = Contents;
-    }
-
-    public void Deconstruct(out int Type, out byte[] Contents)
-    {
-        Type = this.Type;
-        Contents = this.Contents;
+        Type = type;
+        Contents = contents;
     }
 
     public static TransitedEncoding Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
@@ -138,55 +120,29 @@ internal sealed record EncryptedTicketPart
     public IReadOnlyList<AuthorizationData> AuthorizationData { get; init; }
 
     public EncryptedTicketPart(
-        KerberosFlags Flags,
-        EncryptionKey Key,
-        string ClientRealm,
-        PrincipalName Client,
-        TransitedEncoding Transited,
-        DateTimeOffset AuthTime,
-        DateTimeOffset? StartTime,
-        DateTimeOffset EndTime,
-        DateTimeOffset? RenewUntil,
-        IReadOnlyList<HostAddress> Addresses,
-        IReadOnlyList<AuthorizationData> AuthorizationData)
+        KerberosFlags flags,
+        EncryptionKey key,
+        string clientRealm,
+        PrincipalName client,
+        TransitedEncoding transited,
+        DateTimeOffset authTime,
+        DateTimeOffset? startTime,
+        DateTimeOffset endTime,
+        DateTimeOffset? renewUntil,
+        IReadOnlyList<HostAddress> addresses,
+        IReadOnlyList<AuthorizationData> authorizationData)
     {
-        this.Flags = Flags;
-        this.Key = Key;
-        this.ClientRealm = ClientRealm;
-        this.Client = Client;
-        this.Transited = Transited;
-        this.AuthTime = AuthTime;
-        this.StartTime = StartTime;
-        this.EndTime = EndTime;
-        this.RenewUntil = RenewUntil;
-        this.Addresses = Addresses;
-        this.AuthorizationData = AuthorizationData;
-    }
-
-    public void Deconstruct(
-        out KerberosFlags Flags,
-        out EncryptionKey Key,
-        out string ClientRealm,
-        out PrincipalName Client,
-        out TransitedEncoding Transited,
-        out DateTimeOffset AuthTime,
-        out DateTimeOffset? StartTime,
-        out DateTimeOffset EndTime,
-        out DateTimeOffset? RenewUntil,
-        out IReadOnlyList<HostAddress> Addresses,
-        out IReadOnlyList<AuthorizationData> AuthorizationData)
-    {
-        Flags = this.Flags;
-        Key = this.Key;
-        ClientRealm = this.ClientRealm;
-        Client = this.Client;
-        Transited = this.Transited;
-        AuthTime = this.AuthTime;
-        StartTime = this.StartTime;
-        EndTime = this.EndTime;
-        RenewUntil = this.RenewUntil;
-        Addresses = this.Addresses;
-        AuthorizationData = this.AuthorizationData;
+        Flags = flags;
+        Key = key;
+        ClientRealm = clientRealm;
+        Client = client;
+        Transited = transited;
+        AuthTime = authTime;
+        StartTime = startTime;
+        EndTime = endTime;
+        RenewUntil = renewUntil;
+        Addresses = addresses;
+        AuthorizationData = authorizationData;
     }
 
     internal static EncryptedTicketPart Decode(ReadOnlyMemory<byte> encoding)
@@ -234,59 +190,31 @@ internal sealed record EncryptedTicketPart
         public AsnReader? AuthorizationData { get; init; }
 
         public WireFields(
-            KerberosFlags Flags,
-            EncryptionType KeyType,
-            ReadOnlyMemory<byte> KeyValue,
-            string ClientRealm,
-            PrincipalName Client,
-            TransitedEncoding Transited,
-            DateTimeOffset AuthTime,
-            DateTimeOffset? StartTime,
-            DateTimeOffset EndTime,
-            DateTimeOffset? RenewUntil,
-            IReadOnlyList<HostAddress>? Addresses,
-            AsnReader? AuthorizationData)
+            KerberosFlags flags,
+            EncryptionType keyType,
+            ReadOnlyMemory<byte> keyValue,
+            string clientRealm,
+            PrincipalName client,
+            TransitedEncoding transited,
+            DateTimeOffset authTime,
+            DateTimeOffset? startTime,
+            DateTimeOffset endTime,
+            DateTimeOffset? renewUntil,
+            IReadOnlyList<HostAddress>? addresses,
+            AsnReader? authorizationData)
         {
-            this.Flags = Flags;
-            this.KeyType = KeyType;
-            this.KeyValue = KeyValue;
-            this.ClientRealm = ClientRealm;
-            this.Client = Client;
-            this.Transited = Transited;
-            this.AuthTime = AuthTime;
-            this.StartTime = StartTime;
-            this.EndTime = EndTime;
-            this.RenewUntil = RenewUntil;
-            this.Addresses = Addresses;
-            this.AuthorizationData = AuthorizationData;
-        }
-
-        public void Deconstruct(
-            out KerberosFlags Flags,
-            out EncryptionType KeyType,
-            out ReadOnlyMemory<byte> KeyValue,
-            out string ClientRealm,
-            out PrincipalName Client,
-            out TransitedEncoding Transited,
-            out DateTimeOffset AuthTime,
-            out DateTimeOffset? StartTime,
-            out DateTimeOffset EndTime,
-            out DateTimeOffset? RenewUntil,
-            out IReadOnlyList<HostAddress>? Addresses,
-            out AsnReader? AuthorizationData)
-        {
-            Flags = this.Flags;
-            KeyType = this.KeyType;
-            KeyValue = this.KeyValue;
-            ClientRealm = this.ClientRealm;
-            Client = this.Client;
-            Transited = this.Transited;
-            AuthTime = this.AuthTime;
-            StartTime = this.StartTime;
-            EndTime = this.EndTime;
-            RenewUntil = this.RenewUntil;
-            Addresses = this.Addresses;
-            AuthorizationData = this.AuthorizationData;
+            Flags = flags;
+            KeyType = keyType;
+            KeyValue = keyValue;
+            ClientRealm = clientRealm;
+            Client = client;
+            Transited = transited;
+            AuthTime = authTime;
+            StartTime = startTime;
+            EndTime = endTime;
+            RenewUntil = renewUntil;
+            Addresses = addresses;
+            AuthorizationData = authorizationData;
         }
     }
 }
@@ -316,20 +244,12 @@ public sealed record KerberosAuthenticator
     /// <summary>Whether the authorization data field is present, including an empty sequence.</summary>
     public bool HasAuthorizationData => _authorizationData is not null;
 
-    public KerberosAuthenticator(string Realm, PrincipalName Client, DateTimeOffset Time, int Microseconds)
+    public KerberosAuthenticator(string realm, PrincipalName client, DateTimeOffset time, int microseconds)
     {
-        this.Realm = Realm;
-        this.Client = Client;
-        this.Time = Time;
-        this.Microseconds = Microseconds;
-    }
-
-    public void Deconstruct(out string Realm, out PrincipalName Client, out DateTimeOffset Time, out int Microseconds)
-    {
-        Realm = this.Realm;
-        Client = this.Client;
-        Time = this.Time;
-        Microseconds = this.Microseconds;
+        Realm = realm;
+        Client = client;
+        Time = time;
+        Microseconds = microseconds;
     }
 
     public static KerberosAuthenticator Create(string realm, PrincipalName principal, TimeProvider? clock = null)
@@ -415,24 +335,12 @@ public sealed record ApplicationRequest
     public Ticket Ticket { get; init; }
     public EncryptedData Authenticator { get; init; }
 
-    public ApplicationRequest(int Version, KerberosFlags Options, Ticket Ticket, EncryptedData Authenticator)
+    public ApplicationRequest(int version, KerberosFlags options, Ticket ticket, EncryptedData authenticator)
     {
-        this.Version = Version;
-        this.Options = Options;
-        this.Ticket = Ticket;
-        this.Authenticator = Authenticator;
-    }
-
-    public void Deconstruct(
-        out int Version,
-        out KerberosFlags Options,
-        out Ticket Ticket,
-        out EncryptedData Authenticator)
-    {
-        Version = this.Version;
-        Options = this.Options;
-        Ticket = this.Ticket;
-        Authenticator = this.Authenticator;
+        Version = version;
+        Options = options;
+        Ticket = ticket;
+        Authenticator = authenticator;
     }
 
     public static ApplicationRequest Decode(ReadOnlyMemory<byte> encoding)
@@ -495,16 +403,10 @@ public sealed record ApplicationReply
     public int Version { get; init; }
     public EncryptedData EncryptedPart { get; init; }
 
-    public ApplicationReply(int Version, EncryptedData EncryptedPart)
+    public ApplicationReply(int version, EncryptedData encryptedPart)
     {
-        this.Version = Version;
-        this.EncryptedPart = EncryptedPart;
-    }
-
-    public void Deconstruct(out int Version, out EncryptedData EncryptedPart)
-    {
-        Version = this.Version;
-        EncryptedPart = this.EncryptedPart;
+        Version = version;
+        EncryptedPart = encryptedPart;
     }
 
     public static ApplicationReply Decode(ReadOnlyMemory<byte> encoding)
@@ -536,16 +438,10 @@ public sealed record ApplicationReplyPart
     public EncryptionKey? Subkey { get; init; }
     public long? SequenceNumber { get; init; }
 
-    public ApplicationReplyPart(DateTimeOffset ClientTime, int ClientMicroseconds)
+    public ApplicationReplyPart(DateTimeOffset clientTime, int clientMicroseconds)
     {
-        this.ClientTime = ClientTime;
-        this.ClientMicroseconds = ClientMicroseconds;
-    }
-
-    public void Deconstruct(out DateTimeOffset ClientTime, out int ClientMicroseconds)
-    {
-        ClientTime = this.ClientTime;
-        ClientMicroseconds = this.ClientMicroseconds;
+        ClientTime = clientTime;
+        ClientMicroseconds = clientMicroseconds;
     }
 
     public static ApplicationReplyPart Decode(ReadOnlyMemory<byte> encoded)

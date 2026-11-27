@@ -135,18 +135,11 @@ internal readonly record struct ClientErrorResponse
     public uint ByteCount { get; init; }
     public ReadOnlyMemory<byte> Data { get; init; }
 
-    public ClientErrorResponse(byte ContextCount, uint ByteCount, ReadOnlyMemory<byte> Data)
+    public ClientErrorResponse(byte contextCount, uint byteCount, ReadOnlyMemory<byte> data)
     {
-        this.ContextCount = ContextCount;
-        this.ByteCount = ByteCount;
-        this.Data = Data;
-    }
-
-    public void Deconstruct(out byte ContextCount, out uint ByteCount, out ReadOnlyMemory<byte> Data)
-    {
-        ContextCount = this.ContextCount;
-        ByteCount = this.ByteCount;
-        Data = this.Data;
+        ContextCount = contextCount;
+        ByteCount = byteCount;
+        Data = data;
     }
 }
 
@@ -157,16 +150,10 @@ internal readonly record struct ClientErrorContext
 
     internal int Next => 8 + Align8(Data.Length);
 
-    public ClientErrorContext(uint Id, ReadOnlyMemory<byte> Data)
+    public ClientErrorContext(uint id, ReadOnlyMemory<byte> data)
     {
-        this.Id = Id;
-        this.Data = Data;
-    }
-
-    public void Deconstruct(out uint Id, out ReadOnlyMemory<byte> Data)
-    {
-        Id = this.Id;
-        Data = this.Data;
+        Id = id;
+        Data = data;
     }
 }
 
@@ -181,39 +168,21 @@ internal readonly record struct ClientLinkNames
     public string PrintName { get; init; }
 
     public ClientLinkNames(
-        ushort SubstituteNameOffset,
-        ushort SubstituteNameLength,
-        ushort PrintNameOffset,
-        ushort PrintNameLength,
-        uint Flags,
-        string SubstituteName,
-        string PrintName)
+        ushort substituteNameOffset,
+        ushort substituteNameLength,
+        ushort printNameOffset,
+        ushort printNameLength,
+        uint flags,
+        string substituteName,
+        string printName)
     {
-        this.SubstituteNameOffset = SubstituteNameOffset;
-        this.SubstituteNameLength = SubstituteNameLength;
-        this.PrintNameOffset = PrintNameOffset;
-        this.PrintNameLength = PrintNameLength;
-        this.Flags = Flags;
-        this.SubstituteName = SubstituteName;
-        this.PrintName = PrintName;
-    }
-
-    public void Deconstruct(
-        out ushort SubstituteNameOffset,
-        out ushort SubstituteNameLength,
-        out ushort PrintNameOffset,
-        out ushort PrintNameLength,
-        out uint Flags,
-        out string SubstituteName,
-        out string PrintName)
-    {
-        SubstituteNameOffset = this.SubstituteNameOffset;
-        SubstituteNameLength = this.SubstituteNameLength;
-        PrintNameOffset = this.PrintNameOffset;
-        PrintNameLength = this.PrintNameLength;
-        Flags = this.Flags;
-        SubstituteName = this.SubstituteName;
-        PrintName = this.PrintName;
+        SubstituteNameOffset = substituteNameOffset;
+        SubstituteNameLength = substituteNameLength;
+        PrintNameOffset = printNameOffset;
+        PrintNameLength = printNameLength;
+        Flags = flags;
+        SubstituteName = substituteName;
+        PrintName = printName;
     }
 }
 
@@ -227,35 +196,19 @@ internal readonly record struct ClientSymbolicLinkError
     public ClientLinkNames Names { get; init; }
 
     public ClientSymbolicLinkError(
-        uint SymbolicLinkLength,
-        uint SymbolicLinkErrorTag,
-        uint ReparseTag,
-        ushort ReparseDataLength,
-        ushort UnparsedPathLength,
-        ClientLinkNames Names)
+        uint symbolicLinkLength,
+        uint symbolicLinkErrorTag,
+        uint reparseTag,
+        ushort reparseDataLength,
+        ushort unparsedPathLength,
+        ClientLinkNames names)
     {
-        this.SymbolicLinkLength = SymbolicLinkLength;
-        this.SymbolicLinkErrorTag = SymbolicLinkErrorTag;
-        this.ReparseTag = ReparseTag;
-        this.ReparseDataLength = ReparseDataLength;
-        this.UnparsedPathLength = UnparsedPathLength;
-        this.Names = Names;
-    }
-
-    public void Deconstruct(
-        out uint SymbolicLinkLength,
-        out uint SymbolicLinkErrorTag,
-        out uint ReparseTag,
-        out ushort ReparseDataLength,
-        out ushort UnparsedPathLength,
-        out ClientLinkNames Names)
-    {
-        SymbolicLinkLength = this.SymbolicLinkLength;
-        SymbolicLinkErrorTag = this.SymbolicLinkErrorTag;
-        ReparseTag = this.ReparseTag;
-        ReparseDataLength = this.ReparseDataLength;
-        UnparsedPathLength = this.UnparsedPathLength;
-        Names = this.Names;
+        SymbolicLinkLength = symbolicLinkLength;
+        SymbolicLinkErrorTag = symbolicLinkErrorTag;
+        ReparseTag = reparseTag;
+        ReparseDataLength = reparseDataLength;
+        UnparsedPathLength = unparsedPathLength;
+        Names = names;
     }
 
     internal (string Parsed, string Unparsed) SplitPath(string path)

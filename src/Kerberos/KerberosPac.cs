@@ -13,16 +13,16 @@ public sealed record PacBuffer
     /// <summary>Gets the encoded byte offset from the beginning of the PAC. A manually constructed buffer defaults to zero.</summary>
     public ulong Offset { get; internal init; }
 
-    public PacBuffer(uint Type, ReadOnlyMemory<byte> Data)
+    public PacBuffer(uint type, ReadOnlyMemory<byte> data)
     {
-        this.Type = Type;
-        this.Data = Data;
+        Type = type;
+        Data = data;
     }
 
-    public void Deconstruct(out uint Type, out ReadOnlyMemory<byte> Data)
+    public void Deconstruct(out uint type, out ReadOnlyMemory<byte> data)
     {
-        Type = this.Type;
-        Data = this.Data;
+        type = Type;
+        data = Data;
     }
 
     // Preserve value equality for callers that construct a buffer from its type and data.
@@ -38,16 +38,16 @@ public sealed record PacClientInfo
     /// <summary>Gets the encoded client name length in bytes.</summary>
     public ushort NameLength { get; init; }
 
-    public PacClientInfo(long FileTime, string Name)
+    public PacClientInfo(long fileTime, string name)
     {
-        this.FileTime = FileTime;
-        this.Name = Name;
+        FileTime = fileTime;
+        Name = name;
     }
 
-    public void Deconstruct(out long FileTime, out string Name)
+    public void Deconstruct(out long fileTime, out string name)
     {
-        FileTime = this.FileTime;
-        Name = this.Name;
+        fileTime = FileTime;
+        name = Name;
     }
 }
 
@@ -69,18 +69,11 @@ public sealed record PacUpnDnsInfo
     /// <summary>Gets the byte offset of the DNS domain name from the start of this PAC buffer.</summary>
     public ushort DnsDomainNameOffset { get; init; }
 
-    public PacUpnDnsInfo(string Upn, string DnsDomain, uint Flags)
+    public PacUpnDnsInfo(string upn, string dnsDomain, uint flags)
     {
-        this.Upn = Upn;
-        this.DnsDomain = DnsDomain;
-        this.Flags = Flags;
-    }
-
-    public void Deconstruct(out string Upn, out string DnsDomain, out uint Flags)
-    {
-        Upn = this.Upn;
-        DnsDomain = this.DnsDomain;
-        Flags = this.Flags;
+        Upn = upn;
+        DnsDomain = dnsDomain;
+        Flags = flags;
     }
 }
 
@@ -92,27 +85,15 @@ public sealed record PacSignatureData
     public ReadOnlyMemory<byte> ZeroedBuffer { get; init; }
 
     public PacSignatureData(
-        uint SignatureType,
-        ReadOnlyMemory<byte> Signature,
-        ushort RodcIdentifier,
-        ReadOnlyMemory<byte> ZeroedBuffer)
+        uint signatureType,
+        ReadOnlyMemory<byte> signature,
+        ushort rodcIdentifier,
+        ReadOnlyMemory<byte> zeroedBuffer)
     {
-        this.SignatureType = SignatureType;
-        this.Signature = Signature;
-        this.RodcIdentifier = RodcIdentifier;
-        this.ZeroedBuffer = ZeroedBuffer;
-    }
-
-    public void Deconstruct(
-        out uint SignatureType,
-        out ReadOnlyMemory<byte> Signature,
-        out ushort RodcIdentifier,
-        out ReadOnlyMemory<byte> ZeroedBuffer)
-    {
-        SignatureType = this.SignatureType;
-        Signature = this.Signature;
-        RodcIdentifier = this.RodcIdentifier;
-        ZeroedBuffer = this.ZeroedBuffer;
+        SignatureType = signatureType;
+        Signature = signature;
+        RodcIdentifier = rodcIdentifier;
+        ZeroedBuffer = zeroedBuffer;
     }
 }
 public sealed record PacGroup
@@ -120,16 +101,10 @@ public sealed record PacGroup
     public uint RelativeId { get; init; }
     public uint Attributes { get; init; }
 
-    public PacGroup(uint RelativeId, uint Attributes)
+    public PacGroup(uint relativeId, uint attributes)
     {
-        this.RelativeId = RelativeId;
-        this.Attributes = Attributes;
-    }
-
-    public void Deconstruct(out uint RelativeId, out uint Attributes)
-    {
-        RelativeId = this.RelativeId;
-        Attributes = this.Attributes;
+        RelativeId = relativeId;
+        Attributes = attributes;
     }
 }
 public sealed record PacExtraSid
@@ -137,16 +112,10 @@ public sealed record PacExtraSid
     public string Sid { get; init; }
     public uint Attributes { get; init; }
 
-    public PacExtraSid(string Sid, uint Attributes)
+    public PacExtraSid(string sid, uint attributes)
     {
-        this.Sid = Sid;
-        this.Attributes = Attributes;
-    }
-
-    public void Deconstruct(out string Sid, out uint Attributes)
-    {
-        Sid = this.Sid;
-        Attributes = this.Attributes;
+        Sid = sid;
+        Attributes = attributes;
     }
 }
 
@@ -206,127 +175,65 @@ public sealed record PacLogonInfo
     public uint Reserved3 { get; init; }
 
     public PacLogonInfo(
-        long LogOnTime,
-        long LogOffTime,
-        long KickOffTime,
-        long PasswordLastSet,
-        long PasswordCanChange,
-        long PasswordMustChange,
-        string EffectiveName,
-        string FullName,
-        string LogonScript,
-        string ProfilePath,
-        string HomeDirectory,
-        string HomeDirectoryDrive,
-        ushort LogonCount,
-        ushort BadPasswordCount,
-        uint UserId,
-        uint PrimaryGroupId,
-        uint UserFlags,
-        string LogonServer,
-        string LogonDomainName,
-        string LogonDomainSid,
-        uint UserAccountControl,
-        uint SubAuthStatus,
-        long LastSuccessfulLogon,
-        long LastFailedLogon,
-        uint FailedLogonCount,
-        IReadOnlyList<PacGroup> Groups,
-        IReadOnlyList<PacExtraSid> ExtraSids,
-        string ResourceGroupDomainSid,
-        IReadOnlyList<PacGroup> ResourceGroups)
+        long logOnTime,
+        long logOffTime,
+        long kickOffTime,
+        long passwordLastSet,
+        long passwordCanChange,
+        long passwordMustChange,
+        string effectiveName,
+        string fullName,
+        string logonScript,
+        string profilePath,
+        string homeDirectory,
+        string homeDirectoryDrive,
+        ushort logonCount,
+        ushort badPasswordCount,
+        uint userId,
+        uint primaryGroupId,
+        uint userFlags,
+        string logonServer,
+        string logonDomainName,
+        string logonDomainSid,
+        uint userAccountControl,
+        uint subAuthStatus,
+        long lastSuccessfulLogon,
+        long lastFailedLogon,
+        uint failedLogonCount,
+        IReadOnlyList<PacGroup> groups,
+        IReadOnlyList<PacExtraSid> extraSids,
+        string resourceGroupDomainSid,
+        IReadOnlyList<PacGroup> resourceGroups)
     {
-        this.LogOnTime = LogOnTime;
-        this.LogOffTime = LogOffTime;
-        this.KickOffTime = KickOffTime;
-        this.PasswordLastSet = PasswordLastSet;
-        this.PasswordCanChange = PasswordCanChange;
-        this.PasswordMustChange = PasswordMustChange;
-        this.EffectiveName = EffectiveName;
-        this.FullName = FullName;
-        this.LogonScript = LogonScript;
-        this.ProfilePath = ProfilePath;
-        this.HomeDirectory = HomeDirectory;
-        this.HomeDirectoryDrive = HomeDirectoryDrive;
-        this.LogonCount = LogonCount;
-        this.BadPasswordCount = BadPasswordCount;
-        this.UserId = UserId;
-        this.PrimaryGroupId = PrimaryGroupId;
-        this.UserFlags = UserFlags;
-        this.LogonServer = LogonServer;
-        this.LogonDomainName = LogonDomainName;
-        this.LogonDomainSid = LogonDomainSid;
-        this.UserAccountControl = UserAccountControl;
-        this.SubAuthStatus = SubAuthStatus;
-        this.LastSuccessfulLogon = LastSuccessfulLogon;
-        this.LastFailedLogon = LastFailedLogon;
-        this.FailedLogonCount = FailedLogonCount;
-        this.Groups = Groups;
-        this.ExtraSids = ExtraSids;
-        this.ResourceGroupDomainSid = ResourceGroupDomainSid;
-        this.ResourceGroups = ResourceGroups;
-    }
-
-    public void Deconstruct(
-        out long LogOnTime,
-        out long LogOffTime,
-        out long KickOffTime,
-        out long PasswordLastSet,
-        out long PasswordCanChange,
-        out long PasswordMustChange,
-        out string EffectiveName,
-        out string FullName,
-        out string LogonScript,
-        out string ProfilePath,
-        out string HomeDirectory,
-        out string HomeDirectoryDrive,
-        out ushort LogonCount,
-        out ushort BadPasswordCount,
-        out uint UserId,
-        out uint PrimaryGroupId,
-        out uint UserFlags,
-        out string LogonServer,
-        out string LogonDomainName,
-        out string LogonDomainSid,
-        out uint UserAccountControl,
-        out uint SubAuthStatus,
-        out long LastSuccessfulLogon,
-        out long LastFailedLogon,
-        out uint FailedLogonCount,
-        out IReadOnlyList<PacGroup> Groups,
-        out IReadOnlyList<PacExtraSid> ExtraSids,
-        out string ResourceGroupDomainSid,
-        out IReadOnlyList<PacGroup> ResourceGroups)
-    {
-        LogOnTime = this.LogOnTime;
-        LogOffTime = this.LogOffTime;
-        KickOffTime = this.KickOffTime;
-        PasswordLastSet = this.PasswordLastSet;
-        PasswordCanChange = this.PasswordCanChange;
-        PasswordMustChange = this.PasswordMustChange;
-        EffectiveName = this.EffectiveName;
-        FullName = this.FullName;
-        LogonScript = this.LogonScript;
-        ProfilePath = this.ProfilePath;
-        HomeDirectory = this.HomeDirectory;
-        HomeDirectoryDrive = this.HomeDirectoryDrive;
-        LogonCount = this.LogonCount;
-        BadPasswordCount = this.BadPasswordCount;
-        UserId = this.UserId;
-        PrimaryGroupId = this.PrimaryGroupId;
-        UserFlags = this.UserFlags;
-        LogonServer = this.LogonServer;
-        LogonDomainName = this.LogonDomainName;
-        LogonDomainSid = this.LogonDomainSid;
-        UserAccountControl = this.UserAccountControl;
-        SubAuthStatus = this.SubAuthStatus;
-        LastSuccessfulLogon = this.LastSuccessfulLogon;
-        LastFailedLogon = this.LastFailedLogon;
-        FailedLogonCount = this.FailedLogonCount;
-        Groups = this.Groups;
-        ExtraSids = this.ExtraSids;
-        ResourceGroupDomainSid = this.ResourceGroupDomainSid;
-        ResourceGroups = this.ResourceGroups;
+        LogOnTime = logOnTime;
+        LogOffTime = logOffTime;
+        KickOffTime = kickOffTime;
+        PasswordLastSet = passwordLastSet;
+        PasswordCanChange = passwordCanChange;
+        PasswordMustChange = passwordMustChange;
+        EffectiveName = effectiveName;
+        FullName = fullName;
+        LogonScript = logonScript;
+        ProfilePath = profilePath;
+        HomeDirectory = homeDirectory;
+        HomeDirectoryDrive = homeDirectoryDrive;
+        LogonCount = logonCount;
+        BadPasswordCount = badPasswordCount;
+        UserId = userId;
+        PrimaryGroupId = primaryGroupId;
+        UserFlags = userFlags;
+        LogonServer = logonServer;
+        LogonDomainName = logonDomainName;
+        LogonDomainSid = logonDomainSid;
+        UserAccountControl = userAccountControl;
+        SubAuthStatus = subAuthStatus;
+        LastSuccessfulLogon = lastSuccessfulLogon;
+        LastFailedLogon = lastFailedLogon;
+        FailedLogonCount = failedLogonCount;
+        Groups = groups;
+        ExtraSids = extraSids;
+        ResourceGroupDomainSid = resourceGroupDomainSid;
+        ResourceGroups = resourceGroups;
     }
 
     public IReadOnlyList<string> GetGroupSids()
@@ -764,26 +671,14 @@ public sealed record VerifiedKerberosPac
     public PacClaims? DeviceClaims { get; init; }
 
     public VerifiedKerberosPac(
-        PacLogonInfo Logon,
-        PacClientInfo Client,
-        PacUpnDnsInfo? UpnDns,
-        IReadOnlyList<string> GroupSids)
+        PacLogonInfo logon,
+        PacClientInfo client,
+        PacUpnDnsInfo? upnDns,
+        IReadOnlyList<string> groupSids)
     {
-        this.Logon = Logon;
-        this.Client = Client;
-        this.UpnDns = UpnDns;
-        this.GroupSids = GroupSids;
-    }
-
-    public void Deconstruct(
-        out PacLogonInfo Logon,
-        out PacClientInfo Client,
-        out PacUpnDnsInfo? UpnDns,
-        out IReadOnlyList<string> GroupSids)
-    {
-        Logon = this.Logon;
-        Client = this.Client;
-        UpnDns = this.UpnDns;
-        GroupSids = this.GroupSids;
+        Logon = logon;
+        Client = client;
+        UpnDns = upnDns;
+        GroupSids = groupSids;
     }
 }

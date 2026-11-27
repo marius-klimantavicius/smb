@@ -38,35 +38,19 @@ public sealed record KerberosAcceptance
     public KerberosAuthenticatorMetadata? Authenticator { get; init; }
 
     public KerberosAcceptance(
-        string Username,
-        string Realm,
-        byte[] SessionKey,
-        byte[] OutputToken,
-        IReadOnlyList<string> Groups,
-        DateTimeOffset ValidUntil)
+        string username,
+        string realm,
+        byte[] sessionKey,
+        byte[] outputToken,
+        IReadOnlyList<string> groups,
+        DateTimeOffset validUntil)
     {
-        this.Username = Username;
-        this.Realm = Realm;
-        this.SessionKey = SessionKey;
-        this.OutputToken = OutputToken;
-        this.Groups = Groups;
-        this.ValidUntil = ValidUntil;
-    }
-
-    public void Deconstruct(
-        out string Username,
-        out string Realm,
-        out byte[] SessionKey,
-        out byte[] OutputToken,
-        out IReadOnlyList<string> Groups,
-        out DateTimeOffset ValidUntil)
-    {
-        Username = this.Username;
-        Realm = this.Realm;
-        SessionKey = this.SessionKey;
-        OutputToken = this.OutputToken;
-        Groups = this.Groups;
-        ValidUntil = this.ValidUntil;
+        Username = username;
+        Realm = realm;
+        SessionKey = sessionKey;
+        OutputToken = outputToken;
+        Groups = groups;
+        ValidUntil = validUntil;
     }
 }
 
@@ -91,63 +75,33 @@ public sealed record KerberosTicketMetadata
     public DateTimeOffset StartTime => EncodedStartTime ?? AuthTime;
 
     public KerberosTicketMetadata(
-        int Version,
-        string Realm,
-        PrincipalName Service,
-        string ClientRealm,
-        PrincipalName Client,
-        KerberosFlags Flags,
-        TransitedEncoding Transited,
-        DateTimeOffset AuthTime,
-        DateTimeOffset? EncodedStartTime,
-        DateTimeOffset EndTime,
-        DateTimeOffset? RenewUntil,
-        IReadOnlyList<HostAddress> Addresses,
-        IReadOnlyList<int> AuthorizationDataTypes)
+        int version,
+        string realm,
+        PrincipalName service,
+        string clientRealm,
+        PrincipalName client,
+        KerberosFlags flags,
+        TransitedEncoding transited,
+        DateTimeOffset authTime,
+        DateTimeOffset? encodedStartTime,
+        DateTimeOffset endTime,
+        DateTimeOffset? renewUntil,
+        IReadOnlyList<HostAddress> addresses,
+        IReadOnlyList<int> authorizationDataTypes)
     {
-        this.Version = Version;
-        this.Realm = Realm;
-        this.Service = Service;
-        this.ClientRealm = ClientRealm;
-        this.Client = Client;
-        this.Flags = Flags;
-        this.Transited = Transited;
-        this.AuthTime = AuthTime;
-        this.EncodedStartTime = EncodedStartTime;
-        this.EndTime = EndTime;
-        this.RenewUntil = RenewUntil;
-        this.Addresses = Addresses;
-        this.AuthorizationDataTypes = AuthorizationDataTypes;
-    }
-
-    public void Deconstruct(
-        out int Version,
-        out string Realm,
-        out PrincipalName Service,
-        out string ClientRealm,
-        out PrincipalName Client,
-        out KerberosFlags Flags,
-        out TransitedEncoding Transited,
-        out DateTimeOffset AuthTime,
-        out DateTimeOffset? EncodedStartTime,
-        out DateTimeOffset EndTime,
-        out DateTimeOffset? RenewUntil,
-        out IReadOnlyList<HostAddress> Addresses,
-        out IReadOnlyList<int> AuthorizationDataTypes)
-    {
-        Version = this.Version;
-        Realm = this.Realm;
-        Service = this.Service;
-        ClientRealm = this.ClientRealm;
-        Client = this.Client;
-        Flags = this.Flags;
-        Transited = this.Transited;
-        AuthTime = this.AuthTime;
-        EncodedStartTime = this.EncodedStartTime;
-        EndTime = this.EndTime;
-        RenewUntil = this.RenewUntil;
-        Addresses = this.Addresses;
-        AuthorizationDataTypes = this.AuthorizationDataTypes;
+        Version = version;
+        Realm = realm;
+        Service = service;
+        ClientRealm = clientRealm;
+        Client = client;
+        Flags = flags;
+        Transited = transited;
+        AuthTime = authTime;
+        EncodedStartTime = encodedStartTime;
+        EndTime = endTime;
+        RenewUntil = renewUntil;
+        Addresses = addresses;
+        AuthorizationDataTypes = authorizationDataTypes;
     }
 }
 
@@ -166,51 +120,27 @@ public sealed record KerberosAuthenticatorMetadata
     public IReadOnlyList<int> AuthorizationDataTypes { get; init; }
 
     public KerberosAuthenticatorMetadata(
-        int Version,
-        string Realm,
-        PrincipalName Client,
-        DateTimeOffset Time,
-        int Microseconds,
-        long SequenceNumber,
-        int? ChecksumType,
-        EncryptionType? SubkeyType,
-        bool HasAuthorizationData,
-        IReadOnlyList<int> AuthorizationDataTypes)
+        int version,
+        string realm,
+        PrincipalName client,
+        DateTimeOffset time,
+        int microseconds,
+        long sequenceNumber,
+        int? checksumType,
+        EncryptionType? subkeyType,
+        bool hasAuthorizationData,
+        IReadOnlyList<int> authorizationDataTypes)
     {
-        this.Version = Version;
-        this.Realm = Realm;
-        this.Client = Client;
-        this.Time = Time;
-        this.Microseconds = Microseconds;
-        this.SequenceNumber = SequenceNumber;
-        this.ChecksumType = ChecksumType;
-        this.SubkeyType = SubkeyType;
-        this.HasAuthorizationData = HasAuthorizationData;
-        this.AuthorizationDataTypes = AuthorizationDataTypes;
-    }
-
-    public void Deconstruct(
-        out int Version,
-        out string Realm,
-        out PrincipalName Client,
-        out DateTimeOffset Time,
-        out int Microseconds,
-        out long SequenceNumber,
-        out int? ChecksumType,
-        out EncryptionType? SubkeyType,
-        out bool HasAuthorizationData,
-        out IReadOnlyList<int> AuthorizationDataTypes)
-    {
-        Version = this.Version;
-        Realm = this.Realm;
-        Client = this.Client;
-        Time = this.Time;
-        Microseconds = this.Microseconds;
-        SequenceNumber = this.SequenceNumber;
-        ChecksumType = this.ChecksumType;
-        SubkeyType = this.SubkeyType;
-        HasAuthorizationData = this.HasAuthorizationData;
-        AuthorizationDataTypes = this.AuthorizationDataTypes;
+        Version = version;
+        Realm = realm;
+        Client = client;
+        Time = time;
+        Microseconds = microseconds;
+        SequenceNumber = sequenceNumber;
+        ChecksumType = checksumType;
+        SubkeyType = subkeyType;
+        HasAuthorizationData = hasAuthorizationData;
+        AuthorizationDataTypes = authorizationDataTypes;
     }
 }
 

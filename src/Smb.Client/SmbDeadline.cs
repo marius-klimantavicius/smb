@@ -110,16 +110,10 @@ internal readonly record struct OperationCancellation
 
     internal bool IsTimeout => Signal?.IsTimeout == true;
 
-    public OperationCancellation(CancellationToken Token, CancellationSignal? Signal = null)
+    public OperationCancellation(CancellationToken token, CancellationSignal? signal = null)
     {
-        this.Token = Token;
-        this.Signal = Signal;
-    }
-
-    public void Deconstruct(out CancellationToken Token, out CancellationSignal? Signal)
-    {
-        Token = this.Token;
-        Signal = this.Signal;
+        Token = token;
+        Signal = signal;
     }
 
     public static implicit operator OperationCancellation(CancellationToken token) => new OperationCancellation(token);

@@ -177,9 +177,9 @@ internal sealed class ClientConnection : IAsyncDisposable
                 if (payloadSize > payloadLimit)
                     LimitPayloadToCharge(command, packet, payloadLimit);
 
-                var header = new ClientRequestHeader(command, CreditCharge: charge,
-                    Credit: _credits.Request(requestCredits == 0 ? charge : requestCredits),
-                    MessageId: _nextMessageId, TreeId: treeId, SessionId: SessionId);
+                var header = new ClientRequestHeader(command, creditCharge: charge,
+                    credit: _credits.Request(requestCredits == 0 ? charge : requestCredits),
+                    messageId: _nextMessageId, treeId: treeId, sessionId: SessionId);
                 header.EncodeAt(packet);
                 toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
 
@@ -646,7 +646,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             {
                 // The pipe frame can be released as soon as this method returns.
                 Completion.TrySetResult(new ClientResponse(header, ownsPacket ? packet : packet.ToArray(),
-                    BorrowedCredits: _borrowedCredits));
+                    borrowedCredits: _borrowedCredits));
             }
         }
     }

@@ -11,19 +11,19 @@ public readonly record struct SmbMatchResult
     public SmbBadPatternException? Error { get; init; }
 
     /// <summary>The outcome of matching a name against a shell pattern.</summary>
-    /// <param name="Matched">Whether the pattern matched the entire name. False on a syntax error.</param>
-    /// <param name="Error"><see cref="SmbErrors.BadPattern"/> if matching encountered a malformed class,
+    /// <param name="matched">Whether the pattern matched the entire name. False on a syntax error.</param>
+    /// <param name="error"><see cref="SmbErrors.BadPattern"/> if matching encountered a malformed class,
     /// or <see langword="null"/> if matching completed without a syntax error.</param>
-    public SmbMatchResult(bool Matched, SmbBadPatternException? Error)
+    public SmbMatchResult(bool matched, SmbBadPatternException? error)
     {
-        this.Matched = Matched;
-        this.Error = Error;
+        Matched = matched;
+        Error = error;
     }
 
-    public void Deconstruct(out bool Matched, out SmbBadPatternException? Error)
+    public void Deconstruct(out bool matched, out SmbBadPatternException? error)
     {
-        Matched = this.Matched;
-        Error = this.Error;
+        matched = Matched;
+        error = Error;
     }
 
     internal bool GetMatchOrThrow()

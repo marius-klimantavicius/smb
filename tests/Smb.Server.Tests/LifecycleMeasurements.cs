@@ -235,7 +235,7 @@ internal static partial class LifecycleMeasurements
             if (!slowWriter)
             {
                 var pending = await peer.NotifyAsync(id);
-                return new LifecycleClient(peer, stream, port, NotificationId: pending.Header.AsyncId, Directory: id);
+                return new LifecycleClient(peer, stream, port, notificationId: pending.Header.AsyncId, directory: id);
             }
 
             var request = peer.Build(CmdWrite, Peer.WriteBody(id, data));
@@ -274,16 +274,10 @@ internal static partial class LifecycleMeasurements
         public long ManagedBytes { get; init; }
         public int? SocketDescriptors { get; init; }
 
-        public Snapshot(long ManagedBytes, int? SocketDescriptors)
+        public Snapshot(long managedBytes, int? socketDescriptors)
         {
-            this.ManagedBytes = ManagedBytes;
-            this.SocketDescriptors = SocketDescriptors;
-        }
-
-        public void Deconstruct(out long ManagedBytes, out int? SocketDescriptors)
-        {
-            ManagedBytes = this.ManagedBytes;
-            SocketDescriptors = this.SocketDescriptors;
+            ManagedBytes = managedBytes;
+            SocketDescriptors = socketDescriptors;
         }
     }
 
@@ -296,31 +290,31 @@ internal static partial class LifecycleMeasurements
         public OperationEvidence? Operations { get; init; }
 
         public BatchResult(
-            Snapshot Loaded,
-            int Open,
-            int Drained,
-            List<WeakReference> Tracked,
-            OperationEvidence? Operations)
+            Snapshot loaded,
+            int open,
+            int drained,
+            List<WeakReference> tracked,
+            OperationEvidence? operations)
         {
-            this.Loaded = Loaded;
-            this.Open = Open;
-            this.Drained = Drained;
-            this.Tracked = Tracked;
-            this.Operations = Operations;
+            Loaded = loaded;
+            Open = open;
+            Drained = drained;
+            Tracked = tracked;
+            Operations = operations;
         }
 
         public void Deconstruct(
-            out Snapshot Loaded,
-            out int Open,
-            out int Drained,
-            out List<WeakReference> Tracked,
-            out OperationEvidence? Operations)
+            out Snapshot loaded,
+            out int open,
+            out int drained,
+            out List<WeakReference> tracked,
+            out OperationEvidence? operations)
         {
-            Loaded = this.Loaded;
-            Open = this.Open;
-            Drained = this.Drained;
-            Tracked = this.Tracked;
-            Operations = this.Operations;
+            loaded = Loaded;
+            open = Open;
+            drained = Drained;
+            tracked = Tracked;
+            operations = Operations;
         }
     }
 
@@ -334,35 +328,19 @@ internal static partial class LifecycleMeasurements
         public WireId Directory { get; init; }
 
         public LifecycleClient(
-            Peer Peer,
-            Stream Stream,
-            int Port,
-            ReadOnlyMemory<byte>? Remainder = null,
-            ulong NotificationId = 0,
-            WireId Directory = default)
+            Peer peer,
+            Stream stream,
+            int port,
+            ReadOnlyMemory<byte>? remainder = null,
+            ulong notificationId = 0,
+            WireId directory = default)
         {
-            this.Peer = Peer;
-            this.Stream = Stream;
-            this.Port = Port;
-            this.Remainder = Remainder;
-            this.NotificationId = NotificationId;
-            this.Directory = Directory;
-        }
-
-        public void Deconstruct(
-            out Peer Peer,
-            out Stream Stream,
-            out int Port,
-            out ReadOnlyMemory<byte>? Remainder,
-            out ulong NotificationId,
-            out WireId Directory)
-        {
-            Peer = this.Peer;
-            Stream = this.Stream;
-            Port = this.Port;
-            Remainder = this.Remainder;
-            NotificationId = this.NotificationId;
-            Directory = this.Directory;
+            Peer = peer;
+            Stream = stream;
+            Port = port;
+            Remainder = remainder;
+            NotificationId = notificationId;
+            Directory = directory;
         }
     }
 

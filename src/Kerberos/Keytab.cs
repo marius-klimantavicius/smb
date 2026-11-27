@@ -19,36 +19,20 @@ public sealed record KeytabEntry
     public string QualifiedPrincipalName => $"{Principal}@{Realm}";
 
     public KeytabEntry(
-        PrincipalName Principal,
-        string Realm,
-        DateTimeOffset Timestamp,
-        byte ShortKeyVersion,
-        uint KeyVersion,
-        EncryptionKey Key)
+        PrincipalName principal,
+        string realm,
+        DateTimeOffset timestamp,
+        byte shortKeyVersion,
+        uint keyVersion,
+        EncryptionKey key)
     {
-        this.Principal = Principal;
-        this.Realm = Realm;
-        this.Timestamp = Timestamp;
-        this.ShortKeyVersion = ShortKeyVersion;
-        this.KeyVersion = KeyVersion;
-        this.Key = Key;
-        this.PrincipalComponentCount = unchecked((short)Principal.Components.Count);
-    }
-
-    public void Deconstruct(
-        out PrincipalName Principal,
-        out string Realm,
-        out DateTimeOffset Timestamp,
-        out byte ShortKeyVersion,
-        out uint KeyVersion,
-        out EncryptionKey Key)
-    {
-        Principal = this.Principal;
-        Realm = this.Realm;
-        Timestamp = this.Timestamp;
-        ShortKeyVersion = this.ShortKeyVersion;
-        KeyVersion = this.KeyVersion;
-        Key = this.Key;
+        Principal = principal;
+        Realm = realm;
+        Timestamp = timestamp;
+        ShortKeyVersion = shortKeyVersion;
+        KeyVersion = keyVersion;
+        Key = key;
+        this.PrincipalComponentCount = unchecked((short)principal.Components.Count);
     }
 }
 

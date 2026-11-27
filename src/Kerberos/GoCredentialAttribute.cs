@@ -12,16 +12,10 @@ public sealed record GoCredentialAttributeField
     public string Name { get; init; }
     public GoCredentialAttributeType Type { get; init; }
 
-    public GoCredentialAttributeField(string Name, GoCredentialAttributeType Type)
+    public GoCredentialAttributeField(string name, GoCredentialAttributeType type)
     {
-        this.Name = Name;
-        this.Type = Type;
-    }
-
-    public void Deconstruct(out string Name, out GoCredentialAttributeType Type)
-    {
-        Name = this.Name;
-        Type = this.Type;
+        Name = name;
+        Type = type;
     }
 }
 
@@ -98,18 +92,11 @@ public sealed record GoCredentialAttribute
     public GoCredentialAttributeType Type { get; init; }
     public object Value { get; init; }
 
-    public GoCredentialAttribute(string RegistrationName, GoCredentialAttributeType Type, object Value)
+    public GoCredentialAttribute(string registrationName, GoCredentialAttributeType type, object value)
     {
-        this.RegistrationName = RegistrationName;
-        this.Type = Type;
-        this.Value = Value;
-    }
-
-    public void Deconstruct(out string RegistrationName, out GoCredentialAttributeType Type, out object Value)
-    {
-        RegistrationName = this.RegistrationName;
-        Type = this.Type;
-        Value = this.Value;
+        RegistrationName = registrationName;
+        Type = type;
+        Value = value;
     }
 }
 

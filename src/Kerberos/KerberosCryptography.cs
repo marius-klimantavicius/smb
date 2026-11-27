@@ -33,47 +33,25 @@ public sealed record EncryptionProfile : IEncryptionType
     public string DefaultParameters => DefaultIterations == 0 ? string.Empty : DefaultIterations.ToString("x8");
 
     public EncryptionProfile(
-        EncryptionType Type,
-        string Name,
-        int KeySize,
-        int SeedSize,
-        int ConfounderSize,
-        int ChecksumSize,
-        int ChecksumType,
-        HashAlgorithmName Hash,
-        int DefaultIterations)
+        EncryptionType type,
+        string name,
+        int keySize,
+        int seedSize,
+        int confounderSize,
+        int checksumSize,
+        int checksumType,
+        HashAlgorithmName hash,
+        int defaultIterations)
     {
-        this.Type = Type;
-        this.Name = Name;
-        this.KeySize = KeySize;
-        this.SeedSize = SeedSize;
-        this.ConfounderSize = ConfounderSize;
-        this.ChecksumSize = ChecksumSize;
-        this.ChecksumType = ChecksumType;
-        this.Hash = Hash;
-        this.DefaultIterations = DefaultIterations;
-    }
-
-    public void Deconstruct(
-        out EncryptionType Type,
-        out string Name,
-        out int KeySize,
-        out int SeedSize,
-        out int ConfounderSize,
-        out int ChecksumSize,
-        out int ChecksumType,
-        out HashAlgorithmName Hash,
-        out int DefaultIterations)
-    {
-        Type = this.Type;
-        Name = this.Name;
-        KeySize = this.KeySize;
-        SeedSize = this.SeedSize;
-        ConfounderSize = this.ConfounderSize;
-        ChecksumSize = this.ChecksumSize;
-        ChecksumType = this.ChecksumType;
-        Hash = this.Hash;
-        DefaultIterations = this.DefaultIterations;
+        Type = type;
+        Name = name;
+        KeySize = keySize;
+        SeedSize = seedSize;
+        ConfounderSize = confounderSize;
+        ChecksumSize = checksumSize;
+        ChecksumType = checksumType;
+        Hash = hash;
+        DefaultIterations = defaultIterations;
     }
 
     public byte[] StringToKey(string password, string salt, string? parameters = null)

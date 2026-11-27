@@ -10,17 +10,11 @@ public readonly record struct SmbReadLinkResult
     public SmbPathException? Error { get; init; }
 
     /// <summary>The target and path error from reading a symbolic link.</summary>
-    /// <param name="Target">The link target on success, or an empty string on failure.</param>
-    /// <param name="Error">The path error, or <see langword="null"/> on success.</param>
-    public SmbReadLinkResult(string Target, SmbPathException? Error)
+    /// <param name="target">The link target on success, or an empty string on failure.</param>
+    /// <param name="error">The path error, or <see langword="null"/> on success.</param>
+    public SmbReadLinkResult(string target, SmbPathException? error)
     {
-        this.Target = Target;
-        this.Error = Error;
-    }
-
-    public void Deconstruct(out string Target, out SmbPathException? Error)
-    {
-        Target = this.Target;
-        Error = this.Error;
+        Target = target;
+        Error = error;
     }
 }

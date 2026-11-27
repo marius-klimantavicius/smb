@@ -49,18 +49,11 @@ public sealed record GssMicToken
     public ulong SequenceNumber { get; init; }
     public byte[] Checksum { get; init; }
 
-    public GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte[] Checksum)
+    public GssMicToken(GssTokenFlags flags, ulong sequenceNumber, byte[] checksum)
     {
-        this.Flags = Flags;
-        this.SequenceNumber = SequenceNumber;
-        this.Checksum = Checksum;
-    }
-
-    public void Deconstruct(out GssTokenFlags Flags, out ulong SequenceNumber, out byte[] Checksum)
-    {
-        Flags = this.Flags;
-        SequenceNumber = this.SequenceNumber;
-        Checksum = this.Checksum;
+        Flags = flags;
+        SequenceNumber = sequenceNumber;
+        Checksum = checksum;
     }
 
     public static GssMicToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SIGN,
@@ -126,31 +119,17 @@ public sealed record GssWrapToken
     public int ChecksumLength => Checksum?.Length ?? 0;
 
     public GssWrapToken(
-        GssTokenFlags Flags,
-        ushort RotationCount,
-        ulong SequenceNumber,
-        byte[] Payload,
-        byte[] Checksum)
+        GssTokenFlags flags,
+        ushort rotationCount,
+        ulong sequenceNumber,
+        byte[] payload,
+        byte[] checksum)
     {
-        this.Flags = Flags;
-        this.RotationCount = RotationCount;
-        this.SequenceNumber = SequenceNumber;
-        this.Payload = Payload;
-        this.Checksum = Checksum;
-    }
-
-    public void Deconstruct(
-        out GssTokenFlags Flags,
-        out ushort RotationCount,
-        out ulong SequenceNumber,
-        out byte[] Payload,
-        out byte[] Checksum)
-    {
-        Flags = this.Flags;
-        RotationCount = this.RotationCount;
-        SequenceNumber = this.SequenceNumber;
-        Payload = this.Payload;
-        Checksum = this.Checksum;
+        Flags = flags;
+        RotationCount = rotationCount;
+        SequenceNumber = sequenceNumber;
+        Payload = payload;
+        Checksum = checksum;
     }
 
     public static GssWrapToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SEAL,

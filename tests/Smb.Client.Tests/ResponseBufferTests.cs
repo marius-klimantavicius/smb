@@ -1272,16 +1272,10 @@ internal static partial class ResponseBufferTests
 
         internal ReadOnlyMemory<byte> Body => Packet[HeaderSize..];
 
-        public Message(Header Header, ReadOnlyMemory<byte> Packet)
+        public Message(Header header, ReadOnlyMemory<byte> packet)
         {
-            this.Header = Header;
-            this.Packet = Packet;
-        }
-
-        public void Deconstruct(out Header Header, out ReadOnlyMemory<byte> Packet)
-        {
-            Header = this.Header;
-            Packet = this.Packet;
+            Header = header;
+            Packet = packet;
         }
     }
 

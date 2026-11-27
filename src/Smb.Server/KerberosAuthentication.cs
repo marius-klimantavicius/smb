@@ -50,7 +50,7 @@ public static class KerberosAuthentication
 
             _established = true;
             return ValueTask.FromResult(new AcceptResult(result.OutputToken,
-                new Identity(result.Username, result.Realm, Groups: result.Groups), sessionKey));
+                new Identity(result.Username, result.Realm, groups: result.Groups), sessionKey));
         }
     }
 }

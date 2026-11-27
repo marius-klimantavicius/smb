@@ -23,7 +23,7 @@ public static class SpnegoToken
         EncodeInitial(mechanisms, mechanismToken is { Length: > 0 } ? mechanismToken : null);
 
     public static byte[] EncodeNegTokenInit2(IReadOnlyList<string> mechanisms) =>
-        EncodeInitial(new SpnegoInitialToken(mechanisms, NegotiationHints: DefaultNegotiationHints.ToArray()), true);
+        EncodeInitial(new SpnegoInitialToken(mechanisms, negotiationHints: DefaultNegotiationHints.ToArray()), true);
 
     public static byte[] EncodeNegTokenInit(SpnegoInitialToken token) => EncodeInitial(token, false);
 
@@ -42,7 +42,7 @@ public static class SpnegoToken
     public static SpnegoResponse DecodeNegTokenResp(ReadOnlyMemory<byte> token) => DecodeResponse(token);
 
     internal static byte[] EncodeInitial(IReadOnlyList<string> mechanisms, byte[]? mechanismToken) =>
-        EncodeInitial(new SpnegoInitialToken(mechanisms, MechanismToken: mechanismToken), false);
+        EncodeInitial(new SpnegoInitialToken(mechanisms, mechanismToken: mechanismToken), false);
 
     internal static byte[] EncodeResponse(
         SpnegoState? state,
@@ -270,35 +270,19 @@ public sealed record SpnegoInitialToken
     public byte[]? NegotiationHints { get; init; }
 
     public SpnegoInitialToken(
-        IReadOnlyList<string> Mechanisms,
-        byte[]? RequestFlags = null,
-        int RequestFlagsUnusedBits = 0,
-        byte[]? MechanismToken = null,
-        byte[]? MechanismListMic = null,
-        byte[]? NegotiationHints = null)
+        IReadOnlyList<string> mechanisms,
+        byte[]? requestFlags = null,
+        int requestFlagsUnusedBits = 0,
+        byte[]? mechanismToken = null,
+        byte[]? mechanismListMic = null,
+        byte[]? negotiationHints = null)
     {
-        this.Mechanisms = Mechanisms;
-        this.RequestFlags = RequestFlags;
-        this.RequestFlagsUnusedBits = RequestFlagsUnusedBits;
-        this.MechanismToken = MechanismToken;
-        this.MechanismListMic = MechanismListMic;
-        this.NegotiationHints = NegotiationHints;
-    }
-
-    public void Deconstruct(
-        out IReadOnlyList<string> Mechanisms,
-        out byte[]? RequestFlags,
-        out int RequestFlagsUnusedBits,
-        out byte[]? MechanismToken,
-        out byte[]? MechanismListMic,
-        out byte[]? NegotiationHints)
-    {
-        Mechanisms = this.Mechanisms;
-        RequestFlags = this.RequestFlags;
-        RequestFlagsUnusedBits = this.RequestFlagsUnusedBits;
-        MechanismToken = this.MechanismToken;
-        MechanismListMic = this.MechanismListMic;
-        NegotiationHints = this.NegotiationHints;
+        Mechanisms = mechanisms;
+        RequestFlags = requestFlags;
+        RequestFlagsUnusedBits = requestFlagsUnusedBits;
+        MechanismToken = mechanismToken;
+        MechanismListMic = mechanismListMic;
+        NegotiationHints = negotiationHints;
     }
 }
 
@@ -317,23 +301,11 @@ public sealed record SpnegoResponse
     public byte[]? Token { get; init; }
     public byte[]? MechanismListMic { get; init; }
 
-    public SpnegoResponse(SpnegoState? State, string? Mechanism, byte[]? Token, byte[]? MechanismListMic)
+    public SpnegoResponse(SpnegoState? state, string? mechanism, byte[]? token, byte[]? mechanismListMic)
     {
-        this.State = State;
-        this.Mechanism = Mechanism;
-        this.Token = Token;
-        this.MechanismListMic = MechanismListMic;
-    }
-
-    public void Deconstruct(
-        out SpnegoState? State,
-        out string? Mechanism,
-        out byte[]? Token,
-        out byte[]? MechanismListMic)
-    {
-        State = this.State;
-        Mechanism = this.Mechanism;
-        Token = this.Token;
-        MechanismListMic = this.MechanismListMic;
+        State = state;
+        Mechanism = mechanism;
+        Token = token;
+        MechanismListMic = mechanismListMic;
     }
 }

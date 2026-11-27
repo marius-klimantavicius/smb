@@ -457,18 +457,11 @@ internal static class Asn1MessageFixtureTests
         public byte[] Input { get; init; }
         public byte[] Output { get; init; }
 
-        public Fixture(string Name, byte[] Input, byte[] Output)
+        public Fixture(string name, byte[] input, byte[] output)
         {
-            this.Name = Name;
-            this.Input = Input;
-            this.Output = Output;
-        }
-
-        public void Deconstruct(out string Name, out byte[] Input, out byte[] Output)
-        {
-            Name = this.Name;
-            Input = this.Input;
-            Output = this.Output;
+            Name = name;
+            Input = input;
+            Output = output;
         }
 
         internal void Equal<T>(T expected, T actual, string field)

@@ -15,16 +15,10 @@ public sealed record DiskShare : IShare
     public string Name { get; init; }
     public IBackend Backend { get; init; }
 
-    public DiskShare(string Name, IBackend Backend)
+    public DiskShare(string name, IBackend backend)
     {
-        this.Name = Name;
-        this.Backend = Backend;
-    }
-
-    public void Deconstruct(out string Name, out IBackend Backend)
-    {
-        Name = this.Name;
-        Backend = this.Backend;
+        Name = name;
+        Backend = backend;
     }
 }
 
@@ -47,12 +41,12 @@ public sealed record OpenOptions
 
     internal bool WriteDataRequested { get; init; }
 
-    public OpenOptions(string Path, uint Disposition, bool CreateDir = false, bool Append = false)
+    public OpenOptions(string path, uint disposition, bool createDir = false, bool append = false)
     {
-        this.Path = Path;
-        this.Disposition = Disposition;
-        this.CreateDir = CreateDir;
-        this.Append = Append;
+        Path = path;
+        Disposition = disposition;
+        CreateDir = createDir;
+        Append = append;
     }
 
     /// <summary>Creates options with an empty path and the supersede disposition.</summary>
@@ -61,14 +55,6 @@ public sealed record OpenOptions
     public OpenOptions(string path, CreateDisposition disposition, bool createDir = false, bool append = false)
         : this(path, (uint)disposition, createDir, append)
     {
-    }
-
-    public void Deconstruct(out string Path, out uint Disposition, out bool CreateDir, out bool Append)
-    {
-        Path = this.Path;
-        Disposition = this.Disposition;
-        CreateDir = this.CreateDir;
-        Append = this.Append;
     }
 }
 
@@ -124,47 +110,27 @@ public sealed record FileInfo
     public FiletimeTimestamp? ChangeTimestamp { get; init; }
 
     public FileInfo(
-        string Name,
-        long Size,
-        bool IsDir,
-        uint Attributes,
-        DateTimeOffset CreationTime,
-        DateTimeOffset LastAccess,
-        DateTimeOffset LastWrite,
-        DateTimeOffset ChangeTime)
+        string name,
+        long size,
+        bool isDir,
+        uint attributes,
+        DateTimeOffset creationTime,
+        DateTimeOffset lastAccess,
+        DateTimeOffset lastWrite,
+        DateTimeOffset changeTime)
     {
-        this.Size = Size;
-        this.IsDir = IsDir;
-        this.Attributes = Attributes;
-        this._name = Name;
-        this._creationTime = CreationTime;
-        this._lastAccess = LastAccess;
-        this._lastWrite = LastWrite;
-        this._changeTime = ChangeTime;
+        Size = size;
+        IsDir = isDir;
+        Attributes = attributes;
+        this._name = name;
+        this._creationTime = creationTime;
+        this._lastAccess = lastAccess;
+        this._lastWrite = lastWrite;
+        this._changeTime = changeTime;
     }
 
     /// <summary>Creates file metadata with an empty name, zero size and unset timestamps.</summary>
     public FileInfo() : this(string.Empty, 0, false, 0, default, default, default, default) { }
-
-    public void Deconstruct(
-        out string Name,
-        out long Size,
-        out bool IsDir,
-        out uint Attributes,
-        out DateTimeOffset CreationTime,
-        out DateTimeOffset LastAccess,
-        out DateTimeOffset LastWrite,
-        out DateTimeOffset ChangeTime)
-    {
-        Name = this.Name;
-        Size = this.Size;
-        IsDir = this.IsDir;
-        Attributes = this.Attributes;
-        CreationTime = this.CreationTime;
-        LastAccess = this.LastAccess;
-        LastWrite = this.LastWrite;
-        ChangeTime = this.ChangeTime;
-    }
 
     /// <summary>Returns metadata with a byte-valued UTF-8 name, preserving bytes that cannot be decoded.</summary>
     public FileInfo WithUtf8Name(ReadOnlySpan<byte> bytes) =>
@@ -260,16 +226,10 @@ public readonly record struct HandleReadResult
     public int BytesRead { get; init; }
     public bool IsEndOfFile { get; init; }
 
-    public HandleReadResult(int BytesRead, bool IsEndOfFile)
+    public HandleReadResult(int bytesRead, bool isEndOfFile)
     {
-        this.BytesRead = BytesRead;
-        this.IsEndOfFile = IsEndOfFile;
-    }
-
-    public void Deconstruct(out int BytesRead, out bool IsEndOfFile)
-    {
-        BytesRead = this.BytesRead;
-        IsEndOfFile = this.IsEndOfFile;
+        BytesRead = bytesRead;
+        IsEndOfFile = isEndOfFile;
     }
 }
 

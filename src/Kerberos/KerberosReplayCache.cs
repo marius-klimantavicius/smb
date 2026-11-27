@@ -69,16 +69,10 @@ public sealed class KerberosReplayCache
         public PrincipalName Service { get; init; }
         public DateTimeOffset Recorded { get; init; }
 
-        public ReplayEntry(PrincipalName Service, DateTimeOffset Recorded)
+        public ReplayEntry(PrincipalName service, DateTimeOffset recorded)
         {
-            this.Service = Service;
-            this.Recorded = Recorded;
-        }
-
-        public void Deconstruct(out PrincipalName Service, out DateTimeOffset Recorded)
-        {
-            Service = this.Service;
-            Recorded = this.Recorded;
+            Service = service;
+            Recorded = recorded;
         }
     }
 }

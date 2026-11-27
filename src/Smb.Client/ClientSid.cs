@@ -13,18 +13,11 @@ internal readonly record struct ClientSid
 
     internal int Size => checked(8 + SubAuthority.Length * 4);
 
-    public ClientSid(byte Revision, ulong IdentifierAuthority, ReadOnlyMemory<uint> SubAuthority)
+    public ClientSid(byte revision, ulong identifierAuthority, ReadOnlyMemory<uint> subAuthority)
     {
-        this.Revision = Revision;
-        this.IdentifierAuthority = IdentifierAuthority;
-        this.SubAuthority = SubAuthority;
-    }
-
-    public void Deconstruct(out byte Revision, out ulong IdentifierAuthority, out ReadOnlyMemory<uint> SubAuthority)
-    {
-        Revision = this.Revision;
-        IdentifierAuthority = this.IdentifierAuthority;
-        SubAuthority = this.SubAuthority;
+        Revision = revision;
+        IdentifierAuthority = identifierAuthority;
+        SubAuthority = subAuthority;
     }
 
     public override string ToString()

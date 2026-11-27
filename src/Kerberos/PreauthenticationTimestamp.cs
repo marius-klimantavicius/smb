@@ -6,16 +6,10 @@ public sealed record PreauthenticationTimestamp
     public DateTimeOffset Time { get; init; }
     public int? Microseconds { get; init; }
 
-    public PreauthenticationTimestamp(DateTimeOffset Time, int? Microseconds = null)
+    public PreauthenticationTimestamp(DateTimeOffset time, int? microseconds = null)
     {
-        this.Time = Time;
-        this.Microseconds = Microseconds;
-    }
-
-    public void Deconstruct(out DateTimeOffset Time, out int? Microseconds)
-    {
-        Time = this.Time;
-        Microseconds = this.Microseconds;
+        Time = time;
+        Microseconds = microseconds;
     }
 
     /// <summary>Samples the UTC clock and omits the optional integer when the computed microseconds are zero.</summary>

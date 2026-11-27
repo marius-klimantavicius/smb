@@ -327,51 +327,27 @@ internal readonly record struct ClientRequestHeader
     public ulong AsyncId { get; init; }
 
     public ClientRequestHeader(
-        ushort Command,
-        ushort CreditCharge = 0,
-        ushort Credit = 0,
-        uint Flags = 0,
-        ulong MessageId = 0,
-        uint TreeId = 0,
-        ulong SessionId = 0,
-        ushort ChannelSequence = 0,
-        uint Status = 0,
-        ulong AsyncId = 0)
+        ushort command,
+        ushort creditCharge = 0,
+        ushort credit = 0,
+        uint flags = 0,
+        ulong messageId = 0,
+        uint treeId = 0,
+        ulong sessionId = 0,
+        ushort channelSequence = 0,
+        uint status = 0,
+        ulong asyncId = 0)
     {
-        this.Command = Command;
-        this.CreditCharge = CreditCharge;
-        this.Credit = Credit;
-        this.Flags = Flags;
-        this.MessageId = MessageId;
-        this.TreeId = TreeId;
-        this.SessionId = SessionId;
-        this.ChannelSequence = ChannelSequence;
-        this.Status = Status;
-        this.AsyncId = AsyncId;
-    }
-
-    public void Deconstruct(
-        out ushort Command,
-        out ushort CreditCharge,
-        out ushort Credit,
-        out uint Flags,
-        out ulong MessageId,
-        out uint TreeId,
-        out ulong SessionId,
-        out ushort ChannelSequence,
-        out uint Status,
-        out ulong AsyncId)
-    {
-        Command = this.Command;
-        CreditCharge = this.CreditCharge;
-        Credit = this.Credit;
-        Flags = this.Flags;
-        MessageId = this.MessageId;
-        TreeId = this.TreeId;
-        SessionId = this.SessionId;
-        ChannelSequence = this.ChannelSequence;
-        Status = this.Status;
-        AsyncId = this.AsyncId;
+        Command = command;
+        CreditCharge = creditCharge;
+        Credit = credit;
+        Flags = flags;
+        MessageId = messageId;
+        TreeId = treeId;
+        SessionId = sessionId;
+        ChannelSequence = channelSequence;
+        Status = status;
+        AsyncId = asyncId;
     }
 
     internal void EncodeAt(Span<byte> packet)
@@ -411,71 +387,37 @@ internal readonly record struct ClientCreateRequest
     public ReadOnlyMemory<byte> Contexts { get; init; }
 
     public ClientCreateRequest(
-        byte SecurityFlags,
-        byte RequestedOplockLevel,
-        uint ImpersonationLevel,
-        ulong SmbCreateFlags,
-        uint DesiredAccess,
-        uint FileAttributes,
-        uint ShareAccess,
-        uint CreateDisposition,
-        uint CreateOptions,
-        ushort NameOffset,
-        ushort NameLength,
-        uint CreateContextsOffset,
-        uint CreateContextsLength,
-        string Name,
-        ReadOnlyMemory<byte> Contexts)
+        byte securityFlags,
+        byte requestedOplockLevel,
+        uint impersonationLevel,
+        ulong smbCreateFlags,
+        uint desiredAccess,
+        uint fileAttributes,
+        uint shareAccess,
+        uint createDisposition,
+        uint createOptions,
+        ushort nameOffset,
+        ushort nameLength,
+        uint createContextsOffset,
+        uint createContextsLength,
+        string name,
+        ReadOnlyMemory<byte> contexts)
     {
-        this.SecurityFlags = SecurityFlags;
-        this.RequestedOplockLevel = RequestedOplockLevel;
-        this.ImpersonationLevel = ImpersonationLevel;
-        this.SmbCreateFlags = SmbCreateFlags;
-        this.DesiredAccess = DesiredAccess;
-        this.FileAttributes = FileAttributes;
-        this.ShareAccess = ShareAccess;
-        this.CreateDisposition = CreateDisposition;
-        this.CreateOptions = CreateOptions;
-        this.NameOffset = NameOffset;
-        this.NameLength = NameLength;
-        this.CreateContextsOffset = CreateContextsOffset;
-        this.CreateContextsLength = CreateContextsLength;
-        this.Name = Name;
-        this.Contexts = Contexts;
-    }
-
-    public void Deconstruct(
-        out byte SecurityFlags,
-        out byte RequestedOplockLevel,
-        out uint ImpersonationLevel,
-        out ulong SmbCreateFlags,
-        out uint DesiredAccess,
-        out uint FileAttributes,
-        out uint ShareAccess,
-        out uint CreateDisposition,
-        out uint CreateOptions,
-        out ushort NameOffset,
-        out ushort NameLength,
-        out uint CreateContextsOffset,
-        out uint CreateContextsLength,
-        out string Name,
-        out ReadOnlyMemory<byte> Contexts)
-    {
-        SecurityFlags = this.SecurityFlags;
-        RequestedOplockLevel = this.RequestedOplockLevel;
-        ImpersonationLevel = this.ImpersonationLevel;
-        SmbCreateFlags = this.SmbCreateFlags;
-        DesiredAccess = this.DesiredAccess;
-        FileAttributes = this.FileAttributes;
-        ShareAccess = this.ShareAccess;
-        CreateDisposition = this.CreateDisposition;
-        CreateOptions = this.CreateOptions;
-        NameOffset = this.NameOffset;
-        NameLength = this.NameLength;
-        CreateContextsOffset = this.CreateContextsOffset;
-        CreateContextsLength = this.CreateContextsLength;
-        Name = this.Name;
-        Contexts = this.Contexts;
+        SecurityFlags = securityFlags;
+        RequestedOplockLevel = requestedOplockLevel;
+        ImpersonationLevel = impersonationLevel;
+        SmbCreateFlags = smbCreateFlags;
+        DesiredAccess = desiredAccess;
+        FileAttributes = fileAttributes;
+        ShareAccess = shareAccess;
+        CreateDisposition = createDisposition;
+        CreateOptions = createOptions;
+        NameOffset = nameOffset;
+        NameLength = nameLength;
+        CreateContextsOffset = createContextsOffset;
+        CreateContextsLength = createContextsLength;
+        Name = name;
+        Contexts = contexts;
     }
 }
 
@@ -493,51 +435,27 @@ internal readonly record struct ClientReadRequest
     public ushort ChannelInfoLength { get; init; }
 
     public ClientReadRequest(
-        byte Padding,
-        byte Flags,
-        uint Length,
-        ulong Offset,
-        WireId FileId,
-        uint MinimumCount,
-        uint Channel,
-        uint RemainingBytes,
-        ushort ChannelInfoOffset,
-        ushort ChannelInfoLength)
+        byte padding,
+        byte flags,
+        uint length,
+        ulong offset,
+        WireId fileId,
+        uint minimumCount,
+        uint channel,
+        uint remainingBytes,
+        ushort channelInfoOffset,
+        ushort channelInfoLength)
     {
-        this.Padding = Padding;
-        this.Flags = Flags;
-        this.Length = Length;
-        this.Offset = Offset;
-        this.FileId = FileId;
-        this.MinimumCount = MinimumCount;
-        this.Channel = Channel;
-        this.RemainingBytes = RemainingBytes;
-        this.ChannelInfoOffset = ChannelInfoOffset;
-        this.ChannelInfoLength = ChannelInfoLength;
-    }
-
-    public void Deconstruct(
-        out byte Padding,
-        out byte Flags,
-        out uint Length,
-        out ulong Offset,
-        out WireId FileId,
-        out uint MinimumCount,
-        out uint Channel,
-        out uint RemainingBytes,
-        out ushort ChannelInfoOffset,
-        out ushort ChannelInfoLength)
-    {
-        Padding = this.Padding;
-        Flags = this.Flags;
-        Length = this.Length;
-        Offset = this.Offset;
-        FileId = this.FileId;
-        MinimumCount = this.MinimumCount;
-        Channel = this.Channel;
-        RemainingBytes = this.RemainingBytes;
-        ChannelInfoOffset = this.ChannelInfoOffset;
-        ChannelInfoLength = this.ChannelInfoLength;
+        Padding = padding;
+        Flags = flags;
+        Length = length;
+        Offset = offset;
+        FileId = fileId;
+        MinimumCount = minimumCount;
+        Channel = channel;
+        RemainingBytes = remainingBytes;
+        ChannelInfoOffset = channelInfoOffset;
+        ChannelInfoLength = channelInfoLength;
     }
 }
 
@@ -556,55 +474,29 @@ internal readonly record struct ClientWriteRequest
     public ReadOnlyMemory<byte> Data { get; init; }
 
     public ClientWriteRequest(
-        ushort DataOffset,
-        uint Length,
-        ulong Offset,
-        WireId FileId,
-        uint Channel,
-        uint RemainingBytes,
-        ushort ChannelInfoOffset,
-        ushort ChannelInfoLength,
-        uint Flags,
-        ReadOnlyMemory<byte> ChannelInformation,
-        ReadOnlyMemory<byte> Data)
+        ushort dataOffset,
+        uint length,
+        ulong offset,
+        WireId fileId,
+        uint channel,
+        uint remainingBytes,
+        ushort channelInfoOffset,
+        ushort channelInfoLength,
+        uint flags,
+        ReadOnlyMemory<byte> channelInformation,
+        ReadOnlyMemory<byte> data)
     {
-        this.DataOffset = DataOffset;
-        this.Length = Length;
-        this.Offset = Offset;
-        this.FileId = FileId;
-        this.Channel = Channel;
-        this.RemainingBytes = RemainingBytes;
-        this.ChannelInfoOffset = ChannelInfoOffset;
-        this.ChannelInfoLength = ChannelInfoLength;
-        this.Flags = Flags;
-        this.ChannelInformation = ChannelInformation;
-        this.Data = Data;
-    }
-
-    public void Deconstruct(
-        out ushort DataOffset,
-        out uint Length,
-        out ulong Offset,
-        out WireId FileId,
-        out uint Channel,
-        out uint RemainingBytes,
-        out ushort ChannelInfoOffset,
-        out ushort ChannelInfoLength,
-        out uint Flags,
-        out ReadOnlyMemory<byte> ChannelInformation,
-        out ReadOnlyMemory<byte> Data)
-    {
-        DataOffset = this.DataOffset;
-        Length = this.Length;
-        Offset = this.Offset;
-        FileId = this.FileId;
-        Channel = this.Channel;
-        RemainingBytes = this.RemainingBytes;
-        ChannelInfoOffset = this.ChannelInfoOffset;
-        ChannelInfoLength = this.ChannelInfoLength;
-        Flags = this.Flags;
-        ChannelInformation = this.ChannelInformation;
-        Data = this.Data;
+        DataOffset = dataOffset;
+        Length = length;
+        Offset = offset;
+        FileId = fileId;
+        Channel = channel;
+        RemainingBytes = remainingBytes;
+        ChannelInfoOffset = channelInfoOffset;
+        ChannelInfoLength = channelInfoLength;
+        Flags = flags;
+        ChannelInformation = channelInformation;
+        Data = data;
     }
 }
 
@@ -622,51 +514,27 @@ internal readonly record struct ClientIoctlRequest
     public ReadOnlyMemory<byte> Input { get; init; }
 
     public ClientIoctlRequest(
-        uint ControlCode,
-        WireId FileId,
-        uint InputOffset,
-        uint InputCount,
-        uint MaxInputResponse,
-        uint OutputOffset,
-        uint OutputCount,
-        uint MaxOutputResponse,
-        uint Flags,
-        ReadOnlyMemory<byte> Input)
+        uint controlCode,
+        WireId fileId,
+        uint inputOffset,
+        uint inputCount,
+        uint maxInputResponse,
+        uint outputOffset,
+        uint outputCount,
+        uint maxOutputResponse,
+        uint flags,
+        ReadOnlyMemory<byte> input)
     {
-        this.ControlCode = ControlCode;
-        this.FileId = FileId;
-        this.InputOffset = InputOffset;
-        this.InputCount = InputCount;
-        this.MaxInputResponse = MaxInputResponse;
-        this.OutputOffset = OutputOffset;
-        this.OutputCount = OutputCount;
-        this.MaxOutputResponse = MaxOutputResponse;
-        this.Flags = Flags;
-        this.Input = Input;
-    }
-
-    public void Deconstruct(
-        out uint ControlCode,
-        out WireId FileId,
-        out uint InputOffset,
-        out uint InputCount,
-        out uint MaxInputResponse,
-        out uint OutputOffset,
-        out uint OutputCount,
-        out uint MaxOutputResponse,
-        out uint Flags,
-        out ReadOnlyMemory<byte> Input)
-    {
-        ControlCode = this.ControlCode;
-        FileId = this.FileId;
-        InputOffset = this.InputOffset;
-        InputCount = this.InputCount;
-        MaxInputResponse = this.MaxInputResponse;
-        OutputOffset = this.OutputOffset;
-        OutputCount = this.OutputCount;
-        MaxOutputResponse = this.MaxOutputResponse;
-        Flags = this.Flags;
-        Input = this.Input;
+        ControlCode = controlCode;
+        FileId = fileId;
+        InputOffset = inputOffset;
+        InputCount = inputCount;
+        MaxInputResponse = maxInputResponse;
+        OutputOffset = outputOffset;
+        OutputCount = outputCount;
+        MaxOutputResponse = maxOutputResponse;
+        Flags = flags;
+        Input = input;
     }
 }
 
@@ -683,47 +551,25 @@ internal readonly record struct ClientQueryInfoRequest
     public ReadOnlyMemory<byte> Input { get; init; }
 
     public ClientQueryInfoRequest(
-        byte InfoType,
-        byte FileInfoClass,
-        uint OutputBufferLength,
-        ushort InputBufferOffset,
-        uint InputBufferLength,
-        uint AdditionalInformation,
-        uint Flags,
-        WireId FileId,
-        ReadOnlyMemory<byte> Input)
+        byte infoType,
+        byte fileInfoClass,
+        uint outputBufferLength,
+        ushort inputBufferOffset,
+        uint inputBufferLength,
+        uint additionalInformation,
+        uint flags,
+        WireId fileId,
+        ReadOnlyMemory<byte> input)
     {
-        this.InfoType = InfoType;
-        this.FileInfoClass = FileInfoClass;
-        this.OutputBufferLength = OutputBufferLength;
-        this.InputBufferOffset = InputBufferOffset;
-        this.InputBufferLength = InputBufferLength;
-        this.AdditionalInformation = AdditionalInformation;
-        this.Flags = Flags;
-        this.FileId = FileId;
-        this.Input = Input;
-    }
-
-    public void Deconstruct(
-        out byte InfoType,
-        out byte FileInfoClass,
-        out uint OutputBufferLength,
-        out ushort InputBufferOffset,
-        out uint InputBufferLength,
-        out uint AdditionalInformation,
-        out uint Flags,
-        out WireId FileId,
-        out ReadOnlyMemory<byte> Input)
-    {
-        InfoType = this.InfoType;
-        FileInfoClass = this.FileInfoClass;
-        OutputBufferLength = this.OutputBufferLength;
-        InputBufferOffset = this.InputBufferOffset;
-        InputBufferLength = this.InputBufferLength;
-        AdditionalInformation = this.AdditionalInformation;
-        Flags = this.Flags;
-        FileId = this.FileId;
-        Input = this.Input;
+        InfoType = infoType;
+        FileInfoClass = fileInfoClass;
+        OutputBufferLength = outputBufferLength;
+        InputBufferOffset = inputBufferOffset;
+        InputBufferLength = inputBufferLength;
+        AdditionalInformation = additionalInformation;
+        Flags = flags;
+        FileId = fileId;
+        Input = input;
     }
 }
 
@@ -738,39 +584,21 @@ internal readonly record struct ClientSetInfoRequest
     public ReadOnlyMemory<byte> Input { get; init; }
 
     public ClientSetInfoRequest(
-        byte InfoType,
-        byte FileInfoClass,
-        uint BufferLength,
-        ushort BufferOffset,
-        uint AdditionalInformation,
-        WireId FileId,
-        ReadOnlyMemory<byte> Input)
+        byte infoType,
+        byte fileInfoClass,
+        uint bufferLength,
+        ushort bufferOffset,
+        uint additionalInformation,
+        WireId fileId,
+        ReadOnlyMemory<byte> input)
     {
-        this.InfoType = InfoType;
-        this.FileInfoClass = FileInfoClass;
-        this.BufferLength = BufferLength;
-        this.BufferOffset = BufferOffset;
-        this.AdditionalInformation = AdditionalInformation;
-        this.FileId = FileId;
-        this.Input = Input;
-    }
-
-    public void Deconstruct(
-        out byte InfoType,
-        out byte FileInfoClass,
-        out uint BufferLength,
-        out ushort BufferOffset,
-        out uint AdditionalInformation,
-        out WireId FileId,
-        out ReadOnlyMemory<byte> Input)
-    {
-        InfoType = this.InfoType;
-        FileInfoClass = this.FileInfoClass;
-        BufferLength = this.BufferLength;
-        BufferOffset = this.BufferOffset;
-        AdditionalInformation = this.AdditionalInformation;
-        FileId = this.FileId;
-        Input = this.Input;
+        InfoType = infoType;
+        FileInfoClass = fileInfoClass;
+        BufferLength = bufferLength;
+        BufferOffset = bufferOffset;
+        AdditionalInformation = additionalInformation;
+        FileId = fileId;
+        Input = input;
     }
 }
 
@@ -786,42 +614,22 @@ internal readonly record struct ClientSessionSetupRequest
     public ReadOnlyMemory<byte> SecurityBuffer { get; init; }
 
     public ClientSessionSetupRequest(
-        byte Flags,
-        byte SecurityMode,
-        uint Capabilities,
-        uint Channel,
-        ushort SecurityBufferOffset,
-        ushort SecurityBufferLength,
-        ulong PreviousSessionId,
-        ReadOnlyMemory<byte> SecurityBuffer)
+        byte flags,
+        byte securityMode,
+        uint capabilities,
+        uint channel,
+        ushort securityBufferOffset,
+        ushort securityBufferLength,
+        ulong previousSessionId,
+        ReadOnlyMemory<byte> securityBuffer)
     {
-        this.Flags = Flags;
-        this.SecurityMode = SecurityMode;
-        this.Capabilities = Capabilities;
-        this.Channel = Channel;
-        this.SecurityBufferOffset = SecurityBufferOffset;
-        this.SecurityBufferLength = SecurityBufferLength;
-        this.PreviousSessionId = PreviousSessionId;
-        this.SecurityBuffer = SecurityBuffer;
-    }
-
-    public void Deconstruct(
-        out byte Flags,
-        out byte SecurityMode,
-        out uint Capabilities,
-        out uint Channel,
-        out ushort SecurityBufferOffset,
-        out ushort SecurityBufferLength,
-        out ulong PreviousSessionId,
-        out ReadOnlyMemory<byte> SecurityBuffer)
-    {
-        Flags = this.Flags;
-        SecurityMode = this.SecurityMode;
-        Capabilities = this.Capabilities;
-        Channel = this.Channel;
-        SecurityBufferOffset = this.SecurityBufferOffset;
-        SecurityBufferLength = this.SecurityBufferLength;
-        PreviousSessionId = this.PreviousSessionId;
-        SecurityBuffer = this.SecurityBuffer;
+        Flags = flags;
+        SecurityMode = securityMode;
+        Capabilities = capabilities;
+        Channel = channel;
+        SecurityBufferOffset = securityBufferOffset;
+        SecurityBufferLength = securityBufferLength;
+        PreviousSessionId = previousSessionId;
+        SecurityBuffer = securityBuffer;
     }
 }

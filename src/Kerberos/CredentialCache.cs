@@ -8,16 +8,10 @@ public sealed record RealmPrincipal
     public PrincipalName Principal { get; init; }
     public string Realm { get; init; }
 
-    public RealmPrincipal(PrincipalName Principal, string Realm)
+    public RealmPrincipal(PrincipalName principal, string realm)
     {
-        this.Principal = Principal;
-        this.Realm = Realm;
-    }
-
-    public void Deconstruct(out PrincipalName Principal, out string Realm)
-    {
-        Principal = this.Principal;
-        Realm = this.Realm;
+        Principal = principal;
+        Realm = realm;
     }
 }
 public sealed record CredentialCacheHeader
@@ -25,16 +19,10 @@ public sealed record CredentialCacheHeader
     public ushort Type { get; init; }
     public byte[] Value { get; init; }
 
-    public CredentialCacheHeader(ushort Type, byte[] Value)
+    public CredentialCacheHeader(ushort type, byte[] value)
     {
-        this.Type = Type;
-        this.Value = Value;
-    }
-
-    public void Deconstruct(out ushort Type, out byte[] Value)
-    {
-        Type = this.Type;
-        Value = this.Value;
+        Type = type;
+        Value = value;
     }
 }
 public sealed record CredentialCacheEntry
@@ -54,63 +42,33 @@ public sealed record CredentialCacheEntry
     public byte[] SecondTicket { get; init; }
 
     public CredentialCacheEntry(
-        RealmPrincipal Client,
-        RealmPrincipal Service,
-        EncryptionKey SessionKey,
-        DateTimeOffset AuthTime,
-        DateTimeOffset StartTime,
-        DateTimeOffset EndTime,
-        DateTimeOffset RenewUntil,
-        bool IsSessionKey,
-        KerberosFlags Flags,
-        IReadOnlyList<HostAddress> Addresses,
-        IReadOnlyList<AuthorizationData> AuthorizationData,
-        byte[] Ticket,
-        byte[] SecondTicket)
+        RealmPrincipal client,
+        RealmPrincipal service,
+        EncryptionKey sessionKey,
+        DateTimeOffset authTime,
+        DateTimeOffset startTime,
+        DateTimeOffset endTime,
+        DateTimeOffset renewUntil,
+        bool isSessionKey,
+        KerberosFlags flags,
+        IReadOnlyList<HostAddress> addresses,
+        IReadOnlyList<AuthorizationData> authorizationData,
+        byte[] ticket,
+        byte[] secondTicket)
     {
-        this.Client = Client;
-        this.Service = Service;
-        this.SessionKey = SessionKey;
-        this.AuthTime = AuthTime;
-        this.StartTime = StartTime;
-        this.EndTime = EndTime;
-        this.RenewUntil = RenewUntil;
-        this.IsSessionKey = IsSessionKey;
-        this.Flags = Flags;
-        this.Addresses = Addresses;
-        this.AuthorizationData = AuthorizationData;
-        this.Ticket = Ticket;
-        this.SecondTicket = SecondTicket;
-    }
-
-    public void Deconstruct(
-        out RealmPrincipal Client,
-        out RealmPrincipal Service,
-        out EncryptionKey SessionKey,
-        out DateTimeOffset AuthTime,
-        out DateTimeOffset StartTime,
-        out DateTimeOffset EndTime,
-        out DateTimeOffset RenewUntil,
-        out bool IsSessionKey,
-        out KerberosFlags Flags,
-        out IReadOnlyList<HostAddress> Addresses,
-        out IReadOnlyList<AuthorizationData> AuthorizationData,
-        out byte[] Ticket,
-        out byte[] SecondTicket)
-    {
-        Client = this.Client;
-        Service = this.Service;
-        SessionKey = this.SessionKey;
-        AuthTime = this.AuthTime;
-        StartTime = this.StartTime;
-        EndTime = this.EndTime;
-        RenewUntil = this.RenewUntil;
-        IsSessionKey = this.IsSessionKey;
-        Flags = this.Flags;
-        Addresses = this.Addresses;
-        AuthorizationData = this.AuthorizationData;
-        Ticket = this.Ticket;
-        SecondTicket = this.SecondTicket;
+        Client = client;
+        Service = service;
+        SessionKey = sessionKey;
+        AuthTime = authTime;
+        StartTime = startTime;
+        EndTime = endTime;
+        RenewUntil = renewUntil;
+        IsSessionKey = isSessionKey;
+        Flags = flags;
+        Addresses = addresses;
+        AuthorizationData = authorizationData;
+        Ticket = ticket;
+        SecondTicket = secondTicket;
     }
 }
 

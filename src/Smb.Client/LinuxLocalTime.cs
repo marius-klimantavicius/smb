@@ -130,18 +130,11 @@ internal static class LinuxLocalTime
         public string Directory { get; init; }
         public bool Verified { get; init; }
 
-        public SystemZoneMatch(TimeZoneInfo Zone, string Directory, bool Verified)
+        public SystemZoneMatch(TimeZoneInfo zone, string directory, bool verified)
         {
-            this.Zone = Zone;
-            this.Directory = Directory;
-            this.Verified = Verified;
-        }
-
-        public void Deconstruct(out TimeZoneInfo Zone, out string Directory, out bool Verified)
-        {
-            Zone = this.Zone;
-            Directory = this.Directory;
-            Verified = this.Verified;
+            Zone = zone;
+            Directory = directory;
+            Verified = verified;
         }
     }
 

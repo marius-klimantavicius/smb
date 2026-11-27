@@ -141,7 +141,7 @@ internal static class PacketCodecTests
         ClientRequestWire.DecodeEmpty(CmdTreeDisconnect, Body("disconnect-request").Span);
 
         var cancel = ClientRequestWire.EncodeEmpty(CmdCancel);
-        new ClientRequestHeader(CmdCancel, Flags: FlagAsyncCommand, MessageId: flag, AsyncId: session, SessionId: 7)
+        new ClientRequestHeader(CmdCancel, flags: FlagAsyncCommand, messageId: flag, asyncId: session, sessionId: 7)
             .EncodeAt(cancel);
         Match("cancel-request", cancel);
         ClientRequestWire.DecodeEmpty(CmdCancel, Body("cancel-request").Span);
@@ -341,8 +341,8 @@ internal static class PacketCodecTests
     private static void TestRequestHeader()
     {
         // Async LOGOFF with both alternatives populated, from probe-go-internal-codecs.go.
-        var request = new ClientRequestHeader(CmdLogoff, Flags: FlagAsyncCommand, ChannelSequence: 0x1234,
-            Status: 0xfedcba98, TreeId: 0x11223344, AsyncId: 0x0102030405060708);
+        var request = new ClientRequestHeader(CmdLogoff, flags: FlagAsyncCommand, channelSequence: 0x1234,
+            status: 0xfedcba98, treeId: 0x11223344, asyncId: 0x0102030405060708);
         var packet = ClientRequestWire.EncodeEmpty(CmdLogoff);
         request.EncodeAt(packet);
         Equal("34120000", Convert.ToHexString(packet.AsSpan(8, 4)), "Go request channel sequence");

@@ -124,43 +124,23 @@ internal readonly record struct ClientNegotiateRequest
     public ReadOnlyMemory<byte> Contexts { get; init; }
 
     public ClientNegotiateRequest(
-        ushort SecurityMode,
-        uint Capabilities,
-        WireId ClientGuid,
-        ReadOnlyMemory<byte> ClientStartTime,
-        ushort[] Dialects,
-        uint ContextOffset,
-        ushort ContextCount,
-        ReadOnlyMemory<byte> Contexts)
+        ushort securityMode,
+        uint capabilities,
+        WireId clientGuid,
+        ReadOnlyMemory<byte> clientStartTime,
+        ushort[] dialects,
+        uint contextOffset,
+        ushort contextCount,
+        ReadOnlyMemory<byte> contexts)
     {
-        this.SecurityMode = SecurityMode;
-        this.Capabilities = Capabilities;
-        this.ClientGuid = ClientGuid;
-        this.ClientStartTime = ClientStartTime;
-        this.Dialects = Dialects;
-        this.ContextOffset = ContextOffset;
-        this.ContextCount = ContextCount;
-        this.Contexts = Contexts;
-    }
-
-    public void Deconstruct(
-        out ushort SecurityMode,
-        out uint Capabilities,
-        out WireId ClientGuid,
-        out ReadOnlyMemory<byte> ClientStartTime,
-        out ushort[] Dialects,
-        out uint ContextOffset,
-        out ushort ContextCount,
-        out ReadOnlyMemory<byte> Contexts)
-    {
-        SecurityMode = this.SecurityMode;
-        Capabilities = this.Capabilities;
-        ClientGuid = this.ClientGuid;
-        ClientStartTime = this.ClientStartTime;
-        Dialects = this.Dialects;
-        ContextOffset = this.ContextOffset;
-        ContextCount = this.ContextCount;
-        Contexts = this.Contexts;
+        SecurityMode = securityMode;
+        Capabilities = capabilities;
+        ClientGuid = clientGuid;
+        ClientStartTime = clientStartTime;
+        Dialects = dialects;
+        ContextOffset = contextOffset;
+        ContextCount = contextCount;
+        Contexts = contexts;
     }
 }
 
@@ -171,16 +151,10 @@ internal readonly record struct ClientNegotiateContext
 
     internal int Next => Align8(8 + Data.Length);
 
-    public ClientNegotiateContext(ushort Type, ReadOnlyMemory<byte> Data)
+    public ClientNegotiateContext(ushort type, ReadOnlyMemory<byte> data)
     {
-        this.Type = Type;
-        this.Data = Data;
-    }
-
-    public void Deconstruct(out ushort Type, out ReadOnlyMemory<byte> Data)
-    {
-        Type = this.Type;
-        Data = this.Data;
+        Type = type;
+        Data = data;
     }
 }
 
@@ -189,15 +163,9 @@ internal readonly record struct ClientHashContext
     public ushort[] Algorithms { get; init; }
     public ReadOnlyMemory<byte> Salt { get; init; }
 
-    public ClientHashContext(ushort[] Algorithms, ReadOnlyMemory<byte> Salt)
+    public ClientHashContext(ushort[] algorithms, ReadOnlyMemory<byte> salt)
     {
-        this.Algorithms = Algorithms;
-        this.Salt = Salt;
-    }
-
-    public void Deconstruct(out ushort[] Algorithms, out ReadOnlyMemory<byte> Salt)
-    {
-        Algorithms = this.Algorithms;
-        Salt = this.Salt;
+        Algorithms = algorithms;
+        Salt = salt;
     }
 }

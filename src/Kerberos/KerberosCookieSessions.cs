@@ -316,16 +316,10 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         public byte[] Authentication { get; init; }
         public byte[]? Encryption { get; init; }
 
-        public KeyPair(byte[] Authentication, byte[]? Encryption)
+        public KeyPair(byte[] authentication, byte[]? encryption)
         {
-            this.Authentication = Authentication;
-            this.Encryption = Encryption;
-        }
-
-        public void Deconstruct(out byte[] Authentication, out byte[]? Encryption)
-        {
-            Authentication = this.Authentication;
-            Encryption = this.Encryption;
+            Authentication = authentication;
+            Encryption = encryption;
         }
     }
 

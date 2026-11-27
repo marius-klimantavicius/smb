@@ -115,16 +115,10 @@ public sealed record GssInitiatorContext
     public IGssContextToken Token { get; init; }
     public EncryptionKey SessionKey { get; init; }
 
-    public GssInitiatorContext(IGssContextToken Token, EncryptionKey SessionKey)
+    public GssInitiatorContext(IGssContextToken token, EncryptionKey sessionKey)
     {
-        this.Token = Token;
-        this.SessionKey = SessionKey;
-    }
-
-    public void Deconstruct(out IGssContextToken Token, out EncryptionKey SessionKey)
-    {
-        Token = this.Token;
-        SessionKey = this.SessionKey;
+        Token = token;
+        SessionKey = sessionKey;
     }
 }
 
@@ -137,16 +131,10 @@ public sealed record GssContextResult
     public KerberosErrorMessage? ProtocolError { get; init; }
     public bool IsAuthenticated => Status == GssStatus.Complete && Context is not null;
 
-    public GssContextResult(GssStatus Status, string? Message = null)
+    public GssContextResult(GssStatus status, string? message = null)
     {
-        this.Status = Status;
-        this.Message = Message;
-    }
-
-    public void Deconstruct(out GssStatus Status, out string? Message)
-    {
-        Status = this.Status;
-        Message = this.Message;
+        Status = status;
+        Message = message;
     }
 
     public override string ToString() => Status.GetDescription(Message);

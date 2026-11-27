@@ -141,24 +141,12 @@ internal readonly record struct ClientResponse
 
     internal ReadOnlyMemory<byte> Body => Packet.IsEmpty ? default : Packet[HeaderSize..];
 
-    public ClientResponse(Header Header, ReadOnlyMemory<byte> Packet, int ReadLength = 0, ushort BorrowedCredits = 0)
+    public ClientResponse(Header header, ReadOnlyMemory<byte> packet, int readLength = 0, ushort borrowedCredits = 0)
     {
-        this.Header = Header;
-        this.Packet = Packet;
-        this.ReadLength = ReadLength;
-        this.BorrowedCredits = BorrowedCredits;
-    }
-
-    public void Deconstruct(
-        out Header Header,
-        out ReadOnlyMemory<byte> Packet,
-        out int ReadLength,
-        out ushort BorrowedCredits)
-    {
-        Header = this.Header;
-        Packet = this.Packet;
-        ReadLength = this.ReadLength;
-        BorrowedCredits = this.BorrowedCredits;
+        Header = header;
+        Packet = packet;
+        ReadLength = readLength;
+        BorrowedCredits = borrowedCredits;
     }
 
     internal ReadOnlyMemory<byte> Accept(ushort command, bool admitOverflow = false)

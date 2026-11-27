@@ -35,16 +35,10 @@ public sealed record SpnegoInitialToken : IGssContextToken
     public int UnusedRequestFlagBits { get; init; }
     public byte[]? MechanismListMic { get; init; }
 
-    public SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]? MechanismToken)
+    public SpnegoInitialToken(IReadOnlyList<string> mechanisms, byte[]? mechanismToken)
     {
-        this.Mechanisms = Mechanisms;
-        this.MechanismToken = MechanismToken;
-    }
-
-    public void Deconstruct(out IReadOnlyList<string> Mechanisms, out byte[]? MechanismToken)
-    {
-        Mechanisms = this.Mechanisms;
-        MechanismToken = this.MechanismToken;
+        Mechanisms = mechanisms;
+        MechanismToken = mechanismToken;
     }
 
     public static SpnegoInitialToken FromKerberos(KerberosMechanismToken token)
@@ -128,18 +122,11 @@ public sealed record SpnegoResponseToken : IGssContextToken
 
     public byte[]? MechanismListMic { get; init; }
 
-    public SpnegoResponseToken(SpnegoState State, string? SupportedMechanism = null, byte[]? ResponseToken = null)
+    public SpnegoResponseToken(SpnegoState state, string? supportedMechanism = null, byte[]? responseToken = null)
     {
-        this.State = State;
-        this.SupportedMechanism = SupportedMechanism;
-        this.ResponseToken = ResponseToken;
-    }
-
-    public void Deconstruct(out SpnegoState State, out string? SupportedMechanism, out byte[]? ResponseToken)
-    {
-        State = this.State;
-        SupportedMechanism = this.SupportedMechanism;
-        ResponseToken = this.ResponseToken;
+        State = state;
+        SupportedMechanism = supportedMechanism;
+        ResponseToken = responseToken;
     }
 
     public static SpnegoResponseToken Decode(ReadOnlyMemory<byte> encoding)

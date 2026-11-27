@@ -121,43 +121,23 @@ internal static class ContextErrorReferenceTests
         public string? Message { get; init; }
 
         public Observation(
-            object? Value,
-            string? Wrapper,
-            string? Operation,
-            string? Path,
-            string? NewPath,
-            bool Canceled,
-            bool Timeout,
-            string? Message)
+            object? value,
+            string? wrapper,
+            string? operation,
+            string? path,
+            string? newPath,
+            bool canceled,
+            bool timeout,
+            string? message)
         {
-            this.Value = Value;
-            this.Wrapper = Wrapper;
-            this.Operation = Operation;
-            this.Path = Path;
-            this.NewPath = NewPath;
-            this.Canceled = Canceled;
-            this.Timeout = Timeout;
-            this.Message = Message;
-        }
-
-        public void Deconstruct(
-            out object? Value,
-            out string? Wrapper,
-            out string? Operation,
-            out string? Path,
-            out string? NewPath,
-            out bool Canceled,
-            out bool Timeout,
-            out string? Message)
-        {
-            Value = this.Value;
-            Wrapper = this.Wrapper;
-            Operation = this.Operation;
-            Path = this.Path;
-            NewPath = this.NewPath;
-            Canceled = this.Canceled;
-            Timeout = this.Timeout;
-            Message = this.Message;
+            Value = value;
+            Wrapper = wrapper;
+            Operation = operation;
+            Path = path;
+            NewPath = newPath;
+            Canceled = canceled;
+            Timeout = timeout;
+            Message = message;
         }
     }
 }

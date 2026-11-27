@@ -1103,20 +1103,12 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             public string Name => NameValue as string ?? "";
             public byte[]? NativeName => NameValue as byte[];
 
-            public ListingEntry(object NameValue, long Size = 0, DateTime LastWrite = default, bool IsDirectory = false)
+            public ListingEntry(object nameValue, long size = 0, DateTime lastWrite = default, bool isDirectory = false)
             {
-                this.NameValue = NameValue;
-                this.Size = Size;
-                this.LastWrite = LastWrite;
-                this.IsDirectory = IsDirectory;
-            }
-
-            public void Deconstruct(out object NameValue, out long Size, out DateTime LastWrite, out bool IsDirectory)
-            {
-                NameValue = this.NameValue;
-                Size = this.Size;
-                LastWrite = this.LastWrite;
-                IsDirectory = this.IsDirectory;
+                NameValue = nameValue;
+                Size = size;
+                LastWrite = lastWrite;
+                IsDirectory = isDirectory;
             }
         }
     }
@@ -1127,18 +1119,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         public uint DeviceMinor { get; init; }
         public ulong Inode { get; init; }
 
-        public UnixIdentity(uint DeviceMajor, uint DeviceMinor, ulong Inode)
+        public UnixIdentity(uint deviceMajor, uint deviceMinor, ulong inode)
         {
-            this.DeviceMajor = DeviceMajor;
-            this.DeviceMinor = DeviceMinor;
-            this.Inode = Inode;
-        }
-
-        public void Deconstruct(out uint DeviceMajor, out uint DeviceMinor, out ulong Inode)
-        {
-            DeviceMajor = this.DeviceMajor;
-            DeviceMinor = this.DeviceMinor;
-            Inode = this.Inode;
+            DeviceMajor = deviceMajor;
+            DeviceMinor = deviceMinor;
+            Inode = inode;
         }
     }
 
@@ -1154,27 +1139,13 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         public bool IsLink => (Mode & 0xf000) == 0xa000;
         public FiletimeTimestamp LastWrite => new FiletimeTimestamp(ModifiedSeconds, (int)ModifiedNanoseconds);
 
-        public UnixEntry(UnixIdentity Identity, ushort Mode, long Size, long ModifiedSeconds, long ModifiedNanoseconds)
+        public UnixEntry(UnixIdentity identity, ushort mode, long size, long modifiedSeconds, long modifiedNanoseconds)
         {
-            this.Identity = Identity;
-            this.Mode = Mode;
-            this.Size = Size;
-            this.ModifiedSeconds = ModifiedSeconds;
-            this.ModifiedNanoseconds = ModifiedNanoseconds;
-        }
-
-        public void Deconstruct(
-            out UnixIdentity Identity,
-            out ushort Mode,
-            out long Size,
-            out long ModifiedSeconds,
-            out long ModifiedNanoseconds)
-        {
-            Identity = this.Identity;
-            Mode = this.Mode;
-            Size = this.Size;
-            ModifiedSeconds = this.ModifiedSeconds;
-            ModifiedNanoseconds = this.ModifiedNanoseconds;
+            Identity = identity;
+            Mode = mode;
+            Size = size;
+            ModifiedSeconds = modifiedSeconds;
+            ModifiedNanoseconds = modifiedNanoseconds;
         }
     }
 
@@ -1217,18 +1188,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         public ulong Low { get; init; }
         public ulong High { get; init; }
 
-        public WindowsFileId(ulong VolumeSerialNumber, ulong Low, ulong High)
+        public WindowsFileId(ulong volumeSerialNumber, ulong low, ulong high)
         {
-            this.VolumeSerialNumber = VolumeSerialNumber;
-            this.Low = Low;
-            this.High = High;
-        }
-
-        public void Deconstruct(out ulong VolumeSerialNumber, out ulong Low, out ulong High)
-        {
-            VolumeSerialNumber = this.VolumeSerialNumber;
-            Low = this.Low;
-            High = this.High;
+            VolumeSerialNumber = volumeSerialNumber;
+            Low = low;
+            High = high;
         }
     }
 }

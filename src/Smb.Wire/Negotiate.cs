@@ -10,16 +10,10 @@ public readonly record struct NegotiateContext
     public ushort Type { get; init; }
     public ReadOnlyMemory<byte> Data { get; init; }
 
-    public NegotiateContext(ushort Type, ReadOnlyMemory<byte> Data)
+    public NegotiateContext(ushort type, ReadOnlyMemory<byte> data)
     {
-        this.Type = Type;
-        this.Data = Data;
-    }
-
-    public void Deconstruct(out ushort Type, out ReadOnlyMemory<byte> Data)
-    {
-        Type = this.Type;
-        Data = this.Data;
+        Type = type;
+        Data = data;
     }
 }
 

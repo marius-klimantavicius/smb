@@ -245,7 +245,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
         }
 
         // The Go memory handle returns a nil error even when the offset is past the end.
-        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken) => new HandleReadResult(Read(offset, buffer, cancellationToken), IsEndOfFile: false);
+        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken) => new HandleReadResult(Read(offset, buffer, cancellationToken), isEndOfFile: false);
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {

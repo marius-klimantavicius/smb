@@ -120,20 +120,12 @@ internal sealed class ByteRangeLocks
         public ulong Length { get; init; }
         public bool Exclusive { get; init; }
 
-        public Range(object Owner, ulong Offset, ulong Length, bool Exclusive)
+        public Range(object owner, ulong offset, ulong length, bool exclusive)
         {
-            this.Owner = Owner;
-            this.Offset = Offset;
-            this.Length = Length;
-            this.Exclusive = Exclusive;
-        }
-
-        public void Deconstruct(out object Owner, out ulong Offset, out ulong Length, out bool Exclusive)
-        {
-            Owner = this.Owner;
-            Offset = this.Offset;
-            Length = this.Length;
-            Exclusive = this.Exclusive;
+            Owner = owner;
+            Offset = offset;
+            Length = length;
+            Exclusive = exclusive;
         }
 
         public bool Conflicts(object requester, ulong offset, UInt128 end, bool exclusive, bool acquiringLock)

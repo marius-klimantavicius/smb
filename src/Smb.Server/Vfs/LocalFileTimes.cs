@@ -131,16 +131,10 @@ internal static class LocalFileTimes
         public long Seconds { get; init; }
         public long Nanoseconds { get; init; }
 
-        public Timespec(long Seconds, long Nanoseconds)
+        public Timespec(long seconds, long nanoseconds)
         {
-            this.Seconds = Seconds;
-            this.Nanoseconds = Nanoseconds;
-        }
-
-        public void Deconstruct(out long Seconds, out long Nanoseconds)
-        {
-            Seconds = this.Seconds;
-            Nanoseconds = this.Nanoseconds;
+            Seconds = seconds;
+            Nanoseconds = nanoseconds;
         }
     }
 
@@ -150,16 +144,10 @@ internal static class LocalFileTimes
         public Timespec Access { get; init; }
         public Timespec Modified { get; init; }
 
-        public FileTimes(Timespec Access, Timespec Modified)
+        public FileTimes(Timespec access, Timespec modified)
         {
-            this.Access = Access;
-            this.Modified = Modified;
-        }
-
-        public void Deconstruct(out Timespec Access, out Timespec Modified)
-        {
-            Access = this.Access;
-            Modified = this.Modified;
+            Access = access;
+            Modified = modified;
         }
     }
 

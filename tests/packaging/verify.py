@@ -49,8 +49,8 @@ var dialer = new Dialer { Initiator = auth };
 if (dialer.Negotiator is null || auth.Negotiate().Length == 0)
     return 1;
 
-var capacity = new SmbFileSystemInfo(BlockSize: 512, FragmentSize: 8, TotalBlockCount: 1000,
-    FreeBlockCount: 450, AvailableBlockCount: 300);
+var capacity = new SmbFileSystemInfo(blockSize: 512, fragmentSize: 8, totalBlockCount: 1000,
+    freeBlockCount: 450, availableBlockCount: 300);
 CheckFileSystemInfo(capacity);
 CheckFileSystemInfo(new ConsumerFileSystemInfo());
 var (blockSize, fragmentSize, total, free, available) = capacity;

@@ -142,30 +142,16 @@ internal readonly record struct ClientDirectoryInformation
     public ClientFileMetadata Metadata { get; init; }
 
     public ClientDirectoryInformation(
-        uint NextOffset,
-        uint FileIndex,
-        uint NameLength,
-        string Name,
-        ClientFileMetadata Metadata)
+        uint nextOffset,
+        uint fileIndex,
+        uint nameLength,
+        string name,
+        ClientFileMetadata metadata)
     {
-        this.NextOffset = NextOffset;
-        this.FileIndex = FileIndex;
-        this.NameLength = NameLength;
-        this.Name = Name;
-        this.Metadata = Metadata;
-    }
-
-    public void Deconstruct(
-        out uint NextOffset,
-        out uint FileIndex,
-        out uint NameLength,
-        out string Name,
-        out ClientFileMetadata Metadata)
-    {
-        NextOffset = this.NextOffset;
-        FileIndex = this.FileIndex;
-        NameLength = this.NameLength;
-        Name = this.Name;
-        Metadata = this.Metadata;
+        NextOffset = nextOffset;
+        FileIndex = fileIndex;
+        NameLength = nameLength;
+        Name = name;
+        Metadata = metadata;
     }
 }

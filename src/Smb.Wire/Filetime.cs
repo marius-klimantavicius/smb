@@ -10,18 +10,11 @@ public readonly record struct FiletimeTimestamp
     public int Nanoseconds { get; init; }
     public bool IsZero { get; init; }
 
-    public FiletimeTimestamp(long UnixSeconds, int Nanoseconds, bool IsZero = false)
+    public FiletimeTimestamp(long unixSeconds, int nanoseconds, bool isZero = false)
     {
-        this.UnixSeconds = UnixSeconds;
-        this.Nanoseconds = Nanoseconds;
-        this.IsZero = IsZero;
-    }
-
-    public void Deconstruct(out long UnixSeconds, out int Nanoseconds, out bool IsZero)
-    {
-        UnixSeconds = this.UnixSeconds;
-        Nanoseconds = this.Nanoseconds;
-        IsZero = this.IsZero;
+        UnixSeconds = unixSeconds;
+        Nanoseconds = nanoseconds;
+        IsZero = isZero;
     }
 
     /// <summary>Normalizes the Unix time parts and recognizes Go's zero time.</summary>
@@ -113,7 +106,7 @@ public static class Filetime
     public static FiletimeTimestamp FiletimeToTime(ulong filetime)
     {
         if (filetime == 0)
-            return new FiletimeTimestamp(FiletimeTimestamp.GoZeroUnixSeconds, 0, IsZero: true);
+            return new FiletimeTimestamp(FiletimeTimestamp.GoZeroUnixSeconds, 0, isZero: true);
 
         // The epoch offset is a whole number of seconds. The quotient fits in Int64
         // across the full UInt64 FILETIME range and the remainder stays nonnegative.
