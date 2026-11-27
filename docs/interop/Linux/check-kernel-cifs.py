@@ -83,7 +83,7 @@ def check_file_service(name, address, case, attempts, protection, matched_securi
     return "file workflow passed"
 
 
-def check(guest, wire, protection, matched_security=False):
+def check(guest, wire, protection, matched_security=False, require_managed_pass=False):
     blocks = re.split(r"^=== (\w+) //(\S+)/share:1445 ===$", guest, flags=re.MULTILINE)
     require(blocks[1::3] == list(TARGETS), "incomplete or unexpected guest cases")
     require("guest checks complete" in guest.splitlines(), "guest did not finish")
@@ -108,7 +108,8 @@ def check(guest, wire, protection, matched_security=False):
         results = [line for line in case if line.startswith("RESULT ")]
         if results == [f"RESULT {name} pass"]:
             outcome = check_file_service(name, address, case, attempts, protection, matched_security)
-        elif results == [f"RESULT {name} mount-failed"] and name != "Samba":
+        elif results == [f"RESULT {name} mount-failed"] and (
+                name == "Go" or name == "CSharp" and not require_managed_pass):
             outcome = check_challenge(name, address, case, guest, attempts)
         else:
             raise ValueError(f"{name}: unexpected mount result {results}")
@@ -121,8 +122,10 @@ if __name__ == "__main__":
     parser.add_argument("guest", type=Path)
     parser.add_argument("wire", type=Path)
     parser.add_argument("--matched-security", action="store_true")
+    parser.add_argument("--require-managed-pass", action="store_true")
     args = parser.parse_args()
     try:
-        check(args.guest.read_text(), args.wire.read_text(), args.protection, args.matched_security)
+        check(args.guest.read_text(), args.wire.read_text(), args.protection,
+              args.matched_security, args.require_managed_pass)
     except ValueError as error:
         parser.exit(1, f"{error}\n")

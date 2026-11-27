@@ -2,8 +2,8 @@
 # Run the Linux CIFS client in a diskless KVM guest.
 set -euo pipefail
 
-if (($# < 2 || $# > 4)); then
-    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE [--matched-signing|--encrypted] [--kernel-only]" >&2
+if (($# < 2)); then
+    echo "Usage: $0 CSHARP_GIT_REVISION SAMBA_IMAGE [--matched-signing|--encrypted] [--kernel-only] [--require-managed-pass]" >&2
     exit 2
 fi
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,6 +13,7 @@ samba_image=$2
 shift 2
 profile=
 kernel_only=false
+check_options=()
 for option in "$@"; do
     case $option in
         --matched-signing|--encrypted)
@@ -23,6 +24,7 @@ for option in "$@"; do
             profile=$option
             ;;
         --kernel-only) kernel_only=true ;;
+        --require-managed-pass) check_options+=(--require-managed-pass) ;;
         *) echo "Unknown option: $option" >&2; exit 2 ;;
     esac
 done
@@ -30,21 +32,20 @@ host_mode=ntlm-auth
 managed_signing=()
 samba_signing=mandatory
 samba_encryption=default
-check_options=()
 protection=sign
 case $profile in
     "") managed_signing=(--require-signing) ;;
     --matched-signing)
         samba_signing=auto
         samba_encryption=off
-        check_options=(--matched-security)
+        check_options+=(--matched-security)
         ;;
     --encrypted)
         host_mode=encrypted
         protection=encrypt
         samba_signing=auto
         samba_encryption=required
-        check_options=(--matched-security)
+        check_options+=(--matched-security)
         ;;
 esac
 release=6.8.0-138-generic

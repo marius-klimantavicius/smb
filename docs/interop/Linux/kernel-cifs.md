@@ -1,5 +1,26 @@
 # Phase 5 Linux kernel CIFS verification
 
+## After the raw NTLM challenge fix
+
+On 2026-11-27 the diskless KVM guest tested managed `edf04acc2d908de30751157234e025c9c59f1633`, pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, and Samba 4.19.5. It used Linux `6.8.0-138-generic`, CIFS 2.47, `mount.cifs` 7.0, and SMB 3.0.2 with client-required signing. The encrypted profile also used `seal` and required session encryption at each server. [Guest serial logs and SMB headers](kernel-cifs-edf04ac.txt)
+
+| Target | Signed | Encrypted |
+| --- | --- | --- |
+| Samba | Rejected the wrong password. Created, wrote, flushed, read back, checked the size, renamed, and removed a 2 MiB file. Listed the empty share and unmounted. | Repeated every stage with session encryption and two-way encrypted transforms. |
+| Managed | Rejected the wrong password and completed signed SESSION_SETUP and TREE_CONNECT with the valid password. The mount failed with errno 5 while opening the root inode. | Rejected the wrong password and completed SESSION_SETUP with encryption required. The mount failed with errno 5 when SMB negotiate revalidation reported a security settings mismatch. |
+| Pinned Go | Both attempts stopped at the wrapped Type 2 challenge with errno 22. | Same result with encryption advertised. |
+
+The managed host now returns a raw NTLMSSP challenge. Both Samba and managed reached AUTHENTICATE and returned `STATUS_LOGON_FAILURE` for the wrong password in both profiles. In the signed run the managed compound `QUERY_INFO` response encoded its output offset from the start of the compound message. The kernel used that offset from the `QUERY_INFO` header and reported a calculated length of 316 bytes for a 160-byte command. In the encrypted run the managed response to `FSCTL_VALIDATE_NEGOTIATE_INFO` reported capability `0x04`, while the server had negotiated `0x44`. The guest reported revalidation failures for both `IPC$` and `share` after exchanging encrypted transforms.
+
+Both Samba readbacks matched SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. All six backing directories were empty after the probes. Both guests unloaded CIFS and powered down. The host kept CIFS unloaded and the runner removed the temporary files, containers, and listeners.
+
+```sh
+docs/interop/Linux/run-kernel-cifs.sh edf04ac smb-ad-client-fixture:ubuntu24 --matched-signing --kernel-only --require-managed-pass
+docs/interop/Linux/run-kernel-cifs.sh edf04ac smb-ad-client-fixture:ubuntu24 --encrypted --kernel-only --require-managed-pass
+```
+
+Both runs exit 1 at `RESULT CSharp mount-failed`. `--require-managed-pass` requires the full managed file workflow and enforces the existing Samba and pinned Go controls.
+
 ## Matched protection at `bc01904`
 
 The 2026-11-26 diskless KVM rerun tested current main `bc019045ffb8463a14fbfa463bc6878396ba8a7d`, pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, and Samba 4.19.5. Both runs used Linux `6.8.0-138-generic`, CIFS 2.47, `mount.cifs` 7.0, SMB 3.0.2, the same NTLMv2 fixture credentials, and a fresh writable share per target. [Guest serial logs and SMB headers](kernel-cifs-bc01904.txt)
