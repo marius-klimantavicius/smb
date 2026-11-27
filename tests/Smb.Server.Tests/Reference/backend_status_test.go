@@ -257,7 +257,7 @@ func TestPortBackendDirectoryNames(t *testing.T) {
 		threshold := format.fixed + 2*10
 		managed := os.Getenv("SMB_FIXTURE_SERVER") == "managed"
 		if managed {
-			threshold = format.fixed + 10 // Five encoded units in the first name.
+			threshold = format.fixed + 12 // Two replacement characters, A, 水, and the surrogate pair for 🌲.
 		}
 		for _, page := range []struct{ budget, entries int }{{threshold - 1, 0}, {threshold, 1}, {4096, 2}} {
 			req := buildQueryDirectory(session, tree, fid, "*")
@@ -276,6 +276,9 @@ func TestPortBackendDirectoryNames(t *testing.T) {
 				continue
 			}
 			names := [][]byte{{0xfd, 0xff, 0xfd, 0xff, 0x41, 0, 0x34, 0x6c, 0x32, 0xf3}, {0x87, 0x65, 0x32, 0xf3}}
+			if managed {
+				names = [][]byte{{0xfd, 0xff, 0xfd, 0xff, 0x41, 0, 0x34, 0x6c, 0x3c, 0xd8, 0x32, 0xdf}, {0x87, 0x65, 0x3c, 0xd8, 0x32, 0xdf}}
+			}
 			if len(body) < 8 || endian.Uint16(body) != 9 || endian.Uint16(body[2:]) != 72 || int(endian.Uint32(body[4:])) != len(body)-8 {
 				t.Fatalf("class %#x budget %d: directory output offset or length differs (%x)", format.class, page.budget, body)
 			}

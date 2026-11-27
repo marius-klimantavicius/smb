@@ -21,19 +21,41 @@ internal static class LocalChangeNotifications
         {
             EndPoint = new(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = true
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV")
         });
         var listening = server.ListenAndServeAsync();
         try
         {
             await VerifyAsync(server.LocalEndPoint!, scratch.Path);
+            await VerifyOptionalSigningAsync(server.LocalEndPoint!);
         }
         finally
         {
             await server.DisposeAsync();
             await listening;
         }
+    }
+
+    private static async Task VerifyOptionalSigningAsync(IPEndPoint endpoint)
+    {
+        await using var peer = await Peer.ConnectAsync(endpoint);
+        await peer.NegotiateAsync([DialectSMB302], SigningEnabled, default, CapLargeMTU);
+        await peer.AuthenticateNtlmAsync("alice", "secret", "TEST");
+        await peer.TreeConnectAsync("share");
+        var opened = await peer.CreateAsync("", FileOpen, FileDirectoryFile);
+        var id = new WireId(opened.Body[64..80]);
+        foreach (bool signed in new[] { true, false })
+        {
+            var watch = await peer.NotifyAsync(id, ChangeNotifyFilter.FileName, signed: signed);
+            await peer.CancelAsync(watch.Header);
+            var reply = await peer.ReceiveAsync();
+            CheckCompletion(reply, watch.Header, StatusCancelled);
+            Check(((reply.Header.Flags & FlagSigned) != 0) == signed, "optional completion signing");
+            if (signed)
+                Check(peer.Signer!.Verify(reply.Packet), "optional completion signature");
+            CheckEmptyError(reply);
+        }
+        await peer.CloseAsync(id);
     }
 
     private static async Task VerifyAsync(IPEndPoint endpoint, string root)
