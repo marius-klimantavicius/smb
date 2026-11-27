@@ -276,24 +276,25 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     }
 
     public Task<Reply> NotifyAsync(WireId fileId, ChangeNotifyFilter filter = ChangeNotifyFilter.FileName,
-        uint maximumLength = 4096, bool signed = true)
+        uint maximumLength = 4096, bool signed = true, ushort creditCharge = 1)
     {
         byte[] body = new byte[32];
         WriteUInt16LittleEndian(body, 32);
         WriteUInt32LittleEndian(body.AsSpan(4), maximumLength);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
         WriteUInt32LittleEndian(body.AsSpan(24), (uint)filter);
-        return SendAsync(CmdChangeNotify, body, signed, StatusPending);
+        return SendAsync(CmdChangeNotify, body, signed, StatusPending, creditCharge);
     }
 
-    public async Task CancelAsync(ulong asyncId)
+    public Task CancelAsync(Header request, bool asynchronous = true)
     {
-        byte[] command = Build(CmdCancel, [4, 0, 0, 0], FlagAsyncCommand);
-        WriteUInt64LittleEndian(command.AsSpan(32), asyncId);
+        byte[] command = Build(CmdCancel, [4, 0, 0, 0], asynchronous ? FlagAsyncCommand : 0, request.MessageId);
+        WriteUInt16LittleEndian(command.AsSpan(14), 0);
+        if (asynchronous)
+            WriteUInt64LittleEndian(command.AsSpan(32), request.AsyncId);
         if (Signer is not null)
             Signer.SignClient(command);
-        await WritePacketAsync(command);
-        await ReceiveExpectedAsync(CmdCancel, StatusSuccess);
+        return WritePacketAsync(command);
     }
 
     public Task<Reply> IoctlAsync(uint code, WireId fileId = default, byte[]? data = null,
@@ -325,23 +326,25 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         return packet;
     }
 
-    public byte[] Build(ushort command, ReadOnlySpan<byte> body, uint flags = 0)
+    public byte[] Build(ushort command, ReadOnlySpan<byte> body, uint flags = 0, ulong? requestId = null, ushort creditCharge = 0)
     {
         var header = Header.Create(command);
         header.Flags = flags;
-        header.MessageId = messageId++;
+        header.MessageId = requestId ?? messageId++;
         header.SessionId = SessionId;
         header.TreeId = TreeId;
         header.Credit = 1;
+        header.CreditCharge = creditCharge;
         byte[] packet = new byte[HeaderSize + body.Length];
         header.EncodeAt(packet);
         body.CopyTo(packet.AsSpan(HeaderSize));
         return packet;
     }
 
-    public async Task<Reply> SendAsync(ushort command, byte[] body, bool signed = true, uint expectedStatus = StatusSuccess)
+    public async Task<Reply> SendAsync(ushort command, byte[] body, bool signed = true,
+        uint expectedStatus = StatusSuccess, ushort creditCharge = 0)
     {
-        byte[] packet = Build(command, body);
+        byte[] packet = Build(command, body, creditCharge: creditCharge);
         if (signed && Signer is not null)
             Signer.SignClient(packet);
         await WritePacketAsync(packet);

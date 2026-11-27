@@ -262,6 +262,17 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     command = substituted;
                 }
 
+                // CANCEL reuses a message ID and has no reply of its own.
+                if (header.Command == CmdCancel)
+                {
+                    if (status is StatusSuccess or StatusMoreProcessingRequired)
+                        Cancel(header);
+                    if (next == 0)
+                        break;
+                    offset += (int)next;
+                    continue;
+                }
+
                 if (parts.Count > 0)
                 {
                     int padding = (-output.WrittenCount) & 7;
@@ -274,7 +285,6 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 header.Flags |= FlagServerToRedir;
                 if (parts.Count > 0)
                     header.Flags |= FlagRelatedOps;
-                ulong cancelId = header.AsyncId;
                 header.Flags &= ~(FlagAsyncCommand | FlagSigned);
                 header.Signature = default;
                 header.Append(output);
@@ -293,7 +303,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     {
                         try
                         {
-                            status = Dispatch(command, header, session, output, ref lastFileId, cancelId,
+                            status = Dispatch(command, header, session, output, ref lastFileId,
                                 encrypting, signedRequest, retired, cancellationToken);
                         }
                         catch (WireFormatException)
@@ -310,7 +320,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 if (output.WrittenCount > MaximumFrameSize)
                     throw new InvalidDataException("The SMB reply exceeds the Direct-TCP frame limit.");
                 header.Status = status;
-                header.Credit = status == StatusPending ? (ushort)0 : (ushort)Math.Min(grant, ushort.MaxValue);
+                header.Credit = (ushort)Math.Min(grant, ushort.MaxValue);
                 previousSessionId = header.SessionId;
                 previousTreeId = header.TreeId;
                 // The skipped reply echoes the wire IDs. Its protection still uses the resolved session.

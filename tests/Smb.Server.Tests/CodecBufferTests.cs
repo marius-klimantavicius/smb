@@ -22,10 +22,6 @@ internal static class CodecBufferTests
         VerifyDirectory("directory-id-both-grow", true, 3, 8 + 104 + 7);
         VerifyDirectory("directory-compound", true, 136, 8 + 112 + 112 + 2);
 
-        VerifyNotify("notify-exact-storage", 16, 45);
-        VerifyNotify("notify-short-budget", 40, 29);
-        VerifyNotify("notify-chained", 38, 48);
-
         void VerifyDirectory(string name, bool idBoth, int prefixLength, int room)
         {
             var writer = CreateBuffer(prefixLength, room, out _);
@@ -39,30 +35,6 @@ internal static class CodecBufferTests
                 throw new InvalidOperationException($"{name} produced unexpected directory records.");
         }
 
-        void VerifyNotify(string name, int room, int limit)
-        {
-            var writer = CreateBuffer(HeaderSize, 14 + room, out var backing);
-            if (!ServerConnection.TryAppendNotificationEvent(writer, 1, "x", limit))
-                throw new InvalidOperationException($"{name} did not append its first record.");
-            if (ServerConnection.TryAppendNotificationEvent(writer, 3, "水書", limit))
-                ServerConnection.TryAppendNotificationEvent(writer, 2, "abc", limit);
-            Match(name, writer, backing);
-        }
-
-        void Match(string name, ArrayBufferWriter<byte> writer, Memory<byte> backing, int? outputOffsetField = null)
-        {
-            string[] expected = vectors[$"codec-{name}"];
-            byte[] expectedBytes = Convert.FromHexString(expected[0]);
-            if (outputOffsetField is int offset)
-                WriteUInt16LittleEndian(expectedBytes.AsSpan(offset), HeaderSize + 8);
-            if (!writer.WrittenSpan.SequenceEqual(expectedBytes))
-                throw new InvalidOperationException($"{name} produced unexpected bytes.");
-            byte[] expectedBacking = Convert.FromHexString(expected[1]);
-            if (outputOffsetField is int backingOffset && writer.WrittenSpan.Overlaps(backing.Span))
-                WriteUInt16LittleEndian(expectedBacking.AsSpan(backingOffset), HeaderSize + 8);
-            if (!backing.Span.SequenceEqual(expectedBacking))
-                throw new InvalidOperationException($"{name} left unexpected bytes in the original buffer.");
-        }
     }
 
     private static ArrayBufferWriter<byte> CreateBuffer(int prefixLength, int room, out Memory<byte> backing)

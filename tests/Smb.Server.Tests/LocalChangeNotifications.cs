@@ -6,6 +6,7 @@ using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
 using static System.Buffers.Binary.BinaryPrimitives;
+using static ChangeNotifyBatches;
 using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
@@ -20,12 +21,13 @@ internal static class LocalChangeNotifications
         {
             EndPoint = new(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = NtlmServer.CreateFactory(accounts, "SRV")
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+            RequireSigning = true
         });
         var listening = server.ListenAndServeAsync();
         try
         {
-            await CompareAsync(server.LocalEndPoint!, scratch.Path, signCompletions: true);
+            await VerifyAsync(server.LocalEndPoint!, scratch.Path);
         }
         finally
         {
@@ -34,7 +36,96 @@ internal static class LocalChangeNotifications
         }
     }
 
-    public static async Task CompareAsync(IPEndPoint endpoint, string root, bool signCompletions)
+    private static async Task VerifyAsync(IPEndPoint endpoint, string root)
+    {
+        string oldPath = Path.Combine(root, "old.txt");
+        string newPath = Path.Combine(root, "a🌲");
+        File.WriteAllText(oldPath, "one");
+
+        await using var peer = await Peer.ConnectAsync(endpoint);
+        await peer.NegotiateAsync([DialectSMB302], (ushort)(SigningEnabled | SigningRequired), default, CapLargeMTU);
+        await peer.AuthenticateNtlmAsync("alice", "secret", "TEST");
+        await peer.TreeConnectAsync("share");
+        var opened = await peer.CreateAsync("", FileOpen, FileDirectoryFile);
+        var id = new WireId(opened.Body[64..80]);
+
+        var zero = await ArmAsync(0);
+        var directory = await ArmAsync(ChangeNotifyFilter.DirectoryName);
+        var size = await ArmAsync(ChangeNotifyFilter.Size);
+        var exact = await ArmAsync(ChangeNotifyFilter.FileName | (ChangeNotifyFilter)0x80000000, 48);
+        var shortBuffer = await ArmAsync(ChangeNotifyFilter.FileName, 47);
+        var noBuffer = await ArmAsync(ChangeNotifyFilter.FileName, 0);
+        File.Move(oldPath, newPath);
+
+        var waiting = new Dictionary<ulong, (Header Interim, uint Status)>
+        {
+            [exact.AsyncId] = (exact, StatusSuccess),
+            [shortBuffer.AsyncId] = (shortBuffer, StatusNotifyEnumDirectory),
+            [noBuffer.AsyncId] = (noBuffer, StatusNotifyEnumDirectory)
+        };
+        while (waiting.Count != 0)
+        {
+            var reply = await peer.ReceiveAsync();
+            Check(waiting.Remove(reply.Header.AsyncId, out var watch), "rename filter");
+            CheckSignedCompletion(reply, watch.Interim!, watch.Status);
+            if (watch.Status == StatusSuccess)
+                Check(ReadRecords(reply).AsSpan().SequenceEqual([(1u, "a🌲"), (2u, "old.txt")]),
+                    "rename addition and removal");
+            else
+                Check(GetOutputBuffer(reply).IsEmpty, "overflow output is empty");
+        }
+
+        var fileName = await ArmAsync(ChangeNotifyFilter.FileName);
+        var lastWrite = await ArmAsync(ChangeNotifyFilter.LastWrite);
+        var timestamp = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(newPath, timestamp);
+        Check(File.GetLastWriteTimeUtc(newPath) == timestamp && new System.IO.FileInfo(newPath).Length == 3,
+            "timestamp-only disk change");
+        await CheckRecordAsync(lastWrite, 3, "a🌲");
+
+        File.AppendAllText(newPath, " two");
+        await CheckRecordAsync(size, 3, "a🌲");
+
+        Directory.CreateDirectory(Path.Combine(root, "nested"));
+        await CheckRecordAsync(directory, 1, "nested");
+
+        await peer.CancelAsync(zero);
+        var cancelled = await peer.ReceiveAsync();
+        CheckSignedCompletion(cancelled, zero, StatusCancelled);
+        CheckEmptyError(cancelled);
+
+        await peer.CancelAsync(fileName, asynchronous: false);
+        cancelled = await peer.ReceiveAsync();
+        CheckSignedCompletion(cancelled, fileName, StatusCancelled);
+        CheckEmptyError(cancelled);
+        await peer.CancelAsync(fileName, asynchronous: false);
+        await peer.SendAsync(CmdEcho, [4, 0, 0, 0]);
+        await peer.CloseAsync(id);
+
+        async Task<Header> ArmAsync(ChangeNotifyFilter filter, uint capacity = 4096)
+        {
+            var reply = await peer.NotifyAsync(id, filter, capacity);
+            Check((reply.Header.Flags & FlagAsyncCommand) != 0 && reply.Header.Credit == 1 &&
+                reply.Header.SessionId == peer.SessionId && reply.Header.AsyncId != 0, $"interim reply for {filter}");
+            CheckEmptyError(reply);
+            return reply.Header;
+        }
+
+        async Task CheckRecordAsync(Header interim, uint action, string name)
+        {
+            var reply = await peer.ReceiveAsync();
+            CheckSignedCompletion(reply, interim, StatusSuccess);
+            Check(ReadRecords(reply).AsSpan().SequenceEqual([(action, name)]), $"action {action} for {name}");
+        }
+
+        void CheckSignedCompletion(Peer.Reply reply, Header interim, uint status)
+        {
+            CheckCompletion(reply, interim, status);
+            Check((reply.Header.Flags & FlagSigned) != 0 && peer.Signer!.Verify(reply.Packet), "completion signature");
+        }
+    }
+
+    public static async Task ComparePinnedAsync(IPEndPoint endpoint, string root)
     {
         string source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
         string destination = Directory.CreateDirectory(Path.Combine(root, "destination")).FullName;
@@ -45,7 +136,7 @@ internal static class LocalChangeNotifications
         await using var peer = await Peer.ConnectAsync(endpoint);
         var negotiate = await peer.NegotiateAsync([DialectSMB302], SigningEnabled, default, CapLargeMTU);
         Check(ReadUInt16LittleEndian(negotiate.Body[2..]) == SigningEnabled, "optional signing negotiation");
-        await peer.AuthenticateNtlmAsync("alice", "secret", "TEST", (byte)SigningEnabled);
+        await peer.AuthenticateNtlmAsync("alice", "secret", "TEST");
         await peer.TreeConnectAsync("share");
         var sourceId = await OpenDirectoryAsync("source");
         var destinationId = await OpenDirectoryAsync("destination");
@@ -60,7 +151,7 @@ internal static class LocalChangeNotifications
         if (first.Header.AsyncId != removed.AsyncId)
             (first, second) = (second, first);
         CheckRecord(first, removed, 2, "old.txt");
-        CheckRecord(second, added, 1, "new.txt", signedRequest: false);
+        CheckRecord(second, added, 1, "new.txt");
 
         var file = await peer.CreateAsync("destination/new.txt", FileOpen);
         var fileId = new WireId(file.Body[64..80]);
@@ -104,14 +195,14 @@ internal static class LocalChangeNotifications
 
         async Task<Header> ArmAsync(WireId id, ChangeNotifyFilter filter, bool signed = true)
         {
-            var reply = await peer.NotifyAsync(id, filter, signed: signed);
+            var reply = await peer.NotifyAsync(id, filter, signed: signed, creditCharge: 0);
             Check(reply.Header.Flags == (FlagServerToRedir | FlagAsyncCommand) && reply.Header.Credit == 0 &&
                 reply.Header.SessionId == peer.SessionId && reply.Header.AsyncId != 0 && reply.Body.IsEmpty,
                 $"interim reply for {filter}");
             return reply.Header;
         }
 
-        void CheckRecord(Peer.Reply reply, Header interim, uint action, string name, bool signedRequest = true)
+        void CheckRecord(Peer.Reply reply, Header interim, uint action, string name)
         {
             Check(reply.Header.Status == StatusSuccess && reply.Header.Command == CmdChangeNotify &&
                 reply.Header.MessageId == interim.MessageId && reply.Header.AsyncId == interim.AsyncId &&
@@ -121,10 +212,9 @@ internal static class LocalChangeNotifications
             Check(body.Length == 12 + encoded.Length && ReadUInt32LittleEndian(body) == 0 &&
                 ReadUInt32LittleEndian(body[4..]) == action && ReadUInt32LittleEndian(body[8..]) == encoded.Length &&
                 body[12..].SequenceEqual(encoded), $"action {action} for {name}, got {Convert.ToHexString(body)}");
-            bool expectSignature = signCompletions && signedRequest;
-            uint flags = FlagServerToRedir | FlagAsyncCommand | (expectSignature ? FlagSigned : 0);
-            Check(reply.Header.Flags == flags, $"completion flags for {name}, got 0x{reply.Header.Flags:X8}, expected 0x{flags:X8}");
-            if (expectSignature)
+            Check((reply.Header.Flags & ~FlagSigned) == (FlagServerToRedir | FlagAsyncCommand),
+                $"unexpected completion flags for {name}");
+            if ((reply.Header.Flags & FlagSigned) != 0)
                 Check(peer.Signer!.Verify(reply.Packet), $"completion signature for {name}");
         }
     }

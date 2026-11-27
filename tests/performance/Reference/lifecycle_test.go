@@ -92,6 +92,7 @@ func runLifecycleBatch(t *testing.T, work string, host *lifecycleHost, round int
 	}
 
 	var peers [16]*lifecyclePeer
+	managed := host.name == "C#"
 	defer func() {
 		for _, peer := range peers {
 			if peer != nil {
@@ -113,7 +114,7 @@ func runLifecycleBatch(t *testing.T, work string, host *lifecycleHost, round int
 		// Keep the first four trees idle. Get all eight watches ready before splitting writes.
 		if i >= 8 {
 			peer.open(t, fmt.Sprintf("watch-%d", i-8), true)
-			peer.notify(t, 4)
+			peer.notify(t, 4, managed)
 		}
 	}
 	var writes [4][]byte
@@ -175,12 +176,23 @@ func runLifecycleBatch(t *testing.T, work string, host *lifecycleHost, round int
 		h, response := peer.expect(t, wire.CmdChangeNotify, 4, wire.StatusSuccess)
 		name := wire.UTF16ToBytes(created)
 		body := response[wire.HeaderSize:]
+		if peer.standardNotify {
+			unpadded := 12 + len(name)
+			padded := (unpadded + 3) &^ 3
+			if h.Credit != 0 || len(body) != 8+padded || binary.LittleEndian.Uint16(body) != 9 ||
+				binary.LittleEndian.Uint16(body[2:]) != wire.HeaderSize+8 ||
+				binary.LittleEndian.Uint32(body[4:]) != uint32(padded) ||
+				!bytes.Equal(body[8+unpadded:], make([]byte, padded-unpadded)) {
+				t.Fatalf("%s: unexpected change notification response: body=%x", host.name, body)
+			}
+			body = body[8 : 8+unpadded]
+		}
 		if h.AsyncId != peer.asyncID || len(body) != 12+len(name) ||
 			binary.LittleEndian.Uint32(body[0:4]) != 0 || binary.LittleEndian.Uint32(body[4:8]) != 1 ||
 			binary.LittleEndian.Uint32(body[8:12]) != uint32(len(name)) || !bytes.Equal(body[12:], name) {
 			t.Fatalf("%s: unexpected change notification: id=%d body=%x", host.name, h.AsyncId, body)
 		}
-		peer.notify(t, 5)
+		peer.notify(t, 5, managed)
 	}
 
 	if round%2 == 0 {
@@ -215,11 +227,12 @@ func runLifecycleBatch(t *testing.T, work string, host *lifecycleHost, round int
 
 type lifecyclePeer struct {
 	net.Conn
-	frame   *transport.FramedConn
-	session uint64
-	tree    uint32
-	file    [16]byte
-	asyncID uint64
+	frame          *transport.FramedConn
+	session        uint64
+	tree           uint32
+	file           [16]byte
+	asyncID        uint64
+	standardNotify bool
 }
 
 func (p *lifecyclePeer) mount(t *testing.T) {
@@ -260,14 +273,27 @@ func (p *lifecyclePeer) open(t *testing.T, path string, directory bool) {
 	copy(p.file[:], response[128:144])
 }
 
-func (p *lifecyclePeer) notify(t *testing.T, messageID uint64) {
+func (p *lifecyclePeer) notify(t *testing.T, messageID uint64, managed bool) {
 	t.Helper()
 	request := buildChangeNotify(p.session, p.tree, p.file, FileNotifyChangeFileName)
-	h, _ := p.request(t, request, wire.CmdChangeNotify, messageID, wire.StatusPending)
-	if h.AsyncId == 0 || h.AsyncId == p.asyncID || h.Credit != 0 {
+	h, response := p.request(t, request, wire.CmdChangeNotify, messageID, wire.StatusPending)
+	// The runner can replay historical managed revisions as well as the current server.
+	standard := managed && len(response) > wire.HeaderSize
+	var credit uint16
+	if standard {
+		credit = 1
+		if !bytes.Equal(response[wire.HeaderSize:], []byte{9, 0, 0, 0, 0, 0, 0, 0}) {
+			t.Fatalf("invalid interim error body %x", response[wire.HeaderSize:])
+		}
+	}
+	if p.asyncID != 0 && standard != p.standardNotify {
+		t.Fatal("interim reply format changed after rearming the watch")
+	}
+	if h.AsyncId == 0 || h.AsyncId == p.asyncID || h.Credit != credit {
 		t.Fatalf("invalid interim reply %+v", h)
 	}
 	p.asyncID = h.AsyncId
+	p.standardNotify = standard
 }
 
 func (p *lifecyclePeer) request(t *testing.T, packet []byte, command uint16, id uint64, status uint32) (wire.Header, []byte) {

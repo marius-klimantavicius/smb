@@ -59,7 +59,8 @@ Set `SmbServerOptions.Logger` to a `System.Diagnostics.TraceSource` to select st
 - The default negotiated ceiling is SMB 3.0.2. The server recognizes SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 offers. Signed and encrypted sessions use the upstream SMB 3.0 AES-CMAC and AES-CCM derivations. Negotiation of an older or newer dialect does not imply interoperability with its dialect-specific signing or encryption.
 - Share lookup is case-sensitive. A share backed by `PipeBackend`, including the default IPC$, advertises the pipe share type.
 - LocalBackend preserves slash-separated Go paths on Unix, where a backslash is an ordinary filename character. On Windows both path separators resolve within the configured share. Local metadata applies access and modification times.
-- Byte-range locks and oplocks are tree-local. Directory change notification polls names and sizes and returns the upstream async response format. Recursive watches and filters for changes beyond names and sizes are outside this implementation.
+- Byte-range locks and oplocks are tree-local.
+- Directory change notification polls immediate entries for file names, directory names, file sizes, and last-write times. It returns SMB2 CHANGE_NOTIFY responses with aligned FILE_NOTIFY_INFORMATION records.
 - The network-interface query returns an empty payload. COPYCHUNK dispatch, DFS, lease negotiation, multichannel, and persistent handles are outside the pinned server's implemented commands.
 
 ## VFS timestamps

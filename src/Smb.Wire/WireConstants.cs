@@ -140,6 +140,7 @@ public static class WireConstants
 
     public const uint StatusSuccess = 0x00000000;
     public const uint StatusPending = 0x00000103;
+    public const uint StatusNotifyEnumDirectory = 0x0000010C;
     public const uint StatusCancelled = 0xC0000120;
     public const uint StatusInvalidHandle = 0xC0000008;
     public const uint StatusNotImplemented = 0xC0000002;

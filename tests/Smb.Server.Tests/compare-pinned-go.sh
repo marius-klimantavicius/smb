@@ -300,7 +300,8 @@ done
 compare_locking
 SMB_COMPOUND_TEST_HOST="$test_host" go_test 'TestPortSuccessfulFileCompounds|TestPortSignedFileSystemControls|TestPortLocalChangeNotifications|TestPortStandaloneInformation|TestPortDirectoryQueries'
 
-go_test TestPortNotifyDirectoryChanges
+echo "Verifying standard CHANGE_NOTIFY responses and filters against the managed server."
+dotnet "$test_host" --check-change-notifications
 SMB_FIXTURE_SERVER=managed go_test "$disk_cases"
 unset SMB_FIXTURE_ROOT
 

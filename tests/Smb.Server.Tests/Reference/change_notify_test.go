@@ -1,5 +1,5 @@
-// Run inside smb/server in the pinned Go source tree. Set the two SMB_FIXTURE
-// variables to run the same requests against the managed loopback test host.
+// Run inside smb/server in the pinned Go source tree. These cases record the
+// original notification behavior of the pinned server.
 package server
 
 import (

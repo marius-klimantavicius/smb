@@ -55,7 +55,15 @@ if (args is ["--check-go-standalone-info", var infoEndpoint, var infoRoot])
 
 if (args is ["--check-go-change-notify", var notifyEndpoint, var notifyRoot])
 {
-    await LocalChangeNotifications.CompareAsync(IPEndPoint.Parse(notifyEndpoint), notifyRoot, signCompletions: false);
+    await LocalChangeNotifications.ComparePinnedAsync(IPEndPoint.Parse(notifyEndpoint), notifyRoot);
+    return;
+}
+
+if (args is ["--check-change-notifications"])
+{
+    await Notifications();
+    await ChangeNotifyBatches.RunAsync();
+    await LocalChangeNotifications.RunAsync();
     return;
 }
 
@@ -91,7 +99,7 @@ if (fixtureShares is not null)
 
 (string Name, Func<Task> Run)[] tests =
 [
-    ("Directory and notification codecs in caller-owned buffers", () => { CodecBufferTests.Run(); return Task.CompletedTask; }),
+    ("Directory codec in caller-owned buffers", () => { CodecBufferTests.Run(); return Task.CompletedTask; }),
     ("TCP listen addresses and listener restart", ListenAddresses.RunAsync),
     ("Configured dialect and initial credit grant", NegotiationLimits),
     ("SMB 3.1.1 session transcripts and authenticated transforms", SessionProtection.RunAsync),
@@ -505,22 +513,34 @@ static async Task Notifications()
     var root = await client.CreateAsync("", FileOpen);
     var fileId = new WireId(root.Body[64..80]);
     var interim = await client.NotifyAsync(fileId);
-    Check((interim.Header.Flags & FlagAsyncCommand) != 0 && interim.Header.AsyncId != 0 && interim.Header.Credit == 0);
+    Check((interim.Header.Flags & FlagAsyncCommand) != 0 && interim.Header.AsyncId != 0 && interim.Header.Credit == 1);
+    ChangeNotifyBatches.CheckEmptyError(interim);
 
     File.WriteAllText(Path.Combine(fixture.Path, "new.txt"), "content");
     var complete = await client.ReceiveAsync();
-    Check(complete.Header.Status == StatusSuccess && complete.Header.AsyncId == interim.Header.AsyncId);
-    Check(ReadUInt32LittleEndian(complete.Body[4..]) == 1 && Utf16FromBytes(complete.Body[12..]) == "new.txt");
+    ChangeNotifyBatches.CheckCompletion(complete, interim.Header, StatusSuccess);
+    Check(ChangeNotifyBatches.ReadRecords(complete).AsSpan().SequenceEqual([(1u, "new.txt")]));
 
     interim = await client.NotifyAsync(fileId);
-    await client.CancelAsync(interim.Header.AsyncId);
+    await client.CancelAsync(interim.Header);
     complete = await client.ReceiveAsync();
-    Check(complete.Header.Status == StatusCancelled && complete.Header.AsyncId == interim.Header.AsyncId);
+    ChangeNotifyBatches.CheckCompletion(complete, interim.Header, StatusCancelled);
+    ChangeNotifyBatches.CheckEmptyError(complete);
+
+    interim = await client.NotifyAsync(fileId);
+    await client.CloseAsync(fileId);
+    complete = await client.ReceiveAsync();
+    ChangeNotifyBatches.CheckCompletion(complete, interim.Header, StatusCancelled);
+    ChangeNotifyBatches.CheckEmptyError(complete);
+
+    root = await client.CreateAsync("", FileOpen);
+    fileId = new WireId(root.Body[64..80]);
 
     interim = await client.NotifyAsync(fileId);
     await client.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
     complete = await client.ReceiveAsync();
-    Check(complete.Header.Status == StatusCancelled && complete.Header.AsyncId == interim.Header.AsyncId);
+    ChangeNotifyBatches.CheckCompletion(complete, interim.Header, StatusCancelled);
+    ChangeNotifyBatches.CheckEmptyError(complete);
 }
 
 static async Task ShareNameGetters()

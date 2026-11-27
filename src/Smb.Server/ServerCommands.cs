@@ -18,13 +18,11 @@ namespace Smb.Server;
 internal sealed partial class ServerConnection
 {
     private uint Dispatch(ReadOnlyMemory<byte> message, Header header, Session? session, ArrayBufferWriter<byte> output,
-        ref WireId lastFileId, ulong cancelId, bool encrypted, bool signedRequest, List<Session> retired,
+        ref WireId lastFileId, bool encrypted, bool signedRequest, List<Session> retired,
         CancellationToken cancellationToken)
     {
         if (header.Command == CmdNegotiate)
             return Negotiate(message, output);
-        if (header.Command == CmdCancel)
-            return Cancel(header, cancelId, output);
         if (session?.Identity is null)
             return Error(output, StatusUserSessionDeleted);
 
