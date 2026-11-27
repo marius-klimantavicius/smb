@@ -61,7 +61,7 @@ if (args is ["--check-go-change-notify", var notifyEndpoint, var notifyRoot])
 
 if (args is ["--check-go-directory-queries", var directoryEndpoint, _])
 {
-    await DirectoryQueries.CompareAsync(IPEndPoint.Parse(directoryEndpoint));
+    await DirectoryQueries.CompareAsync(IPEndPoint.Parse(directoryEndpoint), pinned: true);
     return;
 }
 
@@ -99,7 +99,7 @@ if (fixtureShares is not null)
     ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
     ("File, directory, metadata and related compound operations", Files),
-    ("NTLMv2 directory restart, reopen and return-single queries", DirectoryQueries.RunAsync),
+    ("NTLMv2 exclusive directory CREATE, paging, restart and output limits", DirectoryQueries.RunAsync),
     ("Successful NTLMv2 file compounds with and without required signing", CompoundFiles.RunAsync),
     ("SET_INFO timestamp callbacks and disk through Direct TCP", SetInfoTimestamps.RunAsync),
     ("Standalone NTLMv2 file and filesystem information", StandaloneInformation.RunAsync),
@@ -656,18 +656,29 @@ static async Task Cleanup()
     {
         await client.TreeConnectAsync("share");
         var opened = await client.CreateAsync("kept", FileOpen);
-        await client.NotifyAsync(new WireId(opened.Body[64..80]));
+        var id = new WireId(opened.Body[64..80]);
+        await client.DirectoryAsync(id, "scan*", flags: QueryDirReturnSingle);
+        Check(backend.ScanCount == 1);
+        await client.NotifyAsync(id);
     }
     await backend.FirstClose.Task.WaitAsync(TimeSpan.FromSeconds(3));
-    Check(backend.OpenCount == 0);
+    Check(backend.OpenCount == 0 && backend.ScanCount == 0);
 
     await using (var client = await Peer.ConnectGuestAsync(server))
     {
         await client.TreeConnectAsync("share");
-        await client.CreateAsync("kept", FileOpen);
-        Check(backend.OpenCount == 1);
+        var opened = await client.CreateAsync("kept", FileOpen);
+        var id = new WireId(opened.Body[64..80]);
+        await client.DirectoryAsync(id, "scan*", flags: QueryDirReturnSingle);
+        await client.CloseAsync(id);
+        Check(backend.OpenCount == 0 && backend.ScanCount == 0);
+
+        opened = await client.CreateAsync("kept", FileOpen);
+        id = new WireId(opened.Body[64..80]);
+        await client.DirectoryAsync(id, "scan*", flags: QueryDirReturnSingle);
+        Check(backend.OpenCount == 1 && backend.ScanCount == 1);
         await server.DisposeAsync();
-        Check(backend.OpenCount == 0 && server.LocalEndPoint is null);
+        Check(backend.OpenCount == 0 && backend.ScanCount == 0 && server.LocalEndPoint is null);
     }
 }
 
@@ -756,6 +767,7 @@ internal sealed class TwoStepAuthentication(byte[] key) : IAuthenticator
 internal sealed class TrackingBackend : IBackend
 {
     public int OpenCount;
+    public int ScanCount;
     public TaskCompletionSource FirstClose { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
@@ -770,7 +782,18 @@ internal sealed class TrackingBackend : IBackend
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
         public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) =>
             new(path, 0, true, 0, default, default, default, default);
-        public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => [];
+        public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
+        {
+            if (pattern != "scan*")
+                yield break;
+            Interlocked.Increment(ref backend.ScanCount);
+            try
+            {
+                yield return new() { Name = "scan1" };
+                yield return new() { Name = "scan2" };
+            }
+            finally { Interlocked.Decrement(ref backend.ScanCount); }
+        }
         public void Close(CancellationToken cancellationToken)
         {
             Interlocked.Decrement(ref backend.OpenCount);

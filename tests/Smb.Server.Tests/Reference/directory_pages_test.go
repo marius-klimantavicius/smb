@@ -111,6 +111,7 @@ func TestPortDirectoryPages(t *testing.T) {
 	})
 	const directoryInfo = wire.FileDirectoryInformation
 	const idBoth = wire.FileIdBothDirectoryInformation
+	managed := os.Getenv("SMB_FIXTURE_SERVER") == "managed"
 	for i, tc := range []struct {
 		name, pattern string
 		class, flags  byte
@@ -137,6 +138,21 @@ func TestPortDirectoryPages(t *testing.T) {
 		{"restart-no-match", "other*.txt", idBoth, wire.QueryDirRestartScans, 4096, nil, false},
 		{"retry-empty-pattern", "", directoryInfo, 0, 4096, names, false},
 	} {
+		status := uint32(wire.StatusNoMoreFiles)
+		if managed {
+			switch tc.name {
+			case "small":
+				status = wire.StatusBufferTooSmall
+			case "finished":
+				tc.expected = names[1:]
+			case "restart-single":
+				tc.expected = names[:1]
+			case "unicode-small":
+				tc.expected = names[2:]
+			case "unicode-retry":
+				tc.expected = nil
+			}
+		}
 		request := buildQueryDirectory(session, tree, id, tc.pattern)
 		request[66], request[67] = tc.class, tc.flags
 		if tc.flags&wire.QueryDirIndexSpecified != 0 {
@@ -149,10 +165,10 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Fatalf("%s: command %d", tc.name, hdr.Command)
 		}
 		if tc.expected == nil {
-			if hdr.Status != wire.StatusNoMoreFiles {
-				t.Fatalf("%s: status %x", tc.name, hdr.Status)
+			if hdr.Status != status {
+				t.Fatalf("%s: status %x, want %x", tc.name, hdr.Status, status)
 			}
-			t.Logf("%s: no more files", tc.name)
+			t.Logf("%s: status %x", tc.name, status)
 			continue
 		}
 		if hdr.Status != wire.StatusSuccess || len(msg) < base+72 {
@@ -162,7 +178,7 @@ func TestPortDirectoryPages(t *testing.T) {
 		offset := int(endian.Uint16(body[2:]))
 		size := int(endian.Uint32(body[4:]))
 		data := body[8:]
-		if len(data) != size {
+		if len(data) != size || managed && size > int(tc.budget) {
 			t.Fatalf("%s: payload size %d, field %d", tc.name, len(data), size)
 		}
 		fixed := wire.FileDirInfoMinSize
@@ -172,7 +188,10 @@ func TestPortDirectoryPages(t *testing.T) {
 		for index, want := range tc.expected {
 			wireName := wire.UTF16ToBytes(want)
 			span := (fixed + len(wireName) + 7) &^ 7
-			if len(data) < span || int(endian.Uint32(data[60:])) != len(wireName) || !bytes.Equal(data[fixed:fixed+len(wireName)], wireName) {
+			if managed && index+1 == len(tc.expected) && span > len(data) {
+				span = fixed + len(wireName)
+			}
+			if span < fixed+len(wireName) || len(data) < span || int(endian.Uint32(data[60:])) != len(wireName) || !bytes.Equal(data[fixed:fixed+len(wireName)], wireName) {
 				t.Fatalf("%s: entry %d differs from %q", tc.name, index, want)
 			}
 			next := 0
@@ -242,7 +261,7 @@ func TestPortDirectoryPages(t *testing.T) {
 			t.Fatal(err)
 		}
 		query(other, 0, 3) // Retry without restart sees the new file.
-		query(id, 0, -1)   // The first handle had already returned a page.
+		query(id, 0, -1)   // The first handle has exhausted its previous search.
 		query(id, wire.QueryDirRestartScans, 3)
 		if err := os.WriteFile(diskPath, []byte("abcdef"), 0600); err != nil {
 			t.Fatal(err)

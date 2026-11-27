@@ -255,6 +255,10 @@ func TestPortBackendDirectoryNames(t *testing.T) {
 	} {
 		// The first name uses ten backend bytes, including the incomplete UTF-8 prefix.
 		threshold := format.fixed + 2*10
+		managed := os.Getenv("SMB_FIXTURE_SERVER") == "managed"
+		if managed {
+			threshold = format.fixed + 10 // Five encoded units in the first name.
+		}
 		for _, page := range []struct{ budget, entries int }{{threshold - 1, 0}, {threshold, 1}, {4096, 2}} {
 			req := buildQueryDirectory(session, tree, fid, "*")
 			req[66], req[67] = format.class, wire.QueryDirRestartScans
@@ -262,6 +266,9 @@ func TestPortBackendDirectoryNames(t *testing.T) {
 			status := uint32(wire.StatusSuccess)
 			if page.entries == 0 {
 				status = wire.StatusNoMoreFiles
+				if managed {
+					status = wire.StatusBufferTooSmall
+				}
 			}
 			body := send(req, messageID, status)
 			messageID++
@@ -279,8 +286,11 @@ func TestPortBackendDirectoryNames(t *testing.T) {
 				next := size
 				if i+1 == page.entries {
 					next = 0
+					if managed && size > len(records) {
+						size = end
+					}
 				}
-				if len(records) < size || int(endian.Uint32(records)) != next || int(endian.Uint32(records[60:])) != len(name) ||
+				if size < end || len(records) < size || int(endian.Uint32(records)) != next || int(endian.Uint32(records[60:])) != len(name) ||
 					!bytes.Equal(records[format.fixed:end], name) || !bytes.Equal(records[end:size], make([]byte, size-end)) {
 					t.Fatalf("class %#x budget %d: record %d name, length, next offset or padding differs (%x)", format.class, page.budget, i, records)
 				}

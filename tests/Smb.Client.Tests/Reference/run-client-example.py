@@ -534,8 +534,8 @@ def run_directory_pages(scratch, clients, hosts):
                 rows = result.stdout.splitlines()
                 whole = [r.removeprefix("whole ") for r in rows if r.startswith("whole ")]
                 paged = [r.removeprefix("paged ") for r in rows if r.startswith("paged ")]
-                # The project hosts consume a directory handle after the first successful response.
-                expected_count = len(files) if host == "samba" else 65536 // 400
+                entries_per_page = 65536 // 400
+                expected_count = entries_per_page if host == "go" else len(files)
                 expected = [f"{name} {size}" for name, size in files[:expected_count]]
                 if whole != expected or sorted(paged) != expected or len(rows) != 2 * expected_count:
                     raise RuntimeError(f"{client} on {host}: expected {expected_count} entries per listing, "
@@ -548,7 +548,8 @@ def run_directory_pages(scratch, clients, hosts):
                 eof = sum(count for (direction, event), count in wire.items()
                           if direction == "response" and event.startswith("QUERY_DIRECTORY ")
                           and "status=0x80000006" in event)
-                expected_queries = 6 if host == "samba" else 4
+                successful_pages = 2 if host == "samba" else (expected_count + entries_per_page - 1) // entries_per_page
+                expected_queries = 2 * (successful_pages + 1)
                 if eof != 2 or queries != expected_queries:
                     raise RuntimeError(f"{client} on {host}: unexpected QUERY_DIRECTORY counts {queries}, EOF {eof}")
                 print(f"{client} on {host}: {expected_count}/{len(files)} names and sizes in each listing, "

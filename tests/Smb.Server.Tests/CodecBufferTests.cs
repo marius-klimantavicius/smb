@@ -21,20 +21,22 @@ internal static class CodecBufferTests
         VerifyDirectory("directory-grow", false, 3, 8 + 64 + 7);
         VerifyDirectory("directory-id-both-grow", true, 3, 8 + 104 + 7);
         VerifyDirectory("directory-compound", true, 136, 8 + 112 + 112 + 2);
-        VerifyDirectory("directory-empty-budget", false, 3, 7, 77, StatusNoMoreFiles);
 
         VerifyNotify("notify-exact-storage", 16, 45);
         VerifyNotify("notify-short-budget", 40, 29);
         VerifyNotify("notify-chained", 38, 48);
 
-        void VerifyDirectory(string name, bool idBoth, int prefixLength, int room,
-            uint limit = 4096, uint expectedStatus = StatusSuccess)
+        void VerifyDirectory(string name, bool idBoth, int prefixLength, int room)
         {
-            var writer = CreateBuffer(prefixLength, room, out var backing);
-            uint status = ServerConnection.AppendDirectoryPage(writer, entries, idBoth, limit);
-            if (status != expectedStatus)
+            var writer = CreateBuffer(prefixLength, room, out _);
+            using var scan = new ServerConnection.DirectoryScan("*", entries);
+            uint status = ServerConnection.AppendDirectoryPage(writer, scan, idBoth, 4096);
+            if (status != StatusSuccess)
                 throw new InvalidOperationException($"{name} returned status {status:X8}.");
-            Match(name, writer, backing, status == StatusSuccess ? prefixLength + 2 : null);
+            byte[] expected = Convert.FromHexString(vectors[$"codec-{name}"][0]);
+            WriteUInt16LittleEndian(expected.AsSpan(prefixLength + 2), HeaderSize + 8);
+            if (!writer.WrittenSpan.SequenceEqual(expected))
+                throw new InvalidOperationException($"{name} produced unexpected directory records.");
         }
 
         void VerifyNotify(string name, int room, int limit)

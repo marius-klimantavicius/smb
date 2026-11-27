@@ -56,7 +56,6 @@ public sealed record FileInfo(
 
     // Latin-1 stores each input byte in one immutable code unit, preserving record value equality.
     internal string? OriginalNameOctets { get; private init; }
-    internal int NameByteCount => OriginalNameOctets?.Length ?? Encoding.UTF8.GetByteCount(Name);
 
     /// <summary>Returns metadata with a byte-valued UTF-8 name, preserving bytes that cannot be decoded.</summary>
     public FileInfo WithUtf8Name(ReadOnlySpan<byte> bytes) =>
@@ -149,6 +148,10 @@ public interface IHandle
     int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken = default);
     void Close(CancellationToken cancellationToken = default);
     FileInfo Stat(CancellationToken cancellationToken = default);
+
+    /// <summary>Enumerates directory entries matching the supplied search pattern.</summary>
+    /// <remarks>QUERY_DIRECTORY can retain and resume the enumerator across requests. Restart, reopen,
+    /// and handle teardown dispose the previous enumerator.</remarks>
     IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken = default);
 
     /// <summary>Flushes buffered file data to backing storage when the handle supports it.</summary>

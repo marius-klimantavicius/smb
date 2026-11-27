@@ -52,7 +52,7 @@ The managed matcher agreed with Go on all 11,466 additional Linux comparisons. T
 
 ### Directory listing ends after one successful server response
 
-On a Linux disk share containing 3,100 files with 400-byte directory records, both go-smb2 and the standalone .NET client listed only the first 163 files against either project server. Both servers returned `STATUS_NO_MORE_FILES` on the second query. Samba returned all 3,100 entries to both clients across two successful responses per listing. Whole-directory reads and 113-entry reads agreed on membership and metadata. [Reproduction and results](../tests/Smb.Client.Tests/README.md#large-directory-enumeration)
+On a Linux disk share containing 3,100 files with 400-byte directory records, both go-smb2 and the standalone .NET client listed only the first 163 files against pinned Go and managed `f2ff3c5`. Both servers returned `STATUS_NO_MORE_FILES` on the second query. Samba returned all 3,100 entries to both clients across two successful responses per listing. The managed paging fix returned all 3,100 across 20 successful responses per listing. Whole-directory reads and 113-entry reads agreed on membership and metadata. [Reproduction and results](../tests/Smb.Client.Tests/README.md#large-directory-enumeration)
 
 ### Modification times supplied to a backend
 

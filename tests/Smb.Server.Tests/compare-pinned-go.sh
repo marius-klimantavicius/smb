@@ -267,7 +267,7 @@ start_host close-errors "$test_host" --serve-go-close-errors
 SMB_FIXTURE_ENDPOINT="$endpoint" go_test "TestPortCreateStatFailure|TestPortBackendCloseErrors"
 
 start_host backend-errors "$test_host" --serve-go-backend-errors
-SMB_FIXTURE_ENDPOINT="$endpoint" go_test 'TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortPipeTransceiveLimits'
+SMB_FIXTURE_ENDPOINT="$endpoint" SMB_FIXTURE_SERVER=managed go_test 'TestPortWrappedBackendStatus|TestPortBackendDirectoryNames|TestPortBackendWriteAndFlush|TestPortPipeTransceiveLimits'
 
 # The numbered roots keep even canonically equivalent share names on distinct directories.
 share_names=('docs' 'Docs' 'docs' 'Café' $'Cafe\u0301' 'ipc$' 'IPC$')

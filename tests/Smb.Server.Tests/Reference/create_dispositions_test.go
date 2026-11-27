@@ -159,8 +159,9 @@ func checkDirectoryCreate(t *testing.T, root string, session uint64, tree, dispo
 			wantStatus := uint32(wire.StatusSuccess)
 			switch disposition {
 			case wire.FileCreate:
-				// Mkdir runs before the exclusive open, including when the path was absent.
-				wantStatus = wire.StatusObjectNameCollision
+				if initial != "absent" || os.Getenv("SMB_FIXTURE_SERVER") != "managed" {
+					wantStatus = wire.StatusObjectNameCollision
+				}
 			case wire.FileSupersede, wire.FileOverwrite, wire.FileOverwriteIf:
 				if initial == "file" {
 					wantData = ""
@@ -178,7 +179,7 @@ func checkDirectoryCreate(t *testing.T, root string, session uint64, tree, dispo
 				t.Fatalf("CREATE returned %#x, want %#x", h.Status, wantStatus)
 			}
 
-			// The mkdir side effect survives a failed CREATE. An existing file remains a file.
+			// The pinned server leaves the new directory behind when it reports a collision.
 			info, err := os.Stat(path)
 			if err != nil {
 				t.Fatal(err)

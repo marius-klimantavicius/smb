@@ -66,19 +66,22 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 disposition is not (CreateDisposition.Open or CreateDisposition.OpenIf)))
                 throw new UnauthorizedAccessException("Symbolic link paths support opening existing files and directories.");
 
+            if (disposition == CreateDisposition.Create && attributes.HasValue)
+                throw new ObjectNameCollisionException(options.Path);
             if (options.CreateDir && attributes is null)
             {
                 string? parent = Path.GetDirectoryName(path);
                 if (parent is not null && !Directory.Exists(parent))
                     throw new DirectoryNotFoundException(parent);
-                CreateDirectory(path);
+                if (disposition == CreateDisposition.Create)
+                    CreateDirectoryExclusive(path, options.Path);
+                else
+                    CreateDirectory(path);
                 attributes = FileAttributes.Directory;
             }
 
             bool truncating = disposition is CreateDisposition.Supersede or CreateDisposition.Overwrite
                 or CreateDisposition.OverwriteIf;
-            if (disposition == CreateDisposition.Create && attributes.HasValue)
-                throw new ObjectNameCollisionException(options.Path);
 
             string name = Path.GetFileName(entryPath);
             if (name.Length == 0)
@@ -425,6 +428,25 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             Directory.CreateDirectory(path);
         else
             Directory.CreateDirectory(path, DirectoryPermissions);
+    }
+
+    private static void CreateDirectoryExclusive(string path, string sharePath)
+    {
+        bool windows = OperatingSystem.IsWindows();
+        bool created = windows ? CreateDirectoryWindows(ExtendedWindowsPath(path, 248), IntPtr.Zero)
+            : MkdirUnix(path, (uint)DirectoryPermissions) == 0;
+        if (created)
+            return;
+
+        int error = Marshal.GetLastPInvokeError();
+        if (windows ? error is 80 or 183 : error == 17)
+            throw new ObjectNameCollisionException(sharePath);
+        var cause = new Win32Exception(error);
+        if (windows ? error is 2 or 3 : error == 2)
+            throw new DirectoryNotFoundException(path, cause);
+        if (windows ? error == 5 : error is 1 or 13)
+            throw new UnauthorizedAccessException(path, cause);
+        throw new IOException($"Cannot create directory '{path}'.", cause);
     }
 
     private static void WriteAt(SafeFileHandle file, ReadOnlySpan<byte> buffer, long offset, string path)
@@ -862,7 +884,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             const uint genericRead = 0x80000000;
             const uint openExisting = 3;
             const uint backupSemantics = 0x02000000;
-            var directory = CreateFile(path, genericRead, HandleSharing, IntPtr.Zero, openExisting,
+            var directory = CreateFile(ExtendedWindowsPath(path), genericRead, HandleSharing, IntPtr.Zero, openExisting,
                 backupSemantics, IntPtr.Zero);
             if (!directory.IsInvalid)
                 return directory;
@@ -981,14 +1003,19 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static void RenameSameWindowsPath(string path)
     {
         // Directory.Move rejects identical paths before NTFS can check delete sharing.
-        // Use the extended form of long absolute paths regardless of the process's long-path policy.
-        if (path.Length >= 260 && !path.StartsWith(@"\\?\", StringComparison.Ordinal) &&
-            !path.StartsWith(@"\\.\", StringComparison.Ordinal))
-            path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
-
+        path = ExtendedWindowsPath(path);
         const uint moveFileReplaceExisting = 1;
         if (!MoveFileEx(path, path, moveFileReplaceExisting))
             Marshal.ThrowExceptionForHR(Marshal.GetHRForLastWin32Error(), new IntPtr(-1));
+    }
+
+    private static string ExtendedWindowsPath(string path, int legacyLimit = 260)
+    {
+        // Use the extended form of long absolute paths regardless of the process's long-path policy.
+        if (path.Length < legacyLimit || path.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+            path.StartsWith(@"\\.\", StringComparison.Ordinal))
+            return path;
+        return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
     }
 
     private static void MoveUnixDirectory(string path, string destination)
@@ -1013,6 +1040,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool MoveFileEx(string source, string destination, uint flags);
 
+    [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateDirectoryWindows(string path, IntPtr security);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass,
@@ -1020,6 +1051,9 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
 
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int OpenUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    [DllImport("libc", EntryPoint = "mkdir", SetLastError = true)]
+    private static extern int MkdirUnix([MarshalAs(UnmanagedType.LPUTF8Str)] string path, uint mode);
 
     [DllImport("libc", EntryPoint = "statx")]
     private static extern int Statx(int descriptor, [MarshalAs(UnmanagedType.LPUTF8Str)] string path,

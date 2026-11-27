@@ -859,9 +859,10 @@ Run `python3 tests/Smb.Client.Tests/Reference/run-client-example.py --directory-
 | --- | ---: | ---: | --- |
 | Pinned Go `d07dc723` | 163 | 1 | `STATUS_NO_MORE_FILES` |
 | Managed `f2ff3c5` | 163 | 1 | `STATUS_NO_MORE_FILES` |
+| Managed with paging fix | 3,100 | 20 | `STATUS_NO_MORE_FILES` |
 | Samba 4.22.10, signing required | 3,100 | 2 | `STATUS_NO_MORE_FILES` |
 
-Both project servers mark the handle's enumeration finished after the first successful response. The 65,536-byte transaction buffer holds 163 of the fixture's 400-byte directory records. The remaining 2,937 names exist on disk and are absent from both clients' results. This reproduces the pinned server's listing limit through the public client APIs. [Server pagination fixture](../Smb.Server.Tests/Reference/README.md#directory-pages-and-compound-query-offsets)
+The 65,536-byte transaction buffer holds 163 of the fixture's 400-byte directory records. Pinned Go and managed `f2ff3c5` ended the scan there, leaving 2,937 on-disk names absent from both clients' results. With the managed paging fix, both clients received every name and size in both the whole-directory and 113-entry reads. Each client sent 42 directory queries across the two listings, including their two end-of-directory replies. [Server pagination fixture](../Smb.Server.Tests/Reference/README.md#directory-pages-and-compound-query-offsets)
 
 For the page-error comparison, copy `Reference/generate-read-file.go` and `Reference/directory-page-error_test.go` into `cmd/pages` in the pinned go-smb2 module and run `go test ./cmd/pages`. The scripted peer returns `b` and `a`, then rejects the following query with `STATUS_ACCESS_DENIED`. The original read of three names returns a nil slice and a `readdir` path error for `listing` with `os.ErrPermission`. A read of one entry retrieves `b`. A retry for two names on the same handle returns `a` followed by `c` from the next successful page. The managed fixture checks the same cache behavior and confirms that both result methods preserve the path error and access-denied status. It also verifies that per-call cancellation throws while waiting for a query or for concurrent disposal, and that disposal ends iteration. [Go oracle](Reference/directory-page-error_test.go) · [Managed regression](DirectoryBufferTests.cs)
 

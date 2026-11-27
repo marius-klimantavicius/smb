@@ -523,6 +523,7 @@ internal sealed partial class ServerConnection
             if (ranges.Count == 0)
                 tree.Locks.Remove(open.Path);
         }
+        open.ClearDirectoryScan();
         tree.Oplocks.Remove(open.Path);
         CancelOpenNotifications(open);
         if (open.DeletePending)
@@ -639,43 +640,53 @@ internal sealed partial class ServerConnection
         request.Parse(message);
         if (!tree.Opens.TryGetValue(request.FileId, out var open))
             return Error(output, StatusInvalidHandle);
-        if ((request.Flags & (QueryDirRestartScans | QueryDirReopen)) != 0)
-            open.EnumerationDone = false;
-        if (open.EnumerationDone)
-            return Error(output, StatusNoMoreFiles);
 
-        string pattern = Utf16FromBytes(request.FileName.Span);
-        if (pattern.Length == 0)
-            pattern = "*";
-        uint status = AppendDirectoryPage(output, EnumerateBackend(open.Handle, pattern, cancellationToken),
-            request.FileInformationClass == FileIdBothDirectoryInformation, request.OutputBufferLength);
-        if (status == StatusSuccess)
-            open.EnumerationDone = true;
+        if (open.DirectoryScan is null || (request.Flags & (QueryDirRestartScans | QueryDirReopen)) != 0)
+        {
+            string pattern = Utf16FromBytes(request.FileName.Span);
+            if (pattern.Length == 0)
+                pattern = (request.Flags & QueryDirReopen) == 0 ? open.DirectoryScan?.Pattern ?? "*" : "*";
+            open.ClearDirectoryScan();
+            open.DirectoryScan = new DirectoryScan(pattern, EnumerateBackend(open.Handle, pattern, cancellationToken));
+        }
+
+        DirectoryScan scan = open.DirectoryScan;
+        uint status = AppendDirectoryPage(output, scan, request.FileInformationClass == FileIdBothDirectoryInformation,
+            request.OutputBufferLength, (request.Flags & QueryDirReturnSingle) != 0);
+        // Keep the existing retry behavior for a search that found no entries or failed before producing any.
+        if (!scan.HasReturnedEntries && status is not (StatusSuccess or StatusBufferTooSmall))
+            open.ClearDirectoryScan();
         return status;
     }
 
-    internal static uint AppendDirectoryPage(ArrayBufferWriter<byte> output, IEnumerable<BackendFileInfo> entries,
-        bool idBoth, uint outputBufferLength)
+    internal static uint AppendDirectoryPage(ArrayBufferWriter<byte> output, DirectoryScan scan,
+        bool idBoth, uint outputBufferLength, bool singleEntry = false)
     {
         const int responseHeaderSize = 8;
         int bodyStart = output.WrittenCount;
         int entriesStart = bodyStart + responseHeaderSize;
-        // Directory records are padded to eight bytes after the reference's budget check.
-        int available = (MaximumFrameSize - entriesStart) & ~7;
-        long budget = Math.Min(outputBufferLength, (long)available);
-        int entriesLength = 0;
+        int budget = (int)Math.Min(outputBufferLength, (long)MaximumFrameSize - entriesStart);
         int fixedSize = idBoth ? FileIdBothDirInfoMinSize : FileDirInfoMinSize;
         int previous = -1;
+        uint emptyStatus = StatusNoMoreFiles;
+        ArrayBufferWriter<byte>? record = null;
+        if (scan.DeferredStatus is uint deferredStatus)
+        {
+            scan.DeferredStatus = null;
+            return Error(output, deferredStatus);
+        }
         // Reserve the header before the records and fill it after any growth. Keep the
         // writer at bodyStart until an entry fits so an empty page can write its error body there.
         output.GetSpan(responseHeaderSize)[..responseHeaderSize].Clear();
         try
         {
-            foreach (var info in entries)
+            while (scan.Peek() is { } info)
             {
-                if (entriesLength + fixedSize + (long)info.NameByteCount * 2 > budget)
+                if (budget < fixedSize)
+                {
+                    emptyStatus = StatusBufferTooSmall;
                     break;
-
+                }
                 var entry = new Wire.FileInfo
                 {
                     Name = info.Name,
@@ -687,27 +698,47 @@ internal sealed partial class ServerConnection
                     LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
                     ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
                 };
+                record ??= new ArrayBufferWriter<byte>(256);
+                record.ResetWrittenCount();
+                if (idBoth)
+                    AppendFileIdBothDirInfo(record, entry);
+                else
+                    AppendFileDirInfo(record, entry);
+                int unpadded = fixedSize + (int)ReadUInt32LittleEndian(record.WrittenSpan[60..]);
+                if (unpadded > budget)
+                {
+                    emptyStatus = StatusBufferTooSmall;
+                    break;
+                }
+
                 if (previous == -1)
                     output.Advance(responseHeaderSize);
-                int offset = idBoth ? AppendFileIdBothDirInfo(output, entry) : AppendFileDirInfo(output, entry);
+                int offset = output.WrittenCount;
                 if (previous != -1)
                     SetNextEntryOffset(output, previous, offset);
+                // Only an entry followed by another record requires alignment padding.
+                int length = record.WrittenCount <= budget ? record.WrittenCount : unpadded;
+                output.Write(record.WrittenSpan[..length]);
                 previous = offset;
-                entriesLength = output.WrittenCount - entriesStart;
+                budget -= length;
+                scan.Advance();
+                if (singleEntry || budget < fixedSize)
+                    break;
             }
         }
         catch (BackendEnumerationException error)
         {
             if (previous == -1)
                 return Error(output, error.Status);
+            scan.DeferredStatus = error.Status;
         }
 
         if (previous == -1)
-            return Error(output, StatusNoMoreFiles);
+            return Error(output, emptyStatus);
         Span<byte> body = MemoryMarshal.AsMemory(output.WrittenMemory).Span[bodyStart..];
         WriteUInt16LittleEndian(body, 9);
         WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
-        WriteUInt32LittleEndian(body[4..], (uint)entriesLength);
+        WriteUInt32LittleEndian(body[4..], (uint)(output.WrittenCount - entriesStart));
         return StatusSuccess;
     }
 

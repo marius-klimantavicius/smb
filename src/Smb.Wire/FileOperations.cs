@@ -212,8 +212,9 @@ public sealed class QueryDirectoryRequest
 
     private Range? ParseFields(ReadOnlySpan<byte> bytes)
     {
-        if (bytes.Length < HeaderSize + 33)
-            throw new WireFormatException($"wire: query_directory needs {HeaderSize + 33} bytes");
+        const int fixedSize = HeaderSize + 32;
+        if (bytes.Length < fixedSize)
+            throw new WireFormatException($"wire: query_directory needs {fixedSize} bytes");
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 33)
@@ -225,6 +226,8 @@ public sealed class QueryDirectoryRequest
         var nameOffset = (int)U16(b[24..26]);
         var nameLength = (int)U16(b[26..28]);
         OutputBufferLength = U32(b[28..32]);
+        if (nameLength != 0 && bytes.Length == fixedSize)
+            throw new WireFormatException("wire: query_directory search pattern is missing");
         if (nameLength > 0 && nameOffset + nameLength <= bytes.Length)
             return nameOffset..(nameOffset + nameLength);
         return null;

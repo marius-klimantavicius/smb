@@ -42,6 +42,7 @@ if (args is ["--check-windows-directory-io"])
 (string Name, Action Test)[] tests =
 [
     ("Local disk and create dispositions", Disk),
+    ("Exclusive directory creation across independent local backends", ExclusiveDirectoryCreate),
     ("New file access with a restrictive umask", CreateWithUmask),
     ("Linux writes and truncation on read-only regular handles", LinuxReadOnlyFileMutations),
     ("Local read status and recursive directory operations", LocalOperations),
@@ -124,6 +125,40 @@ static void Disk()
     backend.Remove("test.txt");
     backend.Remove("test.txt");
     Check(!File.Exists(Path.Combine(root.Path, "test.txt")));
+}
+
+static void ExclusiveDirectoryCreate()
+{
+    using var root = new ScratchDirectory();
+    var first = new LocalBackend(root.Path);
+    var second = new LocalBackend(root.Path);
+    var options = new OpenOptions("new", CreateDisposition.Create, createDir: true);
+    int successes = 0;
+    int collisions = 0;
+    Parallel.Invoke(() => Create(first), () => Create(second));
+    Check(successes == 1 && collisions == 1 && Directory.Exists(Path.Combine(root.Path, "new")));
+
+    if (!OperatingSystem.IsWindows())
+        Check(File.GetUnixFileMode(Path.Combine(root.Path, "new")) ==
+            File.GetUnixFileMode(Directory.CreateDirectory(Path.Combine(root.Path, "mode"), (UnixFileMode)0x1ED).FullName));
+
+    var missingParent = options with { Path = "missing/child" };
+    Throws<DirectoryNotFoundException>(() => first.Open(missingParent));
+    Check(!Directory.Exists(Path.Combine(root.Path, "missing")));
+
+    void Create(LocalBackend backend)
+    {
+        IHandle handle;
+        try { handle = backend.Open(options); }
+        catch (ObjectNameCollisionException)
+        {
+            Interlocked.Increment(ref collisions);
+            return;
+        }
+        try { Check(handle.Stat().IsDir); }
+        finally { handle.Close(); }
+        Interlocked.Increment(ref successes);
+    }
 }
 
 static void CreateWithUmask()

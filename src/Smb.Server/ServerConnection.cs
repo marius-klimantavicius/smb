@@ -545,6 +545,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     {
         foreach (var open in tree.Opens.Values)
         {
+            open.ClearDirectoryScan();
             try { open.Handle.Close(cancellationToken); }
             catch (Exception error) when (IsBackendError(error, CancellationToken.None))
             {
@@ -599,7 +600,61 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         public string Path { get; } = path;
         public bool IsDirectory { get; } = isDirectory;
         public bool DeletePending { get; set; } = deletePending;
-        public bool EnumerationDone { get; set; }
+        public DirectoryScan? DirectoryScan { get; set; }
+
+        public void ClearDirectoryScan()
+        {
+            var scan = DirectoryScan;
+            DirectoryScan = null;
+            try { scan?.Dispose(); }
+            catch (Exception error) when (IsBackendError(error, CancellationToken.None))
+            {
+                // Releasing a scan must leave the handle available for close or a new scan.
+            }
+        }
+    }
+
+    internal sealed class DirectoryScan(string pattern, IEnumerable<Vfs.FileInfo> entries) : IDisposable
+    {
+        private IEnumerator<Vfs.FileInfo>? iterator = entries.GetEnumerator();
+        private Vfs.FileInfo? pending;
+
+        public string Pattern { get; } = pattern;
+        public bool HasReturnedEntries { get; private set; }
+        public uint? DeferredStatus { get; set; }
+
+        public Vfs.FileInfo? Peek()
+        {
+            if (pending is not null || iterator is null)
+                return pending;
+
+            try
+            {
+                if (iterator.MoveNext())
+                    return pending = iterator.Current;
+            }
+            catch (BackendEnumerationException)
+            {
+                Dispose();
+                throw;
+            }
+            Dispose();
+            return null;
+        }
+
+        public void Advance()
+        {
+            pending = null;
+            HasReturnedEntries = true;
+        }
+
+        public void Dispose()
+        {
+            var active = iterator;
+            iterator = null;
+            pending = null;
+            active?.Dispose();
+        }
     }
 
     private readonly record struct ResponsePart(Header Header, int Offset, SmbSigner? Signer);

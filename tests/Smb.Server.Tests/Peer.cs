@@ -208,10 +208,15 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         SendAsync(CmdFlush, CloseBody(fileId), expectedStatus: expectedStatus);
 
     public Task<Reply> DirectoryAsync(WireId fileId, string pattern, uint expectedStatus = StatusSuccess, byte flags = 0,
-        uint outputLength = 4096, byte infoClass = FileDirectoryInformation)
+        uint outputLength = 4096, byte infoClass = FileDirectoryInformation, bool omitEmptyBuffer = false) =>
+        SendAsync(CmdQueryDirectory, DirectoryBody(fileId, pattern, flags, outputLength, infoClass, omitEmptyBuffer),
+            expectedStatus: expectedStatus);
+
+    public static byte[] DirectoryBody(WireId fileId, string pattern, byte flags, uint outputLength,
+        byte infoClass, bool omitEmptyBuffer = false)
     {
         byte[] name = Utf16ToBytes(pattern);
-        byte[] body = new byte[32 + Math.Max(1, name.Length)];
+        byte[] body = new byte[32 + (omitEmptyBuffer ? name.Length : Math.Max(1, name.Length))];
         WriteUInt16LittleEndian(body, 33);
         body[2] = infoClass;
         body[3] = flags;
@@ -223,7 +228,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
             name.CopyTo(body, 32);
         }
         WriteUInt32LittleEndian(body.AsSpan(28), outputLength);
-        return SendAsync(CmdQueryDirectory, body, expectedStatus: expectedStatus);
+        return body;
     }
 
     public Task<Reply> QueryInfoAsync(WireId fileId, byte infoType, byte infoClass, uint outputLength,
