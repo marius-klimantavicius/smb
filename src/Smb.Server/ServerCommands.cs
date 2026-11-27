@@ -692,8 +692,13 @@ internal sealed partial class ServerConnection
             switch (request.FileInfoClass)
             {
                 case FileFsAttributeInformation:
+                    const int maximumComponentNameLength = 255;
                     byte[] name = Utf16ToBytes("SMB");
-                    info.Write<byte>([5, 0, 2, 0, (byte)name.Length, 0, 0, 0, (byte)name.Length, 0, 0, 0]);
+                    Span<byte> attributes = info.GetSpan(12)[..12];
+                    WriteUInt32LittleEndian(attributes, 0x00020005);
+                    WriteInt32LittleEndian(attributes[4..], maximumComponentNameLength);
+                    WriteUInt32LittleEndian(attributes[8..], (uint)name.Length);
+                    info.Advance(attributes.Length);
                     info.Write(name);
                     break;
                 case FileFsSizeInformation:

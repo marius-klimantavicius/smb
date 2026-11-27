@@ -451,9 +451,13 @@ func checkFilesystemInformation(t *testing.T, fc *transport.FramedConn, session 
 	endian.PutUint64(size, 1<<40)
 	endian.PutUint64(size[8:], 1<<39)
 	endian.PutUint32(size[16:], 65537)
+	attributes := append([]byte{5, 0, 2, 0, 6, 0, 0, 0, 6, 0, 0, 0}, wire.UTF16ToBytes("SMB")...)
+	if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+		endian.PutUint32(attributes[4:], 255)
+	}
 	checkInformationClasses(t, fc, session, tree, id, wire.InfoFilesystem, map[byte][]byte{
 		wire.FileFsSizeInformation:      size,
-		wire.FileFsAttributeInformation: append([]byte{5, 0, 2, 0, 6, 0, 0, 0, 6, 0, 0, 0}, wire.UTF16ToBytes("SMB")...),
+		wire.FileFsAttributeInformation: attributes,
 		wire.FileFsVolumeInformation:    append([]byte{0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 16, 0, 0, 0}, wire.UTF16ToBytes("SMBShare")...),
 	})
 }

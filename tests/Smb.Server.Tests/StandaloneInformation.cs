@@ -217,7 +217,7 @@ internal static class StandaloneInformation
         {
             (FileFsVolumeInformation, "0000000000000000040000001000000053004D00420053006800610072006500"),
             (FileFsSizeInformation, "000000000001000000000000800000000100010000000000"),
-            (FileFsAttributeInformation, "05000200060000000600000053004D004200")
+            (FileFsAttributeInformation, "05000200FF0000000600000053004D004200")
         })
         {
             byte[] expected = Convert.FromHexString(bytes);
