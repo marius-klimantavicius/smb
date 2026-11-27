@@ -13,6 +13,10 @@ public sealed class KerberosOperationError : Exception
     public const string ConfigurationError = "Configuration_Error";
     public const string KdcError = "KDC_Error";
 
+    public string RootCause { get; }
+    public IReadOnlyList<string> Messages { get; private set; }
+    public override string Message => $"[Root cause: {RootCause}] {string.Join(" < ", Messages)}";
+
     public KerberosOperationError(string rootCause, string message)
         : this(rootCause, Array.AsReadOnly<string>([message])) { }
 
@@ -22,10 +26,6 @@ public sealed class KerberosOperationError : Exception
         RootCause = rootCause;
         Messages = messages;
     }
-
-    public string RootCause { get; }
-    public IReadOnlyList<string> Messages { get; private set; }
-    public override string Message => $"[Root cause: {RootCause}] {string.Join(" < ", Messages)}";
 
     public KerberosOperationError Add(string category, string message)
     {

@@ -236,88 +236,117 @@ internal static class ClientLifecycleTests
         }
     }
 
-    private sealed class RecordingTransport(IKdcTransport transport) : IKdcTransport
+    private sealed class RecordingTransport : IKdcTransport
     {
-        private int requestCount;
-        public int RequestCount => Volatile.Read(ref requestCount);
+        private readonly IKdcTransport _transport;
+
+        private int _requestCount;
+        public int RequestCount => Volatile.Read(ref _requestCount);
         public bool WatchNext { get; set; }
         public TaskCompletionSource NextRequest { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public RecordingTransport(IKdcTransport transport)
+        {
+            _transport = transport;
+        }
+
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref requestCount);
+            Interlocked.Increment(ref _requestCount);
             if (WatchNext)
                 NextRequest.TrySetResult();
-            return transport.ExchangeAsync(realm, request, cancellationToken);
+            return _transport.ExchangeAsync(realm, request, cancellationToken);
         }
     }
 
-    private sealed class RenewalTransport(IKdcTransport transport) : IKdcTransport
+    private sealed class RenewalTransport : IKdcTransport
     {
-        private int attempts;
-        private int completed;
-        public int Attempts => Volatile.Read(ref attempts);
-        public int Completed => Volatile.Read(ref completed);
+        private readonly IKdcTransport _transport;
+
+        private int _attempts;
+        private int _completed;
+        public int Attempts => Volatile.Read(ref _attempts);
+        public int Completed => Volatile.Read(ref _completed);
         public TaskCompletionSource Started { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Resume { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public RenewalTransport(IKdcTransport transport)
+        {
+            _transport = transport;
+        }
 
         public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
         {
             var message = KdcRequest.Decode(request);
             if (!message.Body.Options.IsSet(KerberosIana.FlagIndex.Renew))
-                return await transport.ExchangeAsync(realm, request, cancellationToken);
+                return await _transport.ExchangeAsync(realm, request, cancellationToken);
 
-            Interlocked.Increment(ref attempts);
+            Interlocked.Increment(ref _attempts);
             Started.TrySetResult();
             await Resume.Task.WaitAsync(cancellationToken);
-            var result = await transport.ExchangeAsync(realm, request, cancellationToken);
-            Interlocked.Increment(ref completed);
+            var result = await _transport.ExchangeAsync(realm, request, cancellationToken);
+            Interlocked.Increment(ref _completed);
             return result;
         }
     }
 
     private sealed class CountingClock : TimeProvider
     {
-        private int created;
-        public int Created => Volatile.Read(ref created);
+        private int _created;
+        public int Created => Volatile.Read(ref _created);
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            Interlocked.Increment(ref created);
+            Interlocked.Increment(ref _created);
             return System.CreateTimer(callback, state, dueTime, period);
         }
     }
 
-    internal sealed class ManualClock(DateTimeOffset? initialTime = null) : TimeProvider
+    internal sealed class ManualClock : TimeProvider
     {
-        private DateTimeOffset time = initialTime ?? DateTimeOffset.UtcNow;
-        private ManualTimer? timer;
+        private DateTimeOffset _time;
+        private ManualTimer? _timer;
 
-        public TimeSpan NextDue => timer?.Due ?? Timeout.InfiniteTimeSpan;
-        public override DateTimeOffset GetUtcNow() => time;
+        public TimeSpan NextDue => _timer?.Due ?? Timeout.InfiniteTimeSpan;
+
+        public ManualClock(DateTimeOffset? initialTime = null)
+        {
+            _time = initialTime ?? DateTimeOffset.UtcNow;
+        }
+        public override DateTimeOffset GetUtcNow() => _time;
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            timer = new ManualTimer(callback, state, dueTime);
-            return timer;
+            _timer = new ManualTimer(callback, state, dueTime);
+            return _timer;
         }
 
         public void FireScheduledTimer()
         {
-            if (timer is null || timer.Due <= TimeSpan.Zero)
+            if (_timer is null || _timer.Due <= TimeSpan.Zero)
                 throw new InvalidOperationException("No Kerberos refresh is scheduled.");
-            time += timer.Due;
-            timer.Fire();
+            _time += _timer.Due;
+            _timer.Fire();
         }
 
-        private sealed class ManualTimer(TimerCallback callback, object? state, TimeSpan due) : ITimer
+        private sealed class ManualTimer : ITimer
         {
-            public TimeSpan Due { get; private set; } = due;
-            private bool disposed;
+            private readonly TimerCallback _callback;
+            private readonly object? _state;
+            private bool _disposed;
+
+            public TimeSpan Due { get; private set; }
+
+            public ManualTimer(TimerCallback callback, object? state, TimeSpan due)
+            {
+                _callback = callback;
+                _state = state;
+                Due = due;
+            }
 
             public bool Change(TimeSpan dueTime, TimeSpan period)
             {
-                if (disposed)
+                if (_disposed)
                     return false;
                 Due = dueTime;
                 return true;
@@ -326,10 +355,10 @@ internal static class ClientLifecycleTests
             public void Fire()
             {
                 Due = Timeout.InfiniteTimeSpan;
-                callback(state);
+                _callback(_state);
             }
 
-            public void Dispose() => disposed = true;
+            public void Dispose() => _disposed = true;
 
             public ValueTask DisposeAsync()
             {

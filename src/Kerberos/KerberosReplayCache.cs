@@ -5,21 +5,21 @@ public sealed class KerberosReplayCache
     private static readonly object Initialization = new object();
     private static KerberosReplayCache? shared;
 
-    private readonly TimeProvider clock;
-    private readonly Dictionary<(string Client, DateTimeOffset Timestamp), ReplayEntry> entries = [];
-    private readonly ITimer? cleanup;
+    private readonly TimeProvider _clock;
+    private readonly Dictionary<(string Client, DateTimeOffset Timestamp), ReplayEntry> _entries = [];
+    private readonly ITimer? _cleanup;
 
     public KerberosReplayCache(TimeProvider? clock = null) : this(clock ?? TimeProvider.System, null) { }
 
     private KerberosReplayCache(TimeProvider clock, TimeSpan? retention)
     {
-        this.clock = clock;
+        _clock = clock;
         if (retention.HasValue)
         {
             var interval = retention.Value <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : retention.Value;
             if (interval > TimeSpan.FromDays(30))
                 interval = TimeSpan.FromDays(30);
-            cleanup = clock.CreateTimer(
+            _cleanup = clock.CreateTimer(
                 _ => ClearOldEntries(retention.Value), null, interval, interval);
         }
     }
@@ -33,30 +33,30 @@ public sealed class KerberosReplayCache
     public void AddEntry(PrincipalName service, KerberosAuthenticator authenticator)
     {
         var key = Identity(authenticator);
-        lock (entries)
-            entries[key] = new ReplayEntry(service, clock.GetUtcNow());
+        lock (_entries)
+            _entries[key] = new ReplayEntry(service, _clock.GetUtcNow());
     }
 
     public bool IsReplay(PrincipalName service, KerberosAuthenticator authenticator)
     {
         var key = Identity(authenticator);
-        lock (entries)
+        lock (_entries)
         {
-            if (entries.TryGetValue(key, out var previous) && previous.Service.Matches(service))
+            if (_entries.TryGetValue(key, out var previous) && previous.Service.Matches(service))
                 return true;
-            entries[key] = new ReplayEntry(service, clock.GetUtcNow());
+            _entries[key] = new ReplayEntry(service, _clock.GetUtcNow());
             return false;
         }
     }
 
     public void ClearOldEntries(TimeSpan retention)
     {
-        var now = clock.GetUtcNow();
-        lock (entries)
+        var now = _clock.GetUtcNow();
+        lock (_entries)
         {
-            foreach (var (key, entry) in entries)
+            foreach (var (key, entry) in _entries)
                 if (now - entry.Recorded > retention)
-                    entries.Remove(key);
+                    _entries.Remove(key);
         }
     }
 
@@ -64,5 +64,21 @@ public sealed class KerberosReplayCache
         => (authenticator.Client.ToString(),
             authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond));
 
-    private sealed record ReplayEntry(PrincipalName Service, DateTimeOffset Recorded);
+    private sealed record ReplayEntry
+    {
+        public PrincipalName Service { get; init; }
+        public DateTimeOffset Recorded { get; init; }
+
+        public ReplayEntry(PrincipalName Service, DateTimeOffset Recorded)
+        {
+            this.Service = Service;
+            this.Recorded = Recorded;
+        }
+
+        public void Deconstruct(out PrincipalName Service, out DateTimeOffset Recorded)
+        {
+            Service = this.Service;
+            Recorded = this.Recorded;
+        }
+    }
 }

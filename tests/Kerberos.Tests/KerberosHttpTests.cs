@@ -34,6 +34,53 @@ internal static class KerberosHttpTests
         await CheckPostFormAsync();
     }
 
+    public static async Task RunLiveAsync(KerberosClient kerberos, KerberosService service, Keytab keytab, string spn, string username)
+    {
+        var options = new KerberosCookieOptions { Secure = false };
+        var sessions = new KerberosCookieSessions(CookieName, options, FixtureSigningKey, FixtureEncryptionKey);
+        using var host = new LoopbackServer(service, sessions);
+        using var client = new KerberosHttpClient(kerberos, spn);
+        using var authenticated = await client.GetAsync(host.Address);
+        Equal(HttpStatusCode.OK, authenticated.StatusCode);
+        Equal(Completed, authenticated.Headers.WwwAuthenticate.Single().ToString());
+        var initial = await authenticated.Content.ReadAsStringAsync();
+        Equal(username, initial.Split('|')[0]);
+        var header = authenticated.Headers.GetValues("Set-Cookie").Single();
+        Equal(true, header.Contains("; Max-Age=2592000; HttpOnly; SameSite=Lax", StringComparison.Ordinal));
+        var cookie = header.Split(';')[0][(CookieName.Length + 1)..];
+        if (Environment.GetEnvironmentVariable("KERBEROS_TEST_HTTP_COOKIE_OUTPUT") is { } path)
+            File.WriteAllText(path, cookie + "\n");
+
+        using var cached = await client.GetAsync(host.Address);
+        Equal(HttpStatusCode.OK, cached.StatusCode);
+        Equal(false, cached.Headers.Contains(KerberosHttp.AuthenticateHeader));
+        Equal(false, cached.Headers.Contains("Set-Cookie"));
+        Equal(initial, await cached.Content.ReadAsStringAsync());
+        using var upload = await client.PostAsync(host.Address, new StringContent("sample upload"));
+        Equal("sample upload", await upload.Content.ReadAsStringAsync());
+        using var head = await client.HeadAsync(host.Address);
+        Equal(HttpStatusCode.OK, head.StatusCode);
+
+        using var fresh = new KerberosHttpClient(kerberos, spn);
+        using var post = await fresh.PostFormAsync(host.Address, [new KeyValuePair<string, string>("form field", "upload value")]);
+        Equal(HttpStatusCode.OK, post.StatusCode);
+        Equal(Completed, post.Headers.WwwAuthenticate.Single().ToString());
+        Equal("form+field=upload+value", await post.Content.ReadAsStringAsync());
+
+        using var rawClient = new HttpClient(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(10) };
+        await CheckLiveReplayAsync(kerberos, service, spn, rawClient);
+        await CheckMultipartUploadAsync(kerberos, host.Address, spn);
+        await CheckInferredHeadersAsync(kerberos, service, keytab, username);
+
+        using var failingHost = new LoopbackServer(service, new KerberosCookieSessions(CookieName,
+            options with { MaxLength = 128 }, FixtureSigningKey));
+        using var failingRequest = new HttpRequestMessage(HttpMethod.Get, failingHost.Address);
+        await KerberosHttp.SetAuthorizationAsync(failingRequest, kerberos, spn);
+        using var failure = await rawClient.SendAsync(failingRequest);
+        Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
+        Equal("Internal Server Error\n", await failure.Content.ReadAsStringAsync());
+    }
+
     private static async Task CheckGoCookiesAsync()
     {
         var lines = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "http-cookies.txt"));
@@ -506,53 +553,6 @@ internal static class KerberosHttpTests
         }
     }
 
-    public static async Task RunLiveAsync(KerberosClient kerberos, KerberosService service, Keytab keytab, string spn, string username)
-    {
-        var options = new KerberosCookieOptions { Secure = false };
-        var sessions = new KerberosCookieSessions(CookieName, options, FixtureSigningKey, FixtureEncryptionKey);
-        using var host = new LoopbackServer(service, sessions);
-        using var client = new KerberosHttpClient(kerberos, spn);
-        using var authenticated = await client.GetAsync(host.Address);
-        Equal(HttpStatusCode.OK, authenticated.StatusCode);
-        Equal(Completed, authenticated.Headers.WwwAuthenticate.Single().ToString());
-        var initial = await authenticated.Content.ReadAsStringAsync();
-        Equal(username, initial.Split('|')[0]);
-        var header = authenticated.Headers.GetValues("Set-Cookie").Single();
-        Equal(true, header.Contains("; Max-Age=2592000; HttpOnly; SameSite=Lax", StringComparison.Ordinal));
-        var cookie = header.Split(';')[0][(CookieName.Length + 1)..];
-        if (Environment.GetEnvironmentVariable("KERBEROS_TEST_HTTP_COOKIE_OUTPUT") is { } path)
-            File.WriteAllText(path, cookie + "\n");
-
-        using var cached = await client.GetAsync(host.Address);
-        Equal(HttpStatusCode.OK, cached.StatusCode);
-        Equal(false, cached.Headers.Contains(KerberosHttp.AuthenticateHeader));
-        Equal(false, cached.Headers.Contains("Set-Cookie"));
-        Equal(initial, await cached.Content.ReadAsStringAsync());
-        using var upload = await client.PostAsync(host.Address, new StringContent("sample upload"));
-        Equal("sample upload", await upload.Content.ReadAsStringAsync());
-        using var head = await client.HeadAsync(host.Address);
-        Equal(HttpStatusCode.OK, head.StatusCode);
-
-        using var fresh = new KerberosHttpClient(kerberos, spn);
-        using var post = await fresh.PostFormAsync(host.Address, [new KeyValuePair<string, string>("form field", "upload value")]);
-        Equal(HttpStatusCode.OK, post.StatusCode);
-        Equal(Completed, post.Headers.WwwAuthenticate.Single().ToString());
-        Equal("form+field=upload+value", await post.Content.ReadAsStringAsync());
-
-        using var rawClient = new HttpClient(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(10) };
-        await CheckLiveReplayAsync(kerberos, service, spn, rawClient);
-        await CheckMultipartUploadAsync(kerberos, host.Address, spn);
-        await CheckInferredHeadersAsync(kerberos, service, keytab, username);
-
-        using var failingHost = new LoopbackServer(service, new KerberosCookieSessions(CookieName,
-            options with { MaxLength = 128 }, FixtureSigningKey));
-        using var failingRequest = new HttpRequestMessage(HttpMethod.Get, failingHost.Address);
-        await KerberosHttp.SetAuthorizationAsync(failingRequest, kerberos, spn);
-        using var failure = await rawClient.SendAsync(failingRequest);
-        Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
-        Equal("Internal Server Error\n", await failure.Content.ReadAsStringAsync());
-    }
-
     private static async Task CheckLiveReplayAsync(KerberosClient kerberos, KerberosService service, string spn, HttpClient http)
     {
         using var host = new LoopbackServer(service, workers: 4);
@@ -670,9 +670,14 @@ internal static class KerberosHttpTests
             throw new InvalidOperationException($"HTTP interoperability expected {expected}, received {actual}.");
     }
 
-    private sealed class TestClock(DateTimeOffset now) : TimeProvider
+    private sealed class TestClock : TimeProvider
     {
-        public DateTimeOffset Now { get; set; } = now;
+        public DateTimeOffset Now { get; set; }
+
+        public TestClock(DateTimeOffset now)
+        {
+            Now = now;
+        }
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
@@ -724,20 +729,20 @@ internal static class KerberosHttpTests
 
     private sealed class LoopbackServer : IDisposable
     {
-        private readonly HttpListener listener = new HttpListener();
-        private readonly KerberosService service;
-        private readonly IKerberosHttpSessions? sessions;
-        private readonly Task server;
+        private readonly HttpListener _listener = new HttpListener();
+        private readonly KerberosService _service;
+        private readonly IKerberosHttpSessions? _sessions;
+        private readonly Task _server;
+
+        public Uri Address { get; }
 
         public LoopbackServer(KerberosService service, IKerberosHttpSessions? sessions = null, int workers = 1)
         {
-            this.service = service;
-            this.sessions = sessions;
-            Address = StartLoopbackListener(listener);
-            server = Task.WhenAll(Enumerable.Range(0, workers).Select(_ => RunAsync()));
+            _service = service;
+            _sessions = sessions;
+            Address = StartLoopbackListener(_listener);
+            _server = Task.WhenAll(Enumerable.Range(0, workers).Select(_ => RunAsync()));
         }
-
-        public Uri Address { get; }
 
         public async Task<HttpResponseMessage> SendAsync(HttpClient client, string? authorization = null, string? cookie = null)
         {
@@ -749,12 +754,18 @@ internal static class KerberosHttpTests
             return await client.SendAsync(request);
         }
 
+        public void Dispose()
+        {
+            _listener.Close();
+            _server.GetAwaiter().GetResult();
+        }
+
         private async Task RunAsync()
         {
-            while (listener.IsListening)
+            while (_listener.IsListening)
             {
                 HttpListenerContext context;
-                try { context = await listener.GetContextAsync(); }
+                try { context = await _listener.GetContextAsync(); }
                 catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException) { return; }
                 using var response = context.Response;
                 if (context.Request.Url?.AbsolutePath == "/redirect")
@@ -762,7 +773,7 @@ internal static class KerberosHttpTests
                     response.Redirect("/modkerb/index.html");
                     continue;
                 }
-                await KerberosHttp.AuthenticateAsync(context, service, WriteIdentityAsync, sessions);
+                await KerberosHttp.AuthenticateAsync(context, _service, WriteIdentityAsync, _sessions);
             }
         }
 
@@ -788,27 +799,28 @@ internal static class KerberosHttpTests
             context.Response.ContentLength64 = value.Length;
             await context.Response.OutputStream.WriteAsync(value, token);
         }
-
-        public void Dispose()
-        {
-            listener.Close();
-            server.GetAwaiter().GetResult();
-        }
     }
 
-    private sealed class LoopbackTransport(Uri address) : DelegatingHandler(new HttpClientHandler
+    private sealed class LoopbackTransport : DelegatingHandler
     {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = false
-    })
-    {
+        private readonly Uri _address;
+
+        public LoopbackTransport(Uri address) : base(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            UseProxy = false
+        })
+        {
+            _address = address;
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var originalUri = request.RequestUri!;
             var originalHost = request.Headers.Host;
-            request.RequestUri = new Uri(address, originalUri.PathAndQuery);
-            request.Headers.Host = address.Authority;
+            request.RequestUri = new Uri(_address, originalUri.PathAndQuery);
+            request.Headers.Host = _address.Authority;
             try { return await base.SendAsync(request, token); }
             finally
             {
@@ -818,15 +830,22 @@ internal static class KerberosHttpTests
         }
     }
 
-    private sealed class RedirectBudgetTransport(Task? release = null) : HttpMessageHandler
+    private sealed class RedirectBudgetTransport : HttpMessageHandler
     {
-        private int requestCount;
+        private readonly Task? _release;
 
-        public int RequestCount => Volatile.Read(ref requestCount);
+        private int _requestCount;
+
+        public int RequestCount => Volatile.Read(ref _requestCount);
+
+        public RedirectBudgetTransport(Task? release = null)
+        {
+            _release = release;
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref requestCount);
+            Interlocked.Increment(ref _requestCount);
             Equal(HttpMethod.Get, request.Method);
             var target = request.RequestUri!.AbsolutePath switch
             {
@@ -837,8 +856,8 @@ internal static class KerberosHttpTests
             };
             if (target is null)
                 return new HttpResponseMessage(HttpStatusCode.OK);
-            if (release is not null)
-                await release.WaitAsync(cancellationToken);
+            if (_release is not null)
+                await _release.WaitAsync(cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = new Uri(target, UriKind.Relative) } };
         }
     }

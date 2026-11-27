@@ -37,14 +37,14 @@ public sealed partial class KerberosClient
     {
         ArgumentNullException.ThrowIfNull(reply);
         request = PrepareExchangeRequest(request, KdcRequestType.Authentication);
-        gate.Wait();
+        _gate.Wait();
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            preauthentication.TryGetValue(request.Body.Realm, out var hint);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _preauthentication.TryGetValue(request.Body.Realm, out var hint);
             return DecryptAuthenticationReply(Config, request, reply, hint);
         }
-        finally { gate.Release(); }
+        finally { _gate.Release(); }
     }
 
     private AcquiredTicket VerifyAuthenticationReply(KerberosConfiguration configuration, KdcRequest request, KdcReply reply,

@@ -16,9 +16,15 @@ public sealed record KerberosServiceOptions
     public Action<string>? Logger { get; init; }
 }
 
-public sealed record KerberosAcceptance(string Username, string Realm, byte[] SessionKey, byte[] OutputToken,
-    IReadOnlyList<string> Groups, DateTimeOffset ValidUntil)
+public sealed record KerberosAcceptance
 {
+    public string Username { get; init; }
+    public string Realm { get; init; }
+    public byte[] SessionKey { get; init; }
+    public byte[] OutputToken { get; init; }
+    public IReadOnlyList<string> Groups { get; init; }
+    public DateTimeOffset ValidUntil { get; init; }
+
     public KerberosCredentials? Credentials { get; init; }
     public VerifiedKerberosPac? Pac { get; init; }
 
@@ -30,48 +36,204 @@ public sealed record KerberosAcceptance(string Username, string Realm, byte[] Se
 
     /// <summary>Metadata from the authenticator accepted by the verifier.</summary>
     public KerberosAuthenticatorMetadata? Authenticator { get; init; }
+
+    public KerberosAcceptance(
+        string Username,
+        string Realm,
+        byte[] SessionKey,
+        byte[] OutputToken,
+        IReadOnlyList<string> Groups,
+        DateTimeOffset ValidUntil)
+    {
+        this.Username = Username;
+        this.Realm = Realm;
+        this.SessionKey = SessionKey;
+        this.OutputToken = OutputToken;
+        this.Groups = Groups;
+        this.ValidUntil = ValidUntil;
+    }
+
+    public void Deconstruct(
+        out string Username,
+        out string Realm,
+        out byte[] SessionKey,
+        out byte[] OutputToken,
+        out IReadOnlyList<string> Groups,
+        out DateTimeOffset ValidUntil)
+    {
+        Username = this.Username;
+        Realm = this.Realm;
+        SessionKey = this.SessionKey;
+        OutputToken = this.OutputToken;
+        Groups = this.Groups;
+        ValidUntil = this.ValidUntil;
+    }
 }
 
 /// <summary>Metadata from the envelope and decrypted body of an accepted service ticket, including top-level authorization data type IDs.</summary>
-public sealed record KerberosTicketMetadata(int Version, string Realm, PrincipalName Service,
-    string ClientRealm, PrincipalName Client, KerberosFlags Flags, TransitedEncoding Transited,
-    DateTimeOffset AuthTime, DateTimeOffset? EncodedStartTime, DateTimeOffset EndTime, DateTimeOffset? RenewUntil,
-    IReadOnlyList<HostAddress> Addresses, IReadOnlyList<int> AuthorizationDataTypes)
+public sealed record KerberosTicketMetadata
 {
+    public int Version { get; init; }
+    public string Realm { get; init; }
+    public PrincipalName Service { get; init; }
+    public string ClientRealm { get; init; }
+    public PrincipalName Client { get; init; }
+    public KerberosFlags Flags { get; init; }
+    public TransitedEncoding Transited { get; init; }
+    public DateTimeOffset AuthTime { get; init; }
+    public DateTimeOffset? EncodedStartTime { get; init; }
+    public DateTimeOffset EndTime { get; init; }
+    public DateTimeOffset? RenewUntil { get; init; }
+    public IReadOnlyList<HostAddress> Addresses { get; init; }
+    public IReadOnlyList<int> AuthorizationDataTypes { get; init; }
+
     /// <summary>The effective start time, using the authentication time when the ticket omits its start time.</summary>
     public DateTimeOffset StartTime => EncodedStartTime ?? AuthTime;
+
+    public KerberosTicketMetadata(
+        int Version,
+        string Realm,
+        PrincipalName Service,
+        string ClientRealm,
+        PrincipalName Client,
+        KerberosFlags Flags,
+        TransitedEncoding Transited,
+        DateTimeOffset AuthTime,
+        DateTimeOffset? EncodedStartTime,
+        DateTimeOffset EndTime,
+        DateTimeOffset? RenewUntil,
+        IReadOnlyList<HostAddress> Addresses,
+        IReadOnlyList<int> AuthorizationDataTypes)
+    {
+        this.Version = Version;
+        this.Realm = Realm;
+        this.Service = Service;
+        this.ClientRealm = ClientRealm;
+        this.Client = Client;
+        this.Flags = Flags;
+        this.Transited = Transited;
+        this.AuthTime = AuthTime;
+        this.EncodedStartTime = EncodedStartTime;
+        this.EndTime = EndTime;
+        this.RenewUntil = RenewUntil;
+        this.Addresses = Addresses;
+        this.AuthorizationDataTypes = AuthorizationDataTypes;
+    }
+
+    public void Deconstruct(
+        out int Version,
+        out string Realm,
+        out PrincipalName Service,
+        out string ClientRealm,
+        out PrincipalName Client,
+        out KerberosFlags Flags,
+        out TransitedEncoding Transited,
+        out DateTimeOffset AuthTime,
+        out DateTimeOffset? EncodedStartTime,
+        out DateTimeOffset EndTime,
+        out DateTimeOffset? RenewUntil,
+        out IReadOnlyList<HostAddress> Addresses,
+        out IReadOnlyList<int> AuthorizationDataTypes)
+    {
+        Version = this.Version;
+        Realm = this.Realm;
+        Service = this.Service;
+        ClientRealm = this.ClientRealm;
+        Client = this.Client;
+        Flags = this.Flags;
+        Transited = this.Transited;
+        AuthTime = this.AuthTime;
+        EncodedStartTime = this.EncodedStartTime;
+        EndTime = this.EndTime;
+        RenewUntil = this.RenewUntil;
+        Addresses = this.Addresses;
+        AuthorizationDataTypes = this.AuthorizationDataTypes;
+    }
 }
 
 /// <summary>Metadata from a decrypted authenticator, with checksum, subkey, and top-level authorization data represented by their type IDs.</summary>
-public sealed record KerberosAuthenticatorMetadata(int Version, string Realm, PrincipalName Client,
-    DateTimeOffset Time, int Microseconds, long SequenceNumber, int? ChecksumType, EncryptionType? SubkeyType,
-    bool HasAuthorizationData, IReadOnlyList<int> AuthorizationDataTypes);
+public sealed record KerberosAuthenticatorMetadata
+{
+    public int Version { get; init; }
+    public string Realm { get; init; }
+    public PrincipalName Client { get; init; }
+    public DateTimeOffset Time { get; init; }
+    public int Microseconds { get; init; }
+    public long SequenceNumber { get; init; }
+    public int? ChecksumType { get; init; }
+    public EncryptionType? SubkeyType { get; init; }
+    public bool HasAuthorizationData { get; init; }
+    public IReadOnlyList<int> AuthorizationDataTypes { get; init; }
+
+    public KerberosAuthenticatorMetadata(
+        int Version,
+        string Realm,
+        PrincipalName Client,
+        DateTimeOffset Time,
+        int Microseconds,
+        long SequenceNumber,
+        int? ChecksumType,
+        EncryptionType? SubkeyType,
+        bool HasAuthorizationData,
+        IReadOnlyList<int> AuthorizationDataTypes)
+    {
+        this.Version = Version;
+        this.Realm = Realm;
+        this.Client = Client;
+        this.Time = Time;
+        this.Microseconds = Microseconds;
+        this.SequenceNumber = SequenceNumber;
+        this.ChecksumType = ChecksumType;
+        this.SubkeyType = SubkeyType;
+        this.HasAuthorizationData = HasAuthorizationData;
+        this.AuthorizationDataTypes = AuthorizationDataTypes;
+    }
+
+    public void Deconstruct(
+        out int Version,
+        out string Realm,
+        out PrincipalName Client,
+        out DateTimeOffset Time,
+        out int Microseconds,
+        out long SequenceNumber,
+        out int? ChecksumType,
+        out EncryptionType? SubkeyType,
+        out bool HasAuthorizationData,
+        out IReadOnlyList<int> AuthorizationDataTypes)
+    {
+        Version = this.Version;
+        Realm = this.Realm;
+        Client = this.Client;
+        Time = this.Time;
+        Microseconds = this.Microseconds;
+        SequenceNumber = this.SequenceNumber;
+        ChecksumType = this.ChecksumType;
+        SubkeyType = this.SubkeyType;
+        HasAuthorizationData = this.HasAuthorizationData;
+        AuthorizationDataTypes = this.AuthorizationDataTypes;
+    }
+}
 
 public sealed class KerberosService
 {
-    private readonly Keytab keytab;
-    private readonly KerberosServiceOptions options;
-    private readonly PrincipalName? keytabPrincipal;
-    private readonly TimeSpan skew;
-    private readonly KerberosReplayCache? replayCache;
+    private readonly Keytab _keytab;
+    private readonly KerberosServiceOptions _options;
+    private readonly PrincipalName? _keytabPrincipal;
+    private readonly TimeSpan _skew;
+    private readonly KerberosReplayCache? _replayCache;
 
-    internal TimeProvider Clock => options.TimeProvider;
-
-    internal void Log(string message) => options.Logger?.Invoke(message);
-
-    internal void Log(string format, object?[] arguments)
-        => KerberosLog.Write(options.Logger, format, arguments);
+    internal TimeProvider Clock => _options.TimeProvider;
 
     public KerberosService(Keytab keytab, KerberosServiceOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(keytab);
-        this.keytab = keytab;
-        this.options = options ?? new KerberosServiceOptions();
-        if (this.options.KeytabPrincipal is not null)
-            keytabPrincipal = PrincipalName.Parse(this.options.KeytabPrincipal).Name;
-        skew = this.options.MaxClockSkew == TimeSpan.Zero ? TimeSpan.FromMinutes(5) : this.options.MaxClockSkew;
-        if (this.options.TimeProvider != TimeProvider.System)
-            replayCache = new KerberosReplayCache(this.options.TimeProvider);
+        _keytab = keytab;
+        _options = options ?? new KerberosServiceOptions();
+        if (_options.KeytabPrincipal is not null)
+            _keytabPrincipal = PrincipalName.Parse(_options.KeytabPrincipal).Name;
+        _skew = _options.MaxClockSkew == TimeSpan.Zero ? TimeSpan.FromMinutes(5) : _options.MaxClockSkew;
+        if (_options.TimeProvider != TimeProvider.System)
+            _replayCache = new KerberosReplayCache(_options.TimeProvider);
     }
 
     public KerberosAcceptance Accept(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null)
@@ -81,6 +243,20 @@ public sealed class KerberosService
     /// <remarks>When an AP-REP is sent, the returned session key is the acceptor subkey carried in the reply.</remarks>
     public KerberosAcceptance AcceptWithMutualAuthentication(ReadOnlyMemory<byte> token, IPAddress? clientAddress = null)
         => Accept(token, completeMutualAuthentication: true, clientAddress);
+
+    public KerberosAcceptance Verify(ApplicationRequest request, IPAddress? clientAddress = null)
+        => Verify(request, completeMutualAuthentication: false, clientAddress);
+
+    internal void Log(string message) => _options.Logger?.Invoke(message);
+
+    internal void Log(string format, object?[] arguments)
+        => KerberosLog.Write(_options.Logger, format, arguments);
+
+    internal static void ValidateClientPrincipal(PrincipalName ticketClient, PrincipalName authenticatorClient)
+    {
+        if (!authenticatorClient.Matches(ticketClient))
+            throw new KerberosException(KerberosErrorCode.BadMatch, "The client principal differs between the ticket and authenticator.");
+    }
 
     private KerberosAcceptance Accept(ReadOnlyMemory<byte> token, bool completeMutualAuthentication, IPAddress? clientAddress)
     {
@@ -108,13 +284,10 @@ public sealed class KerberosService
         return Verify(request, completeMutualAuthentication, clientAddress);
     }
 
-    public KerberosAcceptance Verify(ApplicationRequest request, IPAddress? clientAddress = null)
-        => Verify(request, completeMutualAuthentication: false, clientAddress);
-
     private KerberosAcceptance Verify(ApplicationRequest request, bool completeMutualAuthentication, IPAddress? clientAddress)
     {
         var envelope = request.Ticket;
-        (var serviceKey, _) = keytab.GetEncryptionKey(keytabPrincipal ?? envelope.Service,
+        (var serviceKey, _) = _keytab.GetEncryptionKey(_keytabPrincipal ?? envelope.Service,
             envelope.Realm, envelope.EncryptedPart.KeyVersion, envelope.EncryptedPart.Type);
 
         EncryptionKey? sessionKey = null;
@@ -124,40 +297,40 @@ public sealed class KerberosService
         {
             var ticket = envelope.Decrypt(serviceKey);
             sessionKey = ticket.Key;
-            var now = options.TimeProvider.GetUtcNow();
-            envelope.ValidateLifetime(ticket.StartTime, ticket.EndTime, ticket.Flags, skew, now);
+            var now = _options.TimeProvider.GetUtcNow();
+            envelope.ValidateLifetime(ticket.StartTime, ticket.EndTime, ticket.Flags, _skew, now);
 
-            var address = options.ClientAddress ?? clientAddress;
+            var address = _options.ClientAddress ?? clientAddress;
             var host = address is null ? null : HostAddress.FromIpAddress(address);
             if ((ticket.Addresses.Count > 0 && (host is null || !ticket.Addresses.Any(host.Matches))) ||
-                (options.RequireHostAddress && ticket.Addresses.Count == 0))
+                (_options.RequireHostAddress && ticket.Addresses.Count == 0))
                 throw new KerberosException(KerberosErrorCode.BadAddress, "The client address does not match the service ticket.");
 
             var authenticator = request.DecryptAuthenticator(ticket.Key);
             subkey = authenticator.Subkey;
             ValidateClientPrincipal(ticket.Client, authenticator.Client);
             var presented = authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
-            if ((presented - now).Duration() > skew)
+            if ((presented - now).Duration() > _skew)
                 throw new KerberosException(KerberosErrorCode.ClockSkew, "Clock skew between the service and the client is too large.");
 
             // Go checks authenticator skew for omitted starts. Still enforce the effective start before acceptance.
-            if (ticket.StartTime is null && ticket.AuthTime - now > skew)
-                envelope.ValidateLifetime(ticket.AuthTime, ticket.EndTime, ticket.Flags, skew, now);
+            if (ticket.StartTime is null && ticket.AuthTime - now > _skew)
+                envelope.ValidateLifetime(ticket.AuthTime, ticket.EndTime, ticket.Flags, _skew, now);
 
-            replayCache?.ClearOldEntries(skew);
-            if ((replayCache ?? KerberosReplayCache.GetShared(skew)).IsReplay(envelope.Service, authenticator))
+            _replayCache?.ClearOldEntries(_skew);
+            if ((_replayCache ?? KerberosReplayCache.GetShared(_skew)).IsReplay(envelope.Service, authenticator))
                 throw new KerberosException(KerberosErrorCode.Repeat, "Kerberos authenticator replay detected.");
 
             VerifiedKerberosPac? pac = null;
-            if (options.DecodePac)
+            if (_options.DecodePac)
             {
                 try
                 {
-                    pac = KerberosPac.FindAndVerify(ticket.AuthorizationData, serviceKey, options.Logger);
+                    pac = KerberosPac.FindAndVerify(ticket.AuthorizationData, serviceKey, _options.Logger);
                 }
-                catch (Exception ex) when (!options.RequireValidPac && ex is FormatException or KerberosException)
+                catch (Exception ex) when (!_options.RequireValidPac && ex is FormatException or KerberosException)
                 {
-                    options.Logger?.Invoke(ex.Message);
+                    _options.Logger?.Invoke(ex.Message);
                 }
             }
 
@@ -225,11 +398,5 @@ public sealed class KerberosService
         {
             CryptographicOperations.ZeroMemory(plain);
         }
-    }
-
-    internal static void ValidateClientPrincipal(PrincipalName ticketClient, PrincipalName authenticatorClient)
-    {
-        if (!authenticatorClient.Matches(ticketClient))
-            throw new KerberosException(KerberosErrorCode.BadMatch, "The client principal differs between the ticket and authenticator.");
     }
 }

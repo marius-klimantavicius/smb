@@ -3,12 +3,27 @@ using System.Security.Cryptography;
 
 namespace Smb.Kerberos;
 
-public sealed record ProtectedMessageBody(byte[] Data, HostAddress Sender)
+public sealed record ProtectedMessageBody
 {
+    public byte[] Data { get; init; }
+    public HostAddress Sender { get; init; }
+
     public DateTimeOffset? Timestamp { get; init; }
     public int? Microseconds { get; init; }
     public long? SequenceNumber { get; init; }
     public HostAddress? Recipient { get; init; }
+
+    public ProtectedMessageBody(byte[] Data, HostAddress Sender)
+    {
+        this.Data = Data;
+        this.Sender = Sender;
+    }
+
+    public void Deconstruct(out byte[] Data, out HostAddress Sender)
+    {
+        Data = this.Data;
+        Sender = this.Sender;
+    }
 
     public static ProtectedMessageBody DecodePrivate(ReadOnlyMemory<byte> encoded)
         => ReadFields(KerberosAsn.ReadApplication(encoded, 28, allowPadding: true));
@@ -16,6 +31,12 @@ public sealed record ProtectedMessageBody(byte[] Data, HostAddress Sender)
     public byte[] EncodePrivate() => KerberosAsn.EncodeApplication(28, WriteFields);
 
     internal static ProtectedMessageBody Read(AsnReader reader) => ReadFields(reader.ReadSequence());
+
+    internal void Write(AsnWriter writer)
+    {
+        using (writer.PushSequence())
+            WriteFields(writer);
+    }
 
     private static ProtectedMessageBody ReadFields(AsnReader reader)
     {
@@ -27,12 +48,6 @@ public sealed record ProtectedMessageBody(byte[] Data, HostAddress Sender)
         var recipient = KerberosAsn.HasField(reader, 5) ? KerberosAsn.Read(reader, 5, HostAddress.Read) : null;
         reader.ThrowIfNotEmpty();
         return new ProtectedMessageBody(data, sender) { Timestamp = timestamp, Microseconds = usec, SequenceNumber = sequence, Recipient = recipient };
-    }
-
-    internal void Write(AsnWriter writer)
-    {
-        using (writer.PushSequence())
-            WriteFields(writer);
     }
 
     private void WriteFields(AsnWriter writer)
@@ -50,8 +65,23 @@ public sealed record ProtectedMessageBody(byte[] Data, HostAddress Sender)
     }
 }
 
-public sealed record KerberosPrivateMessage(int Version, EncryptedData EncryptedPart)
+public sealed record KerberosPrivateMessage
 {
+    public int Version { get; init; }
+    public EncryptedData EncryptedPart { get; init; }
+
+    public KerberosPrivateMessage(int Version, EncryptedData EncryptedPart)
+    {
+        this.Version = Version;
+        this.EncryptedPart = EncryptedPart;
+    }
+
+    public void Deconstruct(out int Version, out EncryptedData EncryptedPart)
+    {
+        Version = this.Version;
+        EncryptedPart = this.EncryptedPart;
+    }
+
     public static KerberosPrivateMessage Decode(ReadOnlyMemory<byte> encoded)
     {
         if (encoded.Span.StartsWith(new byte[] { 0x7E }))
@@ -87,8 +117,26 @@ public sealed record KerberosPrivateMessage(int Version, EncryptedData Encrypted
     }
 }
 
-public sealed record KerberosSafeMessage(int Version, ProtectedMessageBody Body, KerberosChecksum Checksum)
+public sealed record KerberosSafeMessage
 {
+    public int Version { get; init; }
+    public ProtectedMessageBody Body { get; init; }
+    public KerberosChecksum Checksum { get; init; }
+
+    public KerberosSafeMessage(int Version, ProtectedMessageBody Body, KerberosChecksum Checksum)
+    {
+        this.Version = Version;
+        this.Body = Body;
+        this.Checksum = Checksum;
+    }
+
+    public void Deconstruct(out int Version, out ProtectedMessageBody Body, out KerberosChecksum Checksum)
+    {
+        Version = this.Version;
+        Body = this.Body;
+        Checksum = this.Checksum;
+    }
+
     public static KerberosSafeMessage Decode(ReadOnlyMemory<byte> encoded)
     {
         if (encoded.Span.StartsWith(new byte[] { 0x7E }))

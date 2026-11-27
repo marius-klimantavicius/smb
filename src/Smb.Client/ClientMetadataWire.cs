@@ -10,17 +10,6 @@ internal static class ClientMetadataWire
     internal static byte[] EncodeLink(byte replaceIfExists, ulong rootDirectory, string name) =>
         EncodeFileNameInformation(replaceIfExists, rootDirectory, name);
 
-    private static byte[] EncodeFileNameInformation(byte replaceIfExists, ulong rootDirectory, string name)
-    {
-        var filename = Utf16(name);
-        var bytes = new byte[20 + filename.Length];
-        bytes[0] = replaceIfExists;
-        Put64(bytes.AsSpan(8), rootDirectory);
-        Put32(bytes.AsSpan(16), (uint)filename.Length);
-        filename.CopyTo(bytes, 20);
-        return bytes;
-    }
-
     internal static byte[] EncodeDisposition(byte deletePending) => [deletePending, 0, 0, 0];
 
     internal static byte[] EncodePosition(long offset) => EncodeInt64(offset);
@@ -123,6 +112,17 @@ internal static class ClientMetadataWire
             throw Broken(format);
     }
 
+    private static byte[] EncodeFileNameInformation(byte replaceIfExists, ulong rootDirectory, string name)
+    {
+        var filename = Utf16(name);
+        var bytes = new byte[20 + filename.Length];
+        bytes[0] = replaceIfExists;
+        Put64(bytes.AsSpan(8), rootDirectory);
+        Put32(bytes.AsSpan(16), (uint)filename.Length);
+        filename.CopyTo(bytes, 20);
+        return bytes;
+    }
+
     private static long DecodeInt64(ReadOnlySpan<byte> bytes, string format)
     {
         Need(bytes, 8, format);
@@ -143,13 +143,25 @@ internal static class ClientMetadataWire
     }
 }
 
-internal readonly record struct ClientFiletime(ulong Value)
+internal readonly record struct ClientFiletime
 {
     private const long UnixFiletimeOffset = 116_444_736_000_000_000;
+
+    public ulong Value { get; init; }
 
     internal uint LowDateTime => (uint)Value;
     internal uint HighDateTime => (uint)(Value >> 32);
     internal long Nanoseconds => unchecked(((long)Value - UnixFiletimeOffset) * 100);
+
+    public ClientFiletime(ulong Value)
+    {
+        this.Value = Value;
+    }
+
+    public void Deconstruct(out ulong Value)
+    {
+        Value = this.Value;
+    }
 
     internal static DateTimeOffset ToDateTimeOffset(long unixNanoseconds, TimeZoneInfo localZone)
     {
@@ -169,29 +181,145 @@ internal readonly record struct ClientFiletime(ulong Value)
     internal static ClientFiletime FromNanoseconds(long nanoseconds) => new ClientFiletime((ulong)(nanoseconds / 100 + UnixFiletimeOffset));
 }
 
-internal readonly record struct ClientFileBasicInformation(
-    ClientFiletime CreationTime, ClientFiletime LastAccessTime, ClientFiletime LastWriteTime, ClientFiletime ChangeTime,
-    uint FileAttributes)
+internal readonly record struct ClientFileBasicInformation
 {
+    public ClientFiletime CreationTime { get; init; }
+    public ClientFiletime LastAccessTime { get; init; }
+    public ClientFiletime LastWriteTime { get; init; }
+    public ClientFiletime ChangeTime { get; init; }
+    public uint FileAttributes { get; init; }
+
+    public ClientFileBasicInformation(
+        ClientFiletime CreationTime,
+        ClientFiletime LastAccessTime,
+        ClientFiletime LastWriteTime,
+        ClientFiletime ChangeTime,
+        uint FileAttributes)
+    {
+        this.CreationTime = CreationTime;
+        this.LastAccessTime = LastAccessTime;
+        this.LastWriteTime = LastWriteTime;
+        this.ChangeTime = ChangeTime;
+        this.FileAttributes = FileAttributes;
+    }
+
+    public void Deconstruct(
+        out ClientFiletime CreationTime,
+        out ClientFiletime LastAccessTime,
+        out ClientFiletime LastWriteTime,
+        out ClientFiletime ChangeTime,
+        out uint FileAttributes)
+    {
+        CreationTime = this.CreationTime;
+        LastAccessTime = this.LastAccessTime;
+        LastWriteTime = this.LastWriteTime;
+        ChangeTime = this.ChangeTime;
+        FileAttributes = this.FileAttributes;
+    }
+
     internal SmbFileStat Stat(string name, long size, long allocation, SmbFileStat.TimestampZone? zone = null) => new SmbFileStat(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.Nanoseconds, LastAccessTime.Nanoseconds, LastWriteTime.Nanoseconds, ChangeTime.Nanoseconds, zone ?? SmbFileStat.TimestampZone.Capture());
 }
 
-internal readonly record struct ClientFileStandardInformation(
-    long AllocationSize, long EndOfFile, uint NumberOfLinks, byte DeletePending, byte Directory);
-
-internal readonly struct ClientFileAllInformation(ReadOnlyMemory<byte> bytes)
+internal readonly record struct ClientFileStandardInformation
 {
-    internal ClientFileBasicInformation Basic => ClientMetadataWire.DecodeBasic(bytes.Span[..40]);
-    internal ClientFileStandardInformation Standard => ClientMetadataWire.DecodeStandard(bytes.Span[40..64]);
-    internal long IndexNumber => ClientMetadataWire.DecodeInternal(bytes.Span[64..72]);
-    internal uint EaSize => ClientMetadataWire.DecodeEa(bytes.Span[72..76]);
-    internal uint AccessFlags => ClientMetadataWire.DecodeAccess(bytes.Span[76..80]);
-    internal long CurrentByteOffset => ClientMetadataWire.DecodePosition(bytes.Span[80..88]);
-    internal uint Mode => ClientMetadataWire.DecodeMode(bytes.Span[88..92]);
-    internal uint AlignmentRequirement => ClientMetadataWire.DecodeAlignment(bytes.Span[92..96]);
-    internal string Name => ClientMetadataWire.DecodeName(bytes.Span[96..]);
+    public long AllocationSize { get; init; }
+    public long EndOfFile { get; init; }
+    public uint NumberOfLinks { get; init; }
+    public byte DeletePending { get; init; }
+    public byte Directory { get; init; }
+
+    public ClientFileStandardInformation(
+        long AllocationSize,
+        long EndOfFile,
+        uint NumberOfLinks,
+        byte DeletePending,
+        byte Directory)
+    {
+        this.AllocationSize = AllocationSize;
+        this.EndOfFile = EndOfFile;
+        this.NumberOfLinks = NumberOfLinks;
+        this.DeletePending = DeletePending;
+        this.Directory = Directory;
+    }
+
+    public void Deconstruct(
+        out long AllocationSize,
+        out long EndOfFile,
+        out uint NumberOfLinks,
+        out byte DeletePending,
+        out byte Directory)
+    {
+        AllocationSize = this.AllocationSize;
+        EndOfFile = this.EndOfFile;
+        NumberOfLinks = this.NumberOfLinks;
+        DeletePending = this.DeletePending;
+        Directory = this.Directory;
+    }
 }
 
-internal readonly record struct ClientQuotaInformation(
-    uint NextEntryOffset, uint SidLength, ClientFiletime ChangeTime,
-    long QuotaUsed, long QuotaThreshold, long QuotaLimit, ClientSid Sid);
+internal readonly struct ClientFileAllInformation
+{
+    private readonly ReadOnlyMemory<byte> _bytes;
+
+    internal ClientFileBasicInformation Basic => ClientMetadataWire.DecodeBasic(_bytes.Span[..40]);
+    internal ClientFileStandardInformation Standard => ClientMetadataWire.DecodeStandard(_bytes.Span[40..64]);
+    internal long IndexNumber => ClientMetadataWire.DecodeInternal(_bytes.Span[64..72]);
+    internal uint EaSize => ClientMetadataWire.DecodeEa(_bytes.Span[72..76]);
+    internal uint AccessFlags => ClientMetadataWire.DecodeAccess(_bytes.Span[76..80]);
+    internal long CurrentByteOffset => ClientMetadataWire.DecodePosition(_bytes.Span[80..88]);
+    internal uint Mode => ClientMetadataWire.DecodeMode(_bytes.Span[88..92]);
+    internal uint AlignmentRequirement => ClientMetadataWire.DecodeAlignment(_bytes.Span[92..96]);
+    internal string Name => ClientMetadataWire.DecodeName(_bytes.Span[96..]);
+
+    public ClientFileAllInformation(ReadOnlyMemory<byte> bytes)
+    {
+        _bytes = bytes;
+    }
+}
+
+internal readonly record struct ClientQuotaInformation
+{
+    public uint NextEntryOffset { get; init; }
+    public uint SidLength { get; init; }
+    public ClientFiletime ChangeTime { get; init; }
+    public long QuotaUsed { get; init; }
+    public long QuotaThreshold { get; init; }
+    public long QuotaLimit { get; init; }
+    public ClientSid Sid { get; init; }
+
+    public ClientQuotaInformation(
+        uint NextEntryOffset,
+        uint SidLength,
+        ClientFiletime ChangeTime,
+        long QuotaUsed,
+        long QuotaThreshold,
+        long QuotaLimit,
+        ClientSid Sid)
+    {
+        this.NextEntryOffset = NextEntryOffset;
+        this.SidLength = SidLength;
+        this.ChangeTime = ChangeTime;
+        this.QuotaUsed = QuotaUsed;
+        this.QuotaThreshold = QuotaThreshold;
+        this.QuotaLimit = QuotaLimit;
+        this.Sid = Sid;
+    }
+
+    public void Deconstruct(
+        out uint NextEntryOffset,
+        out uint SidLength,
+        out ClientFiletime ChangeTime,
+        out long QuotaUsed,
+        out long QuotaThreshold,
+        out long QuotaLimit,
+        out ClientSid Sid)
+    {
+        NextEntryOffset = this.NextEntryOffset;
+        SidLength = this.SidLength;
+        ChangeTime = this.ChangeTime;
+        QuotaUsed = this.QuotaUsed;
+        QuotaThreshold = this.QuotaThreshold;
+        QuotaLimit = this.QuotaLimit;
+        Sid = this.Sid;
+    }
+}

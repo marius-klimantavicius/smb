@@ -22,32 +22,6 @@ internal static class CompoundFiles
         await RunManagedAsync(signingRequired: true);
     }
 
-    private static async Task RunManagedAsync(bool signingRequired)
-    {
-        using var scratch = new Scratch();
-        var accounts = new MemoryCredentials();
-        accounts.Add(Domain, User, Password);
-        await using var server = new SmbServer(new SmbServerOptions
-        {
-            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = signingRequired
-        });
-        var listening = server.ListenAndServeAsync();
-        try
-        {
-            await using var peer = await Peer.ConnectAsync(server);
-            await AuthenticateAsync(peer);
-            await RunWorkflowsAsync(peer, scratch.Path, signingRequired, pinnedGo: false);
-        }
-        finally
-        {
-            await server.DisposeAsync();
-            await listening;
-        }
-    }
-
     public static async Task CompareGoAsync(IPEndPoint endpoint, string root)
     {
         await using (var peer = await Peer.ConnectAsync(endpoint))
@@ -79,6 +53,32 @@ internal static class CompoundFiles
             await peer.CloseAsync(OpenId(peer, 2));
             File.Delete(path);
             await DisconnectAsync(peer);
+        }
+    }
+
+    private static async Task RunManagedAsync(bool signingRequired)
+    {
+        using var scratch = new Scratch();
+        var accounts = new MemoryCredentials();
+        accounts.Add(Domain, User, Password);
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+            RequireSigning = signingRequired
+        });
+        var listening = server.ListenAndServeAsync();
+        try
+        {
+            await using var peer = await Peer.ConnectAsync(server);
+            await AuthenticateAsync(peer);
+            await RunWorkflowsAsync(peer, scratch.Path, signingRequired, pinnedGo: false);
+        }
+        finally
+        {
+            await server.DisposeAsync();
+            await listening;
         }
     }
 

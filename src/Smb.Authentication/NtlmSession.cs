@@ -7,22 +7,11 @@ namespace Smb.Authentication;
 public sealed class NtlmSession : IDisposable
 {
     private const int TagLength = 16;
-    private readonly byte[] exportedSessionKey;
-    private readonly Direction outbound;
-    private readonly Direction inbound;
-    private readonly object gate = new object();
-    private bool disposed;
-
-    internal NtlmSession(string user, NtlmFlags flags, byte[] exportedSessionKey, NtlmTargetInfo targetInfo,
-        bool isClient = true)
-    {
-        User = user;
-        NegotiatedFlags = flags;
-        TargetInfo = targetInfo;
-        this.exportedSessionKey = exportedSessionKey;
-        outbound = new Direction(flags, exportedSessionKey, isClient);
-        inbound = new Direction(flags, exportedSessionKey, !isClient);
-    }
+    private readonly byte[] _exportedSessionKey;
+    private readonly Direction _outbound;
+    private readonly Direction _inbound;
+    private readonly object _gate = new object();
+    private bool _disposed;
 
     public string User { get; }
     public NtlmTargetInfo TargetInfo { get; }
@@ -35,21 +24,32 @@ public sealed class NtlmSession : IDisposable
     {
         get
         {
-            lock (gate)
+            lock (_gate)
             {
-                ObjectDisposedException.ThrowIf(disposed, this);
-                return exportedSessionKey.ToArray();
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _exportedSessionKey.ToArray();
             }
         }
+    }
+
+    internal NtlmSession(string user, NtlmFlags flags, byte[] exportedSessionKey, NtlmTargetInfo targetInfo,
+        bool isClient = true)
+    {
+        User = user;
+        NegotiatedFlags = flags;
+        TargetInfo = targetInfo;
+        _exportedSessionKey = exportedSessionKey;
+        _outbound = new Direction(flags, exportedSessionKey, isClient);
+        _inbound = new Direction(flags, exportedSessionKey, !isClient);
     }
 
     public byte[]? Sum(ReadOnlySpan<byte> message, ref uint sequenceNumber) => Sign(message, ref sequenceNumber);
 
     public byte[]? Sign(ReadOnlySpan<byte> message, ref uint sequenceNumber)
     {
-        lock (gate)
+        lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if ((NegotiatedFlags & NtlmFlags.Sign) == 0)
             {
                 sequenceNumber = 0;
@@ -57,7 +57,7 @@ public sealed class NtlmSession : IDisposable
             }
 
             var signature = new byte[TagLength];
-            outbound.Sign(message, ref sequenceNumber, signature);
+            _outbound.Sign(message, ref sequenceNumber, signature);
             return signature;
         }
     }
@@ -67,9 +67,9 @@ public sealed class NtlmSession : IDisposable
 
     public bool Verify(ReadOnlySpan<byte> signature, ReadOnlySpan<byte> message, ref uint sequenceNumber)
     {
-        lock (gate)
+        lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if ((NegotiatedFlags & NtlmFlags.Sign) == 0 || signature.Length != TagLength)
             {
                 sequenceNumber = 0;
@@ -86,20 +86,20 @@ public sealed class NtlmSession : IDisposable
 
     public byte[] Seal(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> message, ref uint sequenceNumber)
     {
-        lock (gate)
+        lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             var bytes = new byte[checked(prefix.Length + TagLength + message.Length)];
             prefix.CopyTo(bytes);
             var protectedMessage = bytes.AsSpan(prefix.Length);
             var payload = protectedMessage[TagLength..];
             if ((NegotiatedFlags & NtlmFlags.Seal) != 0)
-                outbound.KeyStream.Xor(message, payload);
+                _outbound.KeyStream.Xor(message, payload);
             else if ((NegotiatedFlags & NtlmFlags.Sign) != 0)
                 message.CopyTo(payload);
 
             if ((NegotiatedFlags & (NtlmFlags.Sign | NtlmFlags.Seal)) != 0)
-                outbound.Sign(message, ref sequenceNumber, protectedMessage[..TagLength]);
+                _outbound.Sign(message, ref sequenceNumber, protectedMessage[..TagLength]);
 
             return bytes;
         }
@@ -111,9 +111,9 @@ public sealed class NtlmSession : IDisposable
 
     public byte[] Unseal(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> protectedMessage, ref uint sequenceNumber)
     {
-        lock (gate)
+        lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (protectedMessage.Length < TagLength)
             {
                 sequenceNumber = 0;
@@ -124,7 +124,7 @@ public sealed class NtlmSession : IDisposable
             var message = bytes.AsSpan(prefix.Length);
             var payload = protectedMessage[TagLength..];
             if ((NegotiatedFlags & NtlmFlags.Seal) != 0)
-                inbound.KeyStream.Xor(payload, message);
+                _inbound.KeyStream.Xor(payload, message);
             else
                 payload.CopyTo(message);
 
@@ -144,10 +144,23 @@ public sealed class NtlmSession : IDisposable
         }
     }
 
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            CryptographicOperations.ZeroMemory(_exportedSessionKey);
+            _outbound.Dispose();
+            _inbound.Dispose();
+        }
+    }
+
     private bool VerifyCore(ReadOnlySpan<byte> signature, ReadOnlySpan<byte> message, ref uint sequenceNumber)
     {
         Span<byte> expected = stackalloc byte[TagLength];
-        inbound.Sign(message, ref sequenceNumber, expected);
+        _inbound.Sign(message, ref sequenceNumber, expected);
         var matches = CryptographicOperations.FixedTimeEquals(signature, expected);
         CryptographicOperations.ZeroMemory(expected);
         if (!matches)
@@ -155,31 +168,20 @@ public sealed class NtlmSession : IDisposable
         return matches;
     }
 
-    public void Dispose()
-    {
-        lock (gate)
-        {
-            if (disposed)
-                return;
-            disposed = true;
-            CryptographicOperations.ZeroMemory(exportedSessionKey);
-            outbound.Dispose();
-            inbound.Dispose();
-        }
-    }
-
     private sealed class Direction : IDisposable
     {
-        private readonly NtlmFlags flags;
-        private readonly byte[] signingKey;
+        private readonly NtlmFlags _flags;
+        private readonly byte[] _signingKey;
+
+        internal NtlmKeyStream KeyStream { get; }
 
         internal Direction(NtlmFlags flags, ReadOnlySpan<byte> key, bool fromClient)
         {
-            this.flags = flags;
+            _flags = flags;
             var signingLabel = fromClient
                 ? "session key to client-to-server signing key magic constant\0"u8
                 : "session key to server-to-client signing key magic constant\0"u8;
-            signingKey = (flags & NtlmFlags.ExtendedSessionSecurity) != 0 ? DeriveKey(key, signingLabel) : [];
+            _signingKey = (flags & NtlmFlags.ExtendedSessionSecurity) != 0 ? DeriveKey(key, signingLabel) : [];
             var sealingKey = MakeSealingKey(flags, key, fromClient);
             try
             {
@@ -191,21 +193,25 @@ public sealed class NtlmSession : IDisposable
             }
         }
 
-        internal NtlmKeyStream KeyStream { get; }
+        public void Dispose()
+        {
+            CryptographicOperations.ZeroMemory(_signingKey);
+            KeyStream.Dispose();
+        }
 
         internal void Sign(ReadOnlySpan<byte> message, ref uint sequenceNumber, Span<byte> signature)
         {
             signature.Clear();
             BinaryPrimitives.WriteUInt32LittleEndian(signature, 1);
-            if ((flags & NtlmFlags.ExtendedSessionSecurity) != 0)
+            if ((_flags & NtlmFlags.ExtendedSessionSecurity) != 0)
             {
                 var checksum = signature[4..12];
                 var sequence = signature[12..16];
                 BinaryPrimitives.WriteUInt32LittleEndian(sequence, sequenceNumber);
-                var hmac = NtlmCrypto.HmacMd5(signingKey, sequence, message);
+                var hmac = NtlmCrypto.HmacMd5(_signingKey, sequence, message);
                 hmac.AsSpan(0, checksum.Length).CopyTo(checksum);
                 CryptographicOperations.ZeroMemory(hmac);
-                if ((flags & NtlmFlags.KeyExchange) != 0)
+                if ((_flags & NtlmFlags.KeyExchange) != 0)
                     KeyStream.Xor(checksum, checksum);
                 sequenceNumber = unchecked(sequenceNumber + 1);
             }
@@ -216,7 +222,7 @@ public sealed class NtlmSession : IDisposable
                 var sequence = BinaryPrimitives.ReadUInt32LittleEndian(signature[12..]);
                 BinaryPrimitives.WriteUInt32LittleEndian(signature[12..], sequence ^ sequenceNumber);
                 signature[4..8].Clear();
-                if ((flags & NtlmFlags.Datagram) == 0)
+                if ((_flags & NtlmFlags.Datagram) == 0)
                     sequenceNumber = unchecked(sequenceNumber + 1);
             }
         }
@@ -271,18 +277,42 @@ public sealed class NtlmSession : IDisposable
             hash.AppendData(magic);
             return hash.GetHashAndReset();
         }
-
-        public void Dispose()
-        {
-            CryptographicOperations.ZeroMemory(signingKey);
-            KeyStream.Dispose();
-        }
     }
 }
 
-public sealed record NtlmTargetInfo(
-    string NetBiosComputerName,
-    string NetBiosDomainName,
-    string DnsComputerName,
-    string DnsDomainName,
-    string DnsTreeName);
+public sealed record NtlmTargetInfo
+{
+    public string NetBiosComputerName { get; init; }
+    public string NetBiosDomainName { get; init; }
+    public string DnsComputerName { get; init; }
+    public string DnsDomainName { get; init; }
+    public string DnsTreeName { get; init; }
+
+    public NtlmTargetInfo(
+        string NetBiosComputerName,
+        string NetBiosDomainName,
+        string DnsComputerName,
+        string DnsDomainName,
+        string DnsTreeName)
+    {
+        this.NetBiosComputerName = NetBiosComputerName;
+        this.NetBiosDomainName = NetBiosDomainName;
+        this.DnsComputerName = DnsComputerName;
+        this.DnsDomainName = DnsDomainName;
+        this.DnsTreeName = DnsTreeName;
+    }
+
+    public void Deconstruct(
+        out string NetBiosComputerName,
+        out string NetBiosDomainName,
+        out string DnsComputerName,
+        out string DnsDomainName,
+        out string DnsTreeName)
+    {
+        NetBiosComputerName = this.NetBiosComputerName;
+        NetBiosDomainName = this.NetBiosDomainName;
+        DnsComputerName = this.DnsComputerName;
+        DnsDomainName = this.DnsDomainName;
+        DnsTreeName = this.DnsTreeName;
+    }
+}

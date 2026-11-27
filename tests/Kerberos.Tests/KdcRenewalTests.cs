@@ -119,27 +119,43 @@ internal static class KdcRenewalTests
             throw new InvalidOperationException($"Expected TGS renewal metadata {metadata} and wire flags {wireRenewal}.");
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private readonly DateTimeOffset _now;
+
+        public FixedClock(DateTimeOffset now)
+        {
+            _now = now;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 
-    private sealed class ReferralTransport(DateTimeOffset now, CredentialCacheEntry initialEntry) : IKdcTransport
+    private sealed class ReferralTransport : IKdcTransport
     {
         private static readonly EncryptionKey ReferralKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
         private static readonly EncryptionKey ServiceKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "fedcba9876543210"u8.ToArray());
+
+        private readonly DateTimeOffset _now;
+        private readonly CredentialCacheEntry _initialEntry;
         internal List<KdcRequest> Requests { get; } = [];
+
+        public ReferralTransport(DateTimeOffset now, CredentialCacheEntry initialEntry)
+        {
+            _now = now;
+            _initialEntry = initialEntry;
+        }
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
             var request = KdcRequest.Decode(encoded);
             var first = Requests.Count == 0;
             Requests.Add(request);
-            if (request.Type != KdcRequestType.TicketGranting || realm != (first ? initialEntry.Client.Realm : ReferralRealm) ||
+            if (request.Type != KdcRequestType.TicketGranting || realm != (first ? _initialEntry.Client.Realm : ReferralRealm) ||
                 request.Preauthentication is not [var pa] || pa.Type != KerberosIana.PreauthenticationType.PA_TGS_REQ)
                 throw new InvalidOperationException("Unexpected request to the TGS referral fixture.");
 
-            var replyKey = first ? initialEntry.SessionKey : ReferralKey;
+            var replyKey = first ? _initialEntry.SessionKey : ReferralKey;
             var ap = ApplicationRequest.Decode(pa.Value);
             var authenticatorUsage = ap.Ticket.Service.Components[0] == "krbtgt" ? 7u : 11u;
             var authenticator = KerberosAuthenticator.Decode(
@@ -148,10 +164,10 @@ internal static class KdcRenewalTests
                 throw new InvalidOperationException("The TGS authenticator checksum must cover the transmitted request body.");
 
             var service = first ? new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{ReferralRealm}") : request.Body.Service!;
-            var part = new KdcReplyPart(first ? ReferralKey : ServiceKey, request.Body.Nonce, default, now,
-                now.AddHours(1), realm, service) { ApplicationTag = 26, RenewUntil = now.AddHours(2) };
+            var part = new KdcReplyPart(first ? ReferralKey : ServiceKey, request.Body.Nonce, default, _now,
+                _now.AddHours(1), realm, service) { ApplicationTag = 26, RenewUntil = _now.AddHours(2) };
             var ticket = new Ticket(5, realm, service, new EncryptedData(ReferralKey.Type, 1, [1, 2, 3]));
-            var reply = new KdcReply(request.Type, initialEntry.Client.Realm, request.Body.Client!, ticket,
+            var reply = new KdcReply(request.Type, _initialEntry.Client.Realm, request.Body.Client!, ticket,
                 KerberosCryptography.Encrypt(part.Encode(), replyKey, 8));
             return ValueTask.FromResult(reply.Encode());
         }

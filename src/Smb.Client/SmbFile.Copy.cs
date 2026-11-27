@@ -80,8 +80,8 @@ public sealed partial class SmbFile
         var sourceFile = source as SmbFile;
         var destinationFile = destination as SmbFile;
         // Standalone buffered copies apply the share context separately to each handle's I/O.
-        var sourceContext = standalone ? default : sourceFile?.share.Context ?? default;
-        var destinationContext = standalone ? default : destinationFile?.share.Context ?? default;
+        var sourceContext = standalone ? default : sourceFile?._share.Context ?? default;
+        var destinationContext = standalone ? default : destinationFile?._share.Context ?? default;
         using var sourceScope = new CancellationScope(sourceContext, cancellationToken);
         using var streamScope = new CancellationScope(destinationContext == sourceContext ? default : destinationContext,
             sourceScope.Context);
@@ -91,9 +91,9 @@ public sealed partial class SmbFile
         var argumentFile = sourceIsArgument ? sourceFile : destinationFile;
         if (sourceFile is not null && destinationFile is not null &&
             argumentFile is { OpenedThroughDirectoryAdapter: false } &&
-            ReferenceEquals(sourceFile.share, destinationFile.share))
+            ReferenceEquals(sourceFile._share, destinationFile._share))
         {
-            using var serverScope = new CancellationScope(standalone ? sourceFile.share.Context : default, streamScope.Context);
+            using var serverScope = new CancellationScope(standalone ? sourceFile._share.Context : default, streamScope.Context);
             var copied = await sourceFile.CopyOnServerAsync(destinationFile, serverScope.Context, standalone,
                 cancellationToken)
                 .ConfigureAwait(false);
@@ -112,16 +112,16 @@ public sealed partial class SmbFile
         // Standalone copies serialize the source and take a snapshot of the destination position.
         // Stream copies hold both handles for the full operation.
         var lockDestination = !standalone && !ReferenceEquals(this, destination);
-        var first = lockDestination && destination.lockOrder < lockOrder ? destination : this;
+        var first = lockDestination && destination._lockOrder < _lockOrder ? destination : this;
         var second = ReferenceEquals(first, this) ? destination : this;
         var lockCancellation = standalone ? requestToken : cancellation;
         try
         {
-            await first.sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
+            await first._sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
             try
             {
                 if (lockDestination)
-                    await second.sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
+                    await second._sequential.WaitAsync(lockCancellation.Token).ConfigureAwait(false);
                 try
                 {
                     var copied = await CopyOnServerCoreAsync(destination, cancellation, allowClosed: standalone)
@@ -131,12 +131,12 @@ public sealed partial class SmbFile
                 finally
                 {
                     if (lockDestination)
-                        second.sequential.Release();
+                        second._sequential.Release();
                 }
             }
             finally
             {
-                first.sequential.Release();
+                first._sequential.Release();
             }
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
@@ -209,8 +209,8 @@ public sealed partial class SmbFile
         var destinationFile = destination as SmbFile;
         // Stream copies with a deadline already carry both handles' contexts.
         var combinedDeadline = !standalone && cancellation.Signal is not null;
-        using var readScope = new CancellationScope(combinedDeadline ? default : sourceFile?.share.Context ?? default, cancellation);
-        using var writeScope = new CancellationScope(combinedDeadline ? default : destinationFile?.share.Context ?? default, cancellation);
+        using var readScope = new CancellationScope(combinedDeadline ? default : sourceFile?._share.Context ?? default, cancellation);
+        using var writeScope = new CancellationScope(combinedDeadline ? default : destinationFile?._share.Context ?? default, cancellation);
         CancellationToken? requestToken = combinedDeadline ? null : cancellation.Token;
 
         var buffer = ArrayPool<byte>.Shared.Rent(bufferSize);

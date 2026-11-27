@@ -899,18 +899,33 @@ sealed class TrackingMemoryPool : MemoryPool<byte>
 
     protected override void Dispose(bool disposing) { }
 
-    private sealed class Owner(TrackingMemoryPool pool, byte[] bytes) : IMemoryOwner<byte>
+    private sealed class Owner : IMemoryOwner<byte>
     {
-        public Memory<byte> Memory { get; } = bytes;
-        public void Dispose() => Interlocked.Decrement(ref pool._outstanding);
+        private readonly TrackingMemoryPool _pool;
+
+        public Memory<byte> Memory { get; }
+
+        public Owner(TrackingMemoryPool pool, byte[] bytes)
+        {
+            _pool = pool;
+            Memory = bytes;
+        }
+        public void Dispose() => Interlocked.Decrement(ref _pool._outstanding);
     }
 }
 
-sealed class RecordingPipeReader(PipeReader reader) : PipeReader
+sealed class RecordingPipeReader : PipeReader
 {
+    private readonly PipeReader _reader;
+
     private ReadOnlySequence<byte> _buffer;
     private long _totalConsumed;
     public List<(long Consumed, long Examined)> Positions { get; } = [];
+
+    public RecordingPipeReader(PipeReader reader)
+    {
+        _reader = reader;
+    }
 
     public override void AdvanceTo(SequencePosition consumed) => AdvanceTo(consumed, consumed);
 
@@ -919,22 +934,22 @@ sealed class RecordingPipeReader(PipeReader reader) : PipeReader
         var consumedOffset = _totalConsumed + _buffer.Slice(0, consumed).Length;
         Positions.Add((consumedOffset, _totalConsumed + _buffer.Slice(0, examined).Length));
         _totalConsumed = consumedOffset;
-        reader.AdvanceTo(consumed, examined);
+        _reader.AdvanceTo(consumed, examined);
     }
 
-    public override void CancelPendingRead() => reader.CancelPendingRead();
-    public override void Complete(Exception? exception = null) => reader.Complete(exception);
+    public override void CancelPendingRead() => _reader.CancelPendingRead();
+    public override void Complete(Exception? exception = null) => _reader.Complete(exception);
 
     public override async ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
     {
-        var result = await reader.ReadAsync(cancellationToken);
+        var result = await _reader.ReadAsync(cancellationToken);
         _buffer = result.Buffer;
         return result;
     }
 
     public override bool TryRead(out ReadResult result)
     {
-        if (!reader.TryRead(out result))
+        if (!_reader.TryRead(out result))
             return false;
         _buffer = result.Buffer;
         return true;
@@ -967,24 +982,33 @@ sealed class RecordingWriteStream : MemoryStream
     }
 }
 
-sealed class ShortReadStream(byte[] buffer, int maximumRead = 2) : MemoryStream(buffer)
+sealed class ShortReadStream : MemoryStream
 {
+    private readonly int _maximumRead;
+
     public Func<long, CancellationToken, ValueTask>? BeforeRead { get; init; }
     public override bool CanSeek => false;
     public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+    public ShortReadStream(byte[] buffer, int maximumRead = 2) : base(buffer)
+    {
+        _maximumRead = maximumRead;
+    }
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         if (BeforeRead is { } before)
             await before(base.Position, cancellationToken);
-        return await base.ReadAsync(buffer[..Math.Min(maximumRead, buffer.Length)], cancellationToken);
+        return await base.ReadAsync(buffer[..Math.Min(_maximumRead, buffer.Length)], cancellationToken);
     }
 }
 
-sealed class RecordingNetworkStream(Socket socket) : NetworkStream(socket, ownsSocket: false)
+sealed class RecordingNetworkStream : NetworkStream
 {
     public List<int> WriteSizes { get; } = [];
+
+    public RecordingNetworkStream(Socket socket) : base(socket, ownsSocket: false) { }
 
     public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {

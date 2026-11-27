@@ -5,13 +5,6 @@ namespace Smb.Kerberos;
 // The pinned NDR dependency routes its XPRESS Huffman tag through HPACK.
 internal static partial class PacHpackHuffman
 {
-    private struct Node
-    {
-        internal int Zero;
-        internal int One;
-        internal int Symbol;
-    }
-
     private static readonly Node[] Prefixes = BuildPrefixes();
 
     internal static byte[] Decode(ReadOnlySpan<byte> compressed)
@@ -64,5 +57,12 @@ internal static partial class PacHpackHuffman
             result[node].Symbol = symbol + 1;
         }
         return result;
+    }
+
+    private struct Node
+    {
+        internal int Zero;
+        internal int One;
+        internal int Symbol;
     }
 }

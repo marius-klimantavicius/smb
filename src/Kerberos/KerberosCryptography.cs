@@ -7,10 +7,18 @@ using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
 namespace Smb.Kerberos;
 
-public sealed record EncryptionProfile(
-    EncryptionType Type, string Name, int KeySize, int SeedSize, int ConfounderSize,
-    int ChecksumSize, int ChecksumType, HashAlgorithmName Hash, int DefaultIterations) : IEncryptionType
+public sealed record EncryptionProfile : IEncryptionType
 {
+    public EncryptionType Type { get; init; }
+    public string Name { get; init; }
+    public int KeySize { get; init; }
+    public int SeedSize { get; init; }
+    public int ConfounderSize { get; init; }
+    public int ChecksumSize { get; init; }
+    public int ChecksumType { get; init; }
+    public HashAlgorithmName Hash { get; init; }
+    public int DefaultIterations { get; init; }
+
     public int CipherBlockBits => Type switch
     {
         EncryptionType.Des3CbcSha1 => 64,
@@ -24,20 +32,56 @@ public sealed record EncryptionProfile(
     public int IntegrityBits => ChecksumSize * 8;
     public string DefaultParameters => DefaultIterations == 0 ? string.Empty : DefaultIterations.ToString("x8");
 
+    public EncryptionProfile(
+        EncryptionType Type,
+        string Name,
+        int KeySize,
+        int SeedSize,
+        int ConfounderSize,
+        int ChecksumSize,
+        int ChecksumType,
+        HashAlgorithmName Hash,
+        int DefaultIterations)
+    {
+        this.Type = Type;
+        this.Name = Name;
+        this.KeySize = KeySize;
+        this.SeedSize = SeedSize;
+        this.ConfounderSize = ConfounderSize;
+        this.ChecksumSize = ChecksumSize;
+        this.ChecksumType = ChecksumType;
+        this.Hash = Hash;
+        this.DefaultIterations = DefaultIterations;
+    }
+
+    public void Deconstruct(
+        out EncryptionType Type,
+        out string Name,
+        out int KeySize,
+        out int SeedSize,
+        out int ConfounderSize,
+        out int ChecksumSize,
+        out int ChecksumType,
+        out HashAlgorithmName Hash,
+        out int DefaultIterations)
+    {
+        Type = this.Type;
+        Name = this.Name;
+        KeySize = this.KeySize;
+        SeedSize = this.SeedSize;
+        ConfounderSize = this.ConfounderSize;
+        ChecksumSize = this.ChecksumSize;
+        ChecksumType = this.ChecksumType;
+        Hash = this.Hash;
+        DefaultIterations = this.DefaultIterations;
+    }
+
     public byte[] StringToKey(string password, string salt, string? parameters = null)
         => KerberosCryptography.StringToKey(Type, password, salt, ParseStringToKeyParameters(parameters)).Value;
 
     /// <inheritdoc/>
     public byte[] StringToKeyWithSaltBytes(string password, ReadOnlySpan<byte> salt, string? parameters = null)
         => KerberosCryptography.StringToKey(Type, password, salt, ParseStringToKeyParameters(parameters)).Value;
-
-    private uint? ParseStringToKeyParameters(string? parameters)
-    {
-        if (Type == EncryptionType.Des3CbcSha1 && !string.IsNullOrEmpty(parameters))
-            throw new ArgumentException("Triple DES string-to-key parameters must be empty.", nameof(parameters));
-        return Type is EncryptionType.Des3CbcSha1 or EncryptionType.Rc4Hmac || parameters is null
-            ? null : KerberosCryptography.ParseIterationParameters(parameters);
-    }
 
     public byte[] RandomToKey(ReadOnlySpan<byte> seed) => KerberosCryptography.RandomToKey(Type, seed);
     public byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => KerberosCryptography.DeriveKey(Type, key, label);
@@ -66,6 +110,14 @@ public sealed record EncryptionProfile(
 
     /// <inheritdoc/>
     public Func<HashAlgorithm> GetHashFunc() => IEncryptionType.CreateHashFactory(Hash);
+
+    private uint? ParseStringToKeyParameters(string? parameters)
+    {
+        if (Type == EncryptionType.Des3CbcSha1 && !string.IsNullOrEmpty(parameters))
+            throw new ArgumentException("Triple DES string-to-key parameters must be empty.", nameof(parameters));
+        return Type is EncryptionType.Des3CbcSha1 or EncryptionType.Rc4Hmac || parameters is null
+            ? null : KerberosCryptography.ParseIterationParameters(parameters);
+    }
 }
 
 public static class KerberosCryptography
@@ -80,21 +132,6 @@ public static class KerberosCryptography
     private static readonly byte[] DesIv = new byte[8];
 
     public static EncryptionProfile GetProfile(EncryptionType type) => FindProfile(type) ?? throw UnsupportedEncryptionType(type);
-
-    private static KerberosException UnsupportedEncryptionType(EncryptionType type) => new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported encryption type {(int)type}.");
-
-    internal static bool IsSupported(EncryptionType type) => FindProfile(type) is not null;
-
-    private static EncryptionProfile? FindProfile(EncryptionType type) => type switch
-    {
-        EncryptionType.Des3CbcSha1 => Des3,
-        EncryptionType.Aes128CtsHmacSha1 => Aes128Sha1,
-        EncryptionType.Aes256CtsHmacSha1 => Aes256Sha1,
-        EncryptionType.Aes128CtsHmacSha256 => Aes128Sha2,
-        EncryptionType.Aes256CtsHmacSha384 => Aes256Sha2,
-        EncryptionType.Rc4Hmac => Rc4,
-        _ => null
-    };
 
     public static EncryptionProfile GetChecksumProfile(int type) => type switch
     {
@@ -261,43 +298,6 @@ public static class KerberosCryptography
         }
     }
 
-    internal static EncryptionKey StringToKey(EncryptionType type, string password, ReadOnlySpan<byte> salt, uint? iterations)
-        => StringToKey(GetProfile(type), password, salt, iterations);
-
-    private static EncryptionKey StringToKey(EncryptionProfile profile, string password, ReadOnlySpan<byte> salt, uint? iterations)
-    {
-        var type = profile.Type;
-        if (profile == Rc4)
-            return new EncryptionKey(type, LegacyKerberosCrypto.Rc4StringToKey(password));
-        if (profile == Des3)
-        {
-            if (iterations.HasValue)
-                throw new ArgumentException("Triple DES string-to-key parameters must be empty.", nameof(iterations));
-            var passwordSize = Encoding.UTF8.GetByteCount(password);
-            var combined = new byte[checked(passwordSize + salt.Length)];
-            try
-            {
-                Encoding.UTF8.GetBytes(password, combined);
-                salt.CopyTo(combined.AsSpan(passwordSize));
-                var seed = RandomToKey(type, NFold(combined, profile.SeedSize));
-                try { return new EncryptionKey(type, DeriveKey(type, seed, "kerberos"u8)); }
-                finally { CryptographicOperations.ZeroMemory(seed); }
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(combined);
-            }
-        }
-
-        if (IsSha2(profile))
-            return new EncryptionKey(type, Sha2StringToKeyIter(profile, password, Sha2Salt(profile.Name, salt),
-                iterations ?? (uint)profile.DefaultIterations));
-
-        var initial = DerivePbkdf2(profile, password, salt, iterations ?? (uint)profile.DefaultIterations);
-        try { return new EncryptionKey(type, DeriveKey(type, initial, "kerberos"u8)); }
-        finally { CryptographicOperations.ZeroMemory(initial); }
-    }
-
     public static byte[] DerivePbkdf2(EncryptionType type, string password, string salt, uint iterations)
     {
         var profile = GetProfile(type);
@@ -313,10 +313,6 @@ public static class KerberosCryptography
         ArgumentNullException.ThrowIfNull(password);
         return DerivePbkdf2(password, salt, iterationCount, profile.Hash, profile.KeySize);
     }
-
-    private static byte[] DerivePbkdf2(string password, ReadOnlySpan<byte> salt, int iterations,
-        HashAlgorithmName hash, int keySize)
-        => Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), salt, iterations, hash, keySize);
 
     /// <summary>Derives an RFC 8009 key using the supplied salt bytes and eight hexadecimal parameter digits.</summary>
     /// <remarks>Use <see cref="Sha2Salt(string, ReadOnlySpan{byte})"/> to add an enctype prefix when required.</remarks>
@@ -356,57 +352,6 @@ public static class KerberosCryptography
         return profile is EncryptionProfile builtIn && IsSha2(builtIn)
             ? DerivePbkdf2(password, salt, iterationCount, profile.Hash, keySize)
             : DerivePbkdf2(profile, password, salt, iterationCount, keySize);
-    }
-
-    private static byte[] DerivePbkdf2(IEncryptionType profile, string password, ReadOnlySpan<byte> salt,
-        int iterations, int keySize)
-    {
-        var createHash = profile.GetHashFunc();
-        using var inner = createHash();
-        using var outer = createHash();
-        var passwordBytes = Encoding.UTF8.GetBytes(password);
-        try
-        {
-            using var hmac = new ProfileHmac(profile, inner, outer, passwordBytes, checked(salt.Length + sizeof(uint)));
-            var digestSize = hmac.DigestSize;
-            var result = new byte[keySize];
-            var digest = new byte[digestSize];
-            var block = new byte[digestSize];
-            try
-            {
-                var offset = 0;
-                for (uint counter = 1; offset < result.Length; counter++)
-                {
-                    salt.CopyTo(hmac.Input);
-                    BinaryPrimitives.WriteUInt32BigEndian(hmac.Input[salt.Length..], counter);
-                    hmac.Compute(salt.Length + sizeof(uint), digest);
-                    digest.CopyTo(block, 0);
-                    for (var round = 1; round < iterations; round++)
-                    {
-                        digest.CopyTo(hmac.Input);
-                        hmac.Compute(digestSize, digest);
-                        for (var i = 0; i < digestSize; i++)
-                            block[i] ^= digest[i];
-                    }
-
-                    var count = Math.Min(digestSize, result.Length - offset);
-                    block.AsSpan(0, count).CopyTo(result.AsSpan(offset));
-                    offset += count;
-                }
-                return result;
-            }
-            catch
-            {
-                CryptographicOperations.ZeroMemory(result);
-                throw;
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(digest);
-                CryptographicOperations.ZeroMemory(block);
-            }
-        }
-        finally { CryptographicOperations.ZeroMemory(passwordBytes); }
     }
 
     public static uint ParseIterationParameters(string parameters)
@@ -593,13 +538,6 @@ public static class KerberosCryptography
         return data[..^padding].ToArray();
     }
 
-    private static void ValidatePaddingInput(ReadOnlySpan<byte> data, int blockSize)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(blockSize);
-        if (data.IsEmpty)
-            throw new ArgumentException("Data cannot be empty.", nameof(data));
-    }
-
     /// <summary>Folds the input to the specified number of bytes using the RFC 3961 construction.</summary>
     public static byte[] NFold(ReadOnlySpan<byte> input, int outputLength)
     {
@@ -619,52 +557,6 @@ public static class KerberosCryptography
             throw new ArgumentException("The input cannot be empty.", nameof(input));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputBits);
         return NFoldCore(input, outputBits);
-    }
-
-    private static byte[] NFoldCore(ReadOnlySpan<byte> input, long outputBits)
-    {
-        var outputLength = (int)(outputBits / 8);
-        if (outputLength == 0)
-            return [];
-
-        var inputBits = input.Length * 8L;
-        var gcd = inputBits;
-        var divisor = outputBits;
-        while (divisor != 0)
-            (gcd, divisor) = (divisor, gcd % divisor);
-
-        // Go sums LCM(inputBits, outputBits) / outputBits chunks of outputLength bytes.
-        var chunkCount = inputBits / gcd;
-        var output = new byte[outputLength];
-        for (long chunk = 0; chunk < chunkCount; chunk++)
-        {
-            var position = (chunk + 1) * outputLength;
-            var carry = 0;
-            for (var index = outputLength - 1; index >= 0; index--)
-            {
-                // Read a byte directly from the concatenated right rotations.
-                (var rotation, var byteInRotation) = Math.DivRem(--position, input.Length);
-                var sourceBit = (byteInRotation * 8 - 13 * rotation) % inputBits;
-                if (sourceBit < 0)
-                    sourceBit += inputBits;
-                var source = (int)(sourceBit / 8);
-                var shift = (int)(sourceBit % 8);
-                var value = input[source] << shift;
-                if (shift != 0)
-                    value |= input[(source + 1) % input.Length] >> (8 - shift);
-
-                var sum = output[index] + (byte)value + carry;
-                output[index] = (byte)sum;
-                carry = sum >> 8;
-            }
-            for (var index = outputLength - 1; carry != 0 && index >= 0; index--)
-            {
-                var sum = output[index] + carry;
-                output[index] = (byte)sum;
-                carry = sum >> 8;
-            }
-        }
-        return output;
     }
 
     public static KerberosChecksum Checksum(ReadOnlySpan<byte> message, EncryptionKey key, uint usage)
@@ -731,6 +623,153 @@ public static class KerberosCryptography
         ValidateKeyType(profile, key);
         return profile.DecryptMessage(key.Value, ciphertext, usage);
     }
+
+    public static byte[] GetKeyedHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> label)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var derived = profile.DeriveKey(key, label);
+        try { return CryptographicOperations.HmacData(profile.Hash, derived, data)[..BytesFromBits(profile.IntegrityBits)]; }
+        finally { CryptographicOperations.ZeroMemory(derived); }
+    }
+
+    public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, uint usage) => GetKeyedHash(profile, key, data, IntegrityUsage(usage));
+
+    /// <summary>Computes the common usage-derived Kerberos checksum hash.</summary>
+    public static byte[] GetChecksumHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, uint usage)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var label = ChecksumUsage(usage);
+        if (profile is EncryptionProfile)
+            return GetKeyedHash(profile, key, data, label);
+
+        var derived = profile.DeriveKey(key, label);
+        try { return HashChecksum(profile, derived, data); }
+        finally { CryptographicOperations.ZeroMemory(derived); }
+    }
+
+    /// <summary>Verifies a raw checksum using the common usage-derived HMAC construction.</summary>
+    /// <remarks>
+    /// Uses the profile's key derivation and hash factory.
+    /// Returns false if the computation throws a KerberosException or CryptographicException.
+    /// </remarks>
+    public static bool VerifyChecksum(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
+    {
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(profile, key, data, usage));
+        }
+        catch (Exception error) when (error is KerberosException or CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Computes the RFC 8009 integrity tag over the supplied IV and encrypted body.</summary>
+    public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> iv, ReadOnlySpan<byte> ciphertext, uint usage)
+        => GetIntegrityHash(profile, key, iv.IsEmpty ? ciphertext : [.. iv, .. ciphertext], usage);
+
+    /// <summary>Verifies the RFC 8009 trailing tag over the initial zero IV and the supplied encrypted body.</summary>
+    public static bool VerifyRfc8009Integrity(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> ciphertext, uint usage)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var tagSize = BytesFromBits(profile.IntegrityBits);
+        if (ciphertext.Length < tagSize)
+            return false;
+
+        return VerifyIntegrityTag(profile, key, ciphertext[^tagSize..], ciphertext[..^tagSize], usage,
+            new byte[profile.ConfounderSize]);
+    }
+
+    /// <summary>Verifies the RFC 3961 trailing tag against the supplied plaintext.</summary>
+    public static bool VerifyRfc3961Integrity(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> plaintext, uint usage)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var tagSize = BytesFromBits(profile.IntegrityBits);
+        return ciphertext.Length >= tagSize &&
+            VerifyIntegrityTag(profile, key, ciphertext[^tagSize..], plaintext, usage, []);
+    }
+
+    public static byte[] Sha2Kdf(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> label, ReadOnlySpan<byte> context, int keySize)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(keySize);
+        return Sha2KdfBits(profile, key, label, context, checked(keySize * 8));
+    }
+
+    /// <summary>Derives a key with the RFC 8009 HMAC construction using the supplied bit length.</summary>
+    /// <remarks>The encoded length is in bits. The result contains the complete bytes of the requested length.</remarks>
+    public static byte[] Sha2KdfBits(IEncryptionType profile, ReadOnlySpan<byte> key,
+        ReadOnlySpan<byte> label, ReadOnlySpan<byte> context, int keyBits)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentOutOfRangeException.ThrowIfNegative(keyBits);
+        var input = new byte[checked(sizeof(uint) + label.Length + 1 + context.Length + sizeof(uint))];
+        BinaryPrimitives.WriteUInt32BigEndian(input, 1);
+        label.CopyTo(input.AsSpan(sizeof(uint)));
+        context.CopyTo(input.AsSpan(sizeof(uint) + 1 + label.Length));
+        BinaryPrimitives.WriteInt32BigEndian(input.AsSpan(input.Length - sizeof(uint)), keyBits);
+        var hash = CryptographicOperations.HmacData(profile.Hash, key, input);
+        var keySize = keyBits / 8;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(keySize, hash.Length, nameof(keyBits));
+        return hash[..keySize];
+    }
+
+    /// <summary>Derives an RFC 3961 seed by feeding the profile's raw ciphertext back into encryption.</summary>
+    /// <remarks>
+    /// The label is folded using the full cipher block bit count. Encryption runs at least once, and the
+    /// returned array contains the whole bytes of the requested seed length. Profile exceptions propagate.
+    /// </remarks>
+    /// <exception cref="CryptographicException">Encryption returned an empty ciphertext while seed bytes were still needed.</exception>
+    public static byte[] DeriveRfc3961Random(IEncryptionType profile, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var blockBits = profile.CipherBlockBits;
+        var seedBits = profile.KeySeedBits;
+        var ciphertext = NFoldBits(label, blockBits);
+        ArgumentOutOfRangeException.ThrowIfNegative(seedBits);
+        var seed = new byte[seedBits / 8];
+        var offset = 0;
+        try
+        {
+            do
+            {
+                (_, ciphertext) = profile.EncryptData(baseKey, ciphertext);
+                if (ciphertext.Length == 0 && offset < seed.Length)
+                    throw new CryptographicException("RFC 3961 derivation needs more seed bytes, but the profile returned empty ciphertext.");
+
+                var count = Math.Min(ciphertext.Length, seed.Length - offset);
+                ciphertext.AsSpan(0, count).CopyTo(seed.AsSpan(offset));
+                offset += count;
+            } while (offset < seed.Length);
+
+            return seed;
+        }
+        catch
+        {
+            CryptographicOperations.ZeroMemory(seed);
+            throw;
+        }
+    }
+
+    /// <summary>Derives a seed through the profile and returns its random-to-key result.</summary>
+    public static byte[] DeriveRfc3961Key(IEncryptionType profile, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return profile.RandomToKey(profile.DeriveRandom(baseKey, label));
+    }
+
+    internal static bool IsSupported(EncryptionType type) => FindProfile(type) is not null;
+
+    internal static EncryptionKey StringToKey(EncryptionType type, string password, ReadOnlySpan<byte> salt, uint? iterations)
+        => StringToKey(GetProfile(type), password, salt, iterations);
 
     internal static byte[] DecryptMessage(EncryptionProfile profile, ReadOnlySpan<byte> ciphertext,
         ReadOnlySpan<byte> key, uint usage)
@@ -852,178 +891,6 @@ public static class KerberosCryptography
         }
     }
 
-    public static byte[] GetKeyedHash(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> data, ReadOnlySpan<byte> label)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        var derived = profile.DeriveKey(key, label);
-        try { return CryptographicOperations.HmacData(profile.Hash, derived, data)[..BytesFromBits(profile.IntegrityBits)]; }
-        finally { CryptographicOperations.ZeroMemory(derived); }
-    }
-
-    public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> data, uint usage) => GetKeyedHash(profile, key, data, IntegrityUsage(usage));
-
-    /// <summary>Computes the common usage-derived Kerberos checksum hash.</summary>
-    public static byte[] GetChecksumHash(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> data, uint usage)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        var label = ChecksumUsage(usage);
-        if (profile is EncryptionProfile)
-            return GetKeyedHash(profile, key, data, label);
-
-        var derived = profile.DeriveKey(key, label);
-        try { return HashChecksum(profile, derived, data); }
-        finally { CryptographicOperations.ZeroMemory(derived); }
-    }
-
-    /// <summary>Verifies a raw checksum using the common usage-derived HMAC construction.</summary>
-    /// <remarks>
-    /// Uses the profile's key derivation and hash factory.
-    /// Returns false if the computation throws a KerberosException or CryptographicException.
-    /// </remarks>
-    public static bool VerifyChecksum(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage)
-    {
-        try
-        {
-            return CryptographicOperations.FixedTimeEquals(checksum, GetChecksumHash(profile, key, data, usage));
-        }
-        catch (Exception error) when (error is KerberosException or CryptographicException)
-        {
-            return false;
-        }
-    }
-
-    private static byte[] HashChecksum(IEncryptionType profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
-    {
-        var createHash = profile.GetHashFunc();
-        using var inner = createHash();
-        using var outer = createHash();
-        using var hmac = new ProfileHmac(profile, inner, outer, key, data.Length);
-        data.CopyTo(hmac.Input);
-        var digest = new byte[hmac.DigestSize];
-        try
-        {
-            hmac.Compute(data.Length, digest);
-            return digest[..BytesFromBits(profile.IntegrityBits)];
-        }
-        finally { CryptographicOperations.ZeroMemory(digest); }
-    }
-
-    private sealed class ProfileHmac : IDisposable
-    {
-        private readonly HashAlgorithm inner;
-        private readonly HashAlgorithm outer;
-        private readonly int blockSize;
-        private readonly byte[] innerInput;
-        private readonly byte[] outerInput;
-
-        public ProfileHmac(IEncryptionType profile, HashAlgorithm inner, HashAlgorithm outer,
-            ReadOnlySpan<byte> key, int inputSize)
-        {
-            this.inner = inner;
-            this.outer = outer;
-            blockSize = profile.HmacBlockSize ?? inner switch
-            {
-                MD5 or SHA1 or SHA256 => 64,
-                SHA384 or SHA512 => 128,
-                SHA3_256 => 136,
-                SHA3_384 => 104,
-                SHA3_512 => 72,
-                _ => throw new NotSupportedException("The profile must specify the HMAC block size for its hash.")
-            };
-            DigestSize = BytesFromBits(inner.HashSize);
-            if (blockSize < DigestSize)
-                throw new CryptographicException("The HMAC block size cannot be smaller than its digest.");
-
-            innerInput = new byte[checked(blockSize + Math.Max(inputSize, DigestSize))];
-            outerInput = new byte[checked(blockSize + DigestSize)];
-            var innerPad = innerInput.AsSpan(0, blockSize);
-            try
-            {
-                if (key.Length > blockSize)
-                    ComputeHash(inner, key, innerPad[..DigestSize]);
-                else
-                    key.CopyTo(innerPad);
-
-                for (var i = 0; i < blockSize; i++)
-                {
-                    outerInput[i] = (byte)(innerPad[i] ^ 0x5c);
-                    innerPad[i] ^= 0x36;
-                }
-            }
-            catch
-            {
-                Dispose();
-                throw;
-            }
-        }
-
-        public int DigestSize { get; }
-        public Span<byte> Input => innerInput.AsSpan(blockSize);
-
-        public void Compute(int inputSize, Span<byte> destination)
-        {
-            ComputeHash(inner, innerInput.AsSpan(0, blockSize + inputSize), outerInput.AsSpan(blockSize));
-            ComputeHash(outer, outerInput, destination);
-        }
-
-        private static void ComputeHash(HashAlgorithm hash, ReadOnlySpan<byte> input, Span<byte> digest)
-        {
-            if (!hash.TryComputeHash(input, digest, out var written) || written != digest.Length)
-                throw new CryptographicException("The hash output size does not match the HMAC digest size.");
-        }
-
-        public void Dispose()
-        {
-            CryptographicOperations.ZeroMemory(innerInput);
-            CryptographicOperations.ZeroMemory(outerInput);
-        }
-    }
-
-    /// <summary>Computes the RFC 8009 integrity tag over the supplied IV and encrypted body.</summary>
-    public static byte[] GetIntegrityHash(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> iv, ReadOnlySpan<byte> ciphertext, uint usage)
-        => GetIntegrityHash(profile, key, iv.IsEmpty ? ciphertext : [.. iv, .. ciphertext], usage);
-
-    /// <summary>Verifies the RFC 8009 trailing tag over the initial zero IV and the supplied encrypted body.</summary>
-    public static bool VerifyRfc8009Integrity(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> ciphertext, uint usage)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        var tagSize = BytesFromBits(profile.IntegrityBits);
-        if (ciphertext.Length < tagSize)
-            return false;
-
-        return VerifyIntegrityTag(profile, key, ciphertext[^tagSize..], ciphertext[..^tagSize], usage,
-            new byte[profile.ConfounderSize]);
-    }
-
-    /// <summary>Verifies the RFC 3961 trailing tag against the supplied plaintext.</summary>
-    public static bool VerifyRfc3961Integrity(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> plaintext, uint usage)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        var tagSize = BytesFromBits(profile.IntegrityBits);
-        return ciphertext.Length >= tagSize &&
-            VerifyIntegrityTag(profile, key, ciphertext[^tagSize..], plaintext, usage, []);
-    }
-
-    private static bool VerifyIntegrityTag(IEncryptionType profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> tag,
-        ReadOnlySpan<byte> data, uint usage, ReadOnlySpan<byte> iv)
-    {
-        try
-        {
-            return CryptographicOperations.FixedTimeEquals(tag, GetIntegrityHash(profile, key, iv, data, usage));
-        }
-        catch (Exception error) when (error is KerberosException or CryptographicException)
-        {
-            return false;
-        }
-    }
-
     internal static byte[] ChecksumBytes(EncryptionProfile profile, ReadOnlySpan<byte> message, ReadOnlySpan<byte> key, uint usage)
     {
         if (profile == Rc4)
@@ -1042,74 +909,188 @@ public static class KerberosCryptography
         return GetChecksumHash(profile, key, message, usage);
     }
 
-    public static byte[] Sha2Kdf(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> label, ReadOnlySpan<byte> context, int keySize)
+    private static KerberosException UnsupportedEncryptionType(EncryptionType type) => new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported encryption type {(int)type}.");
+
+    private static EncryptionProfile? FindProfile(EncryptionType type) => type switch
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(keySize);
-        return Sha2KdfBits(profile, key, label, context, checked(keySize * 8));
+        EncryptionType.Des3CbcSha1 => Des3,
+        EncryptionType.Aes128CtsHmacSha1 => Aes128Sha1,
+        EncryptionType.Aes256CtsHmacSha1 => Aes256Sha1,
+        EncryptionType.Aes128CtsHmacSha256 => Aes128Sha2,
+        EncryptionType.Aes256CtsHmacSha384 => Aes256Sha2,
+        EncryptionType.Rc4Hmac => Rc4,
+        _ => null
+    };
+
+    private static EncryptionKey StringToKey(EncryptionProfile profile, string password, ReadOnlySpan<byte> salt, uint? iterations)
+    {
+        var type = profile.Type;
+        if (profile == Rc4)
+            return new EncryptionKey(type, LegacyKerberosCrypto.Rc4StringToKey(password));
+        if (profile == Des3)
+        {
+            if (iterations.HasValue)
+                throw new ArgumentException("Triple DES string-to-key parameters must be empty.", nameof(iterations));
+            var passwordSize = Encoding.UTF8.GetByteCount(password);
+            var combined = new byte[checked(passwordSize + salt.Length)];
+            try
+            {
+                Encoding.UTF8.GetBytes(password, combined);
+                salt.CopyTo(combined.AsSpan(passwordSize));
+                var seed = RandomToKey(type, NFold(combined, profile.SeedSize));
+                try { return new EncryptionKey(type, DeriveKey(type, seed, "kerberos"u8)); }
+                finally { CryptographicOperations.ZeroMemory(seed); }
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(combined);
+            }
+        }
+
+        if (IsSha2(profile))
+            return new EncryptionKey(type, Sha2StringToKeyIter(profile, password, Sha2Salt(profile.Name, salt),
+                iterations ?? (uint)profile.DefaultIterations));
+
+        var initial = DerivePbkdf2(profile, password, salt, iterations ?? (uint)profile.DefaultIterations);
+        try { return new EncryptionKey(type, DeriveKey(type, initial, "kerberos"u8)); }
+        finally { CryptographicOperations.ZeroMemory(initial); }
     }
 
-    /// <summary>Derives a key with the RFC 8009 HMAC construction using the supplied bit length.</summary>
-    /// <remarks>The encoded length is in bits. The result contains the complete bytes of the requested length.</remarks>
-    public static byte[] Sha2KdfBits(IEncryptionType profile, ReadOnlySpan<byte> key,
-        ReadOnlySpan<byte> label, ReadOnlySpan<byte> context, int keyBits)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-        ArgumentOutOfRangeException.ThrowIfNegative(keyBits);
-        var input = new byte[checked(sizeof(uint) + label.Length + 1 + context.Length + sizeof(uint))];
-        BinaryPrimitives.WriteUInt32BigEndian(input, 1);
-        label.CopyTo(input.AsSpan(sizeof(uint)));
-        context.CopyTo(input.AsSpan(sizeof(uint) + 1 + label.Length));
-        BinaryPrimitives.WriteInt32BigEndian(input.AsSpan(input.Length - sizeof(uint)), keyBits);
-        var hash = CryptographicOperations.HmacData(profile.Hash, key, input);
-        var keySize = keyBits / 8;
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(keySize, hash.Length, nameof(keyBits));
-        return hash[..keySize];
-    }
+    private static byte[] DerivePbkdf2(string password, ReadOnlySpan<byte> salt, int iterations,
+        HashAlgorithmName hash, int keySize)
+        => Rfc2898DeriveBytes.Pbkdf2(password.AsSpan(), salt, iterations, hash, keySize);
 
-    /// <summary>Derives an RFC 3961 seed by feeding the profile's raw ciphertext back into encryption.</summary>
-    /// <remarks>
-    /// The label is folded using the full cipher block bit count. Encryption runs at least once, and the
-    /// returned array contains the whole bytes of the requested seed length. Profile exceptions propagate.
-    /// </remarks>
-    /// <exception cref="CryptographicException">Encryption returned an empty ciphertext while seed bytes were still needed.</exception>
-    public static byte[] DeriveRfc3961Random(IEncryptionType profile, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
+    private static byte[] DerivePbkdf2(IEncryptionType profile, string password, ReadOnlySpan<byte> salt,
+        int iterations, int keySize)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        var blockBits = profile.CipherBlockBits;
-        var seedBits = profile.KeySeedBits;
-        var ciphertext = NFoldBits(label, blockBits);
-        ArgumentOutOfRangeException.ThrowIfNegative(seedBits);
-        var seed = new byte[seedBits / 8];
-        var offset = 0;
+        var createHash = profile.GetHashFunc();
+        using var inner = createHash();
+        using var outer = createHash();
+        var passwordBytes = Encoding.UTF8.GetBytes(password);
         try
         {
-            do
+            using var hmac = new ProfileHmac(profile, inner, outer, passwordBytes, checked(salt.Length + sizeof(uint)));
+            var digestSize = hmac.DigestSize;
+            var result = new byte[keySize];
+            var digest = new byte[digestSize];
+            var block = new byte[digestSize];
+            try
             {
-                (_, ciphertext) = profile.EncryptData(baseKey, ciphertext);
-                if (ciphertext.Length == 0 && offset < seed.Length)
-                    throw new CryptographicException("RFC 3961 derivation needs more seed bytes, but the profile returned empty ciphertext.");
+                var offset = 0;
+                for (uint counter = 1; offset < result.Length; counter++)
+                {
+                    salt.CopyTo(hmac.Input);
+                    BinaryPrimitives.WriteUInt32BigEndian(hmac.Input[salt.Length..], counter);
+                    hmac.Compute(salt.Length + sizeof(uint), digest);
+                    digest.CopyTo(block, 0);
+                    for (var round = 1; round < iterations; round++)
+                    {
+                        digest.CopyTo(hmac.Input);
+                        hmac.Compute(digestSize, digest);
+                        for (var i = 0; i < digestSize; i++)
+                            block[i] ^= digest[i];
+                    }
 
-                var count = Math.Min(ciphertext.Length, seed.Length - offset);
-                ciphertext.AsSpan(0, count).CopyTo(seed.AsSpan(offset));
-                offset += count;
-            } while (offset < seed.Length);
-
-            return seed;
+                    var count = Math.Min(digestSize, result.Length - offset);
+                    block.AsSpan(0, count).CopyTo(result.AsSpan(offset));
+                    offset += count;
+                }
+                return result;
+            }
+            catch
+            {
+                CryptographicOperations.ZeroMemory(result);
+                throw;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(digest);
+                CryptographicOperations.ZeroMemory(block);
+            }
         }
-        catch
-        {
-            CryptographicOperations.ZeroMemory(seed);
-            throw;
-        }
+        finally { CryptographicOperations.ZeroMemory(passwordBytes); }
     }
 
-    /// <summary>Derives a seed through the profile and returns its random-to-key result.</summary>
-    public static byte[] DeriveRfc3961Key(IEncryptionType profile, ReadOnlySpan<byte> baseKey, ReadOnlySpan<byte> label)
+    private static void ValidatePaddingInput(ReadOnlySpan<byte> data, int blockSize)
     {
-        ArgumentNullException.ThrowIfNull(profile);
-        return profile.RandomToKey(profile.DeriveRandom(baseKey, label));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(blockSize);
+        if (data.IsEmpty)
+            throw new ArgumentException("Data cannot be empty.", nameof(data));
+    }
+
+    private static byte[] NFoldCore(ReadOnlySpan<byte> input, long outputBits)
+    {
+        var outputLength = (int)(outputBits / 8);
+        if (outputLength == 0)
+            return [];
+
+        var inputBits = input.Length * 8L;
+        var gcd = inputBits;
+        var divisor = outputBits;
+        while (divisor != 0)
+            (gcd, divisor) = (divisor, gcd % divisor);
+
+        // Go sums LCM(inputBits, outputBits) / outputBits chunks of outputLength bytes.
+        var chunkCount = inputBits / gcd;
+        var output = new byte[outputLength];
+        for (long chunk = 0; chunk < chunkCount; chunk++)
+        {
+            var position = (chunk + 1) * outputLength;
+            var carry = 0;
+            for (var index = outputLength - 1; index >= 0; index--)
+            {
+                // Read a byte directly from the concatenated right rotations.
+                (var rotation, var byteInRotation) = Math.DivRem(--position, input.Length);
+                var sourceBit = (byteInRotation * 8 - 13 * rotation) % inputBits;
+                if (sourceBit < 0)
+                    sourceBit += inputBits;
+                var source = (int)(sourceBit / 8);
+                var shift = (int)(sourceBit % 8);
+                var value = input[source] << shift;
+                if (shift != 0)
+                    value |= input[(source + 1) % input.Length] >> (8 - shift);
+
+                var sum = output[index] + (byte)value + carry;
+                output[index] = (byte)sum;
+                carry = sum >> 8;
+            }
+            for (var index = outputLength - 1; carry != 0 && index >= 0; index--)
+            {
+                var sum = output[index] + carry;
+                output[index] = (byte)sum;
+                carry = sum >> 8;
+            }
+        }
+        return output;
+    }
+
+    private static byte[] HashChecksum(IEncryptionType profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
+    {
+        var createHash = profile.GetHashFunc();
+        using var inner = createHash();
+        using var outer = createHash();
+        using var hmac = new ProfileHmac(profile, inner, outer, key, data.Length);
+        data.CopyTo(hmac.Input);
+        var digest = new byte[hmac.DigestSize];
+        try
+        {
+            hmac.Compute(data.Length, digest);
+            return digest[..BytesFromBits(profile.IntegrityBits)];
+        }
+        finally { CryptographicOperations.ZeroMemory(digest); }
+    }
+
+    private static bool VerifyIntegrityTag(IEncryptionType profile, ReadOnlySpan<byte> key, ReadOnlySpan<byte> tag,
+        ReadOnlySpan<byte> data, uint usage, ReadOnlySpan<byte> iv)
+    {
+        try
+        {
+            return CryptographicOperations.FixedTimeEquals(tag, GetIntegrityHash(profile, key, iv, data, usage));
+        }
+        catch (Exception error) when (error is KerberosException or CryptographicException)
+        {
+            return false;
+        }
     }
 
     private static (byte[] NextIv, byte[] Ciphertext) EncryptBlockCipher(EncryptionProfile profile,
@@ -1237,5 +1218,76 @@ public static class KerberosCryptography
     {
         if (!verified)
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "Kerberos integrity verification failed.");
+    }
+
+    private sealed class ProfileHmac : IDisposable
+    {
+        private readonly HashAlgorithm _inner;
+        private readonly HashAlgorithm _outer;
+        private readonly int _blockSize;
+        private readonly byte[] _innerInput;
+        private readonly byte[] _outerInput;
+
+        public int DigestSize { get; }
+        public Span<byte> Input => _innerInput.AsSpan(_blockSize);
+
+        public ProfileHmac(IEncryptionType profile, HashAlgorithm inner, HashAlgorithm outer,
+            ReadOnlySpan<byte> key, int inputSize)
+        {
+            _inner = inner;
+            _outer = outer;
+            _blockSize = profile.HmacBlockSize ?? inner switch
+            {
+                MD5 or SHA1 or SHA256 => 64,
+                SHA384 or SHA512 => 128,
+                SHA3_256 => 136,
+                SHA3_384 => 104,
+                SHA3_512 => 72,
+                _ => throw new NotSupportedException("The profile must specify the HMAC block size for its hash.")
+            };
+            DigestSize = BytesFromBits(inner.HashSize);
+            if (_blockSize < DigestSize)
+                throw new CryptographicException("The HMAC block size cannot be smaller than its digest.");
+
+            _innerInput = new byte[checked(_blockSize + Math.Max(inputSize, DigestSize))];
+            _outerInput = new byte[checked(_blockSize + DigestSize)];
+            var innerPad = _innerInput.AsSpan(0, _blockSize);
+            try
+            {
+                if (key.Length > _blockSize)
+                    ComputeHash(inner, key, innerPad[..DigestSize]);
+                else
+                    key.CopyTo(innerPad);
+
+                for (var i = 0; i < _blockSize; i++)
+                {
+                    _outerInput[i] = (byte)(innerPad[i] ^ 0x5c);
+                    innerPad[i] ^= 0x36;
+                }
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        public void Compute(int inputSize, Span<byte> destination)
+        {
+            ComputeHash(_inner, _innerInput.AsSpan(0, _blockSize + inputSize), _outerInput.AsSpan(_blockSize));
+            ComputeHash(_outer, _outerInput, destination);
+        }
+
+        public void Dispose()
+        {
+            CryptographicOperations.ZeroMemory(_innerInput);
+            CryptographicOperations.ZeroMemory(_outerInput);
+        }
+
+        private static void ComputeHash(HashAlgorithm hash, ReadOnlySpan<byte> input, Span<byte> digest)
+        {
+            if (!hash.TryComputeHash(input, digest, out var written) || written != digest.Length)
+                throw new CryptographicException("The hash output size does not match the HMAC digest size.");
+        }
     }
 }

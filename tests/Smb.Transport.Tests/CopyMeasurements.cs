@@ -104,23 +104,30 @@ internal static class CopyMeasurements
             throw new InvalidDataException("Unexpected contents or frame boundaries in copy measurement.");
     }
 
-    private sealed class WriteObserver(ReadOnlyMemory<byte> source) : MemoryStream
+    private sealed class WriteObserver : MemoryStream
     {
-        private int remainingHeader = DirectTcpConnection.HeaderLength;
+        private readonly ReadOnlyMemory<byte> _source;
+
+        private int _remainingHeader = DirectTcpConnection.HeaderLength;
         public int ObservedPayload { get; private set; }
         public int CopiedPayload { get; private set; }
         public int WriteCalls { get; private set; }
+
+        public WriteObserver(ReadOnlyMemory<byte> source)
+        {
+            _source = source;
+        }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             WriteCalls++;
-            var header = Math.Min(remainingHeader, buffer.Length);
-            remainingHeader -= header;
+            var header = Math.Min(_remainingHeader, buffer.Length);
+            _remainingHeader -= header;
             var payload = buffer[header..];
             if (!payload.IsEmpty)
             {
-                var expected = source.Slice(ObservedPayload, payload.Length);
+                var expected = _source.Slice(ObservedPayload, payload.Length);
                 Check(payload.Span.SequenceEqual(expected.Span));
                 if (!expected.Equals(payload))
                     CopiedPayload += payload.Length;

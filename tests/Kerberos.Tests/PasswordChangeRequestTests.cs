@@ -115,8 +115,15 @@ internal static class PasswordChangeRequestTests
             throw new InvalidOperationException($"Unexpected password-change request {field}.");
     }
 
-    private sealed class FixedClock(DateTimeOffset instant) : TimeProvider
+    private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => instant;
+        private readonly DateTimeOffset _instant;
+
+        public FixedClock(DateTimeOffset instant)
+        {
+            _instant = instant;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _instant;
     }
 }

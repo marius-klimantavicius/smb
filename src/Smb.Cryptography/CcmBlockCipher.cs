@@ -5,11 +5,18 @@ namespace Smb.Cryptography;
 
 // The BCL provider may be absent or unable to process empty messages. This path
 // also supports caller-supplied block ciphers and the pinned client's AAD encoding.
-internal sealed class CcmBlockCipher(ICryptoTransform encryptor) : IDisposable
+internal sealed class CcmBlockCipher : IDisposable
 {
     private const int BlockSize = 16;
-    private readonly byte[] block = new byte[BlockSize];
-    private readonly byte[] state = new byte[BlockSize];
+
+    private readonly ICryptoTransform _encryptor;
+    private readonly byte[] _block = new byte[BlockSize];
+    private readonly byte[] _state = new byte[BlockSize];
+
+    public CcmBlockCipher(ICryptoTransform encryptor)
+    {
+        _encryptor = encryptor;
+    }
 
     public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext,
         Span<byte> tag, ReadOnlySpan<byte> associatedData)
@@ -43,26 +50,33 @@ internal sealed class CcmBlockCipher(ICryptoTransform encryptor) : IDisposable
         }
     }
 
+    public void Dispose()
+    {
+        CryptographicOperations.ZeroMemory(_block);
+        CryptographicOperations.ZeroMemory(_state);
+        _encryptor.Dispose();
+    }
+
     private void ComputeTag(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> tag,
         ReadOnlySpan<byte> associatedData)
     {
         var lengthOffset = 1 + nonce.Length;
         var counterFlags = BlockSize - lengthOffset - 1;
-        block[0] = (byte)(counterFlags | ((tag.Length - 2) << 2) | (associatedData.IsEmpty ? 0 : 0x40));
-        nonce.CopyTo(block.AsSpan(1));
-        WriteBigEndian(block.AsSpan(lengthOffset), (uint)plaintext.Length);
-        encryptor.TransformBlock(block, 0, BlockSize, state, 0);
+        _block[0] = (byte)(counterFlags | ((tag.Length - 2) << 2) | (associatedData.IsEmpty ? 0 : 0x40));
+        nonce.CopyTo(_block.AsSpan(1));
+        WriteBigEndian(_block.AsSpan(lengthOffset), (uint)plaintext.Length);
+        _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
 
         if (!associatedData.IsEmpty)
             AppendAssociatedData(associatedData);
         AppendMac(plaintext);
 
-        state.AsSpan(0, tag.Length).CopyTo(tag);
-        block[0] = (byte)counterFlags;
-        nonce.CopyTo(block.AsSpan(1));
-        block.AsSpan(lengthOffset).Clear();
-        encryptor.TransformBlock(block, 0, BlockSize, state, 0);
-        Xor(tag, state);
+        _state.AsSpan(0, tag.Length).CopyTo(tag);
+        _block[0] = (byte)counterFlags;
+        nonce.CopyTo(_block.AsSpan(1));
+        _block.AsSpan(lengthOffset).Clear();
+        _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
+        Xor(tag, _state);
     }
 
     private void AppendAssociatedData(ReadOnlySpan<byte> data)
@@ -79,11 +93,11 @@ internal sealed class CcmBlockCipher(ICryptoTransform encryptor) : IDisposable
             BinaryPrimitives.WriteUInt32BigEndian(prefix[2..], (uint)data.Length);
         }
 
-        state.CopyTo(block, 0);
-        Xor(block.AsSpan(0, prefix.Length), prefix);
+        _state.CopyTo(_block, 0);
+        Xor(_block.AsSpan(0, prefix.Length), prefix);
         var first = Math.Min(data.Length, BlockSize - prefix.Length);
-        Xor(block.AsSpan(prefix.Length, first), data);
-        encryptor.TransformBlock(block, 0, BlockSize, state, 0);
+        Xor(_block.AsSpan(prefix.Length, first), data);
+        _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
         AppendMac(data[first..]);
     }
 
@@ -91,10 +105,10 @@ internal sealed class CcmBlockCipher(ICryptoTransform encryptor) : IDisposable
     {
         while (!data.IsEmpty)
         {
-            state.CopyTo(block, 0);
+            _state.CopyTo(_block, 0);
             var count = Math.Min(BlockSize, data.Length);
-            Xor(block.AsSpan(0, count), data);
-            encryptor.TransformBlock(block, 0, BlockSize, state, 0);
+            Xor(_block.AsSpan(0, count), data);
+            _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
             data = data[count..];
         }
     }
@@ -102,15 +116,15 @@ internal sealed class CcmBlockCipher(ICryptoTransform encryptor) : IDisposable
     private void Crypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> input, Span<byte> output)
     {
         var counterOffset = 1 + nonce.Length;
-        block[0] = (byte)(BlockSize - counterOffset - 1);
-        nonce.CopyTo(block.AsSpan(1));
+        _block[0] = (byte)(BlockSize - counterOffset - 1);
+        nonce.CopyTo(_block.AsSpan(1));
         for (uint counter = 1; !input.IsEmpty; counter++)
         {
-            WriteBigEndian(block.AsSpan(counterOffset), counter);
-            encryptor.TransformBlock(block, 0, BlockSize, state, 0);
+            WriteBigEndian(_block.AsSpan(counterOffset), counter);
+            _encryptor.TransformBlock(_block, 0, BlockSize, _state, 0);
             var count = Math.Min(BlockSize, input.Length);
             for (var i = 0; i < count; i++)
-                output[i] = (byte)(input[i] ^ state[i]);
+                output[i] = (byte)(input[i] ^ _state[i]);
 
             input = input[count..];
             output = output[count..];
@@ -130,12 +144,5 @@ internal sealed class CcmBlockCipher(ICryptoTransform encryptor) : IDisposable
     {
         for (var i = 0; i < target.Length; i++)
             target[i] ^= source[i];
-    }
-
-    public void Dispose()
-    {
-        CryptographicOperations.ZeroMemory(block);
-        CryptographicOperations.ZeroMemory(state);
-        encryptor.Dispose();
     }
 }

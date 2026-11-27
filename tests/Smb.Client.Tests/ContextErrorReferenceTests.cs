@@ -3,9 +3,6 @@ using Smb.Client;
 
 internal static class ContextErrorReferenceTests
 {
-    internal sealed record Observation(object? Value, string? Wrapper, string? Operation, string? Path,
-        string? NewPath, bool Canceled, bool Timeout, string? Message);
-
     internal static async Task<IReadOnlyDictionary<string, Observation>> RunAsync(Dialer dialer, string host, int port,
         SmbSession session, SmbShare share)
     {
@@ -109,6 +106,58 @@ internal static class ContextErrorReferenceTests
             var context = cause as SmbContextException;
             observations.Add(call, new Observation(value, wrapper, operation, path, newPath,
                 ReferenceEquals(context?.Cause, SmbContextException.Canceled), context?.IsTimeout ?? false, error?.Message));
+        }
+    }
+
+    internal sealed record Observation
+    {
+        public object? Value { get; init; }
+        public string? Wrapper { get; init; }
+        public string? Operation { get; init; }
+        public string? Path { get; init; }
+        public string? NewPath { get; init; }
+        public bool Canceled { get; init; }
+        public bool Timeout { get; init; }
+        public string? Message { get; init; }
+
+        public Observation(
+            object? Value,
+            string? Wrapper,
+            string? Operation,
+            string? Path,
+            string? NewPath,
+            bool Canceled,
+            bool Timeout,
+            string? Message)
+        {
+            this.Value = Value;
+            this.Wrapper = Wrapper;
+            this.Operation = Operation;
+            this.Path = Path;
+            this.NewPath = NewPath;
+            this.Canceled = Canceled;
+            this.Timeout = Timeout;
+            this.Message = Message;
+        }
+
+        public void Deconstruct(
+            out object? Value,
+            out string? Wrapper,
+            out string? Operation,
+            out string? Path,
+            out string? NewPath,
+            out bool Canceled,
+            out bool Timeout,
+            out string? Message)
+        {
+            Value = this.Value;
+            Wrapper = this.Wrapper;
+            Operation = this.Operation;
+            Path = this.Path;
+            NewPath = this.NewPath;
+            Canceled = this.Canceled;
+            Timeout = this.Timeout;
+            Message = this.Message;
         }
     }
 }

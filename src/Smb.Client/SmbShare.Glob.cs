@@ -25,7 +25,7 @@ public sealed partial class SmbShare
     internal async Task<IReadOnlyList<string>?> GlobRootedOrNullAsync(string root, string pattern,
         CancellationToken cancellationToken)
     {
-        using var scope = new CancellationScope(context, cancellationToken);
+        using var scope = new CancellationScope(_context, cancellationToken);
         pattern = SmbPath.NormalizePattern(pattern);
         var sharePattern = root.Length == 0 ? pattern : root + SmbPath.PathSeparator + pattern;
         var matches = await GlobCoreAsync(root, sharePattern, scope.Context)
@@ -169,7 +169,7 @@ public sealed partial class SmbShare
         }
         finally
         {
-            await file.TryCloseAsync(context).ConfigureAwait(false);
+            await file.TryCloseAsync(_context).ConfigureAwait(false);
         }
 
         foreach (var entry in entries)

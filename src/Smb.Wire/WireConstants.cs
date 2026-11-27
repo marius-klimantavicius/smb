@@ -2,7 +2,6 @@ namespace Smb.Wire;
 
 public static class WireConstants
 {
-    public static ReadOnlySpan<byte> SMB2ProtocolId => [0xFE, (byte)'S', (byte)'M', (byte)'B'];
     public const int HeaderSize = 64;
 
     public const ushort CmdNegotiate = 0x0000;
@@ -182,4 +181,6 @@ public static class WireConstants
     public const int FileDirInfoMinSize = 64;
     public const int FileFullDirInfoMinSize = 68;
     public const int FileIdBothDirInfoMinSize = 104;
+
+    public static ReadOnlySpan<byte> SMB2ProtocolId => [0xFE, (byte)'S', (byte)'M', (byte)'B'];
 }

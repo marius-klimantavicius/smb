@@ -23,13 +23,55 @@ public sealed record ActiveDirectoryCredentials
 public sealed class KerberosCredentials : IKerberosIdentity
 {
     public const string ActiveDirectoryAttribute = "gokrb5AttributeKeyADCredentials";
-    private Dictionary<string, GoCredentialAttribute> goAttributes = new Dictionary<string, GoCredentialAttribute>(StringComparer.Ordinal);
-    private Dictionary<string, JsonElement> attributes = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-    private Dictionary<string, bool> authorization = new Dictionary<string, bool>(StringComparer.Ordinal);
-    private DateTimeOffset authTime;
-    private DateTimeOffset validUntil;
-    private Keytab? keytab;
-    private string? password;
+    private Dictionary<string, GoCredentialAttribute> _goAttributes = new Dictionary<string, GoCredentialAttribute>(StringComparer.Ordinal);
+    private Dictionary<string, JsonElement> _attributes = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+    private Dictionary<string, bool> _authorization = new Dictionary<string, bool>(StringComparer.Ordinal);
+    private DateTimeOffset _authTime;
+    private DateTimeOffset _validUntil;
+    private Keytab? _keytab;
+    private string? _password;
+
+    public string Username { get; set; }
+    public string DisplayName { get; set; } = string.Empty;
+    public string Realm { get; set; }
+    public PrincipalName Principal { get; set; }
+    public bool Authenticated { get; set; }
+    public bool Human { get; set; }
+    public DateTimeOffset AuthTime
+    {
+        get => GoAuthTime?.Timestamp ?? _authTime;
+        set
+        {
+            _authTime = value;
+            GoAuthTime = null;
+        }
+    }
+    public DateTimeOffset ValidUntil
+    {
+        get => GoValidUntil?.Timestamp ?? _validUntil;
+        set
+        {
+            _validUntil = value;
+            GoValidUntil = null;
+        }
+    }
+    /// <summary>The session ID as a GUID, or <see cref="Guid.Empty"/> if the text cannot be parsed.</summary>
+    public Guid SessionId { get; private set; }
+    /// <summary>The exact session ID text stored in the identity metadata.</summary>
+    public string SessionIdText { get; private set; }
+    public bool HasPassword => !string.IsNullOrEmpty(_password);
+    public bool HasKeytab => _keytab?.Entries.Count > 0;
+    public IReadOnlyDictionary<string, JsonElement> Attributes => new ReadOnlyDictionary<string, JsonElement>(_attributes);
+    /// <summary>The concrete Go values set explicitly or read from a gob snapshot.</summary>
+    public IReadOnlyDictionary<string, GoCredentialAttribute> GoAttributes => new ReadOnlyDictionary<string, GoCredentialAttribute>(_goAttributes);
+    public IReadOnlyCollection<string> AuthorizationAttributes => _authorization.Keys;
+    public IReadOnlyDictionary<string, bool> AuthorizationState => new ReadOnlyDictionary<string, bool>(_authorization);
+    internal bool HasAttributeMap { get; private set; }
+    internal bool HasGroupMembershipMap { get; private set; }
+    internal GoCredentialTime? GoAuthTime { get; private set; }
+    internal GoCredentialTime? GoValidUntil { get; private set; }
+
+    internal (string? Password, Keytab? Keytab) Secret => (HasPassword ? _password : null, HasKeytab ? _keytab : null);
 
     public KerberosCredentials(string username, string realm)
         : this(new PrincipalName(PrincipalNameType.Principal, username), realm) { }
@@ -54,70 +96,24 @@ public sealed class KerberosCredentials : IKerberosIdentity
         HasGroupMembershipMap = hasGroupMembershipMap;
     }
 
-    public string Username { get; set; }
-    public string DisplayName { get; set; } = string.Empty;
-    public string Realm { get; set; }
-    public PrincipalName Principal { get; set; }
-    public bool Authenticated { get; set; }
-    public bool Human { get; set; }
-    public DateTimeOffset AuthTime
-    {
-        get => GoAuthTime?.Timestamp ?? authTime;
-        set
-        {
-            authTime = value;
-            GoAuthTime = null;
-        }
-    }
-    public DateTimeOffset ValidUntil
-    {
-        get => GoValidUntil?.Timestamp ?? validUntil;
-        set
-        {
-            validUntil = value;
-            GoValidUntil = null;
-        }
-    }
-    /// <summary>The session ID as a GUID, or <see cref="Guid.Empty"/> if the text cannot be parsed.</summary>
-    public Guid SessionId { get; private set; }
-    /// <summary>The exact session ID text stored in the identity metadata.</summary>
-    public string SessionIdText { get; private set; }
-    public bool HasPassword => !string.IsNullOrEmpty(password);
-    public bool HasKeytab => keytab?.Entries.Count > 0;
-    public IReadOnlyDictionary<string, JsonElement> Attributes => new ReadOnlyDictionary<string, JsonElement>(attributes);
-    /// <summary>The concrete Go values set explicitly or read from a gob snapshot.</summary>
-    public IReadOnlyDictionary<string, GoCredentialAttribute> GoAttributes => new ReadOnlyDictionary<string, GoCredentialAttribute>(goAttributes);
-    public IReadOnlyCollection<string> AuthorizationAttributes => authorization.Keys;
-    public IReadOnlyDictionary<string, bool> AuthorizationState => new ReadOnlyDictionary<string, bool>(authorization);
-    internal bool HasAttributeMap { get; private set; }
-    internal bool HasGroupMembershipMap { get; private set; }
-    internal GoCredentialTime? GoAuthTime { get; private set; }
-    internal GoCredentialTime? GoValidUntil { get; private set; }
-
-    internal void SetGoTimes(GoCredentialTime? auth, GoCredentialTime? expiry)
-    {
-        GoAuthTime = auth;
-        GoValidUntil = expiry;
-    }
-
     public KerberosCredentials WithPassword(string secret)
     {
-        password = secret;
-        keytab = null;
+        _password = secret;
+        _keytab = null;
         return this;
     }
 
     public KerberosCredentials WithKeytab(Keytab value)
     {
-        keytab = value;
-        password = null;
+        _keytab = value;
+        _password = null;
         return this;
     }
 
     public void SetAttribute<T>(string name, T value)
     {
-        attributes[name] = JsonSerializer.SerializeToElement(value);
-        goAttributes.Remove(name);
+        _attributes[name] = JsonSerializer.SerializeToElement(value);
+        _goAttributes.Remove(name);
         HasAttributeMap = true;
     }
 
@@ -128,8 +124,8 @@ public sealed class KerberosCredentials : IKerberosIdentity
         if (name == ActiveDirectoryAttribute)
             throw new ArgumentException("Use ApplyActiveDirectory for the AD identity attribute.", nameof(name));
         (var snapshot, var projection) = GoCredentialGob.SnapshotAttribute(value);
-        attributes[name] = projection;
-        goAttributes[name] = snapshot;
+        _attributes[name] = projection;
+        _goAttributes[name] = snapshot;
         HasAttributeMap = true;
     }
 
@@ -138,30 +134,30 @@ public sealed class KerberosCredentials : IKerberosIdentity
     {
         var snapshot = values?
             .Select(pair => new KeyValuePair<string, JsonElement>(pair.Key, pair.Value.Clone())).ToArray() ?? [];
-        attributes.Clear();
-        goAttributes.Clear();
+        _attributes.Clear();
+        _goAttributes.Clear();
         HasAttributeMap = values is not null;
         foreach ((var name, var value) in snapshot)
-            attributes[name] = value;
+            _attributes[name] = value;
     }
 
     public bool RemoveAttribute(string name)
     {
-        goAttributes.Remove(name);
-        return attributes.Remove(name);
+        _goAttributes.Remove(name);
+        return _attributes.Remove(name);
     }
     public void AddAuthorizationAttribute(string name)
     {
-        authorization[name] = true;
+        _authorization[name] = true;
         HasGroupMembershipMap = true;
     }
-    public bool RemoveAuthorizationAttribute(string name) => authorization.Remove(name);
-    public bool IsAuthorized(string name) => authorization.GetValueOrDefault(name);
+    public bool RemoveAuthorizationAttribute(string name) => _authorization.Remove(name);
+    public bool IsAuthorized(string name) => _authorization.GetValueOrDefault(name);
 
     public void SetAuthorizationEnabled(string name, bool enabled)
     {
-        if (authorization.ContainsKey(name))
-            authorization[name] = enabled;
+        if (_authorization.ContainsKey(name))
+            _authorization[name] = enabled;
     }
 
     public bool IsExpired(TimeProvider? clock = null)
@@ -189,7 +185,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
     }
 
     public ActiveDirectoryCredentials? GetActiveDirectory()
-        => attributes.TryGetValue(ActiveDirectoryAttribute, out var value) ? value.Deserialize<ActiveDirectoryCredentials>() : null;
+        => _attributes.TryGetValue(ActiveDirectoryAttribute, out var value) ? value.Deserialize<ActiveDirectoryCredentials>() : null;
 
     public byte[] EncodeGoGob() => GoCredentialGob.Encode(this);
 
@@ -205,14 +201,14 @@ public sealed class KerberosCredentials : IKerberosIdentity
         Principal = snapshot.Principal;
         Authenticated = snapshot.Authenticated;
         Human = snapshot.Human;
-        authTime = snapshot.authTime;
-        validUntil = snapshot.validUntil;
+        _authTime = snapshot._authTime;
+        _validUntil = snapshot._validUntil;
         SetGoTimes(snapshot.GoAuthTime, snapshot.GoValidUntil);
         SessionId = snapshot.SessionId;
         SessionIdText = snapshot.SessionIdText;
-        attributes = snapshot.attributes;
-        goAttributes = snapshot.goAttributes;
-        authorization = snapshot.authorization;
+        _attributes = snapshot._attributes;
+        _goAttributes = snapshot._goAttributes;
+        _authorization = snapshot._authorization;
         HasAttributeMap = snapshot.HasAttributeMap;
         HasGroupMembershipMap = snapshot.HasGroupMembershipMap;
     }
@@ -221,7 +217,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
     public byte[] Encode() => JsonSerializer.SerializeToUtf8Bytes(new CredentialSnapshot(
         Username, DisplayName, Realm, Principal.Type, Principal.Components.ToArray(),
         ValidUntil, Authenticated, Human, AuthTime, SessionId,
-        HasAttributeMap ? attributes : null, HasGroupMembershipMap ? authorization : null,
+        HasAttributeMap ? _attributes : null, HasGroupMembershipMap ? _authorization : null,
         SessionIdText == FormatSessionId(SessionId) ? null : SessionIdText,
         GoAuthTime?.Payload, GoValidUntil?.Payload));
 
@@ -245,12 +241,18 @@ public sealed class KerberosCredentials : IKerberosIdentity
         credentials.SetAttributes(snapshot.Attributes);
         if (snapshot.Authorization is { } groups)
             foreach ((var key, var value) in groups)
-                credentials.authorization[key] = value;
+                credentials._authorization[key] = value;
         return credentials;
     }
 
     /// <summary>Returns the redacted identity metadata as gokrb5-compatible JSON.</summary>
     public string ToJson() => ToJson(HasKeytab, HasPassword);
+
+    internal void SetGoTimes(GoCredentialTime? auth, GoCredentialTime? expiry)
+    {
+        GoAuthTime = auth;
+        GoValidUntil = expiry;
+    }
 
     internal string ToJson(bool hasKeytab, bool hasPassword) => GoJson.SerializeIndented(new
     {
@@ -258,8 +260,6 @@ public sealed class KerberosCredentials : IKerberosIdentity
         ValidUntil = GoJson.FormatTime(ValidUntil, GoValidUntil), Authenticated, Human,
         AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime), SessionID = SessionIdText
     });
-
-    internal (string? Password, Keytab? Keytab) Secret => (HasPassword ? password : null, HasKeytab ? keytab : null);
 
     private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");
 
@@ -274,11 +274,93 @@ public sealed class KerberosCredentials : IKerberosIdentity
     private static DateTimeOffset FileTime(long value)
         => value is >= 0 and <= 2650467743999999999 ? DateTimeOffset.FromFileTime(value).ToUniversalTime() : default;
 
-    private sealed record CredentialSnapshot(string Username, string DisplayName, string Realm,
-        PrincipalNameType PrincipalType, string[] PrincipalComponents,
-        DateTimeOffset ValidUntil, bool Authenticated, bool Human, DateTimeOffset AuthTime, Guid SessionId,
-        Dictionary<string, JsonElement>? Attributes, Dictionary<string, bool>? Authorization,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SessionIdText,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReadOnlyMemory<byte>? GoAuthTime,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReadOnlyMemory<byte>? GoValidUntil);
+    private sealed record CredentialSnapshot
+    {
+        public string Username { get; init; }
+        public string DisplayName { get; init; }
+        public string Realm { get; init; }
+        public PrincipalNameType PrincipalType { get; init; }
+        public string[] PrincipalComponents { get; init; }
+        public DateTimeOffset ValidUntil { get; init; }
+        public bool Authenticated { get; init; }
+        public bool Human { get; init; }
+        public DateTimeOffset AuthTime { get; init; }
+        public Guid SessionId { get; init; }
+        public Dictionary<string, JsonElement>? Attributes { get; init; }
+        public Dictionary<string, bool>? Authorization { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SessionIdText { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ReadOnlyMemory<byte>? GoAuthTime { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ReadOnlyMemory<byte>? GoValidUntil { get; init; }
+
+        public CredentialSnapshot(
+            string Username,
+            string DisplayName,
+            string Realm,
+            PrincipalNameType PrincipalType,
+            string[] PrincipalComponents,
+            DateTimeOffset ValidUntil,
+            bool Authenticated,
+            bool Human,
+            DateTimeOffset AuthTime,
+            Guid SessionId,
+            Dictionary<string, JsonElement>? Attributes,
+            Dictionary<string, bool>? Authorization,
+            string? SessionIdText,
+            ReadOnlyMemory<byte>? GoAuthTime,
+            ReadOnlyMemory<byte>? GoValidUntil)
+        {
+            this.Username = Username;
+            this.DisplayName = DisplayName;
+            this.Realm = Realm;
+            this.PrincipalType = PrincipalType;
+            this.PrincipalComponents = PrincipalComponents;
+            this.ValidUntil = ValidUntil;
+            this.Authenticated = Authenticated;
+            this.Human = Human;
+            this.AuthTime = AuthTime;
+            this.SessionId = SessionId;
+            this.Attributes = Attributes;
+            this.Authorization = Authorization;
+            this.SessionIdText = SessionIdText;
+            this.GoAuthTime = GoAuthTime;
+            this.GoValidUntil = GoValidUntil;
+        }
+
+        public void Deconstruct(
+            out string Username,
+            out string DisplayName,
+            out string Realm,
+            out PrincipalNameType PrincipalType,
+            out string[] PrincipalComponents,
+            out DateTimeOffset ValidUntil,
+            out bool Authenticated,
+            out bool Human,
+            out DateTimeOffset AuthTime,
+            out Guid SessionId,
+            out Dictionary<string, JsonElement>? Attributes,
+            out Dictionary<string, bool>? Authorization,
+            out string? SessionIdText,
+            out ReadOnlyMemory<byte>? GoAuthTime,
+            out ReadOnlyMemory<byte>? GoValidUntil)
+        {
+            Username = this.Username;
+            DisplayName = this.DisplayName;
+            Realm = this.Realm;
+            PrincipalType = this.PrincipalType;
+            PrincipalComponents = this.PrincipalComponents;
+            ValidUntil = this.ValidUntil;
+            Authenticated = this.Authenticated;
+            Human = this.Human;
+            AuthTime = this.AuthTime;
+            SessionId = this.SessionId;
+            Attributes = this.Attributes;
+            Authorization = this.Authorization;
+            SessionIdText = this.SessionIdText;
+            GoAuthTime = this.GoAuthTime;
+            GoValidUntil = this.GoValidUntil;
+        }
+    }
 }

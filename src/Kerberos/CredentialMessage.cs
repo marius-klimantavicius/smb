@@ -1,7 +1,25 @@
 namespace Smb.Kerberos;
 
-public sealed record KerberosCredentialMessage(int Version, IReadOnlyList<Ticket> Tickets, EncryptedData EncryptedPart)
+public sealed record KerberosCredentialMessage
 {
+    public int Version { get; init; }
+    public IReadOnlyList<Ticket> Tickets { get; init; }
+    public EncryptedData EncryptedPart { get; init; }
+
+    public KerberosCredentialMessage(int Version, IReadOnlyList<Ticket> Tickets, EncryptedData EncryptedPart)
+    {
+        this.Version = Version;
+        this.Tickets = Tickets;
+        this.EncryptedPart = EncryptedPart;
+    }
+
+    public void Deconstruct(out int Version, out IReadOnlyList<Ticket> Tickets, out EncryptedData EncryptedPart)
+    {
+        Version = this.Version;
+        Tickets = this.Tickets;
+        EncryptedPart = this.EncryptedPart;
+    }
+
     public static KerberosCredentialMessage Decode(ReadOnlyMemory<byte> encoded)
     {
         if (encoded.Span.StartsWith(new byte[] { 0x7E }))

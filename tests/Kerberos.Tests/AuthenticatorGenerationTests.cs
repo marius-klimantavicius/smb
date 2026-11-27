@@ -127,8 +127,15 @@ internal static class AuthenticatorGenerationTests
             throw new InvalidOperationException($"Unexpected authorization data DER for {name}. Expected {Convert.ToHexString(expected)}, got {Convert.ToHexString(actual)}.");
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private readonly DateTimeOffset _now;
+
+        public FixedClock(DateTimeOffset now)
+        {
+            _now = now;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 }

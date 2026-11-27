@@ -96,26 +96,6 @@ public static class WireResponses
         return packet[..(start + ReadFixedSize + count)];
     }
 
-    private static void InitializeReadResponse(Span<byte> response, int start, int length)
-    {
-        response.Clear();
-        WriteReadResponseHeader(response, start, length);
-    }
-
-    private static void WriteReadResponseHeader(Span<byte> response, int start, int length)
-    {
-        Put16(response[..2], 17);
-        Put16(response[2..4], (ushort)(start + ReadFixedSize));
-        Put32(response[4..8], (uint)length);
-    }
-
-    private static void SetReadResponseCount(Span<byte> response, int count)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, ReadResponseData(response).Length);
-        Put32(response[4..8], (uint)count);
-    }
-
     public static void WriteResponseAppend(ArrayBufferWriter<byte> destination, uint count)
     {
         const int size = 16;
@@ -135,33 +115,9 @@ public static class WireResponses
         Put32(body[4..8], (uint)info.Length);
     }
 
-    private static Span<byte> AppendBufferedResponse(ArrayBufferWriter<byte> destination, int fixedSize, ReadOnlySpan<byte> data)
-    {
-        var start = destination.WrittenCount;
-        _ = checked(start + fixedSize + data.Length);
-        // Go appends a zeroed header first. The payload can alias that storage even if its append grows the buffer.
-        Reserve(destination, fixedSize);
-        destination.Advance(fixedSize);
-        if (!data.IsEmpty)
-        {
-            data.CopyTo(destination.GetSpan(data.Length));
-            destination.Advance(data.Length);
-        }
-        return MemoryMarshal.AsMemory(destination.WrittenMemory).Span.Slice(start, fixedSize);
-    }
-
     public static void SetInfoResponseAppend(ArrayBufferWriter<byte> destination) => AppendFixedResponse(destination, [2, 0]);
     public static void FlushResponseAppend(ArrayBufferWriter<byte> destination) => AppendSimple(destination);
     public static void LockResponseAppend(ArrayBufferWriter<byte> destination) => AppendSimple(destination);
-
-    internal static void AppendSimple(ArrayBufferWriter<byte> destination) => AppendFixedResponse(destination, [4, 0, 0, 0]);
-
-    private static void AppendFixedResponse(ArrayBufferWriter<byte> destination, ReadOnlySpan<byte> body)
-    {
-        // Request room for the complete body before modifying the writer's storage.
-        body.CopyTo(destination.GetSpan(body.Length));
-        destination.Advance(body.Length);
-    }
 
     public static void FileAllInformationAppend(
         ArrayBufferWriter<byte> destination, FileBasicInformation basic, FileStandardInformation standard)
@@ -198,5 +154,49 @@ public static class WireResponses
         output.CopyTo(body[(fixedSize + input.Length)..]);
         Put32(body[40..44], flags);
         destination.Advance(size);
+    }
+
+    internal static void AppendSimple(ArrayBufferWriter<byte> destination) => AppendFixedResponse(destination, [4, 0, 0, 0]);
+
+    private static void InitializeReadResponse(Span<byte> response, int start, int length)
+    {
+        response.Clear();
+        WriteReadResponseHeader(response, start, length);
+    }
+
+    private static void WriteReadResponseHeader(Span<byte> response, int start, int length)
+    {
+        Put16(response[..2], 17);
+        Put16(response[2..4], (ushort)(start + ReadFixedSize));
+        Put32(response[4..8], (uint)length);
+    }
+
+    private static void SetReadResponseCount(Span<byte> response, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, ReadResponseData(response).Length);
+        Put32(response[4..8], (uint)count);
+    }
+
+    private static Span<byte> AppendBufferedResponse(ArrayBufferWriter<byte> destination, int fixedSize, ReadOnlySpan<byte> data)
+    {
+        var start = destination.WrittenCount;
+        _ = checked(start + fixedSize + data.Length);
+        // Go appends a zeroed header first. The payload can alias that storage even if its append grows the buffer.
+        Reserve(destination, fixedSize);
+        destination.Advance(fixedSize);
+        if (!data.IsEmpty)
+        {
+            data.CopyTo(destination.GetSpan(data.Length));
+            destination.Advance(data.Length);
+        }
+        return MemoryMarshal.AsMemory(destination.WrittenMemory).Span.Slice(start, fixedSize);
+    }
+
+    private static void AppendFixedResponse(ArrayBufferWriter<byte> destination, ReadOnlySpan<byte> body)
+    {
+        // Request room for the complete body before modifying the writer's storage.
+        body.CopyTo(destination.GetSpan(body.Length));
+        destination.Advance(body.Length);
     }
 }

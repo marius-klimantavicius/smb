@@ -32,12 +32,6 @@ public sealed class PipeBackend : IBackend
         RegisterHandler(name, handler);
     }
 
-    private void RegisterHandler(string name, NullablePipeHandler handler)
-    {
-        lock (_sync)
-            _handlers[name] = handler;
-    }
-
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -59,14 +53,29 @@ public sealed class PipeBackend : IBackend
         }
     }
 
-    private sealed class PipeHandle(NullablePipeHandler handler, FileInfo info) : IReadResultHandle, IPipeProcessor
+    private void RegisterHandler(string name, NullablePipeHandler handler)
     {
+        lock (_sync)
+            _handlers[name] = handler;
+    }
+
+    private sealed class PipeHandle : IReadResultHandle, IPipeProcessor
+    {
+        private readonly NullablePipeHandler _handler;
+        private readonly FileInfo _info;
+
         private readonly object _sync = new object();
         private byte[]? _request;
         private int _requestLength;
         private byte[] _response = [];
         private int _offset;
         private bool _closed;
+
+        public PipeHandle(NullablePipeHandler handler, FileInfo info)
+        {
+            _handler = handler;
+            _info = info;
+        }
 
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
             ReadWithResult(offset, buffer, cancellationToken).BytesRead;
@@ -96,7 +105,7 @@ public sealed class PipeBackend : IBackend
             var input = request.Length == 0 ? null : request;
             if (input is not null && input.Length != requestLength)
                 input = input.AsSpan(0, requestLength).ToArray();
-            var response = handler(input) ?? [];
+            var response = _handler(input) ?? [];
             lock (_sync)
             {
                 if (_closed)
@@ -111,14 +120,6 @@ public sealed class PipeBackend : IBackend
                 _offset = 0;
                 return new HandleReadResult(CopyResponse(buffer), false);
             }
-        }
-
-        private int CopyResponse(Span<byte> buffer)
-        {
-            var count = Math.Min(buffer.Length, _response.Length - _offset);
-            _response.AsSpan(_offset, count).CopyTo(buffer);
-            _offset += count;
-            return count;
         }
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
@@ -148,7 +149,7 @@ public sealed class PipeBackend : IBackend
             }
         }
 
-        public FileInfo Stat(CancellationToken cancellationToken) => info;
+        public FileInfo Stat(CancellationToken cancellationToken) => _info;
 
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => [];
         public IEnumerable<FileInfo> EnumerateBytes(ReadOnlySpan<byte> pattern, CancellationToken cancellationToken) => [];
@@ -157,6 +158,14 @@ public sealed class PipeBackend : IBackend
             ProcessPipeOrNull(input, cancellationToken) ?? [];
 
         public byte[]? ProcessPipeOrNull(ReadOnlySpan<byte> input, CancellationToken cancellationToken) =>
-            handler(input.IsEmpty ? null : input.ToArray());
+            _handler(input.IsEmpty ? null : input.ToArray());
+
+        private int CopyResponse(Span<byte> buffer)
+        {
+            var count = Math.Min(buffer.Length, _response.Length - _offset);
+            _response.AsSpan(_offset, count).CopyTo(buffer);
+            _offset += count;
+            return count;
+        }
     }
 }

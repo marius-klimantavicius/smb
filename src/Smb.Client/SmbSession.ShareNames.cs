@@ -9,7 +9,7 @@ public sealed partial class SmbSession
     /// <summary>Enumerates shares using the server service RPC interface over IPC$.</summary>
     public async Task<IReadOnlyList<string>> ListShareNamesAsync(CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(context, cancellationToken);
+        using var scope = new CancellationScope(_context, cancellationToken);
         var share = await MountCoreAsync("IPC$", scope.Context).ConfigureAwait(false);
         try
         {
@@ -24,7 +24,7 @@ public sealed partial class SmbSession
 
                 callId = unchecked(callId + 1);
                 var (output, status) = await pipe.IoctlAsync(FSCTLPipeTransceive,
-                    Msrpc.EncodeShareEnum(callId, serverName), 1024, scope.Context, admitOverflow: true)
+                    Msrpc.EncodeShareEnum(callId, _serverName), 1024, scope.Context, admitOverflow: true)
                     .ConfigureAwait(false);
                 return await ReadShareNamesAsync(pipe, output, status, callId, scope.Context).ConfigureAwait(false);
             }
@@ -35,7 +35,7 @@ public sealed partial class SmbSession
             finally
             {
                 // Go defers Close on the session-context pipe and Umount on the original IPC$ share.
-                await pipe.TryCloseAsync(context).ConfigureAwait(false);
+                await pipe.TryCloseAsync(_context).ConfigureAwait(false);
             }
         }
         finally

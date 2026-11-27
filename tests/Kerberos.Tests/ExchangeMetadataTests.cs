@@ -173,12 +173,19 @@ internal static class ExchangeMetadataTests
         throw new InvalidOperationException($"An invalid {field} produced an exchange result.");
     }
 
-    private sealed class RecordingTransport(IKdcTransport inner) : IKdcTransport
+    private sealed class RecordingTransport : IKdcTransport
     {
+        private readonly IKdcTransport _inner;
+
         internal byte[] LastReply { get; private set; } = [];
         internal byte[]? Replay { get; set; }
 
+        public RecordingTransport(IKdcTransport inner)
+        {
+            _inner = inner;
+        }
+
         public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
-            => Replay ?? (LastReply = await inner.ExchangeAsync(realm, request, cancellationToken));
+            => Replay ?? (LastReply = await _inner.ExchangeAsync(realm, request, cancellationToken));
     }
 }

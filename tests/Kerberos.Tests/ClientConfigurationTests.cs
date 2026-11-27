@@ -117,9 +117,16 @@ internal static class ClientConfigurationTests
         throw new InvalidOperationException($"Expected Kerberos error {code} {message}.");
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private readonly DateTimeOffset _now;
+
+        public FixedClock(DateTimeOffset now)
+        {
+            _now = now;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 
     private sealed class StubTransport : IKdcTransport

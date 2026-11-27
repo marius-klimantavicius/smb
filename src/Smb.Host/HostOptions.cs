@@ -2,12 +2,12 @@ namespace Smb.Host;
 
 internal sealed class HostOptions
 {
-    private readonly Dictionary<string, string> strings = new Dictionary<string, string>(StringComparer.Ordinal);
-    private readonly Dictionary<string, bool> booleans = new Dictionary<string, bool>(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _strings = new Dictionary<string, string>(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _booleans = new Dictionary<string, bool>(StringComparer.Ordinal);
 
-    public string? GetValue(string name) => strings.GetValueOrDefault(name);
+    public string? GetValue(string name) => _strings.GetValueOrDefault(name);
 
-    public bool IsEnabled(string name) => booleans.GetValueOrDefault(name);
+    public bool IsEnabled(string name) => _booleans.GetValueOrDefault(name);
 
     public static HostOptions? Parse(ReadOnlySpan<string> args)
     {
@@ -30,7 +30,7 @@ internal sealed class HostOptions
                 case "help" or "h":
                     return null;
                 case "require-encryption" or "require-signing" or "no-pac":
-                    options.booleans[name] = value switch
+                    options._booleans[name] = value switch
                     {
                         null or "1" or "t" or "T" or "true" or "True" or "TRUE" => true,
                         "0" or "f" or "F" or "false" or "False" or "FALSE" => false,
@@ -45,7 +45,7 @@ internal sealed class HostOptions
                             throw new ArgumentException($"flag needs an argument: -{name}");
                         value = args[index];
                     }
-                    options.strings[name] = value;
+                    options._strings[name] = value;
                     break;
                 default:
                     throw new ArgumentException($"flag provided but not defined: -{name}");

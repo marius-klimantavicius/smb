@@ -5,8 +5,33 @@ using System.Security.Cryptography;
 
 namespace Smb.Kerberos;
 
-public sealed record Ticket(int Version, string Realm, PrincipalName Service, EncryptedData EncryptedPart)
+public sealed record Ticket
 {
+    public int Version { get; init; }
+    public string Realm { get; init; }
+    public PrincipalName Service { get; init; }
+    public EncryptedData EncryptedPart { get; init; }
+
+    public Ticket(int Version, string Realm, PrincipalName Service, EncryptedData EncryptedPart)
+    {
+        this.Version = Version;
+        this.Realm = Realm;
+        this.Service = Service;
+        this.EncryptedPart = EncryptedPart;
+    }
+
+    public void Deconstruct(
+        out int Version,
+        out string Realm,
+        out PrincipalName Service,
+        out EncryptedData EncryptedPart)
+    {
+        Version = this.Version;
+        Realm = this.Realm;
+        Service = this.Service;
+        EncryptedPart = this.EncryptedPart;
+    }
+
     public static Ticket Decode(ReadOnlyMemory<byte> encoding)
     {
         var sequence = KerberosAsn.ReadApplication(encoding, 1);
@@ -59,8 +84,23 @@ public sealed record Ticket(int Version, string Realm, PrincipalName Service, En
 }
 
 /// <summary>Represents the transited realm metadata carried in a Kerberos ticket.</summary>
-public sealed record TransitedEncoding(int Type, byte[] Contents)
+public sealed record TransitedEncoding
 {
+    public int Type { get; init; }
+    public byte[] Contents { get; init; }
+
+    public TransitedEncoding(int Type, byte[] Contents)
+    {
+        this.Type = Type;
+        this.Contents = Contents;
+    }
+
+    public void Deconstruct(out int Type, out byte[] Contents)
+    {
+        Type = this.Type;
+        Contents = this.Contents;
+    }
+
     public static TransitedEncoding Decode(ReadOnlyMemory<byte> encoding) => KerberosAsn.Decode(encoding, Read);
 
     public byte[] Encode() => KerberosAsn.Encode(Write);
@@ -83,12 +123,72 @@ public sealed record TransitedEncoding(int Type, byte[] Contents)
     }
 }
 
-internal sealed record EncryptedTicketPart(
-    KerberosFlags Flags, EncryptionKey Key, string ClientRealm, PrincipalName Client,
-    TransitedEncoding Transited, DateTimeOffset AuthTime, DateTimeOffset? StartTime,
-    DateTimeOffset EndTime, DateTimeOffset? RenewUntil, IReadOnlyList<HostAddress> Addresses,
-    IReadOnlyList<AuthorizationData> AuthorizationData)
+internal sealed record EncryptedTicketPart
 {
+    public KerberosFlags Flags { get; init; }
+    public EncryptionKey Key { get; init; }
+    public string ClientRealm { get; init; }
+    public PrincipalName Client { get; init; }
+    public TransitedEncoding Transited { get; init; }
+    public DateTimeOffset AuthTime { get; init; }
+    public DateTimeOffset? StartTime { get; init; }
+    public DateTimeOffset EndTime { get; init; }
+    public DateTimeOffset? RenewUntil { get; init; }
+    public IReadOnlyList<HostAddress> Addresses { get; init; }
+    public IReadOnlyList<AuthorizationData> AuthorizationData { get; init; }
+
+    public EncryptedTicketPart(
+        KerberosFlags Flags,
+        EncryptionKey Key,
+        string ClientRealm,
+        PrincipalName Client,
+        TransitedEncoding Transited,
+        DateTimeOffset AuthTime,
+        DateTimeOffset? StartTime,
+        DateTimeOffset EndTime,
+        DateTimeOffset? RenewUntil,
+        IReadOnlyList<HostAddress> Addresses,
+        IReadOnlyList<AuthorizationData> AuthorizationData)
+    {
+        this.Flags = Flags;
+        this.Key = Key;
+        this.ClientRealm = ClientRealm;
+        this.Client = Client;
+        this.Transited = Transited;
+        this.AuthTime = AuthTime;
+        this.StartTime = StartTime;
+        this.EndTime = EndTime;
+        this.RenewUntil = RenewUntil;
+        this.Addresses = Addresses;
+        this.AuthorizationData = AuthorizationData;
+    }
+
+    public void Deconstruct(
+        out KerberosFlags Flags,
+        out EncryptionKey Key,
+        out string ClientRealm,
+        out PrincipalName Client,
+        out TransitedEncoding Transited,
+        out DateTimeOffset AuthTime,
+        out DateTimeOffset? StartTime,
+        out DateTimeOffset EndTime,
+        out DateTimeOffset? RenewUntil,
+        out IReadOnlyList<HostAddress> Addresses,
+        out IReadOnlyList<AuthorizationData> AuthorizationData)
+    {
+        Flags = this.Flags;
+        Key = this.Key;
+        ClientRealm = this.ClientRealm;
+        Client = this.Client;
+        Transited = this.Transited;
+        AuthTime = this.AuthTime;
+        StartTime = this.StartTime;
+        EndTime = this.EndTime;
+        RenewUntil = this.RenewUntil;
+        Addresses = this.Addresses;
+        AuthorizationData = this.AuthorizationData;
+    }
+
     internal static EncryptedTicketPart Decode(ReadOnlyMemory<byte> encoding)
     {
         var fields = Read(encoding, allowPadding: true);
@@ -118,14 +218,87 @@ internal sealed record EncryptedTicketPart(
             addresses, authorizationData);
     }
 
-    internal readonly record struct WireFields(KerberosFlags Flags, EncryptionType KeyType, ReadOnlyMemory<byte> KeyValue,
-        string ClientRealm, PrincipalName Client, TransitedEncoding Transited, DateTimeOffset AuthTime, DateTimeOffset? StartTime,
-        DateTimeOffset EndTime, DateTimeOffset? RenewUntil, IReadOnlyList<HostAddress>? Addresses, AsnReader? AuthorizationData);
+    internal readonly record struct WireFields
+    {
+        public KerberosFlags Flags { get; init; }
+        public EncryptionType KeyType { get; init; }
+        public ReadOnlyMemory<byte> KeyValue { get; init; }
+        public string ClientRealm { get; init; }
+        public PrincipalName Client { get; init; }
+        public TransitedEncoding Transited { get; init; }
+        public DateTimeOffset AuthTime { get; init; }
+        public DateTimeOffset? StartTime { get; init; }
+        public DateTimeOffset EndTime { get; init; }
+        public DateTimeOffset? RenewUntil { get; init; }
+        public IReadOnlyList<HostAddress>? Addresses { get; init; }
+        public AsnReader? AuthorizationData { get; init; }
+
+        public WireFields(
+            KerberosFlags Flags,
+            EncryptionType KeyType,
+            ReadOnlyMemory<byte> KeyValue,
+            string ClientRealm,
+            PrincipalName Client,
+            TransitedEncoding Transited,
+            DateTimeOffset AuthTime,
+            DateTimeOffset? StartTime,
+            DateTimeOffset EndTime,
+            DateTimeOffset? RenewUntil,
+            IReadOnlyList<HostAddress>? Addresses,
+            AsnReader? AuthorizationData)
+        {
+            this.Flags = Flags;
+            this.KeyType = KeyType;
+            this.KeyValue = KeyValue;
+            this.ClientRealm = ClientRealm;
+            this.Client = Client;
+            this.Transited = Transited;
+            this.AuthTime = AuthTime;
+            this.StartTime = StartTime;
+            this.EndTime = EndTime;
+            this.RenewUntil = RenewUntil;
+            this.Addresses = Addresses;
+            this.AuthorizationData = AuthorizationData;
+        }
+
+        public void Deconstruct(
+            out KerberosFlags Flags,
+            out EncryptionType KeyType,
+            out ReadOnlyMemory<byte> KeyValue,
+            out string ClientRealm,
+            out PrincipalName Client,
+            out TransitedEncoding Transited,
+            out DateTimeOffset AuthTime,
+            out DateTimeOffset? StartTime,
+            out DateTimeOffset EndTime,
+            out DateTimeOffset? RenewUntil,
+            out IReadOnlyList<HostAddress>? Addresses,
+            out AsnReader? AuthorizationData)
+        {
+            Flags = this.Flags;
+            KeyType = this.KeyType;
+            KeyValue = this.KeyValue;
+            ClientRealm = this.ClientRealm;
+            Client = this.Client;
+            Transited = this.Transited;
+            AuthTime = this.AuthTime;
+            StartTime = this.StartTime;
+            EndTime = this.EndTime;
+            RenewUntil = this.RenewUntil;
+            Addresses = this.Addresses;
+            AuthorizationData = this.AuthorizationData;
+        }
+    }
 }
 
-public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, DateTimeOffset Time, int Microseconds)
+public sealed record KerberosAuthenticator
 {
-    private IReadOnlyList<AuthorizationData>? authorizationData;
+    private IReadOnlyList<AuthorizationData>? _authorizationData;
+
+    public string Realm { get; init; }
+    public PrincipalName Client { get; init; }
+    public DateTimeOffset Time { get; init; }
+    public int Microseconds { get; init; }
 
     public int Version { get; init; } = 5;
     public KerberosChecksum? Checksum { get; init; }
@@ -136,12 +309,28 @@ public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, D
     [AllowNull]
     public IReadOnlyList<AuthorizationData> AuthorizationData
     {
-        get => authorizationData ?? [];
-        init => authorizationData = value;
+        get => _authorizationData ?? [];
+        init => _authorizationData = value;
     }
 
     /// <summary>Whether the authorization data field is present, including an empty sequence.</summary>
-    public bool HasAuthorizationData => authorizationData is not null;
+    public bool HasAuthorizationData => _authorizationData is not null;
+
+    public KerberosAuthenticator(string Realm, PrincipalName Client, DateTimeOffset Time, int Microseconds)
+    {
+        this.Realm = Realm;
+        this.Client = Client;
+        this.Time = Time;
+        this.Microseconds = Microseconds;
+    }
+
+    public void Deconstruct(out string Realm, out PrincipalName Client, out DateTimeOffset Time, out int Microseconds)
+    {
+        Realm = this.Realm;
+        Client = this.Client;
+        Time = this.Time;
+        Microseconds = this.Microseconds;
+    }
 
     public static KerberosAuthenticator Create(string realm, PrincipalName principal, TimeProvider? clock = null)
     {
@@ -164,21 +353,6 @@ public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, D
             SequenceNumber = GenerateSequenceNumber(),
             Subkey = new EncryptionKey((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize))
         };
-    }
-
-    private static long GenerateSequenceNumber()
-    {
-        // The Go helper draws from [0, uint.MaxValue) before applying the 30-bit mask.
-        Span<byte> sample = stackalloc byte[sizeof(uint)];
-        uint value;
-        do
-        {
-            RandomNumberGenerator.Fill(sample);
-            value = BinaryPrimitives.ReadUInt32BigEndian(sample);
-        }
-        while (value == uint.MaxValue);
-
-        return value & 0x3fffffff;
     }
 
     public static KerberosAuthenticator Decode(ReadOnlyMemory<byte> encoding)
@@ -214,13 +388,53 @@ public sealed record KerberosAuthenticator(string Realm, PrincipalName Client, D
             KerberosAsn.Write(writer, 6, Subkey.Write);
         if (SequenceNumber != 0)
             KerberosAsn.WriteInt(writer, 7, SequenceNumber);
-        if (authorizationData is { } data)
+        if (_authorizationData is { } data)
             KerberosAsn.Write(writer, 8, field => Smb.Kerberos.AuthorizationData.WriteSequence(field, data));
     });
+
+    private static long GenerateSequenceNumber()
+    {
+        // The Go helper draws from [0, uint.MaxValue) before applying the 30-bit mask.
+        Span<byte> sample = stackalloc byte[sizeof(uint)];
+        uint value;
+        do
+        {
+            RandomNumberGenerator.Fill(sample);
+            value = BinaryPrimitives.ReadUInt32BigEndian(sample);
+        }
+        while (value == uint.MaxValue);
+
+        return value & 0x3fffffff;
+    }
 }
 
-public sealed record ApplicationRequest(int Version, KerberosFlags Options, Ticket Ticket, EncryptedData Authenticator)
+public sealed record ApplicationRequest
 {
+    public int Version { get; init; }
+    public KerberosFlags Options { get; init; }
+    public Ticket Ticket { get; init; }
+    public EncryptedData Authenticator { get; init; }
+
+    public ApplicationRequest(int Version, KerberosFlags Options, Ticket Ticket, EncryptedData Authenticator)
+    {
+        this.Version = Version;
+        this.Options = Options;
+        this.Ticket = Ticket;
+        this.Authenticator = Authenticator;
+    }
+
+    public void Deconstruct(
+        out int Version,
+        out KerberosFlags Options,
+        out Ticket Ticket,
+        out EncryptedData Authenticator)
+    {
+        Version = this.Version;
+        Options = this.Options;
+        Ticket = this.Ticket;
+        Authenticator = this.Authenticator;
+    }
+
     public static ApplicationRequest Decode(ReadOnlyMemory<byte> encoding)
     {
         var sequence = KerberosAsn.ReadApplication(encoding, 14);
@@ -255,6 +469,15 @@ public sealed record ApplicationRequest(int Version, KerberosFlags Options, Tick
         finally { CryptographicOperations.ZeroMemory(plain); }
     }
 
+    public byte[] Encode() => KerberosAsn.EncodeApplication(14, writer =>
+    {
+        KerberosAsn.WriteInt(writer, 0, Version);
+        KerberosAsn.WriteInt(writer, 1, 14);
+        KerberosAsn.WriteFlags(writer, 2, Options);
+        KerberosAsn.Write(writer, 3, field => field.WriteEncodedValue(Ticket.Encode()));
+        KerberosAsn.Write(writer, 4, Authenticator.Write);
+    });
+
     internal KerberosAuthenticator DecryptAuthenticator(EncryptionKey key)
     {
         var plain = KerberosCryptography.Decrypt(Authenticator, key, KeyUsage(Ticket));
@@ -265,19 +488,25 @@ public sealed record ApplicationRequest(int Version, KerberosFlags Options, Tick
     private static uint KeyUsage(Ticket ticket) => (uint)(ticket.Service.Components.FirstOrDefault() == "krbtgt"
         ? KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR
         : KerberosIana.KeyUsage.AP_REQ_AUTHENTICATOR);
-
-    public byte[] Encode() => KerberosAsn.EncodeApplication(14, writer =>
-    {
-        KerberosAsn.WriteInt(writer, 0, Version);
-        KerberosAsn.WriteInt(writer, 1, 14);
-        KerberosAsn.WriteFlags(writer, 2, Options);
-        KerberosAsn.Write(writer, 3, field => field.WriteEncodedValue(Ticket.Encode()));
-        KerberosAsn.Write(writer, 4, Authenticator.Write);
-    });
 }
 
-public sealed record ApplicationReply(int Version, EncryptedData EncryptedPart)
+public sealed record ApplicationReply
 {
+    public int Version { get; init; }
+    public EncryptedData EncryptedPart { get; init; }
+
+    public ApplicationReply(int Version, EncryptedData EncryptedPart)
+    {
+        this.Version = Version;
+        this.EncryptedPart = EncryptedPart;
+    }
+
+    public void Deconstruct(out int Version, out EncryptedData EncryptedPart)
+    {
+        Version = this.Version;
+        EncryptedPart = this.EncryptedPart;
+    }
+
     public static ApplicationReply Decode(ReadOnlyMemory<byte> encoding)
     {
         if (encoding.Span is [0x7E, ..])
@@ -299,10 +528,25 @@ public sealed record ApplicationReply(int Version, EncryptedData EncryptedPart)
     });
 }
 
-public sealed record ApplicationReplyPart(DateTimeOffset ClientTime, int ClientMicroseconds)
+public sealed record ApplicationReplyPart
 {
+    public DateTimeOffset ClientTime { get; init; }
+    public int ClientMicroseconds { get; init; }
+
     public EncryptionKey? Subkey { get; init; }
     public long? SequenceNumber { get; init; }
+
+    public ApplicationReplyPart(DateTimeOffset ClientTime, int ClientMicroseconds)
+    {
+        this.ClientTime = ClientTime;
+        this.ClientMicroseconds = ClientMicroseconds;
+    }
+
+    public void Deconstruct(out DateTimeOffset ClientTime, out int ClientMicroseconds)
+    {
+        ClientTime = this.ClientTime;
+        ClientMicroseconds = this.ClientMicroseconds;
+    }
 
     public static ApplicationReplyPart Decode(ReadOnlyMemory<byte> encoded)
     {

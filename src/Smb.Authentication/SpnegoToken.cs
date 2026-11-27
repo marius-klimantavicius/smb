@@ -29,45 +29,20 @@ public static class SpnegoToken
 
     public static byte[] EncodeNegTokenInit2(SpnegoInitialToken token) => EncodeInitial(token, true);
 
-    internal static byte[] EncodeInitial(IReadOnlyList<string> mechanisms, byte[]? mechanismToken) =>
-        EncodeInitial(new SpnegoInitialToken(mechanisms, MechanismToken: mechanismToken), false);
-
-    private static byte[] EncodeInitial(SpnegoInitialToken token, bool includeHints)
-    {
-        var writer = new AsnWriter(AsnEncodingRules.DER);
-        using (writer.PushSequence(InitialContext))
-        {
-            writer.WriteObjectIdentifier(SpnegoOid);
-            using (writer.PushSequence(Context(0)))
-            using (writer.PushSequence())
-            {
-                if (token.Mechanisms.Count != 0)
-                {
-                    using (writer.PushSequence(Context(0)))
-                        WriteMechanisms(writer, token.Mechanisms);
-                }
-                if (token.RequestFlags is { } flags)
-                {
-                    using (writer.PushSequence(Context(1)))
-                        writer.WriteBitString(flags, token.RequestFlagsUnusedBits);
-                }
-                WriteOptionalOctets(writer, 2, token.MechanismToken);
-                if (includeHints && token.NegotiationHints is { } hints)
-                {
-                    using (writer.PushSequence(Context(3)))
-                        writer.WriteEncodedValue(hints);
-                }
-                WriteOptionalOctets(writer, includeHints ? 4 : 3, token.MechanismListMic);
-            }
-        }
-        return writer.Encode();
-    }
-
     public static byte[] EncodeNegTokenResp(SpnegoState state, string? mechanism = null,
         byte[]? mechanismToken = null, byte[]? mechanismListMic = null) =>
         EncodeResponse(state == SpnegoState.AcceptCompleted ? null : state, mechanism,
             mechanismToken is { Length: > 0 } ? mechanismToken : null,
             mechanismListMic is { Length: > 0 } ? mechanismListMic : null);
+
+    public static SpnegoInitialToken DecodeNegTokenInit(ReadOnlyMemory<byte> token) => DecodeInitialToken(token, false);
+
+    public static SpnegoInitialToken DecodeNegTokenInit2(ReadOnlyMemory<byte> token) => DecodeInitialToken(token, true);
+
+    public static SpnegoResponse DecodeNegTokenResp(ReadOnlyMemory<byte> token) => DecodeResponse(token);
+
+    internal static byte[] EncodeInitial(IReadOnlyList<string> mechanisms, byte[]? mechanismToken) =>
+        EncodeInitial(new SpnegoInitialToken(mechanisms, MechanismToken: mechanismToken), false);
 
     internal static byte[] EncodeResponse(
         SpnegoState? state,
@@ -109,10 +84,6 @@ public static class SpnegoToken
         WriteMechanisms(writer, mechanisms);
         return writer.Encode();
     }
-
-    public static SpnegoInitialToken DecodeNegTokenInit(ReadOnlyMemory<byte> token) => DecodeInitialToken(token, false);
-
-    public static SpnegoInitialToken DecodeNegTokenInit2(ReadOnlyMemory<byte> token) => DecodeInitialToken(token, true);
 
     internal static (string? Mechanism, byte[]? Token) DecodeInitial(ReadOnlyMemory<byte> token)
     {
@@ -179,8 +150,6 @@ public static class SpnegoToken
         }
     }
 
-    public static SpnegoResponse DecodeNegTokenResp(ReadOnlyMemory<byte> token) => DecodeResponse(token);
-
     internal static SpnegoResponse DecodeResponse(ReadOnlyMemory<byte> token)
     {
         try
@@ -227,6 +196,37 @@ public static class SpnegoToken
         }
     }
 
+    private static byte[] EncodeInitial(SpnegoInitialToken token, bool includeHints)
+    {
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        using (writer.PushSequence(InitialContext))
+        {
+            writer.WriteObjectIdentifier(SpnegoOid);
+            using (writer.PushSequence(Context(0)))
+            using (writer.PushSequence())
+            {
+                if (token.Mechanisms.Count != 0)
+                {
+                    using (writer.PushSequence(Context(0)))
+                        WriteMechanisms(writer, token.Mechanisms);
+                }
+                if (token.RequestFlags is { } flags)
+                {
+                    using (writer.PushSequence(Context(1)))
+                        writer.WriteBitString(flags, token.RequestFlagsUnusedBits);
+                }
+                WriteOptionalOctets(writer, 2, token.MechanismToken);
+                if (includeHints && token.NegotiationHints is { } hints)
+                {
+                    using (writer.PushSequence(Context(3)))
+                        writer.WriteEncodedValue(hints);
+                }
+                WriteOptionalOctets(writer, includeHints ? 4 : 3, token.MechanismListMic);
+            }
+        }
+        return writer.Encode();
+    }
+
     private static void WriteOptionalOctets(AsnWriter writer, int tag, byte[]? data)
     {
         if (data is null)
@@ -260,13 +260,47 @@ public static class SpnegoToken
     }
 }
 
-public sealed record SpnegoInitialToken(
-    IReadOnlyList<string> Mechanisms,
-    byte[]? RequestFlags = null,
-    int RequestFlagsUnusedBits = 0,
-    byte[]? MechanismToken = null,
-    byte[]? MechanismListMic = null,
-    byte[]? NegotiationHints = null);
+public sealed record SpnegoInitialToken
+{
+    public IReadOnlyList<string> Mechanisms { get; init; }
+    public byte[]? RequestFlags { get; init; }
+    public int RequestFlagsUnusedBits { get; init; }
+    public byte[]? MechanismToken { get; init; }
+    public byte[]? MechanismListMic { get; init; }
+    public byte[]? NegotiationHints { get; init; }
+
+    public SpnegoInitialToken(
+        IReadOnlyList<string> Mechanisms,
+        byte[]? RequestFlags = null,
+        int RequestFlagsUnusedBits = 0,
+        byte[]? MechanismToken = null,
+        byte[]? MechanismListMic = null,
+        byte[]? NegotiationHints = null)
+    {
+        this.Mechanisms = Mechanisms;
+        this.RequestFlags = RequestFlags;
+        this.RequestFlagsUnusedBits = RequestFlagsUnusedBits;
+        this.MechanismToken = MechanismToken;
+        this.MechanismListMic = MechanismListMic;
+        this.NegotiationHints = NegotiationHints;
+    }
+
+    public void Deconstruct(
+        out IReadOnlyList<string> Mechanisms,
+        out byte[]? RequestFlags,
+        out int RequestFlagsUnusedBits,
+        out byte[]? MechanismToken,
+        out byte[]? MechanismListMic,
+        out byte[]? NegotiationHints)
+    {
+        Mechanisms = this.Mechanisms;
+        RequestFlags = this.RequestFlags;
+        RequestFlagsUnusedBits = this.RequestFlagsUnusedBits;
+        MechanismToken = this.MechanismToken;
+        MechanismListMic = this.MechanismListMic;
+        NegotiationHints = this.NegotiationHints;
+    }
+}
 
 public enum SpnegoState
 {
@@ -276,8 +310,30 @@ public enum SpnegoState
     RequestMic,
 }
 
-public sealed record SpnegoResponse(
-    SpnegoState? State,
-    string? Mechanism,
-    byte[]? Token,
-    byte[]? MechanismListMic);
+public sealed record SpnegoResponse
+{
+    public SpnegoState? State { get; init; }
+    public string? Mechanism { get; init; }
+    public byte[]? Token { get; init; }
+    public byte[]? MechanismListMic { get; init; }
+
+    public SpnegoResponse(SpnegoState? State, string? Mechanism, byte[]? Token, byte[]? MechanismListMic)
+    {
+        this.State = State;
+        this.Mechanism = Mechanism;
+        this.Token = Token;
+        this.MechanismListMic = MechanismListMic;
+    }
+
+    public void Deconstruct(
+        out SpnegoState? State,
+        out string? Mechanism,
+        out byte[]? Token,
+        out byte[]? MechanismListMic)
+    {
+        State = this.State;
+        Mechanism = this.Mechanism;
+        Token = this.Token;
+        MechanismListMic = this.MechanismListMic;
+    }
+}

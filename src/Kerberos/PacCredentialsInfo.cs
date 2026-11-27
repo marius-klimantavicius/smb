@@ -75,10 +75,10 @@ public sealed partial class KerberosPac
 /// <summary>Reports an envelope read failure and the fields populated before the error.</summary>
 public sealed class PacCredentialsInfoException : FormatException
 {
+    public PacCredentialsInfo PartialValue { get; }
+
     internal PacCredentialsInfoException(string message, PacCredentialsInfo partialValue) : base(message)
     {
         PartialValue = partialValue;
     }
-
-    public PacCredentialsInfo PartialValue { get; }
 }

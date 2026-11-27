@@ -158,6 +158,56 @@ internal static class ConfigurationInputTests
         }
     }
 
+    internal static void CheckKeyCasing()
+    {
+        var input = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-key-casing.conf"));
+        var config = KerberosConfiguration.Parse(input, out var warning);
+        var realm = config.Realms.Single();
+        if (warning is not null || config.Defaults.DefaultRealm != "Kİ.Realm" || config.Defaults.KdcTimeSync != 2 ||
+            realm.Name != "Kİ.Realm" || !realm.AdminServers.SequenceEqual(["Admin.EXAMPLE:749"]) ||
+            !realm.Kdcs.SequenceEqual(["Kdc.EXAMPLE:88"]))
+            throw new InvalidOperationException("Unicode directive casing changed the parsed configuration.");
+
+        foreach (var (host, expected) in new (string, string)[]
+        {
+            ("istanbul.example", "Kİ.Realm"),
+            ("istanbul.example.", "Kİ.Realm"),
+            ("ISTANBUL.example", ""),
+            ("İSTANBUL.example", ""),
+            ("HOST.köln.example.", "Suffix.Realm"),
+            ("host.KÖLN.example", ""),
+            ("𐐨.example", "Deseret.Realm"),
+            ("𐐀.example", ""),
+            ("ǆ.ꭰ.𐓘.example", "Unicode15.Realm"),
+            ("ǅ.Ꭰ.𐒰.example", ""),
+            ("\uA7CB.\U00010D50.example", "Unicode16.Realm"),
+            ("\u0264.\U00010D70.example", ""),
+            ("οσ.example", "Sigma.Realm"),
+            ("ος.example", "")
+        })
+        {
+            if (config.ResolveRealm(host) != expected)
+                throw new InvalidOperationException($"Unexpected realm resolution for {host}.");
+        }
+
+        using var json = JsonDocument.Parse(config.ToJson());
+        var jsonRealm = json.RootElement.GetProperty("Realms")[0];
+        var mappings = json.RootElement.GetProperty("DomainRealm");
+        if (json.RootElement.GetProperty("LibDefaults").GetProperty("KDCTimeSync").GetInt32() != 2 ||
+            jsonRealm.GetProperty("AdminServer")[0].GetString() != "Admin.EXAMPLE:749" ||
+            jsonRealm.GetProperty("KDC")[0].GetString() != "Kdc.EXAMPLE:88" ||
+            mappings.EnumerateObject().Count() != 6 ||
+            mappings.GetProperty("istanbul.example").GetString() != "Kİ.Realm" ||
+            mappings.GetProperty(".köln.example").GetString() != "Suffix.Realm" ||
+            mappings.GetProperty("𐐨.example").GetString() != "Deseret.Realm" ||
+            mappings.GetProperty("ǆ.ꭰ.𐓘.example").GetString() != "Unicode15.Realm" ||
+            mappings.GetProperty("\uA7CB.\U00010D50.example").GetString() != "Unicode16.Realm" ||
+            mappings.GetProperty("οσ.example").GetString() != "Sigma.Realm")
+            throw new InvalidOperationException("Configuration JSON lost the normalized keys or original values.");
+
+        CheckUnicodeLowercase();
+    }
+
     private static void VerifyInvalidInputs(string path, Encoding encoding)
     {
         var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-errors.txt");
@@ -221,56 +271,6 @@ internal static class ConfigurationInputTests
         Throws<OverflowException>(() => KerberosConfiguration.ParseDuration("9223372036854775808ns"));
     }
 
-    internal static void CheckKeyCasing()
-    {
-        var input = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-key-casing.conf"));
-        var config = KerberosConfiguration.Parse(input, out var warning);
-        var realm = config.Realms.Single();
-        if (warning is not null || config.Defaults.DefaultRealm != "Kİ.Realm" || config.Defaults.KdcTimeSync != 2 ||
-            realm.Name != "Kİ.Realm" || !realm.AdminServers.SequenceEqual(["Admin.EXAMPLE:749"]) ||
-            !realm.Kdcs.SequenceEqual(["Kdc.EXAMPLE:88"]))
-            throw new InvalidOperationException("Unicode directive casing changed the parsed configuration.");
-
-        foreach (var (host, expected) in new (string, string)[]
-        {
-            ("istanbul.example", "Kİ.Realm"),
-            ("istanbul.example.", "Kİ.Realm"),
-            ("ISTANBUL.example", ""),
-            ("İSTANBUL.example", ""),
-            ("HOST.köln.example.", "Suffix.Realm"),
-            ("host.KÖLN.example", ""),
-            ("𐐨.example", "Deseret.Realm"),
-            ("𐐀.example", ""),
-            ("ǆ.ꭰ.𐓘.example", "Unicode15.Realm"),
-            ("ǅ.Ꭰ.𐒰.example", ""),
-            ("\uA7CB.\U00010D50.example", "Unicode16.Realm"),
-            ("\u0264.\U00010D70.example", ""),
-            ("οσ.example", "Sigma.Realm"),
-            ("ος.example", "")
-        })
-        {
-            if (config.ResolveRealm(host) != expected)
-                throw new InvalidOperationException($"Unexpected realm resolution for {host}.");
-        }
-
-        using var json = JsonDocument.Parse(config.ToJson());
-        var jsonRealm = json.RootElement.GetProperty("Realms")[0];
-        var mappings = json.RootElement.GetProperty("DomainRealm");
-        if (json.RootElement.GetProperty("LibDefaults").GetProperty("KDCTimeSync").GetInt32() != 2 ||
-            jsonRealm.GetProperty("AdminServer")[0].GetString() != "Admin.EXAMPLE:749" ||
-            jsonRealm.GetProperty("KDC")[0].GetString() != "Kdc.EXAMPLE:88" ||
-            mappings.EnumerateObject().Count() != 6 ||
-            mappings.GetProperty("istanbul.example").GetString() != "Kİ.Realm" ||
-            mappings.GetProperty(".köln.example").GetString() != "Suffix.Realm" ||
-            mappings.GetProperty("𐐨.example").GetString() != "Deseret.Realm" ||
-            mappings.GetProperty("ǆ.ꭰ.𐓘.example").GetString() != "Unicode15.Realm" ||
-            mappings.GetProperty("\uA7CB.\U00010D50.example").GetString() != "Unicode16.Realm" ||
-            mappings.GetProperty("οσ.example").GetString() != "Sigma.Realm")
-            throw new InvalidOperationException("Configuration JSON lost the normalized keys or original values.");
-
-        CheckUnicodeLowercase();
-    }
-
     private static void CheckUnicodeLowercase()
     {
         // In scalar order, BMP characters occupy one UTF-16 code unit and supplementary characters two.
@@ -311,37 +311,53 @@ internal static class ConfigurationInputTests
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 
-    private sealed class ChunkReader(string input, Exception? failure = null) : TextReader
+    private sealed class ChunkReader : TextReader
     {
-        private int position;
+        private readonly string _input;
+        private readonly Exception? _failure;
+
+        private int _position;
+
+        public ChunkReader(string input, Exception? failure = null)
+        {
+            _input = input;
+            _failure = failure;
+        }
 
         public override int Read(Span<char> buffer)
         {
-            if (position == input.Length && failure is not null)
-                throw failure;
-            if (position == input.Length || buffer.IsEmpty)
+            if (_position == _input.Length && _failure is not null)
+                throw _failure;
+            if (_position == _input.Length || buffer.IsEmpty)
                 return 0;
-            buffer[0] = input[position++];
+            buffer[0] = _input[_position++];
             return 1;
         }
     }
 
-    private sealed class LineReader(Exception? failure = null) : TextReader
+    private sealed class LineReader : TextReader
     {
-        private readonly Queue<string> lines = new Queue<string>(["[libdefaults]", "default_realm = LEGACY.TEST"]);
+        private readonly Exception? _failure;
 
-        public override string? ReadLine() => lines.TryDequeue(out var line) ? line : failure is null ? null : throw failure;
+        private readonly Queue<string> _lines = new Queue<string>(["[libdefaults]", "default_realm = LEGACY.TEST"]);
+
+        public LineReader(Exception? failure = null)
+        {
+            _failure = failure;
+        }
+
+        public override string? ReadLine() => _lines.TryDequeue(out var line) ? line : _failure is null ? null : throw _failure;
     }
 
     private sealed class InvalidReader : TextReader
     {
-        private bool read;
+        private bool _read;
 
         public override int Read(Span<char> buffer)
         {
-            if (read)
+            if (_read)
                 throw new InvalidOperationException("The parser read past the invalid directive.");
-            read = true;
+            _read = true;
             const string input = "[libdefaults]\nnoaddresses = broken\n";
             input.AsSpan().CopyTo(buffer);
             return input.Length;

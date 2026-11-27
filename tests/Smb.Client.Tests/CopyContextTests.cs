@@ -193,11 +193,18 @@ internal static partial class ResponseBufferTests
         await dispose;
     }
 
-    private sealed class CancelingCopyWriter(CancellationTokenSource cancellation) : MemoryStream
+    private sealed class CancelingCopyWriter : MemoryStream
     {
+        private readonly CancellationTokenSource _cancellation;
+
+        public CancelingCopyWriter(CancellationTokenSource cancellation)
+        {
+            _cancellation = cancellation;
+        }
+
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            cancellation.Cancel();
+            _cancellation.Cancel();
             return base.WriteAsync(buffer, cancellationToken);
         }
     }

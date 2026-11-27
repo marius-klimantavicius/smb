@@ -1244,24 +1244,38 @@ static void Throws<T>(Action operation, Func<T, bool>? matches = null) where T :
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
 }
 
-sealed class ConfigSwitchingWriter(Action replaceConfig) : StringWriter
+sealed class ConfigSwitchingWriter : StringWriter
 {
-    private bool switched;
+    private readonly Action _replaceConfig;
+
+    private bool _switched;
+
+    public ConfigSwitchingWriter(Action replaceConfig)
+    {
+        _replaceConfig = replaceConfig;
+    }
 
     public override Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
     {
-        if (!switched)
+        if (!_switched)
         {
-            switched = true;
-            replaceConfig();
+            _switched = true;
+            _replaceConfig();
         }
         return base.WriteAsync(buffer, cancellationToken);
     }
 }
 
-sealed class FixedClock(DateTimeOffset now) : TimeProvider
+sealed class FixedClock : TimeProvider
 {
-    public override DateTimeOffset GetUtcNow() => now;
+    private readonly DateTimeOffset _now;
+
+    public FixedClock(DateTimeOffset now)
+    {
+        _now = now;
+    }
+
+    public override DateTimeOffset GetUtcNow() => _now;
 }
 
 class ContextOnlyMechanism : IGssMechanism
@@ -1273,18 +1287,25 @@ class ContextOnlyMechanism : IGssMechanism
     public GssContextResult AcceptSecurityContext(IGssContextToken token, IPAddress? clientAddress) => token.Verify();
 }
 
-sealed class FixtureMechanism(EncryptionKey key) : ContextOnlyMechanism, IGssMechanism
+sealed class FixtureMechanism : ContextOnlyMechanism, IGssMechanism
 {
-    public GssMicToken GetMic(ReadOnlySpan<byte> message) => GssMicToken.Create(message, key);
+    private readonly EncryptionKey _key;
+
+    public FixtureMechanism(EncryptionKey key)
+    {
+        _key = key;
+    }
+
+    public GssMicToken GetMic(ReadOnlySpan<byte> message) => GssMicToken.Create(message, _key);
     public bool VerifyMic(ReadOnlySpan<byte> message, GssMicToken token)
-        => token.Flags == GssTokenFlags.None && token.Verify(message, key, GSSAPI_INITIATOR_SIGN);
-    public GssWrapToken Wrap(ReadOnlySpan<byte> message) => GssWrapToken.Create(message, key);
+        => token.Flags == GssTokenFlags.None && token.Verify(message, _key, GSSAPI_INITIATOR_SIGN);
+    public GssWrapToken Wrap(ReadOnlySpan<byte> message) => GssWrapToken.Create(message, _key);
 
     public byte[] Unwrap(GssWrapToken token)
     {
         if (token.Flags != GssTokenFlags.None || token.RotationCount != 0)
             throw new NotSupportedException();
-        if (!token.Verify(key, GSSAPI_INITIATOR_SEAL))
+        if (!token.Verify(_key, GSSAPI_INITIATOR_SEAL))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "Invalid Wrap checksum.");
         return token.Payload;
     }
@@ -1296,9 +1317,16 @@ class ContextOnlyToken : IGssContextToken
     public GssContextResult Verify(KerberosService? service, IPAddress? clientAddress) => new(GssStatus.ContinueNeeded);
 }
 
-sealed class ExternalToken(byte[] payload) : ContextOnlyToken, IGssContextToken
+sealed class ExternalToken : ContextOnlyToken, IGssContextToken
 {
-    public override byte[] Encode() => payload;
+    private readonly byte[] _payload;
+
+    public ExternalToken(byte[] payload)
+    {
+        _payload = payload;
+    }
+
+    public override byte[] Encode() => _payload;
     public IGssContextToken Decode(ReadOnlyMemory<byte> encoding) => new ExternalToken(encoding.ToArray());
 }
 
@@ -1310,14 +1338,6 @@ class ExternalKeyGenerationProfile : IEncryptionType
     public int KeySeedBits => 128;
     public int RandomToKeyCalls { get; private set; }
 
-    public byte[] RandomToKey(ReadOnlySpan<byte> seed)
-    {
-        RandomToKeyCalls++;
-        if (seed.Length != KeySeedBits / 8)
-            throw new InvalidOperationException("Unexpected external profile seed length.");
-        return SHA256.HashData(seed);
-    }
-
     public int ChecksumType => throw new NotSupportedException();
     public string DefaultParameters => "default";
     public int IntegrityBits => throw new NotSupportedException();
@@ -1325,6 +1345,14 @@ class ExternalKeyGenerationProfile : IEncryptionType
     public int CipherBlockBits => throw new NotSupportedException();
     public int ConfounderSize => throw new NotSupportedException();
     public HashAlgorithmName Hash => throw new NotSupportedException();
+
+    public byte[] RandomToKey(ReadOnlySpan<byte> seed)
+    {
+        RandomToKeyCalls++;
+        if (seed.Length != KeySeedBits / 8)
+            throw new InvalidOperationException("Unexpected external profile seed length.");
+        return SHA256.HashData(seed);
+    }
     public byte[] StringToKey(string password, string salt, string? parameters)
         => SHA256.HashData(Encoding.UTF8.GetBytes(password + salt + (parameters ?? DefaultParameters)));
     public byte[] DeriveKey(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label) => throw new NotSupportedException();
@@ -1349,15 +1377,26 @@ sealed class ExternalByteSaltProfile : ExternalKeyGenerationProfile, IEncryption
         => SHA256.HashData([.. Encoding.UTF8.GetBytes(password), .. salt, .. Encoding.UTF8.GetBytes(parameters ?? DefaultParameters)]);
 }
 
-sealed class ExternalHashProfile(Func<HashAlgorithm> factory) : ExternalKeyGenerationProfile, IEncryptionType
+sealed class ExternalHashProfile : ExternalKeyGenerationProfile, IEncryptionType
 {
-    public Func<HashAlgorithm> GetHashFunc() => factory;
+    private readonly Func<HashAlgorithm> _factory;
+
+    public ExternalHashProfile(Func<HashAlgorithm> factory)
+    {
+        _factory = factory;
+    }
+
+    public Func<HashAlgorithm> GetHashFunc() => _factory;
 }
 
-sealed class ExternalRfc3961Profile(int seedBits = 57, int failRound = 0, bool emptyCiphertext = false)
+sealed class ExternalRfc3961Profile
     : ExternalKeyGenerationProfile, IEncryptionType
 {
-    private int round;
+    private readonly int _seedBits;
+    private readonly int _failRound;
+    private readonly bool _emptyCiphertext;
+
+    private int _round;
     public List<string> Calls { get; } = [];
     public byte[] Ciphertext { get; } = new byte[3];
     public byte[] KeyOutput { get; } = [0x11, 0x22, 0x33, 0x44];
@@ -1371,18 +1410,25 @@ sealed class ExternalRfc3961Profile(int seedBits = 57, int failRound = 0, bool e
 
     public new int KeySeedBits
     {
-        get { Calls.Add("seed"); return seedBits; }
+        get { Calls.Add("seed"); return _seedBits; }
+    }
+
+    public ExternalRfc3961Profile(int seedBits = 57, int failRound = 0, bool emptyCiphertext = false)
+    {
+        _seedBits = seedBits;
+        _failRound = failRound;
+        _emptyCiphertext = emptyCiphertext;
     }
 
     public new (byte[] NextIv, byte[] Ciphertext) EncryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
     {
         Calls.Add($"encrypt:{Convert.ToHexString(key)}:{Convert.ToHexString(data)}");
-        if (++round == failRound)
+        if (++_round == _failRound)
             throw CallbackFailure;
-        Ciphertext[0] = (byte)(0xa0 + round);
-        Ciphertext[1] = (byte)round;
-        Ciphertext[2] = (byte)(0x80 + round);
-        return ([0xfe], emptyCiphertext ? [] : Ciphertext);
+        Ciphertext[0] = (byte)(0xa0 + _round);
+        Ciphertext[1] = (byte)_round;
+        Ciphertext[2] = (byte)(0x80 + _round);
+        return ([0xfe], _emptyCiphertext ? [] : Ciphertext);
     }
 
     public new byte[] DeriveRandom(ReadOnlySpan<byte> key, ReadOnlySpan<byte> label)
@@ -1398,12 +1444,19 @@ sealed class ExternalRfc3961Profile(int seedBits = 57, int failRound = 0, bool e
     }
 }
 
-sealed class ExternalRfc8009Profile(EncryptionType id) : ExternalKeyGenerationProfile, IEncryptionType
+sealed class ExternalRfc8009Profile : ExternalKeyGenerationProfile, IEncryptionType
 {
-    public new EncryptionType Type => id;
+    private readonly EncryptionType _id;
+
+    public new EncryptionType Type => _id;
     public new int ReportedKeySize => 73;
     public List<string> Calls { get; } = [];
     public CryptographicException? DerivationError { get; set; }
+
+    public ExternalRfc8009Profile(EncryptionType id)
+    {
+        _id = id;
+    }
 
     public Func<HashAlgorithm> GetHashFunc()
     {

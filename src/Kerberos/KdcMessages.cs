@@ -5,8 +5,23 @@ using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
 namespace Smb.Kerberos;
 
-public sealed record PreauthenticationData(int Type, byte[] Value)
+public sealed record PreauthenticationData
 {
+    public int Type { get; init; }
+    public byte[] Value { get; init; }
+
+    public PreauthenticationData(int Type, byte[] Value)
+    {
+        this.Type = Type;
+        this.Value = Value;
+    }
+
+    public void Deconstruct(out int Type, out byte[] Value)
+    {
+        Type = this.Type;
+        Value = this.Value;
+    }
+
     public static PreauthenticationData Decode(ReadOnlyMemory<byte> encoded) => KerberosAsn.Decode(encoded, Read);
 
     public byte[] Encode() => KerberosAsn.Encode(Write);
@@ -25,6 +40,36 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
         WriteSequence(writer, data);
         return writer.Encode();
     }
+
+    /// <summary>Tests whether a PA-DATA sequence contains an entry of the supplied type.</summary>
+    public static bool ContainsType(IReadOnlyList<PreauthenticationData>? sequence, int type)
+    {
+        if (sequence is null) return false;
+        for (var i = 0; i < sequence.Count; i++)
+            if (sequence[i].Type == type) return true;
+        return false;
+    }
+
+    /// <summary>Reads the first DER sequence from PA-ETYPE-INFO.</summary>
+    public IReadOnlyList<EncryptionTypeInfoEntry> GetETypeInfo()
+        => EncryptionTypeInfoEntry.DecodeSequence(GetInfoSequence(PA_ETYPE_INFO, "EType Info"));
+
+    /// <summary>Reads the first DER sequence from PA-ETYPE-INFO2.</summary>
+    public IReadOnlyList<EncryptionTypeInfo2Entry> GetETypeInfo2()
+        => EncryptionTypeInfo2Entry.DecodeSequence(GetInfoSequence(PA_ETYPE_INFO2, "EType Info 2"));
+
+    public IReadOnlyList<EncryptionTypeInfo> DecodeEncryptionTypes()
+        => Type switch
+        {
+            PA_ETYPE_INFO => EncryptionTypeInfoEntry.DecodeSequence(Value).Select(static entry =>
+                new EncryptionTypeInfo(entry.Type, entry.SaltText, null)
+                {
+                    SaltBytes = entry.Salt is { } salt ? new ReadOnlyMemory<byte>(salt) : (ReadOnlyMemory<byte>?)null
+                }).ToList().AsReadOnly(),
+            PA_ETYPE_INFO2 => EncryptionTypeInfo2Entry.DecodeSequence(Value).Select(static entry =>
+                new EncryptionTypeInfo(entry.Type, entry.Salt, entry.Parameters) { SaltBytes = entry.SaltBytes }).ToList().AsReadOnly(),
+            _ => throw new InvalidOperationException("This is not PA-ETYPE-INFO or PA-ETYPE-INFO2 data.")
+        };
 
     internal static IReadOnlyList<PreauthenticationData> ReadSequence(AsnReader parent)
     {
@@ -51,6 +96,20 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
             KerberosAsn.Write(writer, tag, field => WriteSequence(field, data));
     }
 
+    internal static PreauthenticationData EncryptedTimestamp(PreauthenticationTimestamp timestamp, EncryptionKey key, uint version)
+    {
+        var bytes = timestamp.Encode();
+        try
+        {
+            var encrypted = KerberosCryptography.Encrypt(bytes, key, 1, version);
+            return new PreauthenticationData(2, encrypted.Encode());
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+
     private static PreauthenticationData Read(AsnReader parent)
     {
         var item = parent.ReadSequence();
@@ -68,23 +127,6 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
         }
     }
 
-    /// <summary>Tests whether a PA-DATA sequence contains an entry of the supplied type.</summary>
-    public static bool ContainsType(IReadOnlyList<PreauthenticationData>? sequence, int type)
-    {
-        if (sequence is null) return false;
-        for (var i = 0; i < sequence.Count; i++)
-            if (sequence[i].Type == type) return true;
-        return false;
-    }
-
-    /// <summary>Reads the first DER sequence from PA-ETYPE-INFO.</summary>
-    public IReadOnlyList<EncryptionTypeInfoEntry> GetETypeInfo()
-        => EncryptionTypeInfoEntry.DecodeSequence(GetInfoSequence(PA_ETYPE_INFO, "EType Info"));
-
-    /// <summary>Reads the first DER sequence from PA-ETYPE-INFO2.</summary>
-    public IReadOnlyList<EncryptionTypeInfo2Entry> GetETypeInfo2()
-        => EncryptionTypeInfo2Entry.DecodeSequence(GetInfoSequence(PA_ETYPE_INFO2, "EType Info 2"));
-
     private ReadOnlyMemory<byte> GetInfoSequence(int expectedType, string name)
     {
         if (Type != expectedType)
@@ -93,40 +135,18 @@ public sealed record PreauthenticationData(int Type, byte[] Value)
         // gokrb5's typed accessors consume the first ASN.1 value and ignore the remainder.
         return new AsnReader(Value, AsnEncodingRules.DER).PeekEncodedValue();
     }
-
-    public IReadOnlyList<EncryptionTypeInfo> DecodeEncryptionTypes()
-        => Type switch
-        {
-            PA_ETYPE_INFO => EncryptionTypeInfoEntry.DecodeSequence(Value).Select(static entry =>
-                new EncryptionTypeInfo(entry.Type, entry.SaltText, null)
-                {
-                    SaltBytes = entry.Salt is { } salt ? new ReadOnlyMemory<byte>(salt) : (ReadOnlyMemory<byte>?)null
-                }).ToList().AsReadOnly(),
-            PA_ETYPE_INFO2 => EncryptionTypeInfo2Entry.DecodeSequence(Value).Select(static entry =>
-                new EncryptionTypeInfo(entry.Type, entry.Salt, entry.Parameters) { SaltBytes = entry.SaltBytes }).ToList().AsReadOnly(),
-            _ => throw new InvalidOperationException("This is not PA-ETYPE-INFO or PA-ETYPE-INFO2 data.")
-        };
-
-    internal static PreauthenticationData EncryptedTimestamp(PreauthenticationTimestamp timestamp, EncryptionKey key, uint version)
-    {
-        var bytes = timestamp.Encode();
-        try
-        {
-            var encrypted = KerberosCryptography.Encrypt(bytes, key, 1, version);
-            return new PreauthenticationData(2, encrypted.Encode());
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(bytes);
-        }
-    }
 }
 
 public enum KdcRequestType { Authentication = 10, TicketGranting = 12 }
 
-public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonce, IReadOnlyList<EncryptionType> EncryptionTypes)
+public sealed record KdcRequestBody
 {
-    private IReadOnlyList<HostAddress>? addresses;
+    private IReadOnlyList<HostAddress>? _addresses;
+
+    public string Realm { get; init; }
+    public DateTimeOffset Till { get; init; }
+    public uint Nonce { get; init; }
+    public IReadOnlyList<EncryptionType> EncryptionTypes { get; init; }
 
     public KerberosFlags Options { get; init; }
     public PrincipalName? Client { get; init; }
@@ -138,15 +158,50 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
     [AllowNull]
     public IReadOnlyList<HostAddress> Addresses
     {
-        get => addresses ?? [];
-        init => addresses = value;
+        get => _addresses ?? [];
+        init => _addresses = value;
     }
 
     /// <summary>Whether the addresses field is present, including an empty sequence.</summary>
-    public bool HasAddresses => addresses is not null;
+    public bool HasAddresses => _addresses is not null;
 
     public EncryptedData? EncryptedAuthorizationData { get; init; }
     public IReadOnlyList<Ticket> AdditionalTickets { get; init; } = [];
+
+    public KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonce, IReadOnlyList<EncryptionType> EncryptionTypes)
+    {
+        this.Realm = Realm;
+        this.Till = Till;
+        this.Nonce = Nonce;
+        this.EncryptionTypes = EncryptionTypes;
+    }
+
+    public void Deconstruct(
+        out string Realm,
+        out DateTimeOffset Till,
+        out uint Nonce,
+        out IReadOnlyList<EncryptionType> EncryptionTypes)
+    {
+        Realm = this.Realm;
+        Till = this.Till;
+        Nonce = this.Nonce;
+        EncryptionTypes = this.EncryptionTypes;
+    }
+
+    public byte[] Encode()
+    {
+        var writer = new AsnWriter(AsnEncodingRules.DER);
+        Write(writer);
+        return writer.Encode();
+    }
+
+    public static KdcRequestBody Decode(ReadOnlyMemory<byte> encoded)
+    {
+        var reader = new AsnReader(encoded, AsnEncodingRules.DER);
+        var body = Read(reader);
+        reader.ThrowIfNotEmpty();
+        return body;
+    }
 
     internal static KdcRequestBody Create(KdcRequestType requestType, string realm, KerberosLibraryDefaults defaults,
         PrincipalName client, PrincipalName service, TimeProvider? clock, bool renewal = false, bool requireSupportedEncryptionTypes = true)
@@ -187,21 +242,6 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
             RenewUntil = hasRenewLifetime ? now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetimeForRequest) : null,
             Addresses = addresses.Count == 0 ? null : addresses
         };
-    }
-
-    public byte[] Encode()
-    {
-        var writer = new AsnWriter(AsnEncodingRules.DER);
-        Write(writer);
-        return writer.Encode();
-    }
-
-    public static KdcRequestBody Decode(ReadOnlyMemory<byte> encoded)
-    {
-        var reader = new AsnReader(encoded, AsnEncodingRules.DER);
-        var body = Read(reader);
-        reader.ThrowIfNotEmpty();
-        return body;
     }
 
     internal static KdcRequestBody Read(AsnReader parent)
@@ -256,7 +296,7 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
             using (writer.PushSequence())
                 foreach (var type in EncryptionTypes)
                     writer.WriteInteger((int)type);
-            if (addresses is { } clientAddresses)
+            if (_addresses is { } clientAddresses)
                 KerberosAsn.Write(writer, 9, field => HostAddress.WriteSequence(field, clientAddresses));
             if (EncryptedAuthorizationData is not null)
                 KerberosAsn.Write(writer, 10, EncryptedAuthorizationData.Write);
@@ -285,9 +325,12 @@ public sealed record KdcRequestBody(string Realm, DateTimeOffset Till, uint Nonc
     }
 }
 
-public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
+public sealed record KdcRequest
 {
-    private IReadOnlyList<PreauthenticationData>? preauthentication;
+    private IReadOnlyList<PreauthenticationData>? _preauthentication;
+
+    public KdcRequestType Type { get; init; }
+    public KdcRequestBody Body { get; init; }
 
     public int Version { get; init; } = 5;
 
@@ -298,12 +341,24 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
     [AllowNull]
     public IReadOnlyList<PreauthenticationData> Preauthentication
     {
-        get => preauthentication ?? [];
-        init => preauthentication = value;
+        get => _preauthentication ?? [];
+        init => _preauthentication = value;
     }
 
     /// <summary>Whether the PA-DATA field is present, including an empty sequence.</summary>
-    public bool HasPreauthentication => preauthentication is not null;
+    public bool HasPreauthentication => _preauthentication is not null;
+
+    public KdcRequest(KdcRequestType Type, KdcRequestBody Body)
+    {
+        this.Type = Type;
+        this.Body = Body;
+    }
+
+    public void Deconstruct(out KdcRequestType Type, out KdcRequestBody Body)
+    {
+        Type = this.Type;
+        Body = this.Body;
+    }
 
     /// <summary>Creates an AS request for the supplied service with an empty PA-DATA sequence.</summary>
     /// <remarks>The encryption type sequence preserves the configured initial ticket IDs.</remarks>
@@ -311,12 +366,6 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
         PrincipalName client, PrincipalName service, TimeProvider? clock = null)
         => CreateAsRequest(KdcRequestBody.Create(KdcRequestType.Authentication, realm, configuration.Defaults,
             client, service, clock, requireSupportedEncryptionTypes: false));
-
-    internal static KdcRequest CreateAsRequest(KdcRequestBody body) =>
-        new KdcRequest(KdcRequestType.Authentication, body)
-        {
-            Preauthentication = []
-        };
 
     /// <summary>Creates an AS request for the realm's ticket-granting service.</summary>
     public static KdcRequest CreateAsRequestForTgt(string realm, KerberosConfiguration configuration,
@@ -327,8 +376,6 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
     public static KdcRequest CreateAsRequestForPasswordChange(string realm, KerberosConfiguration configuration,
         PrincipalName client, TimeProvider? clock = null)
         => CreateAsRequest(realm, configuration, client, CreatePasswordChangeService(), clock);
-
-    internal static PrincipalName CreatePasswordChangeService() => new PrincipalName(PrincipalNameType.Principal, ["kadmin", "changepw"]);
 
     /// <summary>Creates an ordinary TGS request template with the configured service ticket encryption type IDs.</summary>
     /// <remarks>The caller supplies this template to an exchange that adds the PA-TGS-REQ.</remarks>
@@ -354,6 +401,37 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
         return CreateTgsRequestTemplate(realm, configuration, client, service, renewal, clock,
             requireSupportedEncryptionTypes: false, verifyingTgt).WithTgsPreauthentication(client, tgt, sessionKey, clock);
     }
+
+    public static KdcRequest Decode(ReadOnlyMemory<byte> encoded)
+    {
+        var type = new AsnReader(encoded, AsnEncodingRules.DER).PeekTag().TagValue;
+        if (type is not (10 or 12))
+            throw new KerberosException(KerberosErrorCode.MessageType, "Expected AS-REQ or TGS-REQ.");
+        var sequence = KerberosAsn.ReadApplication(encoded, type);
+        var version = KerberosAsn.ReadInt(sequence, 1);
+        if (KerberosAsn.ReadInt(sequence, 2) != type)
+            throw new KerberosException(KerberosErrorCode.MessageType, "Unexpected KDC request message type.");
+        var data = PreauthenticationData.ReadOptionalSequence(sequence, 3);
+        var body = KerberosAsn.Read(sequence, 4, KdcRequestBody.Read);
+        sequence.ThrowIfNotEmpty();
+        return new KdcRequest((KdcRequestType)type, body) { Version = version, Preauthentication = data };
+    }
+
+    public byte[] Encode() => KerberosAsn.EncodeApplication((int)Type, writer =>
+    {
+        KerberosAsn.WriteInt(writer, 1, Version);
+        KerberosAsn.WriteInt(writer, 2, (int)Type);
+        PreauthenticationData.WriteOptionalSequence(writer, 3, _preauthentication);
+        KerberosAsn.Write(writer, 4, Body.Write);
+    });
+
+    internal static KdcRequest CreateAsRequest(KdcRequestBody body) =>
+        new KdcRequest(KdcRequestType.Authentication, body)
+        {
+            Preauthentication = []
+        };
+
+    internal static PrincipalName CreatePasswordChangeService() => new PrincipalName(PrincipalNameType.Principal, ["kadmin", "changepw"]);
 
     internal static KdcRequest CreateTgsRequestTemplate(string realm, KerberosConfiguration configuration,
         PrincipalName client, PrincipalName service, bool renewal, TimeProvider? clock, bool requireSupportedEncryptionTypes,
@@ -388,34 +466,17 @@ public sealed record KdcRequest(KdcRequestType Type, KdcRequestBody Body)
             Preauthentication = [new PreauthenticationData(KerberosIana.PreauthenticationType.PA_TGS_REQ, ap.Encode()), .. Preauthentication]
         };
     }
-
-    public static KdcRequest Decode(ReadOnlyMemory<byte> encoded)
-    {
-        var type = new AsnReader(encoded, AsnEncodingRules.DER).PeekTag().TagValue;
-        if (type is not (10 or 12))
-            throw new KerberosException(KerberosErrorCode.MessageType, "Expected AS-REQ or TGS-REQ.");
-        var sequence = KerberosAsn.ReadApplication(encoded, type);
-        var version = KerberosAsn.ReadInt(sequence, 1);
-        if (KerberosAsn.ReadInt(sequence, 2) != type)
-            throw new KerberosException(KerberosErrorCode.MessageType, "Unexpected KDC request message type.");
-        var data = PreauthenticationData.ReadOptionalSequence(sequence, 3);
-        var body = KerberosAsn.Read(sequence, 4, KdcRequestBody.Read);
-        sequence.ThrowIfNotEmpty();
-        return new KdcRequest((KdcRequestType)type, body) { Version = version, Preauthentication = data };
-    }
-
-    public byte[] Encode() => KerberosAsn.EncodeApplication((int)Type, writer =>
-    {
-        KerberosAsn.WriteInt(writer, 1, Version);
-        KerberosAsn.WriteInt(writer, 2, (int)Type);
-        PreauthenticationData.WriteOptionalSequence(writer, 3, preauthentication);
-        KerberosAsn.Write(writer, 4, Body.Write);
-    });
 }
 
-public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, PrincipalName Client, Ticket Ticket, EncryptedData EncryptedPart)
+public sealed record KdcReply
 {
-    private IReadOnlyList<PreauthenticationData>? preauthentication;
+    private IReadOnlyList<PreauthenticationData>? _preauthentication;
+
+    public KdcRequestType RequestType { get; init; }
+    public string ClientRealm { get; init; }
+    public PrincipalName Client { get; init; }
+    public Ticket Ticket { get; init; }
+    public EncryptedData EncryptedPart { get; init; }
 
     public int Version { get; init; } = 5;
 
@@ -423,12 +484,40 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
     [AllowNull]
     public IReadOnlyList<PreauthenticationData> Preauthentication
     {
-        get => preauthentication ?? [];
-        init => preauthentication = value;
+        get => _preauthentication ?? [];
+        init => _preauthentication = value;
     }
 
     /// <summary>Whether the PA-DATA field is present, including an empty sequence.</summary>
-    public bool HasPreauthentication => preauthentication is not null;
+    public bool HasPreauthentication => _preauthentication is not null;
+
+    public KdcReply(
+        KdcRequestType RequestType,
+        string ClientRealm,
+        PrincipalName Client,
+        Ticket Ticket,
+        EncryptedData EncryptedPart)
+    {
+        this.RequestType = RequestType;
+        this.ClientRealm = ClientRealm;
+        this.Client = Client;
+        this.Ticket = Ticket;
+        this.EncryptedPart = EncryptedPart;
+    }
+
+    public void Deconstruct(
+        out KdcRequestType RequestType,
+        out string ClientRealm,
+        out PrincipalName Client,
+        out Ticket Ticket,
+        out EncryptedData EncryptedPart)
+    {
+        RequestType = this.RequestType;
+        ClientRealm = this.ClientRealm;
+        Client = this.Client;
+        Ticket = this.Ticket;
+        EncryptedPart = this.EncryptedPart;
+    }
 
     public static KdcReply Decode(ReadOnlyMemory<byte> encoded)
     {
@@ -457,7 +546,7 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
     {
         KerberosAsn.WriteInt(writer, 0, Version);
         KerberosAsn.WriteInt(writer, 1, (int)RequestType + 1);
-        PreauthenticationData.WriteOptionalSequence(writer, 2, preauthentication);
+        PreauthenticationData.WriteOptionalSequence(writer, 2, _preauthentication);
         KerberosAsn.WriteString(writer, 3, ClientRealm);
         KerberosAsn.Write(writer, 4, Client.Write);
         KerberosAsn.Write(writer, 5, field => field.WriteEncodedValue(Ticket.Encode()));
@@ -484,6 +573,24 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
         VerifyRequestBindings(request, decryptedPart, client, configuration.Defaults.ClockSkew, clock ?? TimeProvider.System);
     }
 
+    /// <summary>Authenticates and decrypts the encrypted part of a TGS reply with the session key used for the request.</summary>
+    /// <param name="sessionKey">The established session key used to authenticate the TGS request.</param>
+    /// <returns>A decoded reply part whose key, address and PA-DATA bytes belong to the caller.</returns>
+    /// <remarks>Use <see cref="VerifyTgsReply"/> with the original request to check the reply bindings.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="sessionKey"/> is null.</exception>
+    /// <exception cref="KerberosException">The reply type, encryption type, or ciphertext integrity check fails.</exception>
+    /// <exception cref="AsnContentException">The authenticated reply part contains malformed ASN.1.</exception>
+    public KdcReplyPart DecryptTgsReplyPart(EncryptionKey sessionKey)
+    {
+        ArgumentNullException.ThrowIfNull(sessionKey);
+        if (RequestType != KdcRequestType.TicketGranting)
+            throw new KerberosException(KerberosErrorCode.MessageType, "Expected a TGS reply.");
+        if (EncryptedPart.Type != sessionKey.Type)
+            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The reply and session key have different encryption types.");
+
+        return Decrypt(sessionKey, KerberosIana.KeyUsage.TGS_REP_ENCPART_SESSION_KEY);
+    }
+
     internal void VerifyRequestBindings(KdcRequest request, KdcReplyPart part, PrincipalName? client,
         TimeSpan skew, TimeProvider clock)
     {
@@ -507,24 +614,6 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
             throw new KerberosException(KerberosErrorCode.ClockSkew, "The KDC clock difference exceeds the configured tolerance.");
     }
 
-    /// <summary>Authenticates and decrypts the encrypted part of a TGS reply with the session key used for the request.</summary>
-    /// <param name="sessionKey">The established session key used to authenticate the TGS request.</param>
-    /// <returns>A decoded reply part whose key, address and PA-DATA bytes belong to the caller.</returns>
-    /// <remarks>Use <see cref="VerifyTgsReply"/> with the original request to check the reply bindings.</remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="sessionKey"/> is null.</exception>
-    /// <exception cref="KerberosException">The reply type, encryption type, or ciphertext integrity check fails.</exception>
-    /// <exception cref="AsnContentException">The authenticated reply part contains malformed ASN.1.</exception>
-    public KdcReplyPart DecryptTgsReplyPart(EncryptionKey sessionKey)
-    {
-        ArgumentNullException.ThrowIfNull(sessionKey);
-        if (RequestType != KdcRequestType.TicketGranting)
-            throw new KerberosException(KerberosErrorCode.MessageType, "Expected a TGS reply.");
-        if (EncryptedPart.Type != sessionKey.Type)
-            throw new KerberosException(KerberosErrorCode.BadIntegrity, "The reply and session key have different encryption types.");
-
-        return Decrypt(sessionKey, KerberosIana.KeyUsage.TGS_REP_ENCPART_SESSION_KEY);
-    }
-
     internal KdcReplyPart DecryptAsReplyPart(EncryptionKey key)
         => Decrypt(key, KerberosIana.KeyUsage.AS_REP_ENCPART);
 
@@ -536,31 +625,27 @@ public sealed record KdcReply(KdcRequestType RequestType, string ClientRealm, Pr
     }
 }
 
-public sealed record KdcLastRequest(int Type, DateTimeOffset Time);
+public sealed record KdcLastRequest
+{
+    public int Type { get; init; }
+    public DateTimeOffset Time { get; init; }
+
+    public KdcLastRequest(int Type, DateTimeOffset Time)
+    {
+        this.Type = Type;
+        this.Time = Time;
+    }
+
+    public void Deconstruct(out int Type, out DateTimeOffset Time)
+    {
+        Type = this.Type;
+        Time = this.Time;
+    }
+}
 
 /// <summary>The validated metadata of the encrypted reply part from a successful client exchange.</summary>
 public sealed class KdcReplyMetadata
 {
-    internal KdcReplyMetadata(KdcReplyPart part)
-    {
-        ApplicationTag = part.ApplicationTag;
-        Nonce = part.Nonce;
-        ServiceRealm = part.ServiceRealm;
-        Service = part.Service;
-        Flags = part.Flags;
-        LastRequests = part.LastRequests;
-        KeyExpiration = part.KeyExpiration;
-        AuthTime = part.AuthTime;
-        StartTime = part.StartTime;
-        EndTime = part.EndTime;
-        RenewUntil = part.RenewUntil;
-        Addresses = part.Addresses;
-        HasPreauthentication = part.HasPreauthentication;
-        Preauthentication = part.Preauthentication.Count == 0 ? [] : Array.AsReadOnly(part.Preauthentication
-            .Select(static entry => entry with { Value = entry.Value.ToArray() })
-            .ToArray());
-    }
-
     public int ApplicationTag { get; }
     public uint Nonce { get; }
     public string ServiceRealm { get; }
@@ -582,15 +667,42 @@ public sealed class KdcReplyMetadata
 
     /// <summary>Whether the encrypted PA-DATA field is present, including an empty sequence.</summary>
     public bool HasPreauthentication { get; }
+
+    internal KdcReplyMetadata(KdcReplyPart part)
+    {
+        ApplicationTag = part.ApplicationTag;
+        Nonce = part.Nonce;
+        ServiceRealm = part.ServiceRealm;
+        Service = part.Service;
+        Flags = part.Flags;
+        LastRequests = part.LastRequests;
+        KeyExpiration = part.KeyExpiration;
+        AuthTime = part.AuthTime;
+        StartTime = part.StartTime;
+        EndTime = part.EndTime;
+        RenewUntil = part.RenewUntil;
+        Addresses = part.Addresses;
+        HasPreauthentication = part.HasPreauthentication;
+        Preauthentication = part.Preauthentication.Count == 0 ? [] : Array.AsReadOnly(part.Preauthentication
+            .Select(static entry => entry with { Value = entry.Value.ToArray() })
+            .ToArray());
+    }
 }
 
-public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags Flags, DateTimeOffset AuthTime,
-    DateTimeOffset EndTime, string ServiceRealm, PrincipalName Service)
+public sealed record KdcReplyPart
 {
-    private int applicationTag = KerberosIana.ApplicationTag.EncASRepPart;
-    private int encodingApplicationTag = KerberosIana.ApplicationTag.EncASRepPart;
-    private IReadOnlyList<HostAddress>? addresses;
-    private IReadOnlyList<PreauthenticationData>? preauthentication;
+    private int _applicationTag = KerberosIana.ApplicationTag.EncASRepPart;
+    private int _encodingApplicationTag = KerberosIana.ApplicationTag.EncASRepPart;
+    private IReadOnlyList<HostAddress>? _addresses;
+    private IReadOnlyList<PreauthenticationData>? _preauthentication;
+
+    public EncryptionKey Key { get; init; }
+    public uint Nonce { get; init; }
+    public KerberosFlags Flags { get; init; }
+    public DateTimeOffset AuthTime { get; init; }
+    public DateTimeOffset EndTime { get; init; }
+    public string ServiceRealm { get; init; }
+    public PrincipalName Service { get; init; }
 
     public IReadOnlyList<KdcLastRequest> LastRequests { get; init; } = [];
     public DateTimeOffset? KeyExpiration { get; init; }
@@ -601,38 +713,74 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
     [AllowNull]
     public IReadOnlyList<HostAddress> Addresses
     {
-        get => addresses ?? [];
-        init => addresses = value;
+        get => _addresses ?? [];
+        init => _addresses = value;
     }
 
     /// <summary>Whether the addresses field is present, including an empty sequence.</summary>
-    public bool HasAddresses => addresses is not null;
+    public bool HasAddresses => _addresses is not null;
 
     /// <summary>Gets the encrypted PA-DATA entries. Set to <see langword="null"/> to omit the field or to an empty list to include an empty sequence.</summary>
     [AllowNull]
     public IReadOnlyList<PreauthenticationData> Preauthentication
     {
-        get => preauthentication ?? [];
-        init => preauthentication = value;
+        get => _preauthentication ?? [];
+        init => _preauthentication = value;
     }
 
     /// <summary>Whether the encrypted PA-DATA field is present, including an empty sequence.</summary>
-    public bool HasPreauthentication => preauthentication is not null;
+    public bool HasPreauthentication => _preauthentication is not null;
 
     /// <summary>
     /// Gets the decoded or explicitly assigned application tag. Encoding defaults to tag 25 unless this property is set.
     /// </summary>
     public int ApplicationTag
     {
-        get => applicationTag;
+        get => _applicationTag;
         init
         {
-            applicationTag = value;
-            encodingApplicationTag = value;
+            _applicationTag = value;
+            _encodingApplicationTag = value;
         }
     }
 
-    public byte[] Encode() => KerberosAsn.EncodeApplication(encodingApplicationTag, writer =>
+    public KdcReplyPart(
+        EncryptionKey Key,
+        uint Nonce,
+        KerberosFlags Flags,
+        DateTimeOffset AuthTime,
+        DateTimeOffset EndTime,
+        string ServiceRealm,
+        PrincipalName Service)
+    {
+        this.Key = Key;
+        this.Nonce = Nonce;
+        this.Flags = Flags;
+        this.AuthTime = AuthTime;
+        this.EndTime = EndTime;
+        this.ServiceRealm = ServiceRealm;
+        this.Service = Service;
+    }
+
+    public void Deconstruct(
+        out EncryptionKey Key,
+        out uint Nonce,
+        out KerberosFlags Flags,
+        out DateTimeOffset AuthTime,
+        out DateTimeOffset EndTime,
+        out string ServiceRealm,
+        out PrincipalName Service)
+    {
+        Key = this.Key;
+        Nonce = this.Nonce;
+        Flags = this.Flags;
+        AuthTime = this.AuthTime;
+        EndTime = this.EndTime;
+        ServiceRealm = this.ServiceRealm;
+        Service = this.Service;
+    }
+
+    public byte[] Encode() => KerberosAsn.EncodeApplication(_encodingApplicationTag, writer =>
     {
         KerberosAsn.Write(writer, 0, Key.Write);
         using (writer.PushSequence(KerberosAsn.Context(1)))
@@ -655,9 +803,9 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
             KerberosAsn.WriteTime(writer, 8, RenewUntil.Value);
         KerberosAsn.WriteString(writer, 9, ServiceRealm);
         KerberosAsn.Write(writer, 10, Service.Write);
-        if (addresses is { } clientAddresses)
+        if (_addresses is { } clientAddresses)
             KerberosAsn.Write(writer, 11, field => HostAddress.WriteSequence(field, clientAddresses));
-        PreauthenticationData.WriteOptionalSequence(writer, 12, preauthentication);
+        PreauthenticationData.WriteOptionalSequence(writer, 12, _preauthentication);
     });
 
     public static KdcReplyPart Decode(ReadOnlyMemory<byte> encoded)
@@ -696,14 +844,19 @@ public sealed record KdcReplyPart(EncryptionKey Key, uint Nonce, KerberosFlags F
         return new KdcReplyPart(key, nonce, flags, auth, end, realm, service)
         {
             LastRequests = last, KeyExpiration = keyExpiration, StartTime = start, RenewUntil = renew,
-            Addresses = addresses, Preauthentication = data, applicationTag = tag
+            Addresses = addresses, Preauthentication = data, _applicationTag = tag
         };
     }
 }
 
-public sealed record KerberosErrorMessage(KerberosErrorCode Code, DateTimeOffset ServerTime, int ServerMicroseconds,
-    string ServiceRealm, PrincipalName Service)
+public sealed record KerberosErrorMessage
 {
+    public KerberosErrorCode Code { get; init; }
+    public DateTimeOffset ServerTime { get; init; }
+    public int ServerMicroseconds { get; init; }
+    public string ServiceRealm { get; init; }
+    public PrincipalName Service { get; init; }
+
     public int Version { get; init; } = 5;
     public DateTimeOffset? ClientTime { get; init; }
     public int? ClientMicroseconds { get; init; }
@@ -712,18 +865,38 @@ public sealed record KerberosErrorMessage(KerberosErrorCode Code, DateTimeOffset
     public string? Text { get; init; }
     public byte[]? Data { get; init; }
 
+    public KerberosErrorMessage(
+        KerberosErrorCode Code,
+        DateTimeOffset ServerTime,
+        int ServerMicroseconds,
+        string ServiceRealm,
+        PrincipalName Service)
+    {
+        this.Code = Code;
+        this.ServerTime = ServerTime;
+        this.ServerMicroseconds = ServerMicroseconds;
+        this.ServiceRealm = ServiceRealm;
+        this.Service = Service;
+    }
+
+    public void Deconstruct(
+        out KerberosErrorCode Code,
+        out DateTimeOffset ServerTime,
+        out int ServerMicroseconds,
+        out string ServiceRealm,
+        out PrincipalName Service)
+    {
+        Code = this.Code;
+        ServerTime = this.ServerTime;
+        ServerMicroseconds = this.ServerMicroseconds;
+        ServiceRealm = this.ServiceRealm;
+        Service = this.Service;
+    }
+
     /// <summary>Creates a KRB-ERROR using the current UTC time and its microsecond component.</summary>
     public static KerberosErrorMessage Create(PrincipalName service, string serviceRealm, KerberosErrorCode code,
         string? text = null, TimeProvider? clock = null)
         => CreateAt(service, serviceRealm, code, text, (clock ?? TimeProvider.System).GetUtcNow());
-
-    internal static KerberosErrorMessage CreateAt(PrincipalName service, string serviceRealm, KerberosErrorCode code,
-        string? text, DateTimeOffset now)
-    {
-        now = now.ToUniversalTime();
-        var microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
-        return new KerberosErrorMessage(code, now, microseconds, serviceRealm, service) { Text = text };
-    }
 
     public static KerberosErrorMessage Decode(ReadOnlyMemory<byte> encoded)
     {
@@ -779,5 +952,13 @@ public sealed record KerberosErrorMessage(KerberosErrorCode Code, DateTimeOffset
         var description = KerberosIana.ErrorCode.Lookup((int)Code);
         var message = Text is { Length: > 0 } ? $"KRB Error: {description} - {Text}" : $"KRB Error: {description}";
         return new KerberosException(Code, message) { ProtocolError = this };
+    }
+
+    internal static KerberosErrorMessage CreateAt(PrincipalName service, string serviceRealm, KerberosErrorCode code,
+        string? text, DateTimeOffset now)
+    {
+        now = now.ToUniversalTime();
+        var microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
+        return new KerberosErrorMessage(code, now, microseconds, serviceRealm, service) { Text = text };
     }
 }

@@ -9,15 +9,22 @@ public interface IKdcTransport
     ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken = default);
 }
 
-public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTransport
+public sealed class KdcTransport : IKdcTransport
 {
     private const int MaximumMessageSize = 16 * 1024 * 1024;
     private const int MaximumUdpReplySize = 4 * 1024;
+
+    private readonly KerberosConfiguration _configuration;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    public KdcTransport(KerberosConfiguration configuration)
+    {
+        _configuration = configuration;
+    }
 
     public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken = default)
     {
-        var udpLimit = configuration.Defaults.UdpPreferenceLimit;
+        var udpLimit = _configuration.Defaults.UdpPreferenceLimit;
         if (udpLimit == 1)
             return CheckKdcError(await SendAsync(realm, request, tcp: true, cancellationToken).ConfigureAwait(false));
 
@@ -35,13 +42,13 @@ public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTran
     internal async ValueTask<byte[]> ExchangePasswordAsync(string realm, ReadOnlyMemory<byte> request,
         bool tcp, CancellationToken cancellationToken)
     {
-        var endpoints = await configuration.GetPasswordEndpointsAsync(realm, tcp, cancellationToken).ConfigureAwait(false);
+        var endpoints = await _configuration.GetPasswordEndpointsAsync(realm, tcp, cancellationToken).ConfigureAwait(false);
         return await ExchangeEndpointsAsync(endpoints, request, tcp, cancellationToken).ConfigureAwait(false);
     }
 
     private async ValueTask<byte[]> SendAsync(string realm, ReadOnlyMemory<byte> request, bool tcp, CancellationToken cancellationToken)
     {
-        var endpoints = await configuration.GetKdcEndpointsAsync(realm, tcp, cancellationToken).ConfigureAwait(false);
+        var endpoints = await _configuration.GetKdcEndpointsAsync(realm, tcp, cancellationToken).ConfigureAwait(false);
         return await ExchangeEndpointsAsync(endpoints, request, tcp, cancellationToken).ConfigureAwait(false);
     }
 

@@ -155,10 +155,16 @@ async Task ServeAsync()
     }
 }
 
-sealed class RecordingTransport(KerberosConfiguration configuration) : IKdcTransport
+sealed class RecordingTransport : IKdcTransport
 {
-    private readonly KdcTransport transport = new(configuration);
-    public List<string> Exchanges { get; } = [];
+    private readonly KdcTransport _transport;
+    public List<string> Exchanges { get; }
+
+    public RecordingTransport(KerberosConfiguration configuration)
+    {
+        _transport = new(configuration);
+        Exchanges = [];
+    }
 
     public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request,
         CancellationToken cancellationToken = default)
@@ -167,7 +173,7 @@ sealed class RecordingTransport(KerberosConfiguration configuration) : IKdcTrans
         string kind = metadata.Type == KdcRequestType.TicketGranting ? "TGS" : "AS";
         try
         {
-            byte[] reply = await transport.ExchangeAsync(realm, request, cancellationToken);
+            byte[] reply = await _transport.ExchangeAsync(realm, request, cancellationToken);
             Ticket issued = KdcReply.Decode(reply).Ticket;
             string exchange = $"{realm} {metadata.Body.Service} -> {issued.Service}@{issued.Realm}";
             if (metadata.Type == KdcRequestType.TicketGranting)

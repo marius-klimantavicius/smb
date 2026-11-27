@@ -3,20 +3,67 @@ using System.Text;
 
 namespace Smb.Kerberos;
 
-public sealed record KeytabEntry(
-    PrincipalName Principal, string Realm, DateTimeOffset Timestamp,
-    byte ShortKeyVersion, uint KeyVersion, EncryptionKey Key)
+public sealed record KeytabEntry
 {
+    public PrincipalName Principal { get; init; }
+    public string Realm { get; init; }
+    public DateTimeOffset Timestamp { get; init; }
+    public byte ShortKeyVersion { get; init; }
+    public uint KeyVersion { get; init; }
+    public EncryptionKey Key { get; init; }
+
     /// <summary>The stored component count. A newly added version-1 entry includes the realm.</summary>
-    public short PrincipalComponentCount { get; init; } = unchecked((short)Principal.Components.Count);
+    public short PrincipalComponentCount { get; init; }
 
     /// <summary>The slash-separated principal components followed by @ and the entry's realm.</summary>
     public string QualifiedPrincipalName => $"{Principal}@{Realm}";
+
+    public KeytabEntry(
+        PrincipalName Principal,
+        string Realm,
+        DateTimeOffset Timestamp,
+        byte ShortKeyVersion,
+        uint KeyVersion,
+        EncryptionKey Key)
+    {
+        this.Principal = Principal;
+        this.Realm = Realm;
+        this.Timestamp = Timestamp;
+        this.ShortKeyVersion = ShortKeyVersion;
+        this.KeyVersion = KeyVersion;
+        this.Key = Key;
+        this.PrincipalComponentCount = unchecked((short)Principal.Components.Count);
+    }
+
+    public void Deconstruct(
+        out PrincipalName Principal,
+        out string Realm,
+        out DateTimeOffset Timestamp,
+        out byte ShortKeyVersion,
+        out uint KeyVersion,
+        out EncryptionKey Key)
+    {
+        Principal = this.Principal;
+        Realm = this.Realm;
+        Timestamp = this.Timestamp;
+        ShortKeyVersion = this.ShortKeyVersion;
+        KeyVersion = this.KeyVersion;
+        Key = this.Key;
+    }
 }
 
 public sealed class Keytab
 {
-    private readonly List<KeytabEntry> entries = [];
+    private readonly List<KeytabEntry> _entries = [];
+
+    private bool UseLittleEndian => Version == 1 && BitConverter.IsLittleEndian;
+
+    public byte Version { get; private set; }
+
+    public IReadOnlyList<KeytabEntry> Entries { get; }
+
+    /// <summary>Edits the ordered entries used for encoding and lookup. The read-only Entries view reflects edits.</summary>
+    public IList<KeytabEntry> MutableEntries => _entries;
 
     public Keytab() : this(2) { }
 
@@ -25,20 +72,13 @@ public sealed class Keytab
         if (version is not (1 or 2))
             throw new ArgumentOutOfRangeException(nameof(version));
         Version = version;
-        Entries = entries.AsReadOnly();
+        Entries = _entries.AsReadOnly();
     }
-
-    public byte Version { get; private set; }
-
-    public IReadOnlyList<KeytabEntry> Entries { get; }
-
-    /// <summary>Edits the ordered entries used for encoding and lookup. The read-only Entries view reflects edits.</summary>
-    public IList<KeytabEntry> MutableEntries => entries;
 
     /// <summary>Returns the redacted keytab metadata as gokrb5-compatible JSON.</summary>
     public string ToJson() => GoJson.SerializeIndented(new
     {
-        Entries = entries.Count == 0 ? null : entries.Select(entry => new
+        Entries = _entries.Count == 0 ? null : _entries.Select(entry => new
         {
             Principal = new
             {
@@ -100,7 +140,7 @@ public sealed class Keytab
             var keyType = (EncryptionType)record.ReadInt16();
             var key = record.Take(record.ReadInt16()).ToArray();
             var fullVersion = record.Remaining >= 4 ? unchecked((uint)record.ReadInt32()) : 0;
-            entries.Add(new KeytabEntry(new PrincipalName(type, Array.AsReadOnly(components)), realm, timestamp, shortVersion,
+            _entries.Add(new KeytabEntry(new PrincipalName(type, Array.AsReadOnly(components)), realm, timestamp, shortVersion,
                 fullVersion != 0 ? fullVersion : shortVersion, new EncryptionKey(keyType, key)));
         }
         while (records.Remaining >= 4);
@@ -111,7 +151,7 @@ public sealed class Keytab
     {
         // gokrb5 starts the timestamp comparison at 0001-01-01T00:00:00Z.
         KeytabEntry? newest = null;
-        foreach (var entry in entries)
+        foreach (var entry in _entries)
         {
             if (entry.Realm == realm && entry.Key.Type == type && (entry.KeyVersion == keyVersion || keyVersion == 0)
                 && entry.Timestamp > (newest?.Timestamp ?? DateTimeOffset.MinValue) && entry.Principal.Matches(principal))
@@ -131,7 +171,7 @@ public sealed class Keytab
     {
         var name = PrincipalName.Parse(principal).Name;
         var key = KerberosCryptography.StringToKey(type, password, name.GetSalt(realm));
-        entries.Add(new KeytabEntry(name, realm, timestamp, keyVersion, keyVersion, key)
+        _entries.Add(new KeytabEntry(name, realm, timestamp, keyVersion, keyVersion, key)
         {
             PrincipalComponentCount = unchecked((short)(name.Components.Count + (Version == 1 ? 1 : 0)))
         });
@@ -142,7 +182,7 @@ public sealed class Keytab
         using MemoryStream stream = new MemoryStream();
         stream.WriteByte(5);
         stream.WriteByte(Version);
-        foreach (var entry in entries)
+        foreach (var entry in _entries)
         {
             using MemoryStream record = new MemoryStream();
             WriteInt16(record, entry.PrincipalComponentCount);
@@ -187,8 +227,6 @@ public sealed class Keytab
         return writer(encoded);
     }
 
-    private bool UseLittleEndian => Version == 1 && BitConverter.IsLittleEndian;
-
     private void WriteString(Stream writer, string value)
     {
         var encoded = Encoding.UTF8.GetBytes(value);
@@ -218,31 +256,31 @@ public sealed class Keytab
 
     private ref struct KeytabReader
     {
-        private ReadOnlySpan<byte> input;
-        private readonly bool littleEndian;
+        private ReadOnlySpan<byte> _input;
+        private readonly bool _littleEndian;
+
+        public readonly int Remaining => _input.Length;
 
         public KeytabReader(ReadOnlySpan<byte> input, bool littleEndian)
         {
-            this.input = input;
-            this.littleEndian = littleEndian;
+            _input = input;
+            _littleEndian = littleEndian;
         }
-
-        public readonly int Remaining => input.Length;
 
         public ReadOnlySpan<byte> Take(int count)
         {
-            if ((uint)count > (uint)input.Length)
+            if ((uint)count > (uint)_input.Length)
                 throw new FormatException("Truncated Kerberos keytab record.");
-            var result = input[..count];
-            input = input[count..];
+            var result = _input[..count];
+            _input = _input[count..];
             return result;
         }
 
-        public short ReadInt16() => littleEndian
+        public short ReadInt16() => _littleEndian
             ? BinaryPrimitives.ReadInt16LittleEndian(Take(2))
             : BinaryPrimitives.ReadInt16BigEndian(Take(2));
 
-        public int ReadInt32() => littleEndian
+        public int ReadInt32() => _littleEndian
             ? BinaryPrimitives.ReadInt32LittleEndian(Take(4))
             : BinaryPrimitives.ReadInt32BigEndian(Take(4));
 

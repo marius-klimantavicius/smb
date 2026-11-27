@@ -4,11 +4,11 @@ using FileInfo = Smb.Server.Vfs.FileInfo;
 
 internal sealed class CloseFailureBackend : IBackend, IRemover
 {
-    private readonly MemoryBackend files = new MemoryBackend();
+    private readonly MemoryBackend _files = new MemoryBackend();
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken)
     {
-        var handle = files.Open(options, cancellationToken);
+        var handle = _files.Open(options, cancellationToken);
         return options.Disposition == (uint)CreateDisposition.Create
             ? new Handle(handle, options.Path)
             : handle;
@@ -18,56 +18,73 @@ internal sealed class CloseFailureBackend : IBackend, IRemover
     {
         if (path.Contains("remove", StringComparison.Ordinal))
             throw new UnauthorizedAccessException();
-        files.Remove(path, cancellationToken);
+        _files.Remove(path, cancellationToken);
     }
 
-    private sealed class Handle(IHandle inner, string path) : IHandle
+    private sealed class Handle : IHandle
     {
-        private int statCalls;
-        private int closeCalls;
+        private readonly IHandle _inner;
+        private readonly string _path;
+
+        private int _statCalls;
+        private int _closeCalls;
+
+        public Handle(IHandle inner, string path)
+        {
+            _inner = inner;
+            _path = path;
+        }
 
         public FileInfo Stat(CancellationToken cancellationToken)
         {
             // CREATE must succeed before injecting the error in CLOSE's Stat.
-            statCalls++;
-            if ((statCalls == 1 && path.StartsWith("open-stat", StringComparison.Ordinal)) ||
-                (statCalls == 2 && path.Contains("stat", StringComparison.Ordinal)))
+            _statCalls++;
+            if ((_statCalls == 1 && _path.StartsWith("open-stat", StringComparison.Ordinal)) ||
+                (_statCalls == 2 && _path.Contains("stat", StringComparison.Ordinal)))
                 throw new FileNotFoundException();
-            return inner.Stat(cancellationToken);
+            return _inner.Stat(cancellationToken);
         }
 
         public void Close(CancellationToken cancellationToken)
         {
             // A second open can observe every Close callback even after the name is removed.
-            closeCalls++;
-            inner.Write(4, [(byte)closeCalls], cancellationToken);
-            if (closeCalls == 1 && path.Contains("close", StringComparison.Ordinal))
-                throw new ObjectNameCollisionException(path);
-            inner.Close(cancellationToken);
+            _closeCalls++;
+            _inner.Write(4, [(byte)_closeCalls], cancellationToken);
+            if (_closeCalls == 1 && _path.Contains("close", StringComparison.Ordinal))
+                throw new ObjectNameCollisionException(_path);
+            _inner.Close(cancellationToken);
         }
 
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
-            inner.Read(offset, buffer, cancellationToken);
+            _inner.Read(offset, buffer, cancellationToken);
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) =>
-            inner.Write(offset, buffer, cancellationToken);
+            _inner.Write(offset, buffer, cancellationToken);
 
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
-            inner.Enumerate(pattern, cancellationToken);
+            _inner.Enumerate(pattern, cancellationToken);
     }
 }
 
-internal sealed class NonrecursiveRemoveBackend(string root) : IBackend, IRemover
+internal sealed class NonrecursiveRemoveBackend : IBackend, IRemover
 {
-    private readonly LocalBackend files = new LocalBackend(root);
+    private readonly string _root;
 
-    public IHandle Open(OpenOptions options, CancellationToken cancellationToken) => files.Open(options, cancellationToken);
+    private readonly LocalBackend _files;
+
+    public NonrecursiveRemoveBackend(string root)
+    {
+        _root = root;
+        _files = new LocalBackend(root);
+    }
+
+    public IHandle Open(OpenOptions options, CancellationToken cancellationToken) => _files.Open(options, cancellationToken);
 
     public void Remove(string path, CancellationToken cancellationToken)
     {
         if (path == "populated")
-            Directory.Delete(Path.Combine(root, "populated"), recursive: false);
+            Directory.Delete(Path.Combine(_root, "populated"), recursive: false);
         else
-            files.Remove(path, cancellationToken);
+            _files.Remove(path, cancellationToken);
     }
 }

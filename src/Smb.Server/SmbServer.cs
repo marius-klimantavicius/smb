@@ -48,12 +48,21 @@ internal interface ILifecycleProbe
 /// <summary>Serves SMB shares over Direct-TCP with an authenticator for each SMB session.</summary>
 public sealed class SmbServer : IAsyncDisposable
 {
-    private readonly object sync = new object();
-    private readonly SmbServerOptions options;
-    private readonly HashSet<Serving> runs = [];
-    private Serving? accepting;
-    private long nextSessionId;
-    private bool disposed;
+    private readonly object _sync = new object();
+    private readonly SmbServerOptions _options;
+    private readonly HashSet<Serving> _runs = [];
+    private Serving? _accepting;
+    private long _nextSessionId;
+    private bool _disposed;
+
+    internal IReadOnlyDictionary<string, RegisteredShare> Shares { get; }
+    internal WireId ServerGuid { get; }
+
+    /// <summary>The bound endpoint, including the allocated port, or null while starting or stopped.</summary>
+    public IPEndPoint? LocalEndPoint
+    {
+        get { lock (_sync) return _accepting?.LocalEndPoint; }
+    }
 
     public SmbServer(SmbServerOptions options)
     {
@@ -66,7 +75,7 @@ public sealed class SmbServer : IAsyncDisposable
         var registrations = options.Shares.ToArray();
         if (registrations.Length == 0)
             throw new ArgumentException("server: at least one share is required", nameof(options));
-        this.options = options;
+        _options = options;
         var shares = new Dictionary<string, RegisteredShare>(registrations.Length, StringComparer.Ordinal);
         foreach (var share in registrations)
             shares[share.Name] = new RegisteredShare(share);
@@ -85,45 +94,21 @@ public sealed class SmbServer : IAsyncDisposable
         ServerGuid = new WireId(RandomNumberGenerator.GetBytes(16));
     }
 
-    internal IReadOnlyDictionary<string, RegisteredShare> Shares { get; }
-    internal WireId ServerGuid { get; }
-
-    // Session IDs are part of the opaque FileId and must not collide across connections.
-    internal ulong AllocateSessionId() => (ulong)Interlocked.Increment(ref nextSessionId);
-
-    internal sealed class RegisteredShare(IShare share)
-    {
-        public IBackend Backend => share.Backend;
-        public ByteRangeLocks ByteRanges { get; } = new ByteRangeLocks();
-    }
-
-    internal void Trace(TraceEventType level, int id, string message, string? address = null, Exception? error = null)
-    {
-        if (options.Logger is { } logger && logger.Switch.ShouldTrace(level))
-            logger.TraceData(level, id, new SmbServerLogEvent(message, address, error));
-    }
-
-    /// <summary>The bound endpoint, including the allocated port, or null while starting or stopped.</summary>
-    public IPEndPoint? LocalEndPoint
-    {
-        get { lock (sync) return accepting?.LocalEndPoint; }
-    }
-
     public Task ListenAndServeAsync(CancellationToken cancellationToken = default)
     {
         Serving serving;
-        lock (sync)
+        lock (_sync)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (accepting is not null)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_accepting is not null)
                 throw new InvalidOperationException("The server is already listening.");
 
             serving = new Serving(cancellationToken);
-            if (options.Address is null)
+            if (_options.Address is null)
             {
                 try
                 {
-                    serving.Bind(options.EndPoint);
+                    serving.Bind(_options.EndPoint);
                 }
                 catch
                 {
@@ -132,22 +117,22 @@ public sealed class SmbServer : IAsyncDisposable
                 }
             }
 
-            accepting = serving;
-            runs.Add(serving);
+            _accepting = serving;
+            _runs.Add(serving);
         }
 
-        return options.Address is { } address ? ResolveAndAcceptAsync(serving, address) : AcceptAsync(serving);
+        return _options.Address is { } address ? ResolveAndAcceptAsync(serving, address) : AcceptAsync(serving);
     }
 
     /// <summary>Stops pending startup or closes the listening socket. Established clients can continue.</summary>
     public void Shutdown()
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (accepting is not { } serving)
+            if (_accepting is not { } serving)
                 return;
 
-            accepting = null;
+            _accepting = null;
             serving.ListenerStopped = true;
             if (serving.Listener is { } listener)
                 listener.Stop();
@@ -167,12 +152,12 @@ public sealed class SmbServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Task[] drains;
-        lock (sync)
+        lock (_sync)
         {
-            disposed = true;
-            drains = new Task[runs.Count];
+            _disposed = true;
+            drains = new Task[_runs.Count];
             var index = 0;
-            foreach (var serving in runs)
+            foreach (var serving in _runs)
             {
                 drains[index++] = serving.Drained.Task;
                 _ = serving.Stop.CancelAsync();
@@ -181,12 +166,21 @@ public sealed class SmbServer : IAsyncDisposable
         await Task.WhenAll(drains).ConfigureAwait(false);
     }
 
+    // Session IDs are part of the opaque FileId and must not collide across connections.
+    internal ulong AllocateSessionId() => (ulong)Interlocked.Increment(ref _nextSessionId);
+
+    internal void Trace(TraceEventType level, int id, string message, string? address = null, Exception? error = null)
+    {
+        if (_options.Logger is { } logger && logger.Switch.ShouldTrace(level))
+            logger.TraceData(level, id, new SmbServerLogEvent(message, address, error));
+    }
+
     private async Task ResolveAndAcceptAsync(Serving serving, string address)
     {
         try
         {
             var endpoint = await TcpListenAddress.ResolveAsync(address, serving.Stop.Token).ConfigureAwait(false);
-            lock (sync)
+            lock (_sync)
             {
                 serving.Stop.Token.ThrowIfCancellationRequested();
                 serving.Bind(endpoint);
@@ -213,10 +207,10 @@ public sealed class SmbServer : IAsyncDisposable
         try
         {
             var address = serving.LocalEndPoint!.ToString();
-            options.Log?.Invoke($"SMB server listening on {address}");
-            if (options.Logger is not null)
+            _options.Log?.Invoke($"SMB server listening on {address}");
+            if (_options.Logger is not null)
                 Trace(TraceEventType.Information, 1, listeningMessage, address: address);
-            else if (options.Log is null)
+            else if (_options.Log is null)
                 Console.Error.WriteLine(FormattableString.Invariant($"{DateTime.Now:yyyy/MM/dd HH:mm:ss} INFO {listeningMessage} addr={address}"));
             while (!serving.Stop.IsCancellationRequested)
             {
@@ -237,11 +231,11 @@ public sealed class SmbServer : IAsyncDisposable
         }
         finally
         {
-            lock (sync)
+            lock (_sync)
             {
                 listener.Stop();
-                if (ReferenceEquals(accepting, serving))
-                    accepting = null;
+                if (ReferenceEquals(_accepting, serving))
+                    _accepting = null;
             }
 
             if (serving.ListenerStopped && !serving.Stop.IsCancellationRequested)
@@ -267,11 +261,11 @@ public sealed class SmbServer : IAsyncDisposable
 
     private void Complete(Serving serving)
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (ReferenceEquals(accepting, serving))
-                accepting = null;
-            runs.Remove(serving);
+            if (ReferenceEquals(_accepting, serving))
+                _accepting = null;
+            _runs.Remove(serving);
             serving.Stop.Dispose();
             serving.Drained.TrySetResult();
         }
@@ -283,34 +277,47 @@ public sealed class SmbServer : IAsyncDisposable
         {
             try
             {
-                await new ServerConnection(this, options, socket).RunAsync(cancellationToken).ConfigureAwait(false);
+                await new ServerConnection(this, _options, socket).RunAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
             }
             catch (Exception error)
             {
-                options.Log?.Invoke($"SMB connection closed ({error.GetType().Name})");
+                _options.Log?.Invoke($"SMB connection closed ({error.GetType().Name})");
             }
+        }
+    }
+
+    internal sealed class RegisteredShare
+    {
+        private readonly IShare _share;
+
+        public IBackend Backend => _share.Backend;
+        public ByteRangeLocks ByteRanges { get; } = new ByteRangeLocks();
+
+        public RegisteredShare(IShare share)
+        {
+            _share = share;
         }
     }
 
     private sealed class Serving
     {
-        private readonly bool cancelAfterBind;
-
-        public Serving(CancellationToken cancellationToken)
-        {
-            // An already-canceled start still resolves and binds. Shutdown and disposal can stop pending resolution.
-            cancelAfterBind = cancellationToken.IsCancellationRequested;
-            Stop = cancelAfterBind ? new CancellationTokenSource() : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        }
+        private readonly bool _cancelAfterBind;
+        public volatile bool ListenerStopped;
 
         public TcpListener? Listener { get; private set; }
         public IPEndPoint? LocalEndPoint { get; private set; }
         public CancellationTokenSource Stop { get; }
         public TaskCompletionSource Drained { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        public volatile bool ListenerStopped;
+
+        public Serving(CancellationToken cancellationToken)
+        {
+            // An already-canceled start still resolves and binds. Shutdown and disposal can stop pending resolution.
+            _cancelAfterBind = cancellationToken.IsCancellationRequested;
+            Stop = _cancelAfterBind ? new CancellationTokenSource() : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        }
 
         public void Bind(IPEndPoint endpoint)
         {
@@ -329,7 +336,7 @@ public sealed class SmbServer : IAsyncDisposable
                 throw;
             }
 
-            if (cancelAfterBind)
+            if (_cancelAfterBind)
                 Stop.Cancel();
         }
     }

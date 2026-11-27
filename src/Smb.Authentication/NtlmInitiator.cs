@@ -8,16 +8,23 @@ internal delegate void FillRandomBytes(Span<byte> destination);
 
 public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
 {
-    private readonly string user;
-    private readonly string domain;
-    private readonly string workstation;
-    private readonly string targetSpn;
-    private readonly byte[] ntHash;
-    private readonly TimeProvider clock;
-    private readonly FillRandomBytes fillRandom;
-    private byte[]? negotiateToken;
-    private bool completed;
-    private bool disposed;
+    private readonly string _user;
+    private readonly string _domain;
+    private readonly string _workstation;
+    private readonly string _targetSpn;
+    private readonly byte[] _ntHash;
+    private readonly TimeProvider _clock;
+    private readonly FillRandomBytes _fillRandom;
+    private byte[]? _negotiateToken;
+    private bool _completed;
+    private bool _disposed;
+
+    public string MechanismOid => SpnegoToken.NtlmOid;
+    public byte[]? SessionKey => Session?.SessionKey;
+    public NtlmSession? Session { get; private set; }
+
+    /// <summary>Offers NTLM message sealing during negotiation.</summary>
+    public bool RequestMessageSealing { get; init; }
 
     public NtlmInitiator(
         string user,
@@ -48,22 +55,22 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         if (ntHash is not null && ntHash.Length != 16)
             throw new ArgumentException("An NT password hash must contain 16 bytes.", nameof(ntHash));
 
-        this.user = user;
-        this.domain = domain;
-        this.workstation = workstation;
-        this.targetSpn = targetSpn;
-        this.clock = clock;
-        this.fillRandom = fillRandom;
+        _user = user;
+        _domain = domain;
+        _workstation = workstation;
+        _targetSpn = targetSpn;
+        _clock = clock;
+        _fillRandom = fillRandom;
         if (ntHash is not null)
         {
-            this.ntHash = ntHash.ToArray();
+            _ntHash = ntHash.ToArray();
         }
         else
         {
             var passwordBytes = Encoding.Unicode.GetBytes(password);
             try
             {
-                this.ntHash = NtlmCrypto.ComputeNtHash(passwordBytes);
+                _ntHash = NtlmCrypto.ComputeNtHash(passwordBytes);
             }
             finally
             {
@@ -72,17 +79,10 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         }
     }
 
-    public string MechanismOid => SpnegoToken.NtlmOid;
-    public byte[]? SessionKey => Session?.SessionKey;
-    public NtlmSession? Session { get; private set; }
-
-    /// <summary>Offers NTLM message sealing during negotiation.</summary>
-    public bool RequestMessageSealing { get; init; }
-
     public NtlmInitiator Clone()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        return new NtlmInitiator(user, "", domain, workstation, targetSpn, ntHash, clock, fillRandom)
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return new NtlmInitiator(_user, "", _domain, _workstation, _targetSpn, _ntHash, _clock, _fillRandom)
         {
             RequestMessageSealing = RequestMessageSealing
         };
@@ -90,8 +90,8 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
 
     public byte[] Negotiate()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (negotiateToken is not null)
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_negotiateToken is not null)
             throw new InvalidOperationException("The NTLM exchange has already started.");
 
         var token = new byte[NtlmMessages.NegotiateHeaderLength + NtlmMessages.Version.Length];
@@ -99,18 +99,18 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         var flags = NtlmMessages.ClientFlags | (RequestMessageSealing ? NtlmFlags.Seal : 0);
         BinaryPrimitives.WriteUInt32LittleEndian(token.AsSpan(12), (uint)flags);
         NtlmMessages.Version.CopyTo(token.AsSpan(NtlmMessages.NegotiateHeaderLength));
-        negotiateToken = token;
+        _negotiateToken = token;
         return token.ToArray();
     }
 
     public byte[] Authenticate(ReadOnlySpan<byte> challenge)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (negotiateToken is null || Session is not null)
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_negotiateToken is null || Session is not null)
             throw new InvalidOperationException("The NTLM exchange is not awaiting a challenge.");
 
         NtlmMessages.CheckType(challenge, NtlmMessageType.Challenge, 48);
-        var offered = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(negotiateToken.AsSpan(12));
+        var offered = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(_negotiateToken.AsSpan(12));
         var flags = offered & (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(challenge[20..]);
         const NtlmFlags requiredFlags = NtlmFlags.RequestTarget | NtlmFlags.TargetInfo |
             NtlmFlags.Unicode | NtlmFlags.Ntlm | NtlmFlags.ExtendedSessionSecurity;
@@ -134,9 +134,9 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         var challengeTargetInfo = challengeBytes.AsSpan(targetInfoOffset, originalTargetInfo.Length);
         var clientTargetInfo = MakeClientTargetInfo(challengeTargetInfo, avPairs);
 
-        var domainBytes = domain.Length == 0 ? targetName.ToArray() : Encoding.Unicode.GetBytes(domain);
-        var userBytes = Encoding.Unicode.GetBytes(user);
-        var workstationBytes = Encoding.Unicode.GetBytes(workstation);
+        var domainBytes = _domain.Length == 0 ? targetName.ToArray() : Encoding.Unicode.GetBytes(_domain);
+        var userBytes = Encoding.Unicode.GetBytes(_user);
+        var workstationBytes = Encoding.Unicode.GetBytes(_workstation);
         const int lmResponseLength = 24;
         var ntResponseLength = 16 + 28 + clientTargetInfo.Length + 4;
         var tokenLength = checked(NtlmMessages.AuthenticateHeaderLength + domainBytes.Length + userBytes.Length +
@@ -166,12 +166,12 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         }
         else
         {
-            BinaryPrimitives.WriteInt64LittleEndian(clientChallenge[8..], clock.GetUtcNow().ToFileTime());
+            BinaryPrimitives.WriteInt64LittleEndian(clientChallenge[8..], _clock.GetUtcNow().ToFileTime());
         }
-        fillRandom(clientChallenge[16..24]);
+        _fillRandom(clientChallenge[16..24]);
         clientTargetInfo.CopyTo(clientChallenge[28..]);
 
-        var responseKey = NtlmCrypto.HmacMd5(ntHash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(user)), domainBytes);
+        var responseKey = NtlmCrypto.HmacMd5(_ntHash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(_user)), domainBytes);
         byte[] sessionBaseKey;
         try
         {
@@ -190,7 +190,7 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
             exporter = new byte[16];
             try
             {
-                fillRandom(exporter);
+                _fillRandom(exporter);
                 var keyOffset = offset + ntResponseLength;
                 NtlmMessages.WriteField(output, 52, keyOffset, exporter.Length);
                 using var cipher = new NtlmKeyStream(sessionBaseKey);
@@ -209,33 +209,42 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
 
         BinaryPrimitives.WriteUInt32LittleEndian(output[60..], (uint)flags);
         NtlmMessages.Version.CopyTo(output[64..]);
-        var mic = NtlmCrypto.HmacMd5(exporter, negotiateToken, challengeBytes, token);
+        var mic = NtlmCrypto.HmacMd5(exporter, _negotiateToken, challengeBytes, token);
         mic.CopyTo(output[72..]);
-        Session = new NtlmSession(user, flags, exporter, NtlmMessages.ParseTargetInfo(originalTargetInfo, avPairs));
+        Session = new NtlmSession(_user, flags, exporter, NtlmMessages.ParseTargetInfo(originalTargetInfo, avPairs));
         return token;
     }
 
     public void Complete(ReadOnlySpan<byte> finalToken)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (Session is null || completed)
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (Session is null || _completed)
             throw new InvalidOperationException("The NTLM exchange is not awaiting completion.");
         if (!finalToken.IsEmpty)
             throw new AuthenticationException("ntlmssp: unexpected final NTLM token");
-        completed = true;
+        _completed = true;
     }
 
     public byte[]? ComputeMic(ReadOnlySpan<byte> message)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         var session = Session ?? throw new InvalidOperationException("The NTLM exchange has no session.");
         uint sequenceNumber = 0;
         return session.Sign(message, ref sequenceNumber);
     }
 
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        CryptographicOperations.ZeroMemory(_ntHash);
+        Session?.Dispose();
+    }
+
     private byte[] MakeClientTargetInfo(Span<byte> targetInfo, Dictionary<ushort, Range> avPairs)
     {
-        var spn = Encoding.Unicode.GetBytes(targetSpn);
+        var spn = Encoding.Unicode.GetBytes(_targetSpn);
         var hasFlags = avPairs.TryGetValue(NtlmMessages.AvFlags, out var flags);
         var length = checked(targetInfo.Length + (hasFlags ? 0 : 8) + 20 + (spn.Length == 0 ? 0 : 4 + spn.Length));
         if (length > ushort.MaxValue - 48)
@@ -263,14 +272,5 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
             NtlmMessages.WriteAvPair(result.AsSpan(offset), NtlmMessages.AvTargetName, spn);
 
         return result;
-    }
-
-    public void Dispose()
-    {
-        if (disposed)
-            return;
-        disposed = true;
-        CryptographicOperations.ZeroMemory(ntHash);
-        Session?.Dispose();
     }
 }

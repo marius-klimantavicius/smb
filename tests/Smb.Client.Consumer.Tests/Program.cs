@@ -681,10 +681,93 @@ static void Require(bool condition, string description)
         throw new InvalidOperationException(description);
 }
 
-internal sealed record ExpectedDial(SmbDialect Dialect, bool SigningRequired, Guid ClientGuid, string User, string Password,
-    CreditTrace Credits);
+internal sealed record ExpectedDial
+{
+    public SmbDialect Dialect { get; init; }
+    public bool SigningRequired { get; init; }
+    public Guid ClientGuid { get; init; }
+    public string User { get; init; }
+    public string Password { get; init; }
+    public CreditTrace Credits { get; init; }
 
-internal sealed record CreditTrace(ushort InitialRequest, ushort FinalRequest, ushort FirstOperationRequest,
-    ushort[] NegotiateGrants, ushort ChallengeGrant = 1, ushort FinalGrant = 1, ushort IoCredits = 0);
+    public ExpectedDial(
+        SmbDialect Dialect,
+        bool SigningRequired,
+        Guid ClientGuid,
+        string User,
+        string Password,
+        CreditTrace Credits)
+    {
+        this.Dialect = Dialect;
+        this.SigningRequired = SigningRequired;
+        this.ClientGuid = ClientGuid;
+        this.User = User;
+        this.Password = Password;
+        this.Credits = Credits;
+    }
+
+    public void Deconstruct(
+        out SmbDialect Dialect,
+        out bool SigningRequired,
+        out Guid ClientGuid,
+        out string User,
+        out string Password,
+        out CreditTrace Credits)
+    {
+        Dialect = this.Dialect;
+        SigningRequired = this.SigningRequired;
+        ClientGuid = this.ClientGuid;
+        User = this.User;
+        Password = this.Password;
+        Credits = this.Credits;
+    }
+}
+
+internal sealed record CreditTrace
+{
+    public ushort InitialRequest { get; init; }
+    public ushort FinalRequest { get; init; }
+    public ushort FirstOperationRequest { get; init; }
+    public ushort[] NegotiateGrants { get; init; }
+    public ushort ChallengeGrant { get; init; }
+    public ushort FinalGrant { get; init; }
+    public ushort IoCredits { get; init; }
+
+    public CreditTrace(
+        ushort InitialRequest,
+        ushort FinalRequest,
+        ushort FirstOperationRequest,
+        ushort[] NegotiateGrants,
+        ushort ChallengeGrant = 1,
+        ushort FinalGrant = 1,
+        ushort IoCredits = 0)
+    {
+        this.InitialRequest = InitialRequest;
+        this.FinalRequest = FinalRequest;
+        this.FirstOperationRequest = FirstOperationRequest;
+        this.NegotiateGrants = NegotiateGrants;
+        this.ChallengeGrant = ChallengeGrant;
+        this.FinalGrant = FinalGrant;
+        this.IoCredits = IoCredits;
+    }
+
+    public void Deconstruct(
+        out ushort InitialRequest,
+        out ushort FinalRequest,
+        out ushort FirstOperationRequest,
+        out ushort[] NegotiateGrants,
+        out ushort ChallengeGrant,
+        out ushort FinalGrant,
+        out ushort IoCredits)
+    {
+        InitialRequest = this.InitialRequest;
+        FinalRequest = this.FinalRequest;
+        FirstOperationRequest = this.FirstOperationRequest;
+        NegotiateGrants = this.NegotiateGrants;
+        ChallengeGrant = this.ChallengeGrant;
+        FinalGrant = this.FinalGrant;
+        IoCredits = this.IoCredits;
+    }
+}
 
 internal enum CreditScenario { Startup, Lifecycle, Pending, FileErrors, ReadFileResults }

@@ -23,12 +23,12 @@ public sealed record KerberosCookieOptions
 /// <summary>Stores Kerberos credentials and application byte values in cookies compatible with Gorilla sessions.</summary>
 public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
 {
-    private readonly string name;
-    private readonly KerberosCookieOptions options;
-    private readonly KeyPair[] keys;
-    private readonly long maxAge;
-    private readonly long minAge;
-    private readonly ConditionalWeakTable<HttpListenerContext, PendingCookie> pendingCookies = new ConditionalWeakTable<HttpListenerContext, PendingCookie>();
+    private readonly string _name;
+    private readonly KerberosCookieOptions _options;
+    private readonly KeyPair[] _keys;
+    private readonly long _maxAge;
+    private readonly long _minAge;
+    private readonly ConditionalWeakTable<HttpListenerContext, PendingCookie> _pendingCookies = new ConditionalWeakTable<HttpListenerContext, PendingCookie>();
 
     /// <summary>Keys are supplied as authentication and optional AES encryption pairs, current keys first.</summary>
     /// <remarks>Use a random authentication key of at least 32 bytes. Use a separate encryption key to keep identity attributes confidential.</remarks>
@@ -58,8 +58,8 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         if (keyPairs.Length == 0)
             throw new ArgumentException("At least one session authentication key is required.", nameof(keyPairs));
 
-        keys = new KeyPair[(keyPairs.Length + 1) / 2];
-        for (var i = 0; i < keys.Length; i++)
+        _keys = new KeyPair[(keyPairs.Length + 1) / 2];
+        for (var i = 0; i < _keys.Length; i++)
         {
             var authentication = keyPairs[i * 2];
             var encryption = i * 2 + 1 < keyPairs.Length ? keyPairs[i * 2 + 1] : null;
@@ -67,13 +67,13 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
                 throw new ArgumentException("Each Kerberos session key pair requires an authentication key.", nameof(keyPairs));
             if (encryption is not (null or { Length: 16 or 24 or 32 }))
                 throw new ArgumentException("Kerberos session encryption keys must be 16, 24 or 32 bytes.", nameof(keyPairs));
-            keys[i] = new KeyPair(authentication.ToArray(), encryption?.ToArray());
+            _keys[i] = new KeyPair(authentication.ToArray(), encryption?.ToArray());
         }
 
-        this.name = name;
-        this.options = options;
-        maxAge = options.MaxAge.Ticks / TimeSpan.TicksPerSecond;
-        minAge = options.MinAge.Ticks / TimeSpan.TicksPerSecond;
+        _name = name;
+        _options = options;
+        _maxAge = options.MaxAge.Ticks / TimeSpan.TicksPerSecond;
+        _minAge = options.MinAge.Ticks / TimeSpan.TicksPerSecond;
     }
 
     public async ValueTask<KerberosIdentity?> FindAsync(HttpListenerRequest request, CancellationToken cancellationToken)
@@ -82,7 +82,7 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         {
             var identity = await KerberosHttpSessionIdentity.FindAsync(this, request, cancellationToken)
                 .ConfigureAwait(false);
-            return identity is not null && identity.ValidUntil > options.TimeProvider.GetUtcNow() ? identity : null;
+            return identity is not null && identity.ValidUntil > _options.TimeProvider.GetUtcNow() ? identity : null;
         }
         catch (Exception exception) when (exception is FormatException or CryptographicException or OverflowException
             or JsonException or ArgumentOutOfRangeException)
@@ -102,10 +102,10 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(key);
-        if (request.Cookies[name]?.Value is not { } cookie)
+        if (request.Cookies[_name]?.Value is not { } cookie)
             return ValueTask.FromResult<byte[]?>(null);
 
-        var values = DecodeCookie(cookie, options.TimeProvider.GetUtcNow());
+        var values = DecodeCookie(cookie, _options.TimeProvider.GetUtcNow());
         values.Remove(key, out var value);
         ClearValues(values);
         return ValueTask.FromResult(value);
@@ -121,11 +121,11 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(key);
 
-        var pending = pendingCookies.GetValue(context, static _ => new PendingCookie());
+        var pending = _pendingCookies.GetValue(context, static _ => new PendingCookie());
         lock (pending)
         {
-            var now = options.TimeProvider.GetUtcNow();
-            var previous = pending.Value ?? context.Request.Cookies[name]?.Value;
+            var now = _options.TimeProvider.GetUtcNow();
+            var previous = pending.Value ?? context.Request.Cookies[_name]?.Value;
             var values = previous is null
                 ? new Dictionary<string, byte[]>(StringComparer.Ordinal)
                 : DecodeCookie(previous, now, validateAge: pending.Value is null);
@@ -147,22 +147,22 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
 
     private string CreateHeader(string value, DateTimeOffset now)
     {
-        var header = new StringBuilder(name).Append('=').Append(value);
-        if (options.Path.Length > 0)
-            header.Append("; Path=").Append(options.Path);
-        if (options.Domain is not null)
-            header.Append("; Domain=").Append(options.Domain.TrimStart('.'));
-        if (maxAge > 0)
+        var header = new StringBuilder(_name).Append('=').Append(value);
+        if (_options.Path.Length > 0)
+            header.Append("; Path=").Append(_options.Path);
+        if (_options.Domain is not null)
+            header.Append("; Domain=").Append(_options.Domain.TrimStart('.'));
+        if (_maxAge > 0)
         {
-            header.Append("; Expires=").Append(now.AddSeconds(maxAge).ToString("R", CultureInfo.InvariantCulture));
-            header.Append("; Max-Age=").Append(maxAge.ToString(CultureInfo.InvariantCulture));
+            header.Append("; Expires=").Append(now.AddSeconds(_maxAge).ToString("R", CultureInfo.InvariantCulture));
+            header.Append("; Max-Age=").Append(_maxAge.ToString(CultureInfo.InvariantCulture));
         }
-        if (options.HttpOnly)
+        if (_options.HttpOnly)
             header.Append("; HttpOnly");
-        if (options.Secure)
+        if (_options.Secure)
             header.Append("; Secure");
-        if (options.SameSite is not null)
-            header.Append("; SameSite=").Append(options.SameSite);
+        if (_options.SameSite is not null)
+            header.Append("; SameSite=").Append(_options.SameSite);
         return header.ToString();
     }
 
@@ -196,7 +196,7 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         var data = GoCredentialGob.EncodeSessionValues(values);
         try
         {
-            var key = keys[0];
+            var key = _keys[0];
             string payload;
             if (key.Encryption is not null)
             {
@@ -212,8 +212,8 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
             }
 
             var timestamp = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
-            var signed = Encoding.ASCII.GetBytes(name + "|" + timestamp + "|" + payload);
-            var nameLength = name.Length + 1;
+            var signed = Encoding.ASCII.GetBytes(_name + "|" + timestamp + "|" + payload);
+            var nameLength = _name.Length + 1;
             var messageLength = signed.Length - nameLength;
             var message = new byte[messageLength + 1 + 32];
             signed.AsSpan(nameLength).CopyTo(message);
@@ -235,12 +235,12 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         if (separator <= 0 || macOffset <= separator + 1 || message[macOffset - 1] != (byte)'|')
             throw new FormatException("Invalid Kerberos session cookie envelope.");
 
-        var signed = new byte[name.Length + macOffset];
-        Encoding.ASCII.GetBytes(name, signed);
-        signed[name.Length] = (byte)'|';
-        message.AsSpan(0, macOffset - 1).CopyTo(signed.AsSpan(name.Length + 1));
+        var signed = new byte[_name.Length + macOffset];
+        Encoding.ASCII.GetBytes(_name, signed);
+        signed[_name.Length] = (byte)'|';
+        message.AsSpan(0, macOffset - 1).CopyTo(signed.AsSpan(_name.Length + 1));
         Span<byte> expected = stackalloc byte[32];
-        foreach (var key in keys)
+        foreach (var key in _keys)
         {
             HMACSHA256.HashData(key.Authentication, signed, expected);
             if (!CryptographicOperations.FixedTimeEquals(expected, message.AsSpan(macOffset)))
@@ -260,7 +260,7 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         var current = now.ToUnixTimeSeconds();
         if (!long.TryParse(Encoding.ASCII.GetString(message, 0, separator), NumberStyles.AllowLeadingSign,
                 CultureInfo.InvariantCulture, out var timestamp) ||
-            validateAge && (minAge != 0 && timestamp > current - minAge || maxAge != 0 && timestamp < current - maxAge))
+            validateAge && (_minAge != 0 && timestamp > current - _minAge || _maxAge != 0 && timestamp < current - _maxAge))
             throw new FormatException("Invalid Kerberos session cookie timestamp.");
         var data = DecodeBase64(Encoding.ASCII.GetString(message, separator + 1, macOffset - separator - 2));
         try
@@ -277,7 +277,7 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
 
     private void CheckLength(string value)
     {
-        if (options.MaxLength != 0 && value.Length > options.MaxLength)
+        if (_options.MaxLength != 0 && value.Length > _options.MaxLength)
             throw new FormatException("Kerberos session cookie exceeds the configured size.");
     }
 
@@ -311,7 +311,23 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         CryptographicOperations.ZeroMemory(keyStream);
     }
 
-    private sealed record KeyPair(byte[] Authentication, byte[]? Encryption);
+    private sealed record KeyPair
+    {
+        public byte[] Authentication { get; init; }
+        public byte[]? Encryption { get; init; }
+
+        public KeyPair(byte[] Authentication, byte[]? Encryption)
+        {
+            this.Authentication = Authentication;
+            this.Encryption = Encryption;
+        }
+
+        public void Deconstruct(out byte[] Authentication, out byte[]? Encryption)
+        {
+            Authentication = this.Authentication;
+            Encryption = this.Encryption;
+        }
+    }
 
     private sealed class PendingCookie
     {

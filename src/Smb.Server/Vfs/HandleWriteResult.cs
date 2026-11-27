@@ -1,7 +1,23 @@
 namespace Smb.Server.Vfs;
 
 /// <summary>The count reported by a single positional write and its error, if any.</summary>
-public readonly record struct HandleWriteResult(int BytesWritten, Exception? Error);
+public readonly record struct HandleWriteResult
+{
+    public int BytesWritten { get; init; }
+    public Exception? Error { get; init; }
+
+    public HandleWriteResult(int BytesWritten, Exception? Error)
+    {
+        this.BytesWritten = BytesWritten;
+        this.Error = Error;
+    }
+
+    public void Deconstruct(out int BytesWritten, out Exception? Error)
+    {
+        BytesWritten = this.BytesWritten;
+        Error = this.Error;
+    }
+}
 
 public static class HandleWriteExtensions
 {

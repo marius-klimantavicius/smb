@@ -61,6 +61,88 @@ internal static class KerberosAdapterTests
         }
     }
 
+    internal static async Task VerifyMutualAuthenticationAsync()
+    {
+        const string name = "SMB mutual authentication";
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (client, keytab, service, _) = CreateLiveFixture();
+        await using var clientLifetime = client;
+        using var scratch = new Scratch();
+        await using var server = new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
+            Authentication = KerberosAuthentication.CreateFactory(keytab),
+            RequireSigning = true
+        });
+        var listener = server.ListenAndServeAsync();
+        try
+        {
+            var ticket = await client.GetServiceTicketAsync(service, deadline.Token);
+            try
+            {
+                foreach (var useSubkey in new[] { false, true })
+                {
+                    var context = await client.CreateSpnegoTokenAsync(service,
+                        GssContextFlags.Mutual | GssContextFlags.Integrity | GssContextFlags.Confidentiality,
+                        useSubkey: useSubkey, cancellationToken: deadline.Token);
+                    try
+                    {
+                        await using var peer = await Peer.ConnectAsync(server);
+                        await peer.NegotiateAsync(DialectSMB302);
+                        var setup = await peer.SetupAsync(context.Token, StatusSuccess);
+                        peer.Signer = VerifyMutualReply(setup, context, ticket.SessionKey, name);
+                        Check(setup.Header.SessionId != 0 && (setup.Header.Flags & FlagSigned) != 0 &&
+                            peer.Signer.Verify(setup.Packet), name);
+                        var tree = await peer.TreeConnectAsync("share");
+                        Check((tree.Header.Flags & FlagSigned) != 0 && peer.Signer.Verify(tree.Packet), name);
+                    }
+                    finally { CryptographicOperations.ZeroMemory(context.SessionKey.Value); }
+                }
+            }
+            finally { CryptographicOperations.ZeroMemory(ticket.SessionKey.Value); }
+            Console.WriteLine($"PASS {name} and signed tree with and without an initiator subkey");
+        }
+        finally
+        {
+            await server.DisposeAsync();
+            await listener;
+        }
+    }
+
+    internal static async Task VerifyPartialPacPolicyAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (client, keytab, service, username) = CreateLiveFixture();
+        await using var clientLifetime = client;
+        var first = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
+        var accepted = await KerberosAuthentication.CreateFactory(keytab)().AcceptAsync(first.Token, deadline.Token);
+        try
+        {
+            if (accepted.Identity?.Username != username || accepted.SessionKey is null ||
+                !CryptographicOperations.FixedTimeEquals(accepted.SessionKey, first.SessionKey.Value))
+                throw new InvalidOperationException("Default SMB PAC policy failed a valid service exchange with a partial PAC.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(first.SessionKey.Value);
+            if (accepted.SessionKey is not null)
+                CryptographicOperations.ZeroMemory(accepted.SessionKey);
+        }
+
+        var second = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
+        try
+        {
+            await KerberosAuthentication.CreateFactory(keytab, new KerberosServiceOptions { RequireValidPac = true })()
+                .AcceptAsync(second.Token, deadline.Token);
+            throw new InvalidOperationException("The explicitly strict SMB PAC policy accepted an invalid PAC.");
+        }
+        catch (LogonFailedException)
+        {
+        }
+        finally { CryptographicOperations.ZeroMemory(second.SessionKey.Value); }
+    }
+
     private static async Task CheckAdapterAsync(AuthenticatorFactory factory, GoExchange exchange)
     {
         var result = await factory().AcceptAsync(exchange.Token);
@@ -136,66 +218,6 @@ internal static class KerberosAdapterTests
             throw new InvalidOperationException($"Kerberos {name} assertion failed ({expression}).");
     }
 
-    private sealed record GoFixture(byte[] Keytab, byte[] ExpiryToken, byte[] NtlmToken, DateTimeOffset Now, DateTimeOffset End,
-        GoExchange[] Exchanges);
-
-    private sealed record GoExchange(string Name, string Username, string Realm, byte[] Token, byte[] Response, byte[] SessionKey);
-
-    private sealed class TestClock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-        public void Advance(TimeSpan elapsed) => now += elapsed;
-    }
-
-    internal static async Task VerifyMutualAuthenticationAsync()
-    {
-        const string name = "SMB mutual authentication";
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var (client, keytab, service, _) = CreateLiveFixture();
-        await using var clientLifetime = client;
-        using var scratch = new Scratch();
-        await using var server = new SmbServer(new SmbServerOptions
-        {
-            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
-            Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = KerberosAuthentication.CreateFactory(keytab),
-            RequireSigning = true
-        });
-        var listener = server.ListenAndServeAsync();
-        try
-        {
-            var ticket = await client.GetServiceTicketAsync(service, deadline.Token);
-            try
-            {
-                foreach (var useSubkey in new[] { false, true })
-                {
-                    var context = await client.CreateSpnegoTokenAsync(service,
-                        GssContextFlags.Mutual | GssContextFlags.Integrity | GssContextFlags.Confidentiality,
-                        useSubkey: useSubkey, cancellationToken: deadline.Token);
-                    try
-                    {
-                        await using var peer = await Peer.ConnectAsync(server);
-                        await peer.NegotiateAsync(DialectSMB302);
-                        var setup = await peer.SetupAsync(context.Token, StatusSuccess);
-                        peer.Signer = VerifyMutualReply(setup, context, ticket.SessionKey, name);
-                        Check(setup.Header.SessionId != 0 && (setup.Header.Flags & FlagSigned) != 0 &&
-                            peer.Signer.Verify(setup.Packet), name);
-                        var tree = await peer.TreeConnectAsync("share");
-                        Check((tree.Header.Flags & FlagSigned) != 0 && peer.Signer.Verify(tree.Packet), name);
-                    }
-                    finally { CryptographicOperations.ZeroMemory(context.SessionKey.Value); }
-                }
-            }
-            finally { CryptographicOperations.ZeroMemory(ticket.SessionKey.Value); }
-            Console.WriteLine($"PASS {name} and signed tree with and without an initiator subkey");
-        }
-        finally
-        {
-            await server.DisposeAsync();
-            await listener;
-        }
-    }
-
     private static SmbSigner VerifyMutualReply(Peer.Reply setup, KerberosClientContext context, EncryptionKey ticketKey, string name)
     {
         var response = SpnegoResponseToken.Decode(setup.Packet.AsMemory(
@@ -223,39 +245,6 @@ internal static class KerberosAdapterTests
             finally { CryptographicOperations.ZeroMemory(key.Value); }
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
-    }
-
-    internal static async Task VerifyPartialPacPolicyAsync()
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var (client, keytab, service, username) = CreateLiveFixture();
-        await using var clientLifetime = client;
-        var first = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
-        var accepted = await KerberosAuthentication.CreateFactory(keytab)().AcceptAsync(first.Token, deadline.Token);
-        try
-        {
-            if (accepted.Identity?.Username != username || accepted.SessionKey is null ||
-                !CryptographicOperations.FixedTimeEquals(accepted.SessionKey, first.SessionKey.Value))
-                throw new InvalidOperationException("Default SMB PAC policy failed a valid service exchange with a partial PAC.");
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(first.SessionKey.Value);
-            if (accepted.SessionKey is not null)
-                CryptographicOperations.ZeroMemory(accepted.SessionKey);
-        }
-
-        var second = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
-        try
-        {
-            await KerberosAuthentication.CreateFactory(keytab, new KerberosServiceOptions { RequireValidPac = true })()
-                .AcceptAsync(second.Token, deadline.Token);
-            throw new InvalidOperationException("The explicitly strict SMB PAC policy accepted an invalid PAC.");
-        }
-        catch (LogonFailedException)
-        {
-        }
-        finally { CryptographicOperations.ZeroMemory(second.SessionKey.Value); }
     }
 
     private static (KerberosClient Client, Keytab Keytab, string Service, string Username) CreateLiveFixture()
@@ -311,5 +300,96 @@ internal static class KerberosAdapterTests
             return;
         }
         throw new InvalidOperationException($"Kerberos SMB adapter accepted the {name}.");
+    }
+
+    private sealed record GoFixture
+    {
+        public byte[] Keytab { get; init; }
+        public byte[] ExpiryToken { get; init; }
+        public byte[] NtlmToken { get; init; }
+        public DateTimeOffset Now { get; init; }
+        public DateTimeOffset End { get; init; }
+        public GoExchange[] Exchanges { get; init; }
+
+        public GoFixture(
+            byte[] Keytab,
+            byte[] ExpiryToken,
+            byte[] NtlmToken,
+            DateTimeOffset Now,
+            DateTimeOffset End,
+            GoExchange[] Exchanges)
+        {
+            this.Keytab = Keytab;
+            this.ExpiryToken = ExpiryToken;
+            this.NtlmToken = NtlmToken;
+            this.Now = Now;
+            this.End = End;
+            this.Exchanges = Exchanges;
+        }
+
+        public void Deconstruct(
+            out byte[] Keytab,
+            out byte[] ExpiryToken,
+            out byte[] NtlmToken,
+            out DateTimeOffset Now,
+            out DateTimeOffset End,
+            out GoExchange[] Exchanges)
+        {
+            Keytab = this.Keytab;
+            ExpiryToken = this.ExpiryToken;
+            NtlmToken = this.NtlmToken;
+            Now = this.Now;
+            End = this.End;
+            Exchanges = this.Exchanges;
+        }
+    }
+
+    private sealed record GoExchange
+    {
+        public string Name { get; init; }
+        public string Username { get; init; }
+        public string Realm { get; init; }
+        public byte[] Token { get; init; }
+        public byte[] Response { get; init; }
+        public byte[] SessionKey { get; init; }
+
+        public GoExchange(string Name, string Username, string Realm, byte[] Token, byte[] Response, byte[] SessionKey)
+        {
+            this.Name = Name;
+            this.Username = Username;
+            this.Realm = Realm;
+            this.Token = Token;
+            this.Response = Response;
+            this.SessionKey = SessionKey;
+        }
+
+        public void Deconstruct(
+            out string Name,
+            out string Username,
+            out string Realm,
+            out byte[] Token,
+            out byte[] Response,
+            out byte[] SessionKey)
+        {
+            Name = this.Name;
+            Username = this.Username;
+            Realm = this.Realm;
+            Token = this.Token;
+            Response = this.Response;
+            SessionKey = this.SessionKey;
+        }
+    }
+
+    private sealed class TestClock : TimeProvider
+    {
+        private DateTimeOffset _now;
+
+        public TestClock(DateTimeOffset now)
+        {
+            _now = now;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan elapsed) => _now += elapsed;
     }
 }

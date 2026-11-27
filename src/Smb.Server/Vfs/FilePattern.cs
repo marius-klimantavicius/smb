@@ -7,18 +7,25 @@ using System.Text;
 
 namespace Smb.Server.Vfs;
 
-internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
+internal readonly struct FilePattern
 {
     private static readonly FilePattern Star = new FilePattern("*"u8.ToArray());
 
-    public bool IsEmpty => bytes.IsEmpty;
+    private readonly ReadOnlyMemory<byte> _bytes;
+
+    public bool IsEmpty => _bytes.IsEmpty;
+
+    public FilePattern(ReadOnlyMemory<byte> bytes)
+    {
+        _bytes = bytes;
+    }
 
     public static FilePattern FromString(string pattern) =>
         pattern == "*" ? Star : new FilePattern(Encoding.UTF8.GetBytes(pattern));
 
     public bool Matches(string name)
     {
-        if (bytes.Span.SequenceEqual("*"u8))
+        if (_bytes.Span.SequenceEqual("*"u8))
             return !name.Contains(Path.DirectorySeparatorChar);
 
         var capacity = Encoding.UTF8.GetMaxByteCount(name.Length);
@@ -41,7 +48,7 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 
     public bool Matches(ReadOnlySpan<byte> name)
     {
-        var pattern = bytes.Span;
+        var pattern = _bytes.Span;
         var separator = (byte)Path.DirectorySeparatorChar;
         var allowEscape = separator != '\\';
         while (!pattern.IsEmpty)
@@ -130,7 +137,7 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
                     if (token == '\\' && allowEscape)
                     {
                         if (chunk.IsEmpty)
-                            throw new BadPatternException(bytes.Span);
+                            throw new BadPatternException(_bytes.Span);
                         token = chunk[0];
                         chunk = chunk[1..];
                     }
@@ -171,11 +178,11 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
     private int ReadClassRune(ref ReadOnlySpan<byte> chunk, bool allowEscape)
     {
         if (chunk.IsEmpty || chunk[0] is (byte)'-' or (byte)']')
-            throw new BadPatternException(bytes.Span);
+            throw new BadPatternException(_bytes.Span);
         if (chunk[0] == '\\' && allowEscape)
             chunk = chunk[1..];
         if (Rune.DecodeFromUtf8(chunk, out var rune, out var length) != OperationStatus.Done || length == chunk.Length)
-            throw new BadPatternException(bytes.Span);
+            throw new BadPatternException(_bytes.Span);
 
         chunk = chunk[length..];
         return rune.Value;
@@ -190,9 +197,9 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 
     private sealed class BadPatternException : ArgumentException
     {
+        public override string Message { get; }
+
         public BadPatternException(ReadOnlySpan<byte> pattern) : base(null, nameof(pattern)) =>
             Message = $"vfs: bad search pattern {GoText.Quote(pattern)}: syntax error in pattern";
-
-        public override string Message { get; }
     }
 }

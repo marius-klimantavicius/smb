@@ -77,6 +77,65 @@ internal static class DnsDiscoveryTests
         catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
     }
 
+    internal static async Task WithKdcRecordsAsync(string realm, bool tcp, KerberosEndpoint[] endpoints,
+        Func<KerberosEndpoint, Task> test, CancellationToken token)
+    {
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var local = (IPEndPoint)udp.Client.LocalEndPoint!;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var responder = RespondAsync();
+        try { await test(new KerberosEndpoint(local.Address.ToString(), local.Port)); }
+        finally
+        {
+            await stop.CancelAsync();
+            await responder;
+        }
+
+        async Task RespondAsync()
+        {
+            var question = WireName($"_kerberos._{(tcp ? "tcp" : "udp")}.{realm}");
+            var answers = endpoints.Select((endpoint, index) => Answer(endpoint.Host, (ushort)endpoint.Port, (ushort)index))
+                .ToArray();
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    var query = await udp.ReceiveAsync(stop.Token);
+                    if (!query.Buffer.AsSpan(12).StartsWith(question))
+                        throw new InvalidOperationException("The client used an unexpected KDC SRV query.");
+                    await udp.SendAsync(Reply(query.Buffer, 0, answers), query.RemoteEndPoint, stop.Token);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+    }
+
+    internal static byte[] Answer(string target, ushort port, ushort priority)
+    {
+        var wire = target.Length == 0 ? [0] : WireName(target);
+        var header = new byte[18];
+        header[0] = 0xC0;
+        header[1] = 0x0C;
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(2), 33);
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(4), 1);
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(10), (ushort)(6 + wire.Length));
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(12), priority);
+        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(16), port);
+        return [.. header, .. wire];
+    }
+
+    internal static byte[] WireName(string hostname)
+    {
+        using MemoryStream result = new MemoryStream();
+        foreach (var label in hostname.Split('.'))
+        {
+            result.WriteByte((byte)label.Length);
+            result.Write(Encoding.ASCII.GetBytes(label));
+        }
+        result.WriteByte(0);
+        return result.ToArray();
+    }
+
     private static async Task VerifyRawHostLookupsAsync()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -211,39 +270,6 @@ internal static class DnsDiscoveryTests
         await stream.WriteAsync(reply, cancellationToken);
     }
 
-    internal static async Task WithKdcRecordsAsync(string realm, bool tcp, KerberosEndpoint[] endpoints,
-        Func<KerberosEndpoint, Task> test, CancellationToken token)
-    {
-        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        var local = (IPEndPoint)udp.Client.LocalEndPoint!;
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var responder = RespondAsync();
-        try { await test(new KerberosEndpoint(local.Address.ToString(), local.Port)); }
-        finally
-        {
-            await stop.CancelAsync();
-            await responder;
-        }
-
-        async Task RespondAsync()
-        {
-            var question = WireName($"_kerberos._{(tcp ? "tcp" : "udp")}.{realm}");
-            var answers = endpoints.Select((endpoint, index) => Answer(endpoint.Host, (ushort)endpoint.Port, (ushort)index))
-                .ToArray();
-            try
-            {
-                while (!stop.IsCancellationRequested)
-                {
-                    var query = await udp.ReceiveAsync(stop.Token);
-                    if (!query.Buffer.AsSpan(12).StartsWith(question))
-                        throw new InvalidOperationException("The client used an unexpected KDC SRV query.");
-                    await udp.SendAsync(Reply(query.Buffer, 0, answers), query.RemoteEndPoint, stop.Token);
-                }
-            }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-        }
-    }
-
     private static byte[] Reply(byte[] query, byte responseCode, byte[][] answers)
     {
         byte[] reply = [.. query, .. answers.SelectMany(answer => answer)];
@@ -251,31 +277,5 @@ internal static class DnsDiscoveryTests
         reply[3] = (byte)(0x80 | responseCode);
         BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(6), (ushort)answers.Length);
         return reply;
-    }
-
-    internal static byte[] Answer(string target, ushort port, ushort priority)
-    {
-        var wire = target.Length == 0 ? [0] : WireName(target);
-        var header = new byte[18];
-        header[0] = 0xC0;
-        header[1] = 0x0C;
-        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(2), 33);
-        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(4), 1);
-        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(10), (ushort)(6 + wire.Length));
-        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(12), priority);
-        BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(16), port);
-        return [.. header, .. wire];
-    }
-
-    internal static byte[] WireName(string hostname)
-    {
-        using MemoryStream result = new MemoryStream();
-        foreach (var label in hostname.Split('.'))
-        {
-            result.WriteByte((byte)label.Length);
-            result.Write(Encoding.ASCII.GetBytes(label));
-        }
-        result.WriteByte(0);
-        return result.ToArray();
     }
 }

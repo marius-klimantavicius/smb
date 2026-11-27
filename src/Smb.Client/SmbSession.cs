@@ -5,42 +5,42 @@ namespace Smb.Client;
 
 public sealed partial class SmbSession : IAsyncDisposable
 {
-    private readonly ClientConnection connection;
-    private readonly string serverName;
-    private readonly OperationCancellation context;
+    private readonly ClientConnection _connection;
+    private readonly string _serverName;
+    private readonly OperationCancellation _context;
+
+    public SmbDialect Dialect => _connection.Parameters.Dialect;
+    public bool RequiresSigning => _connection.Parameters.RequireSigning;
+    public bool IsGuest => _connection.IsGuest;
+    public bool IsEncrypted => _connection.EncryptData;
+    public SmbCipherAlgorithm? Cipher => _connection.Parameters.Cipher;
 
     internal SmbSession(ClientConnection connection, string serverName, OperationCancellation context)
     {
-        this.connection = connection;
-        this.serverName = serverName;
-        this.context = context;
+        _connection = connection;
+        _serverName = serverName;
+        _context = context;
     }
 
-    public SmbDialect Dialect => connection.Parameters.Dialect;
-    public bool RequiresSigning => connection.Parameters.RequireSigning;
-    public bool IsGuest => connection.IsGuest;
-    public bool IsEncrypted => connection.EncryptData;
-    public SmbCipherAlgorithm? Cipher => connection.Parameters.Cipher;
-
     /// <summary>Returns a view that supplies the given cancellation token to operations on this session.</summary>
-    public SmbSession WithContext(CancellationToken token) => new SmbSession(connection, serverName, token);
+    public SmbSession WithContext(CancellationToken token) => new SmbSession(_connection, _serverName, token);
 
     /// <summary>Returns a view that uses the given deadline context for session operations.</summary>
     public SmbSession WithDeadline(SmbDeadline deadline)
     {
         ArgumentNullException.ThrowIfNull(deadline);
-        return new SmbSession(connection, serverName, deadline.Context);
+        return new SmbSession(_connection, _serverName, deadline.Context);
     }
 
     public async Task LogoffAsync(CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(context, cancellationToken);
-        var response = await connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context)
+        using var scope = new CancellationScope(_context, cancellationToken);
+        var response = await _connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context)
             .ConfigureAwait(false);
         response.Accept(CmdLogoff);
         try
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            await _connection.DisposeAsync().ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
         {
@@ -51,37 +51,47 @@ public sealed partial class SmbSession : IAsyncDisposable
     /// <summary>Connects to a share by name or by UNC path.</summary>
     public async Task<SmbShare> MountAsync(string shareName, CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(context, cancellationToken);
+        using var scope = new CancellationScope(_context, cancellationToken);
         return await MountCoreAsync(shareName, scope.Context).ConfigureAwait(false);
     }
+
+    /// <summary>Closes the connection and all its trees and handles.</summary>
+    public ValueTask DisposeAsync() => _connection.DisposeAsync();
 
     private async Task<SmbShare> MountCoreAsync(string shareName, OperationCancellation cancellation)
     {
         var path = SmbPath.Normalize(shareName);
         if (!path.Contains('\\'))
-            path = $@"\\{serverName}\{path}";
+            path = $@"\\{_serverName}\{path}";
         SmbPath.ValidateMount(path);
 
         var packet = ClientRequestWire.EncodeTreeConnect(0, path);
-        var response = await connection.ExchangeAsync(CmdTreeConnect, packet, cancellation)
+        var response = await _connection.ExchangeAsync(CmdTreeConnect, packet, cancellation)
             .ConfigureAwait(false);
         var treeResponse = ClientResponseWire.DecodeTreeConnect(response.Accept(CmdTreeConnect).Span);
-        var tree = new SmbTree(connection, path, response.Header.TreeId, treeResponse.ShareFlags);
+        var tree = new SmbTree(_connection, path, response.Header.TreeId, treeResponse.ShareFlags);
         return new SmbShare(tree, default);
     }
-
-    /// <summary>Closes the connection and all its trees and handles.</summary>
-    public ValueTask DisposeAsync() => connection.DisposeAsync();
 }
 
-internal sealed class SmbTree(ClientConnection connection, string path, uint id, uint flags)
+internal sealed class SmbTree
 {
-    internal enum State { Mounted, Unmounted, Disposed }
-
-    internal ClientConnection Connection { get; } = connection;
-    internal string Path { get; } = path;
-    internal uint Id { get; } = id;
-    internal uint Flags { get; } = flags;
-    internal SemaphoreSlim DisconnectGate { get; } = new SemaphoreSlim(1);
     internal volatile State DisconnectState;
+
+    internal ClientConnection Connection { get; }
+    internal string Path { get; }
+    internal uint Id { get; }
+    internal uint Flags { get; }
+    internal SemaphoreSlim DisconnectGate { get; }
+
+    public SmbTree(ClientConnection connection, string path, uint id, uint flags)
+    {
+        Connection = connection;
+        Path = path;
+        Id = id;
+        Flags = flags;
+        DisconnectGate = new SemaphoreSlim(1);
+    }
+
+    internal enum State { Mounted, Unmounted, Disposed }
 }

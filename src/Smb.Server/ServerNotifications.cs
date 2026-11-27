@@ -25,7 +25,6 @@ public enum ChangeNotifyFilter : uint
 
 internal sealed partial class ServerConnection
 {
-    private static readonly long PollIntervalTicks = Stopwatch.Frequency / 2;
     private const int MaximumPendingNotifications = 1024;
     private const ChangeNotifyFilter SupportedNotifyFilters = ChangeNotifyFilter.FileName | ChangeNotifyFilter.DirectoryName |
         ChangeNotifyFilter.Size | ChangeNotifyFilter.LastWrite;
@@ -34,8 +33,10 @@ internal sealed partial class ServerConnection
     private const uint NotifyAdded = 1;
     private const uint NotifyRemoved = 2;
     private const uint NotifyModified = 3;
-    private readonly Dictionary<ulong, PendingNotification> pending = [];
-    private ulong nextAsyncId;
+
+    private static readonly long PollIntervalTicks = Stopwatch.Frequency / 2;
+    private readonly Dictionary<ulong, PendingNotification> _pending = [];
+    private ulong _nextAsyncId;
 
     private uint ChangeNotify(ReadOnlyMemory<byte> message, Header header, Tree tree,
         ArrayBufferWriter<byte> output, bool encrypted, bool signedRequest, CancellationToken cancellationToken)
@@ -49,7 +50,7 @@ internal sealed partial class ServerConnection
         var fileId = new WireId(body[8..24]);
         if (!tree.Opens.TryGetValue(fileId, out var open))
             return Error(output, StatusInvalidHandle);
-        if (pending.Count == MaximumPendingNotifications)
+        if (_pending.Count == MaximumPendingNotifications)
             return Error(output, StatusInsufficientResources);
 
         var filter = (ChangeNotifyFilter)ReadUInt32LittleEndian(body[24..]) & SupportedNotifyFilters;
@@ -63,21 +64,21 @@ internal sealed partial class ServerConnection
             return Error(output, error.Status);
         }
 
-        var id = ++nextAsyncId;
+        var id = ++_nextAsyncId;
         var final = Header.Create(CmdChangeNotify);
         final.MessageId = header.MessageId;
         final.SessionId = header.SessionId;
         final.CreditCharge = header.CreditCharge;
         final.Flags = FlagServerToRedir | FlagAsyncCommand;
         final.AsyncId = id;
-        pending.Add(id, new PendingNotification(final, open, filter,
+        _pending.Add(id, new PendingNotification(final, open, filter,
             Math.Min(ReadUInt32LittleEndian(body[4..]), MaximumTransactSize), encrypted, signedRequest)
         {
             Snapshot = snapshot,
             NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks
         });
 #if SMB_LIFECYCLE_PROBES
-        options.LifecycleProbe?.PendingNotification(socket, id, pending[id]);
+        _options.LifecycleProbe?.PendingNotification(_socket, id, _pending[id]);
 #endif
         header.Flags = FlagServerToRedir | FlagAsyncCommand;
         header.AsyncId = id;
@@ -87,8 +88,8 @@ internal sealed partial class ServerConnection
     private void Cancel(Header header)
     {
         var notification = (header.Flags & FlagAsyncCommand) != 0
-            ? pending.GetValueOrDefault(header.AsyncId)
-            : pending.Values.FirstOrDefault(item => item.Header.MessageId == header.MessageId &&
+            ? _pending.GetValueOrDefault(header.AsyncId)
+            : _pending.Values.FirstOrDefault(item => item.Header.MessageId == header.MessageId &&
                 item.Header.SessionId == header.SessionId);
 
         if (notification is not null && notification.Header.SessionId == header.SessionId)
@@ -97,14 +98,14 @@ internal sealed partial class ServerConnection
 
     private TimeSpan GetPollDelay()
     {
-        var nextPoll = pending.Values.Min(item => item.NextPoll);
+        var nextPoll = _pending.Values.Min(item => item.NextPoll);
         var now = Stopwatch.GetTimestamp();
         return nextPoll > now ? Stopwatch.GetElapsedTime(now, nextPoll) : TimeSpan.Zero;
     }
 
     private void PollNotifications(CancellationToken cancellationToken)
     {
-        foreach (var notification in pending.Values)
+        foreach (var notification in _pending.Values)
         {
             var now = Stopwatch.GetTimestamp();
             var overdue = now - notification.NextPoll;
@@ -222,7 +223,7 @@ internal sealed partial class ServerConnection
 
     private void CancelOpenNotifications(Open open)
     {
-        foreach (var notification in pending.Values)
+        foreach (var notification in _pending.Values)
         {
             if (ReferenceEquals(open, notification.Open))
                 FinishNotification(notification, StatusCancelled);
@@ -232,7 +233,7 @@ internal sealed partial class ServerConnection
     private void FinishNotification(PendingNotification notification, uint status,
         ArrayBufferWriter<byte>? response = null)
     {
-        pending.Remove(notification.Header.AsyncId);
+        _pending.Remove(notification.Header.AsyncId);
         notification.Header.Status = status;
         byte[] packet;
         if (status is StatusSuccess or StatusNotifyEnumDirectory)
@@ -256,13 +257,87 @@ internal sealed partial class ServerConnection
     }
 
     // Distinct byte-valued names may encode to the same display text.
-    private readonly record struct NotificationName(string Text, string? OriginalOctets);
-
-    private readonly record struct NotificationEntry(long Size, bool IsDirectory, FiletimeTimestamp LastWrite);
-
-    private sealed record PendingNotification(Header Header, Open Open, ChangeNotifyFilter Filter, uint MaximumLength, bool Encrypted, bool SignedRequest)
+    private readonly record struct NotificationName
     {
+        public string Text { get; init; }
+        public string? OriginalOctets { get; init; }
+
+        public NotificationName(string Text, string? OriginalOctets)
+        {
+            this.Text = Text;
+            this.OriginalOctets = OriginalOctets;
+        }
+
+        public void Deconstruct(out string Text, out string? OriginalOctets)
+        {
+            Text = this.Text;
+            OriginalOctets = this.OriginalOctets;
+        }
+    }
+
+    private readonly record struct NotificationEntry
+    {
+        public long Size { get; init; }
+        public bool IsDirectory { get; init; }
+        public FiletimeTimestamp LastWrite { get; init; }
+
+        public NotificationEntry(long Size, bool IsDirectory, FiletimeTimestamp LastWrite)
+        {
+            this.Size = Size;
+            this.IsDirectory = IsDirectory;
+            this.LastWrite = LastWrite;
+        }
+
+        public void Deconstruct(out long Size, out bool IsDirectory, out FiletimeTimestamp LastWrite)
+        {
+            Size = this.Size;
+            IsDirectory = this.IsDirectory;
+            LastWrite = this.LastWrite;
+        }
+    }
+
+    private sealed record PendingNotification
+    {
+        public Header Header { get; init; }
+        public Open Open { get; init; }
+        public ChangeNotifyFilter Filter { get; init; }
+        public uint MaximumLength { get; init; }
+        public bool Encrypted { get; init; }
+        public bool SignedRequest { get; init; }
+
         public required Dictionary<NotificationName, NotificationEntry> Snapshot { get; set; }
         public long NextPoll { get; set; }
+
+        public PendingNotification(
+            Header Header,
+            Open Open,
+            ChangeNotifyFilter Filter,
+            uint MaximumLength,
+            bool Encrypted,
+            bool SignedRequest)
+        {
+            this.Header = Header;
+            this.Open = Open;
+            this.Filter = Filter;
+            this.MaximumLength = MaximumLength;
+            this.Encrypted = Encrypted;
+            this.SignedRequest = SignedRequest;
+        }
+
+        public void Deconstruct(
+            out Header Header,
+            out Open Open,
+            out ChangeNotifyFilter Filter,
+            out uint MaximumLength,
+            out bool Encrypted,
+            out bool SignedRequest)
+        {
+            Header = this.Header;
+            Open = this.Open;
+            Filter = this.Filter;
+            MaximumLength = this.MaximumLength;
+            Encrypted = this.Encrypted;
+            SignedRequest = this.SignedRequest;
+        }
     }
 }

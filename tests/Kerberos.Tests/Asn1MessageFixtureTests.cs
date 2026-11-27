@@ -7,8 +7,6 @@ internal static class Asn1MessageFixtureTests
     private const string Realm = "ATHENA.MIT.EDU";
     private static readonly DateTimeOffset SampleTime = new DateTimeOffset(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
 
-    private enum RequestBodyFields { Populated, AdditionalTickets, Service }
-
     internal static void Run(Func<string, byte[]> existingFixture)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "asn1-message-fixtures.txt");
@@ -439,13 +437,40 @@ internal static class Asn1MessageFixtureTests
         fixture.Bytes([0x12, 0xd0, 0x00, 0x23], address?.Address ?? [], $"{field} address");
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private enum RequestBodyFields { Populated, AdditionalTickets, Service }
+
+    private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private readonly DateTimeOffset _now;
+
+        public FixedClock(DateTimeOffset now)
+        {
+            _now = now;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 
-    private sealed record Fixture(string Name, byte[] Input, byte[] Output)
+    private sealed record Fixture
     {
+        public string Name { get; init; }
+        public byte[] Input { get; init; }
+        public byte[] Output { get; init; }
+
+        public Fixture(string Name, byte[] Input, byte[] Output)
+        {
+            this.Name = Name;
+            this.Input = Input;
+            this.Output = Output;
+        }
+
+        public void Deconstruct(out string Name, out byte[] Input, out byte[] Output)
+        {
+            Name = this.Name;
+            Input = this.Input;
+            Output = this.Output;
+        }
+
         internal void Equal<T>(T expected, T actual, string field)
         {
             if (!EqualityComparer<T>.Default.Equals(expected, actual))

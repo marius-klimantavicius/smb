@@ -10,10 +10,6 @@ namespace Smb.Kerberos;
 
 internal static class DnsServiceDiscovery
 {
-    private enum LookupStatus { Success, NoRecords, NameError }
-
-    private sealed record ServiceRecord(int Priority, int Weight, KerberosEndpoint Target);
-
     internal static async ValueTask<IReadOnlyList<string>> LookupHostsAsync(string service, bool tcp,
         string realm, IReadOnlyList<KerberosEndpoint> configuredResolvers, CancellationToken cancellationToken)
     {
@@ -235,5 +231,28 @@ internal static class DnsServiceDiscovery
             }
         }
         return result.AsReadOnly();
+    }
+
+    private enum LookupStatus { Success, NoRecords, NameError }
+
+    private sealed record ServiceRecord
+    {
+        public int Priority { get; init; }
+        public int Weight { get; init; }
+        public KerberosEndpoint Target { get; init; }
+
+        public ServiceRecord(int Priority, int Weight, KerberosEndpoint Target)
+        {
+            this.Priority = Priority;
+            this.Weight = Weight;
+            this.Target = Target;
+        }
+
+        public void Deconstruct(out int Priority, out int Weight, out KerberosEndpoint Target)
+        {
+            Priority = this.Priority;
+            Weight = this.Weight;
+            Target = this.Target;
+        }
     }
 }

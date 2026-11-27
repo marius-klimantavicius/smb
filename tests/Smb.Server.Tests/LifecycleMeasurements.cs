@@ -269,45 +269,144 @@ internal static partial class LifecycleMeasurements
     private static string SocketDelta(Snapshot current, Snapshot baseline) =>
         (current.SocketDescriptors - baseline.SocketDescriptors)?.ToString() ?? "unavailable";
 
-    private readonly record struct Snapshot(long ManagedBytes, int? SocketDescriptors);
+    private readonly record struct Snapshot
+    {
+        public long ManagedBytes { get; init; }
+        public int? SocketDescriptors { get; init; }
 
-    private sealed record BatchResult(Snapshot Loaded, int Open, int Drained, List<WeakReference> Tracked,
-        OperationEvidence? Operations);
+        public Snapshot(long ManagedBytes, int? SocketDescriptors)
+        {
+            this.ManagedBytes = ManagedBytes;
+            this.SocketDescriptors = SocketDescriptors;
+        }
 
-    private sealed record LifecycleClient(Peer Peer, Stream Stream, int Port, ReadOnlyMemory<byte>? Remainder = null,
-        ulong NotificationId = 0, WireId Directory = default);
+        public void Deconstruct(out long ManagedBytes, out int? SocketDescriptors)
+        {
+            ManagedBytes = this.ManagedBytes;
+            SocketDescriptors = this.SocketDescriptors;
+        }
+    }
+
+    private sealed record BatchResult
+    {
+        public Snapshot Loaded { get; init; }
+        public int Open { get; init; }
+        public int Drained { get; init; }
+        public List<WeakReference> Tracked { get; init; }
+        public OperationEvidence? Operations { get; init; }
+
+        public BatchResult(
+            Snapshot Loaded,
+            int Open,
+            int Drained,
+            List<WeakReference> Tracked,
+            OperationEvidence? Operations)
+        {
+            this.Loaded = Loaded;
+            this.Open = Open;
+            this.Drained = Drained;
+            this.Tracked = Tracked;
+            this.Operations = Operations;
+        }
+
+        public void Deconstruct(
+            out Snapshot Loaded,
+            out int Open,
+            out int Drained,
+            out List<WeakReference> Tracked,
+            out OperationEvidence? Operations)
+        {
+            Loaded = this.Loaded;
+            Open = this.Open;
+            Drained = this.Drained;
+            Tracked = this.Tracked;
+            Operations = this.Operations;
+        }
+    }
+
+    private sealed record LifecycleClient
+    {
+        public Peer Peer { get; init; }
+        public Stream Stream { get; init; }
+        public int Port { get; init; }
+        public ReadOnlyMemory<byte>? Remainder { get; init; }
+        public ulong NotificationId { get; init; }
+        public WireId Directory { get; init; }
+
+        public LifecycleClient(
+            Peer Peer,
+            Stream Stream,
+            int Port,
+            ReadOnlyMemory<byte>? Remainder = null,
+            ulong NotificationId = 0,
+            WireId Directory = default)
+        {
+            this.Peer = Peer;
+            this.Stream = Stream;
+            this.Port = Port;
+            this.Remainder = Remainder;
+            this.NotificationId = NotificationId;
+            this.Directory = Directory;
+        }
+
+        public void Deconstruct(
+            out Peer Peer,
+            out Stream Stream,
+            out int Port,
+            out ReadOnlyMemory<byte>? Remainder,
+            out ulong NotificationId,
+            out WireId Directory)
+        {
+            Peer = this.Peer;
+            Stream = this.Stream;
+            Port = this.Port;
+            Remainder = this.Remainder;
+            NotificationId = this.NotificationId;
+            Directory = this.Directory;
+        }
+    }
 
     private sealed class LifecycleBackend : IBackend
     {
-        private int openCount;
-        private int changed;
         private static readonly BackendFileInfo NewFile = new BackendFileInfo("created.txt", 0, false, 0, default, default, default, default);
+
+        private int _openCount;
+        private int _changed;
         public List<WeakReference> Handles { get; } = [];
-        public int OpenCount => Volatile.Read(ref openCount);
+        public int OpenCount => Volatile.Read(ref _openCount);
         public TaskCompletionSource AllHandlesClosed { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
         {
-            Interlocked.Increment(ref openCount);
+            Interlocked.Increment(ref _openCount);
             var handle = new LifecycleHandle(this, options.Path);
             lock (Handles)
                 Handles.Add(new WeakReference(handle));
             return handle;
         }
 
-        public void PublishChange() => Volatile.Write(ref changed, 1);
+        public void PublishChange() => Volatile.Write(ref _changed, 1);
 
-        private sealed class LifecycleHandle(LifecycleBackend backend, string name) : IHandle
+        private sealed class LifecycleHandle : IHandle
         {
+            private readonly LifecycleBackend _backend;
+            private readonly string _name;
+
+            public LifecycleHandle(LifecycleBackend backend, string name)
+            {
+                _backend = backend;
+                _name = name;
+            }
+
             public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => 0;
             public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
-            public BackendFileInfo Stat(CancellationToken cancellationToken) => new BackendFileInfo(name, 0, name.Length == 0, 0, default, default, default, default);
+            public BackendFileInfo Stat(CancellationToken cancellationToken) => new BackendFileInfo(_name, 0, _name.Length == 0, 0, default, default, default, default);
             public IEnumerable<BackendFileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
-                Volatile.Read(ref backend.changed) == 0 ? [] : [NewFile];
+                Volatile.Read(ref _backend._changed) == 0 ? [] : [NewFile];
             public void Close(CancellationToken cancellationToken)
             {
-                if (Interlocked.Decrement(ref backend.openCount) == 0)
-                    backend.AllHandlesClosed.TrySetResult();
+                if (Interlocked.Decrement(ref _backend._openCount) == 0)
+                    _backend.AllHandlesClosed.TrySetResult();
             }
         }
     }

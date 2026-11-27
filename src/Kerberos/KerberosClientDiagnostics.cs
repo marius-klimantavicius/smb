@@ -5,8 +5,8 @@ namespace Smb.Kerberos;
 public sealed partial class KerberosClient
 {
     private static readonly string EmptyKeytabJson = new Keytab().ToJson();
-    private readonly KerberosCredentials diagnosticIdentity;
-    private readonly bool fromCredentialCache;
+    private readonly KerberosCredentials _diagnosticIdentity;
+    private readonly bool _fromCredentialCache;
 
     /// <summary>Writes the six redacted gokrb5 client detail sections without resolving KDCs.</summary>
     /// <remarks>Each section is written separately. Writer I/O failures are ignored, matching gokrb5.</remarks>
@@ -14,13 +14,13 @@ public sealed partial class KerberosClient
     {
         ArgumentNullException.ThrowIfNull(writer);
         string[] sections;
-        gate.Wait();
+        _gate.Wait();
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             sections = FormatClientDetailSections(Config);
         }
-        finally { gate.Release(); }
+        finally { _gate.Release(); }
 
         foreach (var section in sections)
         {
@@ -40,15 +40,15 @@ public sealed partial class KerberosClient
         string[] sections;
         KerberosConfiguration configuration;
         var errors = new List<string>();
-        await gate.WaitAsync(token).ConfigureAwait(false);
+        await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, this);
             configuration = Config;
             sections = FormatClientDetailSections(configuration);
             CheckKeytabEnctypes(configuration.Defaults, errors);
         }
-        finally { gate.Release(); }
+        finally { _gate.Release(); }
 
         foreach (var section in sections)
             await WriteDiagnosticSectionAsync(writer, section, token).ConfigureAwait(false);
@@ -61,8 +61,8 @@ public sealed partial class KerberosClient
 
     private string[] FormatClientDetailSections(KerberosConfiguration configuration)
     {
-        var credentials = diagnosticIdentity.ToJson(keytab?.Entries.Count > 0, !string.IsNullOrEmpty(password));
-        var tgtSessions = GoJson.SerializeIndented(sessions.Count == 0 ? null : GoJson.OrderByKey(sessions).Select(pair => new
+        var credentials = _diagnosticIdentity.ToJson(_keytab?.Entries.Count > 0, !string.IsNullOrEmpty(_password));
+        var tgtSessions = GoJson.SerializeIndented(_sessions.Count == 0 ? null : GoJson.OrderByKey(_sessions).Select(pair => new
         {
             Realm = pair.Key,
             AuthTime = GoJson.FormatTime(pair.Value.Ticket.AuthTime),
@@ -70,14 +70,14 @@ public sealed partial class KerberosClient
             RenewTill = GoJson.FormatTime(pair.Value.Ticket.RenewUntil.GetValueOrDefault()),
             SessionKeyExpiration = GoJson.FormatTime(pair.Value.KeyExpiration.GetValueOrDefault())
         }));
-        var keytabJson = keytab?.ToJson() ?? (fromCredentialCache ? "null" : EmptyKeytabJson);
+        var keytabJson = _keytab?.ToJson() ?? (_fromCredentialCache ? "null" : EmptyKeytabJson);
 
         return
         [
             $"Credentials:\n{credentials}\n",
             $"TGT Sessions:\n{tgtSessions}\n",
             $"Service ticket cache:\n{CopyServiceCacheMetadata().ToJson()}\n",
-            $"Settings:\n{options.ToJson()}\n",
+            $"Settings:\n{_options.ToJson()}\n",
             $"Krb5 config:\n{configuration.ToJson()}\n",
             $"Keytab:\n{keytabJson}\n"
         ];
@@ -85,10 +85,10 @@ public sealed partial class KerberosClient
 
     private void CheckKeytabEnctypes(KerberosLibraryDefaults defaults, List<string> errors)
     {
-        if (keytab is not { Entries.Count: > 0 })
+        if (_keytab is not { Entries.Count: > 0 })
             return;
 
-        var available = keytab.Entries.Where(entry => entry.Realm == Realm).Select(entry => (int)entry.Key.Type).ToHashSet();
+        var available = _keytab.Entries.Where(entry => entry.Realm == Realm).Select(entry => (int)entry.Key.Type).ToHashSet();
         foreach (var type in defaults.GetInitialTicketTypes())
             if (!available.Contains((int)type))
                 errors.Add(FormattableString.Invariant($"default_tkt_enctypes specifies {(int)type} but this enctype is not available in the client's keytab"));

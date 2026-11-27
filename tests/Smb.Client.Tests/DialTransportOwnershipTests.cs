@@ -8,8 +8,6 @@ using static Smb.Wire.WireConstants;
 
 internal static partial class ResponseBufferTests
 {
-    private enum DialOutcome { RejectNegotiate, RejectSetup, CancelBeforeDial, CancelNegotiate, CancelSetup, MissingInitiator, UnsupportedDialect }
-
     private static async Task TestDialTransportOwnershipAsync(CancellationToken guard)
     {
         foreach (var outcome in Enum.GetValues<DialOutcome>())
@@ -174,4 +172,6 @@ internal static partial class ResponseBufferTests
         if (!received.AsSpan().SequenceEqual(sentinel))
             throw new InvalidOperationException($"The caller received {Convert.ToHexString(received)} instead of {Convert.ToHexString(sentinel)}.");
     }
+
+    private enum DialOutcome { RejectNegotiate, RejectSetup, CancelBeforeDial, CancelNegotiate, CancelSetup, MissingInitiator, UnsupportedDialect }
 }

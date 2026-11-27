@@ -134,9 +134,18 @@ internal static class AsExchangeSaltTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class FixtureKdc(PreauthenticationData hint, EncryptionKey key) : IKdcTransport
+    private sealed class FixtureKdc : IKdcTransport
     {
+        private readonly PreauthenticationData _hint;
+        private readonly EncryptionKey _key;
+
         internal int RequestCount { get; private set; }
+
+        public FixtureKdc(PreauthenticationData hint, EncryptionKey key)
+        {
+            _hint = hint;
+            _key = key;
+        }
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
@@ -144,7 +153,7 @@ internal static class AsExchangeSaltTests
             var request = KdcRequest.Decode(encoded);
             var body = request.Body;
             var service = body.Service!;
-            if (realm != Realm || request.Type != KdcRequestType.Authentication || !body.EncryptionTypes.Contains(key.Type))
+            if (realm != Realm || request.Type != KdcRequestType.Authentication || !body.EncryptionTypes.Contains(_key.Type))
                 throw new InvalidOperationException("Unexpected AS request at the fixture KDC.");
             if (++RequestCount == 1)
             {
@@ -153,15 +162,15 @@ internal static class AsExchangeSaltTests
 
                 var error = new KerberosErrorMessage(KerberosErrorCode.PreauthenticationRequired, Now, 0, realm, service)
                 {
-                    Data = PreauthenticationData.EncodeSequence([hint])
+                    Data = PreauthenticationData.EncodeSequence([_hint])
                 };
                 return ValueTask.FromResult(error.Encode());
             }
 
             var timestamp = EncryptedData.Decode(request.Preauthentication.Single(item => item.Type == PA_ENC_TIMESTAMP).Value);
-            if (timestamp.Type != key.Type)
+            if (timestamp.Type != _key.Type)
                 throw new InvalidOperationException("The client used a different timestamp enctype.");
-            var plaintext = KerberosCryptography.Decrypt(timestamp, key, AS_REQ_PA_ENC_TIMESTAMP);
+            var plaintext = KerberosCryptography.Decrypt(timestamp, _key, AS_REQ_PA_ENC_TIMESTAMP);
             try
             {
                 // The triple DES profile pads the DER plaintext to a cipher block.
@@ -171,16 +180,16 @@ internal static class AsExchangeSaltTests
             }
             finally { CryptographicOperations.ZeroMemory(plaintext); }
 
-            var sessionKey = KerberosCryptography.GenerateKey(key.Type);
+            var sessionKey = KerberosCryptography.GenerateKey(_key.Type);
             try
             {
                 var part = new KdcReplyPart(sessionKey, body.Nonce, default, Now, Now.AddHours(1), realm, service);
-                var ticket = new Ticket(5, realm, service, new EncryptedData(key.Type, 1, [1, 2, 3]));
+                var ticket = new Ticket(5, realm, service, new EncryptedData(_key.Type, 1, [1, 2, 3]));
                 var replyPart = part.Encode();
                 try
                 {
                     var reply = new KdcReply(request.Type, realm, body.Client!, ticket,
-                        KerberosCryptography.Encrypt(replyPart, key, AS_REP_ENCPART));
+                        KerberosCryptography.Encrypt(replyPart, _key, AS_REP_ENCPART));
                     return ValueTask.FromResult(reply.Encode());
                 }
                 finally { CryptographicOperations.ZeroMemory(replyPart); }

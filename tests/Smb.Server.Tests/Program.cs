@@ -863,31 +863,46 @@ static void Check(bool ok, [System.Runtime.CompilerServices.CallerArgumentExpres
         throw new InvalidOperationException($"Assertion failed ({condition}).");
 }
 
-internal sealed class NamingShare(IBackend backend, Func<string> readName) : IShare
+internal sealed class NamingShare : IShare
 {
-    public string Name => readName();
-    public IBackend Backend { get; } = backend;
+    private readonly Func<string> _readName;
+
+    public string Name => _readName();
+    public IBackend Backend { get; }
+
+    public NamingShare(IBackend backend, Func<string> readName)
+    {
+        _readName = readName;
+        Backend = backend;
+    }
 }
 
 internal sealed class Scratch : IDisposable
 {
-    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory();
-    public string Path => directory.FullName;
-    public void Dispose() => directory.Delete(recursive: true);
+    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory();
+    public string Path => _directory.FullName;
+    public void Dispose() => _directory.Delete(recursive: true);
 }
 
-internal sealed class TwoStepAuthentication(byte[] key) : IAuthenticator
+internal sealed class TwoStepAuthentication : IAuthenticator
 {
-    private int calls;
+    private readonly byte[] _key;
+
+    private int _calls;
+
+    public TwoStepAuthentication(byte[] key)
+    {
+        _key = key;
+    }
 
     public ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var step = ++calls;
+        var step = ++_calls;
         return token.Span switch
         {
             [1] when step == 1 => ValueTask.FromResult(new AcceptResult(OutputToken: [2])),
-            [3] when step == 2 => ValueTask.FromResult(new AcceptResult([4], new Identity("fixture"), key)),
+            [3] when step == 2 => ValueTask.FromResult(new AcceptResult([4], new Identity("fixture"), _key)),
             _ => throw new LogonFailedException()
         };
     }
@@ -905,27 +920,36 @@ internal sealed class TrackingBackend : IBackend
         return new TrackingHandle(this, options.Path);
     }
 
-    private sealed class TrackingHandle(TrackingBackend backend, string path) : IHandle
+    private sealed class TrackingHandle : IHandle
     {
+        private readonly TrackingBackend _backend;
+        private readonly string _path;
+
+        public TrackingHandle(TrackingBackend backend, string path)
+        {
+            _backend = backend;
+            _path = path;
+        }
+
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => 0;
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
-        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) => new FileInfo(path, 0, true, 0, default, default, default, default);
+        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) => new FileInfo(_path, 0, true, 0, default, default, default, default);
         public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {
             if (pattern != "scan*")
                 yield break;
-            Interlocked.Increment(ref backend.ScanCount);
+            Interlocked.Increment(ref _backend.ScanCount);
             try
             {
                 yield return new FileInfo { Name = "scan1" };
                 yield return new FileInfo { Name = "scan2" };
             }
-            finally { Interlocked.Decrement(ref backend.ScanCount); }
+            finally { Interlocked.Decrement(ref _backend.ScanCount); }
         }
         public void Close(CancellationToken cancellationToken)
         {
-            Interlocked.Decrement(ref backend.OpenCount);
-            backend.FirstClose.TrySetResult();
+            Interlocked.Decrement(ref _backend.OpenCount);
+            _backend.FirstClose.TrySetResult();
         }
     }
 }
@@ -991,11 +1015,18 @@ internal sealed class CustomErrorBackend : IBackend
         return pipes.Open(options, cancellationToken);
     }
 
-    private sealed class Handle(string path) : IReadResultHandle, IPipeProcessor
+    private sealed class Handle : IReadResultHandle, IPipeProcessor
     {
+        private readonly string _path;
+
+        public Handle(string path)
+        {
+            _path = path;
+        }
+
         public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
-            if (path != "read-status")
+            if (_path != "read-status")
                 return new HandleReadResult(Read(offset, buffer, cancellationToken), false);
             var missing = new FileNotFoundException();
             if (offset == 0)
@@ -1028,13 +1059,13 @@ internal sealed class CustomErrorBackend : IBackend
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
         public void Close(CancellationToken cancellationToken) { }
 
-        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) => new FileInfo(path, 2, path.Length == 0 || path == "byte-names", 0, default, default, default, default);
+        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) => new FileInfo(_path, 2, _path.Length == 0 || _path == "byte-names", 0, default, default, default, default);
 
         public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {
             if (pattern == "retryable")
                 throw new CustomBackendException();
-            if (path == "byte-names")
+            if (_path == "byte-names")
             {
                 var file = new Smb.Server.Vfs.FileInfo("", 0, false, 0, default, default, default, default);
                 yield return file.WithUtf8Name([0xe2, 0x82, 0x41, 0xe6, 0xb0, 0xb4, 0xf0, 0x9f, 0x8c, 0xb2]);

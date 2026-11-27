@@ -11,14 +11,6 @@ public sealed class DirectTcpFrame : IDisposable
     private ReadOnlySequence<byte> _payload;
     private byte[]? _rented;
 
-    internal DirectTcpFrame(DirectTcpConnection connection, object sync, ReadOnlySequence<byte> payload, byte[]? rented)
-    {
-        _connection = connection;
-        _sync = sync;
-        _payload = payload;
-        _rented = rented;
-    }
-
     /// <summary>The payload is valid until this frame or its connection is disposed.</summary>
     public ReadOnlySequence<byte> Payload
     {
@@ -30,6 +22,14 @@ public sealed class DirectTcpFrame : IDisposable
                 return _payload;
             }
         }
+    }
+
+    internal DirectTcpFrame(DirectTcpConnection connection, object sync, ReadOnlySequence<byte> payload, byte[]? rented)
+    {
+        _connection = connection;
+        _sync = sync;
+        _payload = payload;
+        _rented = rented;
     }
 
     /// <summary>
@@ -75,6 +75,24 @@ public sealed class DirectTcpFrame : IDisposable
         }
     }
 
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_connection is null)
+                return;
+
+            var connection = _connection;
+            var rented = _rented;
+            _connection = null;
+            _payload = default;
+            _rented = null;
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented);
+            connection.ReleaseFrame();
+        }
+    }
+
     private Memory<byte> GetRentedMemory()
     {
         var length = (int)_payload.Length;
@@ -93,23 +111,5 @@ public sealed class DirectTcpFrame : IDisposable
             }
         }
         return _rented.AsMemory(0, length);
-    }
-
-    public void Dispose()
-    {
-        lock (_sync)
-        {
-            if (_connection is null)
-                return;
-
-            var connection = _connection;
-            var rented = _rented;
-            _connection = null;
-            _payload = default;
-            _rented = null;
-            if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented);
-            connection.ReleaseFrame();
-        }
     }
 }

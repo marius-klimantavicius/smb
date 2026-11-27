@@ -1,18 +1,167 @@
 namespace Smb.Kerberos;
 
-public sealed record PacDelegationInfo(string ProxyTarget, IReadOnlyList<string> Services);
-public sealed record PacDomainGroups(string DomainSid, IReadOnlyList<PacGroup> Groups);
-public sealed record PacDeviceInfo(uint UserId, uint PrimaryGroupId, string AccountDomainSid,
-    IReadOnlyList<PacGroup> AccountGroups, IReadOnlyList<PacExtraSid> ExtraSids, IReadOnlyList<PacDomainGroups> DomainGroups);
+public sealed record PacDelegationInfo
+{
+    public string ProxyTarget { get; init; }
+    public IReadOnlyList<string> Services { get; init; }
+
+    public PacDelegationInfo(string ProxyTarget, IReadOnlyList<string> Services)
+    {
+        this.ProxyTarget = ProxyTarget;
+        this.Services = Services;
+    }
+
+    public void Deconstruct(out string ProxyTarget, out IReadOnlyList<string> Services)
+    {
+        ProxyTarget = this.ProxyTarget;
+        Services = this.Services;
+    }
+}
+public sealed record PacDomainGroups
+{
+    public string DomainSid { get; init; }
+    public IReadOnlyList<PacGroup> Groups { get; init; }
+
+    public PacDomainGroups(string DomainSid, IReadOnlyList<PacGroup> Groups)
+    {
+        this.DomainSid = DomainSid;
+        this.Groups = Groups;
+    }
+
+    public void Deconstruct(out string DomainSid, out IReadOnlyList<PacGroup> Groups)
+    {
+        DomainSid = this.DomainSid;
+        Groups = this.Groups;
+    }
+}
+public sealed record PacDeviceInfo
+{
+    public uint UserId { get; init; }
+    public uint PrimaryGroupId { get; init; }
+    public string AccountDomainSid { get; init; }
+    public IReadOnlyList<PacGroup> AccountGroups { get; init; }
+    public IReadOnlyList<PacExtraSid> ExtraSids { get; init; }
+    public IReadOnlyList<PacDomainGroups> DomainGroups { get; init; }
+
+    public PacDeviceInfo(
+        uint UserId,
+        uint PrimaryGroupId,
+        string AccountDomainSid,
+        IReadOnlyList<PacGroup> AccountGroups,
+        IReadOnlyList<PacExtraSid> ExtraSids,
+        IReadOnlyList<PacDomainGroups> DomainGroups)
+    {
+        this.UserId = UserId;
+        this.PrimaryGroupId = PrimaryGroupId;
+        this.AccountDomainSid = AccountDomainSid;
+        this.AccountGroups = AccountGroups;
+        this.ExtraSids = ExtraSids;
+        this.DomainGroups = DomainGroups;
+    }
+
+    public void Deconstruct(
+        out uint UserId,
+        out uint PrimaryGroupId,
+        out string AccountDomainSid,
+        out IReadOnlyList<PacGroup> AccountGroups,
+        out IReadOnlyList<PacExtraSid> ExtraSids,
+        out IReadOnlyList<PacDomainGroups> DomainGroups)
+    {
+        UserId = this.UserId;
+        PrimaryGroupId = this.PrimaryGroupId;
+        AccountDomainSid = this.AccountDomainSid;
+        AccountGroups = this.AccountGroups;
+        ExtraSids = this.ExtraSids;
+        DomainGroups = this.DomainGroups;
+    }
+}
 
 public enum PacClaimType : ushort { Int64 = 1, UInt64 = 2, String = 3, Boolean = 6 }
 public enum PacClaimsCompression : ushort { None = 0, Lznt1 = 2, Xpress = 3, XpressHuffman = 4 }
 
-public sealed record PacClaim(string Id, PacClaimType Type, IReadOnlyList<object> Values);
-public sealed record PacClaimSource(ushort Type, IReadOnlyList<PacClaim> Claims);
-public sealed record PacClaims(PacClaimsCompression Compression, uint UncompressedSize,
-    IReadOnlyList<PacClaimSource> Sources, ushort MetadataReservedType, byte[] MetadataReserved,
-    ushort SetReservedType, byte[] SetReserved);
+public sealed record PacClaim
+{
+    public string Id { get; init; }
+    public PacClaimType Type { get; init; }
+    public IReadOnlyList<object> Values { get; init; }
+
+    public PacClaim(string Id, PacClaimType Type, IReadOnlyList<object> Values)
+    {
+        this.Id = Id;
+        this.Type = Type;
+        this.Values = Values;
+    }
+
+    public void Deconstruct(out string Id, out PacClaimType Type, out IReadOnlyList<object> Values)
+    {
+        Id = this.Id;
+        Type = this.Type;
+        Values = this.Values;
+    }
+}
+public sealed record PacClaimSource
+{
+    public ushort Type { get; init; }
+    public IReadOnlyList<PacClaim> Claims { get; init; }
+
+    public PacClaimSource(ushort Type, IReadOnlyList<PacClaim> Claims)
+    {
+        this.Type = Type;
+        this.Claims = Claims;
+    }
+
+    public void Deconstruct(out ushort Type, out IReadOnlyList<PacClaim> Claims)
+    {
+        Type = this.Type;
+        Claims = this.Claims;
+    }
+}
+public sealed record PacClaims
+{
+    public PacClaimsCompression Compression { get; init; }
+    public uint UncompressedSize { get; init; }
+    public IReadOnlyList<PacClaimSource> Sources { get; init; }
+    public ushort MetadataReservedType { get; init; }
+    public byte[] MetadataReserved { get; init; }
+    public ushort SetReservedType { get; init; }
+    public byte[] SetReserved { get; init; }
+
+    public PacClaims(
+        PacClaimsCompression Compression,
+        uint UncompressedSize,
+        IReadOnlyList<PacClaimSource> Sources,
+        ushort MetadataReservedType,
+        byte[] MetadataReserved,
+        ushort SetReservedType,
+        byte[] SetReserved)
+    {
+        this.Compression = Compression;
+        this.UncompressedSize = UncompressedSize;
+        this.Sources = Sources;
+        this.MetadataReservedType = MetadataReservedType;
+        this.MetadataReserved = MetadataReserved;
+        this.SetReservedType = SetReservedType;
+        this.SetReserved = SetReserved;
+    }
+
+    public void Deconstruct(
+        out PacClaimsCompression Compression,
+        out uint UncompressedSize,
+        out IReadOnlyList<PacClaimSource> Sources,
+        out ushort MetadataReservedType,
+        out byte[] MetadataReserved,
+        out ushort SetReservedType,
+        out byte[] SetReserved)
+    {
+        Compression = this.Compression;
+        UncompressedSize = this.UncompressedSize;
+        Sources = this.Sources;
+        MetadataReservedType = this.MetadataReservedType;
+        MetadataReserved = this.MetadataReserved;
+        SetReservedType = this.SetReservedType;
+        SetReserved = this.SetReserved;
+    }
+}
 
 public sealed partial class KerberosPac
 {

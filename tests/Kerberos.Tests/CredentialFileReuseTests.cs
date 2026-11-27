@@ -210,16 +210,25 @@ internal static class CredentialFileReuseTests
             throw new InvalidOperationException($"Credential file reuse check failed: {assertion}");
     }
 
-    private sealed class RecordingStream(int? partialCount = null, IOException? failure = null) : MemoryStream
+    private sealed class RecordingStream : MemoryStream
     {
+        private int? _partialCount;
+        private readonly IOException? _failure;
+
         public int Writes { get; private set; }
+
+        public RecordingStream(int? partialCount = null, IOException? failure = null)
+        {
+            _partialCount = partialCount;
+            _failure = failure;
+        }
 
         public override void Write(byte[] buffer, int offset, int count)
         {
             Writes++;
-            base.Write(buffer, offset, partialCount ?? count);
-            if (failure is not null)
-                throw failure;
+            base.Write(buffer, offset, _partialCount ?? count);
+            if (_failure is not null)
+                throw _failure;
         }
     }
 }

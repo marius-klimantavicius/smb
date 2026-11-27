@@ -10,7 +10,7 @@ public sealed partial class SmbFile
     public async ValueTask<SmbReadResult> ReadWithResultAsync(Memory<byte> buffer,
         CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(share.Context, cancellationToken);
+        using var scope = new CancellationScope(_share.Context, cancellationToken);
         try
         {
             (var count, var endOfFile) = await ReadCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true)
@@ -30,7 +30,7 @@ public sealed partial class SmbFile
         CancellationToken cancellationToken = default)
     {
         CheckCancellation("read", cancellationToken);
-        using var scope = new CancellationScope(share.Context, cancellationToken);
+        using var scope = new CancellationScope(_share.Context, cancellationToken);
         try
         {
             (var count, var endOfFile) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, scope.Context,
@@ -53,7 +53,7 @@ public sealed partial class SmbFile
     public async ValueTask<SmbWriteResult> WriteWithResultAsync(ReadOnlyMemory<byte> buffer,
         CancellationToken cancellationToken = default)
     {
-        using var scope = new CancellationScope(share.Context, cancellationToken);
+        using var scope = new CancellationScope(_share.Context, cancellationToken);
         try
         {
             return new SmbWriteResult(await WriteCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true, retryEmptyWrite: true)
@@ -71,7 +71,7 @@ public sealed partial class SmbFile
         CancellationToken cancellationToken = default)
     {
         CheckCancellation("write", cancellationToken);
-        using var scope = new CancellationScope(share.Context, cancellationToken);
+        using var scope = new CancellationScope(_share.Context, cancellationToken);
         try
         {
             return new SmbWriteResult(await WriteAtCoreAsync(buffer, offset, scope.Context, allowClosed: true, retryEmptyWrite: true)

@@ -11,17 +11,26 @@ public static class AuthenticationCallbacks
         return () => new LocalAuthentication(createAuthenticator(), onVerified);
     }
 
-    private sealed class LocalAuthentication(IAuthenticator authenticator,
-        Func<Identity, CancellationToken, ValueTask<Identity>> onVerified) : IAuthenticator
+    private sealed class LocalAuthentication : IAuthenticator
     {
+        private readonly IAuthenticator _authenticator;
+        private readonly Func<Identity, CancellationToken, ValueTask<Identity>> _onVerified;
+
+        public LocalAuthentication(IAuthenticator authenticator,
+            Func<Identity, CancellationToken, ValueTask<Identity>> onVerified)
+        {
+            _authenticator = authenticator;
+            _onVerified = onVerified;
+        }
+
         public async ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
         {
-            var result = await authenticator.AcceptAsync(token, cancellationToken).ConfigureAwait(false);
+            var result = await _authenticator.AcceptAsync(token, cancellationToken).ConfigureAwait(false);
             if (result.Identity is null || result.SessionKey is not { Length: > 0 })
                 return result;
 
             cancellationToken.ThrowIfCancellationRequested();
-            var identity = await onVerified(result.Identity, cancellationToken).ConfigureAwait(false);
+            var identity = await _onVerified(result.Identity, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (identity is null)
                 throw new LogonFailedException();

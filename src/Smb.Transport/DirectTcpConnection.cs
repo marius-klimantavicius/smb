@@ -43,6 +43,9 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private Task? _disposeTask;
     private Exception? _writeError;
 
+    public Stream? UnderlyingStream { get; }
+    public Socket? UnderlyingSocket { get; }
+
     /// <summary>Creates a connection from pipes. By default disposal completes both pipes.</summary>
     public DirectTcpConnection(PipeReader input, PipeWriter output, DirectTcpRole role, bool leaveOpen = false)
     {
@@ -95,9 +98,6 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         _splitStreamWrites = stream.GetType() != typeof(NetworkStream);
     }
 
-    public Stream? UnderlyingStream { get; }
-    public Socket? UnderlyingSocket { get; }
-
     /// <summary>Reads and leases one frame, including an empty frame.</summary>
     /// <exception cref="DirectTcpEndOfStreamException">The input ended before the first byte of the current header or body.</exception>
     /// <exception cref="EndOfStreamException">The input ended after a partial header or a partial body.</exception>
@@ -127,12 +127,116 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     public ValueTask<int> ReadMessageIntoAsync(Memory<byte> destination, CancellationToken cancellationToken = default)
         => ReadMessageCoreAsync(required: true, destination, static (_, length) => length, cancellationToken);
 
+    /// <inheritdoc cref="WriteMessageAsync(ReadOnlySequence{byte}, CancellationToken)"/>
+    public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+        => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
+
+    /// <summary>Writes one frame and returns the number of bytes sent, including the header.</summary>
+    /// <remarks>A split stream write sends each nonempty body segment separately. A client frame with an
+    /// empty body still calls a caller-supplied stream that receives split writes.</remarks>
+    /// <exception cref="FrameTooLargeException">
+    /// The server payload exceeds <see cref="ServerMaximumMessageLength"/>. No bytes are written.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">The client payload exceeds <see cref="MaximumWirePayloadLength"/>.</exception>
+    public async ValueTask<int> WriteMessageAsync(ReadOnlySequence<byte> payload, CancellationToken cancellationToken = default)
+    {
+        using var operation = LinkCancellation(ref cancellationToken);
+        var maximumLength = _role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
+        if (payload.Length > maximumLength)
+        {
+            if (_role == DirectTcpRole.Server)
+                throw new FrameTooLargeException(nameof(payload), payload.Length);
+
+            throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, "max transport size exceeds");
+        }
+        if (payload.IsEmpty && _role == DirectTcpRole.Server)
+            throw new ArgumentException("transport: cannot write empty frame", nameof(payload));
+
+        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_writeError is not null)
+                throw new IOException("The previous frame write was interrupted.");
+
+            cancellationToken.ThrowIfCancellationRequested();
+            // The frame budget includes the SMB and Direct-TCP headers as well as the file data.
+            var smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server
+                ? SmallServerSocketFrameSize - HeaderLength
+                : SmallSocketPayloadSize;
+            var directStreamWrite = UnderlyingStream is not null && (_splitStreamWrites || payload.Length > smallWriteSize);
+            var part = "header";
+            try
+            {
+                if (directStreamWrite)
+                {
+                    BufferHeader(payload.Length, default);
+                    CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
+                    part = "body";
+                    // StreamPipeWriter sends each memory directly without an intermediate copy.
+                    if (payload.IsEmpty)
+                        await UnderlyingStream!.WriteAsync(ReadOnlyMemory<byte>.Empty, cancellationToken).ConfigureAwait(false);
+                    foreach (var segment in payload)
+                    {
+                        if (!segment.IsEmpty)
+                            CheckFlush(await _output.WriteAsync(segment, cancellationToken).ConfigureAwait(false), cancellationToken);
+                    }
+                }
+                else
+                {
+                    var firstCount = (int)Math.Min(payload.Length, WriteChunkSize - HeaderLength);
+                    BufferHeader(payload.Length, payload.Slice(0, firstCount));
+                    CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
+                    part = "body";
+                    var remaining = payload.Slice(firstCount);
+                    while (!remaining.IsEmpty)
+                    {
+                        var count = (int)Math.Min(remaining.Length, WriteChunkSize);
+                        remaining.Slice(0, count).CopyTo(_output.GetSpan(count));
+                        _output.Advance(count);
+                        remaining = remaining.Slice(count);
+                        CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                _writeError = error;
+                if (_role == DirectTcpRole.Server && error is IOException)
+                    throw new IOException($"transport: write frame {part}: {error.Message}", error);
+                throw;
+            }
+
+            return HeaderLength + (int)payload.Length;
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        lock (_disposeLock)
+            return new ValueTask(_disposeTask ??= DisposeCoreAsync());
+    }
+
     // The SMB client wraps the Go EOF sentinels in its own transport error. A frame ending
     // here must remain distinguishable from an exception thrown by a caller-supplied stream.
     internal ValueTask<DirectTcpFrame> ReadRequiredMessageAsync(CancellationToken cancellationToken,
         Func<bool, Exception> createEndOfStreamError) =>
         ReadMessageCoreAsync(required: true, destination: null, static (frame, _) => frame!,
             cancellationToken, createEndOfStreamError);
+
+    // Called with the frame lock held by DirectTcpFrame or DisposeCoreAsync.
+    internal void ReleaseFrame()
+    {
+        _frame = null;
+        if (_frameEnd is { } end)
+        {
+            _frameEnd = null;
+            _input.AdvanceTo(end, end);
+        }
+    }
 
     private ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken)
         => ReadMessageCoreAsync(required, destination: null, static (frame, _) => frame, cancellationToken);
@@ -290,99 +394,6 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
     private ArgumentException DestinationTooSmall() => new ArgumentException($"The destination must have room for the {_bodyLength}-byte payload.", "destination");
 
-    /// <inheritdoc cref="WriteMessageAsync(ReadOnlySequence{byte}, CancellationToken)"/>
-    public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
-        => WriteMessageAsync(new ReadOnlySequence<byte>(payload), cancellationToken);
-
-    /// <summary>Writes one frame and returns the number of bytes sent, including the header.</summary>
-    /// <remarks>A split stream write sends each nonempty body segment separately. A client frame with an
-    /// empty body still calls a caller-supplied stream that receives split writes.</remarks>
-    /// <exception cref="FrameTooLargeException">
-    /// The server payload exceeds <see cref="ServerMaximumMessageLength"/>. No bytes are written.
-    /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">The client payload exceeds <see cref="MaximumWirePayloadLength"/>.</exception>
-    public async ValueTask<int> WriteMessageAsync(ReadOnlySequence<byte> payload, CancellationToken cancellationToken = default)
-    {
-        using var operation = LinkCancellation(ref cancellationToken);
-        var maximumLength = _role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
-        if (payload.Length > maximumLength)
-        {
-            if (_role == DirectTcpRole.Server)
-                throw new FrameTooLargeException(nameof(payload), payload.Length);
-
-            throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, "max transport size exceeds");
-        }
-        if (payload.IsEmpty && _role == DirectTcpRole.Server)
-            throw new ArgumentException("transport: cannot write empty frame", nameof(payload));
-
-        await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (_writeError is not null)
-                throw new IOException("The previous frame write was interrupted.");
-
-            cancellationToken.ThrowIfCancellationRequested();
-            // The frame budget includes the SMB and Direct-TCP headers as well as the file data.
-            var smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server
-                ? SmallServerSocketFrameSize - HeaderLength
-                : SmallSocketPayloadSize;
-            var directStreamWrite = UnderlyingStream is not null && (_splitStreamWrites || payload.Length > smallWriteSize);
-            var part = "header";
-            try
-            {
-                if (directStreamWrite)
-                {
-                    BufferHeader(payload.Length, default);
-                    CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
-                    part = "body";
-                    // StreamPipeWriter sends each memory directly without an intermediate copy.
-                    if (payload.IsEmpty)
-                        await UnderlyingStream!.WriteAsync(ReadOnlyMemory<byte>.Empty, cancellationToken).ConfigureAwait(false);
-                    foreach (var segment in payload)
-                    {
-                        if (!segment.IsEmpty)
-                            CheckFlush(await _output.WriteAsync(segment, cancellationToken).ConfigureAwait(false), cancellationToken);
-                    }
-                }
-                else
-                {
-                    var firstCount = (int)Math.Min(payload.Length, WriteChunkSize - HeaderLength);
-                    BufferHeader(payload.Length, payload.Slice(0, firstCount));
-                    CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
-                    part = "body";
-                    var remaining = payload.Slice(firstCount);
-                    while (!remaining.IsEmpty)
-                    {
-                        var count = (int)Math.Min(remaining.Length, WriteChunkSize);
-                        remaining.Slice(0, count).CopyTo(_output.GetSpan(count));
-                        _output.Advance(count);
-                        remaining = remaining.Slice(count);
-                        CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
-                    }
-                }
-            }
-            catch (Exception error)
-            {
-                _writeError = error;
-                if (_role == DirectTcpRole.Server && error is IOException)
-                    throw new IOException($"transport: write frame {part}: {error.Message}", error);
-                throw;
-            }
-
-            return HeaderLength + (int)payload.Length;
-        }
-        finally
-        {
-            _writeGate.Release();
-        }
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        lock (_disposeLock)
-            return new ValueTask(_disposeTask ??= DisposeCoreAsync());
-    }
-
     private async Task DisposeCoreAsync()
     {
         await _closing.CancelAsync().ConfigureAwait(false);
@@ -448,17 +459,6 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         }
     }
 
-    // Called with the frame lock held by DirectTcpFrame or DisposeCoreAsync.
-    internal void ReleaseFrame()
-    {
-        _frame = null;
-        if (_frameEnd is { } end)
-        {
-            _frameEnd = null;
-            _input.AdvanceTo(end, end);
-        }
-    }
-
     private void EnsurePartialBuffer(int needed)
     {
         if (_body is null)
@@ -502,19 +502,26 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         : throw new ArgumentOutOfRangeException(nameof(role));
 
     // StreamPipeReader's buffer size is a minimum rental size, so it cannot enforce a frame boundary.
-    private sealed class FrameBoundedReadStream(Stream source) : Stream
+    private sealed class FrameBoundedReadStream : Stream
     {
+        private readonly Stream _source;
+
         public int ReadLimit { get; set; }
-        public override bool CanRead => source.CanRead;
+        public override bool CanRead => _source.CanRead;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
 
-        public override int Read(byte[] buffer, int offset, int count) => source.Read(buffer, offset, Math.Min(ReadLimit, count));
+        public FrameBoundedReadStream(Stream source)
+        {
+            _source = source;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => _source.Read(buffer, offset, Math.Min(ReadLimit, count));
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            source.ReadAsync(buffer[..Math.Min(ReadLimit, buffer.Length)], cancellationToken);
+            _source.ReadAsync(buffer[..Math.Min(ReadLimit, buffer.Length)], cancellationToken);
 
         public override void Flush() => throw new NotSupportedException();
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();

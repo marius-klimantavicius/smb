@@ -7,7 +7,23 @@ public enum GoCredentialAttributeKind
     Array, Slice, Structure, Map, Time, Opaque
 }
 
-public sealed record GoCredentialAttributeField(string Name, GoCredentialAttributeType Type);
+public sealed record GoCredentialAttributeField
+{
+    public string Name { get; init; }
+    public GoCredentialAttributeType Type { get; init; }
+
+    public GoCredentialAttributeField(string Name, GoCredentialAttributeType Type)
+    {
+        this.Name = Name;
+        this.Type = Type;
+    }
+
+    public void Deconstruct(out string Name, out GoCredentialAttributeType Type)
+    {
+        Name = this.Name;
+        Type = this.Type;
+    }
+}
 
 /// <summary>A Go gob wire schema. Registered interface names are carried by <see cref="GoCredentialAttribute"/>.</summary>
 public sealed class GoCredentialAttributeType
@@ -22,12 +38,6 @@ public sealed class GoCredentialAttributeType
     public static GoCredentialAttributeType Interface { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.Interface);
     public static GoCredentialAttributeType Time { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.Time, "Time");
 
-    internal GoCredentialAttributeType(GoCredentialAttributeKind kind, string wireName = "")
-    {
-        Kind = kind;
-        WireName = wireName ?? throw new ArgumentNullException(nameof(wireName));
-    }
-
     internal int ExternalWireType { get; init; }
 
     public GoCredentialAttributeKind Kind { get; }
@@ -36,6 +46,12 @@ public sealed class GoCredentialAttributeType
     public GoCredentialAttributeType? ElementType { get; internal set; }
     public int ArrayLength { get; internal set; }
     public IReadOnlyList<GoCredentialAttributeField> Fields { get; internal set; } = [];
+
+    internal GoCredentialAttributeType(GoCredentialAttributeKind kind, string wireName = "")
+    {
+        Kind = kind;
+        WireName = wireName ?? throw new ArgumentNullException(nameof(wireName));
+    }
 
     public static GoCredentialAttributeType Array(string wireName, GoCredentialAttributeType elementType, int length)
     {
@@ -76,20 +92,30 @@ public sealed class GoCredentialAttributeType
 /// and maps take IReadOnlyList&lt;KeyValuePair&lt;object?, object?&gt;&gt;. Interface fields
 /// and elements contain another GoCredentialAttribute or null.
 /// </remarks>
-public sealed record GoCredentialAttribute(string RegistrationName, GoCredentialAttributeType Type, object Value);
+public sealed record GoCredentialAttribute
+{
+    public string RegistrationName { get; init; }
+    public GoCredentialAttributeType Type { get; init; }
+    public object Value { get; init; }
+
+    public GoCredentialAttribute(string RegistrationName, GoCredentialAttributeType Type, object Value)
+    {
+        this.RegistrationName = RegistrationName;
+        this.Type = Type;
+        this.Value = Value;
+    }
+
+    public void Deconstruct(out string RegistrationName, out GoCredentialAttributeType Type, out object Value)
+    {
+        RegistrationName = this.RegistrationName;
+        Type = this.Type;
+        Value = this.Value;
+    }
+}
 
 /// <summary>A registered Go time.Time value with its original gob precision and offset.</summary>
 public sealed class GoCredentialTime
 {
-    internal GoCredentialTime(long seconds, int nanosecond, int offsetSeconds, DateTimeOffset? timestamp, ReadOnlyMemory<byte> payload)
-    {
-        Seconds = seconds;
-        Nanosecond = nanosecond;
-        OffsetSeconds = offsetSeconds;
-        Timestamp = timestamp;
-        Payload = payload;
-    }
-
     /// <summary>Whole seconds since 0001-01-01 at 00:00 UTC.</summary>
     public long Seconds { get; }
     public int Nanosecond { get; }
@@ -100,4 +126,13 @@ public sealed class GoCredentialTime
     public DateTimeOffset? Timestamp { get; }
 
     internal ReadOnlyMemory<byte> Payload { get; }
+
+    internal GoCredentialTime(long seconds, int nanosecond, int offsetSeconds, DateTimeOffset? timestamp, ReadOnlyMemory<byte> payload)
+    {
+        Seconds = seconds;
+        Nanosecond = nanosecond;
+        OffsetSeconds = offsetSeconds;
+        Timestamp = timestamp;
+        Payload = payload;
+    }
 }

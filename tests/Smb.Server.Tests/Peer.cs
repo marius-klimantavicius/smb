@@ -11,14 +11,22 @@ using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
-internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = null) : IAsyncDisposable
+internal sealed class Peer : IAsyncDisposable
 {
-    private readonly CancellationTokenSource timeout = new CancellationTokenSource(lifetime ?? TimeSpan.FromSeconds(8));
-    private ulong messageId;
+    private readonly DirectTcpConnection _transport;
+
+    private readonly CancellationTokenSource _timeout;
+    private ulong _messageId;
 
     public ulong SessionId { get; set; }
     public uint TreeId { get; set; }
     public SmbSigner? Signer { get; set; }
+
+    public Peer(DirectTcpConnection transport, TimeSpan? lifetime = null)
+    {
+        _transport = transport;
+        _timeout = new CancellationTokenSource(lifetime ?? TimeSpan.FromSeconds(8));
+    }
 
     public static Task<Peer> ConnectAsync(SmbServer server, TimeSpan? lifetime = null) =>
         ConnectAsync(server.LocalEndPoint ?? throw new InvalidOperationException("Server is unavailable."), lifetime);
@@ -65,7 +73,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         packet[4] = 0x72;
         WriteUInt16LittleEndian(packet.AsSpan(33), (ushort)offers.Length);
         offers.CopyTo(packet, 35);
-        messageId++;
+        _messageId++;
         return WritePacketAsync(packet);
     }
 
@@ -361,7 +369,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     {
         var header = Header.Create(command);
         header.Flags = flags;
-        header.MessageId = requestId ?? messageId++;
+        header.MessageId = requestId ?? _messageId++;
         header.SessionId = SessionId;
         header.TreeId = TreeId;
         header.Credit = 1;
@@ -387,12 +395,12 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public async Task WritePacketAsync(byte[] packet)
     {
-        await transport.WriteMessageAsync(packet, timeout.Token);
+        await _transport.WriteMessageAsync(packet, _timeout.Token);
     }
 
     public async Task<byte[]> ReceivePacketAsync()
     {
-        using var frame = await transport.ReadMessageAsync(timeout.Token)
+        using var frame = await _transport.ReadMessageAsync(_timeout.Token)
             ?? throw new EndOfStreamException("The server closed the connection.");
         return frame.Payload.ToArray();
     }
@@ -407,6 +415,13 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         return new Reply(header, packet);
     }
 
+    public async ValueTask DisposeAsync()
+    {
+        Signer?.Dispose();
+        await _transport.DisposeAsync();
+        _timeout.Dispose();
+    }
+
     private async Task<Reply> ReceiveExpectedAsync(ushort command, uint expectedStatus)
     {
         var reply = await ReceiveAsync();
@@ -416,15 +431,23 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         return reply;
     }
 
-    public async ValueTask DisposeAsync()
+    public sealed record Reply
     {
-        Signer?.Dispose();
-        await transport.DisposeAsync();
-        timeout.Dispose();
-    }
+        public Header Header { get; init; }
+        public byte[] Packet { get; init; }
 
-    public sealed record Reply(Header Header, byte[] Packet)
-    {
         public ReadOnlySpan<byte> Body => Packet.AsSpan(HeaderSize);
+
+        public Reply(Header Header, byte[] Packet)
+        {
+            this.Header = Header;
+            this.Packet = Packet;
+        }
+
+        public void Deconstruct(out Header Header, out byte[] Packet)
+        {
+            Header = this.Header;
+            Packet = this.Packet;
+        }
     }
 }

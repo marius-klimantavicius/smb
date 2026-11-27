@@ -18,14 +18,14 @@ public readonly record struct GssOidName
     public const string OIDSPNEGO = "SPNEGO";
     public const string OIDGSSIAKerb = "GSSIAKerb";
 
-    private readonly string? value;
+    private readonly string? _value;
 
-    public GssOidName(string? value) => this.value = value is "" ? null : value;
+    public string Value => _value ?? string.Empty;
 
-    public string Value => value ?? string.Empty;
+    public GssOidName(string? value) => _value = value is "" ? null : value;
 
     /// <summary>Returns the dotted OID, or an empty string for an unrecognized name.</summary>
-    public string ToOid() => value switch
+    public string ToOid() => _value switch
     {
         OIDKRB5 => Spnego.KerberosOid,
         OIDMSLegacyKRB5 => Spnego.MicrosoftKerberosOid,
@@ -110,13 +110,44 @@ public interface IGssMechanism
         => throw new NotSupportedException("This GSS mechanism does not support unwrapping messages.");
 }
 
-public sealed record GssInitiatorContext(IGssContextToken Token, EncryptionKey SessionKey);
-
-public sealed record GssContextResult(GssStatus Status, string? Message = null)
+public sealed record GssInitiatorContext
 {
+    public IGssContextToken Token { get; init; }
+    public EncryptionKey SessionKey { get; init; }
+
+    public GssInitiatorContext(IGssContextToken Token, EncryptionKey SessionKey)
+    {
+        this.Token = Token;
+        this.SessionKey = SessionKey;
+    }
+
+    public void Deconstruct(out IGssContextToken Token, out EncryptionKey SessionKey)
+    {
+        Token = this.Token;
+        SessionKey = this.SessionKey;
+    }
+}
+
+public sealed record GssContextResult
+{
+    public GssStatus Status { get; init; }
+    public string? Message { get; init; }
+
     public KerberosAcceptance? Context { get; init; }
     public KerberosErrorMessage? ProtocolError { get; init; }
     public bool IsAuthenticated => Status == GssStatus.Complete && Context is not null;
+
+    public GssContextResult(GssStatus Status, string? Message = null)
+    {
+        this.Status = Status;
+        this.Message = Message;
+    }
+
+    public void Deconstruct(out GssStatus Status, out string? Message)
+    {
+        Status = this.Status;
+        Message = this.Message;
+    }
 
     public override string ToString() => Status.GetDescription(Message);
 }

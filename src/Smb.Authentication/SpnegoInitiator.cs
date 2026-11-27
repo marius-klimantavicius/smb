@@ -2,60 +2,60 @@ namespace Smb.Authentication;
 
 public sealed class SpnegoInitiator : IAuthenticationInitiator
 {
-    private readonly IAuthenticationInitiator mechanism;
-    private readonly string[] mechanismList;
-    private int stage;
+    private readonly IAuthenticationInitiator _mechanism;
+    private readonly string[] _mechanismList;
+    private int _stage;
+
+    public string MechanismOid => SpnegoToken.SpnegoOid;
+    public byte[]? SessionKey => _mechanism.SessionKey;
 
     public SpnegoInitiator(IAuthenticationInitiator mechanism)
     {
         ArgumentNullException.ThrowIfNull(mechanism);
-        this.mechanism = mechanism;
-        mechanismList = [mechanism.MechanismOid];
+        _mechanism = mechanism;
+        _mechanismList = [mechanism.MechanismOid];
     }
-
-    public string MechanismOid => SpnegoToken.SpnegoOid;
-    public byte[]? SessionKey => mechanism.SessionKey;
 
     public byte[] Negotiate()
     {
-        if (stage != 0)
+        if (_stage != 0)
             throw new InvalidOperationException("The SPNEGO exchange has already started.");
 
-        var token = SpnegoToken.EncodeInitial(mechanismList, mechanism.Negotiate());
-        stage = 1;
+        var token = SpnegoToken.EncodeInitial(_mechanismList, _mechanism.Negotiate());
+        _stage = 1;
         return token;
     }
 
     public byte[] Authenticate(ReadOnlySpan<byte> challenge)
     {
-        if (stage != 1)
+        if (_stage != 1)
             throw new InvalidOperationException("The SPNEGO exchange is not awaiting a challenge.");
 
         var response = SpnegoToken.DecodeResponse(challenge.ToArray());
         if (response.State == SpnegoState.Reject)
             throw new LogonFailedException();
         if (response.State == SpnegoState.AcceptCompleted ||
-            response.Mechanism != mechanism.MechanismOid ||
+            response.Mechanism != _mechanism.MechanismOid ||
             response.Token is not { Length: > 0 })
         {
             throw new AuthenticationException("spnego: invalid challenge or unsupported mechanism");
         }
 
-        var token = mechanism.Authenticate(response.Token);
-        var mic = mechanism.ComputeMic(SpnegoToken.EncodeMechanismList(mechanismList));
+        var token = _mechanism.Authenticate(response.Token);
+        var mic = _mechanism.ComputeMic(SpnegoToken.EncodeMechanismList(_mechanismList));
         var reply = SpnegoToken.EncodeResponse(SpnegoState.AcceptIncomplete, mechanismToken: token, mechanismListMic: mic);
-        stage = 2;
+        _stage = 2;
         return reply;
     }
 
     public void Complete(ReadOnlySpan<byte> finalToken)
     {
-        if (stage != 2)
+        if (_stage != 2)
             throw new InvalidOperationException("The SPNEGO exchange is not awaiting completion.");
 
         if (finalToken.IsEmpty)
         {
-            mechanism.Complete(default);
+            _mechanism.Complete(default);
         }
         else
         {
@@ -63,14 +63,14 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
             if (response.State == SpnegoState.Reject)
                 throw new LogonFailedException();
             if (response.State is SpnegoState.AcceptIncomplete or SpnegoState.RequestMic ||
-                (response.Mechanism is not null && response.Mechanism != mechanism.MechanismOid))
+                (response.Mechanism is not null && response.Mechanism != _mechanism.MechanismOid))
             {
                 throw new AuthenticationException("spnego: invalid completion");
             }
-            mechanism.Complete(response.Token);
+            _mechanism.Complete(response.Token);
         }
-        stage = 3;
+        _stage = 3;
     }
 
-    public byte[]? ComputeMic(ReadOnlySpan<byte> message) => mechanism.ComputeMic(message);
+    public byte[]? ComputeMic(ReadOnlySpan<byte> message) => _mechanism.ComputeMic(message);
 }

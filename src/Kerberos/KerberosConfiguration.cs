@@ -21,6 +21,16 @@ public sealed record KerberosLibraryDefaults
     });
     private static readonly (string Id, string Home) CurrentUser = GetCurrentUser();
 
+    private static readonly HashSet<string> WeakEncryptionTypeNames = new HashSet<string>(WeakEncryptionTypes.Split(' '), StringComparer.Ordinal);
+
+    private readonly bool _hasServiceTicketEncryptionTypeIds;
+    private readonly bool _hasInitialTicketEncryptionTypeIds;
+    private readonly bool _hasPermittedEncryptionTypeIds;
+
+    private long? ClockSkewNanoseconds { get; init; }
+    private long? RenewLifetimeNanoseconds { get; init; }
+    private long? TicketLifetimeNanoseconds { get; init; }
+
     public bool AllowWeakCrypto { get; init; }
     public bool Canonicalize { get; init; }
     public int CredentialCacheType { get; init; } = 4;
@@ -40,19 +50,15 @@ public sealed record KerberosLibraryDefaults
     public IReadOnlyList<string> DefaultInitialTicketEncryptionTypes { get; init; } = DefaultTypes;
     public IReadOnlyList<string> PermittedEncryptionTypes { get; init; } = DefaultTypes;
 
-    private readonly bool hasServiceTicketEncryptionTypeIds;
-    private readonly bool hasInitialTicketEncryptionTypeIds;
-    private readonly bool hasPermittedEncryptionTypeIds;
-
     /// <summary>Gets the service ticket encryption type IDs in preference order.</summary>
     /// <remarks>By default the IDs follow the corresponding names. An explicit value, including null or an empty list, is independent of the names.</remarks>
     public IReadOnlyList<EncryptionType>? DefaultServiceTicketEncryptionTypeIds
     {
-        get => hasServiceTicketEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(DefaultServiceTicketEncryptionTypes);
+        get => _hasServiceTicketEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(DefaultServiceTicketEncryptionTypes);
         init
         {
             field = SnapshotEncryptionTypeIds(value);
-            hasServiceTicketEncryptionTypeIds = true;
+            _hasServiceTicketEncryptionTypeIds = true;
         }
     }
 
@@ -60,11 +66,11 @@ public sealed record KerberosLibraryDefaults
     /// <remarks>By default the IDs follow the corresponding names. An explicit value, including null or an empty list, is independent of the names.</remarks>
     public IReadOnlyList<EncryptionType>? DefaultInitialTicketEncryptionTypeIds
     {
-        get => hasInitialTicketEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(DefaultInitialTicketEncryptionTypes);
+        get => _hasInitialTicketEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(DefaultInitialTicketEncryptionTypes);
         init
         {
             field = SnapshotEncryptionTypeIds(value);
-            hasInitialTicketEncryptionTypeIds = true;
+            _hasInitialTicketEncryptionTypeIds = true;
         }
     }
 
@@ -72,11 +78,11 @@ public sealed record KerberosLibraryDefaults
     /// <remarks>By default the IDs follow the corresponding names. An explicit value, including null or an empty list, is independent of the names.</remarks>
     public IReadOnlyList<EncryptionType>? PermittedEncryptionTypeIds
     {
-        get => hasPermittedEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(PermittedEncryptionTypes);
+        get => _hasPermittedEncryptionTypeIds ? field : ResolveConfigurationEncryptionTypeIds(PermittedEncryptionTypes);
         init
         {
             field = SnapshotEncryptionTypeIds(value);
-            hasPermittedEncryptionTypeIds = true;
+            _hasPermittedEncryptionTypeIds = true;
         }
     }
 
@@ -135,10 +141,6 @@ public sealed record KerberosLibraryDefaults
     } = TimeSpan.FromDays(1);
     public int UdpPreferenceLimit { get; init; } = 1465;
     public bool VerifyApplicationRequestNoFail { get; init; }
-
-    private long? ClockSkewNanoseconds { get; init; }
-    private long? RenewLifetimeNanoseconds { get; init; }
-    private long? TicketLifetimeNanoseconds { get; init; }
     internal int? KdcDefaultOptionByteCount { get; init; }
 
     // Exact durations can have a nonzero sign with zero whole ticks. For TimeSpan assignments, use the tick sign.
@@ -146,12 +148,6 @@ public sealed record KerberosLibraryDefaults
 
     internal TimeSpan TicketLifetimeForRequest => FloorLifetimeToTick(TicketLifetime, TicketLifetimeNanoseconds);
     internal TimeSpan RenewLifetimeForRequest => FloorLifetimeToTick(RenewLifetime, RenewLifetimeNanoseconds);
-
-    // Rounding down preserves the exact deadline's whole second when added to a tick-aligned clock.
-    private static TimeSpan FloorLifetimeToTick(TimeSpan lifetime, long? nanoseconds)
-        => nanoseconds is long exact && exact % TimeSpan.NanosecondsPerTick < 0
-            ? TimeSpan.FromTicks(lifetime.Ticks - 1)
-            : lifetime;
 
     /// <summary>Returns the exact clock skew in signed nanoseconds.</summary>
     /// <exception cref="OverflowException">The clock skew exceeds the signed 64-bit nanosecond range.</exception>
@@ -177,24 +173,9 @@ public sealed record KerberosLibraryDefaults
     public KerberosLibraryDefaults WithTicketLifetimeNanoseconds(long nanoseconds) =>
         this with { TicketLifetime = FromNanoseconds(nanoseconds), TicketLifetimeNanoseconds = nanoseconds };
 
-    internal static TimeSpan FromNanoseconds(long nanoseconds) => TimeSpan.FromTicks(nanoseconds / TimeSpan.NanosecondsPerTick);
-
-    private static long ToNanoseconds(TimeSpan duration) => checked(duration.Ticks * TimeSpan.NanosecondsPerTick);
-
     public IReadOnlyList<EncryptionType> GetInitialTicketTypes() => DefaultInitialTicketEncryptionTypeIds ?? [];
     public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => DefaultServiceTicketEncryptionTypeIds ?? [];
     public IReadOnlyList<EncryptionType> GetPermittedTypes() => PermittedEncryptionTypeIds ?? [];
-
-    private static readonly HashSet<string> WeakEncryptionTypeNames = new HashSet<string>(WeakEncryptionTypes.Split(' '), StringComparer.Ordinal);
-
-    private IReadOnlyList<EncryptionType>? ResolveConfigurationEncryptionTypeIds(IReadOnlyList<string> names)
-    {
-        var ids = ResolveEncryptionTypes(AllowWeakCrypto ? names : names.Where(name => !WeakEncryptionTypeNames.Contains(name)));
-        return ids.Count == 0 ? null : ids;
-    }
-
-    private static IReadOnlyList<EncryptionType>? SnapshotEncryptionTypeIds(IReadOnlyList<EncryptionType>? ids) =>
-        ids is null ? null : Array.AsReadOnly(ids.ToArray());
 
     public static IReadOnlyList<EncryptionType> ResolveEncryptionTypes(IEnumerable<string> names)
     {
@@ -207,6 +188,25 @@ public sealed record KerberosLibraryDefaults
         }
         return result.AsReadOnly();
     }
+
+    internal static TimeSpan FromNanoseconds(long nanoseconds) => TimeSpan.FromTicks(nanoseconds / TimeSpan.NanosecondsPerTick);
+
+    // Rounding down preserves the exact deadline's whole second when added to a tick-aligned clock.
+    private static TimeSpan FloorLifetimeToTick(TimeSpan lifetime, long? nanoseconds)
+        => nanoseconds is long exact && exact % TimeSpan.NanosecondsPerTick < 0
+            ? TimeSpan.FromTicks(lifetime.Ticks - 1)
+            : lifetime;
+
+    private static long ToNanoseconds(TimeSpan duration) => checked(duration.Ticks * TimeSpan.NanosecondsPerTick);
+
+    private IReadOnlyList<EncryptionType>? ResolveConfigurationEncryptionTypeIds(IReadOnlyList<string> names)
+    {
+        var ids = ResolveEncryptionTypes(AllowWeakCrypto ? names : names.Where(name => !WeakEncryptionTypeNames.Contains(name)));
+        return ids.Count == 0 ? null : ids;
+    }
+
+    private static IReadOnlyList<EncryptionType>? SnapshotEncryptionTypeIds(IReadOnlyList<EncryptionType>? ids) =>
+        ids is null ? null : Array.AsReadOnly(ids.ToArray());
 
     private static (string Id, string Home) GetCurrentUser()
     {
@@ -242,18 +242,20 @@ public sealed record KerberosLibraryDefaults
     }
 }
 
-public sealed record KerberosRealmConfiguration(string Name)
+public sealed record KerberosRealmConfiguration
 {
-    private EndpointOrder kdcs = EndpointOrder.Unspecified;
-    private EndpointOrder passwordServers = EndpointOrder.Unspecified;
+    private EndpointOrder _kdcs = EndpointOrder.Unspecified;
+    private EndpointOrder _passwordServers = EndpointOrder.Unspecified;
+
+    public string Name { get; init; }
 
     /// <summary>Gets the configured KDCs, or an empty list when unspecified.</summary>
     /// <remarks>Assign null for a null JSON value, or an empty list for an empty JSON array.</remarks>
     [AllowNull]
     public IReadOnlyList<string> Kdcs
     {
-        get => Volatile.Read(ref kdcs).Hosts;
-        init => kdcs = value is null ? EndpointOrder.Unspecified : new EndpointOrder(value);
+        get => Volatile.Read(ref _kdcs).Hosts;
+        init => _kdcs = value is null ? EndpointOrder.Unspecified : new EndpointOrder(value);
     }
 
     /// <summary>Gets the configured admin servers, or an empty list when unspecified.</summary>
@@ -270,8 +272,8 @@ public sealed record KerberosRealmConfiguration(string Name)
     [AllowNull]
     public IReadOnlyList<string> PasswordServers
     {
-        get => Volatile.Read(ref passwordServers).Hosts;
-        init => passwordServers = value is null ? EndpointOrder.Unspecified : new EndpointOrder(value);
+        get => Volatile.Read(ref _passwordServers).Hosts;
+        init => _passwordServers = value is null ? EndpointOrder.Unspecified : new EndpointOrder(value);
     }
 
     /// <summary>Gets the configured master KDCs, or an empty list when unspecified.</summary>
@@ -285,22 +287,32 @@ public sealed record KerberosRealmConfiguration(string Name)
 
     public string DefaultDomain { get; init; } = string.Empty;
 
-    internal IReadOnlyList<string>? KdcsForJson => Volatile.Read(ref kdcs).HostsForJson;
+    internal IReadOnlyList<string>? KdcsForJson => Volatile.Read(ref _kdcs).HostsForJson;
     internal IReadOnlyList<string>? AdminServersForJson { get; private init; }
-    internal IReadOnlyList<string>? PasswordServersForJson => Volatile.Read(ref passwordServers).HostsForJson;
+    internal IReadOnlyList<string>? PasswordServersForJson => Volatile.Read(ref _passwordServers).HostsForJson;
     internal IReadOnlyList<string>? MasterKdcsForJson { get; private init; }
 
     // The Go parser's fallback splits the admin server at its first colon, even for IPv6.
     internal IReadOnlyList<string>? ParsedPasswordServerHosts
     {
-        init => passwordServers = passwordServers with { RawHosts = value };
+        init => _passwordServers = _passwordServers with { RawHosts = value };
     }
 
-    internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref kdcs, static host => KerberosEndpoint.Parse(host.TrimEnd(), 88));
-    internal string[]? OrderKdcHosts() => OrderEndpoints(ref kdcs, static host => host);
+    public KerberosRealmConfiguration(string Name)
+    {
+        this.Name = Name;
+    }
+
+    public void Deconstruct(out string Name)
+    {
+        Name = this.Name;
+    }
+
+    internal KerberosEndpoint[]? OrderKdcs() => OrderEndpoints(ref _kdcs, static host => KerberosEndpoint.Parse(host.TrimEnd(), 88));
+    internal string[]? OrderKdcHosts() => OrderEndpoints(ref _kdcs, static host => host);
     internal KerberosEndpoint[]? OrderPasswordServers()
-        => OrderEndpoints(ref passwordServers, static host => KerberosEndpoint.Parse(host.TrimEnd(), 464));
-    internal string[]? OrderPasswordHosts() => OrderEndpoints(ref passwordServers, static host => host, useRawHosts: true);
+        => OrderEndpoints(ref _passwordServers, static host => KerberosEndpoint.Parse(host.TrimEnd(), 464));
+    internal string[]? OrderPasswordHosts() => OrderEndpoints(ref _passwordServers, static host => host, useRawHosts: true);
 
     private static T[]? OrderEndpoints<T>(ref EndpointOrder current, Func<string, T> mapHost, bool useRawHosts = false)
     {
@@ -332,12 +344,25 @@ public sealed record KerberosRealmConfiguration(string Name)
         return endpoints;
     }
 
-    private sealed record EndpointOrder(IReadOnlyList<string>? Source)
+    private sealed record EndpointOrder
     {
         internal static readonly EndpointOrder Unspecified = new EndpointOrder(Source: null);
-        internal IReadOnlyList<string> Hosts { get; init; } = Source is null ? [] : Array.AsReadOnly(Source.ToArray());
+
+        public IReadOnlyList<string>? Source { get; init; }
+        internal IReadOnlyList<string> Hosts { get; init; }
         internal IReadOnlyList<string>? RawHosts { get; init; }
         internal IReadOnlyList<string>? HostsForJson => Source is null ? null : RawHosts ?? Hosts;
+
+        public EndpointOrder(IReadOnlyList<string>? Source)
+        {
+            this.Source = Source;
+            this.Hosts = Source is null ? [] : Array.AsReadOnly(Source.ToArray());
+        }
+
+        public void Deconstruct(out IReadOnlyList<string>? Source)
+        {
+            Source = this.Source;
+        }
 
         // Lookups change the preference order while a realm may be in a hash collection.
         public bool Equals(EndpointOrder? other) => other is not null &&
@@ -349,12 +374,18 @@ public sealed record KerberosRealmConfiguration(string Name)
 
 public enum KerberosConfigurationError { Invalid, UnsupportedDirective }
 
-public sealed class KerberosConfigurationException(KerberosConfigurationError kind, string message, Exception? innerException = null)
-    : FormatException(message, innerException)
+public sealed class KerberosConfigurationException
+    : FormatException
 {
     internal const string InvalidPrefix = "invalid krb5 config ";
 
-    public KerberosConfigurationError Kind { get; } = kind;
+    public KerberosConfigurationError Kind { get; }
+
+    public KerberosConfigurationException(KerberosConfigurationError kind, string message, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Kind = kind;
+    }
 
     /// <summary>Creates an invalid configuration exception with the given message or invariant composite format.</summary>
     public static KerberosConfigurationException CreateInvalid(string format, params object?[] arguments) => new KerberosConfigurationException(KerberosConfigurationError.Invalid, InvalidPrefix + (arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments)));
@@ -365,19 +396,19 @@ public sealed partial record KerberosConfiguration
     private const int MaxScanLineBytes = 64 * 1024;
     private const string LegacyRealmWarning = "v4 configurations are not supported";
     private static readonly Regex DurationParts = new Regex(@"\G([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)", RegexOptions.CultureInvariant);
-    internal static JsonSerializerOptions JsonOptions { get; } = new JsonSerializerOptions { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
     private static readonly IReadOnlyDictionary<string, string> EmptyDomainRealms =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
 
-    private KerberosLibraryDefaults defaults = new KerberosLibraryDefaults();
-    private IReadOnlyList<KerberosRealmConfiguration>? realms;
-    private IReadOnlyDictionary<string, string>? domainRealms = EmptyDomainRealms;
+    private KerberosLibraryDefaults _defaults = new KerberosLibraryDefaults();
+    private IReadOnlyList<KerberosRealmConfiguration>? _realms;
+    private IReadOnlyDictionary<string, string>? _domainRealms = EmptyDomainRealms;
+    internal static JsonSerializerOptions JsonOptions { get; } = new JsonSerializerOptions { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
     public KerberosLibraryDefaults Defaults
     {
-        get => Volatile.Read(ref defaults);
-        init => defaults = value;
+        get => Volatile.Read(ref _defaults);
+        init => _defaults = value;
     }
 
     /// <summary>Gets the configured realms, using an empty list for a nil realm list.</summary>
@@ -385,8 +416,8 @@ public sealed partial record KerberosConfiguration
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public IReadOnlyList<KerberosRealmConfiguration> Realms
     {
-        get => Volatile.Read(ref realms) ?? [];
-        init => realms = value;
+        get => Volatile.Read(ref _realms) ?? [];
+        init => _realms = value;
     }
 
     /// <summary>Gets the host and domain mappings, using an empty dictionary for a nil map.</summary>
@@ -394,8 +425,8 @@ public sealed partial record KerberosConfiguration
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public IReadOnlyDictionary<string, string> DomainRealms
     {
-        get => Volatile.Read(ref domainRealms) ?? EmptyDomainRealms;
-        init => domainRealms = value;
+        get => Volatile.Read(ref _domainRealms) ?? EmptyDomainRealms;
+        init => _domainRealms = value;
     }
 
     public IReadOnlyList<KerberosEndpoint> DnsResolvers { get; init; } = [];
@@ -404,21 +435,21 @@ public sealed partial record KerberosConfiguration
     public void SetDefaults(KerberosLibraryDefaults defaults)
     {
         ArgumentNullException.ThrowIfNull(defaults);
-        Volatile.Write(ref this.defaults, defaults);
+        Volatile.Write(ref _defaults, defaults);
     }
 
     /// <summary>Replaces the realms on this configuration.</summary>
     /// <remarks>The read-only snapshot preserves order and duplicate names. Null serializes as null and an empty sequence as [].</remarks>
     public void SetRealms(IEnumerable<KerberosRealmConfiguration>? realms)
     {
-        Volatile.Write(ref this.realms, realms is null ? null : Array.AsReadOnly(realms.ToArray()));
+        Volatile.Write(ref _realms, realms is null ? null : Array.AsReadOnly(realms.ToArray()));
     }
 
     /// <summary>Replaces the host and domain mappings on this configuration.</summary>
     /// <remarks>The read-only snapshot uses verbatim keys with ordinal comparison. Null serializes as null and an empty sequence as {}.</remarks>
     public void SetDomainRealms(IEnumerable<KeyValuePair<string, string>>? mappings)
     {
-        Volatile.Write(ref domainRealms, mappings is null ? null :
+        Volatile.Write(ref _domainRealms, mappings is null ? null :
             new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(mappings, StringComparer.Ordinal)));
     }
 
@@ -433,7 +464,7 @@ public sealed partial record KerberosConfiguration
             current = Defaults;
             updated = current with { DefaultRealm = realm };
         }
-        while (!ReferenceEquals(Interlocked.CompareExchange(ref defaults, updated, current), current));
+        while (!ReferenceEquals(Interlocked.CompareExchange(ref _defaults, updated, current), current));
     }
 
     /// <summary>Adds or replaces a host or domain mapping on this configuration.</summary>
@@ -446,11 +477,11 @@ public sealed partial record KerberosConfiguration
         IReadOnlyDictionary<string, string> updated;
         do
         {
-            current = Volatile.Read(ref domainRealms);
+            current = Volatile.Read(ref _domainRealms);
             var entries = new Dictionary<string, string>(current ?? EmptyDomainRealms, StringComparer.Ordinal) { [hostOrDomain] = realm };
             updated = new ReadOnlyDictionary<string, string>(entries);
         }
-        while (Interlocked.CompareExchange(ref domainRealms, updated, current) != current);
+        while (Interlocked.CompareExchange(ref _domainRealms, updated, current) != current);
     }
 
     /// <summary>Replaces the realm at the specified zero-based index on this configuration.</summary>
@@ -469,7 +500,7 @@ public sealed partial record KerberosConfiguration
             entries[index] = realm;
             updated = Array.AsReadOnly(entries);
         }
-        while (Interlocked.CompareExchange(ref realms, updated, current) != current);
+        while (Interlocked.CompareExchange(ref _realms, updated, current) != current);
     }
 
     public static KerberosConfiguration Load(string path) => Load(path, out _);
@@ -527,6 +558,105 @@ public sealed partial record KerberosConfiguration
         ArgumentNullException.ThrowIfNull(tokens);
         return ParseCore(tokens, out warning);
     }
+
+    public string ResolveRealm(string hostname)
+    {
+        var mappings = DomainRealms;
+        if (hostname.EndsWith('.'))
+            hostname = hostname[..^1];
+        if (mappings.TryGetValue(hostname, out var exact))
+            return exact;
+        for (var index = hostname.IndexOf('.'); index >= 0; index = hostname.IndexOf('.', index + 1))
+            if (mappings.TryGetValue(hostname[index..], out var suffix))
+                return suffix;
+        return string.Empty;
+    }
+
+    /// <summary>Returns KDC strings in preference order, preserving their configured spelling.</summary>
+    /// <remarks>A null or empty realm uses the default realm. The last matching realm's KDCs take precedence over DNS.</remarks>
+    /// <exception cref="KerberosException">No KDCs are configured and DNS discovery is disabled or fails.</exception>
+    public async ValueTask<IReadOnlyList<string>> GetKdcHostsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
+    {
+        var defaults = Defaults;
+        realm = string.IsNullOrEmpty(realm) ? defaults.DefaultRealm : realm;
+        if (Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcHosts() is { } hosts)
+            return hosts;
+        if (!defaults.DnsLookupKdc)
+            throw new KerberosException(KerberosErrorCode.Generic, $"no KDCs defined in configuration for realm {realm}");
+        return await DnsServiceDiscovery.LookupHostsAsync("kerberos", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Returns password server strings in preference order, preserving their configured spelling.</summary>
+    /// <remarks>When DNS discovery is disabled, the first matching realm supplies password servers or admin hosts with port 464.</remarks>
+    /// <exception cref="KerberosException">DNS discovery fails or the selected configuration supplies no servers.</exception>
+    public async ValueTask<IReadOnlyList<string>> GetPasswordHostsAsync(string realm, bool tcp, CancellationToken cancellationToken = default)
+    {
+        if (Defaults.DnsLookupKdc)
+            return await DnsServiceDiscovery.LookupHostsAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
+
+        if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
+        {
+            if (configured.OrderPasswordHosts() is { } hosts)
+                return hosts;
+
+            List<string> adminHosts = [];
+            foreach (var endpoint in configured.AdminServers)
+                if (TryGetAdminHost(endpoint, out var host))
+                    adminHosts.Add(host.ToString() + ":464");
+            if (adminHosts.Count > 0)
+            {
+                var ordered = adminHosts.ToArray();
+                Random.Shared.Shuffle(ordered);
+                return ordered;
+            }
+        }
+
+        throw new KerberosException(KerberosErrorCode.Generic, $"no kpasswd or kadmin defined in configuration for realm {realm}");
+    }
+
+    public async ValueTask<IReadOnlyList<KerberosEndpoint>> GetKdcEndpointsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
+    {
+        realm = string.IsNullOrEmpty(realm) ? Defaults.DefaultRealm : realm;
+        if (Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcs() is { } endpoints)
+            return endpoints;
+        if (!Defaults.DnsLookupKdc)
+            throw new KerberosException(KerberosErrorCode.Generic, $"No KDCs defined for realm {realm}.");
+        var results = await DnsServiceDiscovery.LookupAsync("kerberos", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
+        if (results.Count == 0)
+            throw new KerberosException(KerberosErrorCode.Generic, $"No KDC SRV records were found for realm {realm}.");
+        return results;
+    }
+
+    public async ValueTask<IReadOnlyList<KerberosEndpoint>> GetPasswordEndpointsAsync(string realm, bool tcp, CancellationToken cancellationToken = default)
+    {
+        if (Defaults.DnsLookupKdc)
+        {
+            // The reference resolver reports both NODATA and NXDOMAIN as lookup failures.
+            return await DnsServiceDiscovery.LookupAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken,
+                requireRecords: true).ConfigureAwait(false);
+        }
+        if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
+        {
+            if (configured.OrderPasswordServers() is { } passwordEndpoints)
+                return passwordEndpoints;
+            List<KerberosEndpoint> adminEndpoints = [];
+            foreach (var endpoint in configured.AdminServers)
+            {
+                if (TryGetAdminHost(endpoint, out var host) && !host.IsEmpty)
+                    adminEndpoints.Add(new KerberosEndpoint(host.ToString(), 464));
+            }
+            if (adminEndpoints.Count > 0)
+            {
+                var ordered = adminEndpoints.ToArray();
+                Random.Shared.Shuffle(ordered);
+                return ordered;
+            }
+        }
+
+        throw new KerberosException(KerberosErrorCode.Generic, $"No password servers defined for realm {realm}.");
+    }
+
+    public static TimeSpan ParseDuration(string value) => KerberosLibraryDefaults.FromNanoseconds(ParseDurationNanoseconds(value));
 
     private static IEnumerable<string> ReadLines(TextReader reader, bool prependBom = false)
     {
@@ -736,61 +866,6 @@ public sealed partial record KerberosConfiguration
         return new KerberosConfigurationException(KerberosConfigurationError.Invalid, $"error processing {label} section: {message}", cause);
     }
 
-    public string ResolveRealm(string hostname)
-    {
-        var mappings = DomainRealms;
-        if (hostname.EndsWith('.'))
-            hostname = hostname[..^1];
-        if (mappings.TryGetValue(hostname, out var exact))
-            return exact;
-        for (var index = hostname.IndexOf('.'); index >= 0; index = hostname.IndexOf('.', index + 1))
-            if (mappings.TryGetValue(hostname[index..], out var suffix))
-                return suffix;
-        return string.Empty;
-    }
-
-    /// <summary>Returns KDC strings in preference order, preserving their configured spelling.</summary>
-    /// <remarks>A null or empty realm uses the default realm. The last matching realm's KDCs take precedence over DNS.</remarks>
-    /// <exception cref="KerberosException">No KDCs are configured and DNS discovery is disabled or fails.</exception>
-    public async ValueTask<IReadOnlyList<string>> GetKdcHostsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
-    {
-        var defaults = Defaults;
-        realm = string.IsNullOrEmpty(realm) ? defaults.DefaultRealm : realm;
-        if (Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcHosts() is { } hosts)
-            return hosts;
-        if (!defaults.DnsLookupKdc)
-            throw new KerberosException(KerberosErrorCode.Generic, $"no KDCs defined in configuration for realm {realm}");
-        return await DnsServiceDiscovery.LookupHostsAsync("kerberos", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Returns password server strings in preference order, preserving their configured spelling.</summary>
-    /// <remarks>When DNS discovery is disabled, the first matching realm supplies password servers or admin hosts with port 464.</remarks>
-    /// <exception cref="KerberosException">DNS discovery fails or the selected configuration supplies no servers.</exception>
-    public async ValueTask<IReadOnlyList<string>> GetPasswordHostsAsync(string realm, bool tcp, CancellationToken cancellationToken = default)
-    {
-        if (Defaults.DnsLookupKdc)
-            return await DnsServiceDiscovery.LookupHostsAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
-
-        if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
-        {
-            if (configured.OrderPasswordHosts() is { } hosts)
-                return hosts;
-
-            List<string> adminHosts = [];
-            foreach (var endpoint in configured.AdminServers)
-                if (TryGetAdminHost(endpoint, out var host))
-                    adminHosts.Add(host.ToString() + ":464");
-            if (adminHosts.Count > 0)
-            {
-                var ordered = adminHosts.ToArray();
-                Random.Shared.Shuffle(ordered);
-                return ordered;
-            }
-        }
-
-        throw new KerberosException(KerberosErrorCode.Generic, $"no kpasswd or kadmin defined in configuration for realm {realm}");
-    }
-
     // Match net.SplitHostPort's syntax, including empty host and port fields.
     private static bool TryGetAdminHost(ReadOnlySpan<char> endpoint, out ReadOnlySpan<char> host)
     {
@@ -805,48 +880,6 @@ public sealed partial record KerberosConfiguration
         else if (host.Contains(':'))
             return false;
         return host.IndexOfAny('[', ']') < 0;
-    }
-
-    public async ValueTask<IReadOnlyList<KerberosEndpoint>> GetKdcEndpointsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
-    {
-        realm = string.IsNullOrEmpty(realm) ? Defaults.DefaultRealm : realm;
-        if (Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcs() is { } endpoints)
-            return endpoints;
-        if (!Defaults.DnsLookupKdc)
-            throw new KerberosException(KerberosErrorCode.Generic, $"No KDCs defined for realm {realm}.");
-        var results = await DnsServiceDiscovery.LookupAsync("kerberos", tcp, realm, DnsResolvers, cancellationToken).ConfigureAwait(false);
-        if (results.Count == 0)
-            throw new KerberosException(KerberosErrorCode.Generic, $"No KDC SRV records were found for realm {realm}.");
-        return results;
-    }
-
-    public async ValueTask<IReadOnlyList<KerberosEndpoint>> GetPasswordEndpointsAsync(string realm, bool tcp, CancellationToken cancellationToken = default)
-    {
-        if (Defaults.DnsLookupKdc)
-        {
-            // The reference resolver reports both NODATA and NXDOMAIN as lookup failures.
-            return await DnsServiceDiscovery.LookupAsync("kpasswd", tcp, realm, DnsResolvers, cancellationToken,
-                requireRecords: true).ConfigureAwait(false);
-        }
-        if (Realms.FirstOrDefault(entry => entry.Name == realm) is { } configured)
-        {
-            if (configured.OrderPasswordServers() is { } passwordEndpoints)
-                return passwordEndpoints;
-            List<KerberosEndpoint> adminEndpoints = [];
-            foreach (var endpoint in configured.AdminServers)
-            {
-                if (TryGetAdminHost(endpoint, out var host) && !host.IsEmpty)
-                    adminEndpoints.Add(new KerberosEndpoint(host.ToString(), 464));
-            }
-            if (adminEndpoints.Count > 0)
-            {
-                var ordered = adminEndpoints.ToArray();
-                Random.Shared.Shuffle(ordered);
-                return ordered;
-            }
-        }
-
-        throw new KerberosException(KerberosErrorCode.Generic, $"No password servers defined for realm {realm}.");
     }
 
     private static KerberosRealmConfiguration ParseRealm(string name, List<(string Raw, string Trimmed)> lines, out bool hasLegacyDirective)
@@ -993,8 +1026,6 @@ public sealed partial record KerberosConfiguration
         var message = FormattableString.Invariant($"encoding/hex: invalid byte: U+{code:X4}");
         return GoText.IsPrintable(new Rune(code)) ? message + $" '{(char)code}'" : message;
     }
-
-    public static TimeSpan ParseDuration(string value) => KerberosLibraryDefaults.FromNanoseconds(ParseDurationNanoseconds(value));
 
     private static long ParseDurationNanoseconds(string value)
     {
@@ -1160,8 +1191,23 @@ public sealed partial record KerberosConfiguration
     }
 }
 
-public sealed record KerberosEndpoint(string Host, int Port)
+public sealed record KerberosEndpoint
 {
+    public string Host { get; init; }
+    public int Port { get; init; }
+
+    public KerberosEndpoint(string Host, int Port)
+    {
+        this.Host = Host;
+        this.Port = Port;
+    }
+
+    public void Deconstruct(out string Host, out int Port)
+    {
+        Host = this.Host;
+        Port = this.Port;
+    }
+
     public static KerberosEndpoint Parse(string endpoint, int defaultPort)
     {
         if (endpoint.Length == 0)
@@ -1184,9 +1230,9 @@ public sealed record KerberosEndpoint(string Host, int Port)
         return new KerberosEndpoint(endpoint[..colon], ParsePort(endpoint[(colon + 1)..]));
     }
 
+    public override string ToString() => Host.Contains(':') ? $"[{Host}]:{Port}" : $"{Host}:{Port}";
+
     private static int ParsePort(string port)
         => ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value != 0
             ? value : throw new FormatException($"Invalid Kerberos endpoint port {port}.");
-
-    public override string ToString() => Host.Contains(':') ? $"[{Host}]:{Port}" : $"{Host}:{Port}";
 }

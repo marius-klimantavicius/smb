@@ -110,23 +110,38 @@ internal static class TgsReferralTests
             throw new InvalidOperationException("The user-to-user referral must carry its verifying ticket and return the service ticket.");
     }
 
-    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    private sealed class ManualClock : TimeProvider
     {
-        public DateTimeOffset Now { get; set; } = now;
+        public DateTimeOffset Now { get; set; }
+
+        public ManualClock(DateTimeOffset now)
+        {
+            Now = now;
+        }
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class ReferralTransport(CredentialCacheEntry tgt, DateTimeOffset now) : IKdcTransport
+    private sealed class ReferralTransport : IKdcTransport
     {
-        internal ManualClock Clock { get; } = new ManualClock(now);
-        internal List<KdcRequest> Requests { get; } = [];
-        internal byte[] LastReply { get; private set; } = [];
+        private readonly CredentialCacheEntry _tgt;
+
+        internal ManualClock Clock { get; }
+        internal List<KdcRequest> Requests { get; }
+        internal byte[] LastReply { get; private set; }
+
+        public ReferralTransport(CredentialCacheEntry tgt, DateTimeOffset now)
+        {
+            _tgt = tgt;
+            Clock = new ManualClock(now);
+            Requests = [];
+            LastReply = [];
+        }
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var first = Requests.Count == 0;
-            var home = tgt.Client.Realm;
+            var home = _tgt.Client.Realm;
             var request = KdcRequest.Decode(encoded);
             if (Requests.Count >= 2 || request.Type != KdcRequestType.TicketGranting ||
                 realm != (first ? home : ReferralRealm) || request.Body.Realm != realm ||
@@ -135,11 +150,11 @@ internal static class TgsReferralTests
 
             var referral = new Ticket(5, home, new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{ReferralRealm}"),
                 new EncryptedData(ReferralKey.Type, 1, [1, 2, 3]));
-            var requestKey = first ? tgt.SessionKey : ReferralKey;
+            var requestKey = first ? _tgt.SessionKey : ReferralKey;
             var ap = ApplicationRequest.Decode(pa.Value);
             var authenticator = KerberosAuthenticator.Decode(KerberosCryptography.Decrypt(ap.Authenticator, requestKey, 7));
-            if (!ap.Ticket.Encode().AsSpan().SequenceEqual(first ? tgt.Ticket : referral.Encode()) ||
-                !authenticator.Client.Matches(tgt.Client.Principal) || authenticator.Realm != home ||
+            if (!ap.Ticket.Encode().AsSpan().SequenceEqual(first ? _tgt.Ticket : referral.Encode()) ||
+                !authenticator.Client.Matches(_tgt.Client.Principal) || authenticator.Realm != home ||
                 authenticator.Checksum is not { } checksum ||
                 !KerberosCryptography.VerifyChecksum(request.Body.Encode(), requestKey, 6, checksum))
                 throw new InvalidOperationException("The TGS request did not authenticate the transmitted body with the expected ticket.");
@@ -153,7 +168,7 @@ internal static class TgsReferralTests
                 ApplicationTag = 26,
                 Preauthentication = [new PreauthenticationData(16500, [first ? (byte)1 : (byte)2])]
             };
-            var reply = new KdcReply(request.Type, home, tgt.Client.Principal, issued,
+            var reply = new KdcReply(request.Type, home, _tgt.Client.Principal, issued,
                 KerberosCryptography.Encrypt(part.Encode(), requestKey, 8));
             if (first)
                 Clock.Now += ReferralDelay;

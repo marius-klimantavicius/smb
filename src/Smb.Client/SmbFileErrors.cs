@@ -27,9 +27,6 @@ public static class SmbFileErrors
             or SocketException { SocketErrorCode: SocketError.TimedOut or SocketError.WouldBlock };
     }
 
-    private static Exception? UnderlyingFileError(Exception? error) =>
-        error is SmbPathException or SmbLinkException ? error.InnerException : error;
-
     /// <summary>Returns true for the go-smb2 equivalent of os.ErrInvalid, including path and link wrappers.</summary>
     public static bool IsInvalidArgument(Exception? error)
     {
@@ -38,19 +35,29 @@ public static class SmbFileErrors
         return error is InvalidRange or InvalidTarget or ClosedFile;
     }
 
-    internal sealed class InvalidRange(string parameter, object? value = null)
-        : ArgumentOutOfRangeException(parameter, value, InvalidArgumentMessage)
+    private static Exception? UnderlyingFileError(Exception? error) =>
+        error is SmbPathException or SmbLinkException ? error.InnerException : error;
+
+    internal sealed class InvalidRange
+        : ArgumentOutOfRangeException
     {
         public override string Message => InvalidArgumentMessage;
+
+        public InvalidRange(string parameter, object? value = null)
+            : base(parameter, value, InvalidArgumentMessage) { }
     }
 
-    internal sealed class InvalidTarget(string parameter) : ArgumentException(InvalidArgumentMessage, parameter)
+    internal sealed class InvalidTarget : ArgumentException
     {
         public override string Message => InvalidArgumentMessage;
+
+        public InvalidTarget(string parameter) : base(InvalidArgumentMessage, parameter) { }
     }
 
-    internal sealed class ClosedFile() : ObjectDisposedException(nameof(SmbFile), InvalidArgumentMessage)
+    internal sealed class ClosedFile : ObjectDisposedException
     {
         public override string Message => InvalidArgumentMessage;
+
+        public ClosedFile() : base(nameof(SmbFile), InvalidArgumentMessage) { }
     }
 }

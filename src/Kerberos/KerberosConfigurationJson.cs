@@ -21,8 +21,8 @@ public sealed partial record KerberosConfiguration
             optionBitLength = shortLength * 8;
         }
 
-        var configuredRealms = Volatile.Read(ref realms);
-        var configuredDomainRealms = Volatile.Read(ref domainRealms);
+        var configuredRealms = Volatile.Read(ref _realms);
+        var configuredDomainRealms = Volatile.Read(ref _domainRealms);
         var configuration = new
         {
             LibDefaults = new

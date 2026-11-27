@@ -88,33 +88,33 @@ internal static class NtlmCrypto
 
 internal sealed class NtlmKeyStream : IDisposable
 {
-    private readonly byte[] state = new byte[256];
-    private int first;
-    private int second;
+    private readonly byte[] _state = new byte[256];
+    private int _first;
+    private int _second;
 
     internal NtlmKeyStream(ReadOnlySpan<byte> key)
     {
-        for (var index = 0; index < state.Length; index++)
-            state[index] = (byte)index;
+        for (var index = 0; index < _state.Length; index++)
+            _state[index] = (byte)index;
 
         var other = 0;
-        for (var index = 0; index < state.Length; index++)
+        for (var index = 0; index < _state.Length; index++)
         {
-            other = (other + state[index] + key[index % key.Length]) & 255;
-            (state[index], state[other]) = (state[other], state[index]);
+            other = (other + _state[index] + key[index % key.Length]) & 255;
+            (_state[index], _state[other]) = (_state[other], _state[index]);
         }
     }
+
+    public void Dispose() => CryptographicOperations.ZeroMemory(_state);
 
     internal void Xor(ReadOnlySpan<byte> input, Span<byte> output)
     {
         for (var index = 0; index < input.Length; index++)
         {
-            first = (first + 1) & 255;
-            second = (second + state[first]) & 255;
-            (state[first], state[second]) = (state[second], state[first]);
-            output[index] = (byte)(input[index] ^ state[(state[first] + state[second]) & 255]);
+            _first = (_first + 1) & 255;
+            _second = (_second + _state[_first]) & 255;
+            (_state[_first], _state[_second]) = (_state[_second], _state[_first]);
+            output[index] = (byte)(input[index] ^ _state[(_state[_first] + _state[_second]) & 255]);
         }
     }
-
-    public void Dispose() => CryptographicOperations.ZeroMemory(state);
 }

@@ -81,125 +81,6 @@ internal static class Msrpc
     internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub) =>
         new ShareNamesDecoder().Decode(stub);
 
-    // Each call sees the same stub prefix plus any new fragments. Keep the array and the
-    // position of the next deferred string so each name is decoded at most once.
-    internal struct ShareNamesDecoder
-    {
-        private const int RecordTableOffset = 24;
-        private const int LevelOneRecordSize = 12;
-
-        private string[]? names;
-        private int recordSize;
-        private int offset;
-        private int nextEntry;
-        private bool readingComment;
-        private bool mayHavePinnedEmptyContainer;
-
-        internal IReadOnlyList<string> Decode(ReadOnlySpan<byte> stub) =>
-            TryDecode(stub, allowPartialTrailer: false) ?? throw Broken(ShareEnumFormat);
-
-        internal IReadOnlyList<string>? TryDecodeBeforeTrailer(ReadOnlySpan<byte> stub) =>
-            stub.Length >= RecordTableOffset ? TryDecode(stub, allowPartialTrailer: true) : null;
-
-        private string[]? TryDecode(ReadOnlySpan<byte> stub, bool allowPartialTrailer)
-        {
-            var entries = names ??= ReadRecordTable(stub);
-            if (entries is null)
-                return null;
-
-            for (; nextEntry < entries.Length; nextEntry++)
-            {
-                var recordOffset = RecordTableOffset + nextEntry * recordSize;
-                if (!readingComment)
-                {
-                    if (U32(stub[recordOffset..]) == 0)
-                    {
-                        entries[nextEntry] = "";
-                    }
-                    else
-                    {
-                        if (!TryReadString(stub, out var name))
-                            return null;
-                        entries[nextEntry] = Utf16(name);
-                    }
-                    readingComment = true;
-                }
-                if (recordSize == LevelOneRecordSize && U32(stub[(recordOffset + 8)..]) != 0 &&
-                    !TryReadString(stub, out _))
-                    return null;
-                readingComment = false;
-            }
-
-            var trailer = stub[offset..];
-            // The pinned server appends entries after declaring a null level-one array.
-            if (mayHavePinnedEmptyContainer && IsPinnedEmptyContainer(trailer))
-                return entries;
-
-            // Total entries, optional resume handle, and Windows result. The pinned client
-            // returns the names regardless of the result value.
-            var trailerLength = trailer.Length >= 8 && U32(trailer[4..]) != 0 ? 16 : 12;
-            return trailer.Length == trailerLength || (allowPartialTrailer && trailer.Length < trailerLength)
-                ? entries
-                : null;
-        }
-
-        private string[]? ReadRecordTable(ReadOnlySpan<byte> stub)
-        {
-            if (stub.Length < 12)
-                return null;
-            var level = U32(stub);
-            if (level > 1 || U32(stub[4..]) != level)
-                return null;
-            if (U32(stub[8..]) == 0)
-            {
-                offset = 12;
-                return [];
-            }
-
-            if (stub.Length < 20)
-                return null;
-            var count = U32(stub[12..]);
-            if (U32(stub[16..]) == 0)
-            {
-                if (count != 0)
-                    return null;
-                mayHavePinnedEmptyContainer = level == 1;
-                offset = 20;
-                return [];
-            }
-
-            recordSize = level == 1 ? LevelOneRecordSize : 4;
-            if (stub.Length < RecordTableOffset || U32(stub[20..]) != count ||
-                count > (stub.Length - RecordTableOffset) / recordSize)
-                return null;
-            offset = RecordTableOffset + (int)count * recordSize;
-            return new string[count];
-        }
-
-        private bool TryReadString(ReadOnlySpan<byte> stub, out ReadOnlySpan<byte> value)
-        {
-            const int descriptorSize = 12;
-            value = default;
-            stub = stub[offset..];
-            if (stub.Length < descriptorSize)
-                return false;
-            var maxCount = U32(stub);
-            var start = U32(stub[4..]);
-            var count = U32(stub[8..]);
-            var available = stub.Length - descriptorSize;
-            if (start > maxCount || count > maxCount - start || count > available / 2)
-                return false;
-
-            var bytes = (int)count * 2;
-            var padding = bytes % 4;
-            if (padding > available - bytes)
-                return false;
-            value = stub.Slice(descriptorSize, bytes);
-            offset += descriptorSize + bytes + padding;
-            return true;
-        }
-    }
-
     private static byte[] CreatePdu(int length, byte type, uint callId)
     {
         var fragmentLength = checked((ushort)length);
@@ -230,16 +111,230 @@ internal static class Msrpc
         U32(stub) <= (stub.Length - 16) / 12 && U32(stub) == U32(stub[8..]) && U32(stub) == U32(stub[^4..]);
 
     private static int Align4(int offset) => (offset + 3) & ~3;
+
+    // Each call sees the same stub prefix plus any new fragments. Keep the array and the
+    // position of the next deferred string so each name is decoded at most once.
+    internal struct ShareNamesDecoder
+    {
+        private const int RecordTableOffset = 24;
+        private const int LevelOneRecordSize = 12;
+
+        private string[]? _names;
+        private int _recordSize;
+        private int _offset;
+        private int _nextEntry;
+        private bool _readingComment;
+        private bool _mayHavePinnedEmptyContainer;
+
+        internal IReadOnlyList<string> Decode(ReadOnlySpan<byte> stub) =>
+            TryDecode(stub, allowPartialTrailer: false) ?? throw Broken(ShareEnumFormat);
+
+        internal IReadOnlyList<string>? TryDecodeBeforeTrailer(ReadOnlySpan<byte> stub) =>
+            stub.Length >= RecordTableOffset ? TryDecode(stub, allowPartialTrailer: true) : null;
+
+        private string[]? TryDecode(ReadOnlySpan<byte> stub, bool allowPartialTrailer)
+        {
+            var entries = _names ??= ReadRecordTable(stub);
+            if (entries is null)
+                return null;
+
+            for (; _nextEntry < entries.Length; _nextEntry++)
+            {
+                var recordOffset = RecordTableOffset + _nextEntry * _recordSize;
+                if (!_readingComment)
+                {
+                    if (U32(stub[recordOffset..]) == 0)
+                    {
+                        entries[_nextEntry] = "";
+                    }
+                    else
+                    {
+                        if (!TryReadString(stub, out var name))
+                            return null;
+                        entries[_nextEntry] = Utf16(name);
+                    }
+                    _readingComment = true;
+                }
+                if (_recordSize == LevelOneRecordSize && U32(stub[(recordOffset + 8)..]) != 0 &&
+                    !TryReadString(stub, out _))
+                    return null;
+                _readingComment = false;
+            }
+
+            var trailer = stub[_offset..];
+            // The pinned server appends entries after declaring a null level-one array.
+            if (_mayHavePinnedEmptyContainer && IsPinnedEmptyContainer(trailer))
+                return entries;
+
+            // Total entries, optional resume handle, and Windows result. The pinned client
+            // returns the names regardless of the result value.
+            var trailerLength = trailer.Length >= 8 && U32(trailer[4..]) != 0 ? 16 : 12;
+            return trailer.Length == trailerLength || (allowPartialTrailer && trailer.Length < trailerLength)
+                ? entries
+                : null;
+        }
+
+        private string[]? ReadRecordTable(ReadOnlySpan<byte> stub)
+        {
+            if (stub.Length < 12)
+                return null;
+            var level = U32(stub);
+            if (level > 1 || U32(stub[4..]) != level)
+                return null;
+            if (U32(stub[8..]) == 0)
+            {
+                _offset = 12;
+                return [];
+            }
+
+            if (stub.Length < 20)
+                return null;
+            var count = U32(stub[12..]);
+            if (U32(stub[16..]) == 0)
+            {
+                if (count != 0)
+                    return null;
+                _mayHavePinnedEmptyContainer = level == 1;
+                _offset = 20;
+                return [];
+            }
+
+            _recordSize = level == 1 ? LevelOneRecordSize : 4;
+            if (stub.Length < RecordTableOffset || U32(stub[20..]) != count ||
+                count > (stub.Length - RecordTableOffset) / _recordSize)
+                return null;
+            _offset = RecordTableOffset + (int)count * _recordSize;
+            return new string[count];
+        }
+
+        private bool TryReadString(ReadOnlySpan<byte> stub, out ReadOnlySpan<byte> value)
+        {
+            const int descriptorSize = 12;
+            value = default;
+            stub = stub[_offset..];
+            if (stub.Length < descriptorSize)
+                return false;
+            var maxCount = U32(stub);
+            var start = U32(stub[4..]);
+            var count = U32(stub[8..]);
+            var available = stub.Length - descriptorSize;
+            if (start > maxCount || count > maxCount - start || count > available / 2)
+                return false;
+
+            var bytes = (int)count * 2;
+            var padding = bytes % 4;
+            if (padding > available - bytes)
+                return false;
+            value = stub.Slice(descriptorSize, bytes);
+            _offset += descriptorSize + bytes + padding;
+            return true;
+        }
+    }
 }
 
-internal readonly record struct MsrpcHeader(byte Version, byte VersionMinor, byte PacketType, byte PacketFlags,
-    uint DataRepresentation, ushort FragmentLength, ushort AuthLength, uint CallId)
+internal readonly record struct MsrpcHeader
 {
+    public byte Version { get; init; }
+    public byte VersionMinor { get; init; }
+    public byte PacketType { get; init; }
+    public byte PacketFlags { get; init; }
+    public uint DataRepresentation { get; init; }
+    public ushort FragmentLength { get; init; }
+    public ushort AuthLength { get; init; }
+    public uint CallId { get; init; }
+
     internal bool First => (PacketFlags & Msrpc.FirstFragment) != 0;
     internal bool Last => (PacketFlags & Msrpc.LastFragment) != 0;
+
+    public MsrpcHeader(
+        byte Version,
+        byte VersionMinor,
+        byte PacketType,
+        byte PacketFlags,
+        uint DataRepresentation,
+        ushort FragmentLength,
+        ushort AuthLength,
+        uint CallId)
+    {
+        this.Version = Version;
+        this.VersionMinor = VersionMinor;
+        this.PacketType = PacketType;
+        this.PacketFlags = PacketFlags;
+        this.DataRepresentation = DataRepresentation;
+        this.FragmentLength = FragmentLength;
+        this.AuthLength = AuthLength;
+        this.CallId = CallId;
+    }
+
+    public void Deconstruct(
+        out byte Version,
+        out byte VersionMinor,
+        out byte PacketType,
+        out byte PacketFlags,
+        out uint DataRepresentation,
+        out ushort FragmentLength,
+        out ushort AuthLength,
+        out uint CallId)
+    {
+        Version = this.Version;
+        VersionMinor = this.VersionMinor;
+        PacketType = this.PacketType;
+        PacketFlags = this.PacketFlags;
+        DataRepresentation = this.DataRepresentation;
+        FragmentLength = this.FragmentLength;
+        AuthLength = this.AuthLength;
+        CallId = this.CallId;
+    }
 }
 
-internal readonly record struct MsrpcBindAck(MsrpcHeader Header, ushort MaxXmitFrag, ushort MaxRecvFrag,
-    uint AssociationGroupId);
+internal readonly record struct MsrpcBindAck
+{
+    public MsrpcHeader Header { get; init; }
+    public ushort MaxXmitFrag { get; init; }
+    public ushort MaxRecvFrag { get; init; }
+    public uint AssociationGroupId { get; init; }
 
-internal readonly record struct MsrpcResponseHeader(MsrpcHeader Header, uint AllocHint, ushort ContextId, byte CancelCount);
+    public MsrpcBindAck(MsrpcHeader Header, ushort MaxXmitFrag, ushort MaxRecvFrag, uint AssociationGroupId)
+    {
+        this.Header = Header;
+        this.MaxXmitFrag = MaxXmitFrag;
+        this.MaxRecvFrag = MaxRecvFrag;
+        this.AssociationGroupId = AssociationGroupId;
+    }
+
+    public void Deconstruct(
+        out MsrpcHeader Header,
+        out ushort MaxXmitFrag,
+        out ushort MaxRecvFrag,
+        out uint AssociationGroupId)
+    {
+        Header = this.Header;
+        MaxXmitFrag = this.MaxXmitFrag;
+        MaxRecvFrag = this.MaxRecvFrag;
+        AssociationGroupId = this.AssociationGroupId;
+    }
+}
+
+internal readonly record struct MsrpcResponseHeader
+{
+    public MsrpcHeader Header { get; init; }
+    public uint AllocHint { get; init; }
+    public ushort ContextId { get; init; }
+    public byte CancelCount { get; init; }
+
+    public MsrpcResponseHeader(MsrpcHeader Header, uint AllocHint, ushort ContextId, byte CancelCount)
+    {
+        this.Header = Header;
+        this.AllocHint = AllocHint;
+        this.ContextId = ContextId;
+        this.CancelCount = CancelCount;
+    }
+
+    public void Deconstruct(out MsrpcHeader Header, out uint AllocHint, out ushort ContextId, out byte CancelCount)
+    {
+        Header = this.Header;
+        AllocHint = this.AllocHint;
+        ContextId = this.ContextId;
+        CancelCount = this.CancelCount;
+    }
+}

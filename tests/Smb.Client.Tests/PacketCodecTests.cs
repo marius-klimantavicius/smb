@@ -34,6 +34,8 @@ internal static class PacketCodecTests
         TestCopy();
     }
 
+    internal static ReadOnlyMemory<byte> Body(string name) => Vector(name).AsMemory(HeaderSize);
+
     private static void TestConstants()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "client-constants.tsv");
@@ -432,8 +434,6 @@ internal static class PacketCodecTests
         Equal(64L, directory.Metadata.AllocationSize, "directory allocation size");
         Equal(17L, directory.Metadata.EndOfFile, "directory size");
     }
-
-    internal static ReadOnlyMemory<byte> Body(string name) => Vector(name).AsMemory(HeaderSize);
     private static byte[] Vector(string name) => Convert.FromHexString(Vectors[name]);
 
     private static void MatchShared(string name, ushort command, Action<ArrayBufferWriter<byte>> append)

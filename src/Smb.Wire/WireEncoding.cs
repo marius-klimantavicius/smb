@@ -3,15 +3,23 @@ using System.Buffers.Binary;
 
 namespace Smb.Wire;
 
-public sealed class WireFormatException(string message) : FormatException(message);
-
-public sealed class NtStatusException(uint status) : Exception
+public sealed class WireFormatException : FormatException
 {
+    public WireFormatException(string message) : base(message) { }
+}
+
+public sealed class NtStatusException : Exception
+{
+    public uint Status { get; set; }
+    public override string Message => $"ntstatus 0x{Status:X8}";
+
+    public NtStatusException(uint status)
+    {
+        Status = status;
+    }
+
     /// <summary>Creates the zero-valued wire error with status STATUS_SUCCESS.</summary>
     public NtStatusException() : this(0) { }
-
-    public uint Status { get; set; } = status;
-    public override string Message => $"ntstatus 0x{Status:X8}";
 }
 
 internal static class WireEncoding

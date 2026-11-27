@@ -9,7 +9,10 @@ using System.Text.RegularExpressions;
 namespace Smb.Client;
 
 /// <summary>The shell pattern contains an invalid character class.</summary>
-public sealed class SmbBadPatternException() : ArgumentException("syntax error in pattern");
+public sealed class SmbBadPatternException : ArgumentException
+{
+    public SmbBadPatternException() : base("syntax error in pattern") { }
+}
 
 public static partial class SmbPath
 {
@@ -75,6 +78,10 @@ public static partial class SmbPath
         return MatchCore(pattern, name);
     }
 
+    internal static bool HasMeta(string path) => path.AsSpan().ContainsAny('*', '?', '[');
+
+    internal static string SimplifyPattern(string pattern) => CharacterRangePattern().Replace(pattern, "?");
+
     private static SmbMatchResult MatchCore(ReadOnlySpan<byte> remaining, ReadOnlySpan<byte> input)
     {
         // The reference scans bytes after a star and reads Unicode scalars for ? and classes.
@@ -116,10 +123,6 @@ public static partial class SmbPath
         }
         return new SmbMatchResult(input.IsEmpty, null);
     }
-
-    internal static bool HasMeta(string path) => path.AsSpan().ContainsAny('*', '?', '[');
-
-    internal static string SimplifyPattern(string pattern) => CharacterRangePattern().Replace(pattern, "?");
 
     private static (bool Star, int Start, int End) ScanChunk(ReadOnlySpan<byte> pattern)
     {

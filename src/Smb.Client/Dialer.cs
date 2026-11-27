@@ -9,7 +9,7 @@ namespace Smb.Client;
 /// <remarks>Each dial or connect call captures the current options before awaiting the connection or peer.</remarks>
 public sealed class Dialer
 {
-    private Negotiator negotiator = new Negotiator();
+    private Negotiator _negotiator = new Negotiator();
 
     public ushort MaxCreditBalance { get; set; }
 
@@ -25,11 +25,11 @@ public sealed class Dialer
     /// <summary>Gets this dialer's negotiation options or replaces them with a copy of the supplied options.</summary>
     public Negotiator Negotiator
     {
-        get => negotiator;
+        get => _negotiator;
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            negotiator = value.Copy();
+            _negotiator = value.Copy();
         }
     }
 
@@ -41,6 +41,30 @@ public sealed class Dialer
     /// <summary>Opens a TCP socket and authenticates using the given deadline context.</summary>
     public Task<SmbSession> ConnectWithDeadlineAsync(string host, SmbDeadline deadline, int port = 445) =>
         ConnectCoreAsync(host, port, GetDeadlineContext(deadline));
+
+    /// <summary>Authenticates on an established TCP socket.</summary>
+    /// <remarks>After validation, the dial owns the socket and closes it on failure or cancellation.
+    /// The returned session owns the socket on success.</remarks>
+    public Task<SmbSession> DialAsync(Socket socket, CancellationToken cancellationToken = default) =>
+        DialSocketAsync(socket, cancellationToken);
+
+    /// <summary>Authenticates on an established TCP socket using the given deadline context.</summary>
+    /// <inheritdoc cref="DialAsync(Socket, CancellationToken)" path="/remarks"/>
+    public Task<SmbSession> DialWithDeadlineAsync(Socket socket, SmbDeadline deadline) =>
+        DialSocketAsync(socket, GetDeadlineContext(deadline));
+
+    /// <summary>Authenticates on a duplex stream carrying Direct-TCP framing.</summary>
+    /// <remarks>After validation, the dial owns the stream unless <paramref name="leaveOpen"/> is true.
+    /// An owned stream closes on failure or cancellation and belongs to the returned session on success.
+    /// With <paramref name="leaveOpen"/> set, a failed dial leaves the stream open and releases its reader
+    /// before returning. The dial may already have consumed bytes from an in-flight SMB frame.</remarks>
+    public Task<SmbSession> DialAsync(Stream stream, string serverName, bool leaveOpen = false,
+        CancellationToken cancellationToken = default) => DialStreamAsync(stream, serverName, leaveOpen, cancellationToken);
+
+    /// <summary>Authenticates on a duplex Direct-TCP stream using the given deadline context.</summary>
+    /// <inheritdoc cref="DialAsync(Stream, string, bool, CancellationToken)" path="/remarks"/>
+    public Task<SmbSession> DialWithDeadlineAsync(Stream stream, string serverName, SmbDeadline deadline,
+        bool leaveOpen = false) => DialStreamAsync(stream, serverName, leaveOpen, GetDeadlineContext(deadline));
 
     private async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation)
     {
@@ -71,17 +95,6 @@ public sealed class Dialer
         }
     }
 
-    /// <summary>Authenticates on an established TCP socket.</summary>
-    /// <remarks>After validation, the dial owns the socket and closes it on failure or cancellation.
-    /// The returned session owns the socket on success.</remarks>
-    public Task<SmbSession> DialAsync(Socket socket, CancellationToken cancellationToken = default) =>
-        DialSocketAsync(socket, cancellationToken);
-
-    /// <summary>Authenticates on an established TCP socket using the given deadline context.</summary>
-    /// <inheritdoc cref="DialAsync(Socket, CancellationToken)" path="/remarks"/>
-    public Task<SmbSession> DialWithDeadlineAsync(Socket socket, SmbDeadline deadline) =>
-        DialSocketAsync(socket, GetDeadlineContext(deadline));
-
     private Task<SmbSession> DialSocketAsync(Socket socket, OperationCancellation cancellation)
     {
         ArgumentNullException.ThrowIfNull(socket);
@@ -98,19 +111,6 @@ public sealed class Dialer
             ?? throw new ArgumentException("The socket must already be connected.", nameof(socket));
         return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server, settings, cancellation);
     }
-
-    /// <summary>Authenticates on a duplex stream carrying Direct-TCP framing.</summary>
-    /// <remarks>After validation, the dial owns the stream unless <paramref name="leaveOpen"/> is true.
-    /// An owned stream closes on failure or cancellation and belongs to the returned session on success.
-    /// With <paramref name="leaveOpen"/> set, a failed dial leaves the stream open and releases its reader
-    /// before returning. The dial may already have consumed bytes from an in-flight SMB frame.</remarks>
-    public Task<SmbSession> DialAsync(Stream stream, string serverName, bool leaveOpen = false,
-        CancellationToken cancellationToken = default) => DialStreamAsync(stream, serverName, leaveOpen, cancellationToken);
-
-    /// <summary>Authenticates on a duplex Direct-TCP stream using the given deadline context.</summary>
-    /// <inheritdoc cref="DialAsync(Stream, string, bool, CancellationToken)" path="/remarks"/>
-    public Task<SmbSession> DialWithDeadlineAsync(Stream stream, string serverName, SmbDeadline deadline,
-        bool leaveOpen = false) => DialStreamAsync(stream, serverName, leaveOpen, GetDeadlineContext(deadline));
 
     private Task<SmbSession> DialStreamAsync(Stream stream, string serverName, bool leaveOpen,
         OperationCancellation cancellation)
@@ -132,7 +132,7 @@ public sealed class Dialer
     {
         var initiator = Initiator ?? throw new SmbInternalException("Initiator is empty");
         var maxCredits = MaxCreditBalance;
-        var configured = negotiator;
+        var configured = _negotiator;
         var options = configured.Copy();
         Negotiator.ValidateDialect(options.SpecifiedDialect);
         return new DialSettings(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes,
@@ -159,6 +159,40 @@ public sealed class Dialer
         }
     }
 
-    private readonly record struct DialSettings(ushort MaxCredits, bool UseNegotiatedFileOutputSizes,
-        Negotiator Negotiator, Negotiator ConfiguredNegotiator, IAuthenticationInitiator Initiator);
+    private readonly record struct DialSettings
+    {
+        public ushort MaxCredits { get; init; }
+        public bool UseNegotiatedFileOutputSizes { get; init; }
+        public Negotiator Negotiator { get; init; }
+        public Negotiator ConfiguredNegotiator { get; init; }
+        public IAuthenticationInitiator Initiator { get; init; }
+
+        public DialSettings(
+            ushort MaxCredits,
+            bool UseNegotiatedFileOutputSizes,
+            Negotiator Negotiator,
+            Negotiator ConfiguredNegotiator,
+            IAuthenticationInitiator Initiator)
+        {
+            this.MaxCredits = MaxCredits;
+            this.UseNegotiatedFileOutputSizes = UseNegotiatedFileOutputSizes;
+            this.Negotiator = Negotiator;
+            this.ConfiguredNegotiator = ConfiguredNegotiator;
+            this.Initiator = Initiator;
+        }
+
+        public void Deconstruct(
+            out ushort MaxCredits,
+            out bool UseNegotiatedFileOutputSizes,
+            out Negotiator Negotiator,
+            out Negotiator ConfiguredNegotiator,
+            out IAuthenticationInitiator Initiator)
+        {
+            MaxCredits = this.MaxCredits;
+            UseNegotiatedFileOutputSizes = this.UseNegotiatedFileOutputSizes;
+            Negotiator = this.Negotiator;
+            ConfiguredNegotiator = this.ConfiguredNegotiator;
+            Initiator = this.Initiator;
+        }
+    }
 }

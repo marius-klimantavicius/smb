@@ -112,13 +112,92 @@ internal static class ClientNegotiateWire
     }
 }
 
-internal readonly record struct ClientNegotiateRequest(
-    ushort SecurityMode, uint Capabilities, WireId ClientGuid, ReadOnlyMemory<byte> ClientStartTime, ushort[] Dialects,
-    uint ContextOffset, ushort ContextCount, ReadOnlyMemory<byte> Contexts);
-
-internal readonly record struct ClientNegotiateContext(ushort Type, ReadOnlyMemory<byte> Data)
+internal readonly record struct ClientNegotiateRequest
 {
-    internal int Next => Align8(8 + Data.Length);
+    public ushort SecurityMode { get; init; }
+    public uint Capabilities { get; init; }
+    public WireId ClientGuid { get; init; }
+    public ReadOnlyMemory<byte> ClientStartTime { get; init; }
+    public ushort[] Dialects { get; init; }
+    public uint ContextOffset { get; init; }
+    public ushort ContextCount { get; init; }
+    public ReadOnlyMemory<byte> Contexts { get; init; }
+
+    public ClientNegotiateRequest(
+        ushort SecurityMode,
+        uint Capabilities,
+        WireId ClientGuid,
+        ReadOnlyMemory<byte> ClientStartTime,
+        ushort[] Dialects,
+        uint ContextOffset,
+        ushort ContextCount,
+        ReadOnlyMemory<byte> Contexts)
+    {
+        this.SecurityMode = SecurityMode;
+        this.Capabilities = Capabilities;
+        this.ClientGuid = ClientGuid;
+        this.ClientStartTime = ClientStartTime;
+        this.Dialects = Dialects;
+        this.ContextOffset = ContextOffset;
+        this.ContextCount = ContextCount;
+        this.Contexts = Contexts;
+    }
+
+    public void Deconstruct(
+        out ushort SecurityMode,
+        out uint Capabilities,
+        out WireId ClientGuid,
+        out ReadOnlyMemory<byte> ClientStartTime,
+        out ushort[] Dialects,
+        out uint ContextOffset,
+        out ushort ContextCount,
+        out ReadOnlyMemory<byte> Contexts)
+    {
+        SecurityMode = this.SecurityMode;
+        Capabilities = this.Capabilities;
+        ClientGuid = this.ClientGuid;
+        ClientStartTime = this.ClientStartTime;
+        Dialects = this.Dialects;
+        ContextOffset = this.ContextOffset;
+        ContextCount = this.ContextCount;
+        Contexts = this.Contexts;
+    }
 }
 
-internal readonly record struct ClientHashContext(ushort[] Algorithms, ReadOnlyMemory<byte> Salt);
+internal readonly record struct ClientNegotiateContext
+{
+    public ushort Type { get; init; }
+    public ReadOnlyMemory<byte> Data { get; init; }
+
+    internal int Next => Align8(8 + Data.Length);
+
+    public ClientNegotiateContext(ushort Type, ReadOnlyMemory<byte> Data)
+    {
+        this.Type = Type;
+        this.Data = Data;
+    }
+
+    public void Deconstruct(out ushort Type, out ReadOnlyMemory<byte> Data)
+    {
+        Type = this.Type;
+        Data = this.Data;
+    }
+}
+
+internal readonly record struct ClientHashContext
+{
+    public ushort[] Algorithms { get; init; }
+    public ReadOnlyMemory<byte> Salt { get; init; }
+
+    public ClientHashContext(ushort[] Algorithms, ReadOnlyMemory<byte> Salt)
+    {
+        this.Algorithms = Algorithms;
+        this.Salt = Salt;
+    }
+
+    public void Deconstruct(out ushort[] Algorithms, out ReadOnlyMemory<byte> Salt)
+    {
+        Algorithms = this.Algorithms;
+        Salt = this.Salt;
+    }
+}

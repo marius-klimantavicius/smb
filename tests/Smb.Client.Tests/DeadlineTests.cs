@@ -337,19 +337,6 @@ internal static partial class ResponseBufferTests
         await dispose.WaitAsync(guard);
     }
 
-    private sealed class WaitingCopySource : MemoryStream
-    {
-        public TaskCompletionSource Started { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource<int> Ready { get; } = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            buffer.Span[0] = 1;
-            Started.TrySetResult();
-            return new ValueTask<int>(Ready.Task.WaitAsync(cancellationToken));
-        }
-    }
-
     private static async Task ExpectContextAsync(Task operation, bool timeout, string? pathOperation = null,
         string path = "remote.bin")
     {
@@ -462,37 +449,61 @@ internal static partial class ResponseBufferTests
         }
     }
 
+    private sealed class WaitingCopySource : MemoryStream
+    {
+        public TaskCompletionSource Started { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<int> Ready { get; } = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            buffer.Span[0] = 1;
+            Started.TrySetResult();
+            return new ValueTask<int>(Ready.Task.WaitAsync(cancellationToken));
+        }
+    }
+
     private sealed class DeadlineClock : TimeProvider
     {
-        private long ticks;
-        private DeadlineTimer? timer;
+        private long _ticks;
+        private DeadlineTimer? _timer;
 
-        public bool HasTimer => timer is { Disposed: false };
-        public int ScheduleCount => timer?.ScheduleCount ?? 0;
+        public bool HasTimer => _timer is { Disposed: false };
+        public int ScheduleCount => _timer?.ScheduleCount ?? 0;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref ticks);
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(GetTimestamp());
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            timer = new DeadlineTimer(this, callback, state);
-            timer.Change(dueTime, period);
-            return timer;
+            _timer = new DeadlineTimer(this, callback, state);
+            _timer.Change(dueTime, period);
+            return _timer;
         }
 
         public void Advance(TimeSpan elapsed)
         {
-            Interlocked.Add(ref ticks, elapsed.Ticks);
-            timer?.FireWhenDue();
+            Interlocked.Add(ref _ticks, elapsed.Ticks);
+            _timer?.FireWhenDue();
         }
 
-        public void RunQueuedCallback() => timer?.Invoke();
+        public void RunQueuedCallback() => _timer?.Invoke();
 
-        private sealed class DeadlineTimer(DeadlineClock clock, TimerCallback callback, object? state) : ITimer
+        private sealed class DeadlineTimer : ITimer
         {
-            private long due = long.MaxValue;
+            private readonly DeadlineClock _clock;
+            private readonly TimerCallback _callback;
+            private readonly object? _state;
+
+            private long _due = long.MaxValue;
             public bool Disposed { get; private set; }
             public int ScheduleCount { get; private set; }
+
+            public DeadlineTimer(DeadlineClock clock, TimerCallback callback, object? state)
+            {
+                _clock = clock;
+                _callback = callback;
+                _state = state;
+            }
 
             public bool Change(TimeSpan dueTime, TimeSpan period)
             {
@@ -501,24 +512,24 @@ internal static partial class ResponseBufferTests
                 if (dueTime != Timeout.InfiniteTimeSpan)
                 {
                     ScheduleCount++;
-                    Interlocked.Exchange(ref due, clock.GetTimestamp() + dueTime.Ticks);
+                    Interlocked.Exchange(ref _due, _clock.GetTimestamp() + dueTime.Ticks);
                 }
                 return !Disposed;
             }
 
             public void FireWhenDue()
             {
-                var scheduled = Interlocked.Read(ref due);
-                if (clock.GetTimestamp() >= scheduled && Interlocked.CompareExchange(ref due, long.MaxValue, scheduled) == scheduled)
+                var scheduled = Interlocked.Read(ref _due);
+                if (_clock.GetTimestamp() >= scheduled && Interlocked.CompareExchange(ref _due, long.MaxValue, scheduled) == scheduled)
                     Invoke();
             }
 
-            public void Invoke() => callback(state);
+            public void Invoke() => _callback(_state);
 
             public void Dispose()
             {
                 Disposed = true;
-                Interlocked.Exchange(ref due, long.MaxValue);
+                Interlocked.Exchange(ref _due, long.MaxValue);
             }
 
             public ValueTask DisposeAsync()

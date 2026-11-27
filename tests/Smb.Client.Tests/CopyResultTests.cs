@@ -819,22 +819,38 @@ internal static partial class ResponseBufferTests
         throw new InvalidOperationException("Expected the original stream error.");
     }
 
-    private sealed class ShortCopyReader(byte[] data, Exception? error = null) : MemoryStream(data, writable: false)
+    private sealed class ShortCopyReader : MemoryStream
     {
+        private readonly Exception? _error;
+
+        public ShortCopyReader(byte[] data, Exception? error = null) : base(data, writable: false)
+        {
+            _error = error;
+        }
+
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            error is not null && Position == Length
-                ? ValueTask.FromException<int>(error)
+            _error is not null && Position == Length
+                ? ValueTask.FromException<int>(_error)
                 : base.ReadAsync(buffer[..Math.Min(CopyReadSize, buffer.Length)], cancellationToken);
     }
 
-    private sealed class FailingCopyWriter(Exception error, int acceptedBeforeFailure = 0) : MemoryStream
+    private sealed class FailingCopyWriter : MemoryStream
     {
+        private readonly Exception _error;
+        private readonly int _acceptedBeforeFailure;
+
+        public FailingCopyWriter(Exception error, int acceptedBeforeFailure = 0)
+        {
+            _error = error;
+            _acceptedBeforeFailure = acceptedBeforeFailure;
+        }
+
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (Length < CopyReadSize)
                 return base.WriteAsync(buffer, cancellationToken);
-            Write(buffer.Span[..acceptedBeforeFailure]);
-            return ValueTask.FromException(error);
+            Write(buffer.Span[.._acceptedBeforeFailure]);
+            return ValueTask.FromException(_error);
         }
     }
 }

@@ -22,7 +22,7 @@ public sealed class Negotiator
     private static readonly SmbDialect[] DefaultDialects =
         [SmbDialect.Smb311, SmbDialect.Smb302, SmbDialect.Smb300, SmbDialect.Smb210, SmbDialect.Smb202];
 
-    private int specifiedDialect;
+    private int _specifiedDialect;
 
     public bool RequireMessageSigning { get; set; }
 
@@ -31,12 +31,12 @@ public sealed class Negotiator
 
     public SmbDialect SpecifiedDialect
     {
-        get => (SmbDialect)Volatile.Read(ref specifiedDialect);
-        set => Volatile.Write(ref specifiedDialect, (int)value);
+        get => (SmbDialect)Volatile.Read(ref _specifiedDialect);
+        set => Volatile.Write(ref _specifiedDialect, (int)value);
     }
 
     internal void RememberWildcardFallback(SmbDialect offered) =>
-        Interlocked.CompareExchange(ref specifiedDialect, (int)SmbDialect.Smb210, (int)offered);
+        Interlocked.CompareExchange(ref _specifiedDialect, (int)SmbDialect.Smb210, (int)offered);
 
     internal Negotiator Copy() => (Negotiator)MemberwiseClone();
 
@@ -119,7 +119,54 @@ public sealed class Negotiator
     }
 }
 
-internal readonly record struct NegotiatedParameters(
-    SmbDialect Dialect, bool RequireSigning, uint Capabilities,
-    uint MaxTransactSize, uint MaxReadSize, uint MaxWriteSize,
-    bool UsePreauthentication, SmbCipherAlgorithm? Cipher);
+internal readonly record struct NegotiatedParameters
+{
+    public SmbDialect Dialect { get; init; }
+    public bool RequireSigning { get; init; }
+    public uint Capabilities { get; init; }
+    public uint MaxTransactSize { get; init; }
+    public uint MaxReadSize { get; init; }
+    public uint MaxWriteSize { get; init; }
+    public bool UsePreauthentication { get; init; }
+    public SmbCipherAlgorithm? Cipher { get; init; }
+
+    public NegotiatedParameters(
+        SmbDialect Dialect,
+        bool RequireSigning,
+        uint Capabilities,
+        uint MaxTransactSize,
+        uint MaxReadSize,
+        uint MaxWriteSize,
+        bool UsePreauthentication,
+        SmbCipherAlgorithm? Cipher)
+    {
+        this.Dialect = Dialect;
+        this.RequireSigning = RequireSigning;
+        this.Capabilities = Capabilities;
+        this.MaxTransactSize = MaxTransactSize;
+        this.MaxReadSize = MaxReadSize;
+        this.MaxWriteSize = MaxWriteSize;
+        this.UsePreauthentication = UsePreauthentication;
+        this.Cipher = Cipher;
+    }
+
+    public void Deconstruct(
+        out SmbDialect Dialect,
+        out bool RequireSigning,
+        out uint Capabilities,
+        out uint MaxTransactSize,
+        out uint MaxReadSize,
+        out uint MaxWriteSize,
+        out bool UsePreauthentication,
+        out SmbCipherAlgorithm? Cipher)
+    {
+        Dialect = this.Dialect;
+        RequireSigning = this.RequireSigning;
+        Capabilities = this.Capabilities;
+        MaxTransactSize = this.MaxTransactSize;
+        MaxReadSize = this.MaxReadSize;
+        MaxWriteSize = this.MaxWriteSize;
+        UsePreauthentication = this.UsePreauthentication;
+        Cipher = this.Cipher;
+    }
+}

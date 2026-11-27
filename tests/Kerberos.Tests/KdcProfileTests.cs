@@ -172,27 +172,6 @@ internal static class KdcProfileTests
                 left.SessionKey.Value.AsSpan().SequenceEqual(right.SessionKey.Value);
     }
 
-    private sealed class ServiceRenewalTransport(KdcTransport inner) : IKdcTransport
-    {
-        internal int Exchanges { get; private set; }
-        internal KerberosErrorCode? RenewalError { get; private set; }
-
-        public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded,
-            CancellationToken cancellationToken = default)
-        {
-            Exchanges++;
-            var request = KdcRequest.Decode(encoded);
-            var renewal = request.Type == KdcRequestType.TicketGranting &&
-                request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
-            try { return await inner.ExchangeAsync(realm, encoded, cancellationToken); }
-            catch (KerberosException error) when (renewal && error.ProtocolError is not null)
-            {
-                RenewalError = error.Code;
-                throw;
-            }
-        }
-    }
-
     private static void CheckOfflineAsReply(KerberosClient verifier, VerificationClock clock, KdcExchangeResult exchange,
         EncryptionProfile profile, bool checkMismatches)
     {
@@ -267,9 +246,42 @@ internal static class KdcProfileTests
         }
     }
 
-    private sealed class VerificationClock(DateTimeOffset now) : TimeProvider
+    private sealed class ServiceRenewalTransport : IKdcTransport
     {
-        internal DateTimeOffset UtcNow { get; set; } = now;
+        private readonly KdcTransport _inner;
+
+        internal int Exchanges { get; private set; }
+        internal KerberosErrorCode? RenewalError { get; private set; }
+
+        public ServiceRenewalTransport(KdcTransport inner)
+        {
+            _inner = inner;
+        }
+
+        public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded,
+            CancellationToken cancellationToken = default)
+        {
+            Exchanges++;
+            var request = KdcRequest.Decode(encoded);
+            var renewal = request.Type == KdcRequestType.TicketGranting &&
+                request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
+            try { return await _inner.ExchangeAsync(realm, encoded, cancellationToken); }
+            catch (KerberosException error) when (renewal && error.ProtocolError is not null)
+            {
+                RenewalError = error.Code;
+                throw;
+            }
+        }
+    }
+
+    private sealed class VerificationClock : TimeProvider
+    {
+        internal DateTimeOffset UtcNow { get; set; }
+
+        public VerificationClock(DateTimeOffset now)
+        {
+            UtcNow = now;
+        }
 
         public override DateTimeOffset GetUtcNow() => UtcNow;
     }

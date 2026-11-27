@@ -49,51 +49,6 @@ internal static class BackendContract
             throw new InvalidOperationException("The handle opened during shutdown was never released.");
     }
 
-    private sealed class StatFailureBackend : IBackend
-    {
-        private readonly Smb.Host.MemoryBackend inner = new MemoryBackend();
-        public readonly ConcurrentQueue<CancellationToken> Callbacks = new ConcurrentQueue<CancellationToken>();
-        public readonly TaskCompletionSource Closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        public int Releases;
-
-        public IHandle Open(OpenOptions options, CancellationToken cancellationToken)
-        {
-            var handle = inner.Open(options, cancellationToken);
-            if (options.Path == "next")
-                return handle;
-            Callbacks.Enqueue(cancellationToken);
-            return new Handle(this, handle, options.Path == "shutdown");
-        }
-
-        private sealed class Handle(StatFailureBackend backend, IHandle inner, bool waitForShutdown) : IHandle
-        {
-            public FileInfo Stat(CancellationToken cancellationToken)
-            {
-                backend.Callbacks.Enqueue(cancellationToken);
-                throw new FileNotFoundException();
-            }
-
-            public void Close(CancellationToken cancellationToken)
-            {
-                backend.Callbacks.Enqueue(cancellationToken);
-                if (waitForShutdown && cancellationToken.CanBeCanceled && !backend.Closing.Task.IsCompleted)
-                {
-                    backend.Closing.SetResult();
-                    if (!cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(3)))
-                        throw new TimeoutException();
-                }
-                cancellationToken.ThrowIfCancellationRequested();
-                inner.Close(cancellationToken);
-                Interlocked.Increment(ref backend.Releases);
-                throw new UnauthorizedAccessException();
-            }
-
-            public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => inner.Read(offset, buffer, cancellationToken);
-            public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => inner.Write(offset, buffer, cancellationToken);
-            public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => inner.Enumerate(pattern, cancellationToken);
-        }
-    }
-
     public static async Task RunAsync()
     {
         using var scratch = new Scratch();
@@ -169,36 +124,108 @@ internal static class BackendContract
             throw new InvalidOperationException("The server did not report the timestamps supplied by the backend wrapper.");
     }
 
-    private sealed class Backend(LocalBackend local) : IBackend
+    private sealed class StatFailureBackend : IBackend
     {
-        public int Reads;
-        public IHandle LatestHandle { get; private set; } = null!;
+        private readonly Smb.Host.MemoryBackend _inner = new MemoryBackend();
+        public readonly ConcurrentQueue<CancellationToken> Callbacks = new ConcurrentQueue<CancellationToken>();
+        public readonly TaskCompletionSource Closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Releases;
 
-        public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default) =>
-            LatestHandle = new Handle(this, (IReadResultHandle)local.Open(options, cancellationToken));
-
-        private sealed class Handle(Backend backend, IReadResultHandle inner) : IReadResultHandle
+        public IHandle Open(OpenOptions options, CancellationToken cancellationToken)
         {
-            public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
-                inner.Read(offset, buffer, cancellationToken);
+            var handle = _inner.Open(options, cancellationToken);
+            if (options.Path == "next")
+                return handle;
+            Callbacks.Enqueue(cancellationToken);
+            return new Handle(this, handle, options.Path == "shutdown");
+        }
 
-            public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
+        private sealed class Handle : IHandle
+        {
+            private readonly StatFailureBackend _backend;
+            private readonly IHandle _inner;
+            private readonly bool _waitForShutdown;
+
+            public Handle(StatFailureBackend backend, IHandle inner, bool waitForShutdown)
             {
-                Interlocked.Increment(ref backend.Reads);
-                return inner.ReadWithResult(offset, buffer, cancellationToken);
+                _backend = backend;
+                _inner = inner;
+                _waitForShutdown = waitForShutdown;
             }
-
-            public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) =>
-                inner.Write(offset, buffer, cancellationToken);
-
-            public void Close(CancellationToken cancellationToken) => inner.Close(cancellationToken);
-
-            public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
-                inner.Enumerate(pattern, cancellationToken);
 
             public FileInfo Stat(CancellationToken cancellationToken)
             {
-                var info = inner.Stat(cancellationToken) with
+                _backend.Callbacks.Enqueue(cancellationToken);
+                throw new FileNotFoundException();
+            }
+
+            public void Close(CancellationToken cancellationToken)
+            {
+                _backend.Callbacks.Enqueue(cancellationToken);
+                if (_waitForShutdown && cancellationToken.CanBeCanceled && !_backend.Closing.Task.IsCompleted)
+                {
+                    _backend.Closing.SetResult();
+                    if (!cancellationToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(3)))
+                        throw new TimeoutException();
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                this._inner.Close(cancellationToken);
+                Interlocked.Increment(ref _backend.Releases);
+                throw new UnauthorizedAccessException();
+            }
+
+            public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => this._inner.Read(offset, buffer, cancellationToken);
+            public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => this._inner.Write(offset, buffer, cancellationToken);
+            public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) => this._inner.Enumerate(pattern, cancellationToken);
+        }
+    }
+
+    private sealed class Backend : IBackend
+    {
+        private readonly LocalBackend _local;
+
+        public int Reads;
+        public IHandle LatestHandle { get; private set; } = null!;
+
+        public Backend(LocalBackend local)
+        {
+            _local = local;
+        }
+
+        public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default) =>
+            LatestHandle = new Handle(this, (IReadResultHandle)_local.Open(options, cancellationToken));
+
+        private sealed class Handle : IReadResultHandle
+        {
+            private readonly Backend _backend;
+            private readonly IReadResultHandle _inner;
+
+            public Handle(Backend backend, IReadResultHandle inner)
+            {
+                _backend = backend;
+                _inner = inner;
+            }
+
+            public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
+                _inner.Read(offset, buffer, cancellationToken);
+
+            public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
+            {
+                Interlocked.Increment(ref _backend.Reads);
+                return _inner.ReadWithResult(offset, buffer, cancellationToken);
+            }
+
+            public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) =>
+                _inner.Write(offset, buffer, cancellationToken);
+
+            public void Close(CancellationToken cancellationToken) => _inner.Close(cancellationToken);
+
+            public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
+                _inner.Enumerate(pattern, cancellationToken);
+
+            public FileInfo Stat(CancellationToken cancellationToken)
+            {
+                var info = _inner.Stat(cancellationToken) with
                 {
                     ChangeTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(Modified))
                 };

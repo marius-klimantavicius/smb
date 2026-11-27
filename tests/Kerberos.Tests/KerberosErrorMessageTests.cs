@@ -81,8 +81,15 @@ internal static class KerberosErrorMessageTests
             throw new InvalidOperationException($"KRB-ERROR {field} expected '{expected}', received '{actual}'.");
     }
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        private readonly DateTimeOffset _now;
+
+        public FixedClock(DateTimeOffset now)
+        {
+            _now = now;
+        }
+
+        public override DateTimeOffset GetUtcNow() => _now;
     }
 }

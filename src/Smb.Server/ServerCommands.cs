@@ -17,6 +17,108 @@ namespace Smb.Server;
 
 internal sealed partial class ServerConnection
 {
+    private const int FileNamesInfoMinSize = 12;
+
+    private ushort NegotiateSecurityMode =>
+        _options.RequireSigning ? (ushort)(SigningEnabled | SigningRequired) : SigningEnabled;
+
+    internal static uint AppendDirectoryPage(ArrayBufferWriter<byte> output, DirectoryScan scan,
+        byte infoClass, uint outputBufferLength, bool singleEntry = false)
+    {
+        const int responseHeaderSize = 8;
+        var bodyStart = output.WrittenCount;
+        var entriesStart = bodyStart + responseHeaderSize;
+        var budget = (int)Math.Min(outputBufferLength, (long)MaximumFrameSize - entriesStart);
+        var namesOnly = infoClass == FileNamesInformation;
+        var fixedSize = infoClass switch
+        {
+            FileNamesInformation => FileNamesInfoMinSize,
+            FileFullDirectoryInformation => FileFullDirInfoMinSize,
+            FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
+            _ => FileDirInfoMinSize
+        };
+        var previous = -1;
+        var emptyStatus = StatusNoMoreFiles;
+        ArrayBufferWriter<byte>? record = null;
+        if (scan.DeferredStatus is uint deferredStatus)
+        {
+            scan.DeferredStatus = null;
+            return Error(output, deferredStatus);
+        }
+        // Reserve the header before the records and fill it after any growth. Keep the
+        // writer at bodyStart until an entry fits so an empty page can write its error body there.
+        output.GetSpan(responseHeaderSize)[..responseHeaderSize].Clear();
+        try
+        {
+            while (scan.Peek() is { } info)
+            {
+                if (budget < fixedSize)
+                {
+                    emptyStatus = StatusBufferTooSmall;
+                    break;
+                }
+                record ??= new ArrayBufferWriter<byte>(256);
+                record.ResetWrittenCount();
+                if (namesOnly)
+                    AppendFileNamesInfo(record, info.Name);
+                else
+                {
+                    var entry = new Wire.FileInfo
+                    {
+                        Name = info.Name,
+                        EndOfFile = (ulong)info.Size,
+                        AllocationSize = (ulong)info.Size,
+                        FileAttributes = Attributes(info),
+                        CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
+                        LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
+                        LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
+                        ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
+                    };
+                    if (infoClass == FileIdBothDirectoryInformation)
+                        AppendFileIdBothDirInfo(record, entry);
+                    else if (infoClass == FileFullDirectoryInformation)
+                        AppendFileFullDirInfo(record, entry);
+                    else
+                        AppendFileDirInfo(record, entry);
+                }
+                var unpadded = fixedSize + (int)ReadUInt32LittleEndian(record.WrittenSpan[(namesOnly ? 8 : 60)..]);
+                if (unpadded > budget)
+                {
+                    emptyStatus = StatusBufferTooSmall;
+                    break;
+                }
+
+                if (previous == -1)
+                    output.Advance(responseHeaderSize);
+                var offset = output.WrittenCount;
+                if (previous != -1)
+                    SetNextEntryOffset(output, previous, offset);
+                // Only an entry followed by another record requires alignment padding.
+                var length = record.WrittenCount <= budget ? record.WrittenCount : unpadded;
+                output.Write(record.WrittenSpan[..length]);
+                previous = offset;
+                budget -= length;
+                scan.Advance();
+                if (singleEntry || budget < fixedSize)
+                    break;
+            }
+        }
+        catch (BackendEnumerationException error)
+        {
+            if (previous == -1)
+                return Error(output, error.Status);
+            scan.DeferredStatus = error.Status;
+        }
+
+        if (previous == -1)
+            return Error(output, emptyStatus);
+        var body = MemoryMarshal.AsMemory(output.WrittenMemory).Span[bodyStart..];
+        WriteUInt16LittleEndian(body, 9);
+        WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
+        WriteUInt32LittleEndian(body[4..], (uint)(output.WrittenCount - entriesStart));
+        return StatusSuccess;
+    }
+
     private uint Dispatch(ReadOnlyMemory<byte> message, Header header, Session? session, ArrayBufferWriter<byte> output,
         ref WireId lastFileId, bool encrypted, bool signedRequest, List<Session> retired,
         CancellationToken cancellationToken)
@@ -34,7 +136,7 @@ internal sealed partial class ServerConnection
                 CloseTree(tree, cancellationToken);
             }
             session.Trees.Clear();
-            sessions.Remove(header.SessionId);
+            _sessions.Remove(header.SessionId);
             retired.Add(session);
             new LogoffResponse().Append(output);
             return StatusSuccess;
@@ -89,9 +191,6 @@ internal sealed partial class ServerConnection
         }
     }
 
-    private ushort NegotiateSecurityMode =>
-        options.RequireSigning ? (ushort)(SigningEnabled | SigningRequired) : SigningEnabled;
-
     private bool MultiProtocolNegotiate(ReadOnlySpan<byte> request)
     {
         // SMB_COM_NEGOTIATE is the only SMB1-format request used here. Its parameter words are empty.
@@ -115,37 +214,37 @@ internal sealed partial class ServerConnection
             dialects = dialects[(end + 1)..];
         }
 
-        if (offersWildcard && options.MaximumDialect >= (options.RequireEncryption ? DialectSMB30 : DialectSMB21))
-            negotiateDialect = DialectWildcard;
-        else if (offersSmb202 && !options.RequireEncryption && options.MaximumDialect >= DialectSMB202)
-            negotiateDialect = DialectSMB202;
+        if (offersWildcard && _options.MaximumDialect >= (_options.RequireEncryption ? DialectSMB30 : DialectSMB21))
+            _negotiateDialect = DialectWildcard;
+        else if (offersSmb202 && !_options.RequireEncryption && _options.MaximumDialect >= DialectSMB202)
+            _negotiateDialect = DialectSMB202;
         else
             return false;
 
-        negotiateCapabilities = negotiateDialect == DialectWildcard ? CapLargeMTU : 0;
-        output.ResetWrittenCount();
+        _negotiateCapabilities = _negotiateDialect == DialectWildcard ? CapLargeMTU : 0;
+        _output.ResetWrittenCount();
         var header = Header.Create(CmdNegotiate);
         header.Flags = FlagServerToRedir;
         // Message ID 0 was consumed by the wrapper. Grant the sequence number for the next request.
         header.Credit = 1;
-        header.Append(output);
+        header.Append(_output);
         new NegotiateResponse
         {
             SecurityMode = NegotiateSecurityMode,
-            DialectRevision = negotiateDialect,
-            ServerGuid = server.ServerGuid,
-            Capabilities = negotiateCapabilities,
+            DialectRevision = _negotiateDialect,
+            ServerGuid = _server.ServerGuid,
+            Capabilities = _negotiateCapabilities,
             MaxTransactSize = MaximumTransactSize,
-            MaxReadSize = negotiateDialect == DialectWildcard ? MaximumReadSize : MaximumTransactSize,
-            MaxWriteSize = negotiateDialect == DialectWildcard ? MaximumWriteSize : MaximumTransactSize,
+            MaxReadSize = _negotiateDialect == DialectWildcard ? MaximumReadSize : MaximumTransactSize,
+            MaxWriteSize = _negotiateDialect == DialectWildcard ? MaximumWriteSize : MaximumTransactSize,
             SystemTime = TimeToFiletime(DateTimeOffset.UtcNow)
-        }.Append(output);
+        }.Append(_output);
         return true;
     }
 
     private uint Negotiate(ReadOnlyMemory<byte> message, ArrayBufferWriter<byte> output)
     {
-        if (negotiateDialect is not (0 or DialectWildcard))
+        if (_negotiateDialect is not (0 or DialectWildcard))
             return Error(output, StatusInvalidParameter);
         var request = new NegotiateRequest();
         var offers = request.ParseWithDialectView(message[HeaderSize..]);
@@ -154,7 +253,7 @@ internal sealed partial class ServerConnection
         ushort dialect = 0;
         foreach (var offer in offers.Span)
         {
-            if (offer > dialect && offer <= options.MaximumDialect &&
+            if (offer > dialect && offer <= _options.MaximumDialect &&
                 offer is DialectSMB202 or DialectSMB21 or DialectSMB30 or DialectSMB302 or DialectSMB311)
                 dialect = offer;
         }
@@ -188,7 +287,7 @@ internal sealed partial class ServerConnection
                             return Error(output, StatusInvalidParameter);
                         offeredEncryption = true;
                         var ciphers = NegotiateAlgorithms(data);
-                        if (options.RequireEncryption)
+                        if (_options.RequireEncryption)
                         {
                             if (OffersAlgorithm(ciphers, (ushort)SmbCipherAlgorithm.Aes128Ccm))
                                 cipher = SmbCipherAlgorithm.Aes128Ccm;
@@ -212,34 +311,34 @@ internal sealed partial class ServerConnection
             if (offeredSigning)
                 contexts.Add(new NegotiateContext(CtxSigning, new byte[] { 1, 0, 1, 0 })); // AES-CMAC
         }
-        else if (options.RequireEncryption && dialect >= DialectSMB30 && (request.Capabilities & CapEncryption) != 0)
+        else if (_options.RequireEncryption && dialect >= DialectSMB30 && (request.Capabilities & CapEncryption) != 0)
         {
             cipher = SmbCipherAlgorithm.Aes128Ccm;
         }
-        if (options.RequireEncryption && cipher is null)
+        if (_options.RequireEncryption && cipher is null)
             return Error(output, StatusNotSupported);
 
-        negotiateDialect = dialect;
-        negotiateCipher = cipher;
-        negotiateCapabilities = CapLargeMTU;
+        _negotiateDialect = dialect;
+        _negotiateCipher = cipher;
+        _negotiateCapabilities = CapLargeMTU;
         if (dialect != DialectSMB311 && cipher is not null)
-            negotiateCapabilities |= CapEncryption;
-        clientDialects = offers;
-        clientGuid = request.ClientGuid;
-        clientCapabilities = request.Capabilities;
-        clientSecurityMode = request.SecurityMode;
+            _negotiateCapabilities |= CapEncryption;
+        _clientDialects = offers;
+        _clientGuid = request.ClientGuid;
+        _clientCapabilities = request.Capabilities;
+        _clientSecurityMode = request.SecurityMode;
         if (dialect == DialectSMB311)
         {
-            negotiateHash = SmbPreauthentication.CreateServerHash();
-            SmbPreauthentication.Update(negotiateHash, message.Span);
+            _negotiateHash = SmbPreauthentication.CreateServerHash();
+            SmbPreauthentication.Update(_negotiateHash, message.Span);
         }
 
         new NegotiateResponse
         {
             SecurityMode = NegotiateSecurityMode,
             DialectRevision = dialect,
-            ServerGuid = server.ServerGuid,
-            Capabilities = negotiateCapabilities,
+            ServerGuid = _server.ServerGuid,
+            Capabilities = _negotiateCapabilities,
             MaxTransactSize = MaximumTransactSize,
             MaxReadSize = MaximumReadSize,
             MaxWriteSize = MaximumWriteSize,
@@ -281,23 +380,23 @@ internal sealed partial class ServerConnection
 
         if ((request.Flags & 1) != 0)
             return Error(output, StatusNotSupported);
-        if (negotiateDialect is 0 or DialectWildcard)
+        if (_negotiateDialect is 0 or DialectWildcard)
             return Error(output, StatusInvalidParameter);
 
-        if (!sessions.TryGetValue(header.SessionId, out var session))
+        if (!_sessions.TryGetValue(header.SessionId, out var session))
         {
-            if (sessions.Count >= 1024)
+            if (_sessions.Count >= 1024)
                 return Error(output, StatusInsufficientResources);
-            session = new Session(options.Authentication(), negotiateHash?.ToArray());
-            header.SessionId = server.AllocateSessionId();
-            sessions.Add(header.SessionId, session);
+            session = new Session(_options.Authentication(), _negotiateHash?.ToArray());
+            header.SessionId = _server.AllocateSessionId();
+            _sessions.Add(header.SessionId, session);
         }
         else if (session.Identity is not null)
         {
             return Error(output, StatusAccessDenied);
         }
 
-        session.RequireSigning |= ((clientSecurityMode | request.SecurityMode) & SigningRequired) != 0;
+        session.RequireSigning |= ((_clientSecurityMode | request.SecurityMode) & SigningRequired) != 0;
         if (session.PreauthenticationHash is { } hash)
             SmbPreauthentication.Update(hash, message.Span);
         AcceptResult result;
@@ -307,24 +406,24 @@ internal sealed partial class ServerConnection
         }
         catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            sessions.Remove(header.SessionId);
+            _sessions.Remove(header.SessionId);
             session.Dispose();
             return Error(output, error is LogonFailedException ? StatusLogonFailure : StatusAccessDenied);
         }
 
         if (result.OutputToken?.Length > ushort.MaxValue)
         {
-            sessions.Remove(header.SessionId);
+            _sessions.Remove(header.SessionId);
             session.Dispose();
             return Error(output, StatusInvalidParameter);
         }
 
         if (result.Identity is not null)
         {
-            var requireSigning = session.RequireSigning || options.RequireSigning;
-            if ((options.RequireEncryption || requireSigning) && result.SessionKey is not { Length: > 0 })
+            var requireSigning = session.RequireSigning || _options.RequireSigning;
+            if ((_options.RequireEncryption || requireSigning) && result.SessionKey is not { Length: > 0 })
             {
-                sessions.Remove(header.SessionId);
+                _sessions.Remove(header.SessionId);
                 session.Dispose();
                 return Error(output, StatusAccessDenied);
             }
@@ -332,7 +431,7 @@ internal sealed partial class ServerConnection
             if (result.SessionKey is { Length: > 0 } key)
                 InstallSessionKeys(session, key);
             session.Identity = result.Identity;
-            session.RequireEncryption = negotiateCipher is not null;
+            session.RequireEncryption = _negotiateCipher is not null;
             session.RequireSigning = requireSigning;
         }
 
@@ -348,7 +447,7 @@ internal sealed partial class ServerConnection
 
     private void InstallSessionKeys(Session session, ReadOnlySpan<byte> key)
     {
-        if (negotiateDialect is DialectSMB202 or DialectSMB21)
+        if (_negotiateDialect is DialectSMB202 or DialectSMB21)
         {
             session.Signer = new SmbSigner(key, SmbSigningAlgorithm.HmacSha256);
             return;
@@ -366,7 +465,7 @@ internal sealed partial class ServerConnection
             CryptographicOperations.ZeroMemory(signing);
         }
 
-        if (negotiateCipher is not { } cipher)
+        if (_negotiateCipher is not { } cipher)
             return;
 
         // The server sends with the same key the client uses to receive, and vice versa.
@@ -398,7 +497,7 @@ internal sealed partial class ServerConnection
         if (separator >= 0)
             name = name[..separator];
 
-        if (!server.Shares.TryGetValue(name, out var share))
+        if (!_server.Shares.TryGetValue(name, out var share))
             return Error(output, StatusBadNetworkName);
 
         header.TreeId = session.NextTree++;
@@ -679,105 +778,6 @@ internal sealed partial class ServerConnection
         return status;
     }
 
-    private const int FileNamesInfoMinSize = 12;
-
-    internal static uint AppendDirectoryPage(ArrayBufferWriter<byte> output, DirectoryScan scan,
-        byte infoClass, uint outputBufferLength, bool singleEntry = false)
-    {
-        const int responseHeaderSize = 8;
-        var bodyStart = output.WrittenCount;
-        var entriesStart = bodyStart + responseHeaderSize;
-        var budget = (int)Math.Min(outputBufferLength, (long)MaximumFrameSize - entriesStart);
-        var namesOnly = infoClass == FileNamesInformation;
-        var fixedSize = infoClass switch
-        {
-            FileNamesInformation => FileNamesInfoMinSize,
-            FileFullDirectoryInformation => FileFullDirInfoMinSize,
-            FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
-            _ => FileDirInfoMinSize
-        };
-        var previous = -1;
-        var emptyStatus = StatusNoMoreFiles;
-        ArrayBufferWriter<byte>? record = null;
-        if (scan.DeferredStatus is uint deferredStatus)
-        {
-            scan.DeferredStatus = null;
-            return Error(output, deferredStatus);
-        }
-        // Reserve the header before the records and fill it after any growth. Keep the
-        // writer at bodyStart until an entry fits so an empty page can write its error body there.
-        output.GetSpan(responseHeaderSize)[..responseHeaderSize].Clear();
-        try
-        {
-            while (scan.Peek() is { } info)
-            {
-                if (budget < fixedSize)
-                {
-                    emptyStatus = StatusBufferTooSmall;
-                    break;
-                }
-                record ??= new ArrayBufferWriter<byte>(256);
-                record.ResetWrittenCount();
-                if (namesOnly)
-                    AppendFileNamesInfo(record, info.Name);
-                else
-                {
-                    var entry = new Wire.FileInfo
-                    {
-                        Name = info.Name,
-                        EndOfFile = (ulong)info.Size,
-                        AllocationSize = (ulong)info.Size,
-                        FileAttributes = Attributes(info),
-                        CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
-                        LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
-                        LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
-                        ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
-                    };
-                    if (infoClass == FileIdBothDirectoryInformation)
-                        AppendFileIdBothDirInfo(record, entry);
-                    else if (infoClass == FileFullDirectoryInformation)
-                        AppendFileFullDirInfo(record, entry);
-                    else
-                        AppendFileDirInfo(record, entry);
-                }
-                var unpadded = fixedSize + (int)ReadUInt32LittleEndian(record.WrittenSpan[(namesOnly ? 8 : 60)..]);
-                if (unpadded > budget)
-                {
-                    emptyStatus = StatusBufferTooSmall;
-                    break;
-                }
-
-                if (previous == -1)
-                    output.Advance(responseHeaderSize);
-                var offset = output.WrittenCount;
-                if (previous != -1)
-                    SetNextEntryOffset(output, previous, offset);
-                // Only an entry followed by another record requires alignment padding.
-                var length = record.WrittenCount <= budget ? record.WrittenCount : unpadded;
-                output.Write(record.WrittenSpan[..length]);
-                previous = offset;
-                budget -= length;
-                scan.Advance();
-                if (singleEntry || budget < fixedSize)
-                    break;
-            }
-        }
-        catch (BackendEnumerationException error)
-        {
-            if (previous == -1)
-                return Error(output, error.Status);
-            scan.DeferredStatus = error.Status;
-        }
-
-        if (previous == -1)
-            return Error(output, emptyStatus);
-        var body = MemoryMarshal.AsMemory(output.WrittenMemory).Span[bodyStart..];
-        WriteUInt16LittleEndian(body, 9);
-        WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
-        WriteUInt32LittleEndian(body[4..], (uint)(output.WrittenCount - entriesStart));
-        return StatusSuccess;
-    }
-
     private static void AppendFileNamesInfo(ArrayBufferWriter<byte> output, string name)
     {
         var nameLength = Encoding.Unicode.GetByteCount(name);
@@ -935,7 +935,7 @@ internal sealed partial class ServerConnection
 
     private uint QueryInfoLengthMismatch(ArrayBufferWriter<byte> output)
     {
-        if (negotiateDialect == DialectSMB311)
+        if (_negotiateDialect == DialectSMB311)
             new ErrorResponse { ErrorContextCount = 1, ErrorData = new byte[8] }.Append(output);
         else
             Error(output, StatusInfoLengthMismatch);
@@ -1094,23 +1094,23 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidParameter);
 
         var input = request.Input.Span;
-        if (negotiateDialect == DialectSMB311 || maxOutput < validationSize ||
-            clientDialects.IsEmpty || input.Length != validationSize + 2 * clientDialects.Length ||
-            ReadUInt32LittleEndian(input) != clientCapabilities || !input[4..20].SequenceEqual((ReadOnlySpan<byte>)clientGuid) ||
-            ReadUInt16LittleEndian(input[20..]) != clientSecurityMode || ReadUInt16LittleEndian(input[22..]) != clientDialects.Length)
+        if (_negotiateDialect == DialectSMB311 || maxOutput < validationSize ||
+            _clientDialects.IsEmpty || input.Length != validationSize + 2 * _clientDialects.Length ||
+            ReadUInt32LittleEndian(input) != _clientCapabilities || !input[4..20].SequenceEqual((ReadOnlySpan<byte>)_clientGuid) ||
+            ReadUInt16LittleEndian(input[20..]) != _clientSecurityMode || ReadUInt16LittleEndian(input[22..]) != _clientDialects.Length)
             throw new InvalidDataException("SMB negotiate validation does not match this connection.");
-        for (var i = 0; i < clientDialects.Length; ++i)
+        for (var i = 0; i < _clientDialects.Length; ++i)
         {
-            if (ReadUInt16LittleEndian(input[(validationSize + 2 * i)..]) != clientDialects.Span[i])
+            if (ReadUInt16LittleEndian(input[(validationSize + 2 * i)..]) != _clientDialects.Span[i])
                 throw new InvalidDataException("SMB negotiate validation does not match this connection.");
         }
 
         Span<byte> validation = stackalloc byte[validationSize];
-        WriteUInt32LittleEndian(validation, negotiateCapabilities);
-        var guid = server.ServerGuid;
+        WriteUInt32LittleEndian(validation, _negotiateCapabilities);
+        var guid = _server.ServerGuid;
         ((ReadOnlySpan<byte>)guid).CopyTo(validation[4..]);
         WriteUInt16LittleEndian(validation[20..], NegotiateSecurityMode);
-        WriteUInt16LittleEndian(validation[22..], negotiateDialect);
+        WriteUInt16LittleEndian(validation[22..], _negotiateDialect);
         var start = output.WrittenCount;
         IoctlResponseAppend(output, request.CtlCode, request.FileId, [], validation, 0);
         WriteUInt32LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(start + 24)..], HeaderSize + 48);

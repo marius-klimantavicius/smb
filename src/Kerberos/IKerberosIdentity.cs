@@ -18,15 +18,15 @@ public interface IKerberosIdentity
     /// <summary>The names of all authorization attributes, including disabled ones.</summary>
     IReadOnlyCollection<string> AuthorizationAttributes { get; }
 
+    /// <summary>A read-only view of the application attributes as JSON values.</summary>
+    IReadOnlyDictionary<string, JsonElement> Attributes { get; }
+
     void AddAuthorizationAttribute(string name);
     bool RemoveAuthorizationAttribute(string name);
     bool IsAuthorized(string name);
 
     /// <summary>Checks if the supplied clock, or the system clock, is past the identity's expiry time.</summary>
     bool IsExpired(TimeProvider? clock = null);
-
-    /// <summary>A read-only view of the application attributes as JSON values.</summary>
-    IReadOnlyDictionary<string, JsonElement> Attributes { get; }
 
     void SetAttribute<T>(string name, T value);
     void SetAttributes(IReadOnlyDictionary<string, JsonElement>? values);

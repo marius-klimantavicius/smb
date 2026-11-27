@@ -93,9 +93,11 @@ internal static partial class ResponseBufferTests
         catch (IOException error) when (ReferenceEquals(error, stream.CloseError)) { }
     }
 
-    private sealed class FailingCloseStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
+    private sealed class FailingCloseStream : NetworkStream
     {
         internal IOException CloseError { get; } = new IOException("Fixture transport close error");
+
+        public FailingCloseStream(Socket socket) : base(socket, ownsSocket: true) { }
 
         public override async ValueTask DisposeAsync()
         {

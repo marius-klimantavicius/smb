@@ -13,20 +13,27 @@ public static class KerberosAuthentication
         return () => new Authenticator(service);
     }
 
-    private sealed class Authenticator(KerberosService service) : IAuthenticator
+    private sealed class Authenticator : IAuthenticator
     {
-        private bool established;
+        private readonly KerberosService _service;
+
+        private bool _established;
+
+        public Authenticator(KerberosService service)
+        {
+            _service = service;
+        }
 
         public ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (established)
+            if (_established)
                 throw new AuthenticationException("kerberos: security context already established");
 
             KerberosAcceptance result;
             try
             {
-                result = service.AcceptWithMutualAuthentication(token);
+                result = _service.AcceptWithMutualAuthentication(token);
             }
             catch (KerberosException)
             {
@@ -41,7 +48,7 @@ public static class KerberosAuthentication
                 CryptographicOperations.ZeroMemory(result.SessionKey);
             }
 
-            established = true;
+            _established = true;
             return ValueTask.FromResult(new AcceptResult(result.OutputToken,
                 new Identity(result.Username, result.Realm, Groups: result.Groups), sessionKey));
         }

@@ -1265,20 +1265,50 @@ internal static partial class ResponseBufferTests
         return connection.ExchangeAsync(CmdRead, packet, token, readBuffer: buffer).AsTask();
     }
 
-    private readonly record struct Message(Header Header, ReadOnlyMemory<byte> Packet)
+    private readonly record struct Message
     {
+        public Header Header { get; init; }
+        public ReadOnlyMemory<byte> Packet { get; init; }
+
         internal ReadOnlyMemory<byte> Body => Packet[HeaderSize..];
+
+        public Message(Header Header, ReadOnlyMemory<byte> Packet)
+        {
+            this.Header = Header;
+            this.Packet = Packet;
+        }
+
+        public void Deconstruct(out Header Header, out ReadOnlyMemory<byte> Packet)
+        {
+            Header = this.Header;
+            Packet = this.Packet;
+        }
     }
 
-    private sealed class Peer(ClientConnection client, DirectTcpConnection server) : IAsyncDisposable
+    private sealed class Peer : IAsyncDisposable
     {
         internal const uint MaxPayload = 1024 * 1024;
         private const ulong SessionId = 13;
         private const uint TreeId = 17;
         internal static readonly WireId FileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
-        private SmbSigner? clientSignatureVerifier;
 
-        internal ClientConnection Client { get; } = client;
+        private readonly DirectTcpConnection _server;
+        private SmbSigner? _clientSignatureVerifier;
+
+        internal ClientConnection Client { get; }
+
+        public Peer(ClientConnection client, DirectTcpConnection server)
+        {
+            _server = server;
+            Client = client;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _clientSignatureVerifier?.Dispose();
+            await Client.DisposeAsync();
+            await _server.DisposeAsync();
+        }
 
         internal static async Task<Peer> CreateAsync(CancellationToken token, ushort maxCredits = 1,
             bool useNegotiatedFileOutputSizes = true)
@@ -1312,10 +1342,10 @@ internal static partial class ResponseBufferTests
         {
             using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
             var handshake = Client.EstablishAsync(new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, initiator, token);
-            var completed = await CompleteHandshakeAsync(server, token, ioLimit, writeLimit);
+            var completed = await CompleteHandshakeAsync(_server, token, ioLimit, writeLimit);
             await handshake;
             if (verifyClientSignatures)
-                clientSignatureVerifier = new SmbSigner(completed.SessionKey ?? throw new InvalidOperationException("Missing NTLM session key."),
+                _clientSignatureVerifier = new SmbSigner(completed.SessionKey ?? throw new InvalidOperationException("Missing NTLM session key."),
                     SmbSigningAlgorithm.HmacSha256);
 
             return new SmbSession(Client, "loopback", default);
@@ -1367,8 +1397,8 @@ internal static partial class ResponseBufferTests
 
         internal async Task<Message> ReceiveAsync(ushort command, CancellationToken token)
         {
-            var message = await ReceiveAsync(server, command, token);
-            if (clientSignatureVerifier is { } verifier &&
+            var message = await ReceiveAsync(_server, command, token);
+            if (_clientSignatureVerifier is { } verifier &&
                 ((message.Header.Flags & FlagSigned) == 0 || !verifier.Verify(message.Packet.ToArray())))
                 throw new InvalidOperationException($"Invalid signature for client command {command}.");
             return message;
@@ -1399,7 +1429,7 @@ internal static partial class ResponseBufferTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
             try
             {
-                using var packet = await server.ReadMessageAsync(timeout.Token);
+                using var packet = await _server.ReadMessageAsync(timeout.Token);
                 throw new InvalidOperationException("A new request used an extra credit.");
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
@@ -1479,17 +1509,17 @@ internal static partial class ResponseBufferTests
         internal Task RespondErrorAsync(Message request, uint status, CancellationToken token, ushort creditGrant = 1) =>
             RespondAsync(request, ClientErrorWire.EncodeError(null), token, status, creditGrant: creditGrant);
 
-        internal ValueTask CloseTransportAsync() => server.DisposeAsync();
+        internal ValueTask CloseTransportAsync() => _server.DisposeAsync();
 
         internal async Task EndAfterFramePrefixAsync(byte[] prefix, CancellationToken token)
         {
-            await server.UnderlyingStream!.WriteAsync(prefix, token);
+            await _server.UnderlyingStream!.WriteAsync(prefix, token);
             await CloseTransportAsync();
         }
 
         internal Task RespondAsync(Message request, byte[] packet, CancellationToken token, uint status = 0,
             ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0, ushort creditGrant = 1) =>
-            RespondAsync(server, request, packet, token, status, sessionId, treeId, asyncId, creditGrant);
+            RespondAsync(_server, request, packet, token, status, sessionId, treeId, asyncId, creditGrant);
 
         internal static async Task RespondAsync(DirectTcpConnection server, Message request, byte[] packet,
             CancellationToken token, uint status = 0, ulong? sessionId = null, uint? treeId = null, ulong asyncId = 0,
@@ -1509,13 +1539,6 @@ internal static partial class ResponseBufferTests
             response.AsyncId = asyncId;
             response.EncodeAt(packet);
             return packet;
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            clientSignatureVerifier?.Dispose();
-            await Client.DisposeAsync();
-            await server.DisposeAsync();
         }
 
         internal static byte[] EncodeBody(Action<ArrayBufferWriter<byte>> append)

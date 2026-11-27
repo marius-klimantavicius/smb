@@ -7,11 +7,36 @@ using System.Text;
 
 namespace Smb.Kerberos;
 
-public sealed record KerberosIdentity(string Username, string Realm, DateTimeOffset ValidUntil, IReadOnlyList<string> Groups)
+public sealed record KerberosIdentity
 {
+    public string Username { get; init; }
+    public string Realm { get; init; }
+    public DateTimeOffset ValidUntil { get; init; }
+    public IReadOnlyList<string> Groups { get; init; }
+
     public Guid SessionId { get; init; } = Guid.NewGuid();
     public KerberosCredentials? Credentials { get; internal init; }
     public DateTimeOffset AuthTime => Credentials?.AuthTime ?? default;
+
+    public KerberosIdentity(string Username, string Realm, DateTimeOffset ValidUntil, IReadOnlyList<string> Groups)
+    {
+        this.Username = Username;
+        this.Realm = Realm;
+        this.ValidUntil = ValidUntil;
+        this.Groups = Groups;
+    }
+
+    public void Deconstruct(
+        out string Username,
+        out string Realm,
+        out DateTimeOffset ValidUntil,
+        out IReadOnlyList<string> Groups)
+    {
+        Username = this.Username;
+        Realm = this.Realm;
+        ValidUntil = this.ValidUntil;
+        Groups = this.Groups;
+    }
 
     internal static KerberosIdentity FromAcceptance(KerberosAcceptance acceptance)
         => acceptance.Credentials is { } credentials
@@ -161,32 +186,6 @@ public static class KerberosHttp
         await handler(context, identity, cancellationToken).ConfigureAwait(false);
     }
 
-    private static ApplicationRequest ReadApplicationRequest(byte[] token, out string? challenge)
-    {
-        challenge = null;
-        SpnegoInitialToken? initial;
-        SpnegoResponseToken? response;
-        try { (initial, response) = Spnego.Decode(token); }
-        catch (AsnContentException)
-        {
-            var mechanismToken = KerberosMechanismToken.Decode(token);
-            challenge = reject;
-            return mechanismToken.Request ?? throw new AsnContentException("Expected a Kerberos application request.");
-        }
-
-        var mechanism = initial is null ? response?.SupportedMechanism : initial.Mechanisms.FirstOrDefault();
-        if (!IsKerberos(mechanism))
-        {
-            challenge = reject;
-            throw new AsnContentException("Unsupported SPNEGO mechanism.");
-        }
-        var mechanismBytes = initial?.MechanismToken ?? response?.ResponseToken;
-        if (mechanismBytes is null)
-            throw new AsnContentException("SPNEGO requires a Kerberos mechanism token.");
-        challenge = reject;
-        return Spnego.DecodeKerberosRequest(mechanismBytes);
-    }
-
     public static async Task<KerberosIdentity> AuthenticateBasicAsync(string authorization,
         string servicePrincipal, KerberosConfiguration configuration, KerberosService service,
         KerberosClientOptions? options = null, CancellationToken cancellationToken = default)
@@ -227,6 +226,32 @@ public static class KerberosHttp
         finally { CryptographicOperations.ZeroMemory(context.SessionKey.Value); }
     }
 
+    private static ApplicationRequest ReadApplicationRequest(byte[] token, out string? challenge)
+    {
+        challenge = null;
+        SpnegoInitialToken? initial;
+        SpnegoResponseToken? response;
+        try { (initial, response) = Spnego.Decode(token); }
+        catch (AsnContentException)
+        {
+            var mechanismToken = KerberosMechanismToken.Decode(token);
+            challenge = reject;
+            return mechanismToken.Request ?? throw new AsnContentException("Expected a Kerberos application request.");
+        }
+
+        var mechanism = initial is null ? response?.SupportedMechanism : initial.Mechanisms.FirstOrDefault();
+        if (!IsKerberos(mechanism))
+        {
+            challenge = reject;
+            throw new AsnContentException("Unsupported SPNEGO mechanism.");
+        }
+        var mechanismBytes = initial?.MechanismToken ?? response?.ResponseToken;
+        if (mechanismBytes is null)
+            throw new AsnContentException("SPNEGO requires a Kerberos mechanism token.");
+        challenge = reject;
+        return Spnego.DecodeKerberosRequest(mechanismBytes);
+    }
+
     private static bool IsKerberos(string? oid) => oid is Spnego.KerberosOid or Spnego.MicrosoftKerberosOid;
 
     private static string Negotiate(SpnegoState state, string? mechanism = null)
@@ -251,34 +276,17 @@ public sealed class KerberosHttpClient : IDisposable
     private const int RedirectLimit = 10;
     private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
         static (left, right) => left.AsSpan().SequenceCompareTo(right));
-    private readonly KerberosClient kerberos;
-    private readonly string? servicePrincipal;
-    private readonly HttpClient http;
-    private readonly bool ownsClient;
-    private readonly Lock redirectLock = new Lock();
+    private readonly KerberosClient _kerberos;
+    private readonly string? _servicePrincipal;
+    private readonly HttpClient _http;
+    private readonly bool _ownsClient;
+    private readonly Lock _redirectLock = new Lock();
     // gokrb5 stops at the tenth redirect across all requests made by this client.
-    private int redirectsRemaining = RedirectLimit - 1;
-
-    /// <summary>Creates an HTTP client that answers Kerberos challenges and follows redirects.</summary>
-    /// <remarks>
-    /// The first nine redirects are followed across all requests on this instance.
-    /// When supplying a transport, disable its automatic redirects and use a separate cookie jar per Kerberos identity.
-    /// </remarks>
-    public KerberosHttpClient(KerberosClient kerberos, string? servicePrincipal = null, HttpClient? http = null)
-    {
-        ArgumentNullException.ThrowIfNull(kerberos);
-        this.kerberos = kerberos;
-        this.servicePrincipal = servicePrincipal;
-        ownsClient = http is null;
-        this.http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
-        {
-            Timeout = Timeout.InfiniteTimeSpan
-        };
-    }
+    private int _redirectsRemaining = RedirectLimit - 1;
 
     /// <summary>Gets the HTTP client used to send requests, including its default headers and timeout.</summary>
     /// <remarks>The wrapper disposes the HTTP client it creates. A supplied client remains owned by the caller.</remarks>
-    public HttpClient HttpClient => http;
+    public HttpClient HttpClient => _http;
 
     /// <summary>Inspects the proposed next request and the response that triggered the redirect.</summary>
     /// <remarks>
@@ -288,6 +296,23 @@ public sealed class KerberosHttpClient : IDisposable
     /// before replay. Concurrent sends can invoke the callback concurrently.
     /// </remarks>
     public Func<HttpRequestMessage, HttpResponseMessage, bool>? CheckRedirect { get; init; }
+
+    /// <summary>Creates an HTTP client that answers Kerberos challenges and follows redirects.</summary>
+    /// <remarks>
+    /// The first nine redirects are followed across all requests on this instance.
+    /// When supplying a transport, disable its automatic redirects and use a separate cookie jar per Kerberos identity.
+    /// </remarks>
+    public KerberosHttpClient(KerberosClient kerberos, string? servicePrincipal = null, HttpClient? http = null)
+    {
+        ArgumentNullException.ThrowIfNull(kerberos);
+        _kerberos = kerberos;
+        _servicePrincipal = servicePrincipal;
+        _ownsClient = http is null;
+        _http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+    }
 
     /// <summary>Sends a request and answers at most one bare Negotiate challenge per redirect hop.</summary>
     /// <remarks>Returns a repeated bare 401 after sending a Negotiate authorization header.</remarks>
@@ -304,10 +329,10 @@ public sealed class KerberosHttpClient : IDisposable
         {
             while (true)
             {
-                var response = await http.SendAsync(current, cancellationToken).ConfigureAwait(false);
+                var response = await _http.SendAsync(current, cancellationToken).ConfigureAwait(false);
                 firstOrigin ??= current.RequestUri;
                 if (!authenticated && IsNegotiateChallenge(response) &&
-                    (string.IsNullOrEmpty(servicePrincipal) ||
+                    (string.IsNullOrEmpty(_servicePrincipal) ||
                         firstOrigin is not null && current.RequestUri is { } currentUri && SameOrigin(firstOrigin, currentUri)))
                 {
                     response.Dispose();
@@ -315,7 +340,7 @@ public sealed class KerberosHttpClient : IDisposable
                     if (current != request)
                         current.Dispose();
                     current = retry;
-                    await KerberosHttp.SetAuthorizationAsync(current, kerberos, servicePrincipal, cancellationToken).ConfigureAwait(false);
+                    await KerberosHttp.SetAuthorizationAsync(current, _kerberos, _servicePrincipal, cancellationToken).ConfigureAwait(false);
                     authenticated = true;
                     continue;
                 }
@@ -380,11 +405,11 @@ public sealed class KerberosHttpClient : IDisposable
                             rewrittenBody = payload.Length != 0;
                         }
                     }
-                    lock (redirectLock)
+                    lock (_redirectLock)
                     {
-                        if (redirectsRemaining == 0)
+                        if (_redirectsRemaining == 0)
                             throw new HttpRequestException($"Stopped after {RedirectLimit} HTTP redirects.", null, status);
-                        redirectsRemaining--;
+                        _redirectsRemaining--;
                     }
                     redirect.Headers.Authorization = null;
                     redirect.Headers.ProxyAuthorization = null;
@@ -410,6 +435,29 @@ public sealed class KerberosHttpClient : IDisposable
             if (current != request)
                 current.Dispose();
         }
+    }
+
+    public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken cancellationToken = default)
+        => SendOwnedAsync(new HttpRequestMessage(HttpMethod.Get, uri), cancellationToken);
+
+    public Task<HttpResponseMessage> HeadAsync(Uri uri, CancellationToken cancellationToken = default)
+        => SendOwnedAsync(new HttpRequestMessage(HttpMethod.Head, uri), cancellationToken);
+
+    public Task<HttpResponseMessage> PostAsync(Uri uri, HttpContent content, CancellationToken cancellationToken = default)
+        => SendOwnedAsync(new HttpRequestMessage(HttpMethod.Post, uri) { Content = content }, cancellationToken);
+
+    public Task<HttpResponseMessage> PostFormAsync(Uri uri, IEnumerable<KeyValuePair<string, string>> values,
+        CancellationToken cancellationToken = default)
+    {
+        // Go sorts string keys by byte order. OrderBy keeps the input order of values for each key.
+        var ordered = values.OrderBy(static field => Encoding.UTF8.GetBytes(field.Key ?? string.Empty), Utf8ByteOrder);
+        return PostAsync(uri, new FormUrlEncodedContent(ordered), cancellationToken);
+    }
+
+    public void Dispose()
+    {
+        if (_ownsClient)
+            _http.Dispose();
     }
 
     private static bool AllowRedirect(Func<HttpRequestMessage, HttpResponseMessage, bool> check,
@@ -496,41 +544,20 @@ public sealed class KerberosHttpClient : IDisposable
         return copy;
     }
 
-    private sealed class UnknownLengthContent(byte[] payload) : ByteArrayContent(payload)
-    {
-        protected override bool TryComputeLength(out long length)
-        {
-            length = 0;
-            return false;
-        }
-    }
-
-    public Task<HttpResponseMessage> GetAsync(Uri uri, CancellationToken cancellationToken = default)
-        => SendOwnedAsync(new HttpRequestMessage(HttpMethod.Get, uri), cancellationToken);
-
-    public Task<HttpResponseMessage> HeadAsync(Uri uri, CancellationToken cancellationToken = default)
-        => SendOwnedAsync(new HttpRequestMessage(HttpMethod.Head, uri), cancellationToken);
-
-    public Task<HttpResponseMessage> PostAsync(Uri uri, HttpContent content, CancellationToken cancellationToken = default)
-        => SendOwnedAsync(new HttpRequestMessage(HttpMethod.Post, uri) { Content = content }, cancellationToken);
-
-    public Task<HttpResponseMessage> PostFormAsync(Uri uri, IEnumerable<KeyValuePair<string, string>> values,
-        CancellationToken cancellationToken = default)
-    {
-        // Go sorts string keys by byte order. OrderBy keeps the input order of values for each key.
-        var ordered = values.OrderBy(static field => Encoding.UTF8.GetBytes(field.Key ?? string.Empty), Utf8ByteOrder);
-        return PostAsync(uri, new FormUrlEncodedContent(ordered), cancellationToken);
-    }
-
     private async Task<HttpResponseMessage> SendOwnedAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         using (request)
             return await SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
-    public void Dispose()
+    private sealed class UnknownLengthContent : ByteArrayContent
     {
-        if (ownsClient)
-            http.Dispose();
+        public UnknownLengthContent(byte[] payload) : base(payload) { }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 }

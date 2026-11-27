@@ -283,18 +283,33 @@ internal static class ClientDiagnosticsTests
             throw new InvalidOperationException($"Client diagnostics differ from Go fixture {name}.\nExpected\n{Encoding.UTF8.GetString(expected)}\nActual\n{actual}");
     }
 
-    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    private sealed class ManualClock : TimeProvider
     {
-        public DateTimeOffset UtcNow { get; set; } = now;
+        public DateTimeOffset UtcNow { get; set; }
+
+        public ManualClock(DateTimeOffset now)
+        {
+            UtcNow = now;
+        }
         public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
-    private sealed class RecordingWriter(int failedWrite, Action? onFirstWrite = null) : TextWriter
+    private sealed class RecordingWriter : TextWriter
     {
+        private readonly Action? _onFirstWrite;
+
         public override Encoding Encoding => Encoding.UTF8;
-        public int FailedWrite { get; } = failedWrite;
-        public List<string> Attempts { get; } = [];
-        public StringBuilder Written { get; } = new StringBuilder();
+        public int FailedWrite { get; }
+        public List<string> Attempts { get; }
+        public StringBuilder Written { get; }
+
+        public RecordingWriter(int failedWrite, Action? onFirstWrite = null)
+        {
+            _onFirstWrite = onFirstWrite;
+            FailedWrite = failedWrite;
+            Attempts = [];
+            Written = new StringBuilder();
+        }
 
         public override void Write(string? value)
         {
@@ -302,7 +317,7 @@ internal static class ClientDiagnosticsTests
                 throw new InvalidOperationException("Unexpected diagnostic write.");
             Attempts.Add(value);
             if (Attempts.Count == 1)
-                onFirstWrite?.Invoke();
+                _onFirstWrite?.Invoke();
             if (Attempts.Count == FailedWrite)
                 throw new IOException("Synthetic writer failure.");
             Written.Append(value);
@@ -315,11 +330,18 @@ internal static class ClientDiagnosticsTests
         }
     }
 
-    private sealed class FixtureKdc(ManualClock clock) : IKdcTransport
+    private sealed class FixtureKdc : IKdcTransport
     {
         private static readonly EncryptionKey SessionKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
+
+        private readonly ManualClock _clock;
         public int RequestCount { get; private set; }
         public bool IncludeKeyExpiration { get; set; } = true;
+
+        public FixtureKdc(ManualClock clock)
+        {
+            _clock = clock;
+        }
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
@@ -331,7 +353,7 @@ internal static class ClientDiagnosticsTests
             var key = initial
                 ? KerberosCryptography.StringToKey(SessionKey.Type, Password, principal.GetSalt(realm))
                 : SessionKey;
-            var now = clock.UtcNow;
+            var now = _clock.UtcNow;
             var part = new KdcReplyPart(SessionKey, request.Body.Nonce, default, now, now.AddHours(1), realm, service)
             {
                 KeyExpiration = IncludeKeyExpiration ? now.AddMinutes(5) : null,

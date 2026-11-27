@@ -14,11 +14,13 @@ public sealed class SmbTransformCipher : IDisposable
     public const int TransformHeaderSize = 52;
     private const ushort EncryptedFlag = 1;
     private const int TagSize = 16;
+    private readonly object _sync = new object();
+    private readonly Ccm? _ccm;
+    private readonly AesGcm? _gcm;
+    private volatile bool _disposed;
     private static ReadOnlySpan<byte> ProtocolId => [0xfd, (byte)'S', (byte)'M', (byte)'B'];
-    private readonly object sync = new object();
-    private readonly Ccm? ccm;
-    private readonly AesGcm? gcm;
-    private volatile bool disposed;
+
+    public int NonceSize => _ccm?.NonceSize ?? 12;
 
     public SmbTransformCipher(ReadOnlySpan<byte> key, SmbCipherAlgorithm algorithm = SmbCipherAlgorithm.Aes128Ccm)
     {
@@ -28,46 +30,16 @@ public sealed class SmbTransformCipher : IDisposable
             throw new ArgumentException($"encryption: {algorithm} requires a 16-byte key, got {key.Length}", nameof(key));
 
         if (algorithm == SmbCipherAlgorithm.Aes128Ccm)
-            ccm = new Ccm(key, 11, TagSize);
+            _ccm = new Ccm(key, 11, TagSize);
         else
-            gcm = new AesGcm(key, TagSize);
+            _gcm = new AesGcm(key, TagSize);
     }
-
-    public int NonceSize => ccm?.NonceSize ?? 12;
 
     public byte[] Seal(ReadOnlySpan<byte> message, ulong sessionId)
     {
         Span<byte> nonce = stackalloc byte[NonceSize];
         RandomNumberGenerator.Fill(nonce);
         return Seal(message, sessionId, nonce);
-    }
-
-    internal byte[] Seal(ReadOnlySpan<byte> message, ulong sessionId, ReadOnlySpan<byte> nonce)
-    {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (nonce.Length != NonceSize)
-            throw new ArgumentException($"The nonce must be {NonceSize} bytes.", nameof(nonce));
-
-        var transform = new byte[checked(TransformHeaderSize + message.Length)];
-        ProtocolId.CopyTo(transform);
-        nonce.CopyTo(transform.AsSpan(20, NonceSize));
-        BinaryPrimitives.WriteUInt32LittleEndian(transform.AsSpan(36, 4), (uint)message.Length);
-        BinaryPrimitives.WriteUInt16LittleEndian(transform.AsSpan(42, 2), EncryptedFlag);
-        BinaryPrimitives.WriteUInt64LittleEndian(transform.AsSpan(44, 8), sessionId);
-        var ciphertext = transform.AsSpan(TransformHeaderSize);
-        var tag = transform.AsSpan(4, TagSize);
-        ReadOnlySpan<byte> associatedData = transform.AsSpan(20, 32);
-
-        lock (sync)
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (ccm is not null)
-                ccm.Encrypt(nonce, message, ciphertext, tag, associatedData);
-            else
-                gcm!.Encrypt(nonce, message, ciphertext, tag, associatedData);
-        }
-
-        return transform;
     }
 
     /// <summary>Authenticates a server transform and returns the plaintext in the original buffer.</summary>
@@ -99,20 +71,48 @@ public sealed class SmbTransformCipher : IDisposable
 
     public void Dispose()
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (disposed)
+            if (_disposed)
                 return;
 
-            disposed = true;
-            ccm?.Dispose();
-            gcm?.Dispose();
+            _disposed = true;
+            _ccm?.Dispose();
+            _gcm?.Dispose();
         }
+    }
+
+    internal byte[] Seal(ReadOnlySpan<byte> message, ulong sessionId, ReadOnlySpan<byte> nonce)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (nonce.Length != NonceSize)
+            throw new ArgumentException($"The nonce must be {NonceSize} bytes.", nameof(nonce));
+
+        var transform = new byte[checked(TransformHeaderSize + message.Length)];
+        ProtocolId.CopyTo(transform);
+        nonce.CopyTo(transform.AsSpan(20, NonceSize));
+        BinaryPrimitives.WriteUInt32LittleEndian(transform.AsSpan(36, 4), (uint)message.Length);
+        BinaryPrimitives.WriteUInt16LittleEndian(transform.AsSpan(42, 2), EncryptedFlag);
+        BinaryPrimitives.WriteUInt64LittleEndian(transform.AsSpan(44, 8), sessionId);
+        var ciphertext = transform.AsSpan(TransformHeaderSize);
+        var tag = transform.AsSpan(4, TagSize);
+        ReadOnlySpan<byte> associatedData = transform.AsSpan(20, 32);
+
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_ccm is not null)
+                _ccm.Encrypt(nonce, message, ciphertext, tag, associatedData);
+            else
+                _gcm!.Encrypt(nonce, message, ciphertext, tag, associatedData);
+        }
+
+        return transform;
     }
 
     private void ValidateHeader(ReadOnlySpan<byte> transform)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (transform.Length < TransformHeaderSize)
             throw new InvalidDataException("encryption: transform shorter than header");
         if (!transform[..4].SequenceEqual(ProtocolId))
@@ -126,13 +126,13 @@ public sealed class SmbTransformCipher : IDisposable
         var tag = transform.Slice(4, TagSize);
         var associatedData = transform.Slice(20, 32);
 
-        lock (sync)
+        lock (_sync)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (ccm is not null)
-                ccm.Decrypt(nonce, ciphertext, tag, plaintext, associatedData, allowEmptyCcmPayload);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_ccm is not null)
+                _ccm.Decrypt(nonce, ciphertext, tag, plaintext, associatedData, allowEmptyCcmPayload);
             else
-                gcm!.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
+                _gcm!.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
         }
     }
 }

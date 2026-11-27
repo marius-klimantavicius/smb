@@ -10,16 +10,22 @@ public sealed class Cmac : IDisposable
 {
     // A 4 KiB transfer plus the SMB header, command fields and alignment.
     private const int ShortSigningMessageSize = 4096 + 256;
-    private readonly ICryptoTransform encryptor;
-    private readonly ICryptoTransform? bulkEncryptor;
-    private readonly byte[] fullBlockKey;
-    private readonly byte[] partialBlockKey;
-    private byte[] state;
-    private byte[] scratch;
-    private readonly byte[] digest;
-    private readonly Aes128Cmac? shortMessages;
-    private int position;
-    private bool disposed;
+    private readonly ICryptoTransform _encryptor;
+    private readonly ICryptoTransform? _bulkEncryptor;
+    private readonly byte[] _fullBlockKey;
+    private readonly byte[] _partialBlockKey;
+    private byte[] _state;
+    private byte[] _scratch;
+    private readonly byte[] _digest;
+    private readonly Aes128Cmac? _shortMessages;
+    private int _position;
+    private bool _disposed;
+
+    /// <summary>Gets the 16-byte block size reported by the pinned go-smb2 CMAC API.</summary>
+    public int BlockSize => 16;
+
+    /// <summary>Gets the tag length in bytes, equal to the underlying cipher block size.</summary>
+    public int TagSize => _digest.Length;
 
     /// <summary>Initializes CMAC and takes ownership of the supplied encryption transform.</summary>
     /// <param name="encryptor">A stateless, unpadded single-block encryptor, such as ECB.</param>
@@ -34,21 +40,21 @@ public sealed class Cmac : IDisposable
         if (size is not (8 or 16) || encryptor.OutputBlockSize != size)
             throw new ArgumentException("CMAC requires an 8-byte or 16-byte block cipher.", nameof(encryptor));
 
-        this.encryptor = encryptor;
-        this.bulkEncryptor = bulkEncryptor;
-        fullBlockKey = new byte[size];
-        partialBlockKey = new byte[size];
-        state = new byte[size];
-        scratch = new byte[size];
-        digest = new byte[size];
+        _encryptor = encryptor;
+        _bulkEncryptor = bulkEncryptor;
+        _fullBlockKey = new byte[size];
+        _partialBlockKey = new byte[size];
+        _state = new byte[size];
+        _scratch = new byte[size];
+        _digest = new byte[size];
         try
         {
-            encryptor.TransformBlock(state, 0, size, fullBlockKey, 0);
-            DoubleBlock(fullBlockKey);
-            fullBlockKey.CopyTo(partialBlockKey, 0);
-            DoubleBlock(partialBlockKey);
+            encryptor.TransformBlock(_state, 0, size, _fullBlockKey, 0);
+            DoubleBlock(_fullBlockKey);
+            _fullBlockKey.CopyTo(_partialBlockKey, 0);
+            DoubleBlock(_partialBlockKey);
             if (signingKey.Length == 16 && Aes128Cmac.IsSupported)
-                shortMessages = new Aes128Cmac(signingKey);
+                _shortMessages = new Aes128Cmac(signingKey);
         }
         catch
         {
@@ -57,29 +63,23 @@ public sealed class Cmac : IDisposable
         }
     }
 
-    /// <summary>Gets the 16-byte block size reported by the pinned go-smb2 CMAC API.</summary>
-    public int BlockSize => 16;
-
-    /// <summary>Gets the tag length in bytes, equal to the underlying cipher block size.</summary>
-    public int TagSize => digest.Length;
-
     public void AppendData(ReadOnlySpan<byte> data)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        var blockSize = state.Length;
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var blockSize = _state.Length;
         while (!data.IsEmpty)
         {
             // The last complete block stays unencrypted until more data arrives.
-            if (position == blockSize)
+            if (_position == blockSize)
             {
-                encryptor.TransformBlock(state, 0, blockSize, scratch, 0);
-                (state, scratch) = (scratch, state);
-                position = 0;
+                _encryptor.TransformBlock(_state, 0, blockSize, _scratch, 0);
+                (_state, _scratch) = (_scratch, _state);
+                _position = 0;
             }
 
-            var count = Math.Min(data.Length, blockSize - position);
-            Xor(state.AsSpan(position, count), data[..count]);
-            position += count;
+            var count = Math.Min(data.Length, blockSize - _position);
+            Xor(_state.AsSpan(_position, count), data[..count]);
+            _position += count;
             data = data[count..];
         }
     }
@@ -87,39 +87,55 @@ public sealed class Cmac : IDisposable
     /// <summary>Writes the current tag while preserving the state for subsequent appends.</summary>
     public void GetCurrentHash(Span<byte> tag)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (tag.Length < TagSize)
             throw new ArgumentException("The destination is smaller than the CMAC tag.", nameof(tag));
 
-        var blockSize = state.Length;
-        var complete = position == blockSize;
-        state.CopyTo(scratch, 0);
-        Xor(scratch, complete ? fullBlockKey : partialBlockKey);
+        var blockSize = _state.Length;
+        var complete = _position == blockSize;
+        _state.CopyTo(_scratch, 0);
+        Xor(_scratch, complete ? _fullBlockKey : _partialBlockKey);
         if (!complete)
-            scratch[position] ^= 0x80;
+            _scratch[_position] ^= 0x80;
 
-        encryptor.TransformBlock(scratch, 0, blockSize, digest, 0);
-        digest.CopyTo(tag);
+        _encryptor.TransformBlock(_scratch, 0, blockSize, _digest, 0);
+        _digest.CopyTo(tag);
     }
 
     public void Reset()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        CryptographicOperations.ZeroMemory(state);
-        position = 0;
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        CryptographicOperations.ZeroMemory(_state);
+        _position = 0;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        CryptographicOperations.ZeroMemory(_fullBlockKey);
+        CryptographicOperations.ZeroMemory(_partialBlockKey);
+        CryptographicOperations.ZeroMemory(_state);
+        CryptographicOperations.ZeroMemory(_scratch);
+        CryptographicOperations.ZeroMemory(_digest);
+        _shortMessages?.Dispose();
+        _encryptor.Dispose();
+        _bulkEncryptor?.Dispose();
     }
 
     internal void HashMessage(ReadOnlySpan<byte> message, Span<byte> tag)
     {
-        if (shortMessages is not null && message.Length <= ShortSigningMessageSize)
+        if (_shortMessages is not null && message.Length <= ShortSigningMessageSize)
         {
-            shortMessages.HashMessage(message, tag, fullBlockKey, partialBlockKey);
+            _shortMessages.HashMessage(message, tag, _fullBlockKey, _partialBlockKey);
             return;
         }
 
-        if (bulkEncryptor is not null && message.Length >= 128)
+        if (_bulkEncryptor is not null && message.Length >= 128)
         {
-            HashBulk(bulkEncryptor, message, tag);
+            HashBulk(_bulkEncryptor, message, tag);
             return;
         }
 
@@ -160,7 +176,7 @@ public sealed class Cmac : IDisposable
                 padding.Clear();
                 padding[0] = 0x80;
             }
-            Xor(final, complete ? fullBlockKey : partialBlockKey);
+            Xor(final, complete ? _fullBlockKey : _partialBlockKey);
             transform.TransformBlock(buffer, 0, length, buffer, 0);
             final.CopyTo(tag);
         }
@@ -171,22 +187,6 @@ public sealed class Cmac : IDisposable
             // Completing a reusable CBC transform resets its chaining to the original IV.
             transform.TransformFinalBlock([], 0, 0);
         }
-    }
-
-    public void Dispose()
-    {
-        if (disposed)
-            return;
-
-        disposed = true;
-        CryptographicOperations.ZeroMemory(fullBlockKey);
-        CryptographicOperations.ZeroMemory(partialBlockKey);
-        CryptographicOperations.ZeroMemory(state);
-        CryptographicOperations.ZeroMemory(scratch);
-        CryptographicOperations.ZeroMemory(digest);
-        shortMessages?.Dispose();
-        encryptor.Dispose();
-        bulkEncryptor?.Dispose();
     }
 
     private static void Xor(Span<byte> target, ReadOnlySpan<byte> source)

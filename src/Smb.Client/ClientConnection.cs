@@ -15,40 +15,46 @@ namespace Smb.Client;
 
 internal sealed class ClientConnection : IAsyncDisposable
 {
-    private readonly DirectTcpConnection transport;
-    private readonly SemaphoreSlim writeGate = new SemaphoreSlim(1);
-    private readonly CancellationTokenSource ended = new CancellationTokenSource();
-    private readonly ConcurrentDictionary<ulong, OutstandingRequest> pending = new ConcurrentDictionary<ulong, OutstandingRequest>();
-    private readonly CreditAccount credits;
-    private readonly Channel<OutstandingRequest>? handshakeReads;
-    private readonly bool useNegotiatedFileOutputSizes;
-    private readonly Task receiver;
-    private readonly object disposeGate = new object();
-    private Task? disposeTask;
-    private Exception? terminalError;
-    private ulong nextMessageId;
-    private SmbSigner? signer;
-    private SmbTransformCipher? encrypter;
-    private SmbTransformCipher? decrypter;
-    private bool authenticated;
-    private ushort sessionFlags;
+    private readonly DirectTcpConnection _transport;
+    private readonly SemaphoreSlim _writeGate = new SemaphoreSlim(1);
+    private readonly CancellationTokenSource _ended = new CancellationTokenSource();
+    private readonly ConcurrentDictionary<ulong, OutstandingRequest> _pending = new ConcurrentDictionary<ulong, OutstandingRequest>();
+    private readonly CreditAccount _credits;
+    private readonly Channel<OutstandingRequest>? _handshakeReads;
+    private readonly bool _useNegotiatedFileOutputSizes;
+    private readonly Task _receiver;
+    private readonly object _disposeGate = new object();
+    private Task? _disposeTask;
+    private Exception? _terminalError;
+    private ulong _nextMessageId;
+    private SmbSigner? _signer;
+    private SmbTransformCipher? _encrypter;
+    private SmbTransformCipher? _decrypter;
+    private bool _authenticated;
+    private ushort _sessionFlags;
+
+    internal NegotiatedParameters Parameters { get; private set; }
+    internal ulong SessionId { get; private set; }
+    internal bool IsGuest => (_sessionFlags & SessionFlagIsGuest) != 0;
+    internal bool EncryptData => (_sessionFlags & SessionFlagEncryptData) != 0;
 
     internal ClientConnection(DirectTcpConnection transport, ushort maxCredits, bool leaveOpen = false,
         bool useNegotiatedFileOutputSizes = true)
     {
-        this.transport = transport;
-        this.useNegotiatedFileOutputSizes = useNegotiatedFileOutputSizes;
-        credits = new CreditAccount(maxCredits);
+        _transport = transport;
+        _useNegotiatedFileOutputSizes = useNegotiatedFileOutputSizes;
+        _credits = new CreditAccount(maxCredits);
         // Read only requested handshake frames on a borrowed stream so a failed dial can hand it back.
         if (leaveOpen)
-            handshakeReads = Channel.CreateUnbounded<OutstandingRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
-        receiver = ReceiveAsync();
+            _handshakeReads = Channel.CreateUnbounded<OutstandingRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        _receiver = ReceiveAsync();
     }
 
-    internal NegotiatedParameters Parameters { get; private set; }
-    internal ulong SessionId { get; private set; }
-    internal bool IsGuest => (sessionFlags & SessionFlagIsGuest) != 0;
-    internal bool EncryptData => (sessionFlags & SessionFlagEncryptData) != 0;
+    public ValueTask DisposeAsync()
+    {
+        lock (_disposeGate)
+            return new ValueTask(_disposeTask ??= DisposeCoreAsync());
+    }
 
     internal async Task EstablishAsync(Negotiator negotiator, IAuthenticationInitiator mechanism, OperationCancellation token,
         Negotiator? configuredNegotiator = null)
@@ -76,12 +82,12 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
 
         // Negotiation is complete with no requests outstanding. The reference starts SESSION_SETUP at ID 1.
-        nextMessageId = 1;
+        _nextMessageId = 1;
         var spnego = new SpnegoInitiator(mechanism);
         var initial = AuthenticationToken(spnego.Negotiate);
         var setup = CreateSetup(initial);
         response = await ExchangeAsync(CmdSessionSetup, setup, token,
-            requestCredits: credits.InitialSessionSetupRequest())
+            requestCredits: _credits.InitialSessionSetupRequest())
             .ConfigureAwait(false);
         if (response.Header.Status != StatusMoreProcessingRequired)
             throw new SmbInvalidResponseException(
@@ -102,14 +108,14 @@ internal sealed class ClientConnection : IAsyncDisposable
         if (response.Header.SessionId != SessionId)
             throw new SmbInvalidResponseException($"expected session id: {SessionId}, got {response.Header.SessionId}");
         var final = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
-        sessionFlags = final.Flags;
+        _sessionFlags = final.Flags;
         if (response.Header.Status != StatusSuccess)
             throw Broken("session setup response");
 
-        CheckSigningFlags(sessionFlags);
+        CheckSigningFlags(_sessionFlags);
         if (Parameters.UsePreauthentication)
             SmbPreauthentication.Update(preauth, setup);
-        if ((sessionFlags & (SessionFlagIsGuest | SessionFlagIsNull)) == 0)
+        if ((_sessionFlags & (SessionFlagIsGuest | SessionFlagIsNull)) == 0)
         {
             var key = spnego.SessionKey ?? throw new SmbInvalidResponseException("missing session key");
             try
@@ -122,7 +128,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                     CryptographicOperations.ZeroMemory(key);
             }
             if ((response.Header.Flags & FlagSigned) != 0 &&
-                !signer!.Verify(MemoryMarshal.AsMemory(response.Packet).Span))
+                !_signer!.Verify(MemoryMarshal.AsMemory(response.Packet).Span))
                 throw new SmbInvalidResponseException("unverified packet returned");
         }
 
@@ -131,8 +137,8 @@ internal sealed class ClientConnection : IAsyncDisposable
             spnego.Complete(final.Token.Span);
             return [];
         });
-        Volatile.Write(ref authenticated, true);
-        handshakeReads?.Writer.TryComplete();
+        Volatile.Write(ref _authenticated, true);
+        _handshakeReads?.Writer.TryComplete();
     }
 
     internal int MaximumPayload(uint serverLimit)
@@ -149,21 +155,21 @@ internal sealed class ClientConnection : IAsyncDisposable
         Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null)
     {
         var token = cancellation.Token;
-        using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, ended.Token);
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _ended.Token);
         ushort borrowed = 0;
         OutstandingRequest? request = null;
         try
         {
             // The handshake and lifecycle commands charge one on the wire without borrowing from the local balance.
             if (command is not (CmdNegotiate or CmdSessionSetup or CmdTreeConnect or CmdTreeDisconnect or CmdLogoff or CmdClose))
-                borrowed = await credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
+                borrowed = await _credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
             requestHandle?.ClearClosedFileId(command, packet.Body());
             var charge = Math.Max((ushort)1, borrowed);
-            await writeGate.WaitAsync(operation.Token).ConfigureAwait(false);
+            await _writeGate.WaitAsync(operation.Token).ConfigureAwait(false);
             byte[] toSend;
             try
             {
-                if (terminalError is { } error)
+                if (_terminalError is { } error)
                     throw error;
                 operation.Token.ThrowIfCancellationRequested();
 
@@ -172,35 +178,35 @@ internal sealed class ClientConnection : IAsyncDisposable
                     LimitPayloadToCharge(command, packet, payloadLimit);
 
                 var header = new ClientRequestHeader(command, CreditCharge: charge,
-                    Credit: credits.Request(requestCredits == 0 ? charge : requestCredits),
-                    MessageId: nextMessageId, TreeId: treeId, SessionId: SessionId);
+                    Credit: _credits.Request(requestCredits == 0 ? charge : requestCredits),
+                    MessageId: _nextMessageId, TreeId: treeId, SessionId: SessionId);
                 header.EncodeAt(packet);
                 toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
 
-                if (Volatile.Read(ref authenticated))
+                if (Volatile.Read(ref _authenticated))
                 {
                     if (EncryptData || (shareFlags & ShareEncryptData) != 0)
                     {
-                        if (encrypter is null)
+                        if (_encrypter is null)
                             throw new SmbInternalException("encryption was required, but no cipher was negotiated");
-                        toSend = encrypter.Seal(toSend, SessionId);
+                        toSend = _encrypter.Seal(toSend, SessionId);
                     }
                     else
                     {
-                        signer?.SignClient(toSend);
+                        _signer?.SignClient(toSend);
                     }
                 }
 
                 request = new OutstandingRequest(header.MessageId, command, treeId, header.Credit, borrowed, readBuffer,
                     readBuffer.IsEmpty ? 0 : U32(packet.Body()[4..]));
-                pending[header.MessageId] = request;
-                nextMessageId += charge;
+                _pending[header.MessageId] = request;
+                _nextMessageId += charge;
                 if (command is CmdNegotiate or CmdSessionSetup)
-                    handshakeReads?.Writer.TryWrite(request);
+                    _handshakeReads?.Writer.TryWrite(request);
             }
             catch
             {
-                writeGate.Release();
+                _writeGate.Release();
                 throw;
             }
 
@@ -208,7 +214,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             // while the ordered sender finishes the frame and releases the next writer.
             if (await WriteRegisteredFrameAsync(toSend).WaitAsync(operation.Token).ConfigureAwait(false) is { } sendError)
             {
-                CancelRequest(request, ended.Token);
+                CancelRequest(request, _ended.Token);
                 throw sendError;
             }
             return await request.Completion.Task.WaitAsync(operation.Token).ConfigureAwait(false);
@@ -219,54 +225,48 @@ internal sealed class ClientConnection : IAsyncDisposable
                 CancelRequest(request, token);
             throw cancellation.CreateException(error);
         }
-        catch (OperationCanceledException) when (terminalError is { } error)
+        catch (OperationCanceledException) when (_terminalError is { } error)
         {
             if (request is not null)
-                CancelRequest(request, ended.Token);
+                CancelRequest(request, _ended.Token);
             throw error;
         }
-        catch (Exception error) when (terminalError is not null && error is not SmbTransportException)
+        catch (Exception error) when (_terminalError is not null && error is not SmbTransportException)
         {
             if (request is not null)
-                CancelRequest(request, ended.Token);
-            throw terminalError;
+                CancelRequest(request, _ended.Token);
+            throw _terminalError;
         }
         finally
         {
             if (request is null && borrowed != 0)
-                credits.Grant(borrowed, borrowed);
+                _credits.Grant(borrowed, borrowed);
         }
     }
 
     internal void RefundFileLoan(ushort borrowed)
     {
         if (borrowed != 0)
-            credits.Grant(borrowed, 0);
+            _credits.Grant(borrowed, 0);
     }
 
     private async Task<Exception?> WriteRegisteredFrameAsync(byte[] frame)
     {
         try
         {
-            await transport.WriteMessageAsync(frame, ended.Token).ConfigureAwait(false);
+            await _transport.WriteMessageAsync(frame, _ended.Token).ConfigureAwait(false);
             return null;
         }
         catch (Exception error)
         {
             // Fail publishes the transport error to all waiting requests.
             Fail(ToTransportError(error));
-            return terminalError;
+            return _terminalError;
         }
         finally
         {
-            writeGate.Release();
+            _writeGate.Release();
         }
-    }
-
-    public ValueTask DisposeAsync()
-    {
-        lock (disposeGate)
-            return new ValueTask(disposeTask ??= DisposeCoreAsync());
     }
 
     private async Task DisposeCoreAsync()
@@ -274,21 +274,21 @@ internal sealed class ClientConnection : IAsyncDisposable
         Fail(new SmbTransportException(new ObjectDisposedException(nameof(SmbSession))));
         try
         {
-            await transport.DisposeAsync().ConfigureAwait(false);
+            await _transport.DisposeAsync().ConfigureAwait(false);
         }
         finally
         {
-            await receiver.ConfigureAwait(false);
-            await writeGate.WaitAsync().ConfigureAwait(false);
+            await _receiver.ConfigureAwait(false);
+            await _writeGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                signer?.Dispose();
-                encrypter?.Dispose();
-                decrypter?.Dispose();
+                _signer?.Dispose();
+                _encrypter?.Dispose();
+                _decrypter?.Dispose();
             }
             finally
             {
-                writeGate.Release();
+                _writeGate.Release();
             }
         }
     }
@@ -311,7 +311,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         if (Parameters.Dialect is SmbDialect.Smb202 or SmbDialect.Smb210)
         {
-            signer = new SmbSigner(sessionKey, SmbSigningAlgorithm.HmacSha256);
+            _signer = new SmbSigner(sessionKey, SmbSigningAlgorithm.HmacSha256);
             return;
         }
 
@@ -320,7 +320,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             : SmbKeyDerivation.DeriveSigningKey(sessionKey);
         try
         {
-            signer = new SmbSigner(signingKey);
+            _signer = new SmbSigner(signingKey);
         }
         finally
         {
@@ -335,8 +335,8 @@ internal sealed class ClientConnection : IAsyncDisposable
                 : SmbKeyDerivation.DeriveClientDecryptionKey(sessionKey);
             try
             {
-                encrypter = new SmbTransformCipher(clientKey, cipher);
-                decrypter = new SmbTransformCipher(serverKey, cipher);
+                _encrypter = new SmbTransformCipher(clientKey, cipher);
+                _decrypter = new SmbTransformCipher(serverKey, cipher);
             }
             finally
             {
@@ -365,7 +365,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         if (command == CmdSetInfo || (command == CmdIoctl && U32(body[28..]) > limit))
             throw new SmbInternalException($"request input exceeds the {limit}-byte window granted by the peer");
 
-        if (useNegotiatedFileOutputSizes && command switch
+        if (_useNegotiatedFileOutputSizes && command switch
             {
                 CmdQueryDirectory => true,
                 CmdQueryInfo => body[2] == InfoFile && body[3] == FileAllInformation,
@@ -398,14 +398,14 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         try
         {
-            var handshake = handshakeReads?.Reader;
+            var handshake = _handshakeReads?.Reader;
             OutstandingRequest? handshakeRequest = null;
-            while (!ended.IsCancellationRequested)
+            while (!_ended.IsCancellationRequested)
             {
                 if (handshake is not null && (handshakeRequest is null || handshakeRequest.Completion.Task.IsCompleted))
                 {
                     handshakeRequest = null;
-                    if (await handshake.WaitToReadAsync(ended.Token).ConfigureAwait(false))
+                    if (await handshake.WaitToReadAsync(_ended.Token).ConfigureAwait(false))
                     {
                         handshake.TryRead(out handshakeRequest);
                         continue;
@@ -414,7 +414,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                     handshake = null;
                 }
 
-                using var frame = await transport.ReadRequiredMessageAsync(ended.Token,
+                using var frame = await _transport.ReadRequiredMessageAsync(_ended.Token,
                     static atStartOfPart => new SmbTransportException(
                         atStartOfPart ? SmbErrors.EndOfFile : SmbErrors.UnexpectedEndOfFile)).ConfigureAwait(false);
 
@@ -427,7 +427,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         }
         catch (Exception error)
         {
-            if (!ended.IsCancellationRequested)
+            if (!_ended.IsCancellationRequested)
                 Fail(ToTransportError(error));
         }
     }
@@ -435,15 +435,15 @@ internal sealed class ClientConnection : IAsyncDisposable
     private void ProcessFrame(ReadOnlyMemory<byte> bytes, bool ownsPacket)
     {
         var encrypted = !bytes.IsEmpty && bytes.Span[0] == 0xFD;
-        var established = Volatile.Read(ref authenticated);
+        var established = Volatile.Read(ref _authenticated);
         if (encrypted)
         {
-            if (!established || decrypter is null)
+            if (!established || _decrypter is null)
                 return;
 
             try
             {
-                bytes = decrypter.OpenClient(bytes.Span, SessionId);
+                bytes = _decrypter.OpenClient(bytes.Span, SessionId);
                 ownsPacket = true;
             }
             catch (Exception error) when (error is CryptographicException or InvalidDataException)
@@ -480,7 +480,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     private void ProcessResponse(Header header, ReadOnlyMemory<byte> packet, bool established, bool encrypted,
         bool ownsPacket)
     {
-        if (!header.IsResponse || !pending.TryGetValue(header.MessageId, out var request))
+        if (!header.IsResponse || !_pending.TryGetValue(header.MessageId, out var request))
             return;
         if (established && header.SessionId != SessionId)
             return;
@@ -496,10 +496,10 @@ internal sealed class ClientConnection : IAsyncDisposable
                 if ((header.Flags & FlagSigned) != 0)
                 {
                     // DirectTcpConnection owns the writable stream buffers for this frame.
-                    if (signer is null || !signer.Verify(MemoryMarshal.AsMemory(packet).Span))
+                    if (_signer is null || !_signer.Verify(MemoryMarshal.AsMemory(packet).Span))
                         invalid = new SmbInvalidResponseException("unverified packet returned");
                 }
-                else if (Parameters.RequireSigning && !encrypted && signer is not null)
+                else if (Parameters.RequireSigning && !encrypted && _signer is not null)
                 {
                     invalid = new SmbInvalidResponseException("signing required");
                 }
@@ -515,23 +515,23 @@ internal sealed class ClientConnection : IAsyncDisposable
                 if (!request.ReceivedPending)
                 {
                     request.RecordPending(header.AsyncId, header.Credit);
-                    credits.Grant(header.Credit, request.RequestedCredits);
+                    _credits.Grant(header.Credit, request.RequestedCredits);
                 }
                 return;
             }
 
-            if (!pending.TryRemove(header.MessageId, out _))
+            if (!_pending.TryRemove(header.MessageId, out _))
                 return;
 
             if (invalid is not null)
             {
-                credits.Grant(request.UnreturnedLoan, request.ReceivedPending ? (ushort)0 : request.RequestedCredits);
+                _credits.Grant(request.UnreturnedLoan, request.ReceivedPending ? (ushort)0 : request.RequestedCredits);
                 request.Fail(invalid);
             }
             else
             {
-                credits.Grant(header.Credit, request.RequestedCredits);
-                request.Complete(header, packet, ownsPacket, credits);
+                _credits.Grant(header.Credit, request.RequestedCredits);
+                request.Complete(header, packet, ownsPacket, _credits);
             }
         }
     }
@@ -540,46 +540,64 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         lock (request.Gate)
         {
-            if (pending.TryRemove(request.MessageId, out _))
-                credits.Grant(request.UnreturnedLoan, request.UnreturnedLoan);
+            if (_pending.TryRemove(request.MessageId, out _))
+                _credits.Grant(request.UnreturnedLoan, request.UnreturnedLoan);
             request.Cancel(cancellationToken);
         }
     }
 
     private void Fail(Exception error)
     {
-        if (Interlocked.CompareExchange(ref terminalError, error, null) is not null)
+        if (Interlocked.CompareExchange(ref _terminalError, error, null) is not null)
             return;
 
-        foreach (var entry in pending)
+        foreach (var entry in _pending)
         {
             var request = entry.Value;
             lock (request.Gate)
             {
-                if (pending.TryRemove(entry.Key, out _))
+                if (_pending.TryRemove(entry.Key, out _))
                     request.Fail(error);
             }
         }
-        ended.Cancel();
+        _ended.Cancel();
     }
 
     private static Exception ToTransportError(Exception error) =>
         error is SmbTransportException ? error : new SmbTransportException(error);
 
-    private sealed class OutstandingRequest(
-        ulong messageId, ushort command, uint treeId, ushort requested, ushort borrowed, Memory<byte> readBuffer, uint readLength)
+    private sealed class OutstandingRequest
     {
-        private readonly ushort borrowedCredits = borrowed;
+        private readonly ushort _command;
+        private Memory<byte> _readBuffer;
+        private readonly uint _readLength;
+
+        private readonly ushort _borrowedCredits;
 
         // A request's registry entry, credits, and borrowed caller buffer are retired under the same lock.
-        internal object Gate { get; } = new object();
-        internal ulong MessageId { get; } = messageId;
-        internal uint TreeId { get; } = treeId;
-        internal ushort RequestedCredits { get; } = requested;
-        internal ushort UnreturnedLoan { get; private set; } = borrowed;
+        internal object Gate { get; }
+        internal ulong MessageId { get; }
+        internal uint TreeId { get; }
+        internal ushort RequestedCredits { get; }
+        internal ushort UnreturnedLoan { get; private set; }
         internal bool ReceivedPending { get; private set; }
         internal ulong AsyncId { get; private set; }
-        internal TaskCompletionSource<ClientResponse> Completion { get; } = new TaskCompletionSource<ClientResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<ClientResponse> Completion { get; }
+
+        public OutstandingRequest(
+            ulong messageId, ushort command, uint treeId, ushort requested, ushort borrowed, Memory<byte> readBuffer, uint readLength)
+        {
+            _command = command;
+            _readBuffer = readBuffer;
+            _readLength = readLength;
+            _borrowedCredits = borrowed;
+            Gate = new object();
+            MessageId = messageId;
+            TreeId = treeId;
+            RequestedCredits = requested;
+            UnreturnedLoan = borrowed;
+            Completion = new TaskCompletionSource<ClientResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         internal void RecordPending(ulong asyncId, ushort credits)
         {
@@ -591,90 +609,98 @@ internal sealed class ClientConnection : IAsyncDisposable
         internal void Cancel(CancellationToken cancellationToken)
         {
             Completion.TrySetCanceled(cancellationToken);
-            readBuffer = default;
+            _readBuffer = default;
             _ = Completion.Task.Exception;
         }
 
         internal void Fail(Exception error)
         {
             Completion.TrySetException(error);
-            readBuffer = default;
+            _readBuffer = default;
         }
 
         internal void Complete(Header header, ReadOnlyMemory<byte> packet, bool ownsPacket, CreditAccount credits)
         {
-            if (!readBuffer.IsEmpty && header.Command == command && header.Status == StatusSuccess)
+            if (!_readBuffer.IsEmpty && header.Command == _command && header.Status == StatusSuccess)
             {
                 try
                 {
                     var data = ClientResponseWire.DecodeRead(packet[HeaderSize..]).Data;
-                    if (data.Length > readLength)
+                    if (data.Length > _readLength)
                         throw Broken("read response");
 
-                    data.CopyTo(readBuffer);
-                    Completion.TrySetResult(new ClientResponse(header, default, data.Length, borrowedCredits));
+                    data.CopyTo(_readBuffer);
+                    Completion.TrySetResult(new ClientResponse(header, default, data.Length, _borrowedCredits));
                 }
                 catch (SmbInvalidResponseException error)
                 {
-                    credits.Grant(borrowedCredits, 0);
+                    credits.Grant(_borrowedCredits, 0);
                     Completion.TrySetException(error);
                 }
                 finally
                 {
-                    readBuffer = default;
+                    _readBuffer = default;
                 }
             }
             else
             {
                 // The pipe frame can be released as soon as this method returns.
                 Completion.TrySetResult(new ClientResponse(header, ownsPacket ? packet : packet.ToArray(),
-                    BorrowedCredits: borrowedCredits));
+                    BorrowedCredits: _borrowedCredits));
             }
         }
     }
 }
 
-internal sealed class CreditAccount(ushort maximum)
+internal sealed class CreditAccount
 {
     internal const int PayloadPerCredit = 64 * 1024;
-    private readonly object gate = new object();
-    private readonly SemaphoreSlim available = new SemaphoreSlim(1, maximum);
-    private ushort opening;
 
-    internal ushort InitialSessionSetupRequest() => (ushort)(maximum - available.CurrentCount);
+    private readonly ushort _maximum;
+    private readonly object _gate = new object();
+    private readonly SemaphoreSlim _available;
+    private ushort _opening;
+
+    public CreditAccount(ushort maximum)
+    {
+        _maximum = maximum;
+        _available = new SemaphoreSlim(1, maximum);
+    }
+
+    internal ushort InitialSessionSetupRequest() => (ushort)(_maximum - _available.CurrentCount);
 
     internal async ValueTask<ushort> LoanAsync(int payloadSize, uint capabilities, CancellationToken token)
     {
         var demand = (capabilities & CapLargeMTU) == 0
             ? 1 : Math.Max(1, (payloadSize + PayloadPerCredit - 1) / PayloadPerCredit);
 
-        await available.WaitAsync(token).ConfigureAwait(false);
+        await _available.WaitAsync(token).ConfigureAwait(false);
         ushort charge = 1;
-        while (charge < demand && available.Wait(0))
+        while (charge < demand && _available.Wait(0))
             charge++;
         return charge;
     }
 
     internal ushort Request(ushort charge)
     {
-        lock (gate)
+        lock (_gate)
         {
-            var requested = (ushort)Math.Min(ushort.MaxValue, charge + opening);
-            opening = 0;
+            var requested = (ushort)Math.Min(ushort.MaxValue, charge + _opening);
+            _opening = 0;
             return requested;
         }
     }
 
     internal void Grant(ushort granted, ushort requested)
     {
-        lock (gate)
+        lock (_gate)
         {
             if (granted < requested)
-                opening = (ushort)Math.Min(ushort.MaxValue, opening + requested - granted);
+                _opening = (ushort)Math.Min(ushort.MaxValue, _opening + requested - granted);
 
-            var count = Math.Min(granted, maximum - available.CurrentCount);
+            var count = Math.Min(granted, _maximum - _available.CurrentCount);
             if (count != 0)
-                available.Release(count);
+                _available.Release(count);
         }
     }
 }

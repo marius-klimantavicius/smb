@@ -111,29 +111,45 @@ internal static class SetInfoTimestamps
             throw new InvalidOperationException($"SET_INFO {label}: {description}");
     }
 
-    private sealed class RecordingBackend(IBackend backend) : IBackend
+    private sealed class RecordingBackend : IBackend
     {
+        private readonly IBackend _backend;
+
         public Channel<SetInfoRequest> Updates { get; } = Channel.CreateUnbounded<SetInfoRequest>();
 
+        public RecordingBackend(IBackend backend)
+        {
+            _backend = backend;
+        }
+
         public IHandle Open(OpenOptions options, CancellationToken cancellationToken) =>
-            new RecordingHandle(backend.Open(options, cancellationToken), Updates.Writer);
+            new RecordingHandle(_backend.Open(options, cancellationToken), Updates.Writer);
     }
 
-    private sealed class RecordingHandle(IHandle handle, ChannelWriter<SetInfoRequest> updates) : IHandle, ISetInfoer
+    private sealed class RecordingHandle : IHandle, ISetInfoer
     {
+        private readonly IHandle _handle;
+        private readonly ChannelWriter<SetInfoRequest> _updates;
+
+        public RecordingHandle(IHandle handle, ChannelWriter<SetInfoRequest> updates)
+        {
+            _handle = handle;
+            _updates = updates;
+        }
+
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
-            handle.Read(offset, buffer, cancellationToken);
+            _handle.Read(offset, buffer, cancellationToken);
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) =>
-            handle.Write(offset, buffer, cancellationToken);
-        public void Close(CancellationToken cancellationToken) => handle.Close(cancellationToken);
-        public FileInfo Stat(CancellationToken cancellationToken) => handle.Stat(cancellationToken);
+            _handle.Write(offset, buffer, cancellationToken);
+        public void Close(CancellationToken cancellationToken) => _handle.Close(cancellationToken);
+        public FileInfo Stat(CancellationToken cancellationToken) => _handle.Stat(cancellationToken);
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
-            handle.Enumerate(pattern, cancellationToken);
+            _handle.Enumerate(pattern, cancellationToken);
 
         public void SetInfo(SetInfoRequest request, CancellationToken cancellationToken)
         {
-            updates.TryWrite(request);
-            ((ISetInfoer)handle).SetInfo(request, cancellationToken);
+            _updates.TryWrite(request);
+            ((ISetInfoer)_handle).SetInfo(request, cancellationToken);
         }
     }
 }

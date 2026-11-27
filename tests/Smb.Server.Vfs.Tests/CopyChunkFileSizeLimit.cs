@@ -6,8 +6,8 @@ internal static class CopyChunkFileSizeLimit
 {
     private const int FileSizeResource = 1; // RLIMIT_FSIZE
     private const int FileSizeSignal = 25; // SIGXFSZ
-    private static readonly nint IgnoreSignal = 1; // SIG_IGN
     private const int FileTooLarge = 27; // EFBIG
+    private static readonly nint IgnoreSignal = 1; // SIG_IGN
 
     public static void Run()
     {
@@ -126,13 +126,6 @@ internal static class CopyChunkFileSizeLimit
             throw new Win32Exception(Marshal.GetLastPInvokeError());
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ResourceLimit
-    {
-        public ulong Current;
-        public ulong Maximum;
-    }
-
     [DllImport("libc", EntryPoint = "getrlimit", SetLastError = true)]
     private static extern int GetResourceLimit(int resource, out ResourceLimit limit);
 
@@ -141,4 +134,11 @@ internal static class CopyChunkFileSizeLimit
 
     [DllImport("libc", EntryPoint = "signal", SetLastError = true)]
     private static extern nint SetSignalHandler(int signal, nint handler);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ResourceLimit
+    {
+        public ulong Current;
+        public ulong Maximum;
+    }
 }

@@ -34,6 +34,11 @@ internal static class GoText
         return quoted.Append('"').ToString();
     }
 
+    internal static bool IsPrintable(Rune rune) => rune.Value == ' ' ||
+        Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator
+            or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned);
+
     private static void AppendRune(StringBuilder quoted, Rune rune)
     {
         quoted.Append(rune.Value switch
@@ -54,9 +59,4 @@ internal static class GoText
             _ => rune.ToString()
         });
     }
-
-    internal static bool IsPrintable(Rune rune) => rune.Value == ' ' ||
-        Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator
-            or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Control or UnicodeCategory.Format
-            or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned);
 }

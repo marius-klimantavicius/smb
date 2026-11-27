@@ -6,17 +6,6 @@ using static Smb.Wire.WireConstants;
 
 internal static partial class ResponseBufferTests
 {
-    private sealed class MissingSourceStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
-    {
-        internal FileNotFoundException ReadError { get; } = new FileNotFoundException("Fixture source is missing.");
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            var read = await base.ReadAsync(buffer, cancellationToken);
-            return read == 0 && !buffer.IsEmpty ? throw ReadError : read;
-        }
-    }
-
     private static async Task TestFileErrorPredicatesAsync(CancellationToken token)
     {
         await using var peer = await Peer.CreateAsync(token);
@@ -179,5 +168,18 @@ internal static partial class ResponseBufferTests
 
         static bool IsOriginalPermission(Exception? error) =>
             error is UnauthorizedAccessException { InnerException: SmbResponseException { Status: CannotDelete } };
+    }
+
+    private sealed class MissingSourceStream : NetworkStream
+    {
+        internal FileNotFoundException ReadError { get; } = new FileNotFoundException("Fixture source is missing.");
+
+        public MissingSourceStream(Socket socket) : base(socket, ownsSocket: true) { }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = await base.ReadAsync(buffer, cancellationToken);
+            return read == 0 && !buffer.IsEmpty ? throw ReadError : read;
+        }
     }
 }

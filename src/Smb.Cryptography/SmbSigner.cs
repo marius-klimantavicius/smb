@@ -15,10 +15,10 @@ public sealed class SmbSigner : IDisposable
     private const int SignatureSize = 16;
     private const int HeaderSize = SignatureOffset + SignatureSize;
     private const uint SignedFlag = 0x00000008;
-    private readonly object sync = new object();
-    private readonly Cmac? cmac;
-    private readonly byte[]? hmacKey;
-    private bool disposed;
+    private readonly object _sync = new object();
+    private readonly Cmac? _cmac;
+    private readonly byte[]? _hmacKey;
+    private bool _disposed;
 
     public SmbSigner(ReadOnlySpan<byte> key, SmbSigningAlgorithm algorithm = SmbSigningAlgorithm.AesCmac)
     {
@@ -28,15 +28,15 @@ public sealed class SmbSigner : IDisposable
             throw new ArgumentException("signing: AES-128-CMAC requires a 16-byte key", nameof(key));
 
         if (algorithm == SmbSigningAlgorithm.AesCmac)
-            cmac = AesCmac.Create(key, useBulk: true);
+            _cmac = AesCmac.Create(key, useBulk: true);
         else
-            hmacKey = key.ToArray();
+            _hmacKey = key.ToArray();
     }
 
     /// <summary>Clears the signature field and writes the new signature, as the Go server does.</summary>
     public void Sign(Span<byte> message)
     {
-        lock (sync)
+        lock (_sync)
         {
             ValidateMessage(message);
             message.Slice(SignatureOffset, SignatureSize).Clear();
@@ -48,7 +48,7 @@ public sealed class SmbSigner : IDisposable
     /// <remarks>The caller should supply a freshly encoded packet with an empty signature field.</remarks>
     public void SignClient(Span<byte> message)
     {
-        lock (sync)
+        lock (_sync)
         {
             ValidateMessage(message);
             var flags = message.Slice(16, 4);
@@ -60,7 +60,7 @@ public sealed class SmbSigner : IDisposable
     /// <summary>Recomputes the signature in place, even when verification fails.</summary>
     public bool Verify(Span<byte> message)
     {
-        lock (sync)
+        lock (_sync)
         {
             ValidateMessage(message);
             Span<byte> signature = stackalloc byte[SignatureSize];
@@ -74,21 +74,21 @@ public sealed class SmbSigner : IDisposable
 
     public void Dispose()
     {
-        lock (sync)
+        lock (_sync)
         {
-            if (disposed)
+            if (_disposed)
                 return;
 
-            disposed = true;
-            cmac?.Dispose();
-            if (hmacKey is not null)
-                CryptographicOperations.ZeroMemory(hmacKey);
+            _disposed = true;
+            _cmac?.Dispose();
+            if (_hmacKey is not null)
+                CryptographicOperations.ZeroMemory(_hmacKey);
         }
     }
 
     private void ValidateMessage(ReadOnlySpan<byte> message)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (message.Length < HeaderSize)
             throw new ArgumentException("signing: message shorter than header", nameof(message));
     }
@@ -96,14 +96,14 @@ public sealed class SmbSigner : IDisposable
     private void WriteSignature(Span<byte> message)
     {
         var destination = message.Slice(SignatureOffset, SignatureSize);
-        if (cmac is not null)
+        if (_cmac is not null)
         {
-            cmac.HashMessage(message, destination);
+            _cmac.HashMessage(message, destination);
             return;
         }
 
         Span<byte> hash = stackalloc byte[32];
-        HMACSHA256.HashData(hmacKey!, message, hash);
+        HMACSHA256.HashData(_hmacKey!, message, hash);
         hash[..SignatureSize].CopyTo(destination);
         CryptographicOperations.ZeroMemory(hash);
     }

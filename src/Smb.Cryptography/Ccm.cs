@@ -8,10 +8,14 @@ public sealed class Ccm : IDisposable
     // The pinned go-smb2 client uses 0x7f80 here. The BCL uses the SP 800-38C value, 0xff00.
     internal const int CompatibilityAadThreshold = 0x7f80;
     private const int StandardAadThreshold = 0xff00;
-    private readonly object sync = new object();
-    private readonly AesCcm? native;
-    private readonly CcmBlockCipher fallback;
-    private bool disposed;
+    private readonly object _sync = new object();
+    private readonly AesCcm? _native;
+    private readonly CcmBlockCipher _fallback;
+    private bool _disposed;
+
+    public int NonceSize { get; }
+    public int TagSize { get; }
+    public ulong MaximumPayloadLength => ulong.MaxValue >> ((NonceSize - 7) * 8);
 
     public Ccm(ReadOnlySpan<byte> key, int nonceSize, int tagSize)
     {
@@ -23,15 +27,15 @@ public sealed class Ccm : IDisposable
         aes.SetKey(key);
         aes.Mode = CipherMode.ECB;
         aes.Padding = PaddingMode.None;
-        fallback = new CcmBlockCipher(aes.CreateEncryptor());
+        _fallback = new CcmBlockCipher(aes.CreateEncryptor());
         try
         {
             if (AesCcm.IsSupported)
-                native = new AesCcm(key);
+                _native = new AesCcm(key);
         }
         catch
         {
-            fallback.Dispose();
+            _fallback.Dispose();
             throw;
         }
     }
@@ -47,23 +51,19 @@ public sealed class Ccm : IDisposable
 
         NonceSize = nonceSize;
         TagSize = tagSize;
-        fallback = new CcmBlockCipher(encryptor);
+        _fallback = new CcmBlockCipher(encryptor);
     }
-
-    public int NonceSize { get; }
-    public int TagSize { get; }
-    public ulong MaximumPayloadLength => ulong.MaxValue >> ((NonceSize - 7) * 8);
 
     public void Encrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, Span<byte> ciphertext,
         Span<byte> tag, ReadOnlySpan<byte> associatedData = default)
     {
-        lock (sync)
+        lock (_sync)
         {
             Validate(nonce, plaintext, ciphertext, tag, associatedData);
             if (UseNative(plaintext.Length, associatedData.Length))
-                native!.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
+                _native!.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
             else
-                fallback.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
+                _fallback.Encrypt(nonce, plaintext, ciphertext, tag, associatedData);
         }
     }
 
@@ -73,16 +73,29 @@ public sealed class Ccm : IDisposable
         Span<byte> plaintext, ReadOnlySpan<byte> associatedData = default) =>
         Decrypt(nonce, ciphertext, tag, plaintext, associatedData, allowEmptyPayload: false);
 
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+            _native?.Dispose();
+            _fallback.Dispose();
+        }
+    }
+
     internal void Decrypt(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> ciphertext, ReadOnlySpan<byte> tag,
         Span<byte> plaintext, ReadOnlySpan<byte> associatedData, bool allowEmptyPayload)
     {
-        lock (sync)
+        lock (_sync)
         {
             Validate(nonce, ciphertext, plaintext, tag, associatedData);
             if (UseNative(ciphertext.Length, associatedData.Length))
-                native!.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
+                _native!.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
             else
-                fallback.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
+                _fallback.Decrypt(nonce, ciphertext, tag, plaintext, associatedData);
 
             // Apply the client length rule after tag verification. The server accepts authenticated empty payloads.
             if (ciphertext.IsEmpty && !allowEmptyPayload)
@@ -91,13 +104,13 @@ public sealed class Ccm : IDisposable
     }
 
     private bool UseNative(int payloadLength, int associatedDataLength) =>
-        native is not null && payloadLength != 0 &&
+        _native is not null && payloadLength != 0 &&
         (associatedDataLength < CompatibilityAadThreshold || associatedDataLength >= StandardAadThreshold);
 
     private void Validate(ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> input, Span<byte> output,
         ReadOnlySpan<byte> tag, ReadOnlySpan<byte> associatedData)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (nonce.Length != NonceSize)
             throw new ArgumentException($"The nonce must be {NonceSize} bytes.", nameof(nonce));
         if (tag.Length != TagSize)
@@ -117,18 +130,5 @@ public sealed class Ccm : IDisposable
             throw new ArgumentOutOfRangeException(nameof(nonceSize));
         if (tagSize is < 4 or > 16 || (tagSize & 1) != 0)
             throw new ArgumentOutOfRangeException(nameof(tagSize));
-    }
-
-    public void Dispose()
-    {
-        lock (sync)
-        {
-            if (disposed)
-                return;
-
-            disposed = true;
-            native?.Dispose();
-            fallback.Dispose();
-        }
     }
 }

@@ -43,8 +43,26 @@ public enum GssStatus
     GapToken = 1 << 24
 }
 
-public sealed record GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte[] Checksum)
+public sealed record GssMicToken
 {
+    public GssTokenFlags Flags { get; init; }
+    public ulong SequenceNumber { get; init; }
+    public byte[] Checksum { get; init; }
+
+    public GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte[] Checksum)
+    {
+        this.Flags = Flags;
+        this.SequenceNumber = SequenceNumber;
+        this.Checksum = Checksum;
+    }
+
+    public void Deconstruct(out GssTokenFlags Flags, out ulong SequenceNumber, out byte[] Checksum)
+    {
+        Flags = this.Flags;
+        SequenceNumber = this.SequenceNumber;
+        Checksum = this.Checksum;
+    }
+
     public static GssMicToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SIGN,
         GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)
     {
@@ -93,13 +111,47 @@ public sealed record GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte
         => KerberosCryptography.Checksum([.. payload, .. BuildHeader(flags, sequence)], key, usage).Value;
 }
 
-public sealed record GssWrapToken(GssTokenFlags Flags, ushort RotationCount, ulong SequenceNumber, byte[] Payload, byte[] Checksum)
+public sealed record GssWrapToken
 {
     /// <summary>The fixed header length in bytes of a GSS Wrap or MIC token.</summary>
     public const int HeaderLength = 16;
 
+    public GssTokenFlags Flags { get; init; }
+    public ushort RotationCount { get; init; }
+    public ulong SequenceNumber { get; init; }
+    public byte[] Payload { get; init; }
+    public byte[] Checksum { get; init; }
+
     /// <summary>The byte count written to the integrity Wrap token's EC field.</summary>
     public int ChecksumLength => Checksum?.Length ?? 0;
+
+    public GssWrapToken(
+        GssTokenFlags Flags,
+        ushort RotationCount,
+        ulong SequenceNumber,
+        byte[] Payload,
+        byte[] Checksum)
+    {
+        this.Flags = Flags;
+        this.RotationCount = RotationCount;
+        this.SequenceNumber = SequenceNumber;
+        this.Payload = Payload;
+        this.Checksum = Checksum;
+    }
+
+    public void Deconstruct(
+        out GssTokenFlags Flags,
+        out ushort RotationCount,
+        out ulong SequenceNumber,
+        out byte[] Payload,
+        out byte[] Checksum)
+    {
+        Flags = this.Flags;
+        RotationCount = this.RotationCount;
+        SequenceNumber = this.SequenceNumber;
+        Payload = this.Payload;
+        Checksum = this.Checksum;
+    }
 
     public static GssWrapToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SEAL,
         GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)

@@ -133,5 +133,39 @@ internal static class ClientFileWire
     }
 }
 
-internal readonly record struct ClientDirectoryInformation(
-    uint NextOffset, uint FileIndex, uint NameLength, string Name, ClientFileMetadata Metadata);
+internal readonly record struct ClientDirectoryInformation
+{
+    public uint NextOffset { get; init; }
+    public uint FileIndex { get; init; }
+    public uint NameLength { get; init; }
+    public string Name { get; init; }
+    public ClientFileMetadata Metadata { get; init; }
+
+    public ClientDirectoryInformation(
+        uint NextOffset,
+        uint FileIndex,
+        uint NameLength,
+        string Name,
+        ClientFileMetadata Metadata)
+    {
+        this.NextOffset = NextOffset;
+        this.FileIndex = FileIndex;
+        this.NameLength = NameLength;
+        this.Name = Name;
+        this.Metadata = Metadata;
+    }
+
+    public void Deconstruct(
+        out uint NextOffset,
+        out uint FileIndex,
+        out uint NameLength,
+        out string Name,
+        out ClientFileMetadata Metadata)
+    {
+        NextOffset = this.NextOffset;
+        FileIndex = this.FileIndex;
+        NameLength = this.NameLength;
+        Name = this.Name;
+        Metadata = this.Metadata;
+    }
+}

@@ -111,17 +111,24 @@ internal static class ClientAdInteropTests
         return keytab;
     }
 
-    private sealed class AsTransport(KdcTransport transport) : IKdcTransport
+    private sealed class AsTransport : IKdcTransport
     {
+        private readonly KdcTransport _transport;
+
         internal int AsRequests { get; private set; }
         internal bool Challenged { get; private set; }
+
+        public AsTransport(KdcTransport transport)
+        {
+            _transport = transport;
+        }
 
         public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
         {
             if (KdcRequest.Decode(request).Type != KdcRequestType.Authentication)
                 throw new InvalidOperationException("The login-only AD fixture received a non-AS request.");
             AsRequests++;
-            try { return await transport.ExchangeAsync(realm, request, cancellationToken); }
+            try { return await _transport.ExchangeAsync(realm, request, cancellationToken); }
             catch (KerberosException error) when (error.Code == KerberosErrorCode.PreauthenticationRequired)
             {
                 Challenged = true;

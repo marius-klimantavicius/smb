@@ -7,6 +7,8 @@ namespace Smb.Server;
 
 internal static class TcpListenAddress
 {
+    private static IPAddress Wildcard => Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any;
+
     public static async ValueTask<IPEndPoint> ResolveAsync(string address, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -57,8 +59,6 @@ internal static class TcpListenAddress
             throw new SocketException((int)SocketError.HostNotFound);
         return new IPEndPoint(ip, port);
     }
-
-    private static IPAddress Wildcard => Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any;
 
     private static bool IsWildcard(IPAddress ip) =>
         ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)

@@ -17,6 +17,14 @@ public interface IEncryptionType
     int ConfounderSize { get; }
     HashAlgorithmName Hash { get; }
 
+    /// <summary>Gets the byte count used by <see cref="EncryptionKey.Generate(IEncryptionType)"/>.</summary>
+    /// <remarks>Defaults to <see cref="KeySize"/>, the byte count of a protocol key.</remarks>
+    int ReportedKeySize => KeySize;
+
+    /// <summary>Gets the HMAC block size in bytes for a factory that returns a custom hash algorithm.</summary>
+    /// <remarks>The default lets the common checksum helpers infer the block size from the standard hash type.</remarks>
+    int? HmacBlockSize => null;
+
     /// <summary>Derives a key using the supplied profile-specific parameters or the default when omitted.</summary>
     byte[] StringToKey(string password, string salt, string? parameters = null);
     byte[] RandomToKey(ReadOnlySpan<byte> seed);
@@ -44,10 +52,6 @@ public interface IEncryptionType
     byte[] GetChecksumHash(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, uint usage);
     bool VerifyChecksum(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data, ReadOnlySpan<byte> checksum, uint usage);
 
-    /// <summary>Gets the byte count used by <see cref="EncryptionKey.Generate(IEncryptionType)"/>.</summary>
-    /// <remarks>Defaults to <see cref="KeySize"/>, the byte count of a protocol key.</remarks>
-    int ReportedKeySize => KeySize;
-
     /// <summary>Derives a key using raw salt bytes and the supplied profile-specific parameters or the default when omitted.</summary>
     /// <remarks>Profiles that support this operation accept the salt without text decoding. RC4-HMAC ignores the salt.</remarks>
     /// <exception cref="NotSupportedException">The profile has not implemented byte-salt derivation.</exception>
@@ -61,10 +65,6 @@ public interface IEncryptionType
     /// </remarks>
     /// <exception cref="NotSupportedException">The default implementation has no factory for <see cref="Hash"/>.</exception>
     Func<HashAlgorithm> GetHashFunc() => CreateHashFactory(Hash);
-
-    /// <summary>Gets the HMAC block size in bytes for a factory that returns a custom hash algorithm.</summary>
-    /// <remarks>The default lets the common checksum helpers infer the block size from the standard hash type.</remarks>
-    int? HmacBlockSize => null;
 
     internal static Func<HashAlgorithm> CreateHashFactory(HashAlgorithmName hash) => hash.Name switch
     {

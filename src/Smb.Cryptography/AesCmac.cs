@@ -9,6 +9,16 @@ public static class AesCmac
     /// <summary>Creates an incremental CMAC using an AES-128, AES-192 or AES-256 key.</summary>
     public static Cmac Create(ReadOnlySpan<byte> key) => Create(key, useBulk: false);
 
+    public static void HashData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message, Span<byte> tag)
+    {
+        if (tag.Length < TagSize)
+            throw new ArgumentException("The tag destination must hold at least 16 bytes.", nameof(tag));
+
+        using var cmac = Create(key);
+        cmac.AppendData(message);
+        cmac.GetCurrentHash(tag);
+    }
+
     internal static Cmac Create(ReadOnlySpan<byte> key, bool useBulk)
     {
         using var aes = Aes.Create();
@@ -32,15 +42,5 @@ public static class AesCmac
             }
         }
         return new Cmac(encryptor, bulkEncryptor, useBulk ? key : default);
-    }
-
-    public static void HashData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> message, Span<byte> tag)
-    {
-        if (tag.Length < TagSize)
-            throw new ArgumentException("The tag destination must hold at least 16 bytes.", nameof(tag));
-
-        using var cmac = Create(key);
-        cmac.AppendData(message);
-        cmac.GetCurrentHash(tag);
     }
 }

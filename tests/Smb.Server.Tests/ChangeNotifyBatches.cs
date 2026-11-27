@@ -111,9 +111,9 @@ internal static class ChangeNotifyBatches
 
     private sealed class DirectoryFixture : IBackend, IHandle
     {
-        private FileInfo[] entries = [];
+        private FileInfo[] _entries = [];
 
-        public void SetEntries(FileInfo[] value) => Volatile.Write(ref entries, value);
+        public void SetEntries(FileInfo[] value) => Volatile.Write(ref _entries, value);
         public IHandle Open(OpenOptions options, CancellationToken cancellationToken) => this;
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => throw new NotSupportedException();
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -123,7 +123,7 @@ internal static class ChangeNotifyBatches
             cancellationToken.ThrowIfCancellationRequested();
             if (pattern != "*")
                 throw new NotSupportedException();
-            return Volatile.Read(ref entries);
+            return Volatile.Read(ref _entries);
         }
         public void Close(CancellationToken cancellationToken) { }
     }

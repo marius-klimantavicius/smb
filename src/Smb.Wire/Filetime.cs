@@ -1,35 +1,34 @@
 namespace Smb.Wire;
 
 // The Unix representation also covers FILETIME dates outside DateTimeOffset's range.
-public readonly record struct FiletimeTimestamp(long UnixSeconds, int Nanoseconds, bool IsZero = false)
+public readonly record struct FiletimeTimestamp
 {
     private const int NanosecondsPerSecond = 1_000_000_000;
     internal const long GoZeroUnixSeconds = -62_135_596_800;
+
+    public long UnixSeconds { get; init; }
+    public int Nanoseconds { get; init; }
+    public bool IsZero { get; init; }
+
+    public FiletimeTimestamp(long UnixSeconds, int Nanoseconds, bool IsZero = false)
+    {
+        this.UnixSeconds = UnixSeconds;
+        this.Nanoseconds = Nanoseconds;
+        this.IsZero = IsZero;
+    }
+
+    public void Deconstruct(out long UnixSeconds, out int Nanoseconds, out bool IsZero)
+    {
+        UnixSeconds = this.UnixSeconds;
+        Nanoseconds = this.Nanoseconds;
+        IsZero = this.IsZero;
+    }
 
     /// <summary>Normalizes the Unix time parts and recognizes Go's zero time.</summary>
     public FiletimeTimestamp Normalize()
     {
         var (seconds, nanos, zero) = NormalizeParts();
         return new FiletimeTimestamp(checked((long)seconds), nanos, zero);
-    }
-
-    internal (Int128 Seconds, int Nanoseconds, bool IsZero) NormalizeParts()
-    {
-        Int128 seconds = UnixSeconds;
-        var nanos = Nanoseconds;
-        if ((uint)nanos >= NanosecondsPerSecond)
-        {
-            var extraSeconds = Math.DivRem(nanos, NanosecondsPerSecond, out nanos);
-            seconds += extraSeconds;
-            if (nanos < 0)
-            {
-                seconds--;
-                nanos += NanosecondsPerSecond;
-            }
-        }
-        return IsZero || (seconds == GoZeroUnixSeconds && nanos == 0)
-            ? (GoZeroUnixSeconds, 0, true)
-            : (seconds, nanos, false);
     }
 
     public DateTimeOffset ToDateTimeOffset()
@@ -53,6 +52,25 @@ public readonly record struct FiletimeTimestamp(long UnixSeconds, int Nanosecond
 
         value = new DateTimeOffset((long)ticks, TimeSpan.Zero);
         return true;
+    }
+
+    internal (Int128 Seconds, int Nanoseconds, bool IsZero) NormalizeParts()
+    {
+        Int128 seconds = UnixSeconds;
+        var nanos = Nanoseconds;
+        if ((uint)nanos >= NanosecondsPerSecond)
+        {
+            var extraSeconds = Math.DivRem(nanos, NanosecondsPerSecond, out nanos);
+            seconds += extraSeconds;
+            if (nanos < 0)
+            {
+                seconds--;
+                nanos += NanosecondsPerSecond;
+            }
+        }
+        return IsZero || (seconds == GoZeroUnixSeconds && nanos == 0)
+            ? (GoZeroUnixSeconds, 0, true)
+            : (seconds, nanos, false);
     }
 }
 

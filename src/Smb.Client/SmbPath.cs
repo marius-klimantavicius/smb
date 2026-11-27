@@ -72,14 +72,6 @@ public static partial class SmbPath
         return pattern[CurrentDirectoryPrefixLength(pattern)..].Replace('/', PathSeparator);
     }
 
-    private static int CurrentDirectoryPrefixLength(ReadOnlySpan<char> path)
-    {
-        var offset = 0;
-        while (path.Length - offset >= 2 && path[offset] == '.' && path[offset + 1] is '/' or PathSeparator)
-            offset += 2;
-        return offset;
-    }
-
     internal static string Join(params string[] elements) => Normalize(string.Join(PathSeparator, elements));
 
     internal static string CombineRoot(string root, string path)
@@ -93,6 +85,14 @@ public static partial class SmbPath
     {
         var separator = path.LastIndexOf(PathSeparator) + 1;
         return (path[..separator], path[separator..]);
+    }
+
+    private static int CurrentDirectoryPrefixLength(ReadOnlySpan<char> path)
+    {
+        var offset = 0;
+        while (path.Length - offset >= 2 && path[offset] == '.' && path[offset + 1] is '/' or PathSeparator)
+            offset += 2;
+        return offset;
     }
 
     [GeneratedRegex(@"\A\\\\[^\\/]+\\[^\\/]+\z", RegexOptions.CultureInvariant)]

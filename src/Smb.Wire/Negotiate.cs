@@ -5,7 +5,23 @@ using static Smb.Wire.WireEncoding;
 
 namespace Smb.Wire;
 
-public readonly record struct NegotiateContext(ushort Type, ReadOnlyMemory<byte> Data);
+public readonly record struct NegotiateContext
+{
+    public ushort Type { get; init; }
+    public ReadOnlyMemory<byte> Data { get; init; }
+
+    public NegotiateContext(ushort Type, ReadOnlyMemory<byte> Data)
+    {
+        this.Type = Type;
+        this.Data = Data;
+    }
+
+    public void Deconstruct(out ushort Type, out ReadOnlyMemory<byte> Data)
+    {
+        Type = this.Type;
+        Data = this.Data;
+    }
+}
 
 public sealed class NegotiateRequest
 {
@@ -41,19 +57,6 @@ public sealed class NegotiateRequest
     /// <summary>The current writable dialect slice. A retained view keeps its original length.</summary>
     public Memory<ushort> DialectView => _dialectStorage.AsMemory()[.._dialectCount];
 
-    /// <summary>Uses the first <paramref name="count"/> entries as the current dialects and the
-    /// whole segment as capacity for later parses. A larger offer grows into a new array.</summary>
-    public void SetDialectStorage(ArraySegment<ushort> storage, int count)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, storage.Count);
-        _dialectStorage = storage.Array is null ? ArraySegment<ushort>.Empty : storage;
-        _dialectCount = count;
-        _longestDialectCount = count;
-        _longestDialectArray = null;
-        _shortDialectArray = null;
-    }
-
     public IReadOnlyList<NegotiateContext> Contexts
     {
         get => _contexts;
@@ -67,6 +70,19 @@ public sealed class NegotiateRequest
                 _ => (ArraySegment<NegotiateContext>?)null
             };
         }
+    }
+
+    /// <summary>Uses the first <paramref name="count"/> entries as the current dialects and the
+    /// whole segment as capacity for later parses. A larger offer grows into a new array.</summary>
+    public void SetDialectStorage(ArraySegment<ushort> storage, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, storage.Count);
+        _dialectStorage = storage.Array is null ? ArraySegment<ushort>.Empty : storage;
+        _dialectCount = count;
+        _longestDialectCount = count;
+        _longestDialectArray = null;
+        _shortDialectArray = null;
     }
 
     /// <summary>Uses the first <paramref name="count"/> contexts as the current offer and

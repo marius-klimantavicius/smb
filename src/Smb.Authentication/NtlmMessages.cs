@@ -168,9 +168,6 @@ internal static class NtlmMessages
             DecodeTargetInfoField(bytes, positions, NtlmAvId.DnsTreeName));
     }
 
-    private static string DecodeTargetInfoField(ReadOnlySpan<byte> bytes, Dictionary<ushort, Range> positions, NtlmAvId id) =>
-        positions.TryGetValue((ushort)id, out var field) ? DecodeUnicode(bytes[field]) : "";
-
     internal static string DecodeUnicode(ReadOnlySpan<byte> bytes)
     {
         bytes = bytes[..(bytes.Length & ~1)];
@@ -186,4 +183,7 @@ internal static class NtlmMessages
         data.CopyTo(destination[4..]);
         return 4 + data.Length;
     }
+
+    private static string DecodeTargetInfoField(ReadOnlySpan<byte> bytes, Dictionary<ushort, Range> positions, NtlmAvId id) =>
+        positions.TryGetValue((ushort)id, out var field) ? DecodeUnicode(bytes[field]) : "";
 }

@@ -340,21 +340,35 @@ internal static class ServiceCacheMetadataTests
             throw new InvalidOperationException($"Service cache JSON differs from the Go fixture for {name}.");
     }
 
-    private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+    private sealed class ManualClock : TimeProvider
     {
-        public DateTimeOffset UtcNow { get; set; } = now;
+        public DateTimeOffset UtcNow { get; set; }
+
+        public ManualClock(DateTimeOffset now)
+        {
+            UtcNow = now;
+        }
         public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
-    private sealed class FixtureKdc(TimeProvider clock, bool usePinnedEntries = false) : IKdcTransport
+    private sealed class FixtureKdc : IKdcTransport
     {
         private static readonly EncryptionKey TicketGrantingKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
         private static readonly EncryptionKey ServiceKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, Enumerable.Repeat((byte)1, 16).ToArray());
+
+        private readonly TimeProvider _clock;
+        private readonly bool _usePinnedEntries;
 
         public int ServiceRequests { get; private set; }
         internal IReadOnlyList<PreauthenticationData>? ReplyPreauthentication { get; init; }
         public bool RejectRenewal { get; set; }
         public bool RenewableTgt { get; init; }
+
+        public FixtureKdc(TimeProvider clock, bool usePinnedEntries = false)
+        {
+            _clock = clock;
+            _usePinnedEntries = usePinnedEntries;
+        }
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
@@ -362,13 +376,13 @@ internal static class ServiceCacheMetadataTests
             var initial = request.Type == KdcRequestType.Authentication;
             var renewal = request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
             var renewTgt = RenewableTgt && renewal && request.Body.Service!.ToString() == $"krbtgt/{Realm}";
-            var now = clock.GetUtcNow();
+            var now = _clock.GetUtcNow();
             if (!initial)
                 ServiceRequests++;
             if (renewal && RejectRenewal)
                 return ValueTask.FromResult(new KerberosErrorMessage(KerberosErrorCode.BadIntegrity,
                     now, 0, realm, request.Body.Service!).Encode());
-            if (realm != Realm || (!initial && !usePinnedEntries && !renewTgt && (ServiceRequests == 4) != renewal))
+            if (realm != Realm || (!initial && !_usePinnedEntries && !renewTgt && (ServiceRequests == 4) != renewal))
                 throw new InvalidOperationException("Unexpected request in the service cache lifecycle.");
 
             var principal = request.Body.Client!;
@@ -387,7 +401,7 @@ internal static class ServiceCacheMetadataTests
                     case Service:
                     case $"krbtgt/{Realm}" when renewTgt:
                         break;
-                    case var name when usePinnedEntries && name.EndsWith("/test.cache", StringComparison.Ordinal):
+                    case var name when _usePinnedEntries && name.EndsWith("/test.cache", StringComparison.Ordinal):
                         break;
                     default:
                         throw new InvalidOperationException($"Unexpected service principal {service}.");
@@ -405,7 +419,7 @@ internal static class ServiceCacheMetadataTests
                 ApplicationTag = initial ? 25 : 26,
                 Preauthentication = ReplyPreauthentication
             };
-            if (usePinnedEntries && !initial)
+            if (_usePinnedEntries && !initial)
             {
                 var index = byte.Parse(service.Components[0], System.Globalization.CultureInfo.InvariantCulture);
                 var auth = DateTimeOffset.UnixEpoch.AddSeconds(index);

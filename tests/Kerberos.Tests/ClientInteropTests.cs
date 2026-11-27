@@ -144,6 +144,19 @@ internal static class ClientInteropTests
 
     internal static void Passed(string name, string detail) => Console.WriteLine($"PASS {name} [{detail}]");
 
+    internal static async Task VerifySystemDnsLoginAsync(string keytabPath)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var configuration = Configuration(null);
+        configuration = configuration with
+        {
+            Defaults = configuration.Defaults with { DnsLookupKdc = true, NoAddresses = false }
+        };
+        await using var client = KerberosClient.WithKeytab(Username, Realm, Keytab.Load(keytabPath), configuration);
+        await LoginAsync(client, deadline.Token);
+        Passed("TestClient_Login_DNSKDCs", "system resolver, no configured KDCs or explicit DNS resolvers, valid MIT realm session");
+    }
+
     private static KerberosConfiguration Configuration(string? endpoint, bool tcpOnly = false) =>
         new KerberosConfiguration
     {
@@ -299,19 +312,6 @@ internal static class ClientInteropTests
         Passed("DNS login control", "explicit UDP SRV resolver, no configured KDCs");
     }
 
-    internal static async Task VerifySystemDnsLoginAsync(string keytabPath)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var configuration = Configuration(null);
-        configuration = configuration with
-        {
-            Defaults = configuration.Defaults with { DnsLookupKdc = true, NoAddresses = false }
-        };
-        await using var client = KerberosClient.WithKeytab(Username, Realm, Keytab.Load(keytabPath), configuration);
-        await LoginAsync(client, deadline.Token);
-        Passed("TestClient_Login_DNSKDCs", "system resolver, no configured KDCs or explicit DNS resolvers, valid MIT realm session");
-    }
-
     private static async Task ExpectAsync(Func<Task> operation, Func<KerberosException, bool> expected, string failure)
     {
         try { await operation(); }
@@ -319,16 +319,23 @@ internal static class ClientInteropTests
         throw new InvalidOperationException(failure);
     }
 
-    private sealed class RecordingTransport(KdcTransport transport) : IKdcTransport
+    private sealed class RecordingTransport : IKdcTransport
     {
+        private readonly KdcTransport _transport;
+
         public bool PreauthenticationRequired { get; private set; }
         public bool EncryptedTimestampSent { get; private set; }
+
+        public RecordingTransport(KdcTransport transport)
+        {
+            _transport = transport;
+        }
 
         public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
         {
             var message = KdcRequest.Decode(request);
             EncryptedTimestampSent |= message.Preauthentication.Any(data => data.Type == KerberosIana.PreauthenticationType.PA_ENC_TIMESTAMP);
-            try { return await transport.ExchangeAsync(realm, request, cancellationToken); }
+            try { return await _transport.ExchangeAsync(realm, request, cancellationToken); }
             catch (KerberosException error) when (error.Code == KerberosErrorCode.PreauthenticationRequired)
             {
                 PreauthenticationRequired = true;

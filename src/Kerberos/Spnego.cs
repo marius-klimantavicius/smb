@@ -26,11 +26,26 @@ public enum GssContextFlags : uint
     Transferable = 256
 }
 
-public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]? MechanismToken) : IGssContextToken
+public sealed record SpnegoInitialToken : IGssContextToken
 {
+    public IReadOnlyList<string> Mechanisms { get; init; }
+    public byte[]? MechanismToken { get; init; }
+
     public byte[]? RequestFlags { get; init; }
     public int UnusedRequestFlagBits { get; init; }
     public byte[]? MechanismListMic { get; init; }
+
+    public SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]? MechanismToken)
+    {
+        this.Mechanisms = Mechanisms;
+        this.MechanismToken = MechanismToken;
+    }
+
+    public void Deconstruct(out IReadOnlyList<string> Mechanisms, out byte[]? MechanismToken)
+    {
+        Mechanisms = this.Mechanisms;
+        MechanismToken = this.MechanismToken;
+    }
 
     public static SpnegoInitialToken FromKerberos(KerberosMechanismToken token)
     {
@@ -49,9 +64,6 @@ public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]
         reader.ThrowIfNotEmpty();
         return token;
     }
-
-    byte[] IGssContextToken.Encode() => Encode();
-    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 
     public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
     {
@@ -103,16 +115,35 @@ public sealed record SpnegoInitialToken(IReadOnlyList<string> Mechanisms, byte[]
         reader.ThrowIfNotEmpty();
         return new SpnegoInitialToken(mechanisms, token) { RequestFlags = flags, UnusedRequestFlagBits = unusedBits, MechanismListMic = mic };
     }
+
+    byte[] IGssContextToken.Encode() => Encode();
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 }
 
-public sealed record SpnegoResponseToken(SpnegoState State, string? SupportedMechanism = null, byte[]? ResponseToken = null) : IGssContextToken
+public sealed record SpnegoResponseToken : IGssContextToken
 {
+    public SpnegoState State { get; init; }
+    public string? SupportedMechanism { get; init; }
+    public byte[]? ResponseToken { get; init; }
+
     public byte[]? MechanismListMic { get; init; }
+
+    public SpnegoResponseToken(SpnegoState State, string? SupportedMechanism = null, byte[]? ResponseToken = null)
+    {
+        this.State = State;
+        this.SupportedMechanism = SupportedMechanism;
+        this.ResponseToken = ResponseToken;
+    }
+
+    public void Deconstruct(out SpnegoState State, out string? SupportedMechanism, out byte[]? ResponseToken)
+    {
+        State = this.State;
+        SupportedMechanism = this.SupportedMechanism;
+        ResponseToken = this.ResponseToken;
+    }
 
     public static SpnegoResponseToken Decode(ReadOnlyMemory<byte> encoding)
         => Spnego.Decode(encoding).Response ?? throw new AsnContentException("Expected SPNEGO response token.");
-
-    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 
     public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
     {
@@ -151,6 +182,8 @@ public sealed record SpnegoResponseToken(SpnegoState State, string? SupportedMec
         reader.ThrowIfNotEmpty();
         return new SpnegoResponseToken(state, mechanism, token) { MechanismListMic = mic };
     }
+
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 }
 
 public static class Spnego
@@ -183,36 +216,6 @@ public static class Spnego
     public static (SpnegoInitialToken? Initial, SpnegoResponseToken? Response) DecodeNegotiationToken(ReadOnlyMemory<byte> encoding)
         => ReadNegotiationToken(new AsnReader(encoding, AsnEncodingRules.DER));
 
-    private static (SpnegoInitialToken? Initial, SpnegoResponseToken? Response) ReadNegotiationToken(AsnReader reader)
-    {
-        if (KerberosAsn.HasField(reader, 0))
-        {
-            var initial = SpnegoInitialToken.Read(reader);
-            reader.ThrowIfNotEmpty();
-            return (initial, null);
-        }
-        if (KerberosAsn.HasField(reader, 1))
-        {
-            var response = SpnegoResponseToken.Read(reader);
-            reader.ThrowIfNotEmpty();
-            return (null, response);
-        }
-        throw new AsnContentException("Unknown SPNEGO negotiation token type.");
-    }
-
-    internal static bool IsKerberosMechanism(string? oid) => oid is KerberosOid or MicrosoftKerberosOid;
-
-    internal static GssContextResult VerifyMechanismToken(byte[]? token, KerberosService? service, IPAddress? clientAddress)
-    {
-        if (token is not { Length: > 0 })
-            return new GssContextResult(GssStatus.ContinueNeeded);
-        try { return KerberosMechanismToken.Decode(token).Verify(service, clientAddress); }
-        catch (Exception exception) when (exception is AsnContentException or KerberosException or OverflowException)
-        {
-            return new GssContextResult(GssStatus.DefectiveToken, exception.Message);
-        }
-    }
-
     public static ApplicationRequest DecodeKerberosRequest(ReadOnlyMemory<byte> encoding)
         => KerberosMechanismToken.Decode(encoding).Request
             ?? throw new AsnContentException("Expected a Kerberos GSS application request.");
@@ -228,6 +231,19 @@ public static class Spnego
         return new KerberosChecksum(32771, checksum);
     }
 
+    internal static bool IsKerberosMechanism(string? oid) => oid is KerberosOid or MicrosoftKerberosOid;
+
+    internal static GssContextResult VerifyMechanismToken(byte[]? token, KerberosService? service, IPAddress? clientAddress)
+    {
+        if (token is not { Length: > 0 })
+            return new GssContextResult(GssStatus.ContinueNeeded);
+        try { return KerberosMechanismToken.Decode(token).Verify(service, clientAddress); }
+        catch (Exception exception) when (exception is AsnContentException or KerberosException or OverflowException)
+        {
+            return new GssContextResult(GssStatus.DefectiveToken, exception.Message);
+        }
+    }
+
     internal static byte[] Wrap(string oid, ReadOnlySpan<byte> token)
     {
         var writer = new AsnWriter(AsnEncodingRules.DER);
@@ -236,6 +252,23 @@ public static class Spnego
         writer.Encode(contents);
         token.CopyTo(contents.AsSpan(writer.GetEncodedLength()));
         return KerberosAsn.Wrap(0x60, contents);
+    }
+
+    private static (SpnegoInitialToken? Initial, SpnegoResponseToken? Response) ReadNegotiationToken(AsnReader reader)
+    {
+        if (KerberosAsn.HasField(reader, 0))
+        {
+            var initial = SpnegoInitialToken.Read(reader);
+            reader.ThrowIfNotEmpty();
+            return (initial, null);
+        }
+        if (KerberosAsn.HasField(reader, 1))
+        {
+            var response = SpnegoResponseToken.Read(reader);
+            reader.ThrowIfNotEmpty();
+            return (null, response);
+        }
+        throw new AsnContentException("Unknown SPNEGO negotiation token type.");
     }
 }
 
@@ -256,12 +289,12 @@ public sealed class SpnegoToken : IGssContextToken
         return initial is not null ? new SpnegoToken(initial) : new SpnegoToken(response!);
     }
 
-    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
-
     public byte[] Encode() => Initial?.Encode() ?? Response!.Encode();
 
     public GssContextResult Verify(KerberosService? service = null, IPAddress? clientAddress = null)
         => Initial?.Verify(service, clientAddress) ?? Response!.Verify(service, clientAddress);
+
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 }
 
 public sealed class KerberosMechanismToken : IGssContextToken
@@ -301,8 +334,6 @@ public sealed class KerberosMechanismToken : IGssContextToken
         throw new AsnContentException("Unsupported Kerberos GSS token identifier.");
     }
 
-    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
-
     public byte[] Encode()
     {
         if (Request is not null)
@@ -326,4 +357,6 @@ public sealed class KerberosMechanismToken : IGssContextToken
             return new GssContextResult(GssStatus.DefectiveToken, exception.Message) { ProtocolError = exception.ProtocolError };
         }
     }
+
+    IGssContextToken IGssContextToken.Decode(ReadOnlyMemory<byte> encoding) => Decode(encoding);
 }

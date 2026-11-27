@@ -100,14 +100,6 @@ public static class KerberosAsn
         return length;
     }
 
-    private static byte[] EncodeLongFormLength(ReadOnlySpan<byte> bytes)
-    {
-        var skip = 0;
-        while (bytes[skip] == 0)
-            skip++;
-        return [(byte)(0x80 | (bytes.Length - skip)), .. bytes[skip..]];
-    }
-
     internal static Asn1Tag Context(int tag) => new Asn1Tag(TagClass.ContextSpecific, tag, isConstructed: true);
 
     internal static Asn1Tag Application(int tag) => new Asn1Tag(TagClass.Application, tag, isConstructed: true);
@@ -250,5 +242,13 @@ public static class KerberosAsn
         length.CopyTo(result, 1);
         contents.CopyTo(result.AsSpan(1 + length.Length));
         return result;
+    }
+
+    private static byte[] EncodeLongFormLength(ReadOnlySpan<byte> bytes)
+    {
+        var skip = 0;
+        while (bytes[skip] == 0)
+            skip++;
+        return [(byte)(0x80 | (bytes.Length - skip)), .. bytes[skip..]];
     }
 }

@@ -5,24 +5,58 @@ using System.Text;
 
 namespace Smb.Kerberos;
 
-public sealed record PacBuffer(uint Type, ReadOnlyMemory<byte> Data)
+public sealed record PacBuffer
 {
+    public uint Type { get; init; }
+    public ReadOnlyMemory<byte> Data { get; init; }
+
     /// <summary>Gets the encoded byte offset from the beginning of the PAC. A manually constructed buffer defaults to zero.</summary>
     public ulong Offset { get; internal init; }
+
+    public PacBuffer(uint Type, ReadOnlyMemory<byte> Data)
+    {
+        this.Type = Type;
+        this.Data = Data;
+    }
+
+    public void Deconstruct(out uint Type, out ReadOnlyMemory<byte> Data)
+    {
+        Type = this.Type;
+        Data = this.Data;
+    }
 
     // Preserve value equality for callers that construct a buffer from its type and data.
     public bool Equals(PacBuffer? other) => other is not null && Type == other.Type && Data.Equals(other.Data);
     public override int GetHashCode() => HashCode.Combine(Type, Data);
 }
 
-public sealed record PacClientInfo(long FileTime, string Name)
+public sealed record PacClientInfo
 {
+    public long FileTime { get; init; }
+    public string Name { get; init; }
+
     /// <summary>Gets the encoded client name length in bytes.</summary>
     public ushort NameLength { get; init; }
+
+    public PacClientInfo(long FileTime, string Name)
+    {
+        this.FileTime = FileTime;
+        this.Name = Name;
+    }
+
+    public void Deconstruct(out long FileTime, out string Name)
+    {
+        FileTime = this.FileTime;
+        Name = this.Name;
+    }
 }
 
-public sealed record PacUpnDnsInfo(string Upn, string DnsDomain, uint Flags)
+public sealed record PacUpnDnsInfo
 {
+    public string Upn { get; init; }
+    public string DnsDomain { get; init; }
+    public uint Flags { get; init; }
+
     /// <summary>Gets the encoded UPN length in bytes.</summary>
     public ushort UpnLength { get; init; }
 
@@ -34,12 +68,87 @@ public sealed record PacUpnDnsInfo(string Upn, string DnsDomain, uint Flags)
 
     /// <summary>Gets the byte offset of the DNS domain name from the start of this PAC buffer.</summary>
     public ushort DnsDomainNameOffset { get; init; }
+
+    public PacUpnDnsInfo(string Upn, string DnsDomain, uint Flags)
+    {
+        this.Upn = Upn;
+        this.DnsDomain = DnsDomain;
+        this.Flags = Flags;
+    }
+
+    public void Deconstruct(out string Upn, out string DnsDomain, out uint Flags)
+    {
+        Upn = this.Upn;
+        DnsDomain = this.DnsDomain;
+        Flags = this.Flags;
+    }
 }
 
-public sealed record PacSignatureData(uint SignatureType, ReadOnlyMemory<byte> Signature, ushort RodcIdentifier,
-    ReadOnlyMemory<byte> ZeroedBuffer);
-public sealed record PacGroup(uint RelativeId, uint Attributes);
-public sealed record PacExtraSid(string Sid, uint Attributes);
+public sealed record PacSignatureData
+{
+    public uint SignatureType { get; init; }
+    public ReadOnlyMemory<byte> Signature { get; init; }
+    public ushort RodcIdentifier { get; init; }
+    public ReadOnlyMemory<byte> ZeroedBuffer { get; init; }
+
+    public PacSignatureData(
+        uint SignatureType,
+        ReadOnlyMemory<byte> Signature,
+        ushort RodcIdentifier,
+        ReadOnlyMemory<byte> ZeroedBuffer)
+    {
+        this.SignatureType = SignatureType;
+        this.Signature = Signature;
+        this.RodcIdentifier = RodcIdentifier;
+        this.ZeroedBuffer = ZeroedBuffer;
+    }
+
+    public void Deconstruct(
+        out uint SignatureType,
+        out ReadOnlyMemory<byte> Signature,
+        out ushort RodcIdentifier,
+        out ReadOnlyMemory<byte> ZeroedBuffer)
+    {
+        SignatureType = this.SignatureType;
+        Signature = this.Signature;
+        RodcIdentifier = this.RodcIdentifier;
+        ZeroedBuffer = this.ZeroedBuffer;
+    }
+}
+public sealed record PacGroup
+{
+    public uint RelativeId { get; init; }
+    public uint Attributes { get; init; }
+
+    public PacGroup(uint RelativeId, uint Attributes)
+    {
+        this.RelativeId = RelativeId;
+        this.Attributes = Attributes;
+    }
+
+    public void Deconstruct(out uint RelativeId, out uint Attributes)
+    {
+        RelativeId = this.RelativeId;
+        Attributes = this.Attributes;
+    }
+}
+public sealed record PacExtraSid
+{
+    public string Sid { get; init; }
+    public uint Attributes { get; init; }
+
+    public PacExtraSid(string Sid, uint Attributes)
+    {
+        this.Sid = Sid;
+        this.Attributes = Attributes;
+    }
+
+    public void Deconstruct(out string Sid, out uint Attributes)
+    {
+        Sid = this.Sid;
+        Attributes = this.Attributes;
+    }
+}
 
 /// <summary>Bit indices in <see cref="PacLogonInfo.UserFlags"/>, ordered from the most significant bit.</summary>
 public static class PacUserFlagIndex
@@ -58,20 +167,167 @@ public static class PacUserFlagIndex
     public const int AuthLmChallengeResponseKeyNtChallengeResponse = 18;
 }
 
-public sealed record PacLogonInfo(
-    long LogOnTime, long LogOffTime, long KickOffTime, long PasswordLastSet, long PasswordCanChange,
-    long PasswordMustChange, string EffectiveName, string FullName, string LogonScript, string ProfilePath,
-    string HomeDirectory, string HomeDirectoryDrive, ushort LogonCount, ushort BadPasswordCount, uint UserId,
-    uint PrimaryGroupId, uint UserFlags, string LogonServer, string LogonDomainName, string LogonDomainSid,
-    uint UserAccountControl, uint SubAuthStatus, long LastSuccessfulLogon, long LastFailedLogon,
-    uint FailedLogonCount, IReadOnlyList<PacGroup> Groups, IReadOnlyList<PacExtraSid> ExtraSids,
-    string ResourceGroupDomainSid, IReadOnlyList<PacGroup> ResourceGroups)
+public sealed record PacLogonInfo
 {
+    public long LogOnTime { get; init; }
+    public long LogOffTime { get; init; }
+    public long KickOffTime { get; init; }
+    public long PasswordLastSet { get; init; }
+    public long PasswordCanChange { get; init; }
+    public long PasswordMustChange { get; init; }
+    public string EffectiveName { get; init; }
+    public string FullName { get; init; }
+    public string LogonScript { get; init; }
+    public string ProfilePath { get; init; }
+    public string HomeDirectory { get; init; }
+    public string HomeDirectoryDrive { get; init; }
+    public ushort LogonCount { get; init; }
+    public ushort BadPasswordCount { get; init; }
+    public uint UserId { get; init; }
+    public uint PrimaryGroupId { get; init; }
+    public uint UserFlags { get; init; }
+    public string LogonServer { get; init; }
+    public string LogonDomainName { get; init; }
+    public string LogonDomainSid { get; init; }
+    public uint UserAccountControl { get; init; }
+    public uint SubAuthStatus { get; init; }
+    public long LastSuccessfulLogon { get; init; }
+    public long LastFailedLogon { get; init; }
+    public uint FailedLogonCount { get; init; }
+    public IReadOnlyList<PacGroup> Groups { get; init; }
+    public IReadOnlyList<PacExtraSid> ExtraSids { get; init; }
+    public string ResourceGroupDomainSid { get; init; }
+    public IReadOnlyList<PacGroup> ResourceGroups { get; init; }
+
     /// <summary>Gets the two reserved 32-bit words that follow the logon domain SID pointer.</summary>
     public (uint First, uint Second) Reserved1 { get; init; }
 
     /// <summary>Gets the reserved 32-bit word that follows the failed logon count.</summary>
     public uint Reserved3 { get; init; }
+
+    public PacLogonInfo(
+        long LogOnTime,
+        long LogOffTime,
+        long KickOffTime,
+        long PasswordLastSet,
+        long PasswordCanChange,
+        long PasswordMustChange,
+        string EffectiveName,
+        string FullName,
+        string LogonScript,
+        string ProfilePath,
+        string HomeDirectory,
+        string HomeDirectoryDrive,
+        ushort LogonCount,
+        ushort BadPasswordCount,
+        uint UserId,
+        uint PrimaryGroupId,
+        uint UserFlags,
+        string LogonServer,
+        string LogonDomainName,
+        string LogonDomainSid,
+        uint UserAccountControl,
+        uint SubAuthStatus,
+        long LastSuccessfulLogon,
+        long LastFailedLogon,
+        uint FailedLogonCount,
+        IReadOnlyList<PacGroup> Groups,
+        IReadOnlyList<PacExtraSid> ExtraSids,
+        string ResourceGroupDomainSid,
+        IReadOnlyList<PacGroup> ResourceGroups)
+    {
+        this.LogOnTime = LogOnTime;
+        this.LogOffTime = LogOffTime;
+        this.KickOffTime = KickOffTime;
+        this.PasswordLastSet = PasswordLastSet;
+        this.PasswordCanChange = PasswordCanChange;
+        this.PasswordMustChange = PasswordMustChange;
+        this.EffectiveName = EffectiveName;
+        this.FullName = FullName;
+        this.LogonScript = LogonScript;
+        this.ProfilePath = ProfilePath;
+        this.HomeDirectory = HomeDirectory;
+        this.HomeDirectoryDrive = HomeDirectoryDrive;
+        this.LogonCount = LogonCount;
+        this.BadPasswordCount = BadPasswordCount;
+        this.UserId = UserId;
+        this.PrimaryGroupId = PrimaryGroupId;
+        this.UserFlags = UserFlags;
+        this.LogonServer = LogonServer;
+        this.LogonDomainName = LogonDomainName;
+        this.LogonDomainSid = LogonDomainSid;
+        this.UserAccountControl = UserAccountControl;
+        this.SubAuthStatus = SubAuthStatus;
+        this.LastSuccessfulLogon = LastSuccessfulLogon;
+        this.LastFailedLogon = LastFailedLogon;
+        this.FailedLogonCount = FailedLogonCount;
+        this.Groups = Groups;
+        this.ExtraSids = ExtraSids;
+        this.ResourceGroupDomainSid = ResourceGroupDomainSid;
+        this.ResourceGroups = ResourceGroups;
+    }
+
+    public void Deconstruct(
+        out long LogOnTime,
+        out long LogOffTime,
+        out long KickOffTime,
+        out long PasswordLastSet,
+        out long PasswordCanChange,
+        out long PasswordMustChange,
+        out string EffectiveName,
+        out string FullName,
+        out string LogonScript,
+        out string ProfilePath,
+        out string HomeDirectory,
+        out string HomeDirectoryDrive,
+        out ushort LogonCount,
+        out ushort BadPasswordCount,
+        out uint UserId,
+        out uint PrimaryGroupId,
+        out uint UserFlags,
+        out string LogonServer,
+        out string LogonDomainName,
+        out string LogonDomainSid,
+        out uint UserAccountControl,
+        out uint SubAuthStatus,
+        out long LastSuccessfulLogon,
+        out long LastFailedLogon,
+        out uint FailedLogonCount,
+        out IReadOnlyList<PacGroup> Groups,
+        out IReadOnlyList<PacExtraSid> ExtraSids,
+        out string ResourceGroupDomainSid,
+        out IReadOnlyList<PacGroup> ResourceGroups)
+    {
+        LogOnTime = this.LogOnTime;
+        LogOffTime = this.LogOffTime;
+        KickOffTime = this.KickOffTime;
+        PasswordLastSet = this.PasswordLastSet;
+        PasswordCanChange = this.PasswordCanChange;
+        PasswordMustChange = this.PasswordMustChange;
+        EffectiveName = this.EffectiveName;
+        FullName = this.FullName;
+        LogonScript = this.LogonScript;
+        ProfilePath = this.ProfilePath;
+        HomeDirectory = this.HomeDirectory;
+        HomeDirectoryDrive = this.HomeDirectoryDrive;
+        LogonCount = this.LogonCount;
+        BadPasswordCount = this.BadPasswordCount;
+        UserId = this.UserId;
+        PrimaryGroupId = this.PrimaryGroupId;
+        UserFlags = this.UserFlags;
+        LogonServer = this.LogonServer;
+        LogonDomainName = this.LogonDomainName;
+        LogonDomainSid = this.LogonDomainSid;
+        UserAccountControl = this.UserAccountControl;
+        SubAuthStatus = this.SubAuthStatus;
+        LastSuccessfulLogon = this.LastSuccessfulLogon;
+        LastFailedLogon = this.LastFailedLogon;
+        FailedLogonCount = this.FailedLogonCount;
+        Groups = this.Groups;
+        ExtraSids = this.ExtraSids;
+        ResourceGroupDomainSid = this.ResourceGroupDomainSid;
+        ResourceGroups = this.ResourceGroups;
+    }
 
     public IReadOnlyList<string> GetGroupSids()
     {
@@ -95,16 +351,16 @@ public sealed record PacLogonInfo(
 
 public sealed partial class KerberosPac
 {
-    private readonly byte[] encoded;
+    private readonly byte[] _encoded;
     public uint Version { get; }
     public IReadOnlyList<PacBuffer> Buffers { get; }
 
     /// <summary>Gets the complete original PAC encoding copied by <see cref="Decode"/>, including padding and bytes outside the listed buffers.</summary>
-    public ReadOnlyMemory<byte> Data => encoded;
+    public ReadOnlyMemory<byte> Data => _encoded;
 
     private KerberosPac(byte[] encoded, uint version, PacBuffer[] buffers)
     {
-        this.encoded = encoded;
+        _encoded = encoded;
         Version = version;
         Buffers = Array.AsReadOnly(buffers);
     }
@@ -153,7 +409,7 @@ public sealed partial class KerberosPac
         PacClaims? deviceClaims = null;
         KerberosChecksum? server = null;
         KerberosChecksum? kdc = null;
-        var zeroed = encoded.ToArray();
+        var zeroed = _encoded.ToArray();
         foreach (var buffer in Buffers)
         {
             switch (buffer.Type)
@@ -201,26 +457,6 @@ public sealed partial class KerberosPac
         {
             Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims
         }, zeroed);
-    }
-
-    internal static VerifiedKerberosPac? FindAndVerify(
-        IReadOnlyList<AuthorizationData> data, EncryptionKey serviceKey, Action<string>? logger)
-    {
-        foreach (var entry in data)
-        {
-            if (entry.Type != 1)
-                continue;
-            IReadOnlyList<AuthorizationData> content;
-            try { content = AuthorizationData.Decode(entry.Data); }
-            catch (Exception ex) when (ex is AsnContentException or OverflowException)
-            {
-                logger?.Invoke(ex.Message);
-                continue;
-            }
-            if (content.FirstOrDefault() is { Type: 128 } pac)
-                return Decode(pac.Data).Verify(serviceKey, logger);
-        }
-        return null;
     }
 
     public static PacLogonInfo DecodeLogonInfo(ReadOnlySpan<byte> encoding)
@@ -322,6 +558,26 @@ public sealed partial class KerberosPac
         return new PacSignatureData(type, signature, rodc, zeroed);
     }
 
+    internal static VerifiedKerberosPac? FindAndVerify(
+        IReadOnlyList<AuthorizationData> data, EncryptionKey serviceKey, Action<string>? logger)
+    {
+        foreach (var entry in data)
+        {
+            if (entry.Type != 1)
+                continue;
+            IReadOnlyList<AuthorizationData> content;
+            try { content = AuthorizationData.Decode(entry.Data); }
+            catch (Exception ex) when (ex is AsnContentException or OverflowException)
+            {
+                logger?.Invoke(ex.Message);
+                continue;
+            }
+            if (content.FirstOrDefault() is { Type: 128 } pac)
+                return Decode(pac.Data).Verify(serviceKey, logger);
+        }
+        return null;
+    }
+
     private static string DecodeUnicode(ReadOnlySpan<byte> data, int offset, int size)
     {
         if (offset > data.Length || size > data.Length - offset)
@@ -355,30 +611,30 @@ public sealed partial class KerberosPac
 
     private ref struct PacNdrReader
     {
-        private readonly ReadOnlySpan<byte> bytes;
-        private readonly bool littleEndian;
-        private int position;
+        private readonly ReadOnlySpan<byte> _bytes;
+        private readonly bool _littleEndian;
+        private int _position;
 
         internal PacNdrReader(ReadOnlySpan<byte> bytes)
         {
-            this.bytes = bytes;
+            _bytes = bytes;
             if (bytes.Length < 20 || bytes[0] != 1 || (bytes[1] >> 4) > 1)
                 throw new FormatException("Invalid PAC NDR header.");
-            littleEndian = (bytes[1] >> 4) == 1;
-            position = 2;
+            _littleEndian = (bytes[1] >> 4) == 1;
+            _position = 2;
             if (UShort() != 8)
                 throw new FormatException("Invalid PAC NDR header length.");
-            position = 8;
+            _position = 8;
             var objectLength = UInt();
             if (objectLength % 8 != 0 || objectLength > bytes.Length - 16)
                 throw new FormatException("Invalid PAC NDR object length.");
-            position = 20;
+            _position = 20;
         }
 
         internal uint UInt()
         {
             var input = Take(4, 4);
-            return littleEndian ? BinaryPrimitives.ReadUInt32LittleEndian(input) : BinaryPrimitives.ReadUInt32BigEndian(input);
+            return _littleEndian ? BinaryPrimitives.ReadUInt32LittleEndian(input) : BinaryPrimitives.ReadUInt32BigEndian(input);
         }
 
         internal byte Byte() => Take(1, 1)[0];
@@ -386,7 +642,7 @@ public sealed partial class KerberosPac
         internal ulong ULong()
         {
             var input = Take(8, 8);
-            return littleEndian ? BinaryPrimitives.ReadUInt64LittleEndian(input) : BinaryPrimitives.ReadUInt64BigEndian(input);
+            return _littleEndian ? BinaryPrimitives.ReadUInt64LittleEndian(input) : BinaryPrimitives.ReadUInt64BigEndian(input);
         }
 
         internal ReadOnlySpan<byte> ReadBytes(uint pointer, uint length)
@@ -395,7 +651,7 @@ public sealed partial class KerberosPac
         internal ushort UShort()
         {
             var input = Take(2, 2);
-            return littleEndian ? BinaryPrimitives.ReadUInt16LittleEndian(input) : BinaryPrimitives.ReadUInt16BigEndian(input);
+            return _littleEndian ? BinaryPrimitives.ReadUInt16LittleEndian(input) : BinaryPrimitives.ReadUInt16BigEndian(input);
         }
 
         internal long FileTime()
@@ -418,10 +674,10 @@ public sealed partial class KerberosPac
             var max = UInt();
             var offset = UInt();
             var count = UInt();
-            if (offset > max || count > max - offset || count > (bytes.Length - position) / 2)
+            if (offset > max || count > max - offset || count > (_bytes.Length - _position) / 2)
                 throw new FormatException("Invalid PAC NDR Unicode string size.");
             var data = Take(checked((int)count * 2), 2);
-            var encoding = littleEndian ? Encoding.Unicode : Encoding.BigEndianUnicode;
+            var encoding = _littleEndian ? Encoding.Unicode : Encoding.BigEndianUnicode;
             var value = encoding.GetString(data);
             return value.EndsWith('\0') ? value[..^1] : value;
         }
@@ -479,26 +735,55 @@ public sealed partial class KerberosPac
         internal uint ReadArrayCount(uint declared, int itemSize)
         {
             var count = UInt();
-            if (count != declared || count > (bytes.Length - position) / itemSize)
+            if (count != declared || count > (_bytes.Length - _position) / itemSize)
                 throw new FormatException("Invalid PAC NDR array size.");
             return count;
         }
 
         private ReadOnlySpan<byte> Take(int length, int alignment)
         {
-            var aligned = (position + alignment - 1) & ~(alignment - 1);
-            if (aligned > bytes.Length || length > bytes.Length - aligned)
+            var aligned = (_position + alignment - 1) & ~(alignment - 1);
+            if (aligned > _bytes.Length || length > _bytes.Length - aligned)
                 throw new FormatException("Truncated PAC NDR field.");
-            position = aligned + length;
-            return bytes.Slice(aligned, length);
+            _position = aligned + length;
+            return _bytes.Slice(aligned, length);
         }
     }
 }
 
-public sealed record VerifiedKerberosPac(PacLogonInfo Logon, PacClientInfo Client, PacUpnDnsInfo? UpnDns, IReadOnlyList<string> GroupSids)
+public sealed record VerifiedKerberosPac
 {
+    public PacLogonInfo Logon { get; init; }
+    public PacClientInfo Client { get; init; }
+    public PacUpnDnsInfo? UpnDns { get; init; }
+    public IReadOnlyList<string> GroupSids { get; init; }
+
     public PacDelegationInfo? Delegation { get; init; }
     public PacDeviceInfo? Device { get; init; }
     public PacClaims? ClientClaims { get; init; }
     public PacClaims? DeviceClaims { get; init; }
+
+    public VerifiedKerberosPac(
+        PacLogonInfo Logon,
+        PacClientInfo Client,
+        PacUpnDnsInfo? UpnDns,
+        IReadOnlyList<string> GroupSids)
+    {
+        this.Logon = Logon;
+        this.Client = Client;
+        this.UpnDns = UpnDns;
+        this.GroupSids = GroupSids;
+    }
+
+    public void Deconstruct(
+        out PacLogonInfo Logon,
+        out PacClientInfo Client,
+        out PacUpnDnsInfo? UpnDns,
+        out IReadOnlyList<string> GroupSids)
+    {
+        Logon = this.Logon;
+        Client = this.Client;
+        UpnDns = this.UpnDns;
+        GroupSids = this.GroupSids;
+    }
 }

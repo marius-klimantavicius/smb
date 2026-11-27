@@ -1,22 +1,56 @@
 namespace Smb.Authentication;
 
-public sealed record Identity(
-    string Username,
-    string Domain = "",
-    string Sid = "",
-    IReadOnlyList<string>? Groups = null);
+public delegate IAuthenticator AuthenticatorFactory();
 
-public sealed record AcceptResult(
-    byte[]? OutputToken = null,
-    Identity? Identity = null,
-    byte[]? SessionKey = null);
+public sealed record Identity
+{
+    public string Username { get; init; }
+    public string Domain { get; init; }
+    public string Sid { get; init; }
+    public IReadOnlyList<string>? Groups { get; init; }
+
+    public Identity(string Username, string Domain = "", string Sid = "", IReadOnlyList<string>? Groups = null)
+    {
+        this.Username = Username;
+        this.Domain = Domain;
+        this.Sid = Sid;
+        this.Groups = Groups;
+    }
+
+    public void Deconstruct(out string Username, out string Domain, out string Sid, out IReadOnlyList<string>? Groups)
+    {
+        Username = this.Username;
+        Domain = this.Domain;
+        Sid = this.Sid;
+        Groups = this.Groups;
+    }
+}
+
+public sealed record AcceptResult
+{
+    public byte[]? OutputToken { get; init; }
+    public Identity? Identity { get; init; }
+    public byte[]? SessionKey { get; init; }
+
+    public AcceptResult(byte[]? OutputToken = null, Identity? Identity = null, byte[]? SessionKey = null)
+    {
+        this.OutputToken = OutputToken;
+        this.Identity = Identity;
+        this.SessionKey = SessionKey;
+    }
+
+    public void Deconstruct(out byte[]? OutputToken, out Identity? Identity, out byte[]? SessionKey)
+    {
+        OutputToken = this.OutputToken;
+        Identity = this.Identity;
+        SessionKey = this.SessionKey;
+    }
+}
 
 public interface IAuthenticator
 {
     ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default);
 }
-
-public delegate IAuthenticator AuthenticatorFactory();
 
 public interface ICredentialLookup
 {
@@ -45,10 +79,17 @@ public class AuthenticationException : Exception
         : base(message, innerException) { }
 }
 
-public class InvalidNtlmMessageException(string message = "ntlmssp: invalid NTLM message")
-    : AuthenticationException(message);
+public class InvalidNtlmMessageException
+    : AuthenticationException
+{
+    public InvalidNtlmMessageException(string message = "ntlmssp: invalid NTLM message")
+        : base(message) { }
+}
 
-public sealed class NtlmShortMessageException() : InvalidNtlmMessageException("ntlmssp: short message");
+public sealed class NtlmShortMessageException : InvalidNtlmMessageException
+{
+    public NtlmShortMessageException() : base("ntlmssp: short message") { }
+}
 
 public sealed class LogonFailedException : AuthenticationException
 {

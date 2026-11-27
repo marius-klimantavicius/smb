@@ -36,6 +36,21 @@ internal static class SpnegoNegotiationTests
         CheckInterfaceDecoding(fixture);
     }
 
+    internal static ApplicationRequest CheckApplicationToken(byte[] encoded, string service, string realm, EncryptionType type)
+    {
+        var reader = new AsnReader(encoded, AsnEncodingRules.DER);
+        var header = reader.ReadSequence(new Asn1Tag(TagClass.Application, 0, isConstructed: true));
+        var oid = header.ReadObjectIdentifier();
+        var tokenId = header.ReadEncodedValue().Span;
+        var token = KerberosMechanismToken.Decode(encoded);
+        if (oid != Spnego.KerberosOid || token.Oid != oid || tokenId is not [1, 0] ||
+            token.Request is not { Version: 5 } request || token.Reply is not null || token.Error is not null ||
+            request.Ticket.Realm != realm || request.Ticket.Service.ToString() != service || request.Authenticator.Type != type ||
+            !token.Encode().AsSpan().SequenceEqual(encoded))
+            throw new InvalidOperationException("Unexpected Kerberos application request or GSS framing.");
+        return request;
+    }
+
     private static void CheckInterfaceDecoding(Func<string, byte[]> fixture)
     {
         var initial = new SpnegoInitialToken([Spnego.KerberosOid], null);
@@ -92,20 +107,5 @@ internal static class SpnegoNegotiationTests
         if (!initial.Mechanisms.SequenceEqual(mechanisms) || initial.MechanismToken is not { Length: > 0 } ||
             !initial.Encode(includeGssHeader).AsSpan().SequenceEqual(encoded))
             throw new InvalidOperationException("SPNEGO initial token differs from the upstream DER fixture.");
-    }
-
-    internal static ApplicationRequest CheckApplicationToken(byte[] encoded, string service, string realm, EncryptionType type)
-    {
-        var reader = new AsnReader(encoded, AsnEncodingRules.DER);
-        var header = reader.ReadSequence(new Asn1Tag(TagClass.Application, 0, isConstructed: true));
-        var oid = header.ReadObjectIdentifier();
-        var tokenId = header.ReadEncodedValue().Span;
-        var token = KerberosMechanismToken.Decode(encoded);
-        if (oid != Spnego.KerberosOid || token.Oid != oid || tokenId is not [1, 0] ||
-            token.Request is not { Version: 5 } request || token.Reply is not null || token.Error is not null ||
-            request.Ticket.Realm != realm || request.Ticket.Service.ToString() != service || request.Authenticator.Type != type ||
-            !token.Encode().AsSpan().SequenceEqual(encoded))
-            throw new InvalidOperationException("Unexpected Kerberos application request or GSS framing.");
-        return request;
     }
 }

@@ -184,15 +184,34 @@ catch (Exception error)
     return 1;
 }
 
-internal sealed record UserEntry(
-    [property: JsonPropertyName("domain")] string? Domain,
-    [property: JsonPropertyName("username")] string? Username,
-    [property: JsonPropertyName("password")] string? Password);
+internal sealed record UserEntry
+{
+    [JsonPropertyName("domain")]
+    public string? Domain { get; init; }
+    [JsonPropertyName("username")]
+    public string? Username { get; init; }
+    [JsonPropertyName("password")]
+    public string? Password { get; init; }
+
+    public UserEntry(string? Domain, string? Username, string? Password)
+    {
+        this.Domain = Domain;
+        this.Username = Username;
+        this.Password = Password;
+    }
+
+    public void Deconstruct(out string? Domain, out string? Username, out string? Password)
+    {
+        Domain = this.Domain;
+        Username = this.Username;
+        Password = this.Password;
+    }
+}
 
 internal sealed class FileCredentials : ICredentialLookup
 {
     private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-    private readonly Dictionary<(string Domain, string User), byte[]> keys = [];
+    private readonly Dictionary<(string Domain, string User), byte[]> _keys = [];
 
     private FileCredentials(IEnumerable<UserEntry?> users)
     {
@@ -201,8 +220,8 @@ internal sealed class FileCredentials : ICredentialLookup
             var domain = entry?.Domain ?? string.Empty;
             var username = entry?.Username ?? string.Empty;
             var identity = CaseFold(domain, username);
-            if (!keys.ContainsKey(identity))
-                keys.Add(identity, NtlmServer.ComputeResponseKey(entry?.Password ?? string.Empty, username, domain));
+            if (!_keys.ContainsKey(identity))
+                _keys.Add(identity, NtlmServer.ComputeResponseKey(entry?.Password ?? string.Empty, username, domain));
         }
     }
 
@@ -211,7 +230,7 @@ internal sealed class FileCredentials : ICredentialLookup
     public ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(string domain, string user, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!keys.TryGetValue(CaseFold(domain, user), out var bytes))
+        if (!_keys.TryGetValue(CaseFold(domain, user), out var bytes))
             return ValueTask.FromResult<ReadOnlyMemory<byte>?>(null);
         return ValueTask.FromResult<ReadOnlyMemory<byte>?>(new ReadOnlyMemory<byte>(bytes.ToArray()));
     }
