@@ -119,6 +119,7 @@ if (fixtureShares is not null)
     ("Standalone NTLMv2 file and filesystem information", StandaloneInformation.RunAsync),
     ("Read results and edited metadata from a local backend wrapper", BackendContract.RunAsync),
     ("CREATE Stat failure, callback context and handle cleanup", BackendContract.CreateStatFailureAsync),
+    ("Custom backend receives SMB path spelling for open, rename and remove", CustomBackendPaths),
     ("Delete on close through a contained directory link", AliasDeleteOnClose),
     ("Custom backend failures preserve the connection", BackendFailures),
     ("Byte-range locks and uncached opens with server-required signing", () => Locks(serverRequiresSigning: true)),
@@ -444,15 +445,49 @@ static async Task Locks(bool serverRequiresSigning)
     }
 }
 
+static async Task CustomBackendPaths()
+{
+    var backend = new MemoryBackend();
+    await using var server = Start(backend);
+    await using var client = await Peer.ConnectGuestAsync(server);
+    await client.TreeConnectAsync("share");
+
+    const string original = @"original\file";
+    const string target = @"target\file";
+    var created = await client.CreateAsync(original, FileOverwriteIf);
+    var id = new WireId(created.Body[64..80]);
+    var root = backend.Open(new("", CreateDisposition.Open));
+    Check(root.Enumerate("*").Single().Name == original);
+
+    byte[] name = Utf16ToBytes(target);
+    byte[] rename = new byte[20 + name.Length];
+    WriteUInt32LittleEndian(rename.AsSpan(16), (uint)name.Length);
+    name.CopyTo(rename, 20);
+    await client.SetInfoAsync(id, FileRenameInformation, rename);
+    await client.CloseAsync(id);
+    Check(root.Enumerate("*").Single().Name == target);
+
+    var reopened = await client.CreateAsync(target, FileOpen, FileDeleteOnClose);
+    await client.CloseAsync(new WireId(reopened.Body[64..80]));
+    Check(!root.Enumerate("*").Any());
+    root.Close();
+}
+
 static async Task AliasDeleteOnClose()
 {
     using var fixture = new Scratch();
-    string tree = Directory.CreateDirectory(Path.Combine(fixture.Path, "tree")).FullName;
+    string share = Directory.CreateDirectory(Path.Combine(fixture.Path, "share")).FullName;
+    string tree = Directory.CreateDirectory(Path.Combine(share, "tree")).FullName;
     string childPath = Path.Combine(tree, "child.txt");
     File.WriteAllBytes(childPath, [3]);
+    string outside = Directory.CreateDirectory(Path.Combine(fixture.Path, "outside")).FullName;
+    string outsideFile = Path.Combine(outside, "child.txt");
+    File.WriteAllBytes(outsideFile, [5]);
+    const string smbPath = @"alias\child.txt";
     try
     {
-        Directory.CreateSymbolicLink(Path.Combine(fixture.Path, "alias"), "tree");
+        Directory.CreateSymbolicLink(Path.Combine(share, "alias"), "tree");
+        Directory.CreateSymbolicLink(Path.Combine(share, "outside"), Path.Combine("..", "outside"));
     }
     catch (Exception error) when (OperatingSystem.IsWindows() && error.HResult == unchecked((int)0x80070522))
     {
@@ -460,15 +495,29 @@ static async Task AliasDeleteOnClose()
         return;
     }
 
-    await using var server = Start(new LocalBackend(fixture.Path));
+    var backend = new LocalBackend(share);
+    if (!OperatingSystem.IsWindows())
+    {
+        // A direct Unix VFS call can still address a literal backslash filename.
+        File.WriteAllBytes(Path.Combine(share, smbPath), [4]);
+        var literal = backend.Open(new(smbPath, CreateDisposition.Open));
+        Check(literal.Stat().Name == smbPath);
+        literal.Close();
+    }
+    await using var server = Start(backend);
     await using var client = await Peer.ConnectGuestAsync(server);
     await client.TreeConnectAsync("share");
-    var file = await client.CreateAsync("alias/child.txt", FileOpen, FileDeleteOnClose);
+    await client.SendAsync(CmdCreate, Peer.CreateBody(@"outside\child.txt", FileOpen, FileDeleteOnClose),
+        expectedStatus: StatusAccessDenied);
+    Check(File.ReadAllBytes(outsideFile).SequenceEqual(new byte[] { 5 }));
+    var file = await client.CreateAsync(smbPath, FileOpen, FileDeleteOnClose);
     var fileId = new WireId(file.Body[64..80]);
     Check((await client.ReadAsync(fileId, 1)).Body[16..].SequenceEqual(new byte[] { 3 }));
     await client.CloseAsync(fileId);
     Check(!File.Exists(childPath) && Directory.Exists(tree));
-    Check(new DirectoryInfo(Path.Combine(fixture.Path, "alias")).LinkTarget == "tree");
+    Check(new DirectoryInfo(Path.Combine(share, "alias")).LinkTarget == "tree");
+    if (!OperatingSystem.IsWindows())
+        Check(File.ReadAllBytes(Path.Combine(share, smbPath)).SequenceEqual(new byte[] { 4 }));
 }
 
 static async Task BackendFailures()

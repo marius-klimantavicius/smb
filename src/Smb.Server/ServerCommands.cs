@@ -417,15 +417,22 @@ internal sealed partial class ServerConnection
     {
         var request = new CreateRequest();
         request.Parse(message);
-        string name = Utf16FromBytes(request.Name.Span);
-        // FILE_WRITE_DATA, GENERIC_WRITE, or GENERIC_ALL.
-        const uint writeDataAccess = 0x5000_0002;
-        var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0)
-        {
-            WriteDataRequested = (request.DesiredAccess & writeDataAccess) != 0
-        };
+        bool translatePath;
+        string name;
         IHandle handle;
-        try { handle = tree.Share.Backend.Open(options, cancellationToken); }
+        try
+        {
+            IBackend backend = tree.Share.Backend;
+            translatePath = backend is LocalBackend && !OperatingSystem.IsWindows();
+            name = DecodeBackendPath(request.Name.Span, translatePath);
+            // FILE_WRITE_DATA, GENERIC_WRITE, or GENERIC_ALL.
+            const uint writeDataAccess = 0x5000_0002;
+            var options = new OpenOptions(name, request.CreateDisposition, (request.CreateOptions & FileDirectoryFile) != 0)
+            {
+                WriteDataRequested = (request.DesiredAccess & writeDataAccess) != 0
+            };
+            handle = backend.Open(options, cancellationToken);
+        }
         catch (Exception error) when (IsBackendError(error, cancellationToken))
         {
             return Error(output, ToStatus(error));
@@ -458,7 +465,7 @@ internal sealed partial class ServerConnection
         WriteUInt32LittleEndian(idBytes[8..], header.TreeId);
         WriteUInt32LittleEndian(idBytes[12..], (uint)++tree.NextOpen);
         var fileId = new WireId(idBytes);
-        var open = new Open(handle, name, (request.CreateOptions & FileDeleteOnClose) != 0, info.IsDir);
+        var open = new Open(handle, name, (request.CreateOptions & FileDeleteOnClose) != 0, info.IsDir, translatePath);
         tree.Opens.Add(fileId, open);
         lastFileId = fileId;
 
@@ -946,7 +953,7 @@ internal sealed partial class ServerConnection
                 if (open.Handle is not IRenamer renamer)
                     return Error(output, StatusNotSupported);
 
-                string name = Utf16FromBytes(buffer.Slice(20, (int)nameLength));
+                string name = DecodeBackendPath(buffer.Slice(20, (int)nameLength), open.TranslatePath);
                 bool replace = buffer[0] != 0;
                 try { renamer.Rename(name, replace, cancellationToken); }
                 catch (Exception error) when (IsBackendError(error, cancellationToken))
@@ -969,6 +976,13 @@ internal sealed partial class ServerConnection
 
         SetInfoResponseAppend(output);
         return StatusSuccess;
+    }
+
+    private static string DecodeBackendPath(ReadOnlySpan<byte> bytes, bool translatePath)
+    {
+        string path = Utf16FromBytes(bytes);
+        // Unix local VFS paths use slashes. Custom backends and pipes receive the SMB spelling.
+        return translatePath ? path.Replace('\\', '/') : path;
     }
 
     private static uint Lock(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output)

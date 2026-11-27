@@ -96,6 +96,8 @@ def check_smbclient(port, binary, directory, work, credentials):
 
         result, wire = asyncio.run(run_client(port, command, cwd=work, text=True))
         assert result.returncode == 0, (operation, result.stdout, result.stderr)
+        assert any(direction == "request" and line.startswith("SESSION_SETUP") and "token=NTLMSSP-3" in line
+                   for direction, line in wire), wire
         assert wire["request", f"{expected_command} signed=True"] > 0, wire
         assert wire["response", f"{expected_command} signed=True status=0x00000000"] > 0, wire
         return result.stdout, wire
@@ -119,6 +121,37 @@ def check_smbclient(port, binary, directory, work, credentials):
     call(f"del {renamed}", "CLOSE")
     assert list(directory.iterdir()) == [directory / "seed.txt"]
     (directory / "seed.txt").unlink()
+
+    parent = directory / "nested"
+    composed, decomposed = "café", "cafe\u0301"
+    name, renamed = "score-𝄞.bin", "renamed-𝄞.bin"
+    call("mkdir nested", "CREATE")
+    for component, local, contents in ((composed, "payload.bin", PAYLOAD), (decomposed, "seed-read.bin", SEED)):
+        folder = parent / component
+        remote_folder = f"nested\\{component}"
+        remote = f"{remote_folder}\\{name}"
+        call(f'mkdir "{remote_folder}"', "CREATE")
+        call(f'put {local} "{remote}"', "WRITE")
+        assert list(folder.iterdir()) == [folder / name], list(directory.iterdir())
+        assert (folder / name).read_bytes() == contents
+        info, _ = call(f'allinfo "{remote}"', "QUERY_INFO")
+        assert f"stream: [::$DATA], {len(contents)} bytes" in info, info
+        listing, _ = call(f'cd "{remote_folder}"; ls "{name}"', "QUERY_DIRECTORY")
+        assert name in listing, listing
+        call(f'get "{remote}" nested-read.bin', "READ")
+        assert (work / "nested-read.bin").read_bytes() == contents
+
+    folder = parent / composed
+    call(f'rename "nested\\{composed}\\{name}" "nested\\{composed}\\{renamed}"', "SET_INFO")
+    assert list(folder.iterdir()) == [folder / renamed]
+    assert (folder / renamed).read_bytes() == PAYLOAD
+    call(f'del "nested\\{composed}\\{renamed}"', "CLOSE")
+    assert not list(folder.iterdir()) and (parent / decomposed / name).read_bytes() == SEED
+    call(f'del "nested\\{decomposed}\\{name}"', "CLOSE")
+    (parent / decomposed).rmdir()
+    folder.rmdir()
+    parent.rmdir()
+    assert not list(directory.iterdir())
 
 
 def main():

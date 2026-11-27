@@ -603,10 +603,11 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         public ulong NextOpen { get; set; }
     }
 
-    private sealed class Open(IHandle handle, string path, bool deletePending, bool isDirectory)
+    private sealed class Open(IHandle handle, string path, bool deletePending, bool isDirectory, bool translatePath)
     {
         public IHandle Handle { get; } = handle;
         public string Path { get; } = path;
+        public bool TranslatePath { get; } = translatePath;
         public bool IsDirectory { get; } = isDirectory;
         public bool DeletePending { get; set; } = deletePending;
         public DirectoryScan? DirectoryScan { get; set; }
