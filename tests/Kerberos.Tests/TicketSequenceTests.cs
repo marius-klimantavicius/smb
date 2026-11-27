@@ -10,8 +10,8 @@ internal static class TicketSequenceTests
             .Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => fields[1..]);
 
-        Ticket shortTicket = SyntheticEnvelope(74, 0x01);
-        Ticket longTicket = SyntheticEnvelope(75, 0x02);
+        var shortTicket = SyntheticEnvelope(74, 0x01);
+        var longTicket = SyntheticEnvelope(75, 0x02);
         Ticket[] ordered = [longTicket, fixture, shortTicket];
         var empty = CheckRaw("nil", null);
         CheckDer("nil-default", empty.Encode());
@@ -24,7 +24,7 @@ internal static class TicketSequenceTests
 
         var additionalTicketsTag = new Asn1Tag(TagClass.ContextSpecific, 11, isConstructed: true);
         var retagged = multiple with { Tag = additionalTicketsTag };
-        byte[] encodedWrapper = retagged.Encode();
+        var encodedWrapper = retagged.Encode();
         CheckDer("retagged", encodedWrapper);
         var withFullBytes = retagged with { FullBytes = new byte[] { 0x05, 0x00 } };
         CheckDer("with-full-bytes", withFullBytes.Encode());
@@ -32,7 +32,7 @@ internal static class TicketSequenceTests
         var body = new KdcRequestBody("TEST", new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero),
             42, [EncryptionType.Aes128CtsHmacSha1]);
         CheckDer("kdc-empty", body.Encode());
-        byte[] encodedBody = (body with { AdditionalTickets = ordered }).Encode();
+        var encodedBody = (body with { AdditionalTickets = ordered }).Encode();
         CheckDer("kdc-ordered", encodedBody);
         var decodedBody = KdcRequestBody.Decode(encodedBody);
         CheckDer("kdc-ordered", decodedBody.Encode());
@@ -41,8 +41,8 @@ internal static class TicketSequenceTests
 
         Asn1RawValue CheckRaw(string label, IReadOnlyList<Ticket>? tickets)
         {
-            Asn1RawValue raw = Ticket.EncodeSequence(tickets);
-            string[] expected = reference[label];
+            var raw = Ticket.EncodeSequence(tickets);
+            var expected = reference[label];
             var expectedTag = new Asn1Tag((TagClass)(int.Parse(expected[0], CultureInfo.InvariantCulture) << 6),
                 int.Parse(expected[2], CultureInfo.InvariantCulture), bool.Parse(expected[1]));
             if (raw.Tag != expectedTag || DescribeBytes(raw.Bytes) != expected[3] || DescribeBytes(raw.FullBytes) != expected[4])
@@ -63,9 +63,9 @@ internal static class TicketSequenceTests
 
     private static Ticket SyntheticEnvelope(int length, byte marker)
     {
-        byte[] cipher = new byte[length];
+        var cipher = new byte[length];
         Array.Fill(cipher, marker);
-        return new Ticket(5, "TEST", new(PrincipalNameType.Principal, "svc"),
-            new(EncryptionType.Aes128CtsHmacSha1, 1, cipher));
+        return new Ticket(5, "TEST", new PrincipalName(PrincipalNameType.Principal, "svc"),
+            new EncryptedData(EncryptionType.Aes128CtsHmacSha1, 1, cipher));
     }
 }

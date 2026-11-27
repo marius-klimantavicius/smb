@@ -40,21 +40,21 @@ internal static partial class PinnedCryptoTests
                 "6b9cf26d45455a43a5b8bb276a403b39e7fe37a0c41e02c281ff3069e1e94f52",
                 "4b6d9839f84406df1f09cc166db4b83c571848b784a3d6bdc346589a3e393f9e")
         ];
-        for (int i = 0; i < tests.Length; i++)
+        for (var i = 0; i < tests.Length; i++)
         {
             var test = tests[i];
-            uint iterations = KerberosCryptography.ParseIterationParameters(
+            var iterations = KerberosCryptography.ParseIterationParameters(
                 KerberosCryptography.FormatIterationParameters(test.Iterations));
             Check(EncryptionType.Aes128CtsHmacSha1, test.Pbkdf2Aes128, test.Aes128);
             Check(EncryptionType.Aes256CtsHmacSha1, test.Pbkdf2Aes256, test.Aes256);
 
             void Check(EncryptionType type, string expectedPbkdf2, string expectedKey)
             {
-                string name = $"RFC 3962 {type} string-to-key row {i + 1}";
+                var name = $"RFC 3962 {type} string-to-key row {i + 1}";
                 Equal(name, "iteration count", test.Iterations, iterations);
                 Bytes(name, "PBKDF2", expectedPbkdf2,
                     KerberosCryptography.DerivePbkdf2(type, test.Phrase, test.Salt, iterations));
-                EncryptionKey key = KerberosCryptography.StringToKey(type, test.Phrase, test.Salt, iterations);
+                var key = KerberosCryptography.StringToKey(type, test.Phrase, test.Salt, iterations);
                 Equal(name, "key type", type, key.Type);
                 Bytes(name, "key", expectedKey, key.Value);
             }
@@ -74,9 +74,9 @@ internal static partial class PinnedCryptoTests
         ];
         foreach (var test in tests)
         {
-            string name = $"RFC 8009 {test.Type} string-to-key";
-            EncryptionProfile profile = KerberosCryptography.GetProfile(test.Type);
-            byte[] prefixedSalt = KerberosCryptography.Sha2Salt(profile.Name, salt);
+            var name = $"RFC 8009 {test.Type} string-to-key";
+            var profile = KerberosCryptography.GetProfile(test.Type);
+            var prefixedSalt = KerberosCryptography.Sha2Salt(profile.Name, salt);
             Bytes(name, "prefixed salt", test.SaltPrefix + saltHex, prefixedSalt);
             Bytes(name, "key", test.Key, profile.StringToKeyWithSaltBytes("password", salt, "00008000"));
             Bytes(name, "default key", test.Key, profile.StringToKeyWithSaltBytes("password", salt));
@@ -98,11 +98,11 @@ internal static partial class PinnedCryptoTests
             ("ATHENA.MIT.EDUJuri\u0161i\u0107", "\u00DF", "16d5a40e1ce3bacb61b9dce00470324c831973a7b952feb0"),
             ("EXAMPLE.COMpianist", "\U0001D11E", "85763726585dbc1cce6ec43e1f751f07f1c4cbb098f40b19")
         ];
-        for (int i = 0; i < tests.Length; i++)
+        for (var i = 0; i < tests.Length; i++)
         {
             var test = tests[i];
-            string name = $"RFC 3961 DES3 string-to-key row {i + 1}";
-            EncryptionKey key = KerberosCryptography.StringToKey(type, test.Phrase, test.Salt);
+            var name = $"RFC 3961 DES3 string-to-key row {i + 1}";
+            var key = KerberosCryptography.StringToKey(type, test.Phrase, test.Salt);
             Equal(name, "key type", type, key.Type);
             Bytes(name, "key", test.Key, key.Value);
         }
@@ -111,16 +111,16 @@ internal static partial class PinnedCryptoTests
     private static void ProfileSaltBytes()
     {
         const string password = "pássword-value";
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "profile-salts.txt");
-        foreach (string line in File.ReadLines(path))
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "profile-salts.txt");
+        foreach (var line in File.ReadLines(path))
         {
-            string[] fields = line.Split(' ');
-            EncryptionType type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
-            string name = $"{type} {fields[1]} salt";
-            byte[] salt = fields[2] == "-" ? [] : Convert.FromHexString(fields[2]);
-            string? parameters = fields[3] == "-" ? null : fields[3];
-            string key = fields[4];
-            EncryptionProfile profile = KerberosCryptography.GetProfile(type);
+            var fields = line.Split(' ');
+            var type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
+            var name = $"{type} {fields[1]} salt";
+            var salt = fields[2] == "-" ? [] : Convert.FromHexString(fields[2]);
+            var parameters = fields[3] == "-" ? null : fields[3];
+            var key = fields[4];
+            var profile = KerberosCryptography.GetProfile(type);
             IEncryptionType contract = profile;
 
             Bytes(name, "concrete profile", key, profile.StringToKeyWithSaltBytes(password, salt, parameters));

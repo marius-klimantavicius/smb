@@ -34,7 +34,7 @@ internal sealed class Aes128Cmac : IDisposable
         ReadOnlySpan<byte> partialBlockKey)
     {
         ReadOnlySpan<Vector128<byte>> keys = roundKeys;
-        Vector128<byte> state = Vector128<byte>.Zero;
+        var state = Vector128<byte>.Zero;
         while (message.Length > BlockSize)
         {
             state = Encrypt(state ^ Vector128.Create(message), keys);

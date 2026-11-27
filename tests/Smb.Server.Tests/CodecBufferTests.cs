@@ -15,8 +15,8 @@ internal static class CodecBufferTests
         var stamp = DateTimeOffset.UnixEpoch.AddTicks(TimeSpan.TicksPerSecond + 2);
         FileInfo[] entries =
         [
-            new("水書a", 123, false, 0, stamp, stamp, stamp, stamp),
-            new("é", 0, true, 0, stamp, stamp, stamp, stamp)
+            new FileInfo("水書a", 123, false, 0, stamp, stamp, stamp, stamp),
+            new FileInfo("é", 0, true, 0, stamp, stamp, stamp, stamp)
         ];
         VerifyDirectory("directory-grow", false, 3, 8 + 64 + 7);
         VerifyDirectory("directory-id-both-grow", true, 3, 8 + 104 + 7);
@@ -26,11 +26,11 @@ internal static class CodecBufferTests
         {
             var writer = CreateBuffer(prefixLength, room, out _);
             using var scan = new ServerConnection.DirectoryScan("*", entries);
-            byte infoClass = (byte)(idBoth ? FileIdBothDirectoryInformation : FileDirectoryInformation);
-            uint status = ServerConnection.AppendDirectoryPage(writer, scan, infoClass, 4096);
+            var infoClass = (byte)(idBoth ? FileIdBothDirectoryInformation : FileDirectoryInformation);
+            var status = ServerConnection.AppendDirectoryPage(writer, scan, infoClass, 4096);
             if (status != StatusSuccess)
                 throw new InvalidOperationException($"{name} returned status {status:X8}.");
-            byte[] expected = Convert.FromHexString(vectors[$"codec-{name}"][0]);
+            var expected = Convert.FromHexString(vectors[$"codec-{name}"][0]);
             WriteUInt16LittleEndian(expected.AsSpan(prefixLength + 2), HeaderSize + 8);
             if (!writer.WrittenSpan.SequenceEqual(expected))
                 throw new InvalidOperationException($"{name} produced unexpected directory records.");
@@ -43,7 +43,7 @@ internal static class CodecBufferTests
         var writer = new ArrayBufferWriter<byte>(prefixLength + room);
         backing = writer.GetMemory(writer.Capacity);
         backing.Span.Fill(0xA5);
-        for (int i = 0; i < prefixLength; i++)
+        for (var i = 0; i < prefixLength; i++)
             backing.Span[i] = (byte)(0x80 + i % 64);
         writer.Advance(prefixLength);
         return writer;

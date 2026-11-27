@@ -16,12 +16,12 @@ public static class AuthenticationCallbacks
     {
         public async ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
         {
-            AcceptResult result = await authenticator.AcceptAsync(token, cancellationToken).ConfigureAwait(false);
+            var result = await authenticator.AcceptAsync(token, cancellationToken).ConfigureAwait(false);
             if (result.Identity is null || result.SessionKey is not { Length: > 0 })
                 return result;
 
             cancellationToken.ThrowIfCancellationRequested();
-            Identity identity = await onVerified(result.Identity, cancellationToken).ConfigureAwait(false);
+            var identity = await onVerified(result.Identity, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (identity is null)
                 throw new LogonFailedException();

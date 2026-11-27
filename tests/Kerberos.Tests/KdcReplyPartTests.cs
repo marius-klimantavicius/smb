@@ -7,8 +7,8 @@ internal static class KdcReplyPartTests
     {
         // The pinned Go marshaler changes only the outer tag of this fixture.
         byte[] tag25 = [0x79, .. tag26.AsSpan(1)];
-        KdcReplyPart decoded25 = KdcReplyPart.Decode(tag25);
-        KdcReplyPart decoded26 = KdcReplyPart.Decode(tag26);
+        var decoded25 = KdcReplyPart.Decode(tag25);
+        var decoded26 = KdcReplyPart.Decode(tag26);
         Equal(25, decoded25.ApplicationTag);
         Equal(26, decoded26.ApplicationTag);
         Equal(42u, decoded26.Nonce);

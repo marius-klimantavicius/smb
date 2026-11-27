@@ -39,7 +39,7 @@ public sealed class SmbDirectoryFileSystem
 
     private static async Task<SmbFile> OpenDirectoryEntryAsync(Task<SmbFile> opening)
     {
-        SmbFile file = await opening.ConfigureAwait(false);
+        var file = await opening.ConfigureAwait(false);
         file.OpenedThroughDirectoryAdapter = true;
         return file;
     }

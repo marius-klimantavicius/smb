@@ -15,14 +15,14 @@ internal static class PasswordChangeRejectionTests
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var server = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-        string endpoint = server.Client.LocalEndPoint!.ToString()!;
+        var endpoint = server.Client.LocalEndPoint!.ToString()!;
         var configuration = new KerberosConfiguration
         {
-            Defaults = new() { DefaultRealm = Realm, UdpPreferenceLimit = 32700 },
-            Realms = [new(Realm) { Kdcs = [endpoint], PasswordServers = [endpoint] }]
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, UdpPreferenceLimit = 32700 },
+            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [endpoint] }]
         };
         using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration,
-            new() { AutoRenewTickets = false });
+            new KerberosClientOptions { AutoRenewTickets = false });
         byte[] message = [.. "Password rejected by policy"u8, 0, 0xe9, 0xc3, 0xa9];
 
         await Task.WhenAll(ServeAsync(server, message, deadline.Token), VerifyAsync(client, message, deadline.Token));
@@ -55,18 +55,18 @@ internal static class PasswordChangeRejectionTests
         var sessionKey = new EncryptionKey(Enctype, "0123456789abcdef"u8.ToArray());
         await ReplyToAsRequestAsync(server, "kadmin/changepw", sessionKey, token);
 
-        UdpReceiveResult datagram = await server.ReceiveAsync(token);
-        ApplicationRequest request = PasswordChangeRequest.Decode(datagram.Buffer).Application;
+        var datagram = await server.ReceiveAsync(token);
+        var request = PasswordChangeRequest.Decode(datagram.Buffer).Application;
         var authenticator = KerberosAuthenticator.Decode(
             KerberosCryptography.Decrypt(request.Authenticator, sessionKey, AP_REQ_AUTHENTICATOR));
         var application = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds);
-        byte[] apRep = new ApplicationReply(5,
+        var apRep = new ApplicationReply(5,
             KerberosCryptography.Encrypt(application.Encode(), sessionKey, AP_REP_ENCPART)).Encode();
-        byte[] result = new byte[2 + message.Length];
+        var result = new byte[2 + message.Length];
         BinaryPrimitives.WriteUInt16BigEndian(result, (ushort)PasswordChangeStatus.SoftError);
         message.CopyTo(result, 2);
         var body = new ProtectedMessageBody(result, HostAddress.FromIpAddress(IPAddress.Loopback));
-        byte[] encrypted = KerberosPrivateMessage.Encrypt(body, authenticator.Subkey!).Encode();
+        var encrypted = KerberosPrivateMessage.Encrypt(body, authenticator.Subkey!).Encode();
         byte[] reply = [0, 0, 0, 1, 0, 0, .. apRep, .. encrypted];
         BinaryPrimitives.WriteUInt16BigEndian(reply, checked((ushort)reply.Length));
         BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(4), checked((ushort)apRep.Length));
@@ -78,18 +78,18 @@ internal static class PasswordChangeRejectionTests
     private static async Task ReplyToAsRequestAsync(UdpClient server, string expectedService, EncryptionKey sessionKey,
         CancellationToken token)
     {
-        UdpReceiveResult datagram = await server.ReceiveAsync(token);
-        KdcRequest request = KdcRequest.Decode(datagram.Buffer);
+        var datagram = await server.ReceiveAsync(token);
+        var request = KdcRequest.Decode(datagram.Buffer);
         if (request.Type != KdcRequestType.Authentication || request.Body.Realm != Realm ||
             request.Body.Client?.ToString() != Username || request.Body.Service?.ToString() != expectedService)
             throw new InvalidOperationException("Unexpected AS request in the password rejection fixture.");
 
-        PrincipalName principal = request.Body.Client;
-        PrincipalName service = request.Body.Service;
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var principal = request.Body.Client;
+        var service = request.Body.Service;
+        var now = DateTimeOffset.UtcNow;
         var part = new KdcReplyPart(sessionKey, request.Body.Nonce, default, now, now.AddHours(1), Realm, service);
-        var ticket = new Ticket(5, Realm, service, new(Enctype, 1, [1, 2, 3]));
-        EncryptionKey longTermKey = KerberosCryptography.StringToKey(Enctype, Password, principal.GetSalt(Realm));
+        var ticket = new Ticket(5, Realm, service, new EncryptedData(Enctype, 1, [1, 2, 3]));
+        var longTermKey = KerberosCryptography.StringToKey(Enctype, Password, principal.GetSalt(Realm));
         var reply = new KdcReply(request.Type, Realm, principal, ticket,
             KerberosCryptography.Encrypt(part.Encode(), longTermKey, AS_REP_ENCPART));
         await server.SendAsync(reply.Encode(), datagram.RemoteEndPoint, token);

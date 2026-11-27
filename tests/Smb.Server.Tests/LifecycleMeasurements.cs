@@ -23,30 +23,30 @@ internal static partial class LifecycleMeasurements
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         Console.WriteLine("payload bytes | frame count | allocated B/frame | ns/frame | caller cancellation");
-        foreach (int size in new[] { 256, 4096, 128 * 1024 })
+        foreach (var size in new[] { 256, 4096, 128 * 1024 })
         {
             await MeasureFramesAsync(size, CancellationToken.None).WaitAsync(timeout.Token);
             await MeasureFramesAsync(size, timeout.Token);
         }
 
-        for (int round = 0; round < 4; round++)
+        for (var round = 0; round < 4; round++)
             await RunBatchAsync(disconnectFirst: round % 2 == 0, timeout.Token);
-        Snapshot baseline = Capture();
+        var baseline = Capture();
         Console.WriteLine($"Warm baseline managed heap bytes {baseline.ManagedBytes}");
         Console.WriteLine("round | teardown | loaded heap delta | drained heap delta | loaded socket delta | drained socket delta | VFS handles loaded/drained | reachable fixtures");
-        for (int round = 1; round <= 4; round++)
+        for (var round = 1; round <= 4; round++)
         {
-            bool disconnectFirst = round % 2 == 1;
+            var disconnectFirst = round % 2 == 1;
             var (loaded, open, drainedHandles, tracked, operations) = await RunBatchAsync(disconnectFirst, timeout.Token);
             await Task.Yield();
-            Snapshot drained = Capture();
+            var drained = Capture();
             Console.WriteLine($"{round} | {(disconnectFirst ? "disconnect then dispose" : "dispose then disconnect")} | " +
                 $"{loaded.ManagedBytes - baseline.ManagedBytes} | {drained.ManagedBytes - baseline.ManagedBytes} | " +
                 $"{SocketDelta(loaded, baseline)} | {SocketDelta(drained, baseline)} | {open}/{drainedHandles} | " +
                 $"{tracked.Count(item => item.IsAlive)}/{tracked.Count}");
             if (operations is { } evidence)
             {
-                string firstStep = disconnectFirst ? "client disconnect" : "server dispose";
+                var firstStep = disconnectFirst ? "client disconnect" : "server dispose";
                 Console.WriteLine($"  live read tasks / CHANGE_NOTIFY records: " +
                     $"loaded {evidence.Loaded.Counts}; before teardown {evidence.BeforeTeardown.Counts}; " +
                     $"completed while connected and still reachable {evidence.Completed.LiveCounts} of {evidence.Completed.Counts}; " +
@@ -63,22 +63,22 @@ internal static partial class LifecycleMeasurements
         var reverse = new Pipe();
         await using var sender = new DirectTcpConnection(reverse.Reader, channel.Writer, DirectTcpRole.Client);
         await using var receiver = new DirectTcpConnection(channel.Reader, reverse.Writer, DirectTcpRole.Server);
-        byte[] payload = new byte[size];
+        var payload = new byte[size];
         payload[0] = 0x7e;
         payload[^1] = 0xa1;
 
         await RoundTripAsync(256);
-        int count = size <= 4096 ? 10_000 : 2_000;
-        long before = GC.GetTotalAllocatedBytes(precise: true);
-        long start = Stopwatch.GetTimestamp();
+        var count = size <= 4096 ? 10_000 : 2_000;
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var start = Stopwatch.GetTimestamp();
         await RoundTripAsync(count);
-        long bytes = GC.GetTotalAllocatedBytes(precise: true) - before;
-        double elapsed = Stopwatch.GetElapsedTime(start).TotalNanoseconds;
+        var bytes = GC.GetTotalAllocatedBytes(precise: true) - before;
+        var elapsed = Stopwatch.GetElapsedTime(start).TotalNanoseconds;
         Console.WriteLine($"{size} | {count} | {bytes / (double)count:F1} | {elapsed / count:F0} | {cancellationToken.CanBeCanceled}");
 
         async Task RoundTripAsync(int count)
         {
-            for (int i = 0; i < count; i++)
+            for (var i = 0; i < count; i++)
             {
                 var write = sender.WriteMessageAsync(payload, cancellationToken);
                 using (var frame = await receiver.ReadMessageAsync(cancellationToken))
@@ -100,28 +100,28 @@ internal static partial class LifecycleMeasurements
         var probe = PendingOperations.Create();
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Authentication = GuestAuthentication.CreateFactory(),
             Shares = [new DiskShare("share", backend)],
 #if SMB_LIFECYCLE_PROBES
             LifecycleProbe = probe
 #endif
         });
-        Task accepting = server.ListenAndServeAsync(cancellationToken);
-        byte[] payload = new byte[96 * 1024];
+        var accepting = server.ListenAndServeAsync(cancellationToken);
+        var payload = new byte[96 * 1024];
         var fixtures = new LifecycleClient[Clients];
         try
         {
-            for (int i = 0; i < fixtures.Length; i++)
+            for (var i = 0; i < fixtures.Length; i++)
                 fixtures[i] = await PrepareClientAsync(server, i, payload, cancellationToken);
 
-            var tracked = new List<WeakReference> { new(server) };
+            var tracked = new List<WeakReference> { new WeakReference(server) };
             tracked.AddRange(backend.Handles);
             tracked.AddRange(fixtures.Select(client => new WeakReference(client.Peer)));
-            PendingBatch? loadedOperations = probe is null ? null : await probe.GetPendingAsync(fixtures, cancellationToken);
-            Snapshot loaded = Capture();
+            var loadedOperations = probe is null ? null : await probe.GetPendingAsync(fixtures, cancellationToken);
+            var loaded = Capture();
             loadedOperations?.RequireLive();
-            int open = backend.OpenCount;
+            var open = backend.OpenCount;
             if (open != OpenHandles)
                 throw new InvalidOperationException($"Expected {OpenHandles} active VFS handles, found {open}.");
 
@@ -138,7 +138,7 @@ internal static partial class LifecycleMeasurements
             }
 
             backend.PublishChange();
-            for (int i = 0; i < fixtures.Length; i++)
+            for (var i = 0; i < fixtures.Length; i++)
             {
                 var client = fixtures[i];
                 if (client.NotificationId != 0)
@@ -158,7 +158,7 @@ internal static partial class LifecycleMeasurements
             {
                 beforeTeardown = await probe.GetPendingAsync(fixtures, cancellationToken);
                 completed = loadedOperations!.Except(beforeTeardown);
-                int expectedCompletedReads = FragmentedWriters + NotifyClients;
+                var expectedCompletedReads = FragmentedWriters + NotifyClients;
                 if (completed.Reads.Length != expectedCompletedReads || completed.Notifications.Length != NotifyClients)
                     throw new InvalidOperationException(
                         $"Expected {expectedCompletedReads} completed reads and {NotifyClients} delivered notifications, found {completed.Counts}.");
@@ -167,7 +167,7 @@ internal static partial class LifecycleMeasurements
             }
 
             Snapshot firstTeardown = default;
-            int firstTeardownHandles = 0;
+            var firstTeardownHandles = 0;
             if (disconnectFirst)
             {
                 await Task.WhenAll(fixtures.Select(client => client.Peer.DisposeAsync().AsTask()));
@@ -188,7 +188,7 @@ internal static partial class LifecycleMeasurements
 
             if (!disconnectFirst && beforeTeardown is not null)
             {
-                byte[] eof = new byte[1];
+                var eof = new byte[1];
                 foreach (var client in fixtures)
                 {
                     if (await client.Stream.ReadAsync(eof, cancellationToken) != 0)
@@ -219,7 +219,7 @@ internal static partial class LifecycleMeasurements
         try
         {
             await socket.ConnectAsync(server.LocalEndPoint!, cancellationToken);
-            int port = ((IPEndPoint)socket.LocalEndPoint!).Port;
+            var port = ((IPEndPoint)socket.LocalEndPoint!).Port;
             var transport = new DirectTcpConnection(socket, DirectTcpRole.Client);
             peer = new Peer(transport);
             var stream = transport.UnderlyingStream!;
@@ -229,7 +229,7 @@ internal static partial class LifecycleMeasurements
             if (index < IdleClients)
                 return new LifecycleClient(peer, stream, port);
 
-            bool slowWriter = index < IdleClients + FragmentedWriters;
+            var slowWriter = index < IdleClients + FragmentedWriters;
             var opened = await peer.CreateAsync(slowWriter ? $"upload-{index}.bin" : "", FileOpen);
             var id = new WireId(opened.Body[64..80]);
             if (!slowWriter)
@@ -238,8 +238,8 @@ internal static partial class LifecycleMeasurements
                 return new LifecycleClient(peer, stream, port, NotificationId: pending.Header.AsyncId, Directory: id);
             }
 
-            byte[] request = peer.Build(CmdWrite, Peer.WriteBody(id, data));
-            byte[] opening = new byte[DirectTcpConnection.HeaderLength + 1024];
+            var request = peer.Build(CmdWrite, Peer.WriteBody(id, data));
+            var opening = new byte[DirectTcpConnection.HeaderLength + 1024];
             WriteUInt32BigEndian(opening, (uint)request.Length);
             request.AsSpan(0, 1024).CopyTo(opening.AsSpan(DirectTcpConnection.HeaderLength));
             await stream.WriteAsync(opening, cancellationToken);
@@ -281,10 +281,10 @@ internal static partial class LifecycleMeasurements
     {
         private int openCount;
         private int changed;
-        private static readonly BackendFileInfo NewFile = new("created.txt", 0, false, 0, default, default, default, default);
+        private static readonly BackendFileInfo NewFile = new BackendFileInfo("created.txt", 0, false, 0, default, default, default, default);
         public List<WeakReference> Handles { get; } = [];
         public int OpenCount => Volatile.Read(ref openCount);
-        public TaskCompletionSource AllHandlesClosed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AllHandlesClosed { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
         {
@@ -301,8 +301,7 @@ internal static partial class LifecycleMeasurements
         {
             public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => 0;
             public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
-            public BackendFileInfo Stat(CancellationToken cancellationToken) =>
-                new(name, 0, name.Length == 0, 0, default, default, default, default);
+            public BackendFileInfo Stat(CancellationToken cancellationToken) => new BackendFileInfo(name, 0, name.Length == 0, 0, default, default, default, default);
             public IEnumerable<BackendFileInfo> Enumerate(string pattern, CancellationToken cancellationToken) =>
                 Volatile.Read(ref backend.changed) == 0 ? [] : [NewFile];
             public void Close(CancellationToken cancellationToken)

@@ -10,14 +10,14 @@ internal static class KerberosOperationErrorTests
 
         void CheckMessage(string name, Exception error)
         {
-            string expected = fixture[name];
+            var expected = fixture[name];
             if (error.Message != expected)
                 throw new InvalidOperationException($"Operation error {name} expected '{expected}', received '{error.Message}'.");
         }
 
         var original = new KerberosOperationError(KerberosOperationError.EncodingError, "invalid value");
         CheckMessage("new", original);
-        IReadOnlyList<string> initialMessages = original.Messages;
+        var initialMessages = original.Messages;
         var added = original.Add(KerberosOperationError.MessageError, "read failed");
         CheckMessage("original-after-add", original);
         Check(ReferenceEquals(added, original) && original.InnerException is null);
@@ -42,7 +42,7 @@ internal static class KerberosOperationErrorTests
         CheckMessage("wrapped-after-original-edit", wrapped);
 
         CheckMessage("create-literal", KerberosOperationError.Create(KerberosOperationError.EncryptingError, "value {0}"));
-        CultureInfo culture = CultureInfo.CurrentCulture;
+        var culture = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");

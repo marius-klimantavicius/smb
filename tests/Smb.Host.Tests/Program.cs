@@ -25,14 +25,14 @@ static void TestFlags()
     Check(settings.GetValue("server-name") == "--help" && settings.GetValue("user") == "--",
         "string flags consume a following help flag or terminator as their value");
 
-    foreach (string value in new[] { "1", "t", "T", "true", "True", "TRUE" })
+    foreach (var value in new[] { "1", "t", "T", "true", "True", "TRUE" })
         Check(Parse($"--no-pac={value}").IsEnabled("no-pac"), $"accept boolean true spelling {value}");
-    foreach (string value in new[] { "0", "f", "F", "false", "False", "FALSE" })
+    foreach (var value in new[] { "0", "f", "F", "false", "False", "FALSE" })
         Check(!Parse("-no-pac", $"--no-pac={value}").IsEnabled("no-pac"), $"last boolean flag wins with {value}");
     Check(Parse("--require-signing=false", "-require-signing").IsEnabled("require-signing"), "bare boolean sets true");
     Check(!Parse().IsEnabled("require-encryption"), "omitted boolean defaults to false");
 
-    foreach (string terminator in new[] { "--", "-", "", "addr" })
+    foreach (var terminator in new[] { "--", "-", "", "addr" })
     {
         settings = Parse("-share=before", terminator, "--help", "--unknown", "--share=after");
         Check(settings.GetValue("share") == "before", "ignore leftovers after a terminator or positional argument");
@@ -41,7 +41,7 @@ static void TestFlags()
     Check(settings.IsEnabled("require-signing") && !settings.IsEnabled("require-encryption"),
         "a separate boolean value stops parsing as a positional argument");
 
-    foreach (string help in new[] { "-h", "--h", "-help", "--help", "--help=ignored" })
+    foreach (var help in new[] { "-h", "--h", "-help", "--help", "--help=ignored" })
         Check(HostOptions.Parse(["-share=before", help, "--unknown"]) is null, $"recognize {help} while parsing");
 
     FlagError("bad flag syntax: ---help", "---help");
@@ -80,7 +80,7 @@ static void TestSparseFiles()
     byte[] destination = [99, 99];
     Check(reader.ReadWithResult(1, destination) == new HandleReadResult(1, false)
         && destination.AsSpan().SequenceEqual(new byte[] { 8, 99 }), "short memory read preserves the buffer tail");
-    foreach (long position in new long[] { 2, 3 })
+    foreach (var position in new long[] { 2, 3 })
         Check(reader.ReadWithResult(position, destination) == new HandleReadResult(0, false)
             && destination.AsSpan().SequenceEqual(new byte[] { 8, 99 }), "empty memory read at or past file end");
     Check(reader.ReadWithResult(0, Span<byte>.Empty) == new HandleReadResult(0, false), "zero-length memory read");
@@ -152,7 +152,7 @@ static void TestBytePatterns()
     var root = Open(backend, "", CreateDisposition.Open);
     string[] expected = ["A", "a", "ab", "e\u0301", "é", "\ud7ff", "\ue000", "\ufffd", "\ufffe",
         "\U00010000", "\U00010001", "\U0010ffff"];
-    foreach (string name in expected.Reverse())
+    foreach (var name in expected.Reverse())
         Open(backend, name, CreateDisposition.Create);
 
     Check(root.Enumerate("").Select(entry => entry.Name).SequenceEqual(expected), "UTF-8 byte ordering and empty pattern");
@@ -176,7 +176,7 @@ static void TestInvalidSurrogatePatterns()
     var root = Open(backend, "", CreateDisposition.Open);
     string[] expected = ["\ue000", "\ud800", "\udc00", "\ufffd", "\ud800x", "\ud800\ud800", "\ufffe",
         "\U00010000", "\U00010001"];
-    foreach (string name in expected.Reverse())
+    foreach (var name in expected.Reverse())
         Open(backend, name, CreateDisposition.Create);
 
     var filtered = root.Enumerate("**").Select(entry => entry.Name).ToArray();
@@ -184,7 +184,7 @@ static void TestInvalidSurrogatePatterns()
         "bytewise glob sees every original name");
     Check(filtered.Select(ConvertToUtf8Hex).SequenceEqual(expected.Select(ConvertToUtf8Hex)),
         "replacement characters sort at U+FFFD");
-    foreach (string pattern in new[] { "", "*" })
+    foreach (var pattern in new[] { "", "*" })
         Check(root.Enumerate(pattern).Select(entry => entry.Name).SequenceEqual(filtered),
             "unfiltered order matches byte order, including equal replacement encodings");
     Check(root.Enumerate("\udfff").Select(entry => entry.Name).Order(StringComparer.Ordinal)
@@ -240,7 +240,7 @@ static async Task TestPausedEnumerationAsync()
     var entries = root.Enumerate("*");
     using var iterator = entries.GetEnumerator();
     Check(iterator.MoveNext() && iterator.Current.Name == "a", "start directory iteration");
-    int firstThread = Environment.CurrentManagedThreadId;
+    var firstThread = Environment.CurrentManagedThreadId;
 
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
     var writerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -263,7 +263,7 @@ static async Task TestPausedEnumerationAsync()
     }).WaitAsync(deadline.Token);
 
     await writer.WaitAsync(deadline.Token);
-    byte[] data = new byte[2];
+    var data = new byte[2];
     Check(file.Read(0, data, deadline.Token) == data.Length && data[0] == 1 && data[1] == 2,
         "read the completed write after early disposal");
     Check(entries.Select(entry => (entry.Name, entry.Size)).SequenceEqual([("a", 0L), ("b", 2L), ("c", 0L)]),
@@ -291,7 +291,7 @@ static async Task TestFileCredentialsAsync()
 
     async Task CheckKeyAsync(string domain, string user, string password, string configuredUser, string configuredDomain)
     {
-        ReadOnlyMemory<byte>? key = await credentials.LookupNtOwfV2Async(domain, user, default);
+        var key = await credentials.LookupNtOwfV2Async(domain, user, default);
         Check(key is { } actual && actual.Span.SequenceEqual(NtlmServer.ComputeResponseKey(password, configuredUser, configuredDomain)),
             $"first credential for {domain}/{user}");
     }
@@ -302,7 +302,7 @@ static IHandle Open(MemoryBackend backend, string path, CreateDisposition dispos
 
 static void ReadEquals(IHandle handle, long offset, params byte[] expected)
 {
-    byte[] actual = new byte[expected.Length];
+    var actual = new byte[expected.Length];
     Array.Fill(actual, (byte)0xff);
     Check(handle.Read(offset, actual) == actual.Length && actual.SequenceEqual(expected), $"read at {offset}");
 }

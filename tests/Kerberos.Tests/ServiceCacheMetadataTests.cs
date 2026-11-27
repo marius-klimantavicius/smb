@@ -29,7 +29,7 @@ internal static class ServiceCacheMetadataTests
         var messages = new List<string>();
         var renewed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new(), new()
+        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(), new KerberosClientOptions
         {
             TimeProvider = clock, Transport = transport,
             Logger = message =>
@@ -63,23 +63,23 @@ internal static class ServiceCacheMetadataTests
 
     private static async Task CheckExchangePreauthenticationAsync()
     {
-        foreach (string line in File.ReadLines(Reference("kdc-preauthentication.txt")))
+        foreach (var line in File.ReadLines(Reference("kdc-preauthentication.txt")))
         {
-            string[] fields = line.Split(' ', 3);
+            var fields = line.Split(' ', 3);
             if (fields[0] != "encrypted-reply-part")
                 continue;
 
-            KdcReplyPart expected = KdcReplyPart.Decode(Convert.FromHexString(fields[2]));
+            var expected = KdcReplyPart.Decode(Convert.FromHexString(fields[2]));
             var clock = new ManualClock(expected.AuthTime);
             var transport = new FixtureKdc(clock)
             {
                 ReplyPreauthentication = expected.HasPreauthentication ? expected.Preauthentication : null
             };
-            await using var client = KerberosClient.WithPassword(Username, Realm, Password, new(),
-                new() { AutoRenewTickets = false, DisablePaFxFast = true, TimeProvider = clock, Transport = transport });
-            KdcExchangeResult authentication = await client.AsExchangeAsync(client.CreateAsRequest());
-            KdcRequest request = client.CreateTgsRequest(new(PrincipalNameType.Principal, Service), Realm);
-            KdcExchangeResult grant = await client.TgsExchangeAsync(request);
+            await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(),
+                new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, TimeProvider = clock, Transport = transport });
+            var authentication = await client.AsExchangeAsync(client.CreateAsRequest());
+            var request = client.CreateTgsRequest(new PrincipalName(PrincipalNameType.Principal, Service), Realm);
+            var grant = await client.TgsExchangeAsync(request);
 
             Check(authentication, expected);
             Check(grant, expected);
@@ -109,10 +109,10 @@ internal static class ServiceCacheMetadataTests
         var west = new DateTimeOffset(2026, 11, 26, 18, 17, 16, TimeSpan.FromMinutes(-210));
         var entries = new Dictionary<string, KerberosServiceCacheEntry>(StringComparer.Ordinal)
         {
-            ["key/😀"] = new("service/a", east.AddTicks(1_234_567), east.AddMinutes(1), east.AddHours(1), east.AddDays(1)),
-            ["key/\ue000"] = new("service/É<&>😀\u2028\u2029", west.AddMilliseconds(120), default,
+            ["key/😀"] = new KerberosServiceCacheEntry("service/a", east.AddTicks(1_234_567), east.AddMinutes(1), east.AddHours(1), east.AddDays(1)),
+            ["key/\ue000"] = new KerberosServiceCacheEntry("service/É<&>😀\u2028\u2029", west.AddMilliseconds(120), default,
                 new DateTimeOffset(2026, 11, 27, 1, 0, 0, west.Offset)),
-            ["key/early"] = new("service/z\"\\u003c\n", new DateTimeOffset(east.DateTime, TimeSpan.Zero),
+            ["key/early"] = new KerberosServiceCacheEntry("service/z\"\\u003c\n", new DateTimeOffset(east.DateTime, TimeSpan.Zero),
                 default, default)
         };
         var metadata = new KerberosServiceCacheMetadata(entries);
@@ -128,13 +128,13 @@ internal static class ServiceCacheMetadataTests
 
     private static void CheckFileImport()
     {
-        byte[] fileBytes = Convert.FromHexString(File.ReadAllText(Reference("ccache.hex")).Trim());
+        var fileBytes = Convert.FromHexString(File.ReadAllText(Reference("ccache.hex")).Trim());
         var cache = CredentialCache.Decode(fileBytes);
         const string service = "HTTP/host.test.gokrb5";
         var clock = new ManualClock(cache.GetEntry(PrincipalName.Parse(service).Name)!.StartTime.AddMinutes(1));
         var messages = new List<string>();
-        using var client = KerberosClient.FromCredentialCache(cache, new(),
-            new() { AutoRenewTickets = false, TimeProvider = clock, Logger = messages.Add });
+        using var client = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration(),
+            new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock, Logger = messages.Add });
         AssertFixture("file", client.GetServiceCacheMetadata().ToJson());
         if (messages.Count != 0)
             throw new InvalidOperationException("Importing a FILE cache generated client log lines.");
@@ -152,13 +152,13 @@ internal static class ServiceCacheMetadataTests
 
     private static async Task CheckClientLifecycleAsync()
     {
-        var clock = new ManualClock(new(2026, 11, 25, 9, 8, 7, TimeSpan.Zero));
+        var clock = new ManualClock(new DateTimeOffset(2026, 11, 25, 9, 8, 7, TimeSpan.Zero));
         var transport = new FixtureKdc(clock);
         var messages = new List<string>();
-        int metadataReads = 0;
-        bool destroyed = false;
+        var metadataReads = 0;
+        var destroyed = false;
         KerberosClient client = null!;
-        client = KerberosClient.WithPassword(Username, Realm, Password, new(), new()
+        client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(), new KerberosClientOptions
         {
             AutoRenewTickets = false, TimeProvider = clock, Transport = transport,
             Logger = message =>
@@ -184,7 +184,7 @@ internal static class ServiceCacheMetadataTests
         await client.AffirmLoginAsync();
         AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
 
-        KerberosServiceTicket ticket = await client.GetServiceTicketAsync(Service);
+        var ticket = await client.GetServiceTicketAsync(Service);
         if (ticket.HasStartTime || ticket.StartTime != ticket.AuthTime)
             throw new InvalidOperationException("Ticket metadata did not preserve the omitted KDC start time.");
         var beforeAuth = new ManualClock(ticket.AuthTime.AddTicks(-1));
@@ -192,8 +192,8 @@ internal static class ServiceCacheMetadataTests
         var withStart = ticket with { StartTime = ticket.AuthTime };
         if (!withStart.HasStartTime)
             throw new InvalidOperationException("An assigned start time must be present in the copied ticket.");
-        KerberosServiceCacheMetadata snapshot = client.GetServiceCacheMetadata();
-        string originalJson = AssertTicketMetadata(ticket, snapshot, startTime: default);
+        var snapshot = client.GetServiceCacheMetadata();
+        var originalJson = AssertTicketMetadata(ticket, snapshot, startTime: default);
         if (snapshot.RemoveEntry(QualifiedService) || !snapshot.RemoveEntry(Service) || transport.ServiceRequests != 1)
             throw new InvalidOperationException("The service cache snapshot did not use the issued service name.");
         AssertFixture("empty", snapshot.ToJson());
@@ -205,7 +205,7 @@ internal static class ServiceCacheMetadataTests
 
         await ExpectUnknownServiceAsync(client.GetServiceTicketAsync(QualifiedService), QualifiedService);
         await ExpectUnknownServiceAsync(client.GetServiceTicketForRealmAsync(Service, ForeignRealm), $"krbtgt/{ForeignRealm}");
-        KerberosServiceTicket explicitTicket = await client.GetServiceTicketForRealmAsync(Service, Realm);
+        var explicitTicket = await client.GetServiceTicketForRealmAsync(Service, Realm);
         if (transport.ServiceRequests != 3 || explicitTicket.EndTime != ticket.EndTime ||
             client.GetServiceCacheMetadata().ToJson() != originalJson)
             throw new InvalidOperationException("A literal or foreign-realm request used or replaced the ordinary cache entry.");
@@ -214,7 +214,7 @@ internal static class ServiceCacheMetadataTests
         if (client.TryGetCachedTicket(Service, out _) || client.GetServiceCacheMetadata().ToJson() != originalJson ||
             transport.ServiceRequests != 3)
             throw new InvalidOperationException("Reading expired ticket metadata changed service ticket validity or triggered renewal.");
-        KerberosServiceTicket renewed = await client.GetCachedTicketAsync(Service)
+        var renewed = await client.GetCachedTicketAsync(Service)
             ?? throw new InvalidOperationException("The cached service ticket was not renewed.");
         AssertTicketMetadata(renewed, client.GetServiceCacheMetadata(), renewed.StartTime);
         if (!renewed.HasStartTime || renewed.EndTime <= ticket.EndTime || transport.ServiceRequests != 4)
@@ -225,7 +225,7 @@ internal static class ServiceCacheMetadataTests
         if (client.TryGetCachedTicket(Service, out _))
             throw new InvalidOperationException("The removed service ticket remains available.");
 
-        KerberosServiceTicket canonical = await client.GetServiceTicketAsync(CanonicalAlias);
+        var canonical = await client.GetServiceTicketAsync(CanonicalAlias);
         AssertTicketMetadata(canonical, client.GetServiceCacheMetadata(), default);
         if (canonical.Ticket.Service.ToString() != Service || client.TryGetCachedTicket(CanonicalAlias, out _) ||
             !client.TryGetCachedTicket(Service, out _))
@@ -258,8 +258,8 @@ internal static class ServiceCacheMetadataTests
     {
         var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddSeconds(19.5));
         var transport = new FixtureKdc(clock, usePinnedEntries: true);
-        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new(),
-            new() { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
+        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(),
+            new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
         await AcquireAsync(0, 3);
         AssertFixture("pinned", client.GetServiceCacheMetadata().ToJson());
         ClientInteropTests.Passed("TestCache_JSON", "exact upstream three-entry JSON");
@@ -277,13 +277,13 @@ internal static class ServiceCacheMetadataTests
 
         Task AcquireAsync(int start, int count) => Task.WhenAll(Enumerable.Range(start, count).Select(i => Task.Run(async () =>
         {
-            KerberosServiceTicket ticket = await client.GetServiceTicketAsync(PinnedService(i));
+            var ticket = await client.GetServiceTicketAsync(PinnedService(i));
             AssertEntry(i, ticket);
         })));
 
         Task VerifyEntriesAsync(bool evensRemoved) => Task.WhenAll(Enumerable.Range(0, 10).Select(i => Task.Run(() =>
         {
-            bool found = client.TryGetCachedTicket(PinnedService(i), out var ticket);
+            var found = client.TryGetCachedTicket(PinnedService(i), out var ticket);
             if (found != (!evensRemoved || i % 2 != 0))
                 throw new InvalidOperationException($"Unexpected cache membership for {PinnedService(i)}.");
             if (ticket is not null)
@@ -295,7 +295,7 @@ internal static class ServiceCacheMetadataTests
 
         static void AssertEntry(int i, KerberosServiceTicket ticket)
         {
-            DateTimeOffset auth = DateTimeOffset.UnixEpoch.AddSeconds(i);
+            var auth = DateTimeOffset.UnixEpoch.AddSeconds(i);
             if (ticket.Ticket.Service.ToString() != PinnedService(i) ||
                 !ticket.Ticket.Service.Components.SequenceEqual([i.ToString(System.Globalization.CultureInfo.InvariantCulture), "test.cache"]) ||
                 ticket.AuthTime != auth || ticket.StartTime != auth.AddSeconds(10) || ticket.EndTime != auth.AddSeconds(20) ||
@@ -323,7 +323,7 @@ internal static class ServiceCacheMetadataTests
     {
         var expected = new KerberosServiceCacheMetadata([KeyValuePair.Create(Service, new KerberosServiceCacheEntry(Service,
             ticket.AuthTime, startTime, ticket.EndTime, ticket.RenewUntil))]);
-        string actual = snapshot.ToJson();
+        var actual = snapshot.ToJson();
         if (actual != expected.ToJson())
             throw new InvalidOperationException("The service cache metadata differs from the cached ticket.");
         return actual;
@@ -333,7 +333,7 @@ internal static class ServiceCacheMetadataTests
 
     private static void AssertFixture(string name, string actual)
     {
-        byte[] expected = File.ReadAllBytes(Reference($"service-cache-json-{name}.json"));
+        var expected = File.ReadAllBytes(Reference($"service-cache-json-{name}.json"));
         if (name == "file")
             expected = Encoding.UTF8.GetBytes(CredentialCacheIdentityTests.LocalizeCacheFixtureTimes(Encoding.UTF8.GetString(expected)));
         if (!expected.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(actual)))
@@ -348,8 +348,8 @@ internal static class ServiceCacheMetadataTests
 
     private sealed class FixtureKdc(TimeProvider clock, bool usePinnedEntries = false) : IKdcTransport
     {
-        private static readonly EncryptionKey TicketGrantingKey = new(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
-        private static readonly EncryptionKey ServiceKey = new(EncryptionType.Aes128CtsHmacSha1, Enumerable.Repeat((byte)1, 16).ToArray());
+        private static readonly EncryptionKey TicketGrantingKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]);
+        private static readonly EncryptionKey ServiceKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, Enumerable.Repeat((byte)1, 16).ToArray());
 
         public int ServiceRequests { get; private set; }
         internal IReadOnlyList<PreauthenticationData>? ReplyPreauthentication { get; init; }
@@ -358,11 +358,11 @@ internal static class ServiceCacheMetadataTests
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
-            KdcRequest request = KdcRequest.Decode(encoded);
-            bool initial = request.Type == KdcRequestType.Authentication;
-            bool renewal = request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
-            bool renewTgt = RenewableTgt && renewal && request.Body.Service!.ToString() == $"krbtgt/{Realm}";
-            DateTimeOffset now = clock.GetUtcNow();
+            var request = KdcRequest.Decode(encoded);
+            var initial = request.Type == KdcRequestType.Authentication;
+            var renewal = request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
+            var renewTgt = RenewableTgt && renewal && request.Body.Service!.ToString() == $"krbtgt/{Realm}";
+            var now = clock.GetUtcNow();
             if (!initial)
                 ServiceRequests++;
             if (renewal && RejectRenewal)
@@ -371,8 +371,8 @@ internal static class ServiceCacheMetadataTests
             if (realm != Realm || (!initial && !usePinnedEntries && !renewTgt && (ServiceRequests == 4) != renewal))
                 throw new InvalidOperationException("Unexpected request in the service cache lifecycle.");
 
-            PrincipalName principal = request.Body.Client!;
-            PrincipalName service = request.Body.Service!;
+            var principal = request.Body.Client!;
+            var service = request.Body.Service!;
             if (!initial)
             {
                 switch (service.ToString())
@@ -382,7 +382,7 @@ internal static class ServiceCacheMetadataTests
                         return ValueTask.FromResult(new KerberosErrorMessage(KerberosErrorCode.ServicePrincipalUnknown,
                             now, 0, realm, service).Encode());
                     case CanonicalAlias:
-                        service = new(PrincipalNameType.Principal, Service);
+                        service = new PrincipalName(PrincipalNameType.Principal, Service);
                         break;
                     case Service:
                     case $"krbtgt/{Realm}" when renewTgt:
@@ -393,10 +393,10 @@ internal static class ServiceCacheMetadataTests
                         throw new InvalidOperationException($"Unexpected service principal {service}.");
                 }
             }
-            EncryptionKey encryptionKey = initial
+            var encryptionKey = initial
                 ? KerberosCryptography.StringToKey(TicketGrantingKey.Type, Password, principal.GetSalt(realm))
                 : renewal && !renewTgt ? ServiceKey : TicketGrantingKey;
-            bool tgt = initial || renewTgt;
+            var tgt = initial || renewTgt;
             var part = new KdcReplyPart(tgt ? TicketGrantingKey : ServiceKey, request.Body.Nonce, default, now.AddSeconds(-1),
                 now.AddMinutes(tgt ? 60 : 2), realm, service)
             {
@@ -407,15 +407,15 @@ internal static class ServiceCacheMetadataTests
             };
             if (usePinnedEntries && !initial)
             {
-                byte index = byte.Parse(service.Components[0], System.Globalization.CultureInfo.InvariantCulture);
-                DateTimeOffset auth = DateTimeOffset.UnixEpoch.AddSeconds(index);
+                var index = byte.Parse(service.Components[0], System.Globalization.CultureInfo.InvariantCulture);
+                var auth = DateTimeOffset.UnixEpoch.AddSeconds(index);
                 part = part with
                 {
-                    Key = new((EncryptionType)1, [index]), AuthTime = auth, StartTime = auth.AddSeconds(10),
+                    Key = new EncryptionKey((EncryptionType)1, [index]), AuthTime = auth, StartTime = auth.AddSeconds(10),
                     EndTime = auth.AddSeconds(20), RenewUntil = auth.AddSeconds(30)
                 };
             }
-            var ticket = new Ticket(5, realm, service, new(TicketGrantingKey.Type, 1, [1, 2, 3]));
+            var ticket = new Ticket(5, realm, service, new EncryptedData(TicketGrantingKey.Type, 1, [1, 2, 3]));
             var reply = new KdcReply(request.Type, realm, principal, ticket,
                 KerberosCryptography.Encrypt(part.Encode(), encryptionKey, initial ? 3u : 8u));
             return ValueTask.FromResult(reply.Encode());

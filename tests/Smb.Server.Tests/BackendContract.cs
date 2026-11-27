@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using Smb.Authentication;
+using Smb.Host;
 using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
@@ -10,7 +11,7 @@ using FileInfo = Smb.Server.Vfs.FileInfo;
 
 internal static class BackendContract
 {
-    private static readonly DateTimeOffset Modified = new(2024, 1, 2, 3, 4, 5, TimeSpan.Zero);
+    private static readonly DateTimeOffset Modified = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero);
     private static readonly DateTimeOffset CreatedAt = Modified.AddYears(-1);
     private static readonly DateTimeOffset AccessedAt = Modified.AddMinutes(1);
     private static readonly DateTimeOffset WrittenAt = Modified.AddMinutes(2);
@@ -21,7 +22,7 @@ internal static class BackendContract
         var backend = new StatFailureBackend();
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = GuestAuthentication.CreateFactory(),
             Log = _ => { }
@@ -33,7 +34,7 @@ internal static class BackendContract
             expectedStatus: StatusObjectNameNotFound);
         if (!response.Body.SequenceEqual(new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }))
             throw new InvalidOperationException("CREATE did not return the empty error response for Stat.");
-        CancellationToken[] callbacks = backend.Callbacks.ToArray();
+        var callbacks = backend.Callbacks.ToArray();
         if (callbacks.Length != 3 || !callbacks[0].CanBeCanceled || callbacks[0].IsCancellationRequested ||
             callbacks[0] != callbacks[1] || callbacks[0] != callbacks[2] || backend.Releases != 1)
             throw new InvalidOperationException("Open, Stat and cleanup Close must receive the same live connection token.");
@@ -50,9 +51,9 @@ internal static class BackendContract
 
     private sealed class StatFailureBackend : IBackend
     {
-        private readonly Smb.Host.MemoryBackend inner = new();
-        public readonly ConcurrentQueue<CancellationToken> Callbacks = new();
-        public readonly TaskCompletionSource Closing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly Smb.Host.MemoryBackend inner = new MemoryBackend();
+        public readonly ConcurrentQueue<CancellationToken> Callbacks = new ConcurrentQueue<CancellationToken>();
+        public readonly TaskCompletionSource Closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Releases;
 
         public IHandle Open(OpenOptions options, CancellationToken cancellationToken)
@@ -96,14 +97,14 @@ internal static class BackendContract
     public static async Task RunAsync()
     {
         using var scratch = new Scratch();
-        string path = Path.Combine(scratch.Path, "ordinary.txt");
+        var path = Path.Combine(scratch.Path, "ordinary.txt");
         File.WriteAllText(path, "abc");
         File.SetLastWriteTimeUtc(path, Modified.UtcDateTime);
         Directory.CreateDirectory(Path.Combine(scratch.Path, "folder"));
         var backend = new Backend(new LocalBackend(scratch.Path));
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = GuestAuthentication.CreateFactory(),
             Log = _ => { }
@@ -151,7 +152,7 @@ internal static class BackendContract
 
         async Task CheckCloseAsync(WireId fileId, ushort flags, string expected)
         {
-            byte[] request = Peer.CloseBody(fileId);
+            var request = Peer.CloseBody(fileId);
             WriteUInt16LittleEndian(request.AsSpan(2), flags);
             var reply = await client.SendAsync(CmdClose, request);
             if (!reply.Body.SequenceEqual(Convert.FromHexString(expected)))
@@ -207,7 +208,7 @@ internal static class BackendContract
                     Size = info.IsDir ? 0x100000002 : info.Size,
                     CreationTime = CreatedAt, LastAccess = AccessedAt, ChangeTime = ChangedAt,
                     // The extra nanosecond falls within the same 100 ns FILETIME tick.
-                    LastWriteTimestamp = new(WrittenAt.ToUnixTimeSeconds() + 1, -999_999_999)
+                    LastWriteTimestamp = new FiletimeTimestamp(WrittenAt.ToUnixTimeSeconds() + 1, -999_999_999)
                 };
             }
         }

@@ -27,12 +27,12 @@ internal static partial class PinnedCryptoTests
             ("26dce334b545292f2feab9a8701a89a4b99eb9942cecd016", "00000001aa",
                 "f58efc6f83f93e55e695fd252cf8fe59f7d5ba37ec", "f48ffd6e83f83e7354e694fd252cf83bfe58f7d5ba37ec5d")
         ];
-        for (int i = 0; i < tests.Length; i++)
+        for (var i = 0; i < tests.Length; i++)
         {
             var test = tests[i];
-            string name = $"RFC 3961 DES3 derivation row {i + 1}";
-            byte[] key = Convert.FromHexString(test.BaseKey);
-            byte[] usage = Convert.FromHexString(test.Usage);
+            var name = $"RFC 3961 DES3 derivation row {i + 1}";
+            var key = Convert.FromHexString(test.BaseKey);
+            var usage = Convert.FromHexString(test.Usage);
             Bytes(name, "DR", test.Random, KerberosCryptography.DeriveRandom(type, key, usage));
             Bytes(name, "DK", test.Key, KerberosCryptography.DeriveKey(type, key, usage));
             Bytes(name, "standalone DR", test.Random, KerberosCryptography.DeriveRfc3961Random(profile, key, usage));
@@ -61,20 +61,20 @@ internal static partial class PinnedCryptoTests
             ("e0fee0fef1fef1fe", 0x0e),
             ("fe2ffee0fef1fef1", 0xf1), // Non-weak control
         ];
-        for (int i = 0; i < tests.Length; i++)
+        for (var i = 0; i < tests.Length; i++)
         {
             var test = tests[i];
-            byte[] subkey = Convert.FromHexString(test.Key);
+            var subkey = Convert.FromHexString(test.Key);
             // Reverse the DES seed expansion so RandomToKey receives this exact subkey before correction.
-            byte[] seed = new byte[21];
-            for (int j = 0; j < 7; j++)
+            var seed = new byte[21];
+            for (var j = 0; j < 7; j++)
             {
-                byte value = (byte)((subkey[j] & 0xfe) | ((subkey[7] >> (j + 1)) & 1));
+                var value = (byte)((subkey[j] & 0xfe) | ((subkey[7] >> (j + 1)) & 1));
                 seed[j] = seed[j + 7] = seed[j + 14] = value;
             }
 
             subkey[7] = test.LastByte;
-            string name = $"RFC 3961 DES3 weak-key correction row {i + 1}";
+            var name = $"RFC 3961 DES3 weak-key correction row {i + 1}";
             Bytes(name, "corrected key", [.. subkey, .. subkey, .. subkey],
                 KerberosCryptography.RandomToKey(EncryptionType.Des3CbcSha1, seed));
         }
@@ -84,8 +84,8 @@ internal static partial class PinnedCryptoTests
     {
         const string name = "RFC 3961 standalone integrity";
         IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Des3CbcSha1);
-        byte[] key = Convert.FromHexString("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92");
-        byte[] tag = Convert.FromHexString("71a68cbe1b0b41fe14ce4e855e890b56095e0789");
+        var key = Convert.FromHexString("dce06b1f64c857a11c3db57c51899b2cc1791008ce973b92");
+        var tag = Convert.FromHexString("71a68cbe1b0b41fe14ce4e855e890b56095e0789");
         Equal(name, "arbitrary prefix and unpadded plaintext", true,
             KerberosCryptography.VerifyRfc3961Integrity(profile, key, [0xff, .. tag], "test"u8, 1));
         Equal(name, "tag only", true,
@@ -110,17 +110,17 @@ internal static partial class PinnedCryptoTests
             (168, "Q"u8.ToArray(), "518a54a215a8452a518a54a215a8452a518a54a215"),
             (168, "ba"u8.ToArray(), "fb25d531ae8974499f52fd92ea9857c4ba24cf297e")
         ];
-        for (int i = 0; i < tests.Length; i++)
+        for (var i = 0; i < tests.Length; i++)
         {
             var test = tests[i];
-            string name = $"RFC 3961 n-fold row {i + 1}, {test.OutputBits} bits";
+            var name = $"RFC 3961 n-fold row {i + 1}, {test.OutputBits} bits";
             Bytes(name, "byte-count output", test.Folded, KerberosCryptography.NFold(test.Input, test.OutputBits / 8));
             Bytes(name, "bit-count output", test.Folded, KerberosCryptography.NFoldBits(test.Input, test.OutputBits));
         }
 
         // Pinned gokrb5 outputs for a binary input and non-byte-aligned requests.
         byte[] input = [0x00, 0xff, 0x80];
-        for (int bits = 1; bits < 8; bits++)
+        for (var bits = 1; bits < 8; bits++)
             Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", [], KerberosCryptography.NFoldBits(input, bits));
 
         (int OutputBits, string Folded)[] bitTests =

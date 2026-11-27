@@ -24,7 +24,8 @@ public sealed class Header
 
     public bool IsResponse => (Flags & FlagServerToRedir) != 0;
 
-    public static Header Create(ushort command) => new()
+    public static Header Create(ushort command) =>
+        new Header
     {
         ProtocolId = Smb2ProtocolValue,
         StructureSize = HeaderSize,

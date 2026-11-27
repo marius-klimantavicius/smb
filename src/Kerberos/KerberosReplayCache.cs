@@ -2,7 +2,7 @@ namespace Smb.Kerberos;
 
 public sealed class KerberosReplayCache
 {
-    private static readonly object Initialization = new();
+    private static readonly object Initialization = new object();
     private static KerberosReplayCache? shared;
 
     private readonly TimeProvider clock;
@@ -16,7 +16,7 @@ public sealed class KerberosReplayCache
         this.clock = clock;
         if (retention.HasValue)
         {
-            TimeSpan interval = retention.Value <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : retention.Value;
+            var interval = retention.Value <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : retention.Value;
             if (interval > TimeSpan.FromDays(30))
                 interval = TimeSpan.FromDays(30);
             cleanup = clock.CreateTimer(
@@ -34,7 +34,7 @@ public sealed class KerberosReplayCache
     {
         var key = Identity(authenticator);
         lock (entries)
-            entries[key] = new(service, clock.GetUtcNow());
+            entries[key] = new ReplayEntry(service, clock.GetUtcNow());
     }
 
     public bool IsReplay(PrincipalName service, KerberosAuthenticator authenticator)
@@ -42,16 +42,16 @@ public sealed class KerberosReplayCache
         var key = Identity(authenticator);
         lock (entries)
         {
-            if (entries.TryGetValue(key, out ReplayEntry? previous) && previous.Service.Matches(service))
+            if (entries.TryGetValue(key, out var previous) && previous.Service.Matches(service))
                 return true;
-            entries[key] = new(service, clock.GetUtcNow());
+            entries[key] = new ReplayEntry(service, clock.GetUtcNow());
             return false;
         }
     }
 
     public void ClearOldEntries(TimeSpan retention)
     {
-        DateTimeOffset now = clock.GetUtcNow();
+        var now = clock.GetUtcNow();
         lock (entries)
         {
             foreach (var (key, entry) in entries)

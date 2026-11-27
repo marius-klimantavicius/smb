@@ -12,7 +12,7 @@ internal static class ExchangeMetadataTests
     internal static async Task RunAsync(string endpoint, string reference)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        CancellationToken cancellation = deadline.Token;
+        var cancellation = deadline.Token;
         var configuration = KerberosConfiguration.Parse($$"""
             [libdefaults]
                 default_realm = {{Realm}}
@@ -31,28 +31,28 @@ internal static class ExchangeMetadataTests
             """);
         var transport = new RecordingTransport(new KdcTransport(configuration));
         var options = new KerberosClientOptions { AutoRenewTickets = false, Transport = transport };
-        JsonNode expected = JsonNode.Parse(File.ReadAllText(reference))!;
+        var expected = JsonNode.Parse(File.ReadAllText(reference))!;
 
         await using var client = CreateClient(options);
-        KdcRequest request = client.CreateAsRequest();
+        var request = client.CreateAsRequest();
         request = request with { Body = request.Body with { Nonce = 42 } };
-        KdcExchangeResult authentication = await client.AsExchangeAsync(request, cancellationToken: cancellation);
-        byte[] asReply = transport.LastReply;
-        KdcReplyMetadata asMetadata = RequireMetadata(authentication, 42);
+        var authentication = await client.AsExchangeAsync(request, cancellationToken: cancellation);
+        var asReply = transport.LastReply;
+        var asMetadata = RequireMetadata(authentication, 42);
         if ((DateTimeOffset.UtcNow - asMetadata.AuthTime).Duration() > TimeSpan.FromMinutes(1))
             throw new InvalidOperationException("AS authentication time is outside the live fixture window.");
         Compare("as", authentication, asMetadata, asMetadata.AuthTime, request.Body.Till, request.Body.RenewUntil!.Value);
-        KerberosTicketTimes session = client.GetSessionTimes(Realm)
+        var session = client.GetSessionTimes(Realm)
             ?? throw new InvalidOperationException("The AS exchange did not cache the issued TGT.");
 
         // Replaying this genuine AS reply with a different nonce must fail before publishing a result or a session.
         transport.Replay = asReply;
         await using (var fresh = CreateClient(options))
         {
-            KdcRequest mismatch = request with { Body = request.Body with { Nonce = 45 } };
+            var mismatch = request with { Body = request.Body with { Nonce = 45 } };
             await RejectAsync(() => fresh.AsExchangeAsync(mismatch, cancellationToken: cancellation),
                 KerberosErrorCode.BadMatch, "nonce");
-            KdcRequest changedTill = request with { Body = request.Body with { Till = request.Body.Till.AddMinutes(1) } };
+            var changedTill = request with { Body = request.Body with { Till = request.Body.Till.AddMinutes(1) } };
             await RejectAsync(() => fresh.AsExchangeAsync(changedTill, cancellationToken: cancellation),
                 KerberosErrorCode.BadIntegrity, "FAST checksum");
             if (fresh.GetSessionTimes(Realm) is not null)
@@ -62,32 +62,32 @@ internal static class ExchangeMetadataTests
 
         authentication.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
         var service = new PrincipalName(PrincipalNameType.Principal, Service);
-        KdcRequest tgs = client.CreateTgsRequest(service, Realm);
+        var tgs = client.CreateTgsRequest(service, Realm);
         tgs = tgs with { Body = tgs.Body with { Nonce = 43 } };
         // A successful TGS exchange also proves the returned AS ticket edit did not corrupt the cached TGT.
-        KdcExchangeResult grant = await client.TgsExchangeAsync(tgs, cancellationToken: cancellation);
-        KdcReplyMetadata tgsMetadata = RequireMetadata(grant, 43);
+        var grant = await client.TgsExchangeAsync(tgs, cancellationToken: cancellation);
+        var tgsMetadata = RequireMetadata(grant, 43);
         Compare("tgs", grant, tgsMetadata, asMetadata.AuthTime, asMetadata.EndTime, tgs.Body.RenewUntil!.Value);
 
-        KdcReplyPart grantingPart = client.DecryptAsReply(authentication.Request, KdcReply.Decode(asReply));
+        var grantingPart = client.DecryptAsReply(authentication.Request, KdcReply.Decode(asReply));
         try
         {
-            KdcReplyPart standalone = grant.Reply.DecryptTgsReplyPart(grantingPart.Key);
+            var standalone = grant.Reply.DecryptTgsReplyPart(grantingPart.Key);
             try
             {
                 grant.Reply.VerifyTgsReply(grant.Request, standalone, configuration, client.Principal);
-                Compare("tgs", grant, new(standalone), asMetadata.AuthTime, asMetadata.EndTime, tgs.Body.RenewUntil!.Value);
+                Compare("tgs", grant, new KdcReplyMetadata(standalone), asMetadata.AuthTime, asMetadata.EndTime, tgs.Body.RenewUntil!.Value);
             }
             finally { CryptographicOperations.ZeroMemory(standalone.Key.Value); }
         }
         finally { CryptographicOperations.ZeroMemory(grantingPart.Key.Value); }
 
-        byte[] ticket = grant.Reply.Ticket.Encode();
+        var ticket = grant.Reply.Ticket.Encode();
         grant.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
-        byte[] flags = tgsMetadata.Flags.ToByteArray();
+        var flags = tgsMetadata.Flags.ToByteArray();
         flags[0] ^= 1;
 
-        if (client.GetSessionTimes(Realm) != session || !client.TryGetCachedTicket(Service, out KerberosServiceTicket? cached))
+        if (client.GetSessionTimes(Realm) != session || !client.TryGetCachedTicket(Service, out var cached))
             throw new InvalidOperationException("The exchanges did not preserve the expected ticket cache entries.");
         try
         {
@@ -101,7 +101,7 @@ internal static class ExchangeMetadataTests
 
         client.RemoveCachedTicket(Service);
         transport.Replay = transport.LastReply;
-        KdcRequest differentTgs = tgs with { Body = tgs.Body with { Nonce = 46 } };
+        var differentTgs = tgs with { Body = tgs.Body with { Nonce = 46 } };
         await RejectAsync(() => client.TgsExchangeAsync(differentTgs, cancellationToken: cancellation),
             KerberosErrorCode.BadMatch, "nonce");
         if (client.GetServiceCacheMetadata().ToJson() != "null" || client.GetSessionTimes(Realm) != session)
@@ -111,10 +111,10 @@ internal static class ExchangeMetadataTests
         await using var addressClient = CreateClient(options with { DisablePaFxFast = true });
         var address = new HostAddress(2, [192, 0, 2, 10]);
         var ipv6 = HostAddress.FromIpAddress(IPAddress.Parse("2001:db8::10"));
-        KdcRequest addressed = addressClient.CreateAsRequest();
+        var addressed = addressClient.CreateAsRequest();
         addressed = addressed with { Body = addressed.Body with { Nonce = 44, Addresses = [address, ipv6, address] } };
-        KdcExchangeResult addressExchange = await addressClient.AsExchangeAsync(addressed, cancellationToken: cancellation);
-        KdcReplyMetadata addressMetadata = RequireMetadata(addressExchange, 44);
+        var addressExchange = await addressClient.AsExchangeAsync(addressed, cancellationToken: cancellation);
+        var addressMetadata = RequireMetadata(addressExchange, 44);
         Compare("addressed", addressExchange, addressMetadata, addressMetadata.AuthTime,
             addressed.Body.Till, addressed.Body.RenewUntil!.Value);
         addressMetadata.Addresses[0].Address[0] ^= 1;
@@ -130,7 +130,7 @@ internal static class ExchangeMetadataTests
         void Compare(string scenario, KdcExchangeResult exchange, KdcReplyMetadata part,
             DateTimeOffset auth, DateTimeOffset end, DateTimeOffset renew)
         {
-            JsonNode actual = JsonSerializer.SerializeToNode(new
+            var actual = JsonSerializer.SerializeToNode(new
             {
                 nonceOffset = (long)part.Nonce - exchange.Request.Body.Nonce,
                 serviceRealm = part.ServiceRealm,

@@ -34,7 +34,7 @@ public static class FileSystemInformation
         Span<char> chars = stackalloc char[2];
         while (!bytes.IsEmpty)
         {
-            if (Rune.DecodeFromUtf8(bytes, out Rune rune, out int consumed) == OperationStatus.Done)
+            if (Rune.DecodeFromUtf8(bytes, out var rune, out var consumed) == OperationStatus.Done)
             {
                 name.Append(chars[..rune.EncodeToUtf16(chars)]);
                 bytes = bytes[consumed..];

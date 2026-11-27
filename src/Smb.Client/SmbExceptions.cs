@@ -5,18 +5,18 @@ public static class SmbErrors
 {
     /// <summary>The EOF error returned by SMB file and directory result methods.</summary>
     /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
-    public static EndOfStreamException EndOfFile { get; } = new("EOF");
+    public static EndOfStreamException EndOfFile { get; } = new EndOfStreamException("EOF");
 
     /// <summary>The transport cause when a frame header or payload ends after a partial read.</summary>
-    public static EndOfStreamException UnexpectedEndOfFile { get; } = new("unexpected EOF");
+    public static EndOfStreamException UnexpectedEndOfFile { get; } = new EndOfStreamException("unexpected EOF");
 
     /// <summary>The error returned when a counted writer accepts fewer bytes than requested and reports no error.</summary>
     /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
-    public static IOException ShortWrite { get; } = new("short write");
+    public static IOException ShortWrite { get; } = new IOException("short write");
 
     /// <summary>The syntax error returned when matching encounters a malformed shell pattern.</summary>
     /// <remarks>Use reference equality to compare a returned error with this instance.</remarks>
-    public static SmbBadPatternException BadPattern { get; } = new();
+    public static SmbBadPatternException BadPattern { get; } = new SmbBadPatternException();
 }
 
 public sealed class SmbTransportException(Exception? cause = null)
@@ -70,10 +70,10 @@ public sealed class SmbAlreadyExistsException(uint status) : IOException("file a
 public sealed class SmbContextException : OperationCanceledException
 {
     /// <summary>The context.Canceled cause reported when an SMB context is canceled.</summary>
-    public static OperationCanceledException Canceled { get; } = new("context canceled");
+    public static OperationCanceledException Canceled { get; } = new OperationCanceledException("context canceled");
 
     /// <summary>The context.DeadlineExceeded cause reported when an SMB deadline expires.</summary>
-    public static TimeoutException DeadlineExceeded { get; } = new("context deadline exceeded");
+    public static TimeoutException DeadlineExceeded { get; } = new TimeoutException("context deadline exceeded");
 
     public SmbContextException() { }
 

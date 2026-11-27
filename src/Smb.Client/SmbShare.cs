@@ -3,7 +3,6 @@
 // See THIRD-PARTY-NOTICES.txt for the BSD license.
 
 using System.Buffers;
-using Smb.Wire;
 using static Smb.Client.ClientFileWire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
@@ -41,7 +40,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     public string Path => tree.Path;
     public bool IsEncrypted => tree.Connection.EncryptData || (tree.Flags & ShareEncryptData) != 0;
 
-    public SmbShare WithContext(CancellationToken token) => new(tree, token);
+    public SmbShare WithContext(CancellationToken token) => new SmbShare(tree, token);
 
     /// <summary>Returns a view that uses the given deadline context for share and file operations.</summary>
     public SmbShare WithDeadline(SmbDeadline deadline)
@@ -50,7 +49,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         return WithOperationContext(deadline.Context);
     }
 
-    internal SmbShare WithOperationContext(OperationCancellation cancellation) => new(tree, cancellation);
+    internal SmbShare WithOperationContext(OperationCancellation cancellation) => new SmbShare(tree, cancellation);
 
     /// <summary>Sends a tree disconnect request and validates the reply, including on repeated calls.</summary>
     /// <remarks>After a successful unmount, file and directory requests still use the original tree ID.</remarks>
@@ -58,7 +57,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         DisconnectAsync(disposing: false, context, cancellationToken);
 
     /// <summary>Disconnects the tree unless a previous unmount or disposal already succeeded.</summary>
-    public ValueTask DisposeAsync() => new(DisconnectAsync(disposing: true, default, default));
+    public ValueTask DisposeAsync() => new ValueTask(DisconnectAsync(disposing: true, default, default));
 
     public Task<SmbFile> CreateAsync(string name, CancellationToken cancellationToken = default) =>
         OpenFileAsync(name, FileMode.Create, FileAccess.ReadWrite, DefaultFileMode, cancellationToken);
@@ -69,7 +68,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     public Task<SmbFile> OpenFileAsync(string name, FileMode mode, FileAccess access,
         UnixFileMode permissions = DefaultFileMode, CancellationToken cancellationToken = default)
     {
-        SmbOpenFlags accessFlags = access switch
+        var accessFlags = access switch
         {
             FileAccess.Read => SmbOpenFlags.ReadOnly,
             FileAccess.Write => SmbOpenFlags.WriteOnly,
@@ -108,15 +107,15 @@ public sealed partial class SmbShare : IAsyncDisposable
             SmbOpenFlags.ReadWrite => GenericRead | GenericWrite,
             _ => 0
         };
-        bool create = (flags & SmbOpenFlags.Create) != 0;
-        bool append = (flags & SmbOpenFlags.Append) != 0;
-        bool truncate = (flags & SmbOpenFlags.Truncate) != 0;
-        bool exclusive = (flags & SmbOpenFlags.Exclusive) != 0;
+        var create = (flags & SmbOpenFlags.Create) != 0;
+        var append = (flags & SmbOpenFlags.Append) != 0;
+        var truncate = (flags & SmbOpenFlags.Truncate) != 0;
+        var exclusive = (flags & SmbOpenFlags.Exclusive) != 0;
         if (create)
             desiredAccess |= GenericWrite;
         if (append)
             desiredAccess = (desiredAccess & ~GenericWrite) | FileAppendData;
-        uint disposition = (create, exclusive, truncate) switch
+        var disposition = (create, exclusive, truncate) switch
         {
             (true, true, _) => FileCreate,
             (true, _, true) => FileOverwriteIf,
@@ -124,11 +123,11 @@ public sealed partial class SmbShare : IAsyncDisposable
             (_, _, true) => FileOverwrite,
             _ => FileOpen
         };
-        uint attributes = (permissions & UnixFileMode.UserWrite) == 0 ? (uint)FileAttributes.ReadOnly : AttributeNormal;
+        var attributes = (permissions & UnixFileMode.UserWrite) == 0 ? (uint)FileAttributes.ReadOnly : AttributeNormal;
 
         try
         {
-            SmbFile file = await OpenHandleAsync(name, desiredAccess, attributes, ShareReadWrite,
+            var file = await OpenHandleAsync(name, desiredAccess, attributes, ShareReadWrite,
                 disposition, SynchronousIoNonAlert, true,
                 canRead: (desiredAccess & GenericRead) != 0,
                 canWrite: (desiredAccess & (GenericWrite | FileAppendData)) != 0,
@@ -170,7 +169,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         name = ValidatePath("mkdir", name);
         try
         {
-            SmbFile file = await OpenHandleAsync(name, FileWriteAttributes, AttributeNormal, ShareReadWrite,
+            var file = await OpenHandleAsync(name, FileWriteAttributes, AttributeNormal, ShareReadWrite,
                 FileCreate, FileDirectoryFile, false, false, false, cancellation).ConfigureAwait(false);
             await file.CloseHandleAsync(context).ConfigureAwait(false);
         }
@@ -217,13 +216,13 @@ public sealed partial class SmbShare : IAsyncDisposable
             // Go returns the local syscall.ENOTDIR here. On Windows that aliases ERROR_PATH_NOT_FOUND.
             const int unixNotDirectory = 20;
             const int windowsPathNotFound = 3;
-            IOException cause = OperatingSystem.IsWindows()
+            var cause = OperatingSystem.IsWindows()
                 ? new DirectoryNotFoundException(new System.ComponentModel.Win32Exception(windowsPathNotFound).Message)
                 : new IOException("not a directory", unixNotDirectory);
             throw new SmbPathException("mkdir", path, cause);
         }
 
-        int separator = MkdirAllParentSeparator(path);
+        var separator = MkdirAllParentSeparator(path);
         if (separator > 0)
             await CreateDirectoryAllCoreAsync(path[..separator], cancellation, requestToken).ConfigureAwait(false);
 
@@ -342,7 +341,7 @@ public sealed partial class SmbShare : IAsyncDisposable
                 }
                 if (names.Count == 0)
                     break;
-                foreach (string name in names)
+                foreach (var name in names)
                 {
                     try
                     {
@@ -383,8 +382,8 @@ public sealed partial class SmbShare : IAsyncDisposable
         using var scope = new CancellationScope(context, cancellationToken);
         try
         {
-            byte[] info = ClientMetadataWire.EncodeRename(0, 0, newPath);
-            SmbFile file = await OpenHandleAsync(oldPath, DeleteAccess, AttributeNormal, ShareDelete,
+            var info = ClientMetadataWire.EncodeRename(0, 0, newPath);
+            var file = await OpenHandleAsync(oldPath, DeleteAccess, AttributeNormal, ShareDelete,
                 FileOpen, OpenReparsePoint, false, false, false, scope.Context).ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
@@ -404,7 +403,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         using var scope = new CancellationScope(context, cancellationToken);
         try
         {
-            SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, OpenReparsePoint, false,
+            var file = await OpenMetadataAsync(name, FileReadAttributes, OpenReparsePoint, false,
                 scope.Context).ConfigureAwait(false);
             var response = await UseHandleAsync(file,
                 () => file.IoctlAsync(GetReparsePoint, default, file.MaxTransactSize, scope.Context))
@@ -426,14 +425,14 @@ public sealed partial class SmbShare : IAsyncDisposable
     {
         try
         {
-            return new(await ReadLinkAsync(name, cancellationToken).ConfigureAwait(false), null);
+            return new SmbReadLinkResult(await ReadLinkAsync(name, cancellationToken).ConfigureAwait(false), null);
         }
         catch (SmbPathException error) when (
             error.InnerException is not SmbResponseException { IsLocalTreeDisposal: true } &&
             !CausedBy<ObjectDisposedException>(error) &&
             !(cancellationToken.IsCancellationRequested && CausedBy<OperationCanceledException>(error)))
         {
-            return new(string.Empty, error);
+            return new SmbReadLinkResult(string.Empty, error);
         }
     }
 
@@ -444,11 +443,11 @@ public sealed partial class SmbShare : IAsyncDisposable
         linkPath = ValidatePath("symlink linkpath", linkPath);
         ArgumentException.ThrowIfNullOrEmpty(target);
         // A colon at UTF-8 byte index 1 can only follow an ASCII character.
-        bool drive = target.Length >= 2 && char.IsAscii(target[0]) && target[1] == ':';
+        var drive = target.Length >= 2 && char.IsAscii(target[0]) && target[1] == ':';
         if (drive && target.Length == 2)
             throw new SmbFileErrors.InvalidTarget(nameof(target));
-        bool relative = drive ? target[2] != '\\' : target[0] != '\\';
-        byte[] reparse = EncodeSymlink(drive ? @"\??\" + target : target, target, relative);
+        var relative = drive ? target[2] != '\\' : target[0] != '\\';
+        var reparse = EncodeSymlink(drive ? @"\??\" + target : target, target, relative);
 
         using var scope = new CancellationScope(context, cancellationToken);
         SmbFile file;
@@ -504,7 +503,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         using var scope = new CancellationScope(context, cancellationToken);
         try
         {
-            SmbFile file = await OpenMetadataAsync(name, FileWriteData, NonDirectoryFile | SynchronousIoNonAlert,
+            var file = await OpenMetadataAsync(name, FileWriteData, NonDirectoryFile | SynchronousIoNonAlert,
                 true, scope.Context).ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
@@ -532,11 +531,11 @@ public sealed partial class SmbShare : IAsyncDisposable
         using var scope = new CancellationScope(context, cancellationToken);
         try
         {
-            SmbFile file = await OpenMetadataAsync(name, FileWriteAttributes, 0, true, scope.Context)
+            var file = await OpenMetadataAsync(name, FileWriteAttributes, 0, true, scope.Context)
                 .ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
-                byte[] info = ClientMetadataWire.EncodeBasic(new(default, ClientFiletime.FromNanoseconds(accessTimeUnixNanoseconds),
+                var info = ClientMetadataWire.EncodeBasic(new ClientFileBasicInformation(default, ClientFiletime.FromNanoseconds(accessTimeUnixNanoseconds),
                     ClientFiletime.FromNanoseconds(modificationTimeUnixNanoseconds), default, 0));
                 await file.SetInfoAsync(FileBasicInfoClass, info, scope.Context).ConfigureAwait(false);
                 return 0;
@@ -559,7 +558,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         name = ValidatePath("chmod", name);
         try
         {
-            SmbFile file = await OpenMetadataAsync(name, FileReadAttributes | FileWriteAttributes, 0, true,
+            var file = await OpenMetadataAsync(name, FileReadAttributes | FileWriteAttributes, 0, true,
                 cancellation).ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
@@ -577,10 +576,10 @@ public sealed partial class SmbShare : IAsyncDisposable
         CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(context, cancellationToken);
-        SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
+        var file = await OpenFileCoreAsync(name, SmbOpenFlags.ReadOnly, 0, scope.Context).ConfigureAwait(false);
         try
         {
-            IReadOnlyList<SmbFileStat> list = await file.ReadDirectoryCoreAsync(0, scope.Context)
+            var list = await file.ReadDirectoryCoreAsync(0, scope.Context)
                 .ConfigureAwait(false);
             return list.OrderBy(static entry => entry.Name, SmbNameComparer.Instance).ToArray();
         }
@@ -604,7 +603,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     public async Task<SmbReadFileResult> ReadFileWithResultAsync(string name,
         CancellationToken cancellationToken = default)
     {
-        SmbReadFileResult result = await ReadFileCoreAsync(name, cancellationToken).ConfigureAwait(false);
+        var result = await ReadFileCoreAsync(name, cancellationToken).ConfigureAwait(false);
         if (cancellationToken.IsCancellationRequested && result.Error is { } error &&
             CausedBy<OperationCanceledException>(error))
             result.GetDataOrThrow();
@@ -622,26 +621,26 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
         catch (SmbPathException error)
         {
-            return new(null, error);
+            return new SmbReadFileResult(null, error);
         }
 
-        int completed = 0;
+        var completed = 0;
         try
         {
-            long capacity = GetInitialReadFileCapacity(file.InitialStat.Size);
+            var capacity = GetInitialReadFileCapacity(file.InitialStat.Size);
             while (true)
             {
                 if (completed == capacity)
                     capacity = GoSliceGrowth.AppendOne(completed, sizeof(byte));
                 if (await file.ReadFileWindowAsync(output, capacity - completed, scope.Context).ConfigureAwait(false))
-                    return new(output.WrittenSpan.ToArray(), null);
+                    return new SmbReadFileResult(output.WrittenSpan.ToArray(), null);
                 completed = output.WrittenCount;
             }
         }
         catch (SmbPathException error)
         {
             // A failed logical read can have filled several SMB chunks. Go returns the preceding windows.
-            return new(output.WrittenSpan[..completed].ToArray(), error);
+            return new SmbReadFileResult(output.WrittenSpan[..completed].ToArray(), error);
         }
         finally
         {
@@ -652,8 +651,8 @@ public sealed partial class SmbShare : IAsyncDisposable
     internal static long GetInitialReadFileCapacity(long size)
     {
         // Go narrows to its native int before applying the minimum, including for negative metadata sizes.
-        long withEofProbe = unchecked(size + 1);
-        nint capacity = withEofProbe > nint.MaxValue ? nint.MaxValue : unchecked((nint)withEofProbe);
+        var withEofProbe = unchecked(size + 1);
+        var capacity = withEofProbe > nint.MaxValue ? nint.MaxValue : unchecked((nint)withEofProbe);
         return Math.Max((long)capacity, 512L);
     }
 
@@ -661,7 +660,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         UnixFileMode permissions = DefaultFileMode, CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(context, cancellationToken);
-        SmbFile file = await OpenFileCoreAsync(name, SmbOpenFlags.Create | SmbOpenFlags.Truncate | SmbOpenFlags.WriteOnly,
+        var file = await OpenFileCoreAsync(name, SmbOpenFlags.Create | SmbOpenFlags.Truncate | SmbOpenFlags.WriteOnly,
             permissions, scope.Context)
             .ConfigureAwait(false);
         try
@@ -682,7 +681,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         using var scope = new CancellationScope(context, cancellationToken);
         try
         {
-            SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, FileDirectoryFile, true, scope.Context)
+            var file = await OpenMetadataAsync(name, FileReadAttributes, FileDirectoryFile, true, scope.Context)
                 .ConfigureAwait(false);
             return await UseHandleAsync(file, () => file.StatFileSystemCoreAsync(scope.Context))
                 .ConfigureAwait(false);
@@ -693,7 +692,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         }
     }
 
-    public SmbDirectoryFileSystem DirFS(string directory) => new(this, SmbPath.Normalize(directory));
+    public SmbDirectoryFileSystem DirFS(string directory) => new SmbDirectoryFileSystem(this, SmbPath.Normalize(directory));
 
     internal OperationCancellation Context => context;
 
@@ -714,13 +713,13 @@ public sealed partial class SmbShare : IAsyncDisposable
         Func<ClientResponse, T> decode, int payloadSize = 0, Memory<byte> readBuffer = default,
         ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null)
     {
-        ClientResponse response = await ExchangeAsync(command, packet, cancellation, payloadSize, readBuffer, writeBuffer, requestHandle)
+        var response = await ExchangeAsync(command, packet, cancellation, payloadSize, readBuffer, writeBuffer, requestHandle)
             .ConfigureAwait(false);
         // The receiver already applied the peer's grant. A failed file exchange also returns its original loan.
-        bool succeeded = false;
+        var succeeded = false;
         try
         {
-            T result = decode(response);
+            var result = decode(response);
             succeeded = response.Header.Status == StatusSuccess;
             return result;
         }
@@ -747,7 +746,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         {
             if (!disposing || tree.DisconnectState == SmbTree.State.Mounted)
             {
-                ClientResponse response = await tree.Connection.ExchangeAsync(CmdTreeDisconnect,
+                var response = await tree.Connection.ExchangeAsync(CmdTreeDisconnect,
                     ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), scope.Context, tree.Id, tree.Flags).ConfigureAwait(false);
                 ClientResponseWire.DecodeEmpty(CmdTreeDisconnect, response.Accept(CmdTreeDisconnect).Span);
             }
@@ -767,7 +766,7 @@ public sealed partial class SmbShare : IAsyncDisposable
     {
         try
         {
-            SmbFile file = await OpenHandleAsync(name, DeleteAccess, 0, ShareDelete, FileOpen,
+            var file = await OpenHandleAsync(name, DeleteAccess, 0, ShareDelete, FileOpen,
                 OpenReparsePoint, false, false, false, token).ConfigureAwait(false);
             await UseHandleAsync(file, async () =>
             {
@@ -792,7 +791,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         name = ValidatePath(follow ? "stat" : "lstat", name);
         try
         {
-            SmbFile file = await OpenMetadataAsync(name, FileReadAttributes, follow ? 0 : OpenReparsePoint, follow,
+            var file = await OpenMetadataAsync(name, FileReadAttributes, follow ? 0 : OpenReparsePoint, follow,
                 token).ConfigureAwait(false);
             await file.CloseHandleAsync(context).ConfigureAwait(false);
             return file.InitialStat;
@@ -813,14 +812,14 @@ public sealed partial class SmbShare : IAsyncDisposable
         ushort borrowed = 0;
         try
         {
-            for (int i = 0; i < 8; i++)
+            for (var i = 0; i < 8; i++)
             {
-                byte[] packet = Create(name, access, attributes, sharing, disposition, options);
-                ClientResponse response = await ExchangeAsync(CmdCreate, packet, token).ConfigureAwait(false);
+                var packet = Create(name, access, attributes, sharing, disposition, options);
+                var response = await ExchangeAsync(CmdCreate, packet, token).ConfigureAwait(false);
                 borrowed += response.BorrowedCredits;
                 try
                 {
-                    (WireId id, SmbFileStat stat) = Opened(name, response.Accept(CmdCreate));
+                    (var id, var stat) = Opened(name, response.Accept(CmdCreate));
                     return new SmbFile(this, id, name, stat, canRead, canWrite);
                 }
                 catch (SmbResponseException error) when (follow && error.Status == StoppedOnSymlink && error.ErrorData.Count != 0)
@@ -855,7 +854,7 @@ public sealed partial class SmbShare : IAsyncDisposable
 
     private static string ValidatePath(string operation, string path, bool allowAbsolute = false)
     {
-        string normalized = SmbPath.Normalize(path);
+        var normalized = SmbPath.Normalize(path);
         SmbPath.Validate(operation, normalized, allowAbsolute);
         return normalized;
     }
@@ -865,7 +864,7 @@ public sealed partial class SmbShare : IAsyncDisposable
 
     internal static bool CausedBy<T>(Exception error) where T : Exception
     {
-        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+        for (var cause = error; cause is not null; cause = cause.InnerException)
         {
             if (cause is T)
                 return true;
@@ -878,7 +877,7 @@ public sealed partial class SmbShare : IAsyncDisposable
 
 internal sealed class SmbNameComparer : IComparer<string>
 {
-    internal static SmbNameComparer Instance { get; } = new();
+    internal static SmbNameComparer Instance { get; } = new SmbNameComparer();
 
     public int Compare(string? left, string? right)
     {
@@ -891,7 +890,7 @@ internal sealed class SmbNameComparer : IComparer<string>
         {
             if (!b.MoveNext())
                 return 1;
-            int difference = a.Current.Value.CompareTo(b.Current.Value);
+            var difference = a.Current.Value.CompareTo(b.Current.Value);
             if (difference != 0)
                 return difference;
         }

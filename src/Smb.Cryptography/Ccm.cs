@@ -8,7 +8,7 @@ public sealed class Ccm : IDisposable
     // The pinned go-smb2 client uses 0x7f80 here. The BCL uses the SP 800-38C value, 0xff00.
     internal const int CompatibilityAadThreshold = 0x7f80;
     private const int StandardAadThreshold = 0xff00;
-    private readonly object sync = new();
+    private readonly object sync = new object();
     private readonly AesCcm? native;
     private readonly CcmBlockCipher fallback;
     private bool disposed;
@@ -106,7 +106,7 @@ public sealed class Ccm : IDisposable
             throw new ArgumentException("The payload exceeds the maximum length for the configured nonce.", nameof(input));
         if (input.Length != output.Length)
             throw new ArgumentException("The input and output payload lengths must match.", nameof(output));
-        if ((input.Overlaps(output, out int offset) && offset != 0) || tag.Overlaps(output) ||
+        if ((input.Overlaps(output, out var offset) && offset != 0) || tag.Overlaps(output) ||
             nonce.Overlaps(output) || associatedData.Overlaps(output))
             throw new ArgumentException("The output may only overlap an identical input payload.", nameof(output));
     }

@@ -7,12 +7,12 @@ internal sealed class WriteResultHandle : IHandle
     private readonly byte[] file = "........\0"u8.ToArray();
     private bool returnZero = true;
     private bool failAfterPrefix = true;
-    internal AggregateException PartialError { get; } = new(new EndOfStreamException(), new FileNotFoundException());
+    internal AggregateException PartialError { get; } = new AggregateException(new EndOfStreamException(), new FileNotFoundException());
 
     public FileInfo Stat(CancellationToken cancellationToken)
     {
         file[^1]++;
-        return new("write-results", file.Length, false, 0, default, default, default, default);
+        return new FileInfo("write-results", file.Length, false, 0, default, default, default, default);
     }
 
     public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
@@ -33,7 +33,7 @@ internal sealed class WriteResultHandle : IHandle
         {
             file[5] = buffer[0];
             // ERROR_DISK_FULL on Windows, ENOSPC on Unix.
-            int hresult = OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28;
+            var hresult = OperatingSystem.IsWindows() ? unchecked((int)0x80070070) : 28;
             throw new HandleIoException(1, new IOException("No space left on device.", hresult));
         }
         if (offset == 6)
@@ -48,7 +48,7 @@ internal sealed class WriteResultHandle : IHandle
     {
         file[^1]++;
         var remaining = file.AsSpan((int)offset);
-        int count = Math.Min(remaining.Length, buffer.Length);
+        var count = Math.Min(remaining.Length, buffer.Length);
         remaining[..count].CopyTo(buffer);
         return count;
     }

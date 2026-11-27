@@ -11,7 +11,7 @@ internal static class DnsDiscoveryTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var resolver = (IPEndPoint)udp.Client.LocalEndPoint!;
-        KerberosEndpoint[] resolvers = [new(resolver.Address.ToString(), resolver.Port)];
+        KerberosEndpoint[] resolvers = [new KerberosEndpoint(resolver.Address.ToString(), resolver.Port)];
         precedence = precedence with { DnsResolvers = resolvers };
         var configured = await precedence.GetKdcEndpointsAsync("TEST.GOKRB5", tcp: false, deadline.Token);
         if (configured.Single() != new KerberosEndpoint("kdc2b.test.gokrb5", 88))
@@ -26,11 +26,11 @@ internal static class DnsDiscoveryTests
 
         string[] hosts = ["kdc.test.gokrb5", "kdc1a.test.gokrb5", "kdc2a.test.gokrb5", "kdc1b.test.gokrb5", "kdc2b.test.gokrb5"];
         var pending = config.GetKdcEndpointsAsync(config.Defaults.DefaultRealm, tcp: true, deadline.Token).AsTask();
-        UdpReceiveResult query = await udp.ReceiveAsync(deadline.Token);
+        var query = await udp.ReceiveAsync(deadline.Token);
         byte[] question = [.. WireName("_kerberos._tcp.TEST.GOKRB5"), 0, 33, 0, 1];
         if (!query.Buffer.AsSpan(12).SequenceEqual(question))
             throw new InvalidOperationException("Unexpected query for the upstream KDC SRV records.");
-        byte[][] answers = hosts.Select((host, index) => Answer(host, 88, (ushort)((index + 1) / 2))).ToArray();
+        var answers = hosts.Select((host, index) => Answer(host, 88, (ushort)((index + 1) / 2))).ToArray();
         await udp.SendAsync(Reply(query.Buffer, 0, answers), query.RemoteEndPoint, deadline.Token);
 
         var endpoints = await pending;
@@ -46,26 +46,26 @@ internal static class DnsDiscoveryTests
         var endpoint = (IPEndPoint)udp.Client.LocalEndPoint!;
         using var listener = new TcpListener(endpoint);
         listener.Start();
-        KerberosConfiguration config = new()
+        KerberosConfiguration config = new KerberosConfiguration
         {
-            Defaults = new() { DefaultRealm = "SMB.TEST", DnsLookupKdc = true },
-            DnsResolvers = [new(endpoint.Address.ToString(), endpoint.Port)]
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = "SMB.TEST", DnsLookupKdc = true },
+            DnsResolvers = [new KerberosEndpoint(endpoint.Address.ToString(), endpoint.Port)]
         };
 
-        Task responder = RespondToKdcQueryAsync(udp, listener, deadline.Token);
-        IReadOnlyList<KerberosEndpoint> kdc = await config.GetKdcEndpointsAsync(null, tcp: true, deadline.Token);
+        var responder = RespondToKdcQueryAsync(udp, listener, deadline.Token);
+        var kdc = await config.GetKdcEndpointsAsync(null, tcp: true, deadline.Token);
         if (!kdc.SequenceEqual(new[] { new KerberosEndpoint("first.smb.test", 88), new KerberosEndpoint("second.smb.test", 1088) }))
             throw new InvalidOperationException("Kerberos DNS discovery returned unexpected SRV order.");
         await responder;
 
         await VerifyPasswordLookupAsync(config, udp, "EMPTY.SMB.TEST", 0, null, "no usable SRV records", deadline.Token);
         await VerifyPasswordLookupAsync(config, udp, "MISSING.SMB.TEST", 3, null, "DNS name does not exist", deadline.Token);
-        await VerifyPasswordLookupAsync(config, udp, "FOUND.SMB.TEST", 0, new("password.smb.test", 1464), null, deadline.Token);
+        await VerifyPasswordLookupAsync(config, udp, "FOUND.SMB.TEST", 0, new KerberosEndpoint("password.smb.test", 1464), null, deadline.Token);
         await VerifyPasswordLookupAsync(config, udp, "ERROR.SMB.TEST", 2, null, "DNS service lookup returned error 2", deadline.Token);
 
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
         var pending = config.GetPasswordEndpointsAsync("CANCEL.SMB.TEST", tcp: false, cancelled.Token).AsTask();
-        UdpReceiveResult query = await udp.ReceiveAsync(deadline.Token);
+        var query = await udp.ReceiveAsync(deadline.Token);
         if (!query.Buffer.AsSpan(12).StartsWith(WireName("_kpasswd._udp.CANCEL.SMB.TEST")))
             throw new InvalidOperationException("Unexpected query before Kerberos password discovery cancellation.");
         await cancelled.CancelAsync();
@@ -82,15 +82,15 @@ internal static class DnsDiscoveryTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var resolver = (IPEndPoint)udp.Client.LocalEndPoint!;
-        KerberosConfiguration configuration = new()
+        KerberosConfiguration configuration = new KerberosConfiguration
         {
-            Defaults = new() { DefaultRealm = "DNS.TEST.", DnsLookupKdc = true },
-            DnsResolvers = [new(resolver.Address.ToString(), resolver.Port)],
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = "DNS.TEST.", DnsLookupKdc = true },
+            DnsResolvers = [new KerberosEndpoint(resolver.Address.ToString(), resolver.Port)],
             Realms =
             [
-                new("DNS.TEST.") { Kdcs = ["ignored.test:kerberos"], PasswordServers = ["ignored.test:kpasswd"] },
-                new("DNS.TEST."),
-                new("CONFIGURED.TEST") { Kdcs = ["Configured.Test.:kerberos"] }
+                new KerberosRealmConfiguration("DNS.TEST.") { Kdcs = ["ignored.test:kerberos"], PasswordServers = ["ignored.test:kpasswd"] },
+                new KerberosRealmConfiguration("DNS.TEST."),
+                new KerberosRealmConfiguration("CONFIGURED.TEST") { Kdcs = ["Configured.Test.:kerberos"] }
             ]
         };
 
@@ -129,7 +129,7 @@ internal static class DnsDiscoveryTests
 
         async Task SendReplyAsync(string name, byte code, params byte[][] answers)
         {
-            UdpReceiveResult query = await udp.ReceiveAsync(deadline.Token);
+            var query = await udp.ReceiveAsync(deadline.Token);
             byte[] question = [.. WireName(name), 0, 33, 0, 1];
             if (!query.Buffer.AsSpan(12).SequenceEqual(question))
                 throw new InvalidOperationException($"Unexpected DNS question for {name}.");
@@ -148,7 +148,7 @@ internal static class DnsDiscoveryTests
         byte responseCode, KerberosEndpoint? expectedEndpoint, string? expectedError, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task responder = RespondToPasswordQueryAsync(udp, realm, responseCode, expectedEndpoint, stop.Token);
+        var responder = RespondToPasswordQueryAsync(udp, realm, responseCode, expectedEndpoint, stop.Token);
         try
         {
             var endpoints = await config.GetPasswordEndpointsAsync(realm + ".", tcp: false, cancellationToken);
@@ -168,7 +168,7 @@ internal static class DnsDiscoveryTests
     private static async Task RespondToPasswordQueryAsync(UdpClient udp, string realm, byte responseCode,
         KerberosEndpoint? endpoint, CancellationToken cancellationToken)
     {
-        UdpReceiveResult query = await udp.ReceiveAsync(cancellationToken);
+        var query = await udp.ReceiveAsync(cancellationToken);
         if (!query.Buffer.AsSpan(12).StartsWith(WireName($"_kpasswd._udp.{realm}")))
             throw new InvalidOperationException("Unexpected Kerberos password query name.");
         byte[][] answers = endpoint is null ? [] : [Answer(endpoint.Host, (ushort)endpoint.Port, 0)];
@@ -176,7 +176,7 @@ internal static class DnsDiscoveryTests
 
         try
         {
-            UdpReceiveResult extra = await udp.ReceiveAsync(cancellationToken);
+            var extra = await udp.ReceiveAsync(cancellationToken);
             if (extra.Buffer.AsSpan(12).StartsWith(WireName($"_kerberos-adm._udp.{realm}")))
                 await udp.SendAsync(Reply(extra.Buffer, 0, [Answer("admin.smb.test", 464, 0)]), extra.RemoteEndPoint, cancellationToken);
             throw new InvalidOperationException($"Kerberos password discovery sent an extra query for {realm}.");
@@ -186,24 +186,24 @@ internal static class DnsDiscoveryTests
 
     private static async Task RespondToKdcQueryAsync(UdpClient udp, TcpListener listener, CancellationToken cancellationToken)
     {
-        UdpReceiveResult query = await udp.ReceiveAsync(cancellationToken);
+        var query = await udp.ReceiveAsync(cancellationToken);
         if (!query.Buffer.AsSpan(12).StartsWith(WireName("_kerberos._tcp.SMB.TEST")))
             throw new InvalidOperationException("Unexpected Kerberos KDC query name.");
 
-        byte[] truncated = Reply(query.Buffer, 0, []);
+        var truncated = Reply(query.Buffer, 0, []);
         truncated[2] |= 2;
         await udp.SendAsync(truncated, query.RemoteEndPoint, cancellationToken);
-        using TcpClient tcp = await listener.AcceptTcpClientAsync(cancellationToken);
+        using var tcp = await listener.AcceptTcpClientAsync(cancellationToken);
         tcp.NoDelay = true;
-        NetworkStream stream = tcp.GetStream();
-        byte[] prefix = new byte[2];
+        var stream = tcp.GetStream();
+        var prefix = new byte[2];
         await stream.ReadExactlyAsync(prefix, cancellationToken);
-        byte[] tcpQuery = new byte[BinaryPrimitives.ReadUInt16BigEndian(prefix)];
+        var tcpQuery = new byte[BinaryPrimitives.ReadUInt16BigEndian(prefix)];
         await stream.ReadExactlyAsync(tcpQuery, cancellationToken);
         if (!tcpQuery.AsSpan().SequenceEqual(query.Buffer))
             throw new InvalidOperationException("Unexpected TCP fallback query.");
 
-        byte[] reply = Reply(query.Buffer, 0, [Answer("second.smb.test", 1088, 11), Answer("first.smb.test", 88, 10)]);
+        var reply = Reply(query.Buffer, 0, [Answer("second.smb.test", 1088, 11), Answer("first.smb.test", 88, 10)]);
         BinaryPrimitives.WriteUInt16BigEndian(prefix, (ushort)reply.Length);
         await stream.WriteAsync(prefix.AsMemory(0, 1), cancellationToken);
         await Task.Delay(15, cancellationToken);
@@ -217,8 +217,8 @@ internal static class DnsDiscoveryTests
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var local = (IPEndPoint)udp.Client.LocalEndPoint!;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task responder = RespondAsync();
-        try { await test(new(local.Address.ToString(), local.Port)); }
+        var responder = RespondAsync();
+        try { await test(new KerberosEndpoint(local.Address.ToString(), local.Port)); }
         finally
         {
             await stop.CancelAsync();
@@ -227,14 +227,14 @@ internal static class DnsDiscoveryTests
 
         async Task RespondAsync()
         {
-            byte[] question = WireName($"_kerberos._{(tcp ? "tcp" : "udp")}.{realm}");
-            byte[][] answers = endpoints.Select((endpoint, index) => Answer(endpoint.Host, (ushort)endpoint.Port, (ushort)index))
+            var question = WireName($"_kerberos._{(tcp ? "tcp" : "udp")}.{realm}");
+            var answers = endpoints.Select((endpoint, index) => Answer(endpoint.Host, (ushort)endpoint.Port, (ushort)index))
                 .ToArray();
             try
             {
                 while (!stop.IsCancellationRequested)
                 {
-                    UdpReceiveResult query = await udp.ReceiveAsync(stop.Token);
+                    var query = await udp.ReceiveAsync(stop.Token);
                     if (!query.Buffer.AsSpan(12).StartsWith(question))
                         throw new InvalidOperationException("The client used an unexpected KDC SRV query.");
                     await udp.SendAsync(Reply(query.Buffer, 0, answers), query.RemoteEndPoint, stop.Token);
@@ -255,8 +255,8 @@ internal static class DnsDiscoveryTests
 
     internal static byte[] Answer(string target, ushort port, ushort priority)
     {
-        byte[] wire = target.Length == 0 ? [0] : WireName(target);
-        byte[] header = new byte[18];
+        var wire = target.Length == 0 ? [0] : WireName(target);
+        var header = new byte[18];
         header[0] = 0xC0;
         header[1] = 0x0C;
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(2), 33);
@@ -269,8 +269,8 @@ internal static class DnsDiscoveryTests
 
     internal static byte[] WireName(string hostname)
     {
-        using MemoryStream result = new();
-        foreach (string label in hostname.Split('.'))
+        using MemoryStream result = new MemoryStream();
+        foreach (var label in hostname.Split('.'))
         {
             result.WriteByte((byte)label.Length);
             result.Write(Encoding.ASCII.GetBytes(label));

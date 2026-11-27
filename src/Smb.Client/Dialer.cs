@@ -9,7 +9,7 @@ namespace Smb.Client;
 /// <remarks>Each dial or connect call captures the current options before awaiting the connection or peer.</remarks>
 public sealed class Dialer
 {
-    private Negotiator negotiator = new();
+    private Negotiator negotiator = new Negotiator();
 
     public ushort MaxCreditBalance { get; set; }
 
@@ -45,7 +45,7 @@ public sealed class Dialer
     private async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
-        DialSettings settings = CaptureSettings();
+        var settings = CaptureSettings();
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
@@ -91,10 +91,10 @@ public sealed class Dialer
     private static Task<SmbSession> DialConnectedSocketAsync(Socket socket, DialSettings settings,
         OperationCancellation cancellation)
     {
-        EndPoint? endpoint = socket.RemoteEndPoint;
+        var endpoint = socket.RemoteEndPoint;
         if (endpoint is IPEndPoint { Address.IsIPv4MappedToIPv6: true } mapped)
             endpoint = new IPEndPoint(mapped.Address.MapToIPv4(), mapped.Port);
-        string server = endpoint?.ToString()
+        var server = endpoint?.ToString()
             ?? throw new ArgumentException("The socket must already be connected.", nameof(socket));
         return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server, settings, cancellation);
     }
@@ -117,7 +117,7 @@ public sealed class Dialer
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentException.ThrowIfNullOrEmpty(serverName);
-        DialSettings settings = CaptureSettings();
+        var settings = CaptureSettings();
         return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, settings,
             cancellation, leaveOpen);
     }
@@ -130,12 +130,12 @@ public sealed class Dialer
 
     private DialSettings CaptureSettings()
     {
-        IAuthenticationInitiator initiator = Initiator ?? throw new SmbInternalException("Initiator is empty");
-        ushort maxCredits = MaxCreditBalance;
-        Negotiator configured = negotiator;
-        Negotiator options = configured.Copy();
+        var initiator = Initiator ?? throw new SmbInternalException("Initiator is empty");
+        var maxCredits = MaxCreditBalance;
+        var configured = negotiator;
+        var options = configured.Copy();
         Negotiator.ValidateDialect(options.SpecifiedDialect);
-        return new(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes,
+        return new DialSettings(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes,
             options, configured, initiator);
     }
 
@@ -146,7 +146,7 @@ public sealed class Dialer
             useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
         try
         {
-            using NtlmInitiator? ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
+            using var ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
             await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation,
                     settings.ConfiguredNegotiator)
                 .ConfigureAwait(false);

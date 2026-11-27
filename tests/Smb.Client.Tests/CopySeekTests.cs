@@ -8,17 +8,17 @@ internal static partial class ResponseBufferTests
     {
         const int sourceEnd = 7, targetSeekStep = 10;
         const long wideTargetStart = (1L << 32) - 2;
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbSession session = await peer.EstablishSessionAsync(token);
-        SmbShare share = await peer.CompleteMountAsync(session.MountAsync("fixture", token), token);
-        SmbFile destination = await OpenCopyFileAsync(peer, share, "destination.bin", CopyDestinationId, token);
-        SmbFile source = await OpenCopyFileAsync(peer, share, "source.bin", Peer.FileId, token);
+        await using var peer = await Peer.CreateAsync(token);
+        var session = await peer.EstablishSessionAsync(token);
+        var share = await peer.CompleteMountAsync(session.MountAsync("fixture", token), token);
+        var destination = await OpenCopyFileAsync(peer, share, "destination.bin", CopyDestinationId, token);
+        var source = await OpenCopyFileAsync(peer, share, "source.bin", Peer.FileId, token);
 
-        byte[] key = new byte[28];
+        var key = new byte[28];
         key.AsSpan(0, 24).Fill(9);
-        byte[] info = new byte[24];
+        var info = new byte[24];
         Put64(info.AsSpan(8), sourceEnd);
-        byte[] counts = new byte[12];
+        var counts = new byte[12];
         Put32(counts, 1);
         Put32(counts.AsSpan(4), sourceEnd);
         Put32(counts.AsSpan(8), sourceEnd);
@@ -33,35 +33,35 @@ internal static partial class ResponseBufferTests
 
         await DisposeCopyFileAsync(peer, source, Peer.FileId, token);
         await DisposeCopyFileAsync(peer, destination, CopyDestinationId, token);
-        Task unmount = share.UnmountAsync(token);
+        var unmount = share.UnmountAsync(token);
         await peer.RespondAsync(await peer.ReceiveDisconnectAsync(token), ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
         await unmount;
-        Task logoff = session.LogoffAsync(token);
+        var logoff = session.LogoffAsync(token);
         await peer.RespondAsync(await peer.ReceiveAsync(CmdLogoff, token), ClientResponseWire.EncodeEmpty(CmdLogoff), token);
         await logoff;
 
         async Task CheckCopyAsync(Func<Task> startCopy, bool streamCopy = false, long sourceStart = 2, long targetStart = 3)
         {
-            long targetDuringLength = targetStart + targetSeekStep;
-            long targetDuringCopy = targetDuringLength + targetSeekStep;
+            var targetDuringLength = targetStart + targetSeekStep;
+            var targetDuringCopy = targetDuringLength + targetSeekStep;
             CheckCopyCount(await source.SeekAsync(sourceStart, SeekOrigin.Begin, token), sourceStart);
             CheckCopyCount(await destination.SeekAsync(targetStart, SeekOrigin.Begin, token), targetStart);
-            Task copy = startCopy();
+            var copy = startCopy();
 
-            Message resume = await peer.ReceiveAsync(CmdIoctl, token);
-            ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(resume.Body);
+            var resume = await peer.ReceiveAsync(CmdIoctl, token);
+            var request = ClientRequestWire.DecodeIoctl(resume.Body);
             if (request.ControlCode != FSCTLSrvRequestResumeKey || request.FileId != Peer.FileId)
                 throw new InvalidOperationException("Expected a resume key request on the source handle.");
             await peer.RespondAsync(resume, ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 1, null, key), token);
 
-            Message length = await peer.ReceiveAsync(CmdQueryInfo, token);
-            ClientQueryInfoRequest query = ClientRequestWire.DecodeQueryInfo(length.Body);
+            var length = await peer.ReceiveAsync(CmdQueryInfo, token);
+            var query = ClientRequestWire.DecodeQueryInfo(length.Body);
             if (query.FileId != Peer.FileId || query is not { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass })
                 throw new InvalidOperationException("Expected FileStandardInformation on the source handle.");
 
             // Both seeks are local. An unlocked handle completes the call synchronously.
-            Task<long> sourceSeek = source.SeekAsync(0, SeekOrigin.Current, token);
-            Task<long> targetSeek = destination.SeekAsync(targetSeekStep, SeekOrigin.Current, token);
+            var sourceSeek = source.SeekAsync(0, SeekOrigin.Current, token);
+            var targetSeek = destination.SeekAsync(targetSeekStep, SeekOrigin.Current, token);
             if (sourceSeek.IsCompleted)
                 throw new InvalidOperationException("The source seek completed during the length query.");
             if (targetSeek.IsCompleted == streamCopy)
@@ -70,9 +70,9 @@ internal static partial class ResponseBufferTests
                 CheckCopyCount(await targetSeek, targetDuringLength);
             await peer.RespondAsync(length, ClientResponseWire.EncodeInfo(info), token);
 
-            Message chunk = await peer.ReceiveAsync(CmdIoctl, token);
+            var chunk = await peer.ReceiveAsync(CmdIoctl, token);
             request = ClientRequestWire.DecodeIoctl(chunk.Body);
-            ReadOnlySpan<byte> input = request.Input.Span;
+            var input = request.Input.Span;
             if (request.ControlCode != FSCTLSrvCopychunk || request.FileId != CopyDestinationId ||
                 input.Length != 56 || !input[..24].SequenceEqual(key.AsSpan(0, 24)) ||
                 U32(input[24..]) != 1 || U32(input[28..]) != 0 || U64(input[32..]) != (ulong)sourceStart ||
@@ -83,7 +83,7 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException("A queued seek completed before the COPYCHUNK reply.");
             if (!streamCopy)
             {
-                Task<long> laterSeek = destination.SeekAsync(targetSeekStep, SeekOrigin.Current, token);
+                var laterSeek = destination.SeekAsync(targetSeekStep, SeekOrigin.Current, token);
                 if (!laterSeek.IsCompleted)
                     throw new InvalidOperationException("The destination seek waited for the COPYCHUNK reply.");
                 CheckCopyCount(await laterSeek, targetDuringCopy);

@@ -13,29 +13,29 @@ internal static class CredentialGobMetadataTests
     {
         var fromGo = KerberosCredentials.DecodeGoGob(fixture);
         Check(fromGo);
-        byte[] roundtrip = fromGo.EncodeGoGob();
+        var roundtrip = fromGo.EncodeGoGob();
         Check(KerberosCredentials.DecodeGoGob(roundtrip));
 
         var authored = new KerberosCredentials("fixture", "SMB.TEST");
         var rating = new GoCredentialAttribute(RatingName, AttributeType.SignedInteger, (short)-7);
         var notesType = AttributeType.Slice(NotesName, AttributeType.Interface);
         var confirmedType = AttributeType.Map(ConfirmedName, AttributeType.SignedInteger, AttributeType.String);
-        var venueType = AttributeType.Structure("Venue", new("Name", AttributeType.String),
-            new("Capacity", AttributeType.UnsignedInteger));
-        var eventType = AttributeType.Structure("Event", new("Title", AttributeType.String), new("Venue", venueType),
-            new("Slots", AttributeType.Array("[2]int16", AttributeType.SignedInteger, 2)),
-            new("Confirmed", confirmedType), new("Notes", notesType));
+        var venueType = AttributeType.Structure("Venue", new GoCredentialAttributeField("Name", AttributeType.String),
+            new GoCredentialAttributeField("Capacity", AttributeType.UnsignedInteger));
+        var eventType = AttributeType.Structure("Event", new GoCredentialAttributeField("Title", AttributeType.String), new GoCredentialAttributeField("Venue", venueType),
+            new GoCredentialAttributeField("Slots", AttributeType.Array("[2]int16", AttributeType.SignedInteger, 2)),
+            new GoCredentialAttributeField("Confirmed", confirmedType), new GoCredentialAttributeField("Notes", notesType));
 
         var slots = new object?[] { 0L, 3L };
         byte[] flags = [1, 2];
         var importedEvent = (IReadOnlyDictionary<string, object?>)fromGo.GoAttributes["event"].Value;
         var importedNotes = (IReadOnlyList<object?>)importedEvent["Notes"]!;
-        authored.SetGoAttribute("event", new(EventName, eventType, new Dictionary<string, object?>
+        authored.SetGoAttribute("event", new GoCredentialAttribute(EventName, eventType, new Dictionary<string, object?>
         {
             ["Title"] = "Workshop",
             ["Venue"] = new Dictionary<string, object?> { ["Name"] = "Room B", ["Capacity"] = 24u },
             ["Slots"] = slots,
-            ["Confirmed"] = new KeyValuePair<object?, object?>[] { new(4, "A"), new(-1, "B") },
+            ["Confirmed"] = new KeyValuePair<object?, object?>[] { new KeyValuePair<object?, object?>(4, "A"), new KeyValuePair<object?, object?>(-1, "B") },
             ["Notes"] = new object?[]
             {
                 rating,
@@ -46,7 +46,7 @@ internal static class CredentialGobMetadataTests
                 null,
                 new GoCredentialAttribute("map[string]interface {}",
                     AttributeType.Map("map[string]interface {}", AttributeType.String, AttributeType.Interface),
-                    new KeyValuePair<object?, object?>[] { new("week", new GoCredentialAttribute("int8", AttributeType.SignedInteger, (sbyte)3)) }),
+                    new KeyValuePair<object?, object?>[] { new KeyValuePair<object?, object?>("week", new GoCredentialAttribute("int8", AttributeType.SignedInteger, (sbyte)3)) }),
                 importedNotes[7]
             }
         }));
@@ -54,25 +54,25 @@ internal static class CredentialGobMetadataTests
         flags[0] = 0;
         authored.SetGoAttribute("badge", fromGo.GoAttributes["badge"]);
         authored.SetGoAttribute("rating", rating);
-        authored.SetGoAttribute("signed", new("int8", AttributeType.SignedInteger, (sbyte)-128));
-        authored.SetGoAttribute("unsigned", new("uint16", AttributeType.UnsignedInteger, ushort.MaxValue));
-        authored.SetGoAttribute("floating", new("float32", AttributeType.FloatingPoint, 1.25f));
-        authored.SetGoAttribute("position", new("complex64", AttributeType.Complex, new Complex(6, -2)));
-        authored.SetGoAttribute("unavailable", new("float64", AttributeType.FloatingPoint, double.PositiveInfinity));
-        authored.SetGoAttribute("seats", new(ConfirmedName, confirmedType, new KeyValuePair<object?, object?>[] { new(2, "East") }));
+        authored.SetGoAttribute("signed", new GoCredentialAttribute("int8", AttributeType.SignedInteger, (sbyte)-128));
+        authored.SetGoAttribute("unsigned", new GoCredentialAttribute("uint16", AttributeType.UnsignedInteger, ushort.MaxValue));
+        authored.SetGoAttribute("floating", new GoCredentialAttribute("float32", AttributeType.FloatingPoint, 1.25f));
+        authored.SetGoAttribute("position", new GoCredentialAttribute("complex64", AttributeType.Complex, new Complex(6, -2)));
+        authored.SetGoAttribute("unavailable", new GoCredentialAttribute("float64", AttributeType.FloatingPoint, double.PositiveInfinity));
+        authored.SetGoAttribute("seats", new GoCredentialAttribute(ConfirmedName, confirmedType, new KeyValuePair<object?, object?>[] { new KeyValuePair<object?, object?>(2, "East") }));
         authored.SetAttribute("items", new object?[] { null, "name", 42UL, new[] { true, false } });
         Verify("[]interface {}", KerberosCredentials.DecodeGoGob(authored.EncodeGoGob()).GoAttributes["items"].RegistrationName);
 
-        authored.SetGoAttribute("items", new(NotesName, notesType, new object?[]
+        authored.SetGoAttribute("items", new GoCredentialAttribute(NotesName, notesType, new object?[]
         {
             null, new GoCredentialAttribute("string", AttributeType.String, "name"),
             new GoCredentialAttribute("uint64", AttributeType.UnsignedInteger, 42UL),
             new GoCredentialAttribute("[]bool", AttributeType.Slice("[]bool", AttributeType.Boolean), new object?[] { true, false })
         }));
-        byte[] managed = authored.EncodeGoGob();
+        var managed = authored.EncodeGoGob();
         Check(KerberosCredentials.DecodeGoGob(managed));
 
-        KerberosCredentials json = KerberosCredentials.Decode(authored.Encode());
+        var json = KerberosCredentials.Decode(authored.Encode());
         Verify(true, System.Text.Json.JsonElement.DeepEquals(authored.Attributes["event"], json.Attributes["event"]));
         Verify(0, json.GoAttributes.Count);
 
@@ -109,7 +109,7 @@ internal static class CredentialGobMetadataTests
         Verify(new Complex(6, -2), credentials.GoAttributes["position"].Value);
         Verify(double.PositiveInfinity, credentials.GoAttributes["unavailable"].Value);
         Verify(ConfirmedName, credentials.GoAttributes["seats"].RegistrationName);
-        GoCredentialAttribute badge = credentials.GoAttributes["badge"];
+        var badge = credentials.GoAttributes["badge"];
         Verify("fixture/v1.Badge", badge.RegistrationName);
         Verify(GoCredentialAttributeKind.Opaque, badge.Type.Kind);
         Verify("v1:featured", System.Text.Encoding.UTF8.GetString(((ReadOnlyMemory<byte>)badge.Value).Span));
@@ -119,7 +119,7 @@ internal static class CredentialGobMetadataTests
         var eventTime = (GoCredentialTime)((GoCredentialAttribute)notes[7]!).Value;
         Verify(123456789, eventTime.Nanosecond);
         Verify(new DateTimeOffset(2026, 6, 17, 10, 0, 0, TimeSpan.Zero).AddTicks(1_234_567), eventTime.Timestamp!.Value);
-        GoCredentialAttribute item = credentials.GoAttributes["items"];
+        var item = credentials.GoAttributes["items"];
         Verify(NotesName, item.RegistrationName);
         Verify("uint64", ((GoCredentialAttribute)((IReadOnlyList<object?>)item.Value)[2]!).RegistrationName);
 

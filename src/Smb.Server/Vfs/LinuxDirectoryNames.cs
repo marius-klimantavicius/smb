@@ -12,11 +12,11 @@ internal static class LinuxDirectoryNames
     {
         // fdopendir takes ownership on success. Open "." with its own directory offset.
         const int closeOnExec = 0x80000;
-        int fd = OpenAt(directory, ".", closeOnExec);
+        var fd = OpenAt(directory, ".", closeOnExec);
         if (fd < 0)
             throw DirectoryError();
         using var scan = new SafeFileHandle(fd, ownsHandle: true);
-        nint stream = OpenDir(scan);
+        var stream = OpenDir(scan);
         if (stream == 0)
             throw DirectoryError();
         scan.SetHandleAsInvalid();
@@ -25,7 +25,7 @@ internal static class LinuxDirectoryNames
             while (true)
             {
                 // Linux dirent64 has two 64-bit fields, a record length, a type byte, then d_name.
-                nint record = Environment.Is64BitProcess ? ReadDir(stream) : ReadDir64(stream);
+                var record = Environment.Is64BitProcess ? ReadDir(stream) : ReadDir64(stream);
                 if (record == 0)
                 {
                     if (Marshal.GetLastPInvokeError() != 0)
@@ -33,10 +33,10 @@ internal static class LinuxDirectoryNames
                     yield break;
                 }
                 const int nameOffset = 19;
-                int capacity = (ushort)Marshal.ReadInt16(record, 16) - nameOffset;
-                byte[] bytes = new byte[capacity];
+                var capacity = (ushort)Marshal.ReadInt16(record, 16) - nameOffset;
+                var bytes = new byte[capacity];
                 Marshal.Copy(record + nameOffset, bytes, 0, capacity);
-                int length = Array.IndexOf(bytes, (byte)0);
+                var length = Array.IndexOf(bytes, (byte)0);
                 if (length < 0)
                     throw new IOException("The directory entry has no terminating name byte.");
                 if (length == 0)
@@ -50,10 +50,10 @@ internal static class LinuxDirectoryNames
 
     internal static string? ReadLink(SafeFileHandle directory, byte[] name)
     {
-        for (int capacity = 256; ; capacity = checked(capacity * 2))
+        for (var capacity = 256; ; capacity = checked(capacity * 2))
         {
-            byte[] target = new byte[capacity];
-            nint length = ReadLinkAt(directory, name, target, (nuint)target.Length);
+            var target = new byte[capacity];
+            var length = ReadLinkAt(directory, name, target, (nuint)target.Length);
             if (length < 0)
                 return null;
             if (length < capacity)

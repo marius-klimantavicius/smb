@@ -27,8 +27,8 @@ public sealed partial class SmbShare
     {
         using var scope = new CancellationScope(context, cancellationToken);
         pattern = SmbPath.NormalizePattern(pattern);
-        string sharePattern = root.Length == 0 ? pattern : root + SmbPath.PathSeparator + pattern;
-        IReadOnlyList<string>? matches = await GlobCoreAsync(root, sharePattern, scope.Context)
+        var sharePattern = root.Length == 0 ? pattern : root + SmbPath.PathSeparator + pattern;
+        var matches = await GlobCoreAsync(root, sharePattern, scope.Context)
             .ConfigureAwait(false);
         if (matches is null || root.Length == 0)
             return matches;
@@ -41,7 +41,7 @@ public sealed partial class SmbShare
         if (root.Length != 0 && pattern == root)
         {
             // Only the configured root may take part in expansion.
-            if (MatchesGlobRoot(root, out SmbBadPatternException? entryError))
+            if (MatchesGlobRoot(root, out var entryError))
                 return [root];
             if (entryError is not null && await GlobRootExistsAsync(root, cancellation).ConfigureAwait(false))
                 throw entryError;
@@ -64,7 +64,7 @@ public sealed partial class SmbShare
             }
         }
 
-        (string directory, string filePattern) = SmbPath.Split(pattern);
+        (var directory, var filePattern) = SmbPath.Split(pattern);
         directory = directory.Length switch
         {
             0 => ".",
@@ -88,7 +88,7 @@ public sealed partial class SmbShare
             return null;
 
         List<string>? matches = null;
-        foreach (string path in directories)
+        foreach (var path in directories)
             matches = await GlobDirectoryAsync(root, path, filePattern, matches, cancellation).ConfigureAwait(false);
         matches?.Sort(SmbNameComparer.Instance);
         return matches;
@@ -99,7 +99,7 @@ public sealed partial class SmbShare
         // Validate each prefix as Go's recursion does, then admit only the configured component.
         entryError = null;
         _ = SmbPath.Match(root, "");
-        (string directory, string component) = SmbPath.Split(root);
+        (var directory, var component) = SmbPath.Split(root);
         if (directory.Length > 1)
             directory = directory[..^1];
         if (SmbPath.HasMeta(directory) && !MatchesGlobRoot(directory, out entryError))
@@ -139,7 +139,7 @@ public sealed partial class SmbShare
         SmbFile file;
         try
         {
-            SmbFileStat stat = await StatCoreAsync(directory, true, cancellation).ConfigureAwait(false);
+            var stat = await StatCoreAsync(directory, true, cancellation).ConfigureAwait(false);
             if (!stat.IsDirectory)
                 return matches;
             file = await OpenFileCoreAsync(directory, SmbOpenFlags.ReadOnly, 0, cancellation).ConfigureAwait(false);
@@ -152,7 +152,7 @@ public sealed partial class SmbShare
         var entries = new List<SmbFileStat>();
         try
         {
-            string serverPattern = SmbPath.SimplifyPattern(pattern);
+            var serverPattern = SmbPath.SimplifyPattern(pattern);
             while (true)
                 entries.AddRange(await file.QueryDirectoryAsync(serverPattern, cancellation).ConfigureAwait(false));
         }
@@ -172,7 +172,7 @@ public sealed partial class SmbShare
             await file.TryCloseAsync(context).ConfigureAwait(false);
         }
 
-        foreach (SmbFileStat entry in entries)
+        foreach (var entry in entries)
         {
             if (root.Length != 0 && entry.Name.AsSpan().ContainsAny('/', SmbPath.PathSeparator))
                 continue;
@@ -190,14 +190,14 @@ public sealed partial class SmbShare
         if (!path.StartsWith(root, StringComparison.Ordinal) || path.Length <= root.Length ||
             path[root.Length] != SmbPath.PathSeparator)
             return true;
-        ReadOnlySpan<char> relative = path.AsSpan(root.Length + 1);
+        var relative = path.AsSpan(root.Length + 1);
         if (!relative.Contains("..", StringComparison.Ordinal))
             return false;
 
-        int depth = 0;
-        foreach (Range range in relative.Split(SmbPath.PathSeparator))
+        var depth = 0;
+        foreach (var range in relative.Split(SmbPath.PathSeparator))
         {
-            ReadOnlySpan<char> component = relative[range];
+            var component = relative[range];
             if (component.SequenceEqual(".."))
             {
                 if (--depth < 0)

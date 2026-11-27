@@ -23,8 +23,8 @@ static void Fails(KerberosErrorCode expected, Action test)
     throw new InvalidOperationException($"Expected Kerberos error {expected}.");
 }
 
-byte[] bytes = Fixture("authenticator");
-KerberosAuthenticator authenticator = KerberosAuthenticator.Decode(bytes);
+var bytes = Fixture("authenticator");
+var authenticator = KerberosAuthenticator.Decode(bytes);
 Equal("hftsai/extra", authenticator.Client.ToString());
 Equal("ATHENA.MIT.EDU", authenticator.Realm);
 Bytes(bytes, authenticator.Encode());
@@ -34,7 +34,7 @@ Asn1MessageFixtureTests.Run(Fixture);
 KerberosAsnLengthTests.Run();
 
 bytes = Fixture("ticket");
-Ticket ticketFixture = Ticket.Decode(bytes);
+var ticketFixture = Ticket.Decode(bytes);
 Bytes(bytes, ticketFixture.Encode());
 TicketSequenceTests.Run(ticketFixture);
 TicketValidityTests.Run(ticketFixture);
@@ -45,12 +45,12 @@ bytes = Fixture("ap-rep");
 Bytes(bytes, ApplicationReply.Decode(bytes).Encode());
 bytes = Fixture("ap-reply-part");
 Bytes(bytes, ApplicationReplyPart.Decode(bytes).Encode());
-foreach (string name in new[] { "as-request", "tgs-request" })
+foreach (var name in new[] { "as-request", "tgs-request" })
 {
     bytes = Fixture(name);
     Bytes(bytes, KdcRequest.Decode(bytes).Encode());
 }
-foreach (string name in new[] { "as-reply", "tgs-reply" })
+foreach (var name in new[] { "as-reply", "tgs-reply" })
 {
     bytes = Fixture(name);
     Bytes(bytes, KdcReply.Decode(bytes).Encode());
@@ -76,11 +76,11 @@ KerberosCredentialPartMetadataTests.Run();
 bytes = Fixture("typed-data");
 Bytes(bytes, KerberosTypedData.EncodeSequence(KerberosTypedData.DecodeSequence(bytes)));
 Bytes(Fixture("kpasswd-change-data"), new PasswordChangeData("newpassword"u8.ToArray(),
-    new(PrincipalNameType.Principal, "testuser1"), "TEST.GOKRB5").Encode());
+    new PrincipalName(PrincipalNameType.Principal, "testuser1"), "TEST.GOKRB5").Encode());
 bytes = Fixture("kpasswd-request");
 PasswordChangeRequestTests.Run(bytes);
 PasswordChangeReplyTests.Run(Fixture("kpasswd-reply"));
-foreach (string name in new[] { "enc-data-signed-kvno", "enc-data-large-kvno" })
+foreach (var name in new[] { "enc-data-signed-kvno", "enc-data-large-kvno" })
 {
     bytes = Fixture(name);
     Bytes(bytes, EncryptedData.Decode(bytes).Encode());
@@ -96,16 +96,16 @@ CredentialCacheIdentityTests.Run();
 CredentialFileCacheTests.Run(cache, Fixture("credential-zero-gob"));
 KeytabFormatTests.Run(Fixture("keytab-upstream-user"), Fixture("keytab-ktutil-user"), Fixture("keytab-ktutil-service"));
 CredentialFileReuseTests.Run(Fixture("keytab-upstream-user"), Fixture("ccache"));
-using (var cachedClient = KerberosClient.FromCredentialCache(cache, new()))
+using (var cachedClient = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration()))
     Equal("testuser1", cachedClient.Principal.ToString());
 byte[]? reencodedVersionOne = null;
-foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "legacy-formats.txt")))
+foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "legacy-formats.txt")))
 {
-    string[] pair = line.Split(' ', 2);
-    bool keytabVersionOne = pair[0].StartsWith("keytab-v1", StringComparison.Ordinal);
+    var pair = line.Split(' ', 2);
+    var keytabVersionOne = pair[0].StartsWith("keytab-v1", StringComparison.Ordinal);
     if (!BitConverter.IsLittleEndian && (keytabVersionOne || pair[0] is "ccache-v1" or "ccache-v2"))
         continue;
-    byte[] encoding = Convert.FromHexString(pair[1]);
+    var encoding = Convert.FromHexString(pair[1]);
     if (pair[0] == "keytab-v1-go-reencoded")
     {
         Bytes(encoding, reencodedVersionOne!);
@@ -121,7 +121,7 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
     }
     if (keytabVersionOne)
     {
-        Keytab legacy = Keytab.Decode(encoding);
+        var legacy = Keytab.Decode(encoding);
         Equal((byte)1, legacy.Version);
         Equal("cifs/fixture.example", legacy.Entries[0].Principal.ToString());
         Equal(257u, legacy.Entries[0].KeyVersion);
@@ -129,7 +129,7 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
     }
     else
     {
-        CredentialCache legacy = CredentialCache.Decode(encoding);
+        var legacy = CredentialCache.Decode(encoding);
         Equal((byte)(pair[0][^1] - '0'), legacy.Version);
         Equal("user", legacy.DefaultPrincipal.Principal.ToString());
         Equal("SMB.TEST", legacy.DefaultPrincipal.Realm);
@@ -138,7 +138,7 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
     }
 }
 
-KerberosCredentials credential = KerberosCredentials.DecodeGoGob(Fixture("credentials-gob"));
+var credential = KerberosCredentials.DecodeGoGob(Fixture("credentials-gob"));
 Equal("alice", credential.Username);
 Equal("Alice Fixture", credential.DisplayName);
 Equal("SMB.TEST", credential.Realm);
@@ -153,16 +153,16 @@ Equal(1000L, credential.GetActiveDirectory()!.UserID);
 Equal("S-1-5-21-1-2-3-513", credential.GetActiveDirectory()!.GroupMembershipSIDs[0]);
 credential.WithPassword("fixture-secret");
 Equal(false, credential.ToJson().Contains("fixture-secret", StringComparison.Ordinal));
-KerberosCredentials jsonCredential = KerberosCredentials.Decode(credential.Encode());
+var jsonCredential = KerberosCredentials.Decode(credential.Encode());
 Equal(false, jsonCredential.HasPassword);
 Equal(credential.SessionId, jsonCredential.SessionId);
 Equal(true, jsonCredential.IsAuthorized("enabled"));
 credential.SetAttribute("list", new[] { 3, 4, 5 });
 credential.SetAttribute("nested", new { Name = "nested", List = new[] { 7, 8 } });
-byte[] encodedCredentials = credential.EncodeGoGob();
+var encodedCredentials = credential.EncodeGoGob();
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_WRITE_GOB") is { } gobFile)
     File.WriteAllText(gobFile, Convert.ToHexString(encodedCredentials));
-KerberosCredentials gobCredential = KerberosCredentials.DecodeGoGob(encodedCredentials);
+var gobCredential = KerberosCredentials.DecodeGoGob(encodedCredentials);
 Equal(false, gobCredential.HasPassword);
 Equal(credential.SessionId, gobCredential.SessionId);
 Equal(1000L, gobCredential.GetActiveDirectory()!.UserID);
@@ -202,9 +202,9 @@ Equal(TimeSpan.FromHours(26), parsedConfig.Defaults.RenewLifetime);
 Equal("Aes256CtsHmacSha384,Aes128CtsHmacSha1", string.Join(',', parsedConfig.Defaults.GetServiceTicketTypes()));
 Equal(new KerberosEndpoint("localhost", 88), (await parsedConfig.GetKdcEndpointsAsync(null, true)).Single());
 Equal(new KerberosEndpoint("localhost", 464), (await parsedConfig.GetPasswordEndpointsAsync("EXAMPLE.TEST", true)).Single());
-var adminOnly = new KerberosConfiguration { Realms = [new("EXAMPLE.TEST") { AdminServers = ["admin.example:749"] }] };
+var adminOnly = new KerberosConfiguration { Realms = [new KerberosRealmConfiguration("EXAMPLE.TEST") { AdminServers = ["admin.example:749"] }] };
 Equal(new KerberosEndpoint("admin.example", 464), (await adminOnly.GetPasswordEndpointsAsync("EXAMPLE.TEST", true)).Single());
-string legacyConfig = configurationText.Replace("admin_server = localhost:750", "admin_server = localhost:750\n        v4_instance_convert = {\n            foo = bar\n        }");
+var legacyConfig = configurationText.Replace("admin_server = localhost:750", "admin_server = localhost:750\n        v4_instance_convert = {\n            foo = bar\n        }");
 var parsedLegacy = KerberosConfiguration.Parse(legacyConfig, out var configWarning);
 Equal(KerberosConfigurationError.UnsupportedDirective, configWarning!.Kind);
 Equal(new KerberosEndpoint("localhost", 88), (await parsedLegacy.GetKdcEndpointsAsync(null, true)).Single());
@@ -216,7 +216,7 @@ try
 catch (KerberosConfigurationException exception) when (exception.Kind == KerberosConfigurationError.Invalid)
 {
 }
-byte[] largeApplicationValue = KerberosAsn.AddApplicationTag(new byte[130], 31);
+var largeApplicationValue = KerberosAsn.AddApplicationTag(new byte[130], 31);
 Equal((130, 2), KerberosAsn.ReadLength(largeApplicationValue));
 Equal(2, KerberosAsn.GetLengthHeaderSize(KerberosAsn.AddApplicationTag(new byte[130], 1)));
 Equal(IPAddress.IPv6Loopback, HostAddress.FromIpAddress(IPAddress.IPv6Loopback).ToIpAddress());
@@ -227,7 +227,7 @@ UpstreamProtocolTypeTests.Run(Fixture);
 GssMessageTokenTests.Run();
 
 bytes = Fixture("gss-ap-req");
-SpnegoInitialToken negotiate = new([Spnego.KerberosOid], bytes);
+SpnegoInitialToken negotiate = new SpnegoInitialToken([Spnego.KerberosOid], bytes);
 var (decoded, response) = Spnego.Decode(negotiate.Encode());
 if (decoded?.MechanismToken is null || response is not null)
     throw new InvalidOperationException("Failed to decode the SPNEGO initial token.");
@@ -246,21 +246,21 @@ Bytes(negotiate.Encode(false), Spnego.DecodeNegotiationToken(negotiate.Encode(fa
 Equal(GssStatus.NoCredentials, initialContext.Verify().Status);
 Equal(GssStatus.Failure, KerberosMechanismToken.Decode(new KerberosMechanismToken(ApplicationReply.Decode(Fixture("ap-rep"))).Encode()).Verify().Status);
 var errorToken = new KerberosMechanismToken(KerberosErrorMessage.Decode(Fixture("krb-error")));
-GssContextResult errorContext = KerberosMechanismToken.Decode(errorToken.Encode()).Verify();
+var errorContext = KerberosMechanismToken.Decode(errorToken.Encode()).Verify();
 Equal(GssStatus.Unavailable, errorContext.Status);
 Equal(errorToken.Error!.Code, errorContext.ProtocolError!.Code);
 Equal(false, errorContext.IsAuthenticated);
 Equal("defective token detected: malformed", new GssContextResult(GssStatus.DefectiveToken, "malformed").ToString());
 GssHelperTests.Run();
 SpnegoNegotiationTests.Run(Fixture);
-foreach (GssMechanismName mechanism in Enum.GetValues<GssMechanismName>())
+foreach (var mechanism in Enum.GetValues<GssMechanismName>())
     Equal(mechanism, GssMechanismIdentifiers.FromOid(mechanism.ToOid())!.Value);
 Bytes(Convert.FromHexString("100000000000000000000000000000000000000030000000"),
     Spnego.AuthenticatorChecksum(GssContextFlags.Integrity | GssContextFlags.Confidentiality).Value);
 
 KeytabJsonTests.Run();
 KeytabSelectionTests.Run();
-Keytab keytab = Keytab.Decode(Fixture("pac-keytab"));
+var keytab = Keytab.Decode(Fixture("pac-keytab"));
 var (serviceKey, keyVersion) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2,
     EncryptionType.Aes256CtsHmacSha1);
 Equal(2u, keyVersion);
@@ -269,10 +269,10 @@ reencodedKeytab[5] += 4;
 Bytes(reencodedKeytab, keytab.Encode());
 PacReferenceTests.Run(Fixture, serviceKey);
 var compressedClaims = KerberosPac.DecodeClaims(Fixture("pac-claims-hpack"));
-PacDelegationInfo delegation = KerberosPac.DecodeDelegationInfo(Fixture("pac-delegation"));
+var delegation = KerberosPac.DecodeDelegationInfo(Fixture("pac-delegation"));
 Equal("HTTP/app.example", delegation.ProxyTarget);
 Equal("HTTP/a.example@SMB.TEST,HOST/b.example@SMB.TEST", string.Join(',', delegation.Services));
-PacDeviceInfo device = KerberosPac.DecodeDeviceInfo(Fixture("pac-device"));
+var device = KerberosPac.DecodeDeviceInfo(Fixture("pac-device"));
 Equal(1000u, device.UserId);
 Equal(513u, device.PrimaryGroupId);
 Equal("S-1-5-21-1-2-3", device.AccountDomainSid);
@@ -286,27 +286,27 @@ Equal(uncompressedClaim.Id, compressedClaims.Sources[0].Claims[0].Id);
 Equal(uncompressedClaim.Values[0], compressedClaims.Sources[0].Claims[0].Values[0]);
 
 PinnedCryptoTests.Run();
-foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profiles.txt")))
+foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profiles.txt")))
 {
-    string[] fields = line.Split(' ');
-    EncryptionType type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
-    byte[] expectedKey = Convert.FromHexString(fields[1]);
-    byte[] payload = Convert.FromHexString(fields[2]);
-    byte[] cipher = Convert.FromHexString(fields[3]);
-    byte[] expectedChecksum = Convert.FromHexString(fields[4]);
-    byte[] expectedIv = fields[5] == "-" ? [] : Convert.FromHexString(fields[5]);
-    EncryptionKey key = KerberosCryptography.StringToKey(type, "pássword-value", "TEST.GOKRB5testuser");
-    EncryptionProfile profile = KerberosCryptography.GetProfile(type);
+    var fields = line.Split(' ');
+    var type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
+    var expectedKey = Convert.FromHexString(fields[1]);
+    var payload = Convert.FromHexString(fields[2]);
+    var cipher = Convert.FromHexString(fields[3]);
+    var expectedChecksum = Convert.FromHexString(fields[4]);
+    var expectedIv = fields[5] == "-" ? [] : Convert.FromHexString(fields[5]);
+    var key = KerberosCryptography.StringToKey(type, "pássword-value", "TEST.GOKRB5testuser");
+    var profile = KerberosCryptography.GetProfile(type);
     Bytes(expectedKey, key.Value);
     Bytes(expectedKey, profile.StringToKey("pássword-value", "TEST.GOKRB5testuser", profile.DefaultParameters));
     Bytes(expectedChecksum, KerberosCryptography.Checksum(payload, key, 11).Value);
     var checksum = new KerberosChecksum(profile.ChecksumType, expectedChecksum);
     Equal(true, KerberosCryptography.VerifyChecksum(payload, key, 11, checksum));
     Equal(true, KerberosCryptography.VerifyChecksum(profile, payload, key, 11, checksum));
-    byte[] padded = type == EncryptionType.Des3CbcSha1 ? new byte[(payload.Length + 7) / 8 * 8] : payload;
+    var padded = type == EncryptionType.Des3CbcSha1 ? new byte[(payload.Length + 7) / 8 * 8] : payload;
     payload.CopyTo(padded, 0);
     Bytes(padded, KerberosCryptography.Decrypt(cipher, key, 11));
-    byte[] confounder = Enumerable.Repeat((byte)0xA5, profile.ConfounderSize).ToArray();
+    var confounder = Enumerable.Repeat((byte)0xA5, profile.ConfounderSize).ToArray();
     var (nextIv, encrypted) = KerberosCryptography.EncryptMessage(profile, payload, key.Value, 11, confounder);
     Bytes(expectedIv, nextIv);
     Bytes(cipher, encrypted);
@@ -314,7 +314,7 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
     Equal(7u, envelope.KeyVersion);
     Bytes(padded, KerberosCryptography.Decrypt(profile, envelope, key, 11));
     Bytes(padded, KerberosCryptography.Decrypt(KerberosCryptography.Encrypt(payload, key, 11), key, 11));
-    int ivOffset = expectedIv.Length == 0 ? 0 : cipher.AsSpan().IndexOf(expectedIv);
+    var ivOffset = expectedIv.Length == 0 ? 0 : cipher.AsSpan().IndexOf(expectedIv);
     Bytes(envelope.Cipher.AsSpan(ivOffset, expectedIv.Length), randomIv);
     byte[] plaintext = [.. confounder, .. padded];
     Equal(true, profile.VerifyIntegrity(key.Value, cipher, plaintext, 11));
@@ -325,30 +325,30 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
     Fails(KerberosErrorCode.BadIntegrity, () => KerberosCryptography.Decrypt(cipher, key, 11));
 }
 
-foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-operations.txt")))
+foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-operations.txt")))
 {
-    string[] fields = line.Split(' ');
-    EncryptionType type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
-    byte[] key = Convert.FromHexString(fields[1]);
-    byte[] label = Convert.FromHexString(fields[2]);
-    byte[] payload = Convert.FromHexString(fields[3]);
-    byte[] expectedIv = Convert.FromHexString(fields[4]);
-    byte[] expectedCiphertext = Convert.FromHexString(fields[5]);
-    byte[] expectedRandom = Convert.FromHexString(fields[6]);
-    byte[] expectedDerived = Convert.FromHexString(fields[7]);
+    var fields = line.Split(' ');
+    var type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
+    var key = Convert.FromHexString(fields[1]);
+    var label = Convert.FromHexString(fields[2]);
+    var payload = Convert.FromHexString(fields[3]);
+    var expectedIv = Convert.FromHexString(fields[4]);
+    var expectedCiphertext = Convert.FromHexString(fields[5]);
+    var expectedRandom = Convert.FromHexString(fields[6]);
+    var expectedDerived = Convert.FromHexString(fields[7]);
     var (iv, ciphertext) = KerberosCryptography.EncryptData(type, key, payload);
     Bytes(expectedIv, iv);
     Bytes(expectedCiphertext, ciphertext);
-    byte[] padded = type == EncryptionType.Des3CbcSha1 ? KerberosCryptography.ZeroPad(payload, 8) : payload;
+    var padded = type == EncryptionType.Des3CbcSha1 ? KerberosCryptography.ZeroPad(payload, 8) : payload;
     Bytes(padded, KerberosCryptography.DecryptData(type, key, ciphertext));
     Bytes(expectedRandom, KerberosCryptography.DeriveRandom(type, key, label));
     Bytes(expectedDerived, KerberosCryptography.DeriveKey(type, key, label));
 }
 
-foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "rc4-unicode.txt")))
+foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "rc4-unicode.txt")))
 {
-    string[] pair = line.Split(' ');
-    string password = Encoding.UTF8.GetString(Convert.FromHexString(pair[0]));
+    var pair = line.Split(' ');
+    var password = Encoding.UTF8.GetString(Convert.FromHexString(pair[0]));
     if (pair[1] == "error")
     {
         try
@@ -364,7 +364,7 @@ foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "R
         Bytes(Convert.FromHexString(pair[1]), KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, password, string.Empty).Value);
 }
 
-Keytab serviceKeytab = Keytab.Decode(Fixture("service-keytab"));
+var serviceKeytab = Keytab.Decode(Fixture("service-keytab"));
 KerberosServiceTests.RunBadMatch(serviceKeytab, Fixture("service-badmatch-ap-req"));
 var service = new KerberosService(serviceKeytab);
 Fails(KerberosErrorCode.MessageType, () => service.Accept(new byte[] { 0xFF }));
@@ -372,7 +372,7 @@ Fails(KerberosErrorCode.NoKey, () => service.Accept(Fixture("gss-ap-req")));
 var replay = new KerberosReplayCache();
 var application = PrincipalName.Parse("HTTP/service.fixture").Name;
 var unique = KerberosAuthenticator.Decode(KerberosAuthenticator.Create("SMB.TEST", PrincipalName.Parse("replay-fixture").Name).Encode());
-int acceptedCount = 0;
+var acceptedCount = 0;
 Parallel.For(0, 64, _ =>
 {
     if (!replay.IsReplay(application, unique))
@@ -401,12 +401,12 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     static string Setting(string name) => Environment.GetEnvironmentVariable(name)
         ?? throw new InvalidOperationException($"Missing integration setting {name}.");
 
-    string realm = Setting("KERBEROS_TEST_REALM");
-    string username = Setting("KERBEROS_TEST_USERNAME");
-    string password = Setting("KERBEROS_TEST_PASSWORD");
-    string spn = Setting("KERBEROS_TEST_SERVICE");
-    string? passwordEndpoint = Environment.GetEnvironmentVariable("KERBEROS_TEST_KPASSWD");
-    bool udp = Environment.GetEnvironmentVariable("KERBEROS_TEST_UDP") == "1";
+    var realm = Setting("KERBEROS_TEST_REALM");
+    var username = Setting("KERBEROS_TEST_USERNAME");
+    var password = Setting("KERBEROS_TEST_PASSWORD");
+    var spn = Setting("KERBEROS_TEST_SERVICE");
+    var passwordEndpoint = Environment.GetEnvironmentVariable("KERBEROS_TEST_KPASSWD");
+    var udp = Environment.GetEnvironmentVariable("KERBEROS_TEST_UDP") == "1";
     var configuration = KerberosConfiguration.Parse($$"""
         [libdefaults]
         default_realm = {{realm}}
@@ -418,9 +418,9 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
         }
         """);
     using var client = KerberosClient.WithPassword(username, realm, password, configuration);
-    bool expectPac = Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PAC") == "1";
-    Keytab acceptorKeytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
-    var acceptor = new KerberosService(acceptorKeytab, new() { RequireValidPac = expectPac });
+    var expectPac = Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PAC") == "1";
+    var acceptorKeytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
+    var acceptor = new KerberosService(acceptorKeytab, new KerberosServiceOptions { RequireValidPac = expectPac });
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_LOG_ORACLE") is { } clientLogOracle)
         await ClientLifecycleTests.CompareLiveLogsAsync(username, realm, password, spn, configuration, acceptor, clientLogOracle);
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_SERVICE_METADATA_ORACLE") is { } oracle)
@@ -428,7 +428,7 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
             Setting("KERBEROS_TEST_SERVICE_KEYTAB"), expectPac);
     await client.LoginAsync();
     var first = await client.CreateSpnegoTokenAsync(spn);
-    KerberosAcceptance accepted = acceptor.Accept(first.Token);
+    var accepted = acceptor.Accept(first.Token);
     Equal(username, accepted.Username);
     Equal(realm, accepted.Realm);
     Bytes(first.SessionKey.Value, accepted.SessionKey);
@@ -467,46 +467,46 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     using var reservePort = new TcpListener(IPAddress.Loopback, 0);
     reservePort.Start();
-    int port = ((IPEndPoint)reservePort.LocalEndpoint).Port;
+    var port = ((IPEndPoint)reservePort.LocalEndpoint).Port;
     reservePort.Stop();
-    Uri address = new($"http://127.0.0.1:{port}/");
-    using HttpListener listener = new();
+    Uri address = new Uri($"http://127.0.0.1:{port}/");
+    using HttpListener listener = new HttpListener();
     listener.Prefixes.Add(address.AbsoluteUri);
     listener.Start();
-    Task httpServer = Task.Run(async () =>
+    var httpServer = Task.Run(async () =>
     {
-        for (int i = 0; i < 2; i++)
+        for (var i = 0; i < 2; i++)
         {
-            HttpListenerContext request = await listener.GetContextAsync().WaitAsync(deadline.Token);
-            using HttpListenerResponse response = request.Response;
+            var request = await listener.GetContextAsync().WaitAsync(deadline.Token);
+            using var response = request.Response;
             await KerberosHttp.AuthenticateAsync(request, acceptor, async (_, identity, token) =>
             {
-                byte[] value = Encoding.UTF8.GetBytes(identity.Username);
+                var value = Encoding.UTF8.GetBytes(identity.Username);
                 response.ContentLength64 = value.Length;
                 await response.OutputStream.WriteAsync(value, token);
             }, cancellationToken: deadline.Token);
         }
     }, deadline.Token);
     using var http = new KerberosHttpClient(client, spn);
-    using HttpResponseMessage authenticated = await http.GetAsync(address, deadline.Token);
+    using var authenticated = await http.GetAsync(address, deadline.Token);
     Equal(HttpStatusCode.OK, authenticated.StatusCode);
     Equal(username, await authenticated.Content.ReadAsStringAsync(deadline.Token));
     await httpServer;
     await KerberosServiceTests.RunLiveAsync(client, acceptorKeytab, spn, username, realm);
     await KerberosHttpTests.RunLiveAsync(client, acceptor, acceptorKeytab, spn, username);
-    string basicHeader = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
+    var basicHeader = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}"));
     var basic = new KerberosBasicAuthenticator(basicHeader, spn, configuration, acceptor);
     Equal("Kerberos Basic", basic.Mechanism);
-    KerberosIdentity basicIdentity = await basic.AuthenticateAsync();
+    var basicIdentity = await basic.AuthenticateAsync();
     Equal(username, basicIdentity.Username);
     Equal(realm, basicIdentity.Realm);
     Equal(true, basicIdentity.Credentials?.Authenticated == true);
 
     if (passwordEndpoint is not null)
     {
-        string account = Setting("KERBEROS_TEST_KPASSWD_USERNAME");
-        string original = Setting("KERBEROS_TEST_KPASSWD_PASSWORD");
-        string replacement = Setting("KERBEROS_TEST_KPASSWD_REPLACEMENT");
+        var account = Setting("KERBEROS_TEST_KPASSWD_USERNAME");
+        var original = Setting("KERBEROS_TEST_KPASSWD_PASSWORD");
+        var replacement = Setting("KERBEROS_TEST_KPASSWD_REPLACEMENT");
         using var changing = KerberosClient.WithPassword(account, realm, original, configuration);
         Equal(PasswordChangeStatus.Success, (await changing.ChangePasswordAsync(replacement)).Status);
         try
@@ -529,8 +529,8 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     }
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_U2U") == "1")
     {
-        Ticket verifyingTicket = await client.GetTicketGrantingTicketAsync();
-        KerberosServiceTicket userTicket = await client.GetUserToUserTicketAsync(username, verifyingTicket);
+        var verifyingTicket = await client.GetTicketGrantingTicketAsync();
+        var userTicket = await client.GetUserToUserTicketAsync(username, verifyingTicket);
         Equal(username, userTicket.Ticket.Service.ToString());
         Equal(realm, userTicket.Ticket.Realm);
         Console.WriteLine("Kerberos user-to-user ticket acquisition passed.");
@@ -571,7 +571,7 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_PROFILE_KDC") is { } profi
 
 if (Environment.GetEnvironmentVariable("KERBEROS_TEST_EXCHANGE_METADATA") is { } exchangeMetadataReference)
 {
-    string metadataKdc = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_LATEST_TCP")
+    var metadataKdc = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_LATEST_TCP")
         ?? throw new InvalidOperationException("Missing the MIT fixture endpoint for the exchange metadata comparison.");
     await ExchangeMetadataTests.RunAsync(metadataKdc, exchangeMetadataReference);
 }
@@ -586,7 +586,7 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_TCP") is { } cli
 {
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_KEYTAB") is { } clientAdKeytab)
     {
-        string realm = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_REALM")
+        var realm = Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_AD_REALM")
             ?? throw new InvalidOperationException("Missing AD fixture realm.");
         await ClientAdInteropTests.VerifyExemptLoginAsync(clientAdEndpoint, realm, clientAdKeytab);
     }

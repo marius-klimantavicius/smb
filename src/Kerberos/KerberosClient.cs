@@ -83,16 +83,16 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     private readonly KerberosClientOptions options;
     private Keytab? keytab;
     private string? password;
-    private readonly SemaphoreSlim gate = new(1);
-    private readonly Dictionary<string, AcquiredTicket> sessions = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, CachedServiceTicket> tickets = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, EncryptionTypeInfo> preauthentication = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, DateTimeOffset> pendingRenewals = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim gate = new SemaphoreSlim(1);
+    private readonly Dictionary<string, AcquiredTicket> sessions = new Dictionary<string, AcquiredTicket>(StringComparer.Ordinal);
+    private readonly Dictionary<string, CachedServiceTicket> tickets = new Dictionary<string, CachedServiceTicket>(StringComparer.Ordinal);
+    private readonly Dictionary<string, EncryptionTypeInfo> preauthentication = new Dictionary<string, EncryptionTypeInfo>(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> pendingRenewals = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
     private List<ClientLogEntry>? pendingLogs;
-    private readonly CancellationTokenSource lifetime = new();
+    private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
     private readonly CancellationToken lifetimeToken;
     private readonly ITimer? renewalTimer;
-    private readonly TaskCompletionSource shutdownComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource shutdownComplete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     private int shutdownStarted;
     private bool disposed;
 
@@ -120,7 +120,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     private void RecordLog(string format, string value, DateTimeOffset? endTime = null)
     {
         if (options.Logger is not null)
-            (pendingLogs ??= []).Add(new(format, value, endTime));
+            (pendingLogs ??= []).Add(new ClientLogEntry(format, value, endTime));
     }
 
     private List<ClientLogEntry>? ReleaseGateWithLogs()
@@ -166,7 +166,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         diagnosticIdentity = identity;
         this.fromCredentialCache = fromCredentialCache;
         this.configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        this.options = options ?? new();
+        this.options = options ?? new KerberosClientOptions();
         this.password = password;
         this.keytab = keytab;
         lifetimeToken = lifetime.Token;
@@ -179,31 +179,31 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     }
 
     public static KerberosClient WithPassword(string username, string realm, string password,
-        KerberosConfiguration configuration, KerberosClientOptions? options = null)
-        => new(new(username, realm), configuration, options, password, null);
+        KerberosConfiguration configuration, KerberosClientOptions? options = null) =>
+        new KerberosClient(new KerberosCredentials(username, realm), configuration, options, password, null);
 
     public static KerberosClient WithKeytab(string username, string realm, Keytab keytab,
-        KerberosConfiguration configuration, KerberosClientOptions? options = null)
-        => new(new(username, realm), configuration, options, null, keytab);
+        KerberosConfiguration configuration, KerberosClientOptions? options = null) =>
+        new KerberosClient(new KerberosCredentials(username, realm), configuration, options, null, keytab);
 
     public static KerberosClient WithCredentials(KerberosCredentials credentials, KerberosConfiguration configuration,
         KerberosClientOptions? options = null)
     {
-        (string? password, Keytab? keytab) = credentials.Secret;
-        return new(CopyDiagnosticIdentity(credentials), configuration, options, password, keytab);
+        (var password, var keytab) = credentials.Secret;
+        return new KerberosClient(CopyDiagnosticIdentity(credentials), configuration, options, password, keytab);
     }
 
     public static KerberosClient FromCredentialCache(CredentialCache cache, KerberosConfiguration configuration,
         KerberosClientOptions? options = null)
     {
-        RealmPrincipal principal = cache.DefaultPrincipal;
+        var principal = cache.DefaultPrincipal;
         var client = new KerberosClient(cache.GetClientCredentials(), configuration, options, null, null, fromCredentialCache: true);
-        CredentialCacheEntry entry = cache.GetEntry(TgtPrincipal(principal.Realm))
+        var entry = cache.GetEntry(TgtPrincipal(principal.Realm))
             ?? throw new KerberosException(KerberosErrorCode.NoKey, "No ticket-granting ticket exists in the credential cache.");
-        client.sessions[principal.Realm] = new(FromCacheEntry(entry), null);
-        foreach (CredentialCacheEntry credential in cache.GetEntries())
+        client.sessions[principal.Realm] = new AcquiredTicket(FromCacheEntry(entry), null);
+        foreach (var credential in cache.GetEntries())
         {
-            KerberosServiceTicket ticket = FromCacheEntry(credential);
+            var ticket = FromCacheEntry(credential);
             client.StoreServiceTicket(ticket, ticket.Ticket.Realm, ticket.StartTime, logInsert: false);
         }
         return client;
@@ -252,7 +252,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            KerberosConfiguration configuration = Config;
+            var configuration = Config;
             EnsureExchangeConfiguration(configuration);
             if (!HasLongTermCredentials)
             {
@@ -261,7 +261,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 return;
             }
 
-            AcquiredTicket session = await AuthenticateAsync(configuration, CreateAsRequest(configuration), cancellationToken)
+            var session = await AuthenticateAsync(configuration, CreateAsRequest(configuration), cancellationToken)
                 .ConfigureAwait(false);
             StoreSession(Realm, session);
         }
@@ -291,12 +291,12 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            KerberosConfiguration configuration = Config;
+            var configuration = Config;
             EnsureExchangeConfiguration(configuration);
-            string realm = request.Body.Realm;
+            var realm = request.Body.Realm;
             var (exchange, acquired) = await ExchangeAuthenticationAsync(configuration, request, kdcRealm ?? realm, operation.Token,
                 captureMetadata: true).ConfigureAwait(false);
-            KerberosServiceTicket ticket = acquired.Ticket;
+            var ticket = acquired.Ticket;
             if (ticket.Ticket.Service.Matches(TgtPrincipal(realm)))
                 StoreSession(realm, acquired);
             else
@@ -319,10 +319,10 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            string realm = kdcRealm ?? request.Body.Realm;
-            PrincipalName service = request.Body.Service!;
-            bool isTgt = service.Matches(TgtPrincipal(realm));
-            bool renewal = request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
+            var realm = kdcRealm ?? request.Body.Realm;
+            var service = request.Body.Service!;
+            var isTgt = service.Matches(TgtPrincipal(realm));
+            var renewal = request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
             KerberosServiceTicket session;
             if (renewal && !isTgt)
             {
@@ -348,8 +348,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     public Task<KdcExchangeResult> GenerateAndExchangeTgsAsync(PrincipalName service, string realm, bool renewal = false,
         CancellationToken cancellationToken = default)
     {
-        KerberosConfiguration configuration = Config;
-        KdcRequest request = CreateTgsRequestTemplate(configuration, service, realm, renewal);
+        var configuration = Config;
+        var request = CreateTgsRequestTemplate(configuration, service, realm, renewal);
         return TgsExchangeAsync(configuration, request, kdcRealm: null, cancellationToken);
     }
 
@@ -371,7 +371,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         if (request.Type != type || request.Version != 5)
             throw new ArgumentException("Expected a Kerberos 5 request for this exchange type.", nameof(request));
         request = KdcRequest.Decode(request.Encode()) with { Renewal = request.Renewal };
-        KdcRequestBody body = request.Body;
+        var body = request.Body;
         if (string.IsNullOrWhiteSpace(body.Realm) || body.Service is null ||
             (body.Client is not null ? !body.Client.Matches(Principal) : type == KdcRequestType.Authentication))
             throw new ArgumentException("The request must specify a realm and service for this client principal.", nameof(request));
@@ -404,7 +404,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(servicePrincipal);
         ArgumentException.ThrowIfNullOrWhiteSpace(realm);
-        return GetServiceTicketCoreAsync(new(PrincipalNameType.Principal, servicePrincipal), realm, cancellationToken);
+        return GetServiceTicketCoreAsync(new PrincipalName(PrincipalNameType.Principal, servicePrincipal), realm, cancellationToken);
     }
 
     private async Task<KerberosServiceTicket> GetServiceTicketCoreAsync(PrincipalName service, string? realm,
@@ -416,15 +416,15 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            KerberosConfiguration configuration = Config;
+            var configuration = Config;
             realm ??= ResolveServiceRealm(configuration, service);
             if (await FindCachedTicketAsync(configuration, service.ToString(), cancellationToken, realm).ConfigureAwait(false) is { } cached)
                 return Copy(cached);
 
-            KerberosServiceTicket session = await GetSessionAsync(configuration, realm, cancellationToken).ConfigureAwait(false);
+            var session = await GetSessionAsync(configuration, realm, cancellationToken).ConfigureAwait(false);
             var acquired = await RequestServiceAsync(configuration, service, realm, session,
                 renewal: false, cancellationToken).ConfigureAwait(false);
-            KerberosServiceTicket ticket = acquired.Ticket;
+            var ticket = acquired.Ticket;
             StoreServiceTicket(ticket, realm, acquired.StartTime);
             return Copy(ticket);
         }
@@ -451,8 +451,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         if (!tickets.TryGetValue(servicePrincipal, out var entry) ||
             (lookupRealm is not null && entry.LookupRealm != lookupRealm))
             return null;
-        KerberosServiceTicket cached = entry.Ticket;
-        DateTimeOffset now = Now;
+        var cached = entry.Ticket;
+        var now = Now;
         if (now > cached.StartTime && now < cached.EndTime)
         {
             RecordLog("ticket received from cache for {0}", servicePrincipal);
@@ -484,11 +484,11 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            KerberosConfiguration configuration = Config;
+            var configuration = Config;
             var (service, realm) = PrincipalName.Parse(servicePrincipal);
             if (realm.Length == 0)
                 realm = ResolveServiceRealm(configuration, service);
-            KerberosServiceTicket session = await GetSessionAsync(configuration, realm, cancellationToken).ConfigureAwait(false);
+            var session = await GetSessionAsync(configuration, realm, cancellationToken).ConfigureAwait(false);
             var acquired = await RequestServiceAsync(configuration, service, realm, session, renewal: false, cancellationToken,
                 verifyingTicketGrantingTicket).ConfigureAwait(false);
             return acquired.Ticket;
@@ -511,7 +511,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private string ResolveServiceRealm(KerberosConfiguration configuration, PrincipalName service)
     {
-        string realm = configuration.ResolveRealm(service.Components[^1]);
+        var realm = configuration.ResolveRealm(service.Components[^1]);
         return realm.Length == 0 ? Realm : realm;
     }
 
@@ -521,27 +521,27 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     {
         var (mechanism, key, authenticator) = await CreateApplicationContextAsync(servicePrincipal, flags, useSubkey,
             cancellationToken).ConfigureAwait(false);
-        byte[] token = wrapSpnego ? SpnegoInitialToken.FromKerberos(mechanism).Encode() : mechanism.Encode();
-        return new(token, key, authenticator);
+        var token = wrapSpnego ? SpnegoInitialToken.FromKerberos(mechanism).Encode() : mechanism.Encode();
+        return new KerberosClientContext(token, key, authenticator);
     }
 
     internal async Task<(KerberosMechanismToken Token, EncryptionKey Key, KerberosAuthenticator Authenticator)>
         CreateApplicationContextAsync(string servicePrincipal, GssContextFlags flags, bool useSubkey, CancellationToken cancellationToken)
     {
         var (name, realm) = PrincipalName.Parse(servicePrincipal);
-        KerberosServiceTicket service = await GetServiceTicketCoreAsync(name, realm.Length == 0 ? null : realm, cancellationToken)
+        var service = await GetServiceTicketCoreAsync(name, realm.Length == 0 ? null : realm, cancellationToken)
             .ConfigureAwait(false);
-        KerberosAuthenticator authenticator = KerberosAuthenticator.Create(service.ClientRealm, service.Client, options.TimeProvider) with
+        var authenticator = KerberosAuthenticator.Create(service.ClientRealm, service.Client, options.TimeProvider) with
         {
             Checksum = Spnego.AuthenticatorChecksum(flags),
             Subkey = useSubkey ? KerberosCryptography.GenerateKey(service.SessionKey.Type) : null
         };
         var appOptions = default(KerberosFlags).With(2, flags.HasFlag(GssContextFlags.Mutual));
-        ApplicationRequest request = ApplicationRequest.Create(service.Ticket, service.SessionKey, authenticator, appOptions);
-        EncryptionKey key = authenticator.Subkey ?? service.SessionKey;
+        var request = ApplicationRequest.Create(service.Ticket, service.SessionKey, authenticator, appOptions);
+        var key = authenticator.Subkey ?? service.SessionKey;
         if (authenticator.Subkey is not null)
             CryptographicOperations.ZeroMemory(service.SessionKey.Value);
-        return (new(request), key, authenticator);
+        return (new KerberosMechanismToken(request), key, authenticator);
     }
 
     /// <summary>Removes the cached service ticket with the exact issued SPN.</summary>
@@ -575,7 +575,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            DateTimeOffset now = Now;
+            var now = Now;
             if (tickets.TryGetValue(servicePrincipal, out var cached) && now > cached.Ticket.StartTime && now < cached.Ticket.EndTime)
             {
                 ticket = Copy(cached.Ticket);
@@ -611,12 +611,11 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         finally { gate.Release(); }
     }
 
-    private KerberosServiceCacheMetadata CopyServiceCacheMetadata()
-        => new(tickets.Select(pair =>
+    private KerberosServiceCacheMetadata CopyServiceCacheMetadata() =>
+        new KerberosServiceCacheMetadata(tickets.Select(pair =>
         {
-            KerberosServiceTicket ticket = pair.Value.Ticket;
-            return KeyValuePair.Create(pair.Key, new KerberosServiceCacheEntry(pair.Key,
-                ticket.AuthTime, pair.Value.EncodedStartTime.GetValueOrDefault(), ticket.EndTime, ticket.RenewUntil));
+            var ticket = pair.Value.Ticket;
+            return KeyValuePair.Create(pair.Key, new KerberosServiceCacheEntry(pair.Key, ticket.AuthTime, pair.Value.EncodedStartTime.GetValueOrDefault(), ticket.EndTime, ticket.RenewUntil));
         }));
 
     public void WriteDiagnostics(TextWriter writer)
@@ -642,8 +641,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     }
 
-    private static KerberosTicketTimes Describe(KerberosServiceTicket ticket) => new(ticket.Ticket.Realm, ticket.Ticket.Service.ToString(),
-        ticket.AuthTime, ticket.StartTime, ticket.EndTime, ticket.RenewUntil);
+    private static KerberosTicketTimes Describe(KerberosServiceTicket ticket) => new KerberosTicketTimes(ticket.Ticket.Realm, ticket.Ticket.Service.ToString(), ticket.AuthTime, ticket.StartTime, ticket.EndTime, ticket.RenewUntil);
 
     /// <summary>Changes the client's password and returns the successful server result.</summary>
     /// <exception cref="KerberosPasswordChangeException">The authenticated reply reports a nonzero password change status.</exception>
@@ -656,24 +654,24 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            KerberosConfiguration configuration = Config;
-            KdcRequest asRequest = CreateAsRequest(configuration, KdcRequest.CreatePasswordChangeService());
+            var configuration = Config;
+            var asRequest = CreateAsRequest(configuration, KdcRequest.CreatePasswordChangeService());
             var acquired = await AuthenticateAsync(configuration, asRequest, cancellationToken).ConfigureAwait(false);
-            KerberosServiceTicket service = acquired.Ticket;
+            var service = acquired.Ticket;
             EncryptionKey? subkey = null;
             try
             {
                 (var request, subkey) = PasswordChangeRequest.Create(Principal, Realm,
                     newPassword, service.Ticket, service.SessionKey, options.TimeProvider);
-                byte[] encoded = request.Encode();
-                int udpLimit = configuration.Defaults.UdpPreferenceLimit;
-                bool tcp = udpLimit == 1 || encoded.Length > udpLimit;
-                KdcTransport passwordTransport = options.Transport as KdcTransport ?? new(configuration);
-                byte[] replyBytes = await passwordTransport.ExchangePasswordAsync(Realm, encoded, tcp, cancellationToken).ConfigureAwait(false);
-                PasswordChangeReply reply = PasswordChangeReply.Decode(replyBytes);
+                var encoded = request.Encode();
+                var udpLimit = configuration.Defaults.UdpPreferenceLimit;
+                var tcp = udpLimit == 1 || encoded.Length > udpLimit;
+                var passwordTransport = options.Transport as KdcTransport ?? new KdcTransport(configuration);
+                var replyBytes = await passwordTransport.ExchangePasswordAsync(Realm, encoded, tcp, cancellationToken).ConfigureAwait(false);
+                var reply = PasswordChangeReply.Decode(replyBytes);
                 if (reply.Error is not null)
                     throw reply.Error.ToException();
-                PasswordChangeResult result = reply.ReadResult(subkey);
+                var result = reply.ReadResult(subkey);
                 if (result.Status != PasswordChangeStatus.Success)
                     throw new KerberosPasswordChangeException(result);
 
@@ -696,9 +694,9 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     {
         if (sessions.TryGetValue(realm, out var existing))
         {
-            KerberosServiceTicket session = existing.Ticket;
-            DateTimeOffset now = Now;
-            TimeSpan minimumRemaining = (session.EndTime - session.AuthTime) / 6;
+            var session = existing.Ticket;
+            var now = Now;
+            var minimumRemaining = (session.EndTime - session.AuthTime) / 6;
             if (session.EndTime - now > minimumRemaining)
                 return session;
             if (session.RenewUntil > now || HasLongTermCredentials || realm != Realm)
@@ -738,7 +736,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         }
         else
         {
-            KerberosServiceTicket local = await GetSessionAsync(configuration, Realm, cancellationToken).ConfigureAwait(false);
+            var local = await GetSessionAsync(configuration, Realm, cancellationToken).ConfigureAwait(false);
             newSession = await RequestServiceAsync(configuration, TgtPrincipal(realm), Realm, local, renewal: false, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -762,11 +760,11 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     {
         if (renewalTimer is null)
             return;
-        DateTimeOffset now = Now;
-        TimeSpan remaining = ticket.EndTime - now;
+        var now = Now;
+        var remaining = ticket.EndTime - now;
         if (remaining > TimeSpan.Zero)
         {
-            TimeSpan delay = remaining / 6 * 5;
+            var delay = remaining / 6 * 5;
             if (isRetry && delay < TimeSpan.FromSeconds(1))
                 delay = TimeSpan.FromSeconds(1);
             pendingRenewals[realm] = now.Add(delay);
@@ -779,7 +777,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     {
         if (renewalTimer is null || lifetimeToken.IsCancellationRequested)
             return;
-        TimeSpan delay = Timeout.InfiniteTimeSpan;
+        var delay = Timeout.InfiniteTimeSpan;
         if (pendingRenewals.Count != 0)
         {
             delay = pendingRenewals.Values.Min() - Now;
@@ -800,17 +798,17 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             await gate.WaitAsync(lifetimeToken).ConfigureAwait(false);
             try
             {
-                DateTimeOffset now = Now;
-                KerberosConfiguration configuration = Config;
-                string[] due = pendingRenewals.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray();
-                foreach (string realm in due)
+                var now = Now;
+                var configuration = Config;
+                var due = pendingRenewals.Where(pair => pair.Value <= now).Select(pair => pair.Key).ToArray();
+                foreach (var realm in due)
                 {
                     if (!sessions.TryGetValue(realm, out var existing))
                     {
                         pendingRenewals.Remove(realm);
                         continue;
                     }
-                    KerberosServiceTicket session = existing.Ticket;
+                    var session = existing.Ticket;
                     try { await RefreshSessionAsync(configuration, realm, session, lifetimeToken).ConfigureAwait(false); }
                     catch (Exception exception) when (exception is not OperationCanceledException || !lifetimeToken.IsCancellationRequested)
                     {
@@ -848,29 +846,29 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         KerberosConfiguration configuration, KdcRequest request, string currentKdcRealm, CancellationToken cancellationToken,
         bool captureMetadata = false)
     {
-        string realm = request.Body.Realm;
+        var realm = request.Body.Realm;
         var data = request.Preauthentication.ToList();
         if (!options.DisablePaFxFast)
-            data.Add(new(PA_REQ_ENC_PA_REP, []));
+            data.Add(new PreauthenticationData(PA_REQ_ENC_PA_REP, []));
 
-        preauthentication.TryGetValue(realm, out EncryptionTypeInfo? hint);
+        preauthentication.TryGetValue(realm, out var hint);
         if (!PreauthenticationData.ContainsType(data, PA_ENC_TIMESTAMP))
         {
             if (hint is not null)
                 data.Add(CreateTimestamp(realm, hint));
             else if (options.AssumePreauthentication)
             {
-                EncryptionType type = (EncryptionType)configuration.Defaults.PreferredPreauthenticationTypes.FirstOrDefault();
-                data.Add(CreateTimestamp(realm, new(type, null, null)));
+                var type = (EncryptionType)configuration.Defaults.PreferredPreauthenticationTypes.FirstOrDefault();
+                data.Add(CreateTimestamp(realm, new EncryptionTypeInfo(type, null, null)));
             }
         }
 
         if (data.Count > 0)
             request = request with { Preauthentication = data.ToArray() };
 
-        IKdcTransport transport = options.Transport ?? new KdcTransport(configuration);
+        var transport = options.Transport ?? new KdcTransport(configuration);
         KdcReply? reply = null;
-        for (int referral = 0; referral <= MaximumReferrals; referral++)
+        for (var referral = 0; referral <= MaximumReferrals; referral++)
         {
             try
             {
@@ -886,10 +884,10 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 preauthentication[realm] = hint;
                 data.RemoveAll(element => element.Type == PA_ENC_TIMESTAMP);
                 if (!options.DisablePaFxFast)
-                    data.Add(new(PA_REQ_ENC_PA_REP, []));
-                byte[]? cookie = methods.FirstOrDefault(method => method.Type == PA_FX_COOKIE)?.Value;
+                    data.Add(new PreauthenticationData(PA_REQ_ENC_PA_REP, []));
+                var cookie = methods.FirstOrDefault(method => method.Type == PA_FX_COOKIE)?.Value;
                 if (cookie is not null)
-                    data.Add(new(PA_FX_COOKIE, cookie));
+                    data.Add(new PreauthenticationData(PA_FX_COOKIE, cookie));
                 data.Add(CreateTimestamp(realm, hint));
                 request = request with { Preauthentication = data.ToArray() };
                 reply = await SendAsync(transport, currentKdcRealm, request, cancellationToken).ConfigureAwait(false);
@@ -903,14 +901,14 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
         if (reply is null)
             throw new KerberosException(KerberosErrorCode.WrongRealm, "KDC authentication referral limit reached.");
-        AcquiredTicket acquired = VerifyAuthenticationReply(configuration, request, reply, hint, captureMetadata, out var metadata);
-        return (new(request, reply) { ReplyMetadata = metadata }, acquired);
+        var acquired = VerifyAuthenticationReply(configuration, request, reply, hint, captureMetadata, out var metadata);
+        return (new KdcExchangeResult(request, reply) { ReplyMetadata = metadata }, acquired);
     }
 
     private async Task<AcquiredTicket> RequestServiceAsync(KerberosConfiguration configuration, PrincipalName service, string realm,
         KerberosServiceTicket grantingTicket, bool renewal, CancellationToken cancellationToken, Ticket? verifyingTicket = null)
     {
-        KdcRequest request = CreateTgsRequestTemplate(configuration, service, realm, renewal, verifyingTicket);
+        var request = CreateTgsRequestTemplate(configuration, service, realm, renewal, verifyingTicket);
         var (_, ticket) = await ExchangeTicketAsync(configuration, request, realm, grantingTicket, cancellationToken)
             .ConfigureAwait(false);
         return ticket;
@@ -920,16 +918,16 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         KerberosConfiguration configuration, KdcRequest template, string realm, KerberosServiceTicket grantingTicket,
         CancellationToken cancellationToken, bool captureMetadata = false)
     {
-        IKdcTransport transport = options.Transport ?? new KdcTransport(configuration);
-        PrincipalName service = template.Body.Service!;
-        for (int referral = 0; referral <= MaximumReferrals; referral++)
+        var transport = options.Transport ?? new KdcTransport(configuration);
+        var service = template.Body.Service!;
+        for (var referral = 0; referral <= MaximumReferrals; referral++)
         {
-            KdcRequestBody body = template.Body;
-            KdcRequest request = template.WithTgsPreauthentication(Principal, grantingTicket.Ticket,
+            var body = template.Body;
+            var request = template.WithTgsPreauthentication(Principal, grantingTicket.Ticket,
                 grantingTicket.SessionKey, options.TimeProvider);
 
-            KdcReply reply = await SendAsync(transport, realm, request, cancellationToken).ConfigureAwait(false);
-            KdcReplyPart part = reply.DecryptTgsReplyPart(grantingTicket.SessionKey);
+            var reply = await SendAsync(transport, realm, request, cancellationToken).ConfigureAwait(false);
+            var part = reply.DecryptTgsReplyPart(grantingTicket.SessionKey);
             AcquiredTicket acquired;
             IReadOnlyList<string> components;
             try
@@ -938,7 +936,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 acquired = ToAcquiredTicket(reply, part);
                 components = reply.Ticket.Service.Components;
                 if (components.Count < 2 || components[0] != "krbtgt" || reply.Ticket.Service.Matches(service))
-                    return (new(request, reply) { ReplyMetadata = captureMetadata ? new(part) : null }, acquired);
+                    return (new KdcExchangeResult(request, reply) { ReplyMetadata = captureMetadata ? new KdcReplyMetadata(part) : null }, acquired);
             }
             catch
             {
@@ -966,8 +964,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     private static async Task<KdcReply> SendAsync(IKdcTransport transport, string realm, KdcRequest request,
         CancellationToken cancellationToken)
     {
-        byte[] encoded = await transport.ExchangeAsync(realm, request.Encode(), cancellationToken).ConfigureAwait(false);
-        KdcReply reply = KdcReply.Decode(encoded);
+        var encoded = await transport.ExchangeAsync(realm, request.Encode(), cancellationToken).ConfigureAwait(false);
+        var reply = KdcReply.Decode(encoded);
         if (reply.RequestType != request.Type)
             throw new KerberosException(KerberosErrorCode.MessageType, "KDC reply type does not match the request.");
         return reply;
@@ -983,13 +981,13 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private static void ClearReplyPreauthentication(KdcReplyPart part)
     {
-        foreach (PreauthenticationData data in part.Preauthentication)
+        foreach (var data in part.Preauthentication)
             CryptographicOperations.ZeroMemory(data.Value);
     }
 
     private PreauthenticationData CreateTimestamp(string realm, EncryptionTypeInfo hint)
     {
-        (EncryptionKey key, uint version) = GetLongTermKey(Principal, realm, 0, hint);
+        (var key, var version) = GetLongTermKey(Principal, realm, 0, hint);
         try { return PreauthenticationData.EncryptedTimestamp(PreauthenticationTimestamp.Create(options.TimeProvider), key, version); }
         finally { CryptographicOperations.ZeroMemory(key.Value); }
     }
@@ -1000,7 +998,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
             return keytab.GetEncryptionKey(principal, realm, version, hint.Type);
         if (string.IsNullOrEmpty(password))
             throw new KerberosException(KerberosErrorCode.NoKey, "The client has no password or keytab.");
-        EncryptionKey key = hint.SaltBytes is { } salt
+        var key = hint.SaltBytes is { } salt
             ? KerberosCryptography.StringToKey(hint.Type, password, salt.Span, hint.Iterations)
             : KerberosCryptography.StringToKey(hint.Type, password, hint.Salt ?? principal.GetSalt(realm), hint.Iterations);
         return (key, 0);
@@ -1008,28 +1006,23 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private static EncryptionTypeInfo? SelectEncryptionInfo(IReadOnlyList<PreauthenticationData> data, EncryptionType? desiredType)
     {
-        foreach (PreauthenticationData entry in data.OrderByDescending(item => item.Type))
+        foreach (var entry in data.OrderByDescending(item => item.Type))
         {
             if (entry.Type is not (PA_ETYPE_INFO2 or PA_ETYPE_INFO))
                 continue;
-            foreach (EncryptionTypeInfo hint in entry.DecodeEncryptionTypes())
+            foreach (var hint in entry.DecodeEncryptionTypes())
                 if (!desiredType.HasValue || desiredType.Value == hint.Type)
                     return hint;
         }
-        byte[]? salt = data.FirstOrDefault(item => item.Type == PA_PW_SALT)?.Value;
-        return salt is not null && desiredType.HasValue ? new(desiredType.Value, null, null) { SaltBytes = salt } : null;
+        var salt = data.FirstOrDefault(item => item.Type == PA_PW_SALT)?.Value;
+        return salt is not null && desiredType.HasValue ? new EncryptionTypeInfo(desiredType.Value, null, null) { SaltBytes = salt } : null;
     }
 
-    private static PrincipalName TgtPrincipal(string realm) => new(PrincipalNameType.ServiceInstance, new[] { "krbtgt", realm });
+    private static PrincipalName TgtPrincipal(string realm) => new PrincipalName(PrincipalNameType.ServiceInstance, new[] { "krbtgt", realm });
 
-    private static AcquiredTicket ToAcquiredTicket(KdcReply reply, KdcReplyPart part)
-        => new(new(reply.Ticket, part.Key, reply.Client, reply.ClientRealm, part.AuthTime, part.StartTime ?? part.AuthTime,
-            part.EndTime, part.RenewUntil, part.Flags) { HasStartTime = part.StartTime.HasValue },
-            part.KeyExpiration, part.StartTime);
+    private static AcquiredTicket ToAcquiredTicket(KdcReply reply, KdcReplyPart part) => new AcquiredTicket(new KerberosServiceTicket(reply.Ticket, part.Key, reply.Client, reply.ClientRealm, part.AuthTime, part.StartTime ?? part.AuthTime, part.EndTime, part.RenewUntil, part.Flags) { HasStartTime = part.StartTime.HasValue }, part.KeyExpiration, part.StartTime);
 
-    private static KerberosServiceTicket FromCacheEntry(CredentialCacheEntry entry)
-        => new(Ticket.Decode(entry.Ticket), new(entry.SessionKey.Type, entry.SessionKey.Value.ToArray()),
-            entry.Client.Principal, entry.Client.Realm, entry.AuthTime, entry.StartTime, entry.EndTime, entry.RenewUntil, entry.Flags);
+    private static KerberosServiceTicket FromCacheEntry(CredentialCacheEntry entry) => new KerberosServiceTicket(Ticket.Decode(entry.Ticket), new EncryptionKey(entry.SessionKey.Type, entry.SessionKey.Value.ToArray()), entry.Client.Principal, entry.Client.Realm, entry.AuthTime, entry.StartTime, entry.EndTime, entry.RenewUntil, entry.Flags);
 
     private static KerberosServiceTicket Copy(KerberosServiceTicket ticket)
         => ticket with
@@ -1047,10 +1040,10 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     private void StoreServiceTicket(KerberosServiceTicket ticket, string lookupRealm, DateTimeOffset? startTime,
         bool logInsert = true)
     {
-        string spn = ticket.Ticket.Service.ToString();
+        var spn = ticket.Ticket.Service.ToString();
         if (tickets.TryGetValue(spn, out var previous) && !ReferenceEquals(previous.Ticket, ticket))
             CryptographicOperations.ZeroMemory(previous.Ticket.SessionKey.Value);
-        tickets[spn] = new(ticket, lookupRealm, startTime);
+        tickets[spn] = new CachedServiceTicket(ticket, lookupRealm, startTime);
         if (logInsert)
             RecordLog("ticket added to cache for {0} (EndTime: {1})", spn, ticket.EndTime);
     }

@@ -7,7 +7,6 @@ using Smb.Server.Vfs;
 using Smb.Wire;
 using static System.Buffers.Binary.BinaryPrimitives;
 using static ChangeNotifyBatches;
-using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
 internal static class LocalChangeNotifications
@@ -19,7 +18,7 @@ internal static class LocalChangeNotifications
         accounts.Add("TEST", "alice", "secret");
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV")
         });
@@ -44,7 +43,7 @@ internal static class LocalChangeNotifications
         await peer.TreeConnectAsync("share");
         var opened = await peer.CreateAsync("", FileOpen, FileDirectoryFile);
         var id = new WireId(opened.Body[64..80]);
-        foreach (bool signed in new[] { true, false })
+        foreach (var signed in new[] { true, false })
         {
             var watch = await peer.NotifyAsync(id, ChangeNotifyFilter.FileName, signed: signed);
             await peer.CancelAsync(watch.Header);
@@ -60,8 +59,8 @@ internal static class LocalChangeNotifications
 
     private static async Task VerifyAsync(IPEndPoint endpoint, string root)
     {
-        string oldPath = Path.Combine(root, "old.txt");
-        string newPath = Path.Combine(root, "a🌲");
+        var oldPath = Path.Combine(root, "old.txt");
+        var newPath = Path.Combine(root, "a🌲");
         File.WriteAllText(oldPath, "one");
 
         await using var peer = await Peer.ConnectAsync(endpoint);
@@ -149,10 +148,10 @@ internal static class LocalChangeNotifications
 
     public static async Task ComparePinnedAsync(IPEndPoint endpoint, string root)
     {
-        string source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
-        string destination = Directory.CreateDirectory(Path.Combine(root, "destination")).FullName;
-        string oldPath = Path.Combine(source, "old.txt");
-        string newPath = Path.Combine(destination, "new.txt");
+        var source = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+        var destination = Directory.CreateDirectory(Path.Combine(root, "destination")).FullName;
+        var oldPath = Path.Combine(source, "old.txt");
+        var newPath = Path.Combine(destination, "new.txt");
         File.WriteAllText(oldPath, "one");
 
         await using var peer = await Peer.ConnectAsync(endpoint);
@@ -229,8 +228,8 @@ internal static class LocalChangeNotifications
             Check(reply.Header.Status == StatusSuccess && reply.Header.Command == CmdChangeNotify &&
                 reply.Header.MessageId == interim.MessageId && reply.Header.AsyncId == interim.AsyncId &&
                 reply.Header.SessionId == interim.SessionId && reply.Header.Credit == 1, $"completion header for {name}");
-            byte[] encoded = Encoding.Unicode.GetBytes(name);
-            ReadOnlySpan<byte> body = reply.Body;
+            var encoded = Encoding.Unicode.GetBytes(name);
+            var body = reply.Body;
             Check(body.Length == 12 + encoded.Length && ReadUInt32LittleEndian(body) == 0 &&
                 ReadUInt32LittleEndian(body[4..]) == action && ReadUInt32LittleEndian(body[8..]) == encoded.Length &&
                 body[12..].SequenceEqual(encoded), $"action {action} for {name}, got {Convert.ToHexString(body)}");

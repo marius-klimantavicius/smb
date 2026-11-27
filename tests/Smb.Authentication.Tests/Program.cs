@@ -28,13 +28,13 @@ Require(NtlmServer.ComputeResponseKey(Password, "ıpek", Domain)
     "Go uppercases both usernames to IPEK for derivation");
 
 var scalars = new StringBuilder();
-char[] encodedScalar = new char[2];
-for (int codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
+var encodedScalar = new char[2];
+for (var codePoint = 0; codePoint <= 0x10FFFF; codePoint++)
 {
-    if (Rune.TryCreate(codePoint, out Rune scalar))
+    if (Rune.TryCreate(codePoint, out var scalar))
         scalars.Append(encodedScalar, 0, scalar.EncodeToUtf16(encodedScalar));
 }
-byte[] upperBytes = Encoding.UTF8.GetBytes(GoUppercase.ToUpper(scalars.ToString()));
+var upperBytes = Encoding.UTF8.GetBytes(GoUppercase.ToUpper(scalars.ToString()));
 Require(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(upperBytes)) ==
     "E53032F7945C39D39DF0F06015707FCF9F669DC42B5B7CAA31F07080E176A017",
     "Go Unicode 15 uppercase mapping");
@@ -44,12 +44,12 @@ credentials.Add(Domain, User, Password);
 var server = new NtlmServer(credentials, ServerName, FillServerEntropy);
 using var client = CreateClient();
 var spnego = new SpnegoInitiator(client);
-byte[] initial = spnego.Negotiate();
-AcceptResult challenge = await server.AcceptAsync(initial);
+var initial = spnego.Negotiate();
+var challenge = await server.AcceptAsync(initial);
 Require(challenge.Identity is null && challenge.SessionKey is null, "challenge is not an authenticated result");
 Equal(vectors["server-challenge"], challenge.OutputToken!, "Go server challenge");
-byte[] authenticate = spnego.Authenticate(challenge.OutputToken!);
-AcceptResult result = await server.AcceptAsync(authenticate);
+var authenticate = spnego.Authenticate(challenge.OutputToken!);
+var result = await server.AcceptAsync(authenticate);
 Require(result.Identity == new Identity(User, Domain), "authenticated identity mismatch");
 Equal(client.SessionKey!, result.SessionKey!, "round-trip session key");
 Equal(vectors["server-final"], result.OutputToken!, "Go server completion");
@@ -57,7 +57,7 @@ Require(client.Session!.TargetInfo.NetBiosComputerName == ServerName, "target in
 spnego.Complete(result.OutputToken);
 await ThrowsAsync<AuthenticationException>(() => server.AcceptAsync(authenticate), "third handshake leg");
 
-foreach (string prefix in new[] { "key-exchange", "base-key" })
+foreach (var prefix in new[] { "key-exchange", "base-key" })
 {
     using var fixtureClient = CreateClient();
     var fixtureSpnego = new SpnegoInitiator(fixtureClient);
@@ -71,14 +71,14 @@ foreach (string prefix in new[] { "key-exchange", "base-key" })
     fixtureSpnego.Complete(vectors["server-final"]);
 }
 
-using (NtlmInitiator rawClient = CreateClient(ntHash: NtlmCrypto.ComputeNtHash(Encoding.Unicode.GetBytes(Password))))
+using (var rawClient = CreateClient(ntHash: NtlmCrypto.ComputeNtHash(Encoding.Unicode.GetBytes(Password))))
 {
-    NtlmServer rawServer = server.Clone();
-    AcceptResult rawChallenge = await rawServer.AcceptAsync(rawClient.Negotiate());
-    byte[] rawAuthenticate = rawClient.Authenticate(rawChallenge.OutputToken!);
+    var rawServer = server.Clone();
+    var rawChallenge = await rawServer.AcceptAsync(rawClient.Negotiate());
+    var rawAuthenticate = rawClient.Authenticate(rawChallenge.OutputToken!);
     Require(rawClient.Session!.TargetInfo is { NetBiosComputerName: ServerName, NetBiosDomainName: ServerName },
         "raw NTLM target info includes both NetBIOS names");
-    AcceptResult rawResult = await rawServer.AcceptAsync(rawAuthenticate);
+    var rawResult = await rawServer.AcceptAsync(rawAuthenticate);
     Equal(rawClient.SessionKey!, rawResult.SessionKey!, "raw NTLM key agreement using NT hash credentials");
     Require(rawResult.OutputToken is null, "raw NTLM has no final token");
     rawClient.Complete([]);
@@ -104,42 +104,42 @@ using (var unicodeClient = new NtlmInitiator(unicodeUser, unicodePassword, unico
 var badServer = server.Clone();
 using var badClient = CreateClient("incorrect");
 var badSpnego = new SpnegoInitiator(badClient);
-AcceptResult badChallenge = await badServer.AcceptAsync(badSpnego.Negotiate());
+var badChallenge = await badServer.AcceptAsync(badSpnego.Negotiate());
 await ThrowsAsync<LogonFailedException>(
     () => badServer.AcceptAsync(badSpnego.Authenticate(badChallenge.OutputToken!)), "wrong password");
 
 var unknownServer = server.Clone();
 using var unknownClient = CreateClient(user: "unknown");
 var unknownSpnego = new SpnegoInitiator(unknownClient);
-AcceptResult unknownChallenge = await unknownServer.AcceptAsync(unknownSpnego.Negotiate());
+var unknownChallenge = await unknownServer.AcceptAsync(unknownSpnego.Negotiate());
 await ThrowsAsync<LogonFailedException>(
     () => unknownServer.AcceptAsync(unknownSpnego.Authenticate(unknownChallenge.OutputToken!)), "unknown user");
 
 var tamperedServer = server.Clone();
 using var tamperedClient = CreateClient();
-AcceptResult tamperChallenge = await tamperedServer.AcceptAsync(tamperedClient.Negotiate());
-byte[] tamperAuthenticate = tamperedClient.Authenticate(tamperChallenge.OutputToken!);
-byte[] originalAuthenticate = tamperAuthenticate.ToArray();
+var tamperChallenge = await tamperedServer.AcceptAsync(tamperedClient.Negotiate());
+var tamperAuthenticate = tamperedClient.Authenticate(tamperChallenge.OutputToken!);
+var originalAuthenticate = tamperAuthenticate.ToArray();
 tamperAuthenticate[72] ^= 0x80;
 await ThrowsAsync<LogonFailedException>(() => tamperedServer.AcceptAsync(tamperAuthenticate), "tampered transcript MIC");
 tamperAuthenticate = originalAuthenticate.ToArray();
 BinaryPrimitives.WriteUInt32LittleEndian(tamperAuthenticate.AsSpan(40), uint.MaxValue);
 await ThrowsAsync<AuthenticationException>(() => tamperedServer.AcceptAsync(tamperAuthenticate), "invalid account offset");
-AcceptResult retry = await tamperedServer.AcceptAsync(originalAuthenticate);
+var retry = await tamperedServer.AcceptAsync(originalAuthenticate);
 Equal(retry.SessionKey!, tamperedClient.SessionKey!, "valid retry from the same stage after error");
 
 var malformedServer = server.Clone();
 await ThrowsAsync<AuthenticationException>(
     () => malformedServer.AcceptAsync(new byte[] { 0x60, 0x89, 0xFF, 0xFF }), "malformed ASN.1 length");
-byte[] wrongMech = SpnegoToken.EncodeInitial([SpnegoToken.KerberosOid, SpnegoToken.NtlmOid],
+var wrongMech = SpnegoToken.EncodeInitial([SpnegoToken.KerberosOid, SpnegoToken.NtlmOid],
     SpnegoToken.DecodeInitial(initial).Token);
 await ThrowsAsync<AuthenticationException>(() => malformedServer.AcceptAsync(wrongMech), "unsupported optimistic mechanism");
 
 var noCredentials = new MemoryCredentials();
-byte[] suppliedKey = vectors["response-key"].ToArray();
+var suppliedKey = vectors["response-key"].ToArray();
 noCredentials.AddKey(Domain, User, suppliedKey);
 Array.Clear(suppliedKey);
-ReadOnlyMemory<byte>? storedKey = await noCredentials.LookupNtOwfV2Async(Domain, User);
+var storedKey = await noCredentials.LookupNtOwfV2Async(Domain, User);
 Require(storedKey.HasValue, "stored credentials unavailable");
 Equal(vectors["response-key"], storedKey.GetValueOrDefault().Span, "credential memory isolation");
 Require(await noCredentials.LookupNtOwfV2Async(Domain, User.ToUpperInvariant()) is null, "Go lookup case sensitivity");
@@ -148,10 +148,10 @@ using var cancellation = new CancellationTokenSource();
 cancellation.Cancel();
 await ThrowsAsync<OperationCanceledException>(
     () => malformedServer.AcceptAsync(initial, cancellation.Token), "cancelled before handshake");
-AcceptResult guest = await GuestAuthentication.CreateFactory()().AcceptAsync(ReadOnlyMemory<byte>.Empty);
+var guest = await GuestAuthentication.CreateFactory()().AcceptAsync(ReadOnlyMemory<byte>.Empty);
 Require(guest == new AcceptResult(Identity: new Identity("guest")), "explicit guest accepts with no session key");
 
-byte[] responseKey = NtlmServer.ComputeResponseKey("pw", "u", "D");
+var responseKey = NtlmServer.ComputeResponseKey("pw", "u", "D");
 Require(responseKey.Length == 16, "NTLMv2 response key length");
 Equal(responseKey, NtlmServer.ComputeResponseKey("pw", "u", "D"), "NTLMv2 response key repeatability");
 Require(!responseKey.AsSpan().SequenceEqual(NtlmServer.ComputeResponseKey("other", "u", "D")),
@@ -162,8 +162,8 @@ Console.WriteLine("NTLMv2 and SPNEGO checks passed.");
 
 NtlmInitiator CreateClient(string password = Password, string user = User, byte[]? ntHash = null)
 {
-    byte[] entropy = Convert.FromHexString("11223344556677880102030405060708090a0b0c0d0e0f10");
-    int offset = 0;
+    var entropy = Convert.FromHexString("11223344556677880102030405060708090a0b0c0d0e0f10");
+    var offset = 0;
     return new NtlmInitiator(user, password, Domain, Workstation, TargetSpn, ntHash, new FixedClock(), destination =>
     {
         entropy.AsSpan(offset, destination.Length).CopyTo(destination);

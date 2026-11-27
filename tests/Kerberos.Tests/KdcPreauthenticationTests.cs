@@ -9,7 +9,7 @@ internal static class KdcPreauthenticationTests
 
     internal static async Task RunAsync()
     {
-        string reference = Path.Combine(AppContext.BaseDirectory, "Reference");
+        var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         VerifyEncryptionTypeInfo(reference);
         await AsExchangeSaltTests.RunAsync(reference);
         var fixtures = File.ReadLines(Path.Combine(reference, "kdc-preauthentication.txt"))
@@ -19,26 +19,26 @@ internal static class KdcPreauthenticationTests
         foreach (var (key, encoded) in fixtures)
         {
             var (model, presence) = key;
-            byte[] absent = fixtures[(model, "absent")];
-            byte[] empty = fixtures[(model, "empty")];
+            var absent = fixtures[(model, "absent")];
+            var empty = fixtures[(model, "empty")];
             switch (model)
             {
                 case "as-request" or "tgs-request":
-                    KdcRequest request = KdcRequest.Decode(encoded);
+                    var request = KdcRequest.Decode(encoded);
                     VerifyPresence(presence, request.HasPreauthentication, request.Preauthentication);
                     EqualBytes(encoded, request.Encode(), model);
                     EqualBytes(absent, (request with { Preauthentication = null }).Encode(), model);
                     EqualBytes(empty, (request with { Preauthentication = [] }).Encode(), model);
                     break;
                 case "as-reply" or "tgs-reply":
-                    KdcReply reply = KdcReply.Decode(encoded);
+                    var reply = KdcReply.Decode(encoded);
                     VerifyPresence(presence, reply.HasPreauthentication, reply.Preauthentication);
                     EqualBytes(encoded, reply.Encode(), model);
                     EqualBytes(absent, (reply with { Preauthentication = null }).Encode(), model);
                     EqualBytes(empty, (reply with { Preauthentication = [] }).Encode(), model);
                     break;
                 case "encrypted-reply-part":
-                    KdcReplyPart part = KdcReplyPart.Decode(encoded);
+                    var part = KdcReplyPart.Decode(encoded);
                     VerifyPresence(presence, part.HasPreauthentication, part.Preauthentication);
                     EqualBytes(encoded, part.Encode(), model);
                     EqualBytes(absent, (part with { Preauthentication = null }).Encode(), model);
@@ -58,32 +58,32 @@ internal static class KdcPreauthenticationTests
         var options = new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport };
         using var client = KerberosClient.WithPassword("alice", Realm, "unused", configuration, options);
         var passwordService = new PrincipalName(PrincipalNameType.Principal, "kadmin/changepw");
-        KdcRequest asRequest = client.CreateAsRequest(passwordService);
-        KdcRequest tgsRequest = client.CreateTgsRequest(passwordService, Realm);
+        var asRequest = client.CreateAsRequest(passwordService);
+        var tgsRequest = client.CreateTgsRequest(passwordService, Realm);
         EqualBytes(fixtures[("as-request", "empty")], Normalize(asRequest).Encode(), "AS request factory");
         EqualBytes(fixtures[("tgs-request", "absent")], Normalize(tgsRequest).Encode(), "TGS request before AP-REQ");
 
         await CaptureAsync(client.LoginAsync());
-        KdcRequest initial = transport.Requests.Single();
+        var initial = transport.Requests.Single();
         VerifyPresence("empty", initial.HasPreauthentication, initial.Preauthentication);
 
         await CaptureAsync(client.AsExchangeAsync(asRequest with { Preauthentication = null }));
-        KdcRequest omitted = transport.Requests[1];
+        var omitted = transport.Requests[1];
         VerifyPresence("absent", omitted.HasPreauthentication, omitted.Preauthentication);
 
         using var fastClient = KerberosClient.WithPassword("alice", Realm, "unused", configuration, options with { DisablePaFxFast = false });
         await CaptureAsync(fastClient.LoginAsync());
-        KdcRequest fast = transport.Requests[2];
+        var fast = transport.Requests[2];
         if (!fast.HasPreauthentication || fast.Preauthentication.Single().Type != PA_REQ_ENC_PA_REP)
             throw new InvalidOperationException("Expected the AS exchange to include FAST negotiation.");
 
         var cache = CredentialCache.Decode(Convert.FromHexString(File.ReadAllText(Path.Combine(reference, "ccache.hex")).Trim()));
-        string cacheRealm = cache.DefaultPrincipal.Realm;
+        var cacheRealm = cache.DefaultPrincipal.Realm;
         var tgt = new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{cacheRealm}");
         var clock = new FixedClock(cache.GetEntry(tgt)!.StartTime);
         using var cachedClient = KerberosClient.FromCredentialCache(cache, configuration, options with { TimeProvider = clock });
         await CaptureAsync(cachedClient.TgsExchangeAsync(cachedClient.CreateTgsRequest(passwordService, cacheRealm)));
-        KdcRequest ticketGranting = transport.Requests[3];
+        var ticketGranting = transport.Requests[3];
         if (!ticketGranting.HasPreauthentication || ticketGranting.Preauthentication is not [var pa] ||
             pa.Type != PA_TGS_REQ || !ApplicationRequest.Decode(pa.Value).Ticket.Service.Matches(tgt))
             throw new InvalidOperationException("Expected the TGS exchange to include an AP-REQ using the cached ticket.");
@@ -109,14 +109,14 @@ internal static class KdcPreauthenticationTests
         if (info.Count != salts.Length || info2.Count != salts.Length || paInfo.Count != salts.Length || paInfo2.Count != salts.Length)
             throw new InvalidOperationException("Unexpected ETYPE-INFO sequence length.");
 
-        for (int index = 0; index < salts.Length; index++)
+        for (var index = 0; index < salts.Length; index++)
         {
-            byte[] infoDer = fixtures[$"info-{index}"];
-            byte[] info2Der = fixtures[$"info2-{index}"];
+            var infoDer = fixtures[$"info-{index}"];
+            var info2Der = fixtures[$"info2-{index}"];
             var entry = EncryptionTypeInfoEntry.Decode(infoDer);
             var entry2 = EncryptionTypeInfo2Entry.Decode(info2Der);
-            byte[]? salt = salts[index];
-            string? text = salt is null ? null : Encoding.UTF8.GetString(salt);
+            var salt = salts[index];
+            var text = salt is null ? null : Encoding.UTF8.GetString(salt);
 
             if (entry.Type != infoTypes[index] || paInfo[index].Type != entry.Type || entry.SaltText != text || paInfo[index].Salt != text ||
                 paInfo[index].Parameters is not null || paInfo[index].Iterations is not null)
@@ -188,7 +188,7 @@ internal static class KdcPreauthenticationTests
     }
 
     private static KdcRequest Normalize(KdcRequest request)
-        => request with { Body = request.Body with { Till = new(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), Nonce = 42 } };
+        => request with { Body = request.Body with { Till = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), Nonce = 42 } };
 
     private static void VerifyPresence(string presence, bool present, IReadOnlyList<PreauthenticationData> data)
     {

@@ -6,8 +6,8 @@ public sealed class SmbDeadline : IDisposable
 {
     // The system timer limits a single wait to 0xfffffffe milliseconds.
     private static readonly TimeSpan MaximumTimerDelay = TimeSpan.FromMilliseconds(0xfffffffe);
-    private readonly object gate = new();
-    private readonly CancellationSignal signal = new();
+    private readonly object gate = new object();
+    private readonly CancellationSignal signal = new CancellationSignal();
     private readonly TimeProvider clock;
     private readonly TimeSpan duration;
     private readonly long started;
@@ -50,7 +50,7 @@ public sealed class SmbDeadline : IDisposable
             if (disposed != 0 || signal.Context.Token.IsCancellationRequested)
                 return;
 
-            TimeSpan remaining = duration - clock.GetElapsedTime(started);
+            var remaining = duration - clock.GetElapsedTime(started);
             if (remaining <= TimeSpan.Zero)
             {
                 StopTimer();
@@ -61,12 +61,12 @@ public sealed class SmbDeadline : IDisposable
 
             if (timer is null)
             {
-                using AsyncFlowControl flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
+                using var flow = ExecutionContext.IsFlowSuppressed() ? default : ExecutionContext.SuppressFlow();
                 timer = clock.CreateTimer(static state => ((SmbDeadline)state!).Schedule(), this,
                     Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             }
-            long ticks = Math.Min(remaining.Ticks, MaximumTimerDelay.Ticks);
-            long milliseconds = (ticks - 1) / TimeSpan.TicksPerMillisecond + 1;
+            var ticks = Math.Min(remaining.Ticks, MaximumTimerDelay.Ticks);
+            var milliseconds = (ticks - 1) / TimeSpan.TicksPerMillisecond + 1;
             timer.Change(TimeSpan.FromMilliseconds(milliseconds), Timeout.InfiniteTimeSpan);
         }
     }
@@ -107,7 +107,7 @@ internal readonly record struct OperationCancellation(CancellationToken Token, C
 {
     internal bool IsTimeout => Signal?.IsTimeout == true;
 
-    public static implicit operator OperationCancellation(CancellationToken token) => new(token);
+    public static implicit operator OperationCancellation(CancellationToken token) => new OperationCancellation(token);
 
     internal SmbContextException CreateException(OperationCanceledException cause)
     {
@@ -121,10 +121,10 @@ internal sealed class CancellationSignal : IDisposable
 {
     private enum Cause { None, Canceled, Deadline }
 
-    private readonly CancellationTokenSource source = new();
+    private readonly CancellationTokenSource source = new CancellationTokenSource();
     private int cause;
 
-    internal OperationCancellation Context => new(source.Token, this);
+    internal OperationCancellation Context => new OperationCancellation(source.Token, this);
     internal bool IsTimeout => Volatile.Read(ref cause) == (int)Cause.Deadline;
 
     internal CancellationTokenRegistration Link(OperationCancellation parent) =>
@@ -136,7 +136,7 @@ internal sealed class CancellationSignal : IDisposable
 
     internal void Cancel(bool isTimeout)
     {
-        int reason = (int)(isTimeout ? Cause.Deadline : Cause.Canceled);
+        var reason = (int)(isTimeout ? Cause.Deadline : Cause.Canceled);
         if (Interlocked.CompareExchange(ref cause, reason, (int)Cause.None) == (int)Cause.None)
             source.Cancel();
     }

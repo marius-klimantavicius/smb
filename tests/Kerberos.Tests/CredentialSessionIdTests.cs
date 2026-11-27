@@ -6,20 +6,20 @@ internal static class CredentialSessionIdTests
 {
     internal static void Run()
     {
-        string[] rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "credential-session-ids.txt"));
-        Guid[] expectedGuids = [Guid.Empty, Guid.Empty, new("aabbccdd-0000-4000-8000-112233445566"), Guid.Empty];
+        var rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "credential-session-ids.txt"));
+        Guid[] expectedGuids = [Guid.Empty, Guid.Empty, new Guid("aabbccdd-0000-4000-8000-112233445566"), Guid.Empty];
         Check(rows.Length == expectedGuids.Length);
 
         var roundtrips = new string[rows.Length];
-        for (int i = 0; i < rows.Length; i++)
+        for (var i = 0; i < rows.Length; i++)
         {
-            string[] fields = rows[i].Split('\t', 2);
+            var fields = rows[i].Split('\t', 2);
             using var expectedJson = JsonDocument.Parse(fields[0]);
-            string expectedText = expectedJson.RootElement.GetProperty("SessionID").GetString()!;
+            var expectedText = expectedJson.RootElement.GetProperty("SessionID").GetString()!;
             var imported = KerberosCredentials.DecodeGoGob(Convert.FromHexString(fields[1]));
             var managed = KerberosCredentials.Decode(imported.Encode());
-            byte[] gob = managed.EncodeGoGob();
-            foreach (KerberosCredentials identity in new[] { imported, managed, KerberosCredentials.DecodeGoGob(gob) })
+            var gob = managed.EncodeGoGob();
+            foreach (var identity in new[] { imported, managed, KerberosCredentials.DecodeGoGob(gob) })
             {
                 using var json = JsonDocument.Parse(identity.ToJson());
                 Check(JsonElement.DeepEquals(expectedJson.RootElement, json.RootElement));
@@ -28,9 +28,9 @@ internal static class CredentialSessionIdTests
             roundtrips[i] = Convert.ToHexString(gob);
         }
 
-        foreach (string oldId in new[] { Guid.Empty.ToString("D"), "aabbccdd-0000-4000-8000-112233445566" })
+        foreach (var oldId in new[] { Guid.Empty.ToString("D"), "aabbccdd-0000-4000-8000-112233445566" })
         {
-            string oldSnapshot = $$"""
+            var oldSnapshot = $$"""
                 {"Username":"fixture","DisplayName":"","Realm":"SMB.TEST","PrincipalType":1,"PrincipalComponents":["fixture"],
                 "SessionId":"{{oldId}}","Attributes":{},"Authorization":{}
                 }

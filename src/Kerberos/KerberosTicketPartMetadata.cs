@@ -48,6 +48,5 @@ public sealed class KerberosTicketPartMetadata
 
     /// <summary>Reads metadata from one complete application-tag-3 DER value supplied as plaintext.</summary>
     /// <remarks>Decoding validates the key and authorization data fields' ASN.1 structure and discards their payloads.</remarks>
-    public static KerberosTicketPartMetadata Decode(ReadOnlyMemory<byte> encoding)
-        => new(EncryptedTicketPart.Read(encoding, allowPadding: false));
+    public static KerberosTicketPartMetadata Decode(ReadOnlyMemory<byte> encoding) => new KerberosTicketPartMetadata(EncryptedTicketPart.Read(encoding, allowPadding: false));
 }

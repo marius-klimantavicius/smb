@@ -33,14 +33,13 @@ public sealed class KerberosOperationError : Exception
         return this;
     }
 
-    public static KerberosOperationError Create(string category, string format, params object?[] arguments)
-        => new(category, $"{category}: {FormatMessage(format, arguments)}");
+    public static KerberosOperationError Create(string category, string format, params object?[] arguments) => new KerberosOperationError(category, $"{category}: {FormatMessage(format, arguments)}");
 
     public static KerberosOperationError Wrap(Exception error, string category, string message)
         => error is KerberosOperationError operation
             ? new KerberosOperationError(operation.RootCause, operation.Messages, operation.InnerException)
                 .Add(category, message)
-            : new(category, Array.AsReadOnly<string>([$"{category}: {message}: {error.Message}"]), error);
+            : new KerberosOperationError(category, Array.AsReadOnly<string>([$"{category}: {message}: {error.Message}"]), error);
 
     public static KerberosOperationError Wrap(Exception error, string category, string format, params object?[] arguments)
         => Wrap(error, category, FormatMessage(format, arguments));

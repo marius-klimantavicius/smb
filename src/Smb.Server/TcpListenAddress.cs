@@ -11,12 +11,12 @@ internal static class TcpListenAddress
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (host, service) = Split(address);
-        int port = await ResolvePortAsync(service, cancellationToken).ConfigureAwait(false);
+        var port = await ResolvePortAsync(service, cancellationToken).ConfigureAwait(false);
         if (host.Length == 0)
             return new IPEndPoint(Wildcard, port);
 
-        int scopeSeparator = host.IndexOf('%');
-        string literal = scopeSeparator < 0 ? host : host[..scopeSeparator];
+        var scopeSeparator = host.IndexOf('%');
+        var literal = scopeSeparator < 0 ? host : host[..scopeSeparator];
         if (IPAddress.TryParse(literal, out var ip))
         {
             if (scopeSeparator >= 0 && (ip.AddressFamily != AddressFamily.InterNetworkV6 || scopeSeparator == host.Length - 1))
@@ -70,12 +70,12 @@ internal static class TcpListenAddress
         if (address.Length == 0)
             return (string.Empty, string.Empty);
 
-        int separator = address.LastIndexOf(':');
+        var separator = address.LastIndexOf(':');
         if (separator < 0 || address.Contains('\0'))
             throw InvalidAddress(address);
 
-        string host = address[..separator];
-        string port = address[(separator + 1)..];
+        var host = address[..separator];
+        var port = address[(separator + 1)..];
         if (host.StartsWith('[') && host.EndsWith(']'))
             host = host[1..^1];
         else if (host.Contains(':'))
@@ -88,7 +88,7 @@ internal static class TcpListenAddress
 
     private static long GetScopeId(string zone)
     {
-        if (uint.TryParse(zone, NumberStyles.None, CultureInfo.InvariantCulture, out uint index))
+        if (uint.TryParse(zone, NumberStyles.None, CultureInfo.InvariantCulture, out var index))
             return index;
 
         var properties = NetworkInterface.GetAllNetworkInterfaces()
@@ -113,7 +113,7 @@ internal static class TcpListenAddress
                 if (number.Length == service.Length)
                     return 0;
             }
-            else if (int.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int port)
+            else if (int.TryParse(number, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var port)
                      && port is >= 0 and <= ushort.MaxValue)
                 return port;
             throw new FormatException($"Invalid TCP listen port '{service}'.");
@@ -123,18 +123,18 @@ internal static class TcpListenAddress
             throw new FormatException($"Invalid TCP listen port '{service}'.");
 
         // The BCL has no service-name resolver. Read the standard TCP service names and aliases.
-        string servicesPath = OperatingSystem.IsWindows()
+        var servicesPath = OperatingSystem.IsWindows()
             ? Path.Combine(Environment.SystemDirectory, "drivers", "etc", "services")
             : "/etc/services";
         try
         {
-            await foreach (string line in File.ReadLinesAsync(servicesPath, cancellationToken).ConfigureAwait(false))
+            await foreach (var line in File.ReadLinesAsync(servicesPath, cancellationToken).ConfigureAwait(false))
             {
-                int comment = line.IndexOf('#');
-                string[] fields = (comment < 0 ? line : line[..comment])
+                var comment = line.IndexOf('#');
+                var fields = (comment < 0 ? line : line[..comment])
                     .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 if (fields.Length >= 2 && fields[1].EndsWith("/tcp", StringComparison.OrdinalIgnoreCase)
-                    && ushort.TryParse(fields[1].AsSpan(0, fields[1].Length - 4), NumberStyles.None, CultureInfo.InvariantCulture, out ushort port)
+                    && ushort.TryParse(fields[1].AsSpan(0, fields[1].Length - 4), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
                     && port > 0
                     && (fields[0].Equals(service, StringComparison.OrdinalIgnoreCase)
                         || fields.Skip(2).Contains(service, StringComparer.OrdinalIgnoreCase)))
@@ -166,5 +166,5 @@ internal static class TcpListenAddress
         };
     }
 
-    private static FormatException InvalidAddress(string address) => new($"Invalid TCP listen address '{address}'.");
+    private static FormatException InvalidAddress(string address) => new FormatException($"Invalid TCP listen address '{address}'.");
 }

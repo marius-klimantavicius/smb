@@ -30,7 +30,7 @@ public sealed class Cmac : IDisposable
     internal Cmac(ICryptoTransform encryptor, ICryptoTransform? bulkEncryptor, ReadOnlySpan<byte> signingKey = default)
     {
         ArgumentNullException.ThrowIfNull(encryptor);
-        int size = encryptor.InputBlockSize;
+        var size = encryptor.InputBlockSize;
         if (size is not (8 or 16) || encryptor.OutputBlockSize != size)
             throw new ArgumentException("CMAC requires an 8-byte or 16-byte block cipher.", nameof(encryptor));
 
@@ -66,7 +66,7 @@ public sealed class Cmac : IDisposable
     public void AppendData(ReadOnlySpan<byte> data)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        int blockSize = state.Length;
+        var blockSize = state.Length;
         while (!data.IsEmpty)
         {
             // The last complete block stays unencrypted until more data arrives.
@@ -77,7 +77,7 @@ public sealed class Cmac : IDisposable
                 position = 0;
             }
 
-            int count = Math.Min(data.Length, blockSize - position);
+            var count = Math.Min(data.Length, blockSize - position);
             Xor(state.AsSpan(position, count), data[..count]);
             position += count;
             data = data[count..];
@@ -91,8 +91,8 @@ public sealed class Cmac : IDisposable
         if (tag.Length < TagSize)
             throw new ArgumentException("The destination is smaller than the CMAC tag.", nameof(tag));
 
-        int blockSize = state.Length;
-        bool complete = position == blockSize;
+        var blockSize = state.Length;
+        var complete = position == blockSize;
         state.CopyTo(scratch, 0);
         Xor(scratch, complete ? fullBlockKey : partialBlockKey);
         if (!complete)
@@ -138,8 +138,8 @@ public sealed class Cmac : IDisposable
     {
         const int blockSize = AesCmac.TagSize;
         const int chunkSize = 8192;
-        int capacity = (Math.Min(message.Length, chunkSize) + blockSize - 1) & -blockSize;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(capacity);
+        var capacity = (Math.Min(message.Length, chunkSize) + blockSize - 1) & -blockSize;
+        var buffer = ArrayPool<byte>.Shared.Rent(capacity);
         try
         {
             // Encrypt in CBC mode with a zero IV and use only the final ciphertext block.
@@ -150,13 +150,13 @@ public sealed class Cmac : IDisposable
                 message = message[capacity..];
             }
 
-            int length = (message.Length + blockSize - 1) & -blockSize;
+            var length = (message.Length + blockSize - 1) & -blockSize;
             message.CopyTo(buffer);
-            Span<byte> final = buffer.AsSpan(length - blockSize, blockSize);
-            bool complete = message.Length == length;
+            var final = buffer.AsSpan(length - blockSize, blockSize);
+            var complete = message.Length == length;
             if (!complete)
             {
-                Span<byte> padding = buffer.AsSpan(message.Length, length - message.Length);
+                var padding = buffer.AsSpan(message.Length, length - message.Length);
                 padding.Clear();
                 padding[0] = 0x80;
             }
@@ -195,15 +195,15 @@ public sealed class Cmac : IDisposable
             (Vector128.Create<byte>(target) ^ Vector128.Create(source)).CopyTo(target);
         else
         {
-            for (int i = 0; i < target.Length; i++)
+            for (var i = 0; i < target.Length; i++)
                 target[i] ^= source[i];
         }
     }
 
     private static void DoubleBlock(Span<byte> block)
     {
-        int carry = 0;
-        for (int i = block.Length - 1; i >= 0; i--)
+        var carry = 0;
+        for (var i = block.Length - 1; i >= 0; i--)
         {
             int value = block[i];
             block[i] = (byte)((value << 1) | carry);

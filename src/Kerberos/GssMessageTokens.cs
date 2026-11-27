@@ -48,8 +48,8 @@ public sealed record GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte
     public static GssMicToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SIGN,
         GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)
     {
-        byte[] checksum = ComputeChecksum(payload, key, usage, flags, sequenceNumber);
-        return new(flags, sequenceNumber, checksum);
+        var checksum = ComputeChecksum(payload, key, usage, flags, sequenceNumber);
+        return new GssMicToken(flags, sequenceNumber, checksum);
     }
 
     public static GssMicToken Decode(ReadOnlySpan<byte> bytes, bool expectFromAcceptor)
@@ -59,7 +59,7 @@ public sealed record GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte
             throw new FormatException("Invalid GSS MIC filler.");
         if (bytes.Length == GssWrapToken.HeaderLength)
             throw new FormatException("Missing GSS MIC checksum.");
-        return new((GssTokenFlags)bytes[2], BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]),
+        return new GssMicToken((GssTokenFlags)bytes[2], BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]),
             bytes[GssWrapToken.HeaderLength..].ToArray());
     }
 
@@ -83,7 +83,7 @@ public sealed record GssMicToken(GssTokenFlags Flags, ulong SequenceNumber, byte
 
     private static byte[] BuildHeader(GssTokenFlags flags, ulong sequence)
     {
-        byte[] header = GssMessageHeader.Create(4, flags, sequence);
+        var header = GssMessageHeader.Create(4, flags, sequence);
         header.AsSpan(3, 5).Fill(0xFF);
         return header;
     }
@@ -104,8 +104,8 @@ public sealed record GssWrapToken(GssTokenFlags Flags, ushort RotationCount, ulo
     public static GssWrapToken Create(ReadOnlySpan<byte> payload, EncryptionKey key, uint usage = GSSAPI_INITIATOR_SEAL,
         GssTokenFlags flags = GssTokenFlags.None, ulong sequenceNumber = 0)
     {
-        byte[] checksum = ComputeChecksum(payload, key, usage, flags, sequenceNumber);
-        return new(flags, 0, sequenceNumber, payload.ToArray(), checksum);
+        var checksum = ComputeChecksum(payload, key, usage, flags, sequenceNumber);
+        return new GssWrapToken(flags, 0, sequenceNumber, payload.ToArray(), checksum);
     }
 
     public static GssWrapToken Decode(ReadOnlySpan<byte> bytes, bool expectFromAcceptor)
@@ -113,12 +113,12 @@ public sealed record GssWrapToken(GssTokenFlags Flags, ushort RotationCount, ulo
         GssMessageHeader.Verify(bytes, 5, expectFromAcceptor);
         if (bytes[3] != 0xFF)
             throw new FormatException("Invalid GSS Wrap filler.");
-        ushort checksumLength = BinaryPrimitives.ReadUInt16BigEndian(bytes[4..]);
+        var checksumLength = BinaryPrimitives.ReadUInt16BigEndian(bytes[4..]);
         if (checksumLength == 0 || checksumLength > bytes.Length - HeaderLength)
             throw new FormatException("Invalid GSS Wrap checksum length.");
-        ushort rotation = BinaryPrimitives.ReadUInt16BigEndian(bytes[6..]);
-        ulong sequence = BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]);
-        return new((GssTokenFlags)bytes[2], rotation, sequence,
+        var rotation = BinaryPrimitives.ReadUInt16BigEndian(bytes[6..]);
+        var sequence = BinaryPrimitives.ReadUInt64BigEndian(bytes[8..]);
+        return new GssWrapToken((GssTokenFlags)bytes[2], rotation, sequence,
             bytes[HeaderLength..^checksumLength].ToArray(), bytes[^checksumLength..].ToArray());
     }
 
@@ -128,7 +128,7 @@ public sealed record GssWrapToken(GssTokenFlags Flags, ushort RotationCount, ulo
             throw new InvalidOperationException("Missing GSS Wrap checksum.");
         if (Payload is null)
             throw new InvalidOperationException("Missing GSS Wrap payload.");
-        byte[] header = GssMessageHeader.Create(5, Flags, SequenceNumber);
+        var header = GssMessageHeader.Create(5, Flags, SequenceNumber);
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(4), checked((ushort)ChecksumLength));
         BinaryPrimitives.WriteUInt16BigEndian(header.AsSpan(6), RotationCount);
         return [.. header, .. Payload, .. Checksum];
@@ -154,7 +154,7 @@ internal static class GssMessageHeader
 {
     internal static byte[] Create(byte id, GssTokenFlags flags, ulong sequence)
     {
-        byte[] header = new byte[GssWrapToken.HeaderLength];
+        var header = new byte[GssWrapToken.HeaderLength];
         header[0] = id;
         header[1] = 4;
         header[2] = (byte)flags;

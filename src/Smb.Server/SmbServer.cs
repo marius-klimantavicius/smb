@@ -11,7 +11,7 @@ namespace Smb.Server;
 public sealed class SmbServerOptions
 {
     /// <summary>The pre-resolved listener endpoint. Defaults to the wildcard address on port 445.</summary>
-    public IPEndPoint EndPoint { get; init; } = new(Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any, 445);
+    public IPEndPoint EndPoint { get; init; } = new IPEndPoint(Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any, 445);
 
     /// <summary>
     /// A TCP listen address in host:port form, resolved on each start. A non-null value takes
@@ -48,7 +48,7 @@ internal interface ILifecycleProbe
 /// <summary>Serves SMB shares over Direct-TCP with an authenticator for each SMB session.</summary>
 public sealed class SmbServer : IAsyncDisposable
 {
-    private readonly object sync = new();
+    private readonly object sync = new object();
     private readonly SmbServerOptions options;
     private readonly HashSet<Serving> runs = [];
     private Serving? accepting;
@@ -74,7 +74,7 @@ public sealed class SmbServer : IAsyncDisposable
         {
             var names = new (string Name, string Remark)[registrations.Length + 1];
             names[0] = ("IPC$", "Remote IPC");
-            for (int i = 0; i < registrations.Length; i++)
+            for (var i = 0; i < registrations.Length; i++)
                 names[i + 1] = (registrations[i].Name, string.Empty);
             var backend = new PipeBackend();
             backend.Register("srvsvc", Srvsvc.CreateHandler(names, registrations));
@@ -94,7 +94,7 @@ public sealed class SmbServer : IAsyncDisposable
     internal sealed class RegisteredShare(IShare share)
     {
         public IBackend Backend => share.Backend;
-        public ByteRangeLocks ByteRanges { get; } = new();
+        public ByteRangeLocks ByteRanges { get; } = new ByteRangeLocks();
     }
 
     internal void Trace(TraceEventType level, int id, string message, string? address = null, Exception? error = null)
@@ -171,7 +171,7 @@ public sealed class SmbServer : IAsyncDisposable
         {
             disposed = true;
             drains = new Task[runs.Count];
-            int index = 0;
+            var index = 0;
             foreach (var serving in runs)
             {
                 drains[index++] = serving.Drained.Task;
@@ -212,7 +212,7 @@ public sealed class SmbServer : IAsyncDisposable
         var clients = new HashSet<Task>();
         try
         {
-            string address = serving.LocalEndPoint!.ToString();
+            var address = serving.LocalEndPoint!.ToString();
             options.Log?.Invoke($"SMB server listening on {address}");
             if (options.Logger is not null)
                 Trace(TraceEventType.Information, 1, listeningMessage, address: address);
@@ -303,13 +303,13 @@ public sealed class SmbServer : IAsyncDisposable
         {
             // An already-canceled start still resolves and binds. Shutdown and disposal can stop pending resolution.
             cancelAfterBind = cancellationToken.IsCancellationRequested;
-            Stop = cancelAfterBind ? new() : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Stop = cancelAfterBind ? new CancellationTokenSource() : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         }
 
         public TcpListener? Listener { get; private set; }
         public IPEndPoint? LocalEndPoint { get; private set; }
         public CancellationTokenSource Stop { get; }
-        public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Drained { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         public volatile bool ListenerStopped;
 
         public void Bind(IPEndPoint endpoint)

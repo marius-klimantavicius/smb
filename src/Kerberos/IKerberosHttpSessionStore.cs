@@ -27,12 +27,12 @@ internal static class KerberosHttpSessionIdentity
     internal static async ValueTask<KerberosIdentity?> FindAsync(IKerberosHttpSessionStore store,
         HttpListenerRequest request, CancellationToken cancellationToken)
     {
-        byte[]? encoded = await store.GetAsync(request, KerberosHttp.IdentitySessionKey, cancellationToken).ConfigureAwait(false);
+        var encoded = await store.GetAsync(request, KerberosHttp.IdentitySessionKey, cancellationToken).ConfigureAwait(false);
         if (encoded is not { Length: > 0 })
             return null;
         try
         {
-            KerberosCredentials credentials = KerberosCredentials.DecodeGoGob(encoded);
+            var credentials = KerberosCredentials.DecodeGoGob(encoded);
             return credentials.Authenticated ? KerberosIdentity.FromCredentials(credentials) : null;
         }
         finally { CryptographicOperations.ZeroMemory(encoded); }
@@ -47,7 +47,7 @@ internal static class KerberosHttpSessionIdentity
         if (identity.Credentials is not { Authenticated: true, HasPassword: false, HasKeytab: false } credentials)
             throw new InvalidOperationException("A verified Kerberos identity is required to create a session.");
 
-        byte[] encoded = credentials.EncodeGoGob();
+        var encoded = credentials.EncodeGoGob();
         try
         {
             await store.SetAsync(context, KerberosHttp.IdentitySessionKey, encoded, cancellationToken).ConfigureAwait(false);

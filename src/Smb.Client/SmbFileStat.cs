@@ -14,10 +14,10 @@ public sealed record SmbFileStat(
     private long endOfFile = EndOfFile;
     private long allocationSize = AllocationSize;
     private FileAttributes attributes = FileAttributes;
-    private Timestamp creation = new(CreationTime);
-    private Timestamp access = new(LastAccessTime);
-    private Timestamp write = new(LastWriteTime);
-    private Timestamp change = new(ChangeTime);
+    private Timestamp creation = new Timestamp(CreationTime);
+    private Timestamp access = new Timestamp(LastAccessTime);
+    private Timestamp write = new Timestamp(LastWriteTime);
+    private Timestamp change = new Timestamp(ChangeTime);
 
     /// <summary>Creates the zero-valued file metadata returned by Go's <c>new(FileStat)</c>.</summary>
     public SmbFileStat() : this(string.Empty) { }
@@ -60,25 +60,25 @@ public sealed record SmbFileStat(
     public DateTimeOffset CreationTime
     {
         get => creation.Time;
-        init => creation = new(value);
+        init => creation = new Timestamp(value);
     }
 
     public DateTimeOffset LastAccessTime
     {
         get => access.Time;
-        init => access = new(value);
+        init => access = new Timestamp(value);
     }
 
     public DateTimeOffset LastWriteTime
     {
         get => write.Time;
-        init => write = new(value);
+        init => write = new Timestamp(value);
     }
 
     public DateTimeOffset ChangeTime
     {
         get => change.Time;
-        init => change = new(value);
+        init => change = new Timestamp(value);
     }
 
     /// <summary>Gets or initializes the creation time in signed Unix nanoseconds, including precision below a .NET tick.</summary>
@@ -125,8 +125,8 @@ public sealed record SmbFileStat(
     {
         internal static TimestampZone Capture()
         {
-            TimeZoneInfo zone = TimeZoneInfo.Local;
-            return new(zone, LinuxLocalTime.MatchLocalZone(zone));
+            var zone = TimeZoneInfo.Local;
+            return new TimestampZone(zone, LinuxLocalTime.MatchLocalZone(zone));
         }
     }
 
@@ -153,8 +153,8 @@ public sealed record SmbFileStat(
         {
             get
             {
-                long offsetTicks = offsetMinutes * TimeSpan.TicksPerMinute;
-                return new(utcTicks + offsetTicks, new TimeSpan(offsetTicks));
+                var offsetTicks = offsetMinutes * TimeSpan.TicksPerMinute;
+                return new DateTimeOffset(utcTicks + offsetTicks, new TimeSpan(offsetTicks));
             }
         }
 
@@ -165,13 +165,12 @@ public sealed record SmbFileStat(
         internal static Timestamp FromNanoseconds(long value) => FromNanoseconds(value, TimestampZone.Capture());
 
         internal static Timestamp FromNanoseconds(long value, TimestampZone zone) =>
-            new(ClientFiletime.ToDateTimeOffset(value, zone.LocalZone), (sbyte)(value % 100),
-                zone.OffsetSource switch
-                {
-                    LinuxLocalTime.OffsetSource.Utc => 0,
-                    LinuxLocalTime.OffsetSource.Libc => LinuxLocalTime.GetUtcOffsetSeconds(value),
-                    _ => null
-                });
+            new Timestamp(ClientFiletime.ToDateTimeOffset(value, zone.LocalZone), (sbyte)(value % 100), zone.OffsetSource switch
+            {
+                LinuxLocalTime.OffsetSource.Utc => 0,
+                LinuxLocalTime.OffsetSource.Libc => LinuxLocalTime.GetUtcOffsetSeconds(value),
+                _ => null
+            });
 
         // DateTimeOffset compares instants. Local offset provenance is presentation metadata as well.
         public bool Equals(Timestamp other) => utcTicks == other.utcTicks && remainder == other.remainder;
@@ -212,7 +211,7 @@ public sealed record SmbFileStat(
             const UnixFileMode read = UnixFileMode.UserRead | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
             const UnixFileMode write = UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
             const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
-            UnixFileMode mode = read;
+            var mode = read;
             if ((FileAttributes & FileAttributes.ReadOnly) == 0)
                 mode |= write;
             if (IsDirectory)

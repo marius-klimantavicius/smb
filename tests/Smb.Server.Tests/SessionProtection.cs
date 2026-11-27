@@ -11,17 +11,17 @@ internal static class SessionProtection
 {
     public static async Task RunAsync()
     {
-        byte[] key = "0123456789abcdef"u8.ToArray();
+        var key = "0123456789abcdef"u8.ToArray();
         using var fixture = new Scratch();
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(fixture.Path))],
             MaximumDialect = DialectSMB311,
             RequireEncryption = true,
             Authentication = () => new TwoStepAuthentication(key)
         });
-        Task serving = server.ListenAndServeAsync();
+        var serving = server.ListenAndServeAsync();
         try
         {
             await using var noCipher = await Peer.ConnectAsync(server);
@@ -40,13 +40,13 @@ internal static class SessionProtection
     private static async Task VerifyCipherAsync(SmbServer server, byte[] key, SmbCipherAlgorithm cipher)
     {
         await using var peer = await Peer.ConnectAsync(server);
-        byte[] negotiateHash = SmbPreauthentication.CreateClientHash();
+        var negotiateHash = SmbPreauthentication.CreateClientHash();
         var offer = Peer.NegotiateBody([DialectSMB311], SigningRequired, default, 0, cipher);
         var negotiated = await ExchangeAsync(peer, CmdNegotiate, offer, negotiateHash, StatusSuccess);
         Check(ReadUInt16LittleEndian(negotiated.Body[4..]) == DialectSMB311 &&
             (ReadUInt32LittleEndian(negotiated.Body[24..]) & CapEncryption) == 0 &&
             ReadUInt16LittleEndian(negotiated.Body[6..]) == 2);
-        int offset = (int)ReadUInt32LittleEndian(negotiated.Body[60..]);
+        var offset = (int)ReadUInt32LittleEndian(negotiated.Body[60..]);
         var preauth = negotiated.Packet.AsSpan(offset);
         Check(ReadUInt16LittleEndian(preauth) == CtxPreauthIntegrity);
         var cipherContext = preauth[((8 + ReadUInt16LittleEndian(preauth[2..]) + 7) & ~7)..];
@@ -54,8 +54,8 @@ internal static class SessionProtection
             ReadUInt16LittleEndian(cipherContext[10..]) == (ushort)cipher);
 
         // Interleave two handshakes on one TCP connection before completing either session.
-        byte[] firstHash = negotiateHash.ToArray();
-        byte[] secondHash = negotiateHash.ToArray();
+        var firstHash = negotiateHash.ToArray();
+        var secondHash = negotiateHash.ToArray();
         var challenge = Peer.SetupBody([1]);
         var first = await ExchangeAsync(peer, CmdSessionSetup, challenge, firstHash, StatusMoreProcessingRequired);
         var second = await ExchangeAsync(peer, CmdSessionSetup, challenge, secondHash, StatusMoreProcessingRequired);
@@ -95,7 +95,7 @@ internal static class SessionProtection
         await ExchangeProtectedAsync(CmdOplockBreak, ack, StatusFileClosed);
         await ExchangeProtectedAsync(CmdClose, Peer.CloseBody(secondId));
 
-        byte[] corrupt = encrypt.Seal(peer.Build(CmdEcho, [4, 0, 0, 0]), peer.SessionId);
+        var corrupt = encrypt.Seal(peer.Build(CmdEcho, [4, 0, 0, 0]), peer.SessionId);
         corrupt[4] ^= 1; // Authentication tag.
         await peer.WritePacketAsync(corrupt);
         try
@@ -109,9 +109,9 @@ internal static class SessionProtection
 
         async Task<Peer.Reply> ExchangeProtectedAsync(ushort command, byte[] body, uint status = StatusSuccess)
         {
-            byte[] request = peer.Build(command, body);
+            var request = peer.Build(command, body);
             await peer.WritePacketAsync(encrypt.Seal(request, peer.SessionId));
-            byte[] response = decrypt.Open(await peer.ReceivePacketAsync()).ToArray();
+            var response = decrypt.Open(await peer.ReceivePacketAsync()).ToArray();
             var header = new Header();
             header.Parse(response);
             Check(header.IsResponse && header.Command == command && header.Status == status &&
@@ -123,7 +123,7 @@ internal static class SessionProtection
     private static async Task<Peer.Reply> ExchangeAsync(Peer peer, ushort command, byte[] body, byte[] hash, uint status,
         bool hashReply = true)
     {
-        byte[] request = peer.Build(command, body);
+        var request = peer.Build(command, body);
         SmbPreauthentication.Update(hash, request);
         await peer.WritePacketAsync(request);
         var reply = await peer.ReceiveAsync();

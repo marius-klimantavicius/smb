@@ -15,9 +15,9 @@ public readonly record struct Asn1RawValue(
         if (!FullBytes.IsEmpty)
             return FullBytes.ToArray();
 
-        int tagSize = Tag.CalculateEncodedSize();
-        byte[] length = KerberosAsn.EncodeLength(Bytes.Length);
-        byte[] encoded = new byte[checked(tagSize + length.Length + Bytes.Length)];
+        var tagSize = Tag.CalculateEncodedSize();
+        var length = KerberosAsn.EncodeLength(Bytes.Length);
+        var encoded = new byte[checked(tagSize + length.Length + Bytes.Length)];
         Tag.Encode(encoded);
         length.CopyTo(encoded, tagSize);
         Bytes.Span.CopyTo(encoded.AsSpan(tagSize + length.Length));

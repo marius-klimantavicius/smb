@@ -13,13 +13,13 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            (int count, bool endOfFile) = await ReadCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true)
+            (var count, var endOfFile) = await ReadCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true)
                 .ConfigureAwait(false);
             return ReadResult(count, endOfFile);
         }
         catch (SmbPathException error) when (IsResultError(error, cancellationToken))
         {
-            return new(error.InnerException is ArgumentOutOfRangeException { ParamName: "offset" } ? -1 : 0, error);
+            return new SmbReadResult(error.InnerException is ArgumentOutOfRangeException { ParamName: "offset" } ? -1 : 0, error);
         }
     }
 
@@ -33,17 +33,17 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            (int count, bool endOfFile) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, scope.Context,
+            (var count, var endOfFile) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, scope.Context,
                 allowClosed: true).ConfigureAwait(false);
             return ReadResult(count, endOfFile);
         }
         catch (ArgumentOutOfRangeException error) when (error.ParamName == nameof(offset))
         {
-            return new(-1, error);
+            return new SmbReadResult(-1, error);
         }
         catch (SmbPathException error) when (IsResultError(error, cancellationToken))
         {
-            return new(0, error);
+            return new SmbReadResult(0, error);
         }
     }
 
@@ -56,12 +56,12 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            return new(await WriteCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true, retryEmptyWrite: true)
+            return new SmbWriteResult(await WriteCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true, retryEmptyWrite: true)
                 .ConfigureAwait(false), null);
         }
         catch (SmbPathException error) when (IsResultError(error, cancellationToken))
         {
-            return new(-1, error);
+            return new SmbWriteResult(-1, error);
         }
     }
 
@@ -74,12 +74,12 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(share.Context, cancellationToken);
         try
         {
-            return new(await WriteAtCoreAsync(buffer, offset, scope.Context, allowClosed: true, retryEmptyWrite: true)
+            return new SmbWriteResult(await WriteAtCoreAsync(buffer, offset, scope.Context, allowClosed: true, retryEmptyWrite: true)
                 .ConfigureAwait(false), null);
         }
         catch (SmbPathException error) when (IsResultError(error, cancellationToken))
         {
-            return new(-1, error);
+            return new SmbWriteResult(-1, error);
         }
     }
 
@@ -89,8 +89,7 @@ public sealed partial class SmbFile
         CancellationToken cancellationToken = default) =>
         WriteWithResultAsync(Encoding.UTF8.GetBytes(value), cancellationToken);
 
-    private static SmbReadResult ReadResult(int count, bool endOfFile) =>
-        new(count, endOfFile ? SmbErrors.EndOfFile : null);
+    private static SmbReadResult ReadResult(int count, bool endOfFile) => new SmbReadResult(count, endOfFile ? SmbErrors.EndOfFile : null);
 
     private static bool IsResultError(SmbPathException error, CancellationToken requestToken) =>
         !requestToken.IsCancellationRequested || !SmbShare.CausedBy<OperationCanceledException>(error);

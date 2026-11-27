@@ -49,7 +49,7 @@ public sealed class Negotiator
     internal byte[] CreateRequest(SmbDialect dialect)
     {
         ValidateDialect(dialect);
-        SmbDialect[] dialects = dialect == SmbDialect.Default ? DefaultDialects : [dialect];
+        var dialects = dialect == SmbDialect.Default ? DefaultDialects : [dialect];
         Span<byte> guid = stackalloc byte[16];
         if (ClientGuid == Guid.Empty)
             RandomNumberGenerator.Fill(guid);
@@ -59,8 +59,8 @@ public sealed class Negotiator
         IReadOnlyList<ReadOnlyMemory<byte>>? contexts = null;
         if (dialects.Contains(SmbDialect.Smb311))
         {
-            byte[] hash = ClientNegotiateWire.EncodeHashContext([(ushort)ClientWireConstants.SHA512], RandomNumberGenerator.GetBytes(32));
-            byte[] cipher = ClientNegotiateWire.EncodeCipherContext(
+            var hash = ClientNegotiateWire.EncodeHashContext([(ushort)ClientWireConstants.SHA512], RandomNumberGenerator.GetBytes(32));
+            var cipher = ClientNegotiateWire.EncodeCipherContext(
                 [(ushort)SmbCipherAlgorithm.Aes128Gcm, (ushort)SmbCipherAlgorithm.Aes128Ccm]);
             contexts = [hash, cipher];
         }
@@ -71,26 +71,26 @@ public sealed class Negotiator
 
     internal NegotiatedParameters Decode(ReadOnlyMemory<byte> response, SmbDialect requested)
     {
-        ClientNegotiateResponse fields = ClientResponseWire.DecodeNegotiate(response);
-        SmbDialect dialect = (SmbDialect)fields.Dialect;
+        var fields = ClientResponseWire.DecodeNegotiate(response);
+        var dialect = (SmbDialect)fields.Dialect;
         if ((ushort)dialect != DialectWildcard &&
             (!DefaultDialects.Contains(dialect) || (requested != SmbDialect.Default && requested != dialect)))
             throw new SmbInvalidResponseException("unexpected dialect returned");
 
-        bool requireSigning = RequireMessageSigning || (fields.SecurityMode & SigningRequired) != 0;
-        uint capabilities = ClientCapabilities & fields.Capabilities;
+        var requireSigning = RequireMessageSigning || (fields.SecurityMode & SigningRequired) != 0;
+        var capabilities = ClientCapabilities & fields.Capabilities;
         SmbCipherAlgorithm? cipher = null;
-        bool usePreauth = false;
+        var usePreauth = false;
         if (dialect == SmbDialect.Smb311)
         {
-            ReadOnlyMemory<byte> contexts = fields.Contexts;
-            for (int i = 0; i < fields.ContextCount; i++)
+            var contexts = fields.Contexts;
+            for (var i = 0; i < fields.ContextCount; i++)
             {
-                ClientNegotiateContext context = ClientNegotiateWire.DecodeContext(contexts);
+                var context = ClientNegotiateWire.DecodeContext(contexts);
                 switch (context.Type)
                 {
                     case CtxPreauthIntegrity:
-                        ushort[] algorithms = ClientNegotiateWire.DecodeHashContext(context.Data).Algorithms;
+                        var algorithms = ClientNegotiateWire.DecodeHashContext(context.Data).Algorithms;
                         if (algorithms.Length != 1)
                             throw new SmbInvalidResponseException("multiple hash algorithms");
                         if (algorithms[0] != ClientWireConstants.SHA512)
@@ -98,7 +98,7 @@ public sealed class Negotiator
                         usePreauth = true;
                         break;
                     case CtxEncryption:
-                        ushort[] ciphers = ClientNegotiateWire.DecodeCipherContext(context.Data.Span);
+                        var ciphers = ClientNegotiateWire.DecodeCipherContext(context.Data.Span);
                         if (ciphers.Length != 1)
                             throw new SmbInvalidResponseException("multiple cipher algorithms");
                         cipher = (SmbCipherAlgorithm)ciphers[0];
@@ -114,7 +114,7 @@ public sealed class Negotiator
             cipher = SmbCipherAlgorithm.Aes128Ccm;
         }
 
-        return new(dialect, requireSigning, capabilities, fields.MaxTransactSize, fields.MaxReadSize,
+        return new NegotiatedParameters(dialect, requireSigning, capabilities, fields.MaxTransactSize, fields.MaxReadSize,
             fields.MaxWriteSize, usePreauth, cipher);
     }
 }

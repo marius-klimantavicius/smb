@@ -48,42 +48,42 @@ internal static partial class PinnedCryptoTests
         (string Plaintext, string Confounder, string Encrypted, string Mac)[] tests)
     {
         const uint usage = 2;
-        string name = $"RFC 8009 {type}";
+        var name = $"RFC 8009 {type}";
         var key = new EncryptionKey(type, Convert.FromHexString(baseKey));
-        EncryptionProfile profile = KerberosCryptography.GetProfile(type);
+        var profile = KerberosCryptography.GetProfile(type);
 
-        byte[] kc = KerberosCryptography.DeriveKey(type, key.Value, KerberosCryptography.ChecksumUsage(usage));
-        byte[] ke = KerberosCryptography.DeriveKey(type, key.Value, KerberosCryptography.EncryptionUsage(usage));
-        byte[] ki = KerberosCryptography.DeriveKey(type, key.Value, KerberosCryptography.IntegrityUsage(usage));
+        var kc = KerberosCryptography.DeriveKey(type, key.Value, KerberosCryptography.ChecksumUsage(usage));
+        var ke = KerberosCryptography.DeriveKey(type, key.Value, KerberosCryptography.EncryptionUsage(usage));
+        var ki = KerberosCryptography.DeriveKey(type, key.Value, KerberosCryptography.IntegrityUsage(usage));
         Bytes(name, "Kc", checksumKey, kc);
         Bytes(name, "Ke", encryptionKey, ke);
         Bytes(name, "Ki", integrityKey, ki);
         Bytes(name, "KDF without context", ke, KerberosCryptography.Sha2KdfBits(
             profile, key.Value, KerberosCryptography.EncryptionUsage(usage), [], ke.Length * 8));
-        byte[] expectedPrf = Convert.FromHexString(prf);
+        var expectedPrf = Convert.FromHexString(prf);
         Bytes(name, "KDF with PRF context", expectedPrf, KerberosCryptography.Sha2KdfBits(
             profile, key.Value, "prf"u8, "test"u8, expectedPrf.Length * 8));
 
-        byte[] checksumData = Convert.FromHexString("000102030405060708090a0b0c0d0e0f1011121314");
-        KerberosChecksum actualChecksum = KerberosCryptography.Checksum(checksumData, key, usage);
+        var checksumData = Convert.FromHexString("000102030405060708090a0b0c0d0e0f1011121314");
+        var actualChecksum = KerberosCryptography.Checksum(checksumData, key, usage);
         Equal(name, "checksum type", profile.ChecksumType, actualChecksum.Type);
         Bytes(name, "checksum", checksum, actualChecksum.Value);
-        byte[] expectedChecksum = Convert.FromHexString(checksum);
+        var expectedChecksum = Convert.FromHexString(checksum);
         Equal(name, "verify checksum", true, KerberosCryptography.VerifyChecksum(
-            checksumData, key, usage, new(profile.ChecksumType, expectedChecksum)));
+            checksumData, key, usage, new KerberosChecksum(profile.ChecksumType, expectedChecksum)));
         Equal(name, "verify common checksum", true,
             KerberosCryptography.VerifyChecksum(profile, key.Value, checksumData, expectedChecksum, usage));
         Equal(name, "common checksum wrong usage", false,
             KerberosCryptography.VerifyChecksum(profile, key.Value, checksumData, expectedChecksum, usage + 1));
 
-        for (int i = 0; i < tests.Length; i++)
+        for (var i = 0; i < tests.Length; i++)
         {
             var test = tests[i];
-            string row = $"{name} encryption row {i + 1}";
-            byte[] message = Convert.FromHexString(test.Plaintext);
-            byte[] confounder = Convert.FromHexString(test.Confounder);
-            byte[] encrypted = Convert.FromHexString(test.Encrypted);
-            byte[] ciphertext = Convert.FromHexString(test.Encrypted + test.Mac);
+            var row = $"{name} encryption row {i + 1}";
+            var message = Convert.FromHexString(test.Plaintext);
+            var confounder = Convert.FromHexString(test.Confounder);
+            var encrypted = Convert.FromHexString(test.Encrypted);
+            var ciphertext = Convert.FromHexString(test.Encrypted + test.Mac);
             byte[] input = [.. confounder, .. message];
 
             var (_, rawEncryption) = KerberosCryptography.EncryptData(type, ke, input);
@@ -109,17 +109,17 @@ internal static partial class PinnedCryptoTests
     {
         const string name = "RFC 8009 standalone inputs";
         IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha256);
-        byte[] baseKey = Convert.FromHexString("3705d96080c17728a0e800eab6e0d23c");
+        var baseKey = Convert.FromHexString("3705d96080c17728a0e800eab6e0d23c");
         Bytes(name, "65-bit KDF", "f6ec194eaf8e9725", KerberosCryptography.Sha2KdfBits(
             profile, baseKey, "prf"u8, "test"u8, 65));
         Bytes(name, "zero-bit KDF", [], KerberosCryptography.Sha2KdfBits(profile, baseKey, [], [], 0));
         Bytes(name, "pinned DeriveRandom length", "86bfb3b9", profile.DeriveRandom(baseKey, "test"u8));
 
-        ReadOnlySpan<byte> key = "fixture"u8;
+        var key = "fixture"u8;
         ReadOnlySpan<byte> body = [1, 2, 3];
         Bytes(name, "caller IV", "19cf1c1c34fa1c7eeeae4ea14a56b6e4",
             KerberosCryptography.GetIntegrityHash(profile, key, [4, 5], body, 0));
-        byte[] tag = Convert.FromHexString("31c5e6eab8a443d02baf28c7796b0e7d");
+        var tag = Convert.FromHexString("31c5e6eab8a443d02baf28c7796b0e7d");
         Equal(name, "short body and key", true,
             KerberosCryptography.VerifyRfc8009Integrity(profile, key, [.. body, .. tag], 0));
         Equal(name, "tampered body", false,
@@ -130,11 +130,11 @@ internal static partial class PinnedCryptoTests
             KerberosCryptography.VerifyRfc8009Integrity(profile, key, tag.AsSpan(1), 0));
 
         Equal(name, "parse high bit", true,
-            KerberosCryptography.TryParseSha2IterationParameters("80000000", out uint iterations));
+            KerberosCryptography.TryParseSha2IterationParameters("80000000", out var iterations));
         Equal(name, "high-bit value", 0x80000000u, iterations);
         Equal(name, "parse zero", true, KerberosCryptography.TryParseSha2IterationParameters("00000000", out iterations));
         Equal(name, "zero value", 0u, iterations);
-        foreach (string malformed in new[] { "", "0000000", "0000000000", "0000000x" })
+        foreach (var malformed in new[] { "", "0000000", "0000000000", "0000000x" })
         {
             Equal(name, "parse malformed", false,
                 KerberosCryptography.TryParseSha2IterationParameters(malformed, out iterations));

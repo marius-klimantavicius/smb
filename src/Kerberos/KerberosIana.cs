@@ -232,7 +232,7 @@ public static class KerberosIana
                 [KDC_ERR_KDC_NAME_MISMATCH] = "KDC_ERR_KDC_NAME_MISMATCH Reserved for PKINIT",
             });
 
-        public static string Lookup(int code) => Descriptions.TryGetValue(code, out string? description)
+        public static string Lookup(int code) => Descriptions.TryGetValue(code, out var description)
             ? string.Create(CultureInfo.InvariantCulture, $"({code}) {description}")
             : string.Create(CultureInfo.InvariantCulture, $"Unknown ErrorCode {code}");
     }
@@ -310,7 +310,7 @@ public static class KerberosIana
 
         public static int GetSupportedType(string name)
         {
-            if (!ByName.TryGetValue(name, out int type))
+            if (!ByName.TryGetValue(name, out var type))
                 return 0;
 
             return type is AES128_CTS_HMAC_SHA1_96 or AES256_CTS_HMAC_SHA1_96 or

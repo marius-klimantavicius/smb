@@ -8,10 +8,10 @@ internal static class LinuxDirectoryIo
             return;
 
         using var root = new ScratchDirectory();
-        string path = Path.Combine(root.Path, "parent", "directory");
+        var path = Path.Combine(root.Path, "parent", "directory");
         Directory.CreateDirectory(path);
         var backend = new LocalBackend(root.Path);
-        IHandle handle = backend.Open(new("parent/./directory", CreateDisposition.Open));
+        var handle = backend.Open(new OpenOptions("parent/./directory", CreateDisposition.Open));
         try
         {
             CheckIo(closed: false);
@@ -24,13 +24,13 @@ internal static class LinuxDirectoryIo
 
         void CheckIo(bool closed)
         {
-            foreach (long offset in new long[] { -1, 0, long.MaxValue })
-            foreach (byte[] buffer in new byte[][] { [], [0xa5, 0xa5] })
+            foreach (var offset in new long[] { -1, 0, long.MaxValue })
+            foreach (var buffer in new byte[][] { [], [0xa5, 0xa5] })
             {
                 var (bytesRead, readError) = handle.ReadWithError(offset, buffer);
                 var write = handle.WriteWithResult(offset, buffer);
 
-                string request = $"closed={closed}, offset={offset}, size={buffer.Length}";
+                var request = $"closed={closed}, offset={offset}, size={buffer.Length}";
                 if (bytesRead != 0 || write.BytesWritten != 0 || buffer.Any(value => value != 0xa5))
                     throw new InvalidOperationException($"Unexpected I/O progress for {request}.");
                 CheckError("read", readError, offset == long.MaxValue ? 22 : 21); // EINVAL or EISDIR
@@ -38,7 +38,7 @@ internal static class LinuxDirectoryIo
 
                 void CheckError(string operation, Exception? error, int errno)
                 {
-                    bool matches = (offset, buffer.Length, closed) switch
+                    var matches = (offset, buffer.Length, closed) switch
                     {
                         (< 0, _, _) => error is ArgumentOutOfRangeException { ParamName: "offset" } &&
                             error.Message.StartsWith($"{operation}at {path}: negative offset", StringComparison.Ordinal),

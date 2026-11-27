@@ -6,7 +6,6 @@ using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
 using static System.Buffers.Binary.BinaryPrimitives;
-using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 using SetInfoRequest = Smb.Server.Vfs.SetInfoRequest;
 
@@ -18,7 +17,7 @@ internal static class MemoryTimestamps
         var backend = new MemoryBackend();
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = GuestAuthentication.CreateFactory()
         });
@@ -34,13 +33,13 @@ internal static class MemoryTimestamps
         FiletimeTimestamp expectedTimestamp = default;
         foreach (var (filetime, timestamp) in new (ulong, FiletimeTimestamp?)[]
         {
-            (133_486_382_451_234_567, new(1_704_164_645, 123_456_700)),
+            (133_486_382_451_234_567, new FiletimeTimestamp(1_704_164_645, 123_456_700)),
             (0, null),
             (ulong.MaxValue, null),
-            (94_354_848_000_000_000, new(-2_208_988_800, 0)),
-            (116_444_735_999_999_999, new(-1, 999_999_900)),
-            (1, new(-11_644_473_600, 100)),
-            (2_650_467_744_000_000_000, new(253_402_300_800, 0))
+            (94_354_848_000_000_000, new FiletimeTimestamp(-2_208_988_800, 0)),
+            (116_444_735_999_999_999, new FiletimeTimestamp(-1, 999_999_900)),
+            (1, new FiletimeTimestamp(-11_644_473_600, 100)),
+            (2_650_467_744_000_000_000, new FiletimeTimestamp(253_402_300_800, 0))
         })
         {
             if (timestamp is { } exact)
@@ -74,7 +73,7 @@ internal static class MemoryTimestamps
 
         foreach (var impossible in new[] { new FiletimeTimestamp(-11_644_473_601, 0), Filetime.FiletimeToTime(1UL << 63) })
         {
-            ((ISetInfoer)handle).SetInfo(new() { LastWriteTimestamp = impossible });
+            ((ISetInfoer)handle).SetInfo(new SetInfoRequest { LastWriteTimestamp = impossible });
             VerifyTimes((await client.QueryInfoAsync(reopenedId, InfoFile, FileBasicInfoClass, 40)).Body[8..], 0);
         }
 
@@ -115,7 +114,7 @@ internal static class MemoryTimestamps
 
     private static void VerifyTimes(ReadOnlySpan<byte> timestamps, ulong expected)
     {
-        for (int offset = 0; offset < 32; offset += 8)
+        for (var offset = 0; offset < 32; offset += 8)
             Verify(ReadUInt64LittleEndian(timestamps[offset..]) == expected, $"FILETIME {expected} at offset {offset}");
     }
 

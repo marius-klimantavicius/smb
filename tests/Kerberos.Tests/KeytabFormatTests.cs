@@ -13,7 +13,7 @@ internal static class KeytabFormatTests
     {
         var decoded = Keytab.Decode(upstream);
         Check(decoded.Version == 2 && decoded.Entries.Count == 12);
-        KeytabEntry first = decoded.Entries[0];
+        var first = decoded.Entries[0];
         Check(first.KeyVersion == 1 && first.ShortKeyVersion == 1);
         Check(first.Timestamp.EqualsExact(DateTimeOffset.FromUnixTimeSeconds(1505669592).ToLocalTime()));
         Check(first.Key.Type == EncryptionType.Aes128CtsHmacSha1);
@@ -22,12 +22,12 @@ internal static class KeytabFormatTests
         CheckEncoding(upstream, decoded);
         CheckUserEntries(Keytab.Decode(decoded.Encode()));
 
-        DirectoryInfo directory = Directory.CreateTempSubdirectory("kerberos-keytab-");
+        var directory = Directory.CreateTempSubdirectory("kerberos-keytab-");
         try
         {
-            string path = Path.Combine(directory.FullName, "testuser1.testtab");
+            var path = Path.Combine(directory.FullName, "testuser1.testtab");
             File.WriteAllBytes(path, upstream);
-            Keytab loaded = Keytab.Load(path);
+            var loaded = Keytab.Load(path);
             CheckUserEntries(loaded);
             CheckEncoding(upstream, loaded);
         }
@@ -43,13 +43,13 @@ internal static class KeytabFormatTests
 
     internal static void RunNative(string directory)
     {
-        byte[] native = File.ReadAllBytes(Path.Combine(directory, "native-user.keytab"));
-        Keytab keytab = Keytab.Decode(native);
+        var native = File.ReadAllBytes(Path.Combine(directory, "native-user.keytab"));
+        var keytab = Keytab.Decode(native);
         Check(keytab.Version == 2 && keytab.Entries.Count == 2);
         var generated = new Keytab();
-        for (int index = 0; index < keytab.Entries.Count; index++)
+        for (var index = 0; index < keytab.Entries.Count; index++)
         {
-            KeytabEntry entry = keytab.Entries[index];
+            var entry = keytab.Entries[index];
             Check(entry.Timestamp != default);
             generated.AddEntry(User, Realm, "passwordvalue", entry.Timestamp, 2, KtutilTypes[index]);
         }
@@ -60,7 +60,7 @@ internal static class KeytabFormatTests
     private static void CheckUserEntries(Keytab keytab)
     {
         Check(keytab.Version == 2 && keytab.Entries.Count == 12);
-        foreach (KeytabEntry entry in keytab.Entries)
+        foreach (var entry in keytab.Entries)
         {
             Check(entry.Realm == Realm && entry.Principal.Type == PrincipalNameType.Principal);
             Check(entry.Principal.Components.SequenceEqual(new[] { User }));
@@ -72,8 +72,8 @@ internal static class KeytabFormatTests
         long timestamp, ReadOnlySpan<EncryptionType> types)
     {
         var generated = new Keytab();
-        DateTimeOffset local = DateTimeOffset.FromUnixTimeSeconds(timestamp).ToLocalTime();
-        foreach (EncryptionType type in types)
+        var local = DateTimeOffset.FromUnixTimeSeconds(timestamp).ToLocalTime();
+        foreach (var type in types)
             generated.AddEntry(name, realm, password, local, kvno, type);
         CheckEncoding(expected, generated);
         CheckEncoding(expected, Keytab.Decode(generated.Encode()));
@@ -93,12 +93,12 @@ internal static class KeytabFormatTests
         ExpectInvalid([4]);
         ExpectInvalid([5]);
 
-        int recordLength = BinaryPrimitives.ReadInt32BigEndian(upstream.AsSpan(2));
-        byte[] firstRecord = upstream[..(2 + sizeof(int) + recordLength)];
+        var recordLength = BinaryPrimitives.ReadInt32BigEndian(upstream.AsSpan(2));
+        var firstRecord = upstream[..(2 + sizeof(int) + recordLength)];
         ExpectInvalid(firstRecord[..^1]);
 
         // The first public entry has a 16-byte key followed by the 32-bit KVNO.
-        Span<byte> keyLength = firstRecord.AsSpan(firstRecord.Length - sizeof(uint) - 16 - sizeof(short));
+        var keyLength = firstRecord.AsSpan(firstRecord.Length - sizeof(uint) - 16 - sizeof(short));
         BinaryPrimitives.WriteInt16BigEndian(keyLength, 21);
         ExpectInvalid(firstRecord);
         BinaryPrimitives.WriteInt16BigEndian(keyLength, -1);

@@ -12,8 +12,8 @@ Console.WriteLine("Passed SMB cryptography vectors.");
 
 static void TestCmac()
 {
-    byte[] key = Hex("2b7e151628aed2a6abf7158809cf4f3c");
-    byte[] message = Hex(
+    var key = Hex("2b7e151628aed2a6abf7158809cf4f3c");
+    var message = Hex(
         "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51" +
         "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710");
     Span<byte> tag = stackalloc byte[AesCmac.TagSize];
@@ -61,8 +61,8 @@ static void TestCmac()
 
 static void TestSignatures()
 {
-    byte[] sessionKey = Hex("726d4c454e63516446695457664e5042");
-    byte[] packet = Hex(
+    var sessionKey = Hex("726d4c454e63516446695457664e5042");
+    var packet = Hex(
         "fe534d42400001000000000001007f00090000000000000003000000000000000000000000000000020000007bfba3f4" +
         "041393e756a048c9092c4e52dc7037190900000048000900a1073005a0030a0100");
     using var signer = new SmbSigner(SmbKeyDerivation.DeriveSigningKey(sessionKey));
@@ -70,7 +70,7 @@ static void TestSignatures()
     packet[^1] ^= 0x80;
     Check(!signer.Verify(packet), "changed signature rejected");
     Check(signer.Verify(packet), "verification rewrites the signature field");
-    byte[] unsigned = new byte[64];
+    var unsigned = new byte[64];
     signer.Sign(unsigned);
     Check(unsigned[16] == 0, "server signing preserves the flags");
     Check(signer.Verify(unsigned), "server signature roundtrip");
@@ -79,7 +79,7 @@ static void TestSignatures()
     Throws<ArgumentException>(() => new SmbSigner(new byte[24]));
 
     using var clientSigner = new SmbSigner("0123456789abcdef"u8, SmbSigningAlgorithm.HmacSha256);
-    byte[] clientPacket = new byte[65];
+    var clientPacket = new byte[65];
     Hex("fe534d42").CopyTo(clientPacket, 0);
     clientPacket[^1] = 0xff;
     clientSigner.SignClient(clientPacket);
@@ -88,12 +88,12 @@ static void TestSignatures()
     clientSigner.SignClient(clientPacket);
     Check(!clientSigner.Verify(clientPacket), "client signing includes existing signature bytes");
 
-    byte[] bulkSigningKey = "0123456789abcdef"u8.ToArray();
+    var bulkSigningKey = "0123456789abcdef"u8.ToArray();
     using var shared = new SmbSigner(bulkSigningKey);
     int[] sizes = [64, 65, 79, 80, 112, 127, 128, 129, 256, 4176, 4208, 4351, 4352, 4353, 8192, 8203, 16384, 16403];
     Parallel.For(0, sizes.Length * 4, iteration =>
     {
-        byte[] bytes = FixtureBytes(sizes[iteration % sizes.Length]);
+        var bytes = FixtureBytes(sizes[iteration % sizes.Length]);
         bytes[3] = (byte)iteration;
         bytes.AsSpan(48, 16).Clear();
         Span<byte> tag = stackalloc byte[16];
@@ -106,14 +106,14 @@ static void TestSignatures()
 
 static void TestKeyDerivation()
 {
-    byte[] sessionKey = "0123456789abcdef"u8.ToArray();
+    var sessionKey = "0123456789abcdef"u8.ToArray();
     Equal("ca3928a6664e3cfdc87eef2dff7c78ac", SmbKeyDerivation.DeriveKey("foo"u8, "bar"u8, "baz"u8), "Go TestKDF");
     Equal("50c96cc98425483ebd6666750ae700ce", SmbKeyDerivation.DeriveServerEncryptionKey(sessionKey), "server out");
     Equal("f79b38257f299ce830a3faa8e29c4c8a", SmbKeyDerivation.DeriveServerDecryptionKey(sessionKey), "server in");
     Equal("f79b38257f299ce830a3faa8e29c4c8a", SmbKeyDerivation.DeriveClientEncryptionKey(sessionKey), "client out");
     Equal("50c96cc98425483ebd6666750ae700ce", SmbKeyDerivation.DeriveClientDecryptionKey(sessionKey), "client in");
 
-    byte[] hash = SmbPreauthentication.CreateClientHash();
+    var hash = SmbPreauthentication.CreateClientHash();
     SmbPreauthentication.Update(hash, "negotiate"u8);
     SmbPreauthentication.Update(hash, "session setup"u8);
     Equal(
@@ -135,9 +135,9 @@ static void TestKeyDerivation()
 
 static void TestTransforms()
 {
-    byte[] key = "0123456789abcdef"u8.ToArray();
+    var key = "0123456789abcdef"u8.ToArray();
     const ulong sessionId = 0x0123456789abcdef;
-    byte[] message = "encrypted SMB message payload"u8.ToArray();
+    var message = "encrypted SMB message payload"u8.ToArray();
 
     foreach (var (algorithm, expected) in new (SmbCipherAlgorithm, string)[]
     {
@@ -150,15 +150,15 @@ static void TestTransforms()
     })
     {
         using var cipher = new SmbTransformCipher(key, algorithm);
-        byte[] nonce = "0123456789ab"u8[..cipher.NonceSize].ToArray();
-        byte[] transform = cipher.Seal(message, sessionId, nonce);
+        var nonce = "0123456789ab"u8[..cipher.NonceSize].ToArray();
+        var transform = cipher.Seal(message, sessionId, nonce);
         Equal(expected, transform, $"Go {algorithm} transform");
-        byte[] empty = cipher.Seal([], sessionId, nonce);
+        var empty = cipher.Seal([], sessionId, nonce);
         Check(cipher.Open(empty).IsEmpty, $"server opens empty {algorithm} transform");
         if (algorithm == SmbCipherAlgorithm.Aes128Ccm)
         {
-            byte[] fallbackCiphertext = new byte[message.Length];
-            byte[] fallbackTag = new byte[16];
+            var fallbackCiphertext = new byte[message.Length];
+            var fallbackTag = new byte[16];
             using var fallback = CreateFallbackCcm(key, 11, 16);
             fallback.Encrypt(nonce, message, fallbackCiphertext, fallbackTag, transform.AsSpan(20, 32));
             Check(fallbackCiphertext.AsSpan().SequenceEqual(transform.AsSpan(52)), "fallback CCM ciphertext");
@@ -181,7 +181,7 @@ static void TestTransforms()
         Check(cipher.OpenClient(transform, sessionId).AsSpan().SequenceEqual(message), "client open");
         Check(cipher.Open(transform).Span.SequenceEqual(message), "server open");
         Check(transform.AsSpan(SmbTransformCipher.TransformHeaderSize).SequenceEqual(message), "in-place plaintext");
-        byte[] bulk = new byte[65537];
+        var bulk = new byte[65537];
         Array.Fill(bulk, (byte)0x42);
         Check(cipher.Open(cipher.Seal(bulk, sessionId)).Span.SequenceEqual(bulk), "bulk message");
 
@@ -211,24 +211,24 @@ static void TestTransforms()
 static void TestCcm()
 {
     const string reference = "ad06fd2fa49c810690fc2483d5cbc5c5ff8cd658618ce4dc82539f44c825e4dc";
-    byte[] key = "0123456789abcdef"u8.ToArray();
-    byte[] nonce = FixtureBytes(13);
-    byte[] message = FixtureBytes(37);
-    byte[] aad = FixtureBytes(65280);
-    byte[] buffer = new byte[message.Length + 16];
+    var key = "0123456789abcdef"u8.ToArray();
+    var nonce = FixtureBytes(13);
+    var message = FixtureBytes(37);
+    var aad = FixtureBytes(65280);
+    var buffer = new byte[message.Length + 16];
     int[] associatedDataSizes = [0, 19, 32639, 32640, 65279, 65280];
 
-    foreach (bool useFallback in new[] { false, true })
+    foreach (var useFallback in new[] { false, true })
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        for (int nonceSize = 7; nonceSize <= 13; nonceSize++)
+        for (var nonceSize = 7; nonceSize <= 13; nonceSize++)
         {
-            for (int tagSize = 4; tagSize <= 16; tagSize += 2)
+            for (var tagSize = 4; tagSize <= 16; tagSize += 2)
             {
                 using var mode = useFallback ? CreateFallbackCcm(key, nonceSize, tagSize) : new Ccm(key, nonceSize, tagSize);
-                Span<byte> payload = buffer.AsSpan(0, message.Length);
-                Span<byte> tag = buffer.AsSpan(message.Length, tagSize);
-                foreach (int size in associatedDataSizes)
+                var payload = buffer.AsSpan(0, message.Length);
+                var tag = buffer.AsSpan(message.Length, tagSize);
+                foreach (var size in associatedDataSizes)
                 {
                     message.CopyTo(payload);
                     mode.Encrypt(nonce.AsSpan(0, nonceSize), payload, payload, tag, aad.AsSpan(0, size));
@@ -258,8 +258,8 @@ static void TestCcm()
     Throws<ArgumentException>(() => boundary.Encrypt(nonce.AsSpan(0, 12), [], [], buffer.AsSpan(0, 4)));
     Throws<ArgumentException>(() => boundary.Encrypt(nonce, [], [], buffer.AsSpan(0, 6)));
 
-    byte[] max = FixtureBytes(65536);
-    byte[] sealedBuffer = new byte[65535 + 4];
+    var max = FixtureBytes(65536);
+    var sealedBuffer = new byte[65535 + 4];
     boundary.Encrypt(nonce, max.AsSpan(0, 65535), sealedBuffer.AsSpan(0, 65535), sealedBuffer.AsSpan(65535));
     Equal("a923b7e3c281edff4025f68e6a21b839d4090c615bf2404bc18960a617c4424f",
         SHA256.HashData(sealedBuffer), "Go maximum CCM payload");
@@ -284,8 +284,8 @@ static Ccm CreateFallbackCcm(ReadOnlySpan<byte> key, int nonceSize, int tagSize)
 
 static byte[] FixtureBytes(int count)
 {
-    byte[] bytes = new byte[count];
-    for (int i = 0; i < bytes.Length; i++)
+    var bytes = new byte[count];
+    for (var i = 0; i < bytes.Length; i++)
         bytes[i] = (byte)(i * 37 + 11);
     return bytes;
 }
@@ -317,8 +317,8 @@ static T Throws<T>(Action operation) where T : Exception
 
 static void TestCmacSubkeys()
 {
-    byte[] key = Hex("2b7e151628aed2a6abf7158809cf4f3c");
-    byte[] zeroBlock = new byte[AesCmac.TagSize];
+    var key = Hex("2b7e151628aed2a6abf7158809cf4f3c");
+    var zeroBlock = new byte[AesCmac.TagSize];
     Span<byte> tag = stackalloc byte[AesCmac.TagSize];
     Span<byte> subkey = stackalloc byte[AesCmac.TagSize];
     using var aes = Aes.Create();
@@ -337,19 +337,19 @@ static void TestCmacSubkeys()
 
 static void TestCcmRfc3610Vector1()
 {
-    byte[] key = Hex("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf");
-    byte[] nonce = Hex("00000003020100a0a1a2a3a4a5");
-    byte[] aad = Hex("0001020304050607");
-    byte[] plaintext = Hex("08090a0b0c0d0e0f101112131415161718191a1b1c1d1e");
+    var key = Hex("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf");
+    var nonce = Hex("00000003020100a0a1a2a3a4a5");
+    var aad = Hex("0001020304050607");
+    var plaintext = Hex("08090a0b0c0d0e0f101112131415161718191a1b1c1d1e");
     const string ciphertext = "588c979a61c663d2f066d0c2c0f989806d5f6b61dac384";
     const string expectedTag = "17e8d12cfdf926e0";
     const int tagSize = 8;
     Span<byte> tag = stackalloc byte[tagSize];
 
-    foreach (bool useFallback in new[] { false, true })
+    foreach (var useFallback in new[] { false, true })
     {
         using var mode = useFallback ? CreateFallbackCcm(key, nonce.Length, tagSize) : new Ccm(key, nonce.Length, tagSize);
-        string test = useFallback ? "RFC 3610 CCM fallback" : "RFC 3610 CCM preferred provider";
+        var test = useFallback ? "RFC 3610 CCM fallback" : "RFC 3610 CCM preferred provider";
         Span<byte> buffer = plaintext.ToArray();
         mode.Encrypt(nonce, buffer, buffer, tag, aad);
         Equal(ciphertext, buffer, $"{test} ciphertext");

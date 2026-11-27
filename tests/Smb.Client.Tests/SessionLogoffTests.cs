@@ -7,20 +7,20 @@ internal static partial class ResponseBufferTests
 {
     private static async Task TestSessionLogoffRetryAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        await using SmbSession session = await peer.EstablishSessionAsync(token);
-        SmbShare share = await peer.CompleteMountAsync(session.MountAsync("fixture", token), token);
-        Task<SmbFile> opening = share.OpenAsync("remote.bin", token);
+        await using var peer = await Peer.CreateAsync(token);
+        await using var session = await peer.EstablishSessionAsync(token);
+        var share = await peer.CompleteMountAsync(session.MountAsync("fixture", token), token);
+        var opening = share.OpenAsync("remote.bin", token);
         await peer.RespondCreateAsync(token, expectedPath: "remote.bin");
-        SmbFile file = await opening;
-        byte[] buffer = new byte[1];
+        var file = await opening;
+        var buffer = new byte[1];
 
-        SmbSession canceled = session.WithContext(new CancellationToken(canceled: true));
+        var canceled = session.WithContext(new CancellationToken(canceled: true));
         await ExpectContextAsync(canceled.LogoffAsync(), timeout: false);
         var firstRead = file.ReadAsync(buffer.AsMemory(), token);
-        Message readRequest = await peer.ReceiveReadAsync(0, 1, token);
-        Task first = session.LogoffAsync(token);
-        Message denied = await peer.ReceiveAsync(CmdLogoff, token);
+        var readRequest = await peer.ReceiveReadAsync(0, 1, token);
+        var first = session.LogoffAsync(token);
+        var denied = await peer.ReceiveAsync(CmdLogoff, token);
         await peer.RespondErrorAsync(denied, StatusAccessDenied, token);
         try
         {
@@ -34,22 +34,22 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("A rejected LOGOFF interrupted the outstanding read.");
 
         using var stop = new CancellationTokenSource();
-        Task pending = session.WithContext(stop.Token).LogoffAsync(token);
-        Message abandoned = await peer.ReceiveAsync(CmdLogoff, token);
+        var pending = session.WithContext(stop.Token).LogoffAsync(token);
+        var abandoned = await peer.ReceiveAsync(CmdLogoff, token);
         stop.Cancel();
         await ExpectContextAsync(pending, timeout: false);
         var secondRead = file.ReadAsync(buffer.AsMemory(), token);
-        Message secondRequest = await peer.ReceiveReadAsync(1, 1, token);
+        var secondRequest = await peer.ReceiveReadAsync(1, 1, token);
         await peer.RespondErrorAsync(abandoned, StatusAccessDenied, token);
         await peer.RespondReadAsync(secondRequest, [42], token);
         if (await secondRead != 1 || buffer[0] != 42 || file.Position != 2)
             throw new InvalidOperationException("The open file lost its position across a canceled LOGOFF.");
-        Task close = file.CloseAsync(token);
+        var close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
 
-        Task retry = session.LogoffAsync(token);
-        Message accepted = await peer.ReceiveAsync(CmdLogoff, token);
+        var retry = session.LogoffAsync(token);
+        var accepted = await peer.ReceiveAsync(CmdLogoff, token);
         if (denied.Header.SessionId == 0 || abandoned.Header.SessionId != denied.Header.SessionId ||
             accepted.Header.SessionId != denied.Header.SessionId || abandoned.Header.MessageId != denied.Header.MessageId + 1 ||
             secondRequest.Header.MessageId != abandoned.Header.MessageId + 1 ||
@@ -80,9 +80,9 @@ internal static partial class ResponseBufferTests
         var stream = new FailingCloseStream(socket);
         var client = new ClientConnection(new DirectTcpConnection(stream, DirectTcpRole.Client), 1);
         var peer = new Peer(client, server);
-        SmbSession session = await peer.EstablishSessionAsync(token);
-        Task logoff = session.LogoffAsync(token);
-        Message request = await peer.ReceiveAsync(CmdLogoff, token);
+        var session = await peer.EstablishSessionAsync(token);
+        var logoff = session.LogoffAsync(token);
+        var request = await peer.ReceiveAsync(CmdLogoff, token);
         await peer.RespondAsync(request, ClientResponseWire.EncodeEmpty(CmdLogoff), token);
         await logoff;
         try
@@ -95,7 +95,7 @@ internal static partial class ResponseBufferTests
 
     private sealed class FailingCloseStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
     {
-        internal IOException CloseError { get; } = new("Fixture transport close error");
+        internal IOException CloseError { get; } = new IOException("Fixture transport close error");
 
         public override async ValueTask DisposeAsync()
         {

@@ -9,7 +9,7 @@ internal static partial class LifecycleMeasurements
         : Smb.Server.ILifecycleProbe
 #endif
     {
-        private readonly object sync = new();
+        private readonly object sync = new object();
         private readonly Dictionary<int, ObservedOperation> reads = [];
         private readonly Dictionary<(int Port, ulong AsyncId), ObservedOperation> notifications = [];
         private TaskCompletionSource readStarted = NewSignal();
@@ -25,7 +25,7 @@ internal static partial class LifecycleMeasurements
 
         public void PendingRead(Socket socket, Task task)
         {
-            int port = ((IPEndPoint)socket.RemoteEndPoint!).Port;
+            var port = ((IPEndPoint)socket.RemoteEndPoint!).Port;
             lock (sync)
             {
                 reads[port] = new ObservedOperation($"read task {task.Id} on client port {port}", new WeakReference(task));
@@ -35,7 +35,7 @@ internal static partial class LifecycleMeasurements
 
         public void PendingNotification(Socket socket, ulong asyncId, object notification)
         {
-            int port = ((IPEndPoint)socket.RemoteEndPoint!).Port;
+            var port = ((IPEndPoint)socket.RemoteEndPoint!).Port;
             lock (sync)
             {
                 notifications.Add((port, asyncId),
@@ -79,7 +79,7 @@ internal static partial class LifecycleMeasurements
             return new PendingBatch(pendingReads.ToArray(), pendingNotifications.ToArray());
         }
 
-        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private static TaskCompletionSource NewSignal() => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private sealed record ObservedOperation(string Name, WeakReference Reference);
@@ -89,8 +89,7 @@ internal static partial class LifecycleMeasurements
         public string Counts => $"{Reads.Length}/{Notifications.Length}";
         public string LiveCounts => $"{Reads.Count(IsLive)}/{Notifications.Count(IsLive)}";
 
-        public PendingBatch Except(PendingBatch current) =>
-            new(Reads.Except(current.Reads).ToArray(), Notifications.Except(current.Notifications).ToArray());
+        public PendingBatch Except(PendingBatch current) => new PendingBatch(Reads.Except(current.Reads).ToArray(), Notifications.Except(current.Notifications).ToArray());
 
         public void RequireLive()
         {
@@ -108,10 +107,10 @@ internal static partial class LifecycleMeasurements
         CancellationToken cancellationToken)
     {
         // A task completing on another thread can still be on that thread's stack at the first collection.
-        long start = Stopwatch.GetTimestamp();
+        var start = Stopwatch.GetTimestamp();
         while (true)
         {
-            Snapshot snapshot = Capture();
+            var snapshot = Capture();
             var retained = batch.Remaining().ToArray();
             if (retained.Length == 0)
                 return snapshot;

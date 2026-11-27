@@ -17,7 +17,7 @@ public sealed class CredentialCache
     public CredentialCache() => Entries = entries.AsReadOnly();
 
     public byte Version { get; private set; }
-    public RealmPrincipal DefaultPrincipal { get; private set; } = new(new(PrincipalNameType.Unknown, []), string.Empty);
+    public RealmPrincipal DefaultPrincipal { get; private set; } = new RealmPrincipal(new PrincipalName(PrincipalNameType.Unknown, []), string.Empty);
     public IReadOnlyList<CredentialCacheHeader> Header { get; private set; } = [];
     public IReadOnlyList<CredentialCacheEntry> Entries { get; }
 
@@ -43,7 +43,7 @@ public sealed class CredentialCache
         if (Version is < 1 or > 4)
             throw new FormatException("Invalid Kerberos credential cache version.");
 
-        bool littleEndian = Version <= 2 && BitConverter.IsLittleEndian;
+        var littleEndian = Version <= 2 && BitConverter.IsLittleEndian;
         var reader = new CacheReader(encoded.Span[2..], littleEndian);
         if (Version == 4)
         {
@@ -51,11 +51,11 @@ public sealed class CredentialCache
             var header = new CacheReader(reader.Take(reader.ReadUInt16()), littleEndian);
             while (header.Remaining > 0)
             {
-                ushort type = header.ReadUInt16();
-                byte[] value = header.Take(header.ReadUInt16()).ToArray();
+                var type = header.ReadUInt16();
+                var value = header.Take(header.ReadUInt16()).ToArray();
                 if (type != 1 || value.Length != 8)
                     throw new FormatException("Invalid Kerberos credential cache header.");
-                headers.Add(new(type, value));
+                headers.Add(new CredentialCacheHeader(type, value));
             }
             Header = headers.AsReadOnly();
         }
@@ -66,9 +66,7 @@ public sealed class CredentialCache
     }
 
     /// <summary>Returns a new identity for the cache's default principal.</summary>
-    public KerberosCredentials GetClientCredentials()
-        => new(DefaultPrincipal.Principal, DefaultPrincipal.Realm, string.Empty,
-            hasAttributeMap: false, hasGroupMembershipMap: false);
+    public KerberosCredentials GetClientCredentials() => new KerberosCredentials(DefaultPrincipal.Principal, DefaultPrincipal.Realm, string.Empty, hasAttributeMap: false, hasGroupMembershipMap: false);
 
     public bool Contains(PrincipalName service) => GetEntry(service) is not null;
 
@@ -111,7 +109,7 @@ public sealed class CredentialCache
 
         private int ReadCount(int entryMinimumSize, int adjustment = 0)
         {
-            int count = ReadInt32();
+            var count = ReadInt32();
             if (count < adjustment || count - adjustment > Remaining / entryMinimumSize)
                 throw new FormatException("Invalid count in a Kerberos credential cache.");
             return count - adjustment;
@@ -121,36 +119,36 @@ public sealed class CredentialCache
 
         internal RealmPrincipal ReadPrincipal(int version)
         {
-            PrincipalNameType type = version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)ReadInt32();
-            int length = ReadCount(4, version == 1 ? 1 : 0);
-            string realm = Encoding.UTF8.GetString(Take(ReadInt32()));
-            string[] names = new string[length];
-            for (int index = 0; index < names.Length; index++)
+            var type = version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)ReadInt32();
+            var length = ReadCount(4, version == 1 ? 1 : 0);
+            var realm = Encoding.UTF8.GetString(Take(ReadInt32()));
+            var names = new string[length];
+            for (var index = 0; index < names.Length; index++)
                 names[index] = Encoding.UTF8.GetString(Take(ReadInt32()));
-            return new(new(type, Array.AsReadOnly(names)), realm);
+            return new RealmPrincipal(new PrincipalName(type, Array.AsReadOnly(names)), realm);
         }
 
         internal CredentialCacheEntry ReadCredential(int version)
         {
-            RealmPrincipal client = ReadPrincipal(version);
-            RealmPrincipal server = ReadPrincipal(version);
+            var client = ReadPrincipal(version);
+            var server = ReadPrincipal(version);
             var type = (EncryptionType)ReadUInt16();
             if (version == 3)
                 type = (EncryptionType)ReadUInt16();
-            EncryptionKey key = new(type, ReadData());
-            DateTimeOffset auth = ReadTime();
-            DateTimeOffset start = ReadTime();
-            DateTimeOffset end = ReadTime();
-            DateTimeOffset renew = ReadTime();
-            bool session = Take(1)[0] != 0;
-            KerberosFlags flags = new(BinaryPrimitives.ReadUInt32BigEndian(Take(4)));
-            HostAddress[] addresses = new HostAddress[ReadCount(6)];
-            for (int index = 0; index < addresses.Length; index++)
-                addresses[index] = new((short)ReadUInt16(), ReadData());
-            AuthorizationData[] data = new AuthorizationData[ReadCount(6)];
-            for (int index = 0; index < data.Length; index++)
-                data[index] = new((short)ReadUInt16(), ReadData());
-            return new(client, server, key, auth, start, end, renew, session, flags, Array.AsReadOnly(addresses),
+            EncryptionKey key = new EncryptionKey(type, ReadData());
+            var auth = ReadTime();
+            var start = ReadTime();
+            var end = ReadTime();
+            var renew = ReadTime();
+            var session = Take(1)[0] != 0;
+            KerberosFlags flags = new KerberosFlags(BinaryPrimitives.ReadUInt32BigEndian(Take(4)));
+            var addresses = new HostAddress[ReadCount(6)];
+            for (var index = 0; index < addresses.Length; index++)
+                addresses[index] = new HostAddress((short)ReadUInt16(), ReadData());
+            var data = new AuthorizationData[ReadCount(6)];
+            for (var index = 0; index < data.Length; index++)
+                data[index] = new AuthorizationData((short)ReadUInt16(), ReadData());
+            return new CredentialCacheEntry(client, server, key, auth, start, end, renew, session, flags, Array.AsReadOnly(addresses),
                 Array.AsReadOnly(data), ReadData(), ReadData());
         }
     }

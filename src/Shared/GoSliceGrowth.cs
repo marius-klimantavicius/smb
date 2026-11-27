@@ -6,14 +6,14 @@ internal static class GoSliceGrowth
     // Capacity after appending one element to a full slice.
     internal static long AppendOne(int capacity, int elementSize, bool containsPointers = false)
     {
-        long elements = capacity < 256
+        var elements = capacity < 256
             ? Math.Max(1, 2 * capacity)
             : capacity + ((capacity + 3L * 256) >> 2);
-        long bytes = elements * elementSize;
+        var bytes = elements * elementSize;
         const int maxSmallSize = 32768;
         const int mallocHeaderSize = 8;
-        int minSizeForMallocHeader = IntPtr.Size * IntPtr.Size * 8;
-        int headerSize = containsPointers && bytes > minSizeForMallocHeader && bytes <= maxSmallSize - mallocHeaderSize
+        var minSizeForMallocHeader = IntPtr.Size * IntPtr.Size * 8;
+        var headerSize = containsPointers && bytes > minSizeForMallocHeader && bytes <= maxSmallSize - mallocHeaderSize
             ? mallocHeaderSize
             : 0;
         ReadOnlySpan<ushort> sizeClasses =
@@ -24,7 +24,7 @@ internal static class GoSliceGrowth
             6784, 6912, 8192, 9472, 9728, 10240, 10880, 12288, 13568, 14336, 16384, 18432, 19072,
             20480, 21760, 24576, 27264, 28672, maxSmallSize,
         ];
-        foreach (ushort size in sizeClasses)
+        foreach (var size in sizeClasses)
         {
             if (size >= bytes + headerSize)
                 return (size - headerSize) / elementSize;

@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -107,7 +106,7 @@ internal sealed partial class ServerConnection
         {
             if (dialects[0] != 0x02)
                 return false;
-            int end = dialects.IndexOf((byte)0);
+            var end = dialects.IndexOf((byte)0);
             if (end <= 1)
                 return false;
             var name = dialects[1..end];
@@ -153,7 +152,7 @@ internal sealed partial class ServerConnection
         if (offers.IsEmpty)
             return Error(output, StatusInvalidParameter);
         ushort dialect = 0;
-        foreach (ushort offer in offers.Span)
+        foreach (var offer in offers.Span)
         {
             if (offer > dialect && offer <= options.MaximumDialect &&
                 offer is DialectSMB202 or DialectSMB21 or DialectSMB30 or DialectSMB302 or DialectSMB311)
@@ -251,7 +250,7 @@ internal sealed partial class ServerConnection
 
     private static ReadOnlySpan<byte> NegotiateAlgorithms(ReadOnlySpan<byte> data)
     {
-        int count = data.Length >= 2 ? ReadUInt16LittleEndian(data) : 0;
+        var count = data.Length >= 2 ? ReadUInt16LittleEndian(data) : 0;
         if (count == 0 || data.Length < 2 + 2 * count)
             throw new WireFormatException("Invalid SMB negotiate algorithm list.");
         return data.Slice(2, 2 * count);
@@ -259,7 +258,7 @@ internal sealed partial class ServerConnection
 
     private static bool OffersAlgorithm(ReadOnlySpan<byte> algorithms, ushort algorithm)
     {
-        for (int offset = 0; offset < algorithms.Length; offset += 2)
+        for (var offset = 0; offset < algorithms.Length; offset += 2)
         {
             if (ReadUInt16LittleEndian(algorithms[offset..]) == algorithm)
                 return true;
@@ -322,7 +321,7 @@ internal sealed partial class ServerConnection
 
         if (result.Identity is not null)
         {
-            bool requireSigning = session.RequireSigning || options.RequireSigning;
+            var requireSigning = session.RequireSigning || options.RequireSigning;
             if ((options.RequireEncryption || requireSigning) && result.SessionKey is not { Length: > 0 })
             {
                 sessions.Remove(header.SessionId);
@@ -337,7 +336,7 @@ internal sealed partial class ServerConnection
             session.RequireSigning = requireSigning;
         }
 
-        int responseStart = output.WrittenCount;
+        var responseStart = output.WrittenCount;
         new SessionSetupResponse
         {
             SessionFlags = session.RequireEncryption ? SessionFlagEncryptData : (ushort)0,
@@ -355,8 +354,8 @@ internal sealed partial class ServerConnection
             return;
         }
 
-        byte[]? transcript = session.PreauthenticationHash;
-        byte[] signing = transcript is null ? SmbKeyDerivation.DeriveSigningKey(key)
+        var transcript = session.PreauthenticationHash;
+        var signing = transcript is null ? SmbKeyDerivation.DeriveSigningKey(key)
             : SmbKeyDerivation.DeriveSmb311SigningKey(key, transcript);
         try
         {
@@ -371,9 +370,9 @@ internal sealed partial class ServerConnection
             return;
 
         // The server sends with the same key the client uses to receive, and vice versa.
-        byte[] encryption = transcript is null ? SmbKeyDerivation.DeriveServerEncryptionKey(key)
+        var encryption = transcript is null ? SmbKeyDerivation.DeriveServerEncryptionKey(key)
             : SmbKeyDerivation.DeriveSmb311ClientDecryptionKey(key, transcript);
-        byte[] decryption = transcript is null ? SmbKeyDerivation.DeriveServerDecryptionKey(key)
+        var decryption = transcript is null ? SmbKeyDerivation.DeriveServerDecryptionKey(key)
             : SmbKeyDerivation.DeriveSmb311ClientEncryptionKey(key, transcript);
         try
         {
@@ -391,8 +390,8 @@ internal sealed partial class ServerConnection
     {
         var request = new TreeConnectRequest();
         request.Parse(message);
-        string name = Utf16FromBytes(request.Path.Span).TrimStart('\\');
-        int separator = name.IndexOf('\\');
+        var name = Utf16FromBytes(request.Path.Span).TrimStart('\\');
+        var separator = name.IndexOf('\\');
         if (separator >= 0)
             name = name[(separator + 1)..];
         separator = name.IndexOf('\\');
@@ -423,7 +422,7 @@ internal sealed partial class ServerConnection
         IHandle handle;
         try
         {
-            IBackend backend = tree.Share.Backend;
+            var backend = tree.Share.Backend;
             translatePath = backend is LocalBackend && !OperatingSystem.IsWindows();
             name = DecodeBackendPath(request.Name.Span, translatePath);
             // FILE_WRITE_DATA, GENERIC_WRITE, or GENERIC_ALL.
@@ -580,7 +579,7 @@ internal sealed partial class ServerConnection
         var response = ReadResponseAlloc(output, (int)request.Length);
         var data = ReadResponseData(response.Span);
         int length;
-        long offset = (long)request.Offset;
+        var offset = (long)request.Offset;
         try
         {
             length = open.Handle is IReadResultHandle handle
@@ -606,7 +605,7 @@ internal sealed partial class ServerConnection
     private static uint Flush(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,
         CancellationToken cancellationToken)
     {
-        ReadOnlySpan<byte> body = message.Span[HeaderSize..];
+        var body = message.Span[HeaderSize..];
         if (body.Length < 24 || ReadUInt16LittleEndian(body) != 24)
             return Error(output, StatusInvalidParameter);
         if (!tree.Opens.TryGetValue(new WireId(body[8..24]), out var open))
@@ -653,7 +652,7 @@ internal sealed partial class ServerConnection
         if (!tree.Opens.TryGetValue(request.FileId, out var open))
             return Error(output, StatusInvalidHandle);
 
-        byte infoClass = request.FileInformationClass;
+        var infoClass = request.FileInformationClass;
         if (infoClass is not (FileDirectoryInformation or FileFullDirectoryInformation or
             FileIdBothDirectoryInformation or FileNamesInformation))
         {
@@ -664,15 +663,15 @@ internal sealed partial class ServerConnection
 
         if (open.DirectoryScan is null || (request.Flags & (QueryDirRestartScans | QueryDirReopen)) != 0)
         {
-            string pattern = Utf16FromBytes(request.FileName.Span);
+            var pattern = Utf16FromBytes(request.FileName.Span);
             if (pattern.Length == 0)
                 pattern = (request.Flags & QueryDirReopen) == 0 ? open.DirectoryScan?.Pattern ?? "*" : "*";
             open.ClearDirectoryScan();
             open.DirectoryScan = new DirectoryScan(pattern, EnumerateBackend(open.Handle, pattern, cancellationToken));
         }
 
-        DirectoryScan scan = open.DirectoryScan;
-        uint status = AppendDirectoryPage(output, scan, infoClass, request.OutputBufferLength,
+        var scan = open.DirectoryScan;
+        var status = AppendDirectoryPage(output, scan, infoClass, request.OutputBufferLength,
             (request.Flags & QueryDirReturnSingle) != 0);
         // Keep the existing retry behavior for a search that found no entries or failed before producing any.
         if (!scan.HasReturnedEntries && status is not (StatusSuccess or StatusBufferTooSmall))
@@ -686,19 +685,19 @@ internal sealed partial class ServerConnection
         byte infoClass, uint outputBufferLength, bool singleEntry = false)
     {
         const int responseHeaderSize = 8;
-        int bodyStart = output.WrittenCount;
-        int entriesStart = bodyStart + responseHeaderSize;
-        int budget = (int)Math.Min(outputBufferLength, (long)MaximumFrameSize - entriesStart);
-        bool namesOnly = infoClass == FileNamesInformation;
-        int fixedSize = infoClass switch
+        var bodyStart = output.WrittenCount;
+        var entriesStart = bodyStart + responseHeaderSize;
+        var budget = (int)Math.Min(outputBufferLength, (long)MaximumFrameSize - entriesStart);
+        var namesOnly = infoClass == FileNamesInformation;
+        var fixedSize = infoClass switch
         {
             FileNamesInformation => FileNamesInfoMinSize,
             FileFullDirectoryInformation => FileFullDirInfoMinSize,
             FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
             _ => FileDirInfoMinSize
         };
-        int previous = -1;
-        uint emptyStatus = StatusNoMoreFiles;
+        var previous = -1;
+        var emptyStatus = StatusNoMoreFiles;
         ArrayBufferWriter<byte>? record = null;
         if (scan.DeferredStatus is uint deferredStatus)
         {
@@ -741,7 +740,7 @@ internal sealed partial class ServerConnection
                     else
                         AppendFileDirInfo(record, entry);
                 }
-                int unpadded = fixedSize + (int)ReadUInt32LittleEndian(record.WrittenSpan[(namesOnly ? 8 : 60)..]);
+                var unpadded = fixedSize + (int)ReadUInt32LittleEndian(record.WrittenSpan[(namesOnly ? 8 : 60)..]);
                 if (unpadded > budget)
                 {
                     emptyStatus = StatusBufferTooSmall;
@@ -750,11 +749,11 @@ internal sealed partial class ServerConnection
 
                 if (previous == -1)
                     output.Advance(responseHeaderSize);
-                int offset = output.WrittenCount;
+                var offset = output.WrittenCount;
                 if (previous != -1)
                     SetNextEntryOffset(output, previous, offset);
                 // Only an entry followed by another record requires alignment padding.
-                int length = record.WrittenCount <= budget ? record.WrittenCount : unpadded;
+                var length = record.WrittenCount <= budget ? record.WrittenCount : unpadded;
                 output.Write(record.WrittenSpan[..length]);
                 previous = offset;
                 budget -= length;
@@ -772,7 +771,7 @@ internal sealed partial class ServerConnection
 
         if (previous == -1)
             return Error(output, emptyStatus);
-        Span<byte> body = MemoryMarshal.AsMemory(output.WrittenMemory).Span[bodyStart..];
+        var body = MemoryMarshal.AsMemory(output.WrittenMemory).Span[bodyStart..];
         WriteUInt16LittleEndian(body, 9);
         WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
         WriteUInt32LittleEndian(body[4..], (uint)(output.WrittenCount - entriesStart));
@@ -781,9 +780,9 @@ internal sealed partial class ServerConnection
 
     private static void AppendFileNamesInfo(ArrayBufferWriter<byte> output, string name)
     {
-        int nameLength = Encoding.Unicode.GetByteCount(name);
-        int size = (FileNamesInfoMinSize + nameLength + 7) & ~7;
-        Span<byte> entry = output.GetSpan(size)[..size];
+        var nameLength = Encoding.Unicode.GetByteCount(name);
+        var size = (FileNamesInfoMinSize + nameLength + 7) & ~7;
+        var entry = output.GetSpan(size)[..size];
         entry.Clear();
         WriteUInt32LittleEndian(entry[8..], (uint)nameLength);
         Encoding.Unicode.GetBytes(name, entry[FileNamesInfoMinSize..]);
@@ -799,7 +798,7 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidHandle);
 
         var info = new ArrayBufferWriter<byte>(128);
-        uint status = StatusSuccess;
+        var status = StatusSuccess;
         if (request.InfoType == InfoFile)
         {
             BackendFileInfo stat;
@@ -855,14 +854,14 @@ internal sealed partial class ServerConnection
                         return QueryInfoLengthMismatch(output);
                     if (stat.IsDir)
                         break;
-                    byte[] streamName = Utf16ToBytes("::$DATA");
+                    var streamName = Utf16ToBytes("::$DATA");
                     if (request.OutputBufferLength < streamHeaderSize + streamName.Length)
                     {
                         // Only complete stream records can be returned.
                         status = StatusBufferOverflow;
                         break;
                     }
-                    Span<byte> stream = info.GetSpan(streamHeaderSize)[..streamHeaderSize];
+                    var stream = info.GetSpan(streamHeaderSize)[..streamHeaderSize];
                     WriteUInt32LittleEndian(stream, 0);
                     WriteUInt32LittleEndian(stream[4..], (uint)streamName.Length);
                     WriteUInt64LittleEndian(stream[8..], standard.EndOfFile);
@@ -871,7 +870,7 @@ internal sealed partial class ServerConnection
                     info.Write(streamName);
                     break;
                 case FileNetworkOpenInformation:
-                    Span<byte> networkOpen = info.GetSpan(56)[..56];
+                    var networkOpen = info.GetSpan(56)[..56];
                     networkOpen.Clear();
                     WriteUInt64LittleEndian(networkOpen, basic.CreationTime);
                     WriteUInt64LittleEndian(networkOpen[8..], basic.LastAccessTime);
@@ -892,8 +891,8 @@ internal sealed partial class ServerConnection
             {
                 case FileFsAttributeInformation:
                     const int maximumComponentNameLength = 255;
-                    byte[] name = Utf16ToBytes("SMB");
-                    Span<byte> attributes = info.GetSpan(12)[..12];
+                    var name = Utf16ToBytes("SMB");
+                    var attributes = info.GetSpan(12)[..12];
                     WriteUInt32LittleEndian(attributes, 0x00020005);
                     WriteInt32LittleEndian(attributes[4..], maximumComponentNameLength);
                     WriteUInt32LittleEndian(attributes[8..], (uint)name.Length);
@@ -901,7 +900,7 @@ internal sealed partial class ServerConnection
                     info.Write(name);
                     break;
                 case FileFsSizeInformation:
-                    Span<byte> size = info.GetSpan(24)[..24];
+                    var size = info.GetSpan(24)[..24];
                     size.Clear();
                     WriteUInt64LittleEndian(size, 1UL << 40);
                     WriteUInt64LittleEndian(size[8..], 1UL << 39);
@@ -910,7 +909,7 @@ internal sealed partial class ServerConnection
                     info.Advance(24);
                     break;
                 case FileFsVolumeInformation:
-                    byte[] label = Utf16ToBytes("SMBShare");
+                    var label = Utf16ToBytes("SMBShare");
                     info.Write<byte>([0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, (byte)label.Length, 0, 0, 0]);
                     info.Write(label);
                     break;
@@ -924,8 +923,8 @@ internal sealed partial class ServerConnection
         }
 
         const int responseHeaderSize = 8;
-        int length = (int)Math.Min(request.OutputBufferLength, (uint)info.WrittenCount);
-        Span<byte> body = output.GetSpan(responseHeaderSize)[..responseHeaderSize];
+        var length = (int)Math.Min(request.OutputBufferLength, (uint)info.WrittenCount);
+        var body = output.GetSpan(responseHeaderSize)[..responseHeaderSize];
         WriteUInt16LittleEndian(body, 9);
         WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
         WriteUInt32LittleEndian(body[4..], (uint)length);
@@ -991,14 +990,14 @@ internal sealed partial class ServerConnection
             case FileRenameInformation:
                 if (buffer.Length < 20)
                     return Error(output, StatusInvalidParameter);
-                uint nameLength = ReadUInt32LittleEndian(buffer[16..]);
+                var nameLength = ReadUInt32LittleEndian(buffer[16..]);
                 if (nameLength > buffer.Length - 20)
                     return Error(output, StatusInvalidParameter);
                 if (open.Handle is not IRenamer renamer)
                     return Error(output, StatusNotSupported);
 
-                string name = DecodeBackendPath(buffer.Slice(20, (int)nameLength), open.TranslatePath);
-                bool replace = buffer[0] != 0;
+                var name = DecodeBackendPath(buffer.Slice(20, (int)nameLength), open.TranslatePath);
+                var replace = buffer[0] != 0;
                 try { renamer.Rename(name, replace, cancellationToken); }
                 catch (Exception error) when (IsBackendError(error, cancellationToken))
                 {
@@ -1024,7 +1023,7 @@ internal sealed partial class ServerConnection
 
     private static string DecodeBackendPath(ReadOnlySpan<byte> bytes, bool translatePath)
     {
-        string path = Utf16FromBytes(bytes);
+        var path = Utf16FromBytes(bytes);
         // Unix local VFS paths use slashes. Custom backends and pipes receive the SMB spelling.
         return translatePath ? path.Replace('\\', '/') : path;
     }
@@ -1038,7 +1037,7 @@ internal sealed partial class ServerConnection
         if (open.ByteRanges is not { } ranges)
             return Error(output, StatusInvalidParameter);
 
-        uint status = ranges.Apply(open, request.Locks);
+        var status = ranges.Apply(open, request.Locks);
         if (status != StatusSuccess)
             return Error(output, status);
 
@@ -1059,8 +1058,8 @@ internal sealed partial class ServerConnection
                 return Error(output, StatusFsDriverRequired);
             case FSCTLValidateNegotiateInfo:
                 // The shared IOCTL decoder exposes the pinned Go field offsets for these two values.
-                uint maxOutput = ReadUInt32LittleEndian(message.Span[(HeaderSize + 44)..]);
-                uint flags = ReadUInt32LittleEndian(message.Span[(HeaderSize + 48)..]);
+                var maxOutput = ReadUInt32LittleEndian(message.Span[(HeaderSize + 44)..]);
+                var flags = ReadUInt32LittleEndian(message.Span[(HeaderSize + 48)..]);
                 return ValidateNegotiateInfo(request, maxOutput, flags, output);
             case FSCTLQueryNetworkInterfaceInfo:
             case FSCTLPipeWait:
@@ -1100,7 +1099,7 @@ internal sealed partial class ServerConnection
             ReadUInt32LittleEndian(input) != clientCapabilities || !input[4..20].SequenceEqual((ReadOnlySpan<byte>)clientGuid) ||
             ReadUInt16LittleEndian(input[20..]) != clientSecurityMode || ReadUInt16LittleEndian(input[22..]) != clientDialects.Length)
             throw new InvalidDataException("SMB negotiate validation does not match this connection.");
-        for (int i = 0; i < clientDialects.Length; ++i)
+        for (var i = 0; i < clientDialects.Length; ++i)
         {
             if (ReadUInt16LittleEndian(input[(validationSize + 2 * i)..]) != clientDialects.Span[i])
                 throw new InvalidDataException("SMB negotiate validation does not match this connection.");
@@ -1112,7 +1111,7 @@ internal sealed partial class ServerConnection
         ((ReadOnlySpan<byte>)guid).CopyTo(validation[4..]);
         WriteUInt16LittleEndian(validation[20..], NegotiateSecurityMode);
         WriteUInt16LittleEndian(validation[22..], negotiateDialect);
-        int start = output.WrittenCount;
+        var start = output.WrittenCount;
         IoctlResponseAppend(output, request.CtlCode, request.FileId, [], validation, 0);
         WriteUInt32LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(start + 24)..], HeaderSize + 48);
         return StatusSuccess;
@@ -1125,7 +1124,7 @@ internal sealed partial class ServerConnection
         value is 0 or ulong.MaxValue or (ulong.MaxValue - 1) ? null : FiletimeToTime(value);
 
     private static ulong AsFiletime(FiletimeTimestamp? exact, DateTimeOffset time) =>
-        TryTimeToFiletime(exact ?? LocalFileTimes.FromDateTimeOffset(time), out ulong filetime) && filetime <= long.MaxValue
+        TryTimeToFiletime(exact ?? LocalFileTimes.FromDateTimeOffset(time), out var filetime) && filetime <= long.MaxValue
             ? filetime : 0;
 
     private static uint Attributes(BackendFileInfo info) => info.IsDir ? 0x10u : 0x20u;

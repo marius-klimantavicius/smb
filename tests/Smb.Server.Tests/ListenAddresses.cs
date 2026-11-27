@@ -15,7 +15,7 @@ internal static class ListenAddresses
         await CheckLoopbackAsync("127.0.0.1:", IPAddress.Loopback);
         if (OperatingSystem.IsWindows())
         {
-            foreach (string address in new[] { "127.1:0", "127.0.1:0", "2130706433:0", "0x7f000001:0",
+            foreach (var address in new[] { "127.1:0", "127.0.1:0", "2130706433:0", "0x7f000001:0",
                 "0177.0.0.1:0", "127.0.0.01:0", "0x7f.0.0.1:0", "[127.1]:0" })
                 await ThrowsAsync<FormatException>(() => TcpListenAddress.ResolveAsync(address).AsTask());
         }
@@ -32,7 +32,7 @@ internal static class ListenAddresses
 
     private static async Task CheckResolutionAsync()
     {
-        IPAddress wildcard = Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any;
+        var wildcard = Socket.OSSupportsIPv6 ? IPAddress.IPv6Any : IPAddress.Any;
         var defaults = new SmbServerOptions
         {
             Authentication = GuestAuthentication.CreateFactory(),
@@ -40,7 +40,7 @@ internal static class ListenAddresses
         };
         Check(defaults.Address is null && defaults.EndPoint.Equals(new IPEndPoint(wildcard, 445)));
         Check(defaults.Log is null && defaults.Logger is null);
-        foreach (string address in new[] { "", ":", ":0", "[]:", "0.0.0.0:0", "[::]:0", "[::ffff:0.0.0.0]:0" })
+        foreach (var address in new[] { "", ":", ":0", "[]:", "0.0.0.0:0", "[::]:0", "[::ffff:0.0.0.0]:0" })
             await CheckResolutionAsync(address, wildcard, 0);
         await CheckResolutionAsync(":445", wildcard, 445);
         await CheckResolutionAsync("[127.0.0.1]:000", IPAddress.Loopback, 0);
@@ -72,7 +72,7 @@ internal static class ListenAddresses
         if (loopback?.GetIPProperties().GetIPv6Properties() is { } properties)
             await CheckResolutionAsync($"[::1%{loopback.Name}]:0", new IPAddress(IPAddress.IPv6Loopback.GetAddressBytes(), properties.Index), 0);
 
-        foreach (string address in new[]
+        foreach (var address in new[]
         {
             "localhost", "127.0.0.1", "[::1]", "::1:0", "[::1:0", "[[::1]]:0", "[::1]extra:0", "localhost:0]",
             "127.0.0.1%lo:0", "[::1%]:0", "localhost:-1", "localhost:65536", "localhost:99999999999999",
@@ -108,7 +108,7 @@ internal static class ListenAddresses
         Check(server.LocalEndPoint is null && started.Task.IsCompletedSuccessfully);
         started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        for (int run = 0; run < 2; run++)
+        for (var run = 0; run < 2; run++)
         {
             using var stop = new CancellationTokenSource();
             var listening = server.ListenAndServeAsync(stop.Token);
@@ -176,10 +176,11 @@ internal static class ListenAddresses
         Check(server.LocalEndPoint is null);
     }
 
-    private static SmbServerOptions Options(string? address, Action<string>? log = null, IPEndPoint? endPoint = null) => new()
+    private static SmbServerOptions Options(string? address, Action<string>? log = null, IPEndPoint? endPoint = null) =>
+        new SmbServerOptions
     {
         Address = address,
-        EndPoint = endPoint ?? new(address is null ? IPAddress.Loopback : IPAddress.Parse("127.0.0.2"), 0),
+        EndPoint = endPoint ?? new IPEndPoint(address is null ? IPAddress.Loopback : IPAddress.Parse("127.0.0.2"), 0),
         Authentication = GuestAuthentication.CreateFactory(),
         Shares = [new DiskShare("share", new PipeBackend())],
         Log = log

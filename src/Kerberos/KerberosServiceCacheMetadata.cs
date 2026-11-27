@@ -9,14 +9,14 @@ public sealed record KerberosServiceCacheEntry(string Spn, DateTimeOffset AuthTi
 /// <summary>A detached view of Kerberos service ticket cache metadata.</summary>
 public sealed class KerberosServiceCacheMetadata
 {
-    private readonly Lock gate = new();
+    private readonly Lock gate = new Lock();
     private readonly Dictionary<string, KerberosServiceCacheEntry> entries;
 
     public KerberosServiceCacheMetadata() : this([]) { }
 
     /// <summary>Copies entries and their lookup keys into a new metadata view.</summary>
     public KerberosServiceCacheMetadata(IEnumerable<KeyValuePair<string, KerberosServiceCacheEntry>> entries)
-        => this.entries = new(entries, StringComparer.Ordinal);
+        => this.entries = new Dictionary<string, KerberosServiceCacheEntry>(entries, StringComparer.Ordinal);
 
     /// <summary>Returns a read-only snapshot with ordinal key lookup and enumeration in UTF-8 key order.</summary>
     public IReadOnlyDictionary<string, KerberosServiceCacheEntry> Entries

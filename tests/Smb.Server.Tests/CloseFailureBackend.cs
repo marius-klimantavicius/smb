@@ -4,7 +4,7 @@ using FileInfo = Smb.Server.Vfs.FileInfo;
 
 internal sealed class CloseFailureBackend : IBackend, IRemover
 {
-    private readonly MemoryBackend files = new();
+    private readonly MemoryBackend files = new MemoryBackend();
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken)
     {
@@ -59,7 +59,7 @@ internal sealed class CloseFailureBackend : IBackend, IRemover
 
 internal sealed class NonrecursiveRemoveBackend(string root) : IBackend, IRemover
 {
-    private readonly LocalBackend files = new(root);
+    private readonly LocalBackend files = new LocalBackend(root);
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken) => files.Open(options, cancellationToken);
 

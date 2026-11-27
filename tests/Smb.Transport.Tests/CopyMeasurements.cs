@@ -16,10 +16,10 @@ internal static class CopyMeasurements
 
     private static async Task MeasureStreamWriteAsync(int size, CancellationToken cancellationToken)
     {
-        byte[] bytes = Payload(size);
+        var bytes = Payload(size);
         using var stream = new WriteObserver(bytes);
         await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
-        int written = await connection.WriteMessageAsync(bytes, cancellationToken);
+        var written = await connection.WriteMessageAsync(bytes, cancellationToken);
         Check(written == DirectTcpConnection.HeaderLength + size && stream.ObservedPayload == size);
         Console.WriteLine($"stream write | {size} | {stream.CopiedPayload} | {stream.WriteCalls}");
     }
@@ -28,17 +28,17 @@ internal static class CopyMeasurements
     {
         var pipe = new Pipe();
         await using var connection = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
-        byte[] first = Payload(256);
-        byte[] second = Payload(512);
-        int header = DirectTcpConnection.HeaderLength;
-        int total = 2 * header + first.Length + second.Length;
-        Memory<byte> source = pipe.Writer.GetMemory(total)[..total];
+        var first = Payload(256);
+        var second = Payload(512);
+        var header = DirectTcpConnection.HeaderLength;
+        var total = 2 * header + first.Length + second.Length;
+        var source = pipe.Writer.GetMemory(total)[..total];
         WriteFrame(source[..(header + first.Length)], first);
         WriteFrame(source[(header + first.Length)..], second);
         pipe.Writer.Advance(total);
         await pipe.Writer.FlushAsync(cancellationToken);
 
-        int copied = 0;
+        var copied = 0;
         using (var frame = await connection.ReadMessageAsync(cancellationToken) ?? throw new EndOfStreamException())
             copied += CopiedBytes(frame, source.Slice(header, first.Length));
         using (var frame = await connection.ReadMessageAsync(cancellationToken) ?? throw new EndOfStreamException())
@@ -51,10 +51,10 @@ internal static class CopyMeasurements
     {
         var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
         await using var connection = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
-        byte[] bytes = Payload(4096);
+        var bytes = Payload(4096);
         const int fragmentLength = 137;
-        int header = DirectTcpConnection.HeaderLength;
-        Memory<byte> first = pipe.Writer.GetMemory(header + fragmentLength)[..(header + fragmentLength)];
+        var header = DirectTcpConnection.HeaderLength;
+        var first = pipe.Writer.GetMemory(header + fragmentLength)[..(header + fragmentLength)];
         BinaryPrimitives.WriteUInt32BigEndian(first.Span, (uint)bytes.Length);
         bytes.AsSpan(0, fragmentLength).CopyTo(first.Span[header..]);
         pipe.Writer.Advance(first.Length);
@@ -62,7 +62,7 @@ internal static class CopyMeasurements
         await pipe.Writer.FlushAsync(cancellationToken);
         Check(!read.IsCompleted);
 
-        Memory<byte> second = pipe.Writer.GetMemory(bytes.Length - fragmentLength)[..(bytes.Length - fragmentLength)];
+        var second = pipe.Writer.GetMemory(bytes.Length - fragmentLength)[..(bytes.Length - fragmentLength)];
         bytes.AsSpan(fragmentLength).CopyTo(second.Span);
         pipe.Writer.Advance(second.Length);
         var flushed = pipe.Writer.FlushAsync(cancellationToken);
@@ -93,7 +93,7 @@ internal static class CopyMeasurements
 
     private static byte[] Payload(int size)
     {
-        byte[] bytes = new byte[size];
+        var bytes = new byte[size];
         new Random(size).NextBytes(bytes);
         return bytes;
     }
@@ -115,7 +115,7 @@ internal static class CopyMeasurements
         {
             cancellationToken.ThrowIfCancellationRequested();
             WriteCalls++;
-            int header = Math.Min(remainingHeader, buffer.Length);
+            var header = Math.Min(remainingHeader, buffer.Length);
             remainingHeader -= header;
             var payload = buffer[header..];
             if (!payload.IsEmpty)

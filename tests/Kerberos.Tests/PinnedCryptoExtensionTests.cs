@@ -8,8 +8,8 @@ internal static partial class PinnedCryptoTests
     private static void AesCtsNextIvVectors()
     {
         IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha1);
-        ReadOnlySpan<byte> key = "chicken teriyaki"u8;
-        ReadOnlySpan<byte> input = "I would like the General Gau's Chicken, please, and wonton soup."u8;
+        var key = "chicken teriyaki"u8;
+        var input = "I would like the General Gau's Chicken, please, and wonton soup."u8;
         (int Size, string Ciphertext, string NextIv)[] vectors =
         [
             (17, "c6353568f2bf8cb4d8a580362da7ff7f97", "c6353568f2bf8cb4d8a580362da7ff7f"),
@@ -21,7 +21,7 @@ internal static partial class PinnedCryptoTests
         ];
         foreach (var vector in vectors)
         {
-            string name = $"RFC 3962 appendix B ({vector.Size} bytes)";
+            var name = $"RFC 3962 appendix B ({vector.Size} bytes)";
             var (nextIv, ciphertext) = profile.EncryptData(key, input[..vector.Size]);
             Bytes(name, "ciphertext", vector.Ciphertext, ciphertext);
             Bytes(name, "next IV", vector.NextIv, nextIv);
@@ -35,11 +35,11 @@ internal static partial class PinnedCryptoTests
         const string name = "caller-defined encryption type";
         const uint usage = 42;
         IEncryptionType profile = new AesGcmTestProfile();
-        ReadOnlySpan<byte> message = "extension test"u8;
+        var message = "extension test"u8;
         Equal(name, "default reported key size", profile.KeySize, profile.ReportedKeySize);
-        using HashAlgorithm hash = profile.GetHashFunc()();
+        using var hash = profile.GetHashFunc()();
         Bytes(name, "default hash factory", SHA256.HashData(message), hash.ComputeHash(message.ToArray()));
-        EncryptionKey key = KerberosCryptography.GenerateKey(profile);
+        var key = KerberosCryptography.GenerateKey(profile);
         Equal(name, "key type", profile.Type, key.Type);
         Equal(name, "key size", profile.KeySize, key.Value.Length);
 
@@ -53,7 +53,7 @@ internal static partial class PinnedCryptoTests
             KerberosCryptography.GetKeyedHash(profile, key.Value, message, "label"u8));
         Bytes(name, "SHA-2 KDF", HMACSHA256.HashData(key.Value, "\0\0\0\u0001label\0context\0\0\0\u0040"u8)[..8],
             KerberosCryptography.Sha2Kdf(profile, key.Value, "label"u8, "context"u8, 8));
-        byte[] expectedPrf = profile.EncryptData(HMACSHA256.HashData(key.Value, "prf"u8), SHA256.HashData(message)[..16]).Ciphertext;
+        var expectedPrf = profile.EncryptData(HMACSHA256.HashData(key.Value, "prf"u8), SHA256.HashData(message)[..16]).Ciphertext;
         Bytes(name, "PRF", expectedPrf, KerberosCryptography.PseudoRandom(profile, key.Value, message));
 
         var (nextIv, data) = KerberosCryptography.EncryptWithNextIv(profile, message, key, usage, keyVersion: 4);
@@ -63,7 +63,7 @@ internal static partial class PinnedCryptoTests
         Bytes(name, "authenticated plaintext", message, KerberosCryptography.Decrypt(profile, data, key, usage));
         Equal(name, "verify integrity", true, profile.VerifyIntegrity(key.Value, data.Cipher, message, usage));
         Equal(name, "wrong usage", false, profile.VerifyIntegrity(key.Value, data.Cipher, message, usage + 1));
-        KerberosChecksum checksum = KerberosCryptography.Checksum(profile, message, key, usage);
+        var checksum = KerberosCryptography.Checksum(profile, message, key, usage);
         Equal(name, "checksum type", profile.ChecksumType, checksum.Type);
         Equal(name, "verify checksum", true, KerberosCryptography.VerifyChecksum(profile, message, key, usage, checksum));
         Equal(name, "wrong checksum type", false, KerberosCryptography.VerifyChecksum(profile, message, key, usage, checksum with { Type = 19 }));
@@ -89,10 +89,10 @@ internal static partial class PinnedCryptoTests
     private static void CommonChecksumVectors()
     {
         IEncryptionType custom = new CommonChecksumTestProfile();
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-checksums.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-checksums.txt")))
         {
-            string[] fields = line.Split(' ');
-            string name = fields[0];
+            var fields = line.Split(' ');
+            var name = fields[0];
             if (name == "custom-error")
             {
                 Equal(name, "failed derivation rejects even an empty checksum", false,
@@ -108,8 +108,8 @@ internal static partial class PinnedCryptoTests
                 _ => throw new InvalidOperationException($"Unexpected checksum fixture {name}.")
             };
             var (profile, key, data, usage) = vector;
-            byte[] common = Convert.FromHexString(fields[1]);
-            byte[] specific = Convert.FromHexString(fields[2]);
+            var common = Convert.FromHexString(fields[1]);
+            var specific = Convert.FromHexString(fields[2]);
             Bytes(name, "common checksum bytes", common, KerberosCryptography.GetChecksumHash(profile, key, data, usage));
             Bytes(name, "profile checksum bytes", specific, profile.GetChecksumHash(key, data, usage));
             Equal(name, "common checksum", bool.Parse(fields[3]),
@@ -161,14 +161,14 @@ internal static partial class PinnedCryptoTests
 
         public (byte[] NextIv, byte[] Ciphertext) EncryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
         {
-            using Aes aes = Aes.Create();
+            using var aes = Aes.Create();
             aes.SetKey(key);
             return ([], aes.EncryptEcb(data, PaddingMode.PKCS7));
         }
 
         public byte[] DecryptData(ReadOnlySpan<byte> key, ReadOnlySpan<byte> data)
         {
-            using Aes aes = Aes.Create();
+            using var aes = Aes.Create();
             aes.SetKey(key);
             return aes.DecryptEcb(data, PaddingMode.PKCS7);
         }
@@ -187,7 +187,7 @@ internal static partial class PinnedCryptoTests
             if (ciphertext.Length < 28)
                 throw new KerberosException(KerberosErrorCode.BadIntegrity, "Truncated message.");
             using var aes = new AesGcm(key, 16);
-            byte[] plaintext = new byte[ciphertext.Length - 28];
+            var plaintext = new byte[ciphertext.Length - 28];
             try { aes.Decrypt(ciphertext[..12], ciphertext[12..^16], ciphertext[^16..], plaintext, Usage(usage)); }
             catch (CryptographicException exception)
             {
@@ -200,7 +200,7 @@ internal static partial class PinnedCryptoTests
         {
             try
             {
-                byte[] verified = DecryptMessage(key, ciphertext, usage);
+                var verified = DecryptMessage(key, ciphertext, usage);
                 try { return CryptographicOperations.FixedTimeEquals(verified, plaintext); }
                 finally { CryptographicOperations.ZeroMemory(verified); }
             }
@@ -215,7 +215,7 @@ internal static partial class PinnedCryptoTests
 
         protected static byte[] Usage(uint usage)
         {
-            byte[] value = new byte[sizeof(uint)];
+            var value = new byte[sizeof(uint)];
             BinaryPrimitives.WriteUInt32BigEndian(value, usage);
             return value;
         }

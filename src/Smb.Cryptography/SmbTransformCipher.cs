@@ -15,7 +15,7 @@ public sealed class SmbTransformCipher : IDisposable
     private const ushort EncryptedFlag = 1;
     private const int TagSize = 16;
     private static ReadOnlySpan<byte> ProtocolId => [0xfd, (byte)'S', (byte)'M', (byte)'B'];
-    private readonly object sync = new();
+    private readonly object sync = new object();
     private readonly Ccm? ccm;
     private readonly AesGcm? gcm;
     private volatile bool disposed;
@@ -48,14 +48,14 @@ public sealed class SmbTransformCipher : IDisposable
         if (nonce.Length != NonceSize)
             throw new ArgumentException($"The nonce must be {NonceSize} bytes.", nameof(nonce));
 
-        byte[] transform = new byte[checked(TransformHeaderSize + message.Length)];
+        var transform = new byte[checked(TransformHeaderSize + message.Length)];
         ProtocolId.CopyTo(transform);
         nonce.CopyTo(transform.AsSpan(20, NonceSize));
         BinaryPrimitives.WriteUInt32LittleEndian(transform.AsSpan(36, 4), (uint)message.Length);
         BinaryPrimitives.WriteUInt16LittleEndian(transform.AsSpan(42, 2), EncryptedFlag);
         BinaryPrimitives.WriteUInt64LittleEndian(transform.AsSpan(44, 8), sessionId);
-        Span<byte> ciphertext = transform.AsSpan(TransformHeaderSize);
-        Span<byte> tag = transform.AsSpan(4, TagSize);
+        var ciphertext = transform.AsSpan(TransformHeaderSize);
+        var tag = transform.AsSpan(4, TagSize);
         ReadOnlySpan<byte> associatedData = transform.AsSpan(20, 32);
 
         lock (sync)
@@ -74,8 +74,8 @@ public sealed class SmbTransformCipher : IDisposable
     public Memory<byte> Open(Memory<byte> transform)
     {
         ValidateHeader(transform.Span);
-        uint originalSize = BinaryPrimitives.ReadUInt32LittleEndian(transform.Span.Slice(36, 4));
-        Memory<byte> payload = transform[TransformHeaderSize..];
+        var originalSize = BinaryPrimitives.ReadUInt32LittleEndian(transform.Span.Slice(36, 4));
+        var payload = transform[TransformHeaderSize..];
         if (originalSize != payload.Length)
             throw new InvalidDataException($"encryption: OriginalMessageSize {originalSize} != ciphertext {payload.Length}");
 
@@ -92,7 +92,7 @@ public sealed class SmbTransformCipher : IDisposable
         if (BinaryPrimitives.ReadUInt64LittleEndian(transform.Slice(44, 8)) != sessionId)
             throw new InvalidDataException("unknown session id returned");
 
-        byte[] message = new byte[transform.Length - TransformHeaderSize];
+        var message = new byte[transform.Length - TransformHeaderSize];
         Decrypt(transform, message, allowEmptyCcmPayload: false);
         return message;
     }
@@ -121,10 +121,10 @@ public sealed class SmbTransformCipher : IDisposable
 
     private void Decrypt(ReadOnlySpan<byte> transform, Span<byte> plaintext, bool allowEmptyCcmPayload)
     {
-        ReadOnlySpan<byte> nonce = transform.Slice(20, NonceSize);
-        ReadOnlySpan<byte> ciphertext = transform[TransformHeaderSize..];
-        ReadOnlySpan<byte> tag = transform.Slice(4, TagSize);
-        ReadOnlySpan<byte> associatedData = transform.Slice(20, 32);
+        var nonce = transform.Slice(20, NonceSize);
+        var ciphertext = transform[TransformHeaderSize..];
+        var tag = transform.Slice(4, TagSize);
+        var associatedData = transform.Slice(20, 32);
 
         lock (sync)
         {

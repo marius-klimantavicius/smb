@@ -9,15 +9,15 @@ internal static partial class ResponseBufferTests
     {
         const string name = "remote.bin";
         const uint fileClosed = 0xC0000128;
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
         using var context = new CancellationTokenSource();
-        Task<SmbFile> open = share.WithContext(context.Token).OpenAsync(name, token);
+        var open = share.WithContext(context.Token).OpenAsync(name, token);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
         Stream stream = file;
 
-        Task<long> seekEnd = file.SeekAsync(-2, SeekOrigin.End, token);
+        var seekEnd = file.SeekAsync(-2, SeekOrigin.End, token);
         await ReplyLengthAsync(await ReceiveLengthQueryAsync(Peer.FileId), length: 12);
         if (await seekEnd != 10 || stream.Position != 10)
             throw new InvalidOperationException("Expected SeekOrigin.End to use the queried length.");
@@ -33,7 +33,7 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("Seeking before the beginning lost the negative end-relative position.");
         await ExpectOffsetErrorAsync(file.ReadAsync(new byte[1], token).AsTask(), file, -2, -3, "read");
 
-        Task sync = file.SyncAsync();
+        var sync = file.SyncAsync();
         await ReplyFlushAsync(await ReceiveFlushAsync(Peer.FileId));
         await sync;
         sync = Task.Run(stream.Flush, token);
@@ -60,7 +60,7 @@ internal static partial class ResponseBufferTests
         if (stream.Position != -3)
             throw new InvalidOperationException("An invalid seek origin changed the open file position.");
 
-        Task close = file.CloseAsync(token);
+        var close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
         if (await file.SeekAsync(5, SeekOrigin.Begin, token) != 5 ||
@@ -89,7 +89,7 @@ internal static partial class ResponseBufferTests
 
         using var perCall = new CancellationTokenSource();
         seekEnd = file.SeekAsync(-2, SeekOrigin.End, perCall.Token);
-        Message query = await ReceiveLengthQueryAsync(default);
+        var query = await ReceiveLengthQueryAsync(default);
         perCall.Cancel();
         await ExpectPathErrorAsync(seekEnd, "seek", name, IsCancellation);
         await ReplyLengthAsync(query, length: 30);
@@ -97,9 +97,9 @@ internal static partial class ResponseBufferTests
 
         open = share.WithContext(context.Token).OpenAsync(name, token);
         await peer.RespondCreateAsync(token);
-        SmbFile live = await open;
+        var live = await open;
         sync = file.SyncAsync(token);
-        Message flush = await ReceiveFlushAsync(default);
+        var flush = await ReceiveFlushAsync(default);
         context.Cancel();
         await ExpectPathErrorAsync(sync, "sync", name, IsCancellation);
         await ReplyFlushAsync(flush);
@@ -165,8 +165,8 @@ internal static partial class ResponseBufferTests
 
         async Task<Message> ReceiveLengthQueryAsync(WireId id)
         {
-            Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
-            ClientQueryInfoRequest fields = ClientRequestWire.DecodeQueryInfo(query.Body);
+            var query = await peer.ReceiveAsync(CmdQueryInfo, token);
+            var fields = ClientRequestWire.DecodeQueryInfo(query.Body);
             if (!fields.FileId.Equals(id) || fields is not
                 { InfoType: InfoFile, FileInfoClass: FileStandardInfoClass, OutputBufferLength: 24,
                     InputBufferLength: 0, InputBufferOffset: 0, AdditionalInformation: 0, Flags: 0 })
@@ -176,14 +176,14 @@ internal static partial class ResponseBufferTests
 
         Task ReplyLengthAsync(Message query, ulong length)
         {
-            byte[] information = new byte[24];
+            var information = new byte[24];
             Put64(information.AsSpan(8), length);
             return peer.RespondAsync(query, ClientResponseWire.EncodeInfo(information), token);
         }
 
         async Task<Message> ReceiveFlushAsync(WireId id)
         {
-            Message flush = await peer.ReceiveAsync(CmdFlush, token);
+            var flush = await peer.ReceiveAsync(CmdFlush, token);
             if (!ClientRequestWire.DecodeFlush(flush.Body.Span).Equals(id) || flush.Body.Length != 24 ||
                 U16(flush.Body.Span[2..]) != 0 || U32(flush.Body.Span[4..]) != 0)
                 throw new InvalidOperationException("Unexpected FLUSH request.");

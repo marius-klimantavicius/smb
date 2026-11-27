@@ -23,7 +23,7 @@ internal static class Logging
         {
             var address = await StartAndStopAsync();
             const int timestampLength = 19;
-            string line = stderr.ToString();
+            var line = stderr.ToString();
             Check(line.Length > timestampLength &&
                 DateTime.TryParseExact(line[..timestampLength], "yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out _) &&
@@ -64,7 +64,7 @@ internal static class Logging
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await using var server = CreateServer(logger, log);
-        Task listening = server.ListenAndServeAsync(stop.Token);
+        var listening = server.ListenAndServeAsync(stop.Token);
         var address = server.LocalEndPoint!;
         Check(address.Address.Equals(IPAddress.Loopback) && address.Port > 0);
         await SendAndDisconnectAsync(address, [], stop.Token);
@@ -77,14 +77,15 @@ internal static class Logging
         return address;
     }
 
-    private static SmbServer CreateServer(TraceSource? logger, Action<string>? log) => new(new SmbServerOptions
-    {
-        EndPoint = new(IPAddress.Loopback, 0),
-        Authentication = GuestAuthentication.CreateFactory(),
-        Shares = [new DiskShare("share", new PipeBackend())],
-        Log = log,
-        Logger = logger
-    });
+    private static SmbServer CreateServer(TraceSource? logger, Action<string>? log) =>
+        new SmbServer(new SmbServerOptions
+        {
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
+            Authentication = GuestAuthentication.CreateFactory(),
+            Shares = [new DiskShare("share", new PipeBackend())],
+            Log = log,
+            Logger = logger
+        });
 
     private static async Task CheckStructuredDiagnosticsAsync()
     {
@@ -99,10 +100,10 @@ internal static class Logging
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await using var server = CreateServer(logger, message => legacy.Writer.TryWrite(message));
 
-            Task listening = server.ListenAndServeAsync(stop.Token);
+            var listening = server.ListenAndServeAsync(stop.Token);
             var address = server.LocalEndPoint!;
             await ExpectLogAsync($"SMB server listening on {address}");
-            byte[] malformed = new byte[4 + WireConstants.HeaderSize];
+            var malformed = new byte[4 + WireConstants.HeaderSize];
             malformed[3] = WireConstants.HeaderSize;
             await SendAndDisconnectAsync(address, malformed, stop.Token);
             await SendAndDisconnectAsync(address, new byte[] { 0, 0, 0, 4, 0xfd, (byte)'S', (byte)'M', (byte)'B' }, stop.Token);
@@ -130,7 +131,7 @@ internal static class Logging
 
             async Task ExpectLogAsync(string expected)
             {
-                string actual = await legacy.Reader.ReadAsync(stop.Token);
+                var actual = await legacy.Reader.ReadAsync(stop.Token);
                 if (actual != expected)
                     throw new InvalidOperationException($"Expected log '{expected}', received '{actual}'.");
             }
@@ -156,7 +157,7 @@ internal static class Logging
 
     private sealed class Collector : TraceListener
     {
-        public ConcurrentQueue<(TraceEventType Level, int Id, SmbServerLogEvent Event)> Events { get; } = new();
+        public ConcurrentQueue<(TraceEventType Level, int Id, SmbServerLogEvent Event)> Events { get; } = new ConcurrentQueue<(TraceEventType Level, int Id, SmbServerLogEvent Event)>();
         public override void Write(string? message) { }
         public override void WriteLine(string? message) { }
 

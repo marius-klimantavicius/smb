@@ -5,7 +5,7 @@ namespace Smb.Server;
 
 internal sealed class ByteRangeLocks
 {
-    private readonly Lock sync = new();
+    private readonly Lock sync = new Lock();
     private readonly Dictionary<object, File> files = [];
 
     public File Attach(object identity)
@@ -36,34 +36,34 @@ internal sealed class ByteRangeLocks
         public object Identity { get; } = identity;
         public int OpenCount { get; set; }
         // Hold across the conflict check and the backend read or write.
-        public Lock Sync { get; } = new();
+        public Lock Sync { get; } = new Lock();
 
         public uint Apply(object owner, ReadOnlySpan<LockElement> elements)
         {
             lock (Sync)
             {
-                bool batch = elements.Length > 1;
-                bool unlocking = (elements[0].Flags & LockFlagUnlock) != 0;
+                var batch = elements.Length > 1;
+                var unlocking = (elements[0].Flags & LockFlagUnlock) != 0;
                 // Commit a batch of acquisitions together. Apply unlocks in order.
-                List<Range> updated = !unlocking && batch && ranges is not null ? new(ranges) : ranges ?? [];
+                var updated = !unlocking && batch && ranges is not null ? new List<Range>(ranges) : ranges ?? [];
                 foreach (var element in elements)
                 {
-                    uint operation = element.Flags & ~LockFlagFailImmediately;
-                    bool failImmediately = (element.Flags & LockFlagFailImmediately) != 0;
-                    bool valid = unlocking
+                    var operation = element.Flags & ~LockFlagFailImmediately;
+                    var failImmediately = (element.Flags & LockFlagFailImmediately) != 0;
+                    var valid = unlocking
                         ? operation == LockFlagUnlock
                         : operation is (LockFlagSharedLock or LockFlagExclusiveLock) && (!batch || failImmediately);
                     if (!valid)
                         return StatusInvalidParameter;
 
                     // Allow the last byte offset without overflowing the exclusive end.
-                    UInt128 end = (UInt128)element.Offset + element.Length;
+                    var end = (UInt128)element.Offset + element.Length;
                     if (end > (UInt128)ulong.MaxValue + 1)
                         return StatusInvalidLockRange;
 
                     if (unlocking)
                     {
-                        int index = updated.FindIndex(range => ReferenceEquals(range.Owner, owner) &&
+                        var index = updated.FindIndex(range => ReferenceEquals(range.Owner, owner) &&
                             range.Offset == element.Offset && range.Length == element.Length);
                         if (index < 0)
                             return StatusRangeNotLocked;
@@ -71,7 +71,7 @@ internal sealed class ByteRangeLocks
                         continue;
                     }
 
-                    bool exclusive = operation == LockFlagExclusiveLock;
+                    var exclusive = operation == LockFlagExclusiveLock;
                     if (updated.Exists(range => range.Conflicts(owner, element.Offset, end, exclusive, acquiringLock: true)))
                         return failImmediately ? StatusLockNotGranted : StatusLockConflict;
                     updated.Add(new Range(owner, element.Offset, element.Length, exclusive));
@@ -87,7 +87,7 @@ internal sealed class ByteRangeLocks
             if (length == 0 || ranges is null)
                 return false;
 
-            UInt128 end = (UInt128)offset + length;
+            var end = (UInt128)offset + length;
             foreach (var range in ranges)
             {
                 if (range.Conflicts(owner, offset, end, exclusive, acquiringLock: false))

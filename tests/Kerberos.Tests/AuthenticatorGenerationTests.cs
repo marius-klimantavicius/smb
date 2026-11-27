@@ -12,13 +12,13 @@ internal static class AuthenticatorGenerationTests
         var principal = new PrincipalName(PrincipalNameType.Principal, "synthetic/user");
         var original = new KerberosAuthenticator("EXAMPLE.TEST", principal, time, 123456)
         {
-            Checksum = new(7, [0x11]),
-            Subkey = new(EncryptionType.Aes128CtsHmacSha256, [0x42]),
+            Checksum = new KerberosChecksum(7, [0x11]),
+            Subkey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha256, [0x42]),
             SequenceNumber = MaxSequence + 1,
-            AuthorizationData = [new(1, [0x22])]
+            AuthorizationData = [new AuthorizationData(1, [0x22])]
         };
-        EncryptionKey oldSubkey = original.Subkey!;
-        Func<int, int, KerberosAuthenticator> generate = original.GenerateSeqNumberAndSubKey;
+        var oldSubkey = original.Subkey!;
+        var generate = original.GenerateSeqNumberAndSubKey;
 
         var instant = time.AddTicks(1234567);
         var clock = new FixedClock(instant);
@@ -30,14 +30,14 @@ internal static class AuthenticatorGenerationTests
         if (received.Time != time || received.Microseconds != original.Microseconds)
             throw new InvalidOperationException("Expected whole seconds and separate microseconds on the wire.");
 
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "authenticator-generation.txt");
-        foreach (string line in File.ReadLines(path))
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "authenticator-generation.txt");
+        foreach (var line in File.ReadLines(path))
         {
-            string[] fields = line.Split('\t');
-            int keyType = int.Parse(fields[0], CultureInfo.InvariantCulture);
-            int keySize = int.Parse(fields[1], CultureInfo.InvariantCulture);
-            long referenceSequence = long.Parse(fields[2], CultureInfo.InvariantCulture);
-            KerberosAuthenticator generated = generate(keyType, keySize);
+            var fields = line.Split('\t');
+            var keyType = int.Parse(fields[0], CultureInfo.InvariantCulture);
+            var keySize = int.Parse(fields[1], CultureInfo.InvariantCulture);
+            var referenceSequence = long.Parse(fields[2], CultureInfo.InvariantCulture);
+            var generated = generate(keyType, keySize);
             if (generated.SequenceNumber is < 0 or > MaxSequence || generated.Subkey is not { } subkey ||
                 (int)subkey.Type != keyType || subkey.Value.Length != keySize)
                 throw new InvalidOperationException("Unexpected generated authenticator sequence or subkey shape.");
@@ -45,7 +45,7 @@ internal static class AuthenticatorGenerationTests
                 oldSubkey.Value[0] != 0x42 || (generated with { SequenceNumber = original.SequenceNumber, Subkey = oldSubkey }) != original)
                 throw new InvalidOperationException("Generation changed the source authenticator or unrelated fields.");
 
-            byte[] encoded = generated.Encode();
+            var encoded = generated.Encode();
             var decoded = KerberosAuthenticator.Decode(encoded);
             if (decoded.SequenceNumber != generated.SequenceNumber || decoded.Subkey is not { } decodedSubkey ||
                 decodedSubkey.Type != subkey.Type || !decodedSubkey.Value.AsSpan().SequenceEqual(subkey.Value) ||
@@ -57,24 +57,24 @@ internal static class AuthenticatorGenerationTests
                 throw new InvalidOperationException("Authenticator DER differs from the pinned Go encoding.");
         }
 
-        VerifyAuthorizationData(new(original.Realm, principal, time, original.Microseconds));
+        VerifyAuthorizationData(new KerberosAuthenticator(original.Realm, principal, time, original.Microseconds));
         VerifyRequestDefaults(created, clock);
     }
 
     private static void VerifyAuthorizationData(KerberosAuthenticator template)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "authenticator-authorization-data.txt");
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "authenticator-authorization-data.txt");
         var fixtures = File.ReadLines(path).Select(line => line.Split('\t')).ToDictionary(fields => fields[0]);
 
         EqualDer(Convert.FromHexString(fixtures["absent"][1]), template.Encode(), "constructor default");
         Verify("absent", null);
         Verify("empty", []);
-        Verify("populated", [new(16500, [0x00, 0x80, 0xff]), new(16501, [])]);
+        Verify("populated", [new AuthorizationData(16500, [0x00, 0x80, 0xff]), new AuthorizationData(16501, [])]);
 
         void Verify(string name, IReadOnlyList<AuthorizationData>? data)
         {
-            byte[] before = Convert.FromHexString(fixtures[name][1]);
-            byte[] after = Convert.FromHexString(fixtures[name][2]);
+            var before = Convert.FromHexString(fixtures[name][1]);
+            var after = Convert.FromHexString(fixtures[name][2]);
             EqualDer(before, (template with { AuthorizationData = data }).Encode(), $"{name} initializer");
 
             var decoded = KerberosAuthenticator.Decode(before);
@@ -95,14 +95,14 @@ internal static class AuthenticatorGenerationTests
         const EncryptionType type = EncryptionType.Aes128CtsHmacSha1;
         var sessionKey = new EncryptionKey(type, new byte[16]);
         var service = new PrincipalName(PrincipalNameType.ServiceInstance, "HTTP/host.example.test");
-        var ticket = new Ticket(5, created.Realm, service, new(type, 0, []));
-        byte[] apDer = ApplicationRequest.Create(ticket, sessionKey, created).Encode();
+        var ticket = new Ticket(5, created.Realm, service, new EncryptedData(type, 0, []));
+        var apDer = ApplicationRequest.Create(ticket, sessionKey, created).Encode();
         var ap = ApplicationRequest.Decode(apDer);
         var apAuthenticator = KerberosAuthenticator.Decode(KerberosCryptography.Decrypt(ap.Authenticator, sessionKey, AP_REQ_AUTHENTICATOR));
         CheckAuthorizationData(apAuthenticator, null, "AP request default");
 
-        var tgt = ticket with { Service = new(PrincipalNameType.ServiceInstance, $"krbtgt/{created.Realm}") };
-        var tgs = KdcRequest.CreateTgsRequest(created.Realm, new(), created.Client, tgt, sessionKey, service, clock: clock);
+        var tgt = ticket with { Service = new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{created.Realm}") };
+        var tgs = KdcRequest.CreateTgsRequest(created.Realm, new KerberosConfiguration(), created.Client, tgt, sessionKey, service, clock: clock);
         var tgsAp = ApplicationRequest.Decode(KdcRequest.Decode(tgs.Encode()).Preauthentication.Single().Value);
         var tgsAuthenticator = KerberosAuthenticator.Decode(KerberosCryptography.Decrypt(tgsAp.Authenticator, sessionKey,
             TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR));
@@ -111,12 +111,12 @@ internal static class AuthenticatorGenerationTests
 
     private static void CheckAuthorizationData(KerberosAuthenticator authenticator, IReadOnlyList<AuthorizationData>? expected, string name)
     {
-        IReadOnlyList<AuthorizationData> actual = authenticator.AuthorizationData;
+        var actual = authenticator.AuthorizationData;
         if (authenticator.HasAuthorizationData != (expected is not null) || actual.Count != (expected?.Count ?? 0))
             throw new InvalidOperationException($"Unexpected authorization data presence or count for {name}.");
         if (expected is null)
             return;
-        for (int index = 0; index < expected.Count; index++)
+        for (var index = 0; index < expected.Count; index++)
             if (actual[index].Type != expected[index].Type || !actual[index].Data.AsSpan().SequenceEqual(expected[index].Data))
                 throw new InvalidOperationException($"Unexpected authorization data entry {index} for {name}.");
     }

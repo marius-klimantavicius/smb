@@ -34,19 +34,19 @@ public sealed class SpnegoMechanism : IGssMechanism
     {
         var (token, sessionKey, _) = await Initiator.CreateApplicationContextAsync(servicePrincipal!,
             GssContextFlags.Integrity | GssContextFlags.Confidentiality, false, cancellationToken).ConfigureAwait(false);
-        return new(new SpnegoToken(SpnegoInitialToken.FromKerberos(token)), sessionKey);
+        return new GssInitiatorContext(new SpnegoToken(SpnegoInitialToken.FromKerberos(token)), sessionKey);
     }
 
     public GssContextResult AcceptSecurityContext(IGssContextToken token, IPAddress? clientAddress = null)
     {
         if (service is null)
-            return new(GssStatus.NoCredentials, "A Kerberos acceptor is required to accept an SPNEGO context.");
+            return new GssContextResult(GssStatus.NoCredentials, "A Kerberos acceptor is required to accept an SPNEGO context.");
         if (token is not SpnegoToken negotiation)
-            return new(GssStatus.DefectiveToken, "Expected a SPNEGO context token.");
+            return new GssContextResult(GssStatus.DefectiveToken, "Expected a SPNEGO context token.");
         if (negotiation.Initial is { } initial && !Spnego.IsKerberosMechanism(initial.Mechanisms.FirstOrDefault()))
-            return new(GssStatus.DefectiveToken, "Expected a Kerberos mechanism as the first SPNEGO offer.");
+            return new GssContextResult(GssStatus.DefectiveToken, "Expected a Kerberos mechanism as the first SPNEGO offer.");
         if (negotiation.Response is { } response && !Spnego.IsKerberosMechanism(response.SupportedMechanism))
-            return new(GssStatus.DefectiveToken, "Expected a Kerberos mechanism in the SPNEGO response.");
+            return new GssContextResult(GssStatus.DefectiveToken, "Expected a Kerberos mechanism in the SPNEGO response.");
         return negotiation.Verify(service, clientAddress);
     }
 
@@ -55,7 +55,7 @@ public sealed class SpnegoMechanism : IGssMechanism
         try { return AcceptSecurityContext(SpnegoToken.Decode(token), clientAddress); }
         catch (Exception exception) when (exception is AsnContentException or KerberosException or OverflowException)
         {
-            return new(GssStatus.DefectiveToken, exception.Message);
+            return new GssContextResult(GssStatus.DefectiveToken, exception.Message);
         }
     }
 

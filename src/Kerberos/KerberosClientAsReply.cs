@@ -17,7 +17,7 @@ public sealed partial class KerberosClient
     /// <exception cref="KerberosException">The client's credentials cannot verify the reply or a reply binding fails.</exception>
     public void VerifyAsReply(KdcRequest request, KdcReply reply)
     {
-        KdcReplyPart part = DecryptAsReply(request, reply);
+        var part = DecryptAsReply(request, reply);
         CryptographicOperations.ZeroMemory(part.Key.Value);
         ClearReplyPreauthentication(part);
     }
@@ -41,7 +41,7 @@ public sealed partial class KerberosClient
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            preauthentication.TryGetValue(request.Body.Realm, out EncryptionTypeInfo? hint);
+            preauthentication.TryGetValue(request.Body.Realm, out var hint);
             return DecryptAuthenticationReply(Config, request, reply, hint);
         }
         finally { gate.Release(); }
@@ -50,10 +50,10 @@ public sealed partial class KerberosClient
     private AcquiredTicket VerifyAuthenticationReply(KerberosConfiguration configuration, KdcRequest request, KdcReply reply,
         EncryptionTypeInfo? hint, bool captureMetadata, out KdcReplyMetadata? metadata)
     {
-        KdcReplyPart part = DecryptAuthenticationReply(configuration, request, reply, hint);
+        var part = DecryptAuthenticationReply(configuration, request, reply, hint);
         try
         {
-            metadata = captureMetadata ? new(part) : null;
+            metadata = captureMetadata ? new KdcReplyMetadata(part) : null;
             return ToAcquiredTicket(reply, part);
         }
         catch
@@ -76,12 +76,12 @@ public sealed partial class KerberosClient
         if (request.Body.Service is not { } service || !reply.Ticket.Service.Matches(service) || reply.Ticket.Realm != request.Body.Realm)
             throw new KerberosException(KerberosErrorCode.BadMatch, "Ticket service principal or realm differs from the AS request.");
 
-        EncryptionTypeInfo parameters = SelectEncryptionInfo(reply.Preauthentication, reply.EncryptedPart.Type)
-            ?? (hint?.Type == reply.EncryptedPart.Type ? hint : new(reply.EncryptedPart.Type, null, null));
-        (EncryptionKey key, _) = GetLongTermKey(reply.Client, reply.ClientRealm, reply.EncryptedPart.KeyVersion, parameters);
+        var parameters = SelectEncryptionInfo(reply.Preauthentication, reply.EncryptedPart.Type)
+            ?? (hint?.Type == reply.EncryptedPart.Type ? hint : new EncryptionTypeInfo(reply.EncryptedPart.Type, null, null));
+        (var key, _) = GetLongTermKey(reply.Client, reply.ClientRealm, reply.EncryptedPart.KeyVersion, parameters);
         try
         {
-            KdcReplyPart part = reply.DecryptAsReplyPart(key);
+            var part = reply.DecryptAsReplyPart(key);
             try
             {
                 VerifyReply(configuration, request, reply, part);
@@ -106,13 +106,13 @@ public sealed partial class KerberosClient
         if (!PreauthenticationData.ContainsType(request.Preauthentication, PA_REQ_ENC_PA_REP) ||
             !part.Flags.IsSet(KerberosIana.FlagIndex.EncPARep))
             return;
-        PreauthenticationData[] checksums = part.Preauthentication.Where(element => element.Type == PA_REQ_ENC_PA_REP).ToArray();
+        var checksums = part.Preauthentication.Where(element => element.Type == PA_REQ_ENC_PA_REP).ToArray();
         if (checksums.Length == 0 || !PreauthenticationData.ContainsType(part.Preauthentication, PA_FX_FAST))
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "The KDC reply lacks FAST negotiation data.");
 
-        byte[] encoded = request.Encode();
-        int checksumType = KerberosCryptography.GetProfile(key.Type).ChecksumType;
-        foreach (PreauthenticationData item in checksums)
+        var encoded = request.Encode();
+        var checksumType = KerberosCryptography.GetProfile(key.Type).ChecksumType;
+        foreach (var item in checksums)
         {
             KerberosChecksum checksum;
             try

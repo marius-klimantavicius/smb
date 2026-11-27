@@ -17,7 +17,7 @@ internal static class ConfigurationEditTests
 
     private static async Task CheckParsedConfigurationAsync()
     {
-        string reference = Path.Combine(AppContext.BaseDirectory, "Reference");
+        var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         var config = KerberosConfiguration.Load(Path.Combine(reference, "configuration-sections.conf"));
         var alias = config;
         var copy = config with { };
@@ -25,10 +25,10 @@ internal static class ConfigurationEditTests
         var realms = config.Realms;
         var mappings = config.DomainRealms;
         var kdcs = realms[0].Kdcs;
-        string originalJson = config.ToJson();
+        var originalJson = config.ToJson();
 
         using var client = KerberosClient.WithPassword("fixture-user", string.Empty, "fixture-password", config,
-            new() { AutoRenewTickets = false });
+            new KerberosClientOptions { AutoRenewTickets = false });
         await CheckClientAsync(client, originalJson, "kdc.current.test:88");
 
         config.SetDomainRealm("host.example.test", EditedRealm);
@@ -42,7 +42,7 @@ internal static class ConfigurationEditTests
             throw new InvalidOperationException("An alias of the parsed configuration did not see the edits.");
 
         var expected = new KerberosEndpoint("edited.test", 1088);
-        foreach (string? realm in new[] { null, EditedRealm })
+        foreach (var realm in new[] { null, EditedRealm })
         {
             var endpoints = await alias.GetKdcEndpointsAsync(realm, tcp: true);
             if (endpoints.Single() != expected)
@@ -52,7 +52,7 @@ internal static class ConfigurationEditTests
         if (passwordEndpoints.Single() != new KerberosEndpoint("admin.current.test", 464))
             throw new InvalidOperationException("The realm edit lost the parsed password endpoint.");
 
-        string editedJson = alias.ToJson();
+        var editedJson = alias.ToJson();
         if (editedJson != File.ReadAllText(Path.Combine(reference, "configuration-edits.json")))
             throw new InvalidOperationException("The edited configuration JSON differs from the pinned Go output.");
         await CheckClientAsync(client, editedJson, EditedKdc);
@@ -66,21 +66,21 @@ internal static class ConfigurationEditTests
     {
         const string current = "CURRENT.TEST";
         const string backup = "BACKUP.TEST";
-        string reference = Path.Combine(AppContext.BaseDirectory, "Reference");
+        var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         var config = KerberosConfiguration.Load(Path.Combine(reference, "configuration-sections.conf"));
         using var client = KerberosClient.WithPassword("fixture-user", string.Empty, "fixture-password", config,
-            new() { AutoRenewTickets = false });
+            new KerberosClientOptions { AutoRenewTickets = false });
         var initial = config with { };
         var original = config.Realms.Single();
         var duplicate = new KerberosRealmConfiguration(current) { Kdcs = ["duplicate.test:1088"], PasswordServers = ["duplicate.test:1464"] };
         var second = new KerberosRealmConfiguration(backup) { Kdcs = ["backup.test:2088"], PasswordServers = ["backup.test:2464"] };
 
-        foreach (string line in File.ReadLines(Path.Combine(reference, "configuration-replacements.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(reference, "configuration-replacements.txt")))
         {
-            string[] fields = line.Split('\t');
-            string stage = fields[0];
+            var fields = line.Split('\t');
+            var stage = fields[0];
             var before = config with { };
-            string beforeJson = config.ToJson();
+            var beforeJson = config.ToJson();
             switch (stage)
             {
                 case "initial":
@@ -127,12 +127,12 @@ internal static class ConfigurationEditTests
 
             if (config.ResolveRealm(Host) != fields[1])
                 throw new InvalidOperationException($"Unexpected domain resolution at {stage}.");
-            foreach (bool tcp in new[] { false, true })
+            foreach (var tcp in new[] { false, true })
             {
                 await CheckEndpointAsync(config.GetKdcEndpointsAsync(null, tcp), fields[2]);
                 await CheckEndpointAsync(config.GetPasswordEndpointsAsync(config.Defaults.DefaultRealm, tcp), fields[3]);
             }
-            string json = config.ToJson();
+            var json = config.ToJson();
             if (!Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))).Equals(fields[4], StringComparison.Ordinal))
                 throw new InvalidOperationException($"Configuration JSON differs from pinned Go output at {stage}.");
             if (before.ToJson() != beforeJson || !ReferenceEquals(client.Config, config))
@@ -176,19 +176,19 @@ internal static class ConfigurationEditTests
         {
             diagnosticError = exception.Message;
         }
-        string report = output.ToString();
+        var report = output.ToString();
         if (!report.Contains($"Krb5 config:\n{configurationJson}\n", StringComparison.Ordinal))
             throw new InvalidOperationException("Existing client diagnostics did not use the current configuration.");
         if (kdc.Length == 0)
         {
-            string reason = $"no KDCs defined in configuration for realm {client.Config.Defaults.DefaultRealm}";
-            string expected = $"error when resolving KDCs for UDP communication: {reason}\nno KDCs resolved for communication via UDP.\n" +
+            var reason = $"no KDCs defined in configuration for realm {client.Config.Defaults.DefaultRealm}";
+            var expected = $"error when resolving KDCs for UDP communication: {reason}\nno KDCs resolved for communication via UDP.\n" +
                 $"error when resolving KDCs for TCP communication: {reason}\nno KDCs resolved for communication via TCP.";
             if (diagnosticError != expected || report.Contains("UDP KDCs:", StringComparison.Ordinal) || report.Contains("TCP KDCs:", StringComparison.Ordinal))
                 throw new InvalidOperationException("Existing client diagnostics did not report the missing KDCs.");
             return;
         }
-        string hosts = $$"""
+        var hosts = $$"""
             {
               "1": "{{kdc}}"
             }
@@ -203,12 +203,12 @@ internal static class ConfigurationEditTests
         var second = first with { Kdcs = ["third.test:2088", "fourth.test:3088"] };
         var config = new KerberosConfiguration
         {
-            Defaults = new() { DefaultRealm = EditedRealm },
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = EditedRealm },
             Realms = [first]
         };
         config.SetDomainRealms(null);
-        string[] firstEndpoints = first.Kdcs.Order(StringComparer.Ordinal).ToArray();
-        string[] secondEndpoints = second.Kdcs.Order(StringComparer.Ordinal).ToArray();
+        var firstEndpoints = first.Kdcs.Order(StringComparer.Ordinal).ToArray();
+        var secondEndpoints = second.Kdcs.Order(StringComparer.Ordinal).ToArray();
         var originalHosts = first.Kdcs;
         var replacementHosts = second.Kdcs;
 
@@ -221,7 +221,7 @@ internal static class ConfigurationEditTests
             else
                 config.ReplaceRealm(0, second);
             var endpoints = config.GetKdcEndpointsAsync(null, tcp: true).GetAwaiter().GetResult();
-            string[] observed = endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal).ToArray();
+            var observed = endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal).ToArray();
             if (!observed.SequenceEqual(firstEndpoints) && !observed.SequenceEqual(secondEndpoints))
                 throw new InvalidOperationException("A concurrent KDC lookup observed an incomplete realm replacement.");
         });

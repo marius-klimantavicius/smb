@@ -9,7 +9,7 @@ internal static class KerberosLog
         if (logger is null)
             return;
 
-        string message = arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments);
+        var message = arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments);
         logger(message.EndsWith('\n') ? message : message + "\n");
     }
 }

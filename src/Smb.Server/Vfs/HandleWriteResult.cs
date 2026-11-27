@@ -14,11 +14,11 @@ public static class HandleWriteExtensions
         ArgumentNullException.ThrowIfNull(handle);
         try
         {
-            return new(handle.Write(offset, buffer, cancellationToken), null);
+            return new HandleWriteResult(handle.Write(offset, buffer, cancellationToken), null);
         }
-        catch (Exception error) when (BackendErrors.TryGetIoResult(error, out int count, out var cause))
+        catch (Exception error) when (BackendErrors.TryGetIoResult(error, out var count, out var cause))
         {
-            return new(count, cause);
+            return new HandleWriteResult(count, cause);
         }
     }
 }

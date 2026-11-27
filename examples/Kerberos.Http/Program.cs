@@ -63,16 +63,16 @@ catch (Exception exception)
 static async Task ServeAsync(string prefix, string keytab, string[] arguments, CancellationToken token)
 {
     var options = ParseOptions(arguments, ["--keytab-principal", "--cookie-name"], ["--insecure-cookie", "--show-ad", "--no-sessions"]);
-    bool showAd = options.ContainsKey("--show-ad");
-    bool insecure = options.ContainsKey("--insecure-cookie");
-    bool useSessions = !options.ContainsKey("--no-sessions");
-    Uri listenUri = new(prefix);
+    var showAd = options.ContainsKey("--show-ad");
+    var insecure = options.ContainsKey("--insecure-cookie");
+    var useSessions = !options.ContainsKey("--no-sessions");
+    Uri listenUri = new Uri(prefix);
     if (listenUri.Scheme != "https" && (listenUri.Scheme != "http" || !listenUri.IsLoopback ||
         !insecure && useSessions) || insecure && !listenUri.IsLoopback)
         throw new ArgumentException("Use an HTTPS listener or enable --insecure-cookie for loopback HTTP.");
 
     var service = LoadService(keytab, options.GetValueOrDefault("--keytab-principal"));
-    KerberosCookieSessions? sessions = useSessions
+    var sessions = useSessions
         ? CreateSessions(options.GetValueOrDefault("--cookie-name") ?? "gokrb5", insecure)
         : null;
 
@@ -81,8 +81,7 @@ static async Task ServeAsync(string prefix, string keytab, string[] arguments, C
     await ServeRequestsAsync(listener, service, sessions, showAd, token);
 }
 
-static KerberosService LoadService(string keytab, string? principal)
-    => new(Keytab.Load(keytab), new() { KeytabPrincipal = principal, Logger = Console.Error.WriteLine });
+static KerberosService LoadService(string keytab, string? principal) => new KerberosService(Keytab.Load(keytab), new KerberosServiceOptions { KeytabPrincipal = principal, Logger = Console.Error.WriteLine });
 
 static HttpListener StartListener(Uri listenUri)
 {
@@ -105,8 +104,8 @@ static async Task ServeRequestsAsync(HttpListener listener, KerberosService serv
 {
     while (!token.IsCancellationRequested)
     {
-        HttpListenerContext context = await listener.GetContextAsync().WaitAsync(token);
-        using HttpListenerResponse response = context.Response;
+        var context = await listener.GetContextAsync().WaitAsync(token);
+        using var response = context.Response;
         await KerberosHttp.AuthenticateAsync(context, service, (request, identity, cancellationToken) =>
             WriteIdentityAsync(request.Response, identity, showAd, cancellationToken), sessions, cancellationToken: token);
     }
@@ -114,17 +113,17 @@ static async Task ServeRequestsAsync(HttpListener listener, KerberosService serv
 
 static KerberosCookieSessions CreateSessions(string name, bool insecure)
 {
-    string? signingValue = Environment.GetEnvironmentVariable("KERBEROS_HTTP_SIGNING_KEY");
-    string? encryptionValue = Environment.GetEnvironmentVariable("KERBEROS_HTTP_ENCRYPTION_KEY");
+    var signingValue = Environment.GetEnvironmentVariable("KERBEROS_HTTP_SIGNING_KEY");
+    var encryptionValue = Environment.GetEnvironmentVariable("KERBEROS_HTTP_ENCRYPTION_KEY");
     if ((signingValue is null) != (encryptionValue is null))
         throw new ArgumentException("Set both Kerberos HTTP cookie keys or omit both.");
-    byte[] signing = signingValue is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromBase64String(signingValue);
-    byte[] encryption = encryptionValue is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromBase64String(encryptionValue);
+    var signing = signingValue is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromBase64String(signingValue);
+    var encryption = encryptionValue is null ? RandomNumberGenerator.GetBytes(32) : Convert.FromBase64String(encryptionValue);
     try
     {
         if (signing.Length < 32)
             throw new ArgumentException("The Kerberos HTTP signing key must contain at least 32 bytes.");
-        return new(name, new KerberosCookieOptions { Secure = !insecure }, signing, encryption);
+        return new KerberosCookieSessions(name, new KerberosCookieOptions { Secure = !insecure }, signing, encryption);
     }
     finally
     {
@@ -135,7 +134,7 @@ static KerberosCookieSessions CreateSessions(string name, bool insecure)
 
 static async Task WriteIdentityAsync(HttpListenerResponse response, KerberosIdentity identity, bool showAd, CancellationToken token)
 {
-    StringBuilder html = new("<html><h1>GOKRB5 Handler</h1><ul>");
+    StringBuilder html = new StringBuilder("<html><h1>GOKRB5 Handler</h1><ul>");
     ListItem("Authenticated user", identity.Username);
     ListItem("User's realm", identity.Realm);
     ListItem("Authentication time", identity.AuthTime.ToString("O"));
@@ -144,7 +143,7 @@ static async Task WriteIdentityAsync(HttpListenerResponse response, KerberosIden
     if (showAd)
     {
         html.Append("<h2>Group memberships</h2><ul>");
-        foreach (string group in identity.Groups)
+        foreach (var group in identity.Groups)
             html.Append("<li>").Append(WebUtility.HtmlEncode(group)).Append("</li>");
         html.Append("</ul>");
         if (identity.Credentials?.GetActiveDirectory() is { } ad)
@@ -155,7 +154,7 @@ static async Task WriteIdentityAsync(HttpListenerResponse response, KerberosIden
         }
     }
     html.Append("</html>");
-    byte[] body = Encoding.UTF8.GetBytes(html.ToString());
+    var body = Encoding.UTF8.GetBytes(html.ToString());
     response.ContentType = "text/html; charset=utf-8";
     response.ContentLength64 = body.Length;
     await response.OutputStream.WriteAsync(body, token);
@@ -168,7 +167,7 @@ static async Task RequestAsync(string url, string config, string username, strin
     string[] arguments, CancellationToken token)
 {
     var options = ParseOptions(arguments, ["--spn", "--kdc"], ["--twice", "--fast", "--preemptive", "--body-only"]);
-    KerberosConfiguration configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
+    var configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
     using var kerberos = LoadClient(username, realm, keytab, configuration, disableFast: !options.ContainsKey("--fast"));
     await kerberos.LoginAsync(token);
 
@@ -181,27 +180,27 @@ static async Task DemoAsync(string prefix, string config, string realm, string k
     (string Username, string Keytab)[] identities, string[] arguments, CancellationToken token)
 {
     var options = ParseOptions(arguments, ["--keytab-principal", "--kdc"], ["--show-ad", "--no-fast"]);
-    Uri listenUri = new(prefix);
+    Uri listenUri = new Uri(prefix);
     if (!listenUri.IsLoopback || listenUri.Scheme is not ("http" or "https"))
         throw new ArgumentException("Use a loopback HTTP or HTTPS URI for the embedded HTTP demo.");
 
-    bool showAd = options.ContainsKey("--show-ad");
-    bool disableFast = showAd || options.ContainsKey("--no-fast");
-    KerberosConfiguration configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
+    var showAd = options.ContainsKey("--show-ad");
+    var disableFast = showAd || options.ContainsKey("--no-fast");
+    var configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
     if (!showAd)
         configuration = configuration with { Defaults = configuration.Defaults with { NoAddresses = true } };
 
     var service = LoadService(keytab, options.GetValueOrDefault("--keytab-principal"));
-    bool insecure = listenUri.Scheme == "http";
-    KerberosCookieSessions? sessions = showAd ? CreateSessions("gokrb5", insecure) : null;
+    var insecure = listenUri.Scheme == "http";
+    var sessions = showAd ? CreateSessions("gokrb5", insecure) : null;
     using var listener = StartListener(listenUri);
-    string url = listener.Prefixes.Single();
+    var url = listener.Prefixes.Single();
     if (showAd)
         Console.WriteLine($"Listening on {url}");
 
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-    Task server = ServeRequestsAsync(listener, service, sessions, showAd, stop.Token);
-    Task requests = RequestIdentitiesAsync();
+    var server = ServeRequestsAsync(listener, service, sessions, showAd, stop.Token);
+    var requests = RequestIdentitiesAsync();
     await Task.WhenAny(server, requests);
     stop.Cancel();
     try { await Task.WhenAll(server, requests); }
@@ -222,18 +221,18 @@ static async Task DemoAsync(string prefix, string config, string realm, string k
 static KerberosClient LoadClient(string username, string realm, string keytab, KerberosConfiguration configuration,
     bool disableFast)
     => KerberosClient.WithKeytab(username, realm, Keytab.Load(keytab), configuration,
-        new() { DisablePaFxFast = disableFast, Logger = Console.Error.WriteLine });
+        new KerberosClientOptions { DisablePaFxFast = disableFast, Logger = Console.Error.WriteLine });
 
 static async Task SendRequestsAsync(string url, KerberosClient kerberos, string? spn, int count, bool preemptive,
     ResponseOutput output, CancellationToken token)
 {
     using var client = new KerberosHttpClient(kerberos, spn);
-    for (int i = 0; i < count; i++)
+    for (var i = 0; i < count; i++)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         if (preemptive)
             await KerberosHttp.SetAuthorizationAsync(request, kerberos, spn, token);
-        using HttpResponseMessage response = await client.SendAsync(request, token);
+        using var response = await client.SendAsync(request, token);
         if (output == ResponseOutput.Labelled)
         {
             Console.WriteLine($"Response Code: {(int)response.StatusCode}");
@@ -250,26 +249,26 @@ static async Task RenewAsync(string config, string username, string realm, strin
     string[] arguments, CancellationToken token)
 {
     var options = ParseOptions(arguments, ["--kdc", "--interval", "--count"], ["--quiet"]);
-    bool quiet = options.ContainsKey("--quiet");
+    var quiet = options.ContainsKey("--quiet");
     var interval = KerberosConfiguration.ParseDuration(options.GetValueOrDefault("--interval") ?? "5m");
     if (interval <= TimeSpan.Zero)
         throw new ArgumentException("The renewal example interval must be positive.");
     int? count = null;
     if (options.GetValueOrDefault("--count") is { } requestCount)
     {
-        if (!int.TryParse(requestCount, out int value) || value <= 0)
+        if (!int.TryParse(requestCount, out var value) || value <= 0)
             throw new ArgumentException("The request count must be positive.");
         count = value;
     }
 
-    KerberosConfiguration configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
+    var configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
     await using var client = LoadClient(username, realm, keytab, configuration, disableFast: true);
     await client.LoginAsync(token);
     while (true)
     {
         try
         {
-            KerberosServiceTicket ticket = await client.GetServiceTicketAsync(servicePrincipal, token);
+            var ticket = await client.GetServiceTicketAsync(servicePrincipal, token);
             try
             {
                 if (!quiet)
@@ -291,11 +290,11 @@ static async Task RenewAsync(string config, string username, string realm, strin
 
 static KerberosConfiguration ConfigureClient(string path, string realm, string? endpoint)
 {
-    KerberosConfiguration configuration = KerberosConfiguration.Load(path);
+    var configuration = KerberosConfiguration.Load(path);
     if (endpoint is null)
         return configuration;
 
-    KerberosRealmConfiguration selected = configuration.Realms.FirstOrDefault(value => value.Name == realm)
+    var selected = configuration.Realms.FirstOrDefault(value => value.Name == realm)
         ?? new KerberosRealmConfiguration(realm);
     return configuration with
     {
@@ -306,9 +305,9 @@ static KerberosConfiguration ConfigureClient(string path, string realm, string? 
 static Dictionary<string, string?> ParseOptions(string[] input, string[] values, string[] flags)
 {
     var options = new Dictionary<string, string?>(StringComparer.Ordinal);
-    for (int i = 0; i < input.Length; i++)
+    for (var i = 0; i < input.Length; i++)
     {
-        string name = input[i];
+        var name = input[i];
         string? value;
         if (flags.Contains(name))
             value = null;

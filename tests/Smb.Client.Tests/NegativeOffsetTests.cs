@@ -5,15 +5,15 @@ internal static partial class ResponseBufferTests
     private static async Task TestNegativeOffsetIoAsync(CancellationToken token)
     {
         const string name = "remote.bin";
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        Task<SmbFile> open = share.OpenFileAsync(name, FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        var open = share.OpenFileAsync(name, FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
 
-        foreach ((long offset, long next) in new[] { (-2L, -3L), (long.MinValue, long.MaxValue) })
+        foreach ((var offset, var next) in new[] { (-2L, -3L), (long.MinValue, long.MaxValue) })
         {
-            foreach (byte[] buffer in new byte[][] { [], [1] })
+            foreach (var buffer in new byte[][] { [], [1] })
             {
                 file.Seek(offset, SeekOrigin.Begin);
                 await ExpectOffsetErrorAsync(file.ReadAtAsync(buffer, offset, token).AsTask(), file, offset, offset);
@@ -24,7 +24,7 @@ internal static partial class ResponseBufferTests
                 await ExpectOffsetErrorAsync(file.WriteAsync(buffer, token).AsTask(), file, offset, next, "write");
             }
 
-            foreach (string value in new[] { "", "a" })
+            foreach (var value in new[] { "", "a" })
             {
                 file.Seek(offset, SeekOrigin.Begin);
                 await ExpectOffsetErrorAsync(file.WriteStringAsync(value, token), file, offset, next, "write");
@@ -39,7 +39,7 @@ internal static partial class ResponseBufferTests
         if (file.Position != -2)
             throw new InvalidOperationException("A canceled sequential operation changed the file position.");
 
-        Task close = file.CloseAsync(token);
+        var close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
     }

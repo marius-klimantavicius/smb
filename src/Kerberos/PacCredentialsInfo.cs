@@ -24,7 +24,7 @@ public sealed class PacCredentialsInfo
     {
         Version = version;
         EType = eType;
-        byte[] payload = new byte[payloadLength];
+        var payload = new byte[payloadLength];
         bytesRead.CopyTo(payload);
         PACCredentialDataEncrypted = payload;
     }
@@ -38,7 +38,7 @@ public sealed partial class KerberosPac
     {
         get
         {
-            foreach (PacBuffer buffer in Buffers)
+            foreach (var buffer in Buffers)
             {
                 if (buffer.Type == 2)
                     return DecodeCredentialsInfo(buffer.Data.Span);
@@ -53,25 +53,23 @@ public sealed partial class KerberosPac
     {
         if (encoding.Length < sizeof(uint))
             throw TruncatedHeader(encoding.Length);
-        uint version = BinaryPrimitives.ReadUInt32LittleEndian(encoding);
+        var version = BinaryPrimitives.ReadUInt32LittleEndian(encoding);
         if (version != 0)
-            throw new PacCredentialsInfoException("credentials info version is not zero", new(version, 0, []));
+            throw new PacCredentialsInfoException("credentials info version is not zero", new PacCredentialsInfo(version, 0, []));
         if (encoding.Length < 2 * sizeof(uint))
             throw TruncatedHeader(encoding.Length - sizeof(uint));
-        uint eType = BinaryPrimitives.ReadUInt32LittleEndian(encoding[sizeof(uint)..]);
-        ReadOnlySpan<byte> payload = encoding[(2 * sizeof(uint))..];
+        var eType = BinaryPrimitives.ReadUInt32LittleEndian(encoding[sizeof(uint)..]);
+        var payload = encoding[(2 * sizeof(uint))..];
         // The pinned RPC reader fills its 4096-byte buffer on the first header field.
         // A single payload read consumes only the bytes left in that buffer.
         const int available = 4096 - 2 * sizeof(uint);
         if (payload.Length > available)
             throw new PacCredentialsInfoException("error reading PAC Credetials Data: error reading bytes from stream: <nil>",
-                new(version, eType, payload[..available], payload.Length));
-        return new(version, eType, payload);
+                new PacCredentialsInfo(version, eType, payload[..available], payload.Length));
+        return new PacCredentialsInfo(version, eType, payload);
     }
 
-    private static PacCredentialsInfoException TruncatedHeader(int remainingBytes) =>
-        new(remainingBytes == 0 ? "error reading bytes from stream: EOF" : "error reading bytes from stream: <nil>",
-            new(0, 0, []));
+    private static PacCredentialsInfoException TruncatedHeader(int remainingBytes) => new PacCredentialsInfoException(remainingBytes == 0 ? "error reading bytes from stream: EOF" : "error reading bytes from stream: <nil>", new PacCredentialsInfo(0, 0, []));
 }
 
 /// <summary>Reports an envelope read failure and the fields populated before the error.</summary>

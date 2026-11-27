@@ -4,15 +4,15 @@ using Smb.Kerberos;
 internal static class KerberosCredentialPartMetadataTests
 {
     private const string Realm = "ATHENA.MIT.EDU";
-    private static readonly DateTimeOffset SampleTime = new(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
+    private static readonly DateTimeOffset SampleTime = new DateTimeOffset(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
 
     internal static void Run()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "krb-cred-metadata.txt");
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "krb-cred-metadata.txt");
         var fixtures = File.ReadLines(path).Where(line => !line.StartsWith('#'))
             .Select(line => line.Split('\t')).ToDictionary(parts => parts[0], parts => Convert.FromHexString(parts[1]));
 
-        byte[] fullInput = fixtures["full"];
+        var fullInput = fixtures["full"];
         var full = KerberosCredentialPartMetadata.Decode(fullInput);
         CheckPinnedKeyValues(fullInput, "full");
         Array.Clear(fullInput);
@@ -23,7 +23,7 @@ internal static class KerberosCredentialPartMetadataTests
         foreach (var info in full.TicketInfo)
             CheckFullInfo(info);
 
-        byte[] omittedInput = fixtures["optional-omitted"];
+        var omittedInput = fixtures["optional-omitted"];
         var omitted = KerberosCredentialPartMetadata.Decode(omittedInput);
         CheckPinnedKeyValues(omittedInput, "optional-omitted");
         Check(omitted.TicketInfo.Count == 2, "optional-omitted ticket count");
@@ -63,7 +63,7 @@ internal static class KerberosCredentialPartMetadataTests
         Check(noEntries.TicketInfo.Count == 0 && noEntries.Nonce == uint.MaxValue && noEntries.Microseconds == -1,
             "empty ticket-info sequence and signed Go integers");
 
-        byte[] inertPayload = Convert.FromHexString("7D183016A01430123010A00E300CA003020100A105040300A5FF");
+        var inertPayload = Convert.FromHexString("7D183016A01430123010A00E300CA003020100A105040300A5FF");
         var inertInfo = KerberosCredentialPartMetadata.Decode(inertPayload).TicketInfo.Single();
         Check((int)inertInfo.KeyType == 0, "algorithm identifier with an inert nonempty octet string");
 
@@ -77,12 +77,12 @@ internal static class KerberosCredentialPartMetadataTests
 
     private static void CheckPinnedKeyValues(ReadOnlyMemory<byte> encoding, string fixture)
     {
-        AsnReader body = KerberosAsn.ReadApplication(encoding, KerberosIana.ApplicationTag.EncKrbCredPart);
-        AsnReader entries = KerberosAsn.Read(body, 0, static field => field.ReadSequence());
-        for (int index = 0; index < 2; index++)
+        var body = KerberosAsn.ReadApplication(encoding, KerberosIana.ApplicationTag.EncKrbCredPart);
+        var entries = KerberosAsn.Read(body, 0, static field => field.ReadSequence());
+        for (var index = 0; index < 2; index++)
         {
-            AsnReader entry = entries.ReadSequence();
-            EncryptionKey key = KerberosAsn.Read(entry, 0, EncryptionKey.Read);
+            var entry = entries.ReadSequence();
+            var key = KerberosAsn.Read(entry, 0, EncryptionKey.Read);
             Check((int)key.Type == 1 && key.Value.AsSpan().SequenceEqual("12345678"u8),
                 $"{fixture} ticket {index + 1} synthetic key field");
         }

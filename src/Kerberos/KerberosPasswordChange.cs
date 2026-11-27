@@ -52,13 +52,13 @@ public sealed record PasswordChangeRequest(ApplicationRequest Application, Kerbe
         int applicationLength = BinaryPrimitives.ReadUInt16BigEndian(encoded.Span[4..]);
         if (version != ProtocolVersion || size > encoded.Length || size < HeaderSize || applicationLength > size - HeaderSize)
             throw new FormatException("Invalid Kerberos password request header.");
-        return new(ApplicationRequest.Decode(encoded.Slice(HeaderSize, applicationLength)),
+        return new PasswordChangeRequest(ApplicationRequest.Decode(encoded.Slice(HeaderSize, applicationLength)),
             KerberosPrivateMessage.Decode(encoded[(HeaderSize + applicationLength)..size]));
     }
 
     public byte[] Encode()
     {
-        if (TryEncode(out byte[] encoded, out PasswordChangeRequestEncodeError error))
+        if (TryEncode(out var encoded, out var error))
             return encoded;
         throw new OverflowException(error == PasswordChangeRequestEncodeError.ApplicationRequestTooLarge
             ? "Kerberos password-change AP-REQ length exceeds 65535 bytes."
@@ -72,7 +72,7 @@ public sealed record PasswordChangeRequest(ApplicationRequest Application, Kerbe
     /// </remarks>
     public bool TryEncode(out byte[] encoded, out PasswordChangeRequestEncodeError error)
     {
-        byte[] app = Application.Encode();
+        var app = Application.Encode();
         if (app.Length > ushort.MaxValue)
         {
             encoded = new byte[sizeof(ushort)];
@@ -81,16 +81,16 @@ public sealed record PasswordChangeRequest(ApplicationRequest Application, Kerbe
             return false;
         }
 
-        byte[] message = PrivateMessage.Encode();
-        long totalLength = HeaderSize + (long)app.Length + message.Length;
-        bool fits = totalLength <= ushort.MaxValue;
-        int versionOffset = fits ? sizeof(ushort) : 0;
+        var message = PrivateMessage.Encode();
+        var totalLength = HeaderSize + (long)app.Length + message.Length;
+        var fits = totalLength <= ushort.MaxValue;
+        var versionOffset = fits ? sizeof(ushort) : 0;
         encoded = new byte[checked((int)(totalLength - sizeof(ushort) + versionOffset))];
         if (fits)
             BinaryPrimitives.WriteUInt16BigEndian(encoded, (ushort)totalLength);
         BinaryPrimitives.WriteUInt16BigEndian(encoded.AsSpan(versionOffset), ProtocolVersion);
         BinaryPrimitives.WriteUInt16BigEndian(encoded.AsSpan(versionOffset + 2), (ushort)app.Length);
-        int appOffset = versionOffset + 4;
+        var appOffset = versionOffset + 4;
         app.CopyTo(encoded, appOffset);
         message.CopyTo(encoded, appOffset + app.Length);
         error = fits ? PasswordChangeRequestEncodeError.None : PasswordChangeRequestEncodeError.MessageTooLarge;
@@ -113,20 +113,20 @@ public sealed record PasswordChangeRequest(ApplicationRequest Application, Kerbe
         string realm, string newPassword, Ticket ticket, EncryptionKey sessionKey, TimeProvider? clock = null)
     {
         ArgumentNullException.ThrowIfNull(sessionKey);
-        int subkeySize = KerberosCryptography.GetProfile(sessionKey.Type).ReportedKeySize;
+        var subkeySize = KerberosCryptography.GetProfile(sessionKey.Type).ReportedKeySize;
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(realm);
         ArgumentNullException.ThrowIfNull(ticket);
-        byte[] password = Encoding.UTF8.GetBytes(newPassword);
+        var password = Encoding.UTF8.GetBytes(newPassword);
         byte[]? encoded = null;
         EncryptionKey? subkey = null;
         try
         {
             encoded = new PasswordChangeData(password, client, realm).Encode();
-            KerberosAuthenticator authenticator = KerberosAuthenticator.Create(realm, client, clock)
+            var authenticator = KerberosAuthenticator.Create(realm, client, clock)
                 .GenerateSeqNumberAndSubKey((int)sessionKey.Type, subkeySize);
             subkey = authenticator.Subkey!;
-            ApplicationRequest app = ApplicationRequest.Create(ticket, sessionKey, authenticator);
+            var app = ApplicationRequest.Create(ticket, sessionKey, authenticator);
             var body = new ProtectedMessageBody(encoded, new HostAddress(0, []))
             {
                 Timestamp = authenticator.Time, Microseconds = authenticator.Microseconds,
@@ -194,7 +194,7 @@ public sealed record PasswordChangeReply(ApplicationReply? Application, Kerberos
             privateMessage = KerberosPrivateMessage.Decode(encoded[(6 + appLength)..size]);
         }
 
-        return new(application, privateMessage, error)
+        return new PasswordChangeReply(application, privateMessage, error)
         {
             MessageLength = size,
             Version = version,
@@ -205,10 +205,10 @@ public sealed record PasswordChangeReply(ApplicationReply? Application, Kerberos
     /// <summary>Reads the reply result. A reply subkey is required for an encrypted reply.</summary>
     public PasswordChangeResult ReadResult(EncryptionKey? key = null)
     {
-        byte[] data = PrivateMessage?.Decrypt(key ?? throw new ArgumentNullException(nameof(key))).Data
+        var data = PrivateMessage?.Decrypt(key ?? throw new ArgumentNullException(nameof(key))).Data
             ?? Error?.Data ?? throw new FormatException("Missing Kerberos password reply data.");
         if (data.Length < 2)
             throw new FormatException("Truncated Kerberos password status.");
-        return new((PasswordChangeStatus)BinaryPrimitives.ReadUInt16BigEndian(data), data.AsSpan(2));
+        return new PasswordChangeResult((PasswordChangeStatus)BinaryPrimitives.ReadUInt16BigEndian(data), data.AsSpan(2));
     }
 }

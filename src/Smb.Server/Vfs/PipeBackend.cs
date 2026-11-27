@@ -7,8 +7,8 @@ public delegate byte[]? NullablePipeHandler(byte[]? rpcData);
 
 public sealed class PipeBackend : IBackend
 {
-    private readonly object _sync = new();
-    private readonly Dictionary<string, NullablePipeHandler> _handlers = new(StringComparer.Ordinal);
+    private readonly object _sync = new object();
+    private readonly Dictionary<string, NullablePipeHandler> _handlers = new Dictionary<string, NullablePipeHandler>(StringComparer.Ordinal);
 
     /// <summary>Registers a pipe handler that always receives a non-null request array.</summary>
     public void Register(string name, PipeHandler handler)
@@ -41,7 +41,7 @@ public sealed class PipeBackend : IBackend
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        string path = options.Path;
+        var path = options.Path;
         if (path.StartsWith('\\'))
             path = path[1..];
         if (path.StartsWith("PIPE\\", StringComparison.Ordinal))
@@ -61,7 +61,7 @@ public sealed class PipeBackend : IBackend
 
     private sealed class PipeHandle(NullablePipeHandler handler, FileInfo info) : IReadResultHandle, IPipeProcessor
     {
-        private readonly object _sync = new();
+        private readonly object _sync = new object();
         private byte[]? _request;
         private int _requestLength;
         private byte[] _response = [];
@@ -78,9 +78,9 @@ public sealed class PipeBackend : IBackend
             lock (_sync)
             {
                 if (_closed)
-                    return new(0, true);
+                    return new HandleReadResult(0, true);
                 if (_offset < _response.Length)
-                    return new(CopyResponse(buffer), false);
+                    return new HandleReadResult(CopyResponse(buffer), false);
 
                 request = _request;
                 if (request is null)
@@ -93,29 +93,29 @@ public sealed class PipeBackend : IBackend
             }
 
             // A zero-sized buffer marks a pending write that Go would store as nil.
-            byte[]? input = request.Length == 0 ? null : request;
+            var input = request.Length == 0 ? null : request;
             if (input is not null && input.Length != requestLength)
                 input = input.AsSpan(0, requestLength).ToArray();
-            byte[] response = handler(input) ?? [];
+            var response = handler(input) ?? [];
             lock (_sync)
             {
                 if (_closed)
                 {
                     // Go finishes the in-flight read. A later read on this handle is already at EOF.
-                    int count = Math.Min(response.Length, buffer.Length);
+                    var count = Math.Min(response.Length, buffer.Length);
                     response.AsSpan(0, count).CopyTo(buffer);
-                    return new(count, false);
+                    return new HandleReadResult(count, false);
                 }
                 // Publishing a completed callback replaces any unread response.
                 _response = response;
                 _offset = 0;
-                return new(CopyResponse(buffer), false);
+                return new HandleReadResult(CopyResponse(buffer), false);
             }
         }
 
         private int CopyResponse(Span<byte> buffer)
         {
-            int count = Math.Min(buffer.Length, _response.Length - _offset);
+            var count = Math.Min(buffer.Length, _response.Length - _offset);
             _response.AsSpan(_offset, count).CopyTo(buffer);
             _offset += count;
             return count;

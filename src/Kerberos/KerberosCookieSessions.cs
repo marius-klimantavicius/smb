@@ -28,7 +28,7 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
     private readonly KeyPair[] keys;
     private readonly long maxAge;
     private readonly long minAge;
-    private readonly ConditionalWeakTable<HttpListenerContext, PendingCookie> pendingCookies = new();
+    private readonly ConditionalWeakTable<HttpListenerContext, PendingCookie> pendingCookies = new ConditionalWeakTable<HttpListenerContext, PendingCookie>();
 
     /// <summary>Keys are supplied as authentication and optional AES encryption pairs, current keys first.</summary>
     /// <remarks>Use a random authentication key of at least 32 bytes. Use a separate encryption key to keep identity attributes confidential.</remarks>
@@ -59,15 +59,15 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
             throw new ArgumentException("At least one session authentication key is required.", nameof(keyPairs));
 
         keys = new KeyPair[(keyPairs.Length + 1) / 2];
-        for (int i = 0; i < keys.Length; i++)
+        for (var i = 0; i < keys.Length; i++)
         {
-            byte[]? authentication = keyPairs[i * 2];
-            byte[]? encryption = i * 2 + 1 < keyPairs.Length ? keyPairs[i * 2 + 1] : null;
+            var authentication = keyPairs[i * 2];
+            var encryption = i * 2 + 1 < keyPairs.Length ? keyPairs[i * 2 + 1] : null;
             if (authentication is null or { Length: 0 })
                 throw new ArgumentException("Each Kerberos session key pair requires an authentication key.", nameof(keyPairs));
             if (encryption is not (null or { Length: 16 or 24 or 32 }))
                 throw new ArgumentException("Kerberos session encryption keys must be 16, 24 or 32 bytes.", nameof(keyPairs));
-            keys[i] = new(authentication.ToArray(), encryption?.ToArray());
+            keys[i] = new KeyPair(authentication.ToArray(), encryption?.ToArray());
         }
 
         this.name = name;
@@ -80,7 +80,7 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
     {
         try
         {
-            KerberosIdentity? identity = await KerberosHttpSessionIdentity.FindAsync(this, request, cancellationToken)
+            var identity = await KerberosHttpSessionIdentity.FindAsync(this, request, cancellationToken)
                 .ConfigureAwait(false);
             return identity is not null && identity.ValidUntil > options.TimeProvider.GetUtcNow() ? identity : null;
         }
@@ -105,8 +105,8 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         if (request.Cookies[name]?.Value is not { } cookie)
             return ValueTask.FromResult<byte[]?>(null);
 
-        Dictionary<string, byte[]> values = DecodeCookie(cookie, options.TimeProvider.GetUtcNow());
-        values.Remove(key, out byte[]? value);
+        var values = DecodeCookie(cookie, options.TimeProvider.GetUtcNow());
+        values.Remove(key, out var value);
         ClearValues(values);
         return ValueTask.FromResult(value);
     }
@@ -121,21 +121,21 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(key);
 
-        PendingCookie pending = pendingCookies.GetValue(context, static _ => new());
+        var pending = pendingCookies.GetValue(context, static _ => new PendingCookie());
         lock (pending)
         {
-            DateTimeOffset now = options.TimeProvider.GetUtcNow();
-            string? previous = pending.Value ?? context.Request.Cookies[name]?.Value;
-            Dictionary<string, byte[]> values = previous is null
-                ? new(StringComparer.Ordinal)
+            var now = options.TimeProvider.GetUtcNow();
+            var previous = pending.Value ?? context.Request.Cookies[name]?.Value;
+            var values = previous is null
+                ? new Dictionary<string, byte[]>(StringComparer.Ordinal)
                 : DecodeCookie(previous, now, validateAge: pending.Value is null);
             try
             {
-                if (values.Remove(key, out byte[]? replaced))
+                if (values.Remove(key, out var replaced))
                     CryptographicOperations.ZeroMemory(replaced);
                 values.Add(key, value.ToArray());
-                string encoded = EncodeCookie(values, now);
-                string header = CreateHeader(encoded, now);
+                var encoded = EncodeCookie(values, now);
+                var header = CreateHeader(encoded, now);
                 UpdateHeader(context.Response, pending.Header, header);
                 pending.Value = encoded;
                 pending.Header = header;
@@ -172,12 +172,12 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
         const string setCookie = "Set-Cookie";
         if (previous is not null && response.Headers.GetValues(setCookie) is { } headers)
         {
-            int index = Array.IndexOf(headers, previous);
+            var index = Array.IndexOf(headers, previous);
             if (index >= 0)
             {
                 headers[index] = header;
                 response.Headers.Remove(setCookie);
-                foreach (string value in headers)
+                foreach (var value in headers)
                     response.AppendHeader(setCookie, value);
                 return;
             }
@@ -187,20 +187,20 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
 
     private static void ClearValues(Dictionary<string, byte[]> values)
     {
-        foreach (byte[] value in values.Values)
+        foreach (var value in values.Values)
             CryptographicOperations.ZeroMemory(value);
     }
 
     private string EncodeCookie(Dictionary<string, byte[]> values, DateTimeOffset now)
     {
-        byte[] data = GoCredentialGob.EncodeSessionValues(values);
+        var data = GoCredentialGob.EncodeSessionValues(values);
         try
         {
-            KeyPair key = keys[0];
+            var key = keys[0];
             string payload;
             if (key.Encryption is not null)
             {
-                byte[] encrypted = new byte[16 + data.Length];
+                var encrypted = new byte[16 + data.Length];
                 RandomNumberGenerator.Fill(encrypted.AsSpan(0, 16));
                 data.CopyTo(encrypted.AsSpan(16));
                 ApplyCtr(key.Encryption, encrypted);
@@ -211,15 +211,15 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
                 payload = EncodeBase64(data);
             }
 
-            string timestamp = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
-            byte[] signed = Encoding.ASCII.GetBytes(name + "|" + timestamp + "|" + payload);
-            int nameLength = name.Length + 1;
-            int messageLength = signed.Length - nameLength;
-            byte[] message = new byte[messageLength + 1 + 32];
+            var timestamp = now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            var signed = Encoding.ASCII.GetBytes(name + "|" + timestamp + "|" + payload);
+            var nameLength = name.Length + 1;
+            var messageLength = signed.Length - nameLength;
+            var message = new byte[messageLength + 1 + 32];
             signed.AsSpan(nameLength).CopyTo(message);
             message[messageLength] = (byte)'|';
             HMACSHA256.HashData(key.Authentication, signed, message.AsSpan(messageLength + 1));
-            string value = EncodeBase64(message);
+            var value = EncodeBase64(message);
             CheckLength(value);
             return value;
         }
@@ -229,18 +229,18 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
     private Dictionary<string, byte[]> DecodeCookie(string value, DateTimeOffset now, bool validateAge = true)
     {
         CheckLength(value);
-        byte[] message = DecodeBase64(value);
-        int separator = message.AsSpan().IndexOf((byte)'|');
-        int macOffset = message.Length - 32;
+        var message = DecodeBase64(value);
+        var separator = message.AsSpan().IndexOf((byte)'|');
+        var macOffset = message.Length - 32;
         if (separator <= 0 || macOffset <= separator + 1 || message[macOffset - 1] != (byte)'|')
             throw new FormatException("Invalid Kerberos session cookie envelope.");
 
-        byte[] signed = new byte[name.Length + macOffset];
+        var signed = new byte[name.Length + macOffset];
         Encoding.ASCII.GetBytes(name, signed);
         signed[name.Length] = (byte)'|';
         message.AsSpan(0, macOffset - 1).CopyTo(signed.AsSpan(name.Length + 1));
         Span<byte> expected = stackalloc byte[32];
-        foreach (KeyPair key in keys)
+        foreach (var key in keys)
         {
             HMACSHA256.HashData(key.Authentication, signed, expected);
             if (!CryptographicOperations.FixedTimeEquals(expected, message.AsSpan(macOffset)))
@@ -257,12 +257,12 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
     private Dictionary<string, byte[]> DecodePayload(byte[] message, int separator, int macOffset,
         KeyPair key, DateTimeOffset now, bool validateAge)
     {
-        long current = now.ToUnixTimeSeconds();
+        var current = now.ToUnixTimeSeconds();
         if (!long.TryParse(Encoding.ASCII.GetString(message, 0, separator), NumberStyles.AllowLeadingSign,
-                CultureInfo.InvariantCulture, out long timestamp) ||
+                CultureInfo.InvariantCulture, out var timestamp) ||
             validateAge && (minAge != 0 && timestamp > current - minAge || maxAge != 0 && timestamp < current - maxAge))
             throw new FormatException("Invalid Kerberos session cookie timestamp.");
-        byte[] data = DecodeBase64(Encoding.ASCII.GetString(message, separator + 1, macOffset - separator - 2));
+        var data = DecodeBase64(Encoding.ASCII.GetString(message, separator + 1, macOffset - separator - 2));
         try
         {
             if (key.Encryption is null)
@@ -293,20 +293,20 @@ public sealed class KerberosCookieSessions : IKerberosHttpSessionStore
 
     private static void ApplyCtr(byte[] encryptionKey, Span<byte> value)
     {
-        using Aes aes = Aes.Create();
+        using var aes = Aes.Create();
         aes.Key = encryptionKey;
         Span<byte> counter = stackalloc byte[16];
         value[..16].CopyTo(counter);
         Span<byte> keyStream = stackalloc byte[16];
-        Span<byte> remaining = value[16..];
+        var remaining = value[16..];
         while (!remaining.IsEmpty)
         {
             aes.EncryptEcb(counter, keyStream, PaddingMode.None);
-            int count = Math.Min(remaining.Length, keyStream.Length);
-            for (int i = 0; i < count; i++)
+            var count = Math.Min(remaining.Length, keyStream.Length);
+            for (var i = 0; i < count; i++)
                 remaining[i] ^= keyStream[i];
             remaining = remaining[count..];
-            for (int i = counter.Length - 1; i >= 0 && ++counter[i] == 0; i--) { }
+            for (var i = counter.Length - 1; i >= 0 && ++counter[i] == 0; i--) { }
         }
         CryptographicOperations.ZeroMemory(keyStream);
     }

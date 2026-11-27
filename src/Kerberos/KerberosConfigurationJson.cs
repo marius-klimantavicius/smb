@@ -11,10 +11,10 @@ public sealed partial record KerberosConfiguration
     /// <exception cref="OverflowException">A duration exceeds the signed 64-bit nanosecond range.</exception>
     public string ToJson()
     {
-        KerberosLibraryDefaults defaults = Defaults;
-        KerberosFlags flags = defaults.KdcDefaultOptions;
+        var defaults = Defaults;
+        var flags = defaults.KdcDefaultOptions;
         ReadOnlyMemory<byte> options = flags.ToByteArray();
-        int optionBitLength = flags.BitLength;
+        var optionBitLength = flags.BitLength;
         if (defaults.KdcDefaultOptionByteCount is int shortLength)
         {
             options = options[..shortLength];
@@ -84,14 +84,14 @@ public sealed partial record KerberosConfiguration
         if (address.AddressFamily != AddressFamily.InterNetworkV6)
             return address.ToString();
 
-        string text = address.ScopeId == 0 ? address.ToString() : new IPAddress(address.GetAddressBytes()).ToString();
+        var text = address.ScopeId == 0 ? address.ToString() : new IPAddress(address.GetAddressBytes()).ToString();
         if (!text.Contains('.'))
             return text;
 
         // Go uses hex groups for IPv4-compatible IPv6 addresses.
-        byte[] bytes = address.GetAddressBytes();
-        ushort high = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12));
-        ushort low = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(14));
+        var bytes = address.GetAddressBytes();
+        var high = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(12));
+        var low = BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(14));
         return text[..(text.LastIndexOf(':') + 1)] + high.ToString("x", CultureInfo.InvariantCulture)
             + ":" + low.ToString("x", CultureInfo.InvariantCulture);
     }

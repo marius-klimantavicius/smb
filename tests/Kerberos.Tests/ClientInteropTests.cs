@@ -14,17 +14,17 @@ internal static class ClientInteropTests
     internal static async Task RunAsync(string fixtureDirectory)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-        CancellationToken token = deadline.Token;
-        Keytab keytab = FixtureKeytab("testuser1");
-        Keytab preauthKeytab = FixtureKeytab("testuser2");
-        string normal = Setting("DEFAULT_TCP");
-        string normalUdp = Setting("DEFAULT_UDP");
-        string older = Setting("OLDER_UDP");
-        string latest = Setting("LATEST_UDP");
+        var token = deadline.Token;
+        var keytab = FixtureKeytab("testuser1");
+        var preauthKeytab = FixtureKeytab("testuser2");
+        var normal = Setting("DEFAULT_TCP");
+        var normalUdp = Setting("DEFAULT_UDP");
+        var older = Setting("OLDER_UDP");
+        var latest = Setting("LATEST_UDP");
         var serviceUri = new Uri(new Uri(Setting("HTTP")), "/modgssapi/index.html");
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false });
 
-        foreach ((string label, string endpoint) in new[] { ("default", normalUdp), ("older", older), ("latest", latest) })
+        foreach ((var label, var endpoint) in new[] { ("default", normalUdp), ("older", older), ("latest", latest) })
         {
             var configuration = Configuration(endpoint);
             await using var keytabClient = KeytabClient(configuration);
@@ -50,14 +50,14 @@ internal static class ClientInteropTests
         }
         Passed("TestClient_FailedLogin", "upstream wrong keytab rejected");
 
-        foreach (bool tcpOnly in new[] { false, true })
+        foreach (var tcpOnly in new[] { false, true })
         {
-            string endpoint = tcpOnly ? normal : normalUdp;
-            string transport = tcpOnly ? "TCP" : "UDP";
+            var endpoint = tcpOnly ? normal : normalUdp;
+            var transport = tcpOnly ? "TCP" : "UDP";
             var configuration = Configuration(endpoint, tcpOnly);
             var observer = new RecordingTransport(new KdcTransport(configuration));
             await using var client = KerberosClient.WithKeytab("testuser2", Realm, preauthKeytab, configuration,
-                new() { Transport = observer });
+                new KerberosClientOptions { Transport = observer });
             await LoginAsync(client, token);
             if (!observer.PreauthenticationRequired || !observer.EncryptedTimestampSent)
                 throw new InvalidOperationException("The preauthentication account did not complete the encrypted timestamp retry.");
@@ -67,7 +67,7 @@ internal static class ClientInteropTests
             await VerifyKdcFailureAsync(endpoint, keytab, tcpOnly, token);
         }
 
-        foreach (bool canonicalize in new[] { false, true })
+        foreach (var canonicalize in new[] { false, true })
         {
             var configuration = Configuration(normalUdp);
             configuration = configuration with { Defaults = configuration.Defaults with { Canonicalize = canonicalize } };
@@ -125,14 +125,14 @@ internal static class ClientInteropTests
         {
             if (checkChallenge)
             {
-                using HttpResponseMessage initial = await http.GetAsync(serviceUri, token);
+                using var initial = await http.GetAsync(serviceUri, token);
                 if (initial.StatusCode != HttpStatusCode.Unauthorized)
                     throw new InvalidOperationException($"Apache returned {initial.StatusCode} without a Negotiate header.");
             }
 
             using var request = new HttpRequestMessage(HttpMethod.Get, serviceUri);
             await KerberosHttp.SetAuthorizationAsync(request, client, Service, token);
-            using HttpResponseMessage response = await http.SendAsync(request, token);
+            using var response = await http.SendAsync(request, token);
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new InvalidOperationException($"Apache returned {response.StatusCode} for an authenticated request.");
         }
@@ -144,16 +144,17 @@ internal static class ClientInteropTests
 
     internal static void Passed(string name, string detail) => Console.WriteLine($"PASS {name} [{detail}]");
 
-    private static KerberosConfiguration Configuration(string? endpoint, bool tcpOnly = false) => new()
+    private static KerberosConfiguration Configuration(string? endpoint, bool tcpOnly = false) =>
+        new KerberosConfiguration
     {
-        Defaults = new()
+        Defaults = new KerberosLibraryDefaults
         {
             DefaultRealm = Realm, DnsLookupKdc = false, Forwardable = true, NoAddresses = true,
             TicketLifetime = TimeSpan.FromDays(1),
             UdpPreferenceLimit = tcpOnly ? 1 : new KerberosLibraryDefaults().UdpPreferenceLimit,
             DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256]
         },
-        Realms = endpoint is null ? null : [new(Realm) { Kdcs = [endpoint] }]
+        Realms = endpoint is null ? null : [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint] }]
     };
 
     private static async Task LoginAsync(KerberosClient client, CancellationToken token)
@@ -172,9 +173,9 @@ internal static class ClientInteropTests
 
     private static async Task AssertServiceAndCacheAsync(KerberosClient client, CancellationToken token)
     {
-        KerberosServiceTicket first = await client.GetServiceTicketAsync(Service, token);
+        var first = await client.GetServiceTicketAsync(Service, token);
         AssertService(first);
-        KerberosServiceTicket second = await client.GetServiceTicketAsync(Service, token);
+        var second = await client.GetServiceTicketAsync(Service, token);
         if (!first.Ticket.EncryptedPart.Cipher.AsSpan().SequenceEqual(second.Ticket.EncryptedPart.Cipher) ||
             !first.SessionKey.Value.AsSpan().SequenceEqual(second.SessionKey.Value))
             throw new InvalidOperationException("A repeated service lookup returned different cipher or session key bytes.");
@@ -196,7 +197,7 @@ internal static class ClientInteropTests
         var cache = CredentialCache.Load(Path.Combine(directory, "service.ccache"));
         var offline = new KerberosConfiguration { Defaults = configuration.Defaults };
         await using (var client = KerberosClient.FromCredentialCache(cache, offline,
-            new() { AutoRenewTickets = false, Transport = new NoKdcTransport() }))
+            new KerberosClientOptions { AutoRenewTickets = false, Transport = new NoKdcTransport() }))
         {
             if (!client.TryGetCachedTicket(Service, out var ticket))
                 throw new InvalidOperationException("The offline MIT FILE cache did not contain the HTTP service ticket.");
@@ -212,7 +213,7 @@ internal static class ClientInteropTests
         const string changed = "temporary-fixture-password";
         var configuration = Configuration(endpoint, tcpOnly: true) with
         {
-            Realms = [new(Realm) { Kdcs = [endpoint], PasswordServers = [passwordEndpoint] }]
+            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [passwordEndpoint] }]
         };
         await using var client = keytabClient(configuration);
         if ((await client.ChangePasswordAsync(changed, token)).Status != PasswordChangeStatus.Success)
@@ -235,25 +236,25 @@ internal static class ClientInteropTests
         var timeout = TimeSpan.FromMilliseconds(200);
         var configuration = Configuration(sink.ToString(), tcpOnly);
         await using (var client = KerberosClient.WithKeytab(Username, Realm, keytab, configuration,
-            new() { Transport = new KdcTransport(configuration) { Timeout = timeout } }))
+            new KerberosClientOptions { Transport = new KdcTransport(configuration) { Timeout = timeout } }))
         {
             await ExpectAsync(() => client.LoginAsync(token),
                 error => error.Code == KerberosErrorCode.Generic && error.InnerException is OperationCanceledException,
                 "Login did not fail with the KDC endpoint timeout.");
-            bool receivedTcp = tcp.Pending();
-            bool receivedUdp = udp.Available > 0;
+            var receivedTcp = tcp.Pending();
+            var receivedUdp = udp.Available > 0;
             if (!receivedTcp || receivedUdp != !tcpOnly)
                 throw new InvalidOperationException($"Unexpected KDC attempts for tcpOnly={tcpOnly}: TCP={receivedTcp}, UDP={receivedUdp}.");
         }
-        string transport = tcpOnly ? "TCP" : "UDP with TCP fallback";
+        var transport = tcpOnly ? "TCP" : "UDP with TCP fallback";
         Passed("TestClient_NetworkTimeout", transport);
 
         var configuredRetry = configuration with
         {
-            Realms = [new(Realm) { Kdcs = [sink.ToString(), sink.ToString(), endpoint] }]
+            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [sink.ToString(), sink.ToString(), endpoint] }]
         };
         await using (var client = KerberosClient.WithKeytab(Username, Realm, keytab, configuredRetry,
-            new() { Transport = new KdcTransport(configuredRetry) { Timeout = timeout } }))
+            new KerberosClientOptions { Transport = new KdcTransport(configuredRetry) { Timeout = timeout } }))
         {
             await LoginAsync(client, token);
             await LoginAsync(client, token);
@@ -266,7 +267,7 @@ internal static class ClientInteropTests
             // Drain previous probes before observing a guaranteed distinct failover attempt.
             while (tcp.Pending())
             {
-                using TcpClient accepted = await tcp.AcceptTcpClientAsync(token);
+                using var accepted = await tcp.AcceptTcpClientAsync(token);
             }
             while (udp.Available > 0)
                 _ = await udp.ReceiveAsync(token);
@@ -278,7 +279,7 @@ internal static class ClientInteropTests
                 DnsResolvers = [resolver]
             };
             await using var client = KerberosClient.WithKeytab(Username, Realm, keytab, retry,
-                new() { Transport = new KdcTransport(retry) { Timeout = timeout } });
+                new KerberosClientOptions { Transport = new KdcTransport(retry) { Timeout = timeout } });
             await LoginAsync(client, token);
             if (tcpOnly ? !tcp.Pending() : udp.Available == 0)
                 throw new InvalidOperationException("Login did not try the first, unresponsive KDC.");

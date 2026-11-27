@@ -27,32 +27,32 @@ internal static class DnsServiceDiscovery
         string realm, IReadOnlyList<KerberosEndpoint> configuredResolvers, CancellationToken cancellationToken,
         bool requireRecords = false, bool rawHosts = false)
     {
-        string protocol = tcp ? "tcp" : "udp";
-        string name = $"_{service}._{protocol}.{(rawHosts ? realm : realm.TrimEnd('.'))}";
+        var protocol = tcp ? "tcp" : "udp";
+        var name = $"_{service}._{protocol}.{(rawHosts ? realm : realm.TrimEnd('.'))}";
         // The Go lookup can query the DNS root when the realm is empty.
         if (rawHosts && name.EndsWith('.'))
             name = name[..^1];
-        byte[] request = BuildQuery(name);
-        IEnumerable<KerberosEndpoint> resolvers = configuredResolvers.Count == 0 ? SystemResolvers() : configuredResolvers;
+        var request = BuildQuery(name);
+        var resolvers = configuredResolvers.Count == 0 ? SystemResolvers() : configuredResolvers;
         Exception? lastError = null;
-        foreach (KerberosEndpoint resolver in resolvers)
+        foreach (var resolver in resolvers)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(3));
             try
             {
-                if (!IPAddress.TryParse(resolver.Host, out IPAddress? address))
+                if (!IPAddress.TryParse(resolver.Host, out var address))
                     throw new FormatException("A DNS resolver address must be an IP address.");
                 using var udp = new UdpClient(address.AddressFamily);
                 udp.Connect(address, resolver.Port);
                 await udp.SendAsync(request, timeout.Token).ConfigureAwait(false);
-                byte[] response = (await udp.ReceiveAsync(timeout.Token).ConfigureAwait(false)).Buffer;
+                var response = (await udp.ReceiveAsync(timeout.Token).ConfigureAwait(false)).Buffer;
                 if (response.Length >= 4 && (response[2] & 2) != 0)
                     response = await QueryTcpAsync(address, resolver.Port, request, timeout.Token).ConfigureAwait(false);
-                (LookupStatus status, List<ServiceRecord> records) = ParseResponse(response, request, rawHosts);
+                (var status, var records) = ParseResponse(response, request, rawHosts);
                 if (requireRecords && status != LookupStatus.Success)
                 {
-                    string reason = status == LookupStatus.NameError
+                    var reason = status == LookupStatus.NameError
                         ? "the DNS name does not exist" : "the reply contains no usable SRV records";
                     throw new KerberosException(KerberosErrorCode.Generic, $"DNS SRV lookup failed for {service} in realm {realm}: {reason}.");
                 }
@@ -81,10 +81,10 @@ internal static class DnsServiceDiscovery
 
     private static IEnumerable<IPAddress> ReadResolverConfiguration()
     {
-        foreach (string line in File.ReadLines("/etc/resolv.conf"))
+        foreach (var line in File.ReadLines("/etc/resolv.conf"))
         {
-            string[] fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length >= 2 && fields[0] == "nameserver" && IPAddress.TryParse(fields[1], out IPAddress? address))
+            var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (fields.Length >= 2 && fields[0] == "nameserver" && IPAddress.TryParse(fields[1], out var address))
                 yield return address;
         }
     }
@@ -99,16 +99,16 @@ internal static class DnsServiceDiscovery
 
     private static byte[] BuildQuery(string name)
     {
-        using MemoryStream buffer = new();
+        using MemoryStream buffer = new MemoryStream();
         Span<byte> header = stackalloc byte[12];
         header.Clear();
         RandomNumberGenerator.Fill(header[..2]);
         header[2] = 1;
         header[5] = 1;
         buffer.Write(header);
-        foreach (string label in name.Split('.'))
+        foreach (var label in name.Split('.'))
         {
-            byte[] bytes = Encoding.ASCII.GetBytes(label);
+            var bytes = Encoding.ASCII.GetBytes(label);
             if (bytes.Length is < 1 or > 63)
                 throw new FormatException("Invalid DNS service label.");
             buffer.WriteByte((byte)bytes.Length);
@@ -125,30 +125,30 @@ internal static class DnsServiceDiscovery
     {
         if (message.Length < 12 || !message[..2].SequenceEqual(request[..2]) || (message[2] & 0x80) == 0)
             throw new FormatException("Invalid DNS service reply.");
-        int code = message[3] & 0x0F;
+        var code = message[3] & 0x0F;
         if (code == 3)
             return (LookupStatus.NameError, []);
         if (code != 0)
             throw new FormatException($"DNS service lookup returned error {code}.");
         int questions = BinaryPrimitives.ReadUInt16BigEndian(message[4..]);
         int answers = BinaryPrimitives.ReadUInt16BigEndian(message[6..]);
-        int position = 12;
+        var position = 12;
         if (questions != 1)
             throw new FormatException("Unexpected DNS service reply question count.");
-        string answerName = ReadName(message, ref position);
-        int requestedPosition = 12;
-        string requestedName = ReadName(request, ref requestedPosition);
+        var answerName = ReadName(message, ref position);
+        var requestedPosition = 12;
+        var requestedName = ReadName(request, ref requestedPosition);
         if (!string.Equals(answerName, requestedName, StringComparison.OrdinalIgnoreCase) ||
             !Read(message, ref position, 4).SequenceEqual(request[requestedPosition..]))
             throw new FormatException("DNS service reply question does not match the request.");
         List<ServiceRecord> result = [];
-        for (int i = 0; i < answers; i++)
+        for (var i = 0; i < answers; i++)
         {
             ReadName(message, ref position);
-            ReadOnlySpan<byte> record = Read(message, ref position, 10);
+            var record = Read(message, ref position, 10);
             int length = BinaryPrimitives.ReadUInt16BigEndian(record[8..]);
-            int start = position;
-            ReadOnlySpan<byte> data = Read(message, ref position, length);
+            var start = position;
+            var data = Read(message, ref position, length);
             int type = BinaryPrimitives.ReadUInt16BigEndian(record);
             int @class = BinaryPrimitives.ReadUInt16BigEndian(record[2..]);
             if (type != 33 || @class != 1 || data.Length < 7)
@@ -156,22 +156,22 @@ internal static class DnsServiceDiscovery
             int priority = BinaryPrimitives.ReadUInt16BigEndian(data);
             int weight = BinaryPrimitives.ReadUInt16BigEndian(data[2..]);
             int port = BinaryPrimitives.ReadUInt16BigEndian(data[4..]);
-            int targetOffset = start + 6;
-            string target = ReadName(message, ref targetOffset);
+            var targetOffset = start + 6;
+            var target = ReadName(message, ref targetOffset);
             if (targetOffset > position)
                 throw new FormatException("Truncated DNS service target.");
             if (target.Length > 0 || includeRootTarget)
-                result.Add(new(priority, weight, new(target, port)));
+                result.Add(new ServiceRecord(priority, weight, new KerberosEndpoint(target, port)));
         }
         return (result.Count > 0 ? LookupStatus.Success : LookupStatus.NoRecords, result);
     }
 
     private static string ReadName(ReadOnlySpan<byte> message, ref int position)
     {
-        StringBuilder result = new();
-        int cursor = position;
-        bool jumped = false;
-        int steps = 0;
+        StringBuilder result = new StringBuilder();
+        var cursor = position;
+        var jumped = false;
+        var steps = 0;
         while (steps++ < message.Length)
         {
             int label = Read(message, ref cursor, 1)[0];
@@ -183,7 +183,7 @@ internal static class DnsServiceDiscovery
             }
             if ((label & 0xC0) == 0xC0)
             {
-                int next = ((label & 0x3F) << 8) | Read(message, ref cursor, 1)[0];
+                var next = ((label & 0x3F) << 8) | Read(message, ref cursor, 1)[0];
                 if (!jumped)
                     position = cursor;
                 jumped = true;
@@ -203,7 +203,7 @@ internal static class DnsServiceDiscovery
     {
         if (position > input.Length || size > input.Length - position)
             throw new FormatException("Truncated DNS service reply.");
-        ReadOnlySpan<byte> value = input.Slice(position, size);
+        var value = input.Slice(position, size);
         position += size;
         return value;
     }
@@ -213,10 +213,10 @@ internal static class DnsServiceDiscovery
         var result = new List<KerberosEndpoint>(records.Count);
         foreach (var group in records.GroupBy(record => record.Priority).OrderBy(group => group.Key))
         {
-            List<ServiceRecord> remaining = group.ToList();
+            var remaining = group.ToList();
             while (remaining.Count > 0)
             {
-                int total = remaining.Sum(record => record.Weight);
+                var total = remaining.Sum(record => record.Weight);
                 int index;
                 if (total == 0)
                     index = Random.Shared.Next(remaining.Count);
@@ -224,8 +224,8 @@ internal static class DnsServiceDiscovery
                 {
                     // The Go implementation accepts a uniformly sampled record with probability
                     // min(total, weight + 1) / total. Draw the equivalent categorical distribution.
-                    int effectiveTotal = remaining.Sum(record => Math.Min(total, record.Weight + 1));
-                    int draw = Random.Shared.Next(effectiveTotal);
+                    var effectiveTotal = remaining.Sum(record => Math.Min(total, record.Weight + 1));
+                    var draw = Random.Shared.Next(effectiveTotal);
                     index = 0;
                     while (draw >= Math.Min(total, remaining[index].Weight + 1))
                         draw -= Math.Min(total, remaining[index++].Weight + 1);

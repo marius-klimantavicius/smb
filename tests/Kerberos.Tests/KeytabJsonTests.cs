@@ -20,11 +20,11 @@ internal static class KeytabJsonTests
             new DateTimeOffset(2026, 11, 25, 9, 8, 7, TimeSpan.Zero), 0, EncryptionType.Aes128CtsHmacSha1);
         AssertJson("populated", keytab.ToJson());
 
-        byte[] encoded = Convert.FromHexString(File.ReadAllText(Reference("service-keytab.hex")).Trim());
+        var encoded = Convert.FromHexString(File.ReadAllText(Reference("service-keytab.hex")).Trim());
         // Every entry in the service fixture has the same timestamp. The oracle snapshot uses UTC.
         const string utcTimestamp = "2017-05-06T12:43:08Z";
         var localTimestamp = new DateTimeOffset(2017, 5, 6, 12, 43, 8, TimeSpan.Zero).ToLocalTime();
-        string expected = File.ReadAllText(Reference("keytab-json-service.json"));
+        var expected = File.ReadAllText(Reference("keytab-json-service.json"));
         if (localTimestamp.Offset != TimeSpan.Zero)
             expected = expected.Replace(utcTimestamp,
                 localTimestamp.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture), StringComparison.Ordinal);

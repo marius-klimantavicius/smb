@@ -28,11 +28,11 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private readonly bool _leavePipesOpen;
     private readonly bool _splitStreamWrites;
     private readonly DirectTcpRole _role;
-    private readonly SemaphoreSlim _readGate = new(1);
-    private readonly SemaphoreSlim _writeGate = new(1);
-    private readonly CancellationTokenSource _closing = new();
-    private readonly object _disposeLock = new();
-    private readonly object _frameLock = new();
+    private readonly SemaphoreSlim _readGate = new SemaphoreSlim(1);
+    private readonly SemaphoreSlim _writeGate = new SemaphoreSlim(1);
+    private readonly CancellationTokenSource _closing = new CancellationTokenSource();
+    private readonly object _disposeLock = new object();
+    private readonly object _frameLock = new object();
     private readonly byte[] _header = new byte[HeaderLength];
     private int _headerBytes;
     private int _bodyLength;
@@ -177,7 +177,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 }
                 catch (IOException error)
                 {
-                    string part = _headerBytes < HeaderLength ? "header" : "body";
+                    var part = _headerBytes < HeaderLength ? "header" : "body";
                     ReleasePartialFrame();
                     if (_role == DirectTcpRole.Server)
                         throw new IOException($"transport: read frame {part}: {error.Message}", error);
@@ -192,7 +192,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
                 if (_headerBytes < HeaderLength)
                 {
-                    int count = (int)Math.Min(buffer.Length, HeaderLength - _headerBytes);
+                    var count = (int)Math.Min(buffer.Length, HeaderLength - _headerBytes);
                     buffer.Slice(0, count).CopyTo(_header.AsSpan(_headerBytes));
                     _headerBytes += count;
                     buffer = buffer.Slice(count);
@@ -224,7 +224,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                         return complete(HoldFrame(payload), 0);
                     }
 
-                    int count = (int)Math.Min(buffer.Length, _bodyLength - _bodyBytes);
+                    var count = (int)Math.Min(buffer.Length, _bodyLength - _bodyBytes);
                     if (count > 0)
                     {
                         Span<byte> target;
@@ -245,7 +245,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     if (_bodyBytes == _bodyLength)
                     {
                         var body = _body;
-                        int length = _bodyLength;
+                        var length = _bodyLength;
                         ResetReadState();
                         _input.AdvanceTo(buffer.Start, buffer.Start);
                         var frame = body is null ? null : HoldFrame(new ReadOnlySequence<byte>(body, 0, length), body);
@@ -256,9 +256,9 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 _input.AdvanceTo(buffer.End);
                 if (result.IsCompleted)
                 {
-                    bool betweenFrames = _headerBytes == 0;
-                    bool noBytesInPart = betweenFrames || (_headerBytes == HeaderLength && _bodyBytes == 0);
-                    string part = _headerBytes < HeaderLength ? "header" : "body";
+                    var betweenFrames = _headerBytes == 0;
+                    var noBytesInPart = betweenFrames || (_headerBytes == HeaderLength && _bodyBytes == 0);
+                    var part = _headerBytes < HeaderLength ? "header" : "body";
                     ReleasePartialFrame();
                     if (createEndOfStreamError is not null)
                         throw createEndOfStreamError(noBytesInPart);
@@ -288,8 +288,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         }
     }
 
-    private ArgumentException DestinationTooSmall() =>
-        new($"The destination must have room for the {_bodyLength}-byte payload.", "destination");
+    private ArgumentException DestinationTooSmall() => new ArgumentException($"The destination must have room for the {_bodyLength}-byte payload.", "destination");
 
     /// <inheritdoc cref="WriteMessageAsync(ReadOnlySequence{byte}, CancellationToken)"/>
     public ValueTask<int> WriteMessageAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
@@ -305,7 +304,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     public async ValueTask<int> WriteMessageAsync(ReadOnlySequence<byte> payload, CancellationToken cancellationToken = default)
     {
         using var operation = LinkCancellation(ref cancellationToken);
-        int maximumLength = _role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
+        var maximumLength = _role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
         if (payload.Length > maximumLength)
         {
             if (_role == DirectTcpRole.Server)
@@ -324,11 +323,11 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
             // The frame budget includes the SMB and Direct-TCP headers as well as the file data.
-            int smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server
+            var smallWriteSize = UnderlyingSocket is not null && _role == DirectTcpRole.Server
                 ? SmallServerSocketFrameSize - HeaderLength
                 : SmallSocketPayloadSize;
-            bool directStreamWrite = UnderlyingStream is not null && (_splitStreamWrites || payload.Length > smallWriteSize);
-            string part = "header";
+            var directStreamWrite = UnderlyingStream is not null && (_splitStreamWrites || payload.Length > smallWriteSize);
+            var part = "header";
             try
             {
                 if (directStreamWrite)
@@ -347,14 +346,14 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 }
                 else
                 {
-                    int firstCount = (int)Math.Min(payload.Length, WriteChunkSize - HeaderLength);
+                    var firstCount = (int)Math.Min(payload.Length, WriteChunkSize - HeaderLength);
                     BufferHeader(payload.Length, payload.Slice(0, firstCount));
                     CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
                     part = "body";
                     var remaining = payload.Slice(firstCount);
                     while (!remaining.IsEmpty)
                     {
-                        int count = (int)Math.Min(remaining.Length, WriteChunkSize);
+                        var count = (int)Math.Min(remaining.Length, WriteChunkSize);
                         remaining.Slice(0, count).CopyTo(_output.GetSpan(count));
                         _output.Advance(count);
                         remaining = remaining.Slice(count);
@@ -432,8 +431,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
     private void BufferHeader(long length, ReadOnlySequence<byte> firstChunk)
     {
-        int size = HeaderLength + (int)firstChunk.Length;
-        Span<byte> buffer = _output.GetSpan(size);
+        var size = HeaderLength + (int)firstChunk.Length;
+        var buffer = _output.GetSpan(size);
         BinaryPrimitives.WriteUInt32BigEndian(buffer, (uint)length & MaximumWirePayloadLength);
         firstChunk.CopyTo(buffer[HeaderLength..]);
         _output.Advance(size);
@@ -468,7 +467,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         }
         else if (_body.Length < needed)
         {
-            byte[] previous = _body;
+            var previous = _body;
             _body = ArrayPool<byte>.Shared.Rent(Math.Max(needed, Math.Min(_bodyLength, previous.Length * 2)));
             previous.AsSpan(0, _bodyBytes).CopyTo(_body);
             ArrayPool<byte>.Shared.Return(previous);

@@ -15,10 +15,10 @@ internal readonly record struct ClientSid(byte Revision, ulong IdentifierAuthori
         bytes[1] = (byte)SubAuthority.Length;
 
         // The reference writes bits 48 through 8 and omits the low authority byte.
-        for (int i = 0; i < 6; i++)
+        for (var i = 0; i < 6; i++)
             bytes[2 + i] = (byte)(IdentifierAuthority >> (8 * (6 - i)));
 
-        for (int i = 0; i < SubAuthority.Length; i++)
+        for (var i = 0; i < SubAuthority.Length; i++)
             Put32(bytes[(8 + i * 4)..], SubAuthority.Span[i]);
     }
 
@@ -29,23 +29,23 @@ internal readonly record struct ClientSid(byte Revision, ulong IdentifierAuthori
         Need(bytes, 8 + count * 4, "SID");
 
         ulong identifierAuthority = 0;
-        foreach (byte field in bytes[2..8])
+        foreach (var field in bytes[2..8])
             identifierAuthority = (identifierAuthority << 8) | field;
 
         var subAuthority = new uint[count];
-        for (int i = 0; i < count; i++)
+        for (var i = 0; i < count; i++)
             subAuthority[i] = U32(bytes[(8 + i * 4)..]);
 
-        return new(bytes[0], identifierAuthority, subAuthority);
+        return new ClientSid(bytes[0], identifierAuthority, subAuthority);
     }
 
     public override string ToString()
     {
-        string authority = IdentifierAuthority < (1UL << 32)
+        var authority = IdentifierAuthority < (1UL << 32)
             ? IdentifierAuthority.ToString(CultureInfo.InvariantCulture)
             : "0x" + IdentifierAuthority.ToString("x", CultureInfo.InvariantCulture);
         var text = new StringBuilder($"S-{Revision}-{authority}");
-        foreach (uint subAuthority in SubAuthority.Span)
+        foreach (var subAuthority in SubAuthority.Span)
             text.Append('-').Append(subAuthority.ToString(CultureInfo.InvariantCulture));
 
         return text.ToString();

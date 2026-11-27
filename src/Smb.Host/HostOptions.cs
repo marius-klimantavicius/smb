@@ -2,8 +2,8 @@ namespace Smb.Host;
 
 internal sealed class HostOptions
 {
-    private readonly Dictionary<string, string> strings = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, bool> booleans = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> strings = new Dictionary<string, string>(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> booleans = new Dictionary<string, bool>(StringComparer.Ordinal);
 
     public string? GetValue(string name) => strings.GetValueOrDefault(name);
 
@@ -12,19 +12,19 @@ internal sealed class HostOptions
     public static HostOptions? Parse(ReadOnlySpan<string> args)
     {
         var options = new HostOptions();
-        for (int index = 0; index < args.Length; index++)
+        for (var index = 0; index < args.Length; index++)
         {
-            string arg = args[index];
+            var arg = args[index];
             if (arg.Length < 2 || arg[0] != '-' || arg == "--")
                 break;
 
-            string flag = arg[(arg[1] == '-' ? 2 : 1)..];
+            var flag = arg[(arg[1] == '-' ? 2 : 1)..];
             if (flag[0] is '-' or '=')
                 throw new ArgumentException($"bad flag syntax: {arg}");
 
-            int equals = flag.IndexOf('=');
-            string name = equals < 0 ? flag : flag[..equals];
-            string? value = equals < 0 ? null : flag[(equals + 1)..];
+            var equals = flag.IndexOf('=');
+            var name = equals < 0 ? flag : flag[..equals];
+            var value = equals < 0 ? null : flag[(equals + 1)..];
             switch (name)
             {
                 case "help" or "h":

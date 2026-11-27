@@ -16,9 +16,9 @@ internal static class LinuxDirectoryNames
         var modified = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         try
         {
-            for (int i = 0; i < names.Length; i++)
+            for (var i = 0; i < names.Length; i++)
             {
-                string source = Path.Combine(root.Path, "seed");
+                var source = Path.Combine(root.Path, "seed");
                 File.WriteAllBytes(source, new byte[i + 1]);
                 File.SetLastWriteTimeUtc(source, modified);
                 byte[] path = [.. Encoding.UTF8.GetBytes(root.Path + "/"), .. names[i], 0];
@@ -26,7 +26,7 @@ internal static class LinuxDirectoryNames
                     throw new IOException($"Could not create byte-valued filename, errno {Marshal.GetLastPInvokeError()}.");
                 paths.Add(path);
             }
-            var directory = new LocalBackend(root.Path).Open(new("", CreateDisposition.Open));
+            var directory = new LocalBackend(root.Path).Open(new OpenOptions("", CreateDisposition.Open));
             try
             {
                 Check("*", [0, 1, 2, 3]);
@@ -44,11 +44,11 @@ internal static class LinuxDirectoryNames
                 File.Delete(Path.Combine(root.Path, "��A"));
                 Check("*", [0, 1, 3]);
 
-                string linkPath = Path.Combine(root.Path, "alias");
+                var linkPath = Path.Combine(root.Path, "alias");
                 File.CreateSymbolicLink(linkPath, "水🌲");
                 var linkTime = new Smb.Wire.FiletimeTimestamp(1704164645, 123456789);
                 if (Environment.Is64BitProcess)
-                    LocalFileTimes.Set(linkPath, null, false, new() { LastWriteTimestamp = linkTime });
+                    LocalFileTimes.Set(linkPath, null, false, new SetInfoRequest { LastWriteTimestamp = linkTime });
                 byte[] linkName = [.. Encoding.UTF8.GetBytes(root.Path + "/"), 0xff, (byte)'L', 0];
                 if (Rename(linkPath, linkName) != 0)
                     throw new IOException($"Could not create byte-valued alias, errno {Marshal.GetLastPInvokeError()}.");
@@ -71,7 +71,7 @@ internal static class LinuxDirectoryNames
             void CheckBytes(byte[] pattern, int[] indices)
             {
                 var listing = directory.EnumerateBytes(pattern);
-                string display = Convert.ToHexString(pattern);
+                var display = Convert.ToHexString(pattern);
                 pattern.AsSpan().Fill((byte)'z');
                 CheckEntries(display, listing, indices);
             }
@@ -83,9 +83,9 @@ internal static class LinuxDirectoryNames
                 var entries = listing.ToArray();
                 if (entries.Length != indices.Length)
                     throw new InvalidOperationException($"Pattern {pattern} returned {entries.Length} entries instead of {indices.Length}.");
-                for (int i = 0; i < entries.Length; i++)
+                for (var i = 0; i < entries.Length; i++)
                 {
-                    int index = indices[i];
+                    var index = indices[i];
                     var entry = entries[i];
                     if (!entry.GetUtf8NameBytes().SequenceEqual(names[index]) || entry.Size != index + 1 ||
                         entry.IsDir || entry.LastWrite.UtcDateTime != modified)

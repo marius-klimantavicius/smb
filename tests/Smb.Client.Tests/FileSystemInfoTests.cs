@@ -6,31 +6,31 @@ internal static partial class ResponseBufferTests
 {
     private static async Task TestFileSystemInfoAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "file-system-info.tsv")))
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "file-system-info.tsv")))
         {
             if (line.StartsWith('#'))
                 continue;
 
-            string[] row = line.Split('\t');
-            byte[] payload = Convert.FromHexString(row[1]);
-            ulong[] values = Array.ConvertAll(row[2..], value => ulong.Parse(value, CultureInfo.InvariantCulture));
+            var row = line.Split('\t');
+            var payload = Convert.FromHexString(row[1]);
+            var values = Array.ConvertAll(row[2..], value => ulong.Parse(value, CultureInfo.InvariantCulture));
             var expected = new SmbFileSystemInfo(values[0], values[1], values[2], values[3], values[4]);
 
-            Task<SmbFileSystemInfo> byPath = share.StatFileSystemAsync("directory", token);
+            var byPath = share.StatFileSystemAsync("directory", token);
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "directory");
             await RespondFileSystemInfoAsync(peer, payload, token);
             await peer.RespondCloseAsync(token);
             CheckFileSystemInfo(await byPath, expected, $"share ({row[0]})");
 
-            Task<SmbFile> opening = share.OpenAsync("remote.bin", token);
+            var opening = share.OpenAsync("remote.bin", token);
             await peer.RespondCreateAsync(token, expectedPath: "remote.bin");
-            SmbFile file = await opening;
-            Task<SmbFileSystemInfo> byHandle = file.StatFileSystemAsync(token);
+            var file = await opening;
+            var byHandle = file.StatFileSystemAsync(token);
             await RespondFileSystemInfoAsync(peer, payload, token);
             CheckFileSystemInfo(await byHandle, expected, $"open file ({row[0]})");
-            Task closing = file.CloseAsync(token);
+            var closing = file.CloseAsync(token);
             await peer.RespondCloseAsync(token);
             await closing;
         }
@@ -38,8 +38,8 @@ internal static partial class ResponseBufferTests
 
     private static async Task RespondFileSystemInfoAsync(Peer peer, byte[] payload, CancellationToken token)
     {
-        Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
-        ClientQueryInfoRequest request = ClientRequestWire.DecodeQueryInfo(query.Body);
+        var query = await peer.ReceiveAsync(CmdQueryInfo, token);
+        var request = ClientRequestWire.DecodeQueryInfo(query.Body);
         if (request.InfoType != InfoFilesystem || request.FileInfoClass != FileFsFullSizeInformation ||
             request.OutputBufferLength != 32)
             throw new InvalidOperationException("Expected a 32-byte FILE_FS_FULL_SIZE_INFORMATION query.");

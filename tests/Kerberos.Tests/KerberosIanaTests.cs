@@ -30,15 +30,15 @@ internal static class KerberosIanaTests
             .ToDictionary(field => field.Key, field => field.Value);
 
         var additionalTicket = ("iana/flags", nameof(KerberosIana.FlagIndex.CNameInAdditionalTicket));
-        constants.Remove(additionalTicket, out object? additionalTicketValue);
+        constants.Remove(additionalTicket, out var additionalTicketValue);
         Equal($"{additionalTicket}", 14, additionalTicketValue);
 
-        IReadOnlyDictionary<string, int> names = KerberosIana.EncryptionTypeId.ByName;
+        var names = KerberosIana.EncryptionTypeId.ByName;
         var remainingNames = new Dictionary<string, int>(names, StringComparer.Ordinal);
         var errorLookups = new List<(int Code, string Description)>();
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "iana-registry.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "iana-registry.txt")))
         {
-            string[] fields = line.Split('\t');
+            var fields = line.Split('\t');
             switch (fields[0])
             {
                 case "const":
@@ -49,14 +49,14 @@ internal static class KerberosIanaTests
                         "uint32" => uint.Parse(fields[4], CultureInfo.InvariantCulture),
                         _ => throw new InvalidOperationException($"Unexpected Go type {fields[3]} for {key}."),
                     };
-                    constants.Remove(key, out object? actual);
+                    constants.Remove(key, out var actual);
                     Equal($"{key}", expected, actual);
                     break;
                 case "etype":
-                    string name = fields[1];
+                    var name = fields[1];
                     int? id = fields[2].Length == 0 ? null : int.Parse(fields[2], CultureInfo.InvariantCulture);
-                    Equal($"encryption name entry '{name}'", id, remainingNames.Remove(name, out int entry) ? entry : null);
-                    Equal($"encryption name lookup '{name}'", id, names.TryGetValue(name, out int match) ? match : null);
+                    Equal($"encryption name entry '{name}'", id, remainingNames.Remove(name, out var entry) ? entry : null);
+                    Equal($"encryption name lookup '{name}'", id, names.TryGetValue(name, out var match) ? match : null);
                     Equal($"supported encryption type '{name}'", int.Parse(fields[3], CultureInfo.InvariantCulture),
                         KerberosIana.EncryptionTypeId.GetSupportedType(name));
                     break;
@@ -74,16 +74,16 @@ internal static class KerberosIanaTests
         if (names is IDictionary<string, int> dictionary)
             Throws<NotSupportedException>(() => dictionary.Add("unknown-etype", 17));
 
-        foreach ((int code, string description) in errorLookups)
+        foreach ((var code, var description) in errorLookups)
             Equal($"error lookup {code}", description, KerberosIana.ErrorCode.Lookup(code));
 
-        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        var originalCulture = CultureInfo.CurrentCulture;
         var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
         culture.NumberFormat.NegativeSign = "minus ";
         try
         {
             CultureInfo.CurrentCulture = culture;
-            foreach ((int code, string description) in errorLookups)
+            foreach ((var code, var description) in errorLookups)
                 Equal($"error lookup for {code} under custom culture", description, KerberosIana.ErrorCode.Lookup(code));
         }
         finally

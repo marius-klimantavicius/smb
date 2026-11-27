@@ -7,39 +7,39 @@ internal static class KdcProfileTests
         string clientKeytabPath, string serviceKeytabPath, string service)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        Keytab clientKeytab = Keytab.Load(clientKeytabPath);
-        Keytab serviceKeytab = Keytab.Load(serviceKeytabPath);
+        var clientKeytab = Keytab.Load(clientKeytabPath);
+        var serviceKeytab = Keytab.Load(serviceKeytabPath);
         var acceptor = new KerberosService(serviceKeytab);
-        foreach (EncryptionType id in new[]
+        foreach (var id in new[]
         {
             EncryptionType.Des3CbcSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Aes256CtsHmacSha1,
             EncryptionType.Aes128CtsHmacSha256, EncryptionType.Aes256CtsHmacSha384, EncryptionType.Rc4Hmac
         })
         {
-            EncryptionProfile profile = KerberosCryptography.GetProfile(id);
+            var profile = KerberosCryptography.GetProfile(id);
             var configuration = new KerberosConfiguration
             {
-                Defaults = new()
+                Defaults = new KerberosLibraryDefaults
                 {
                     DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
                     DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name]
                 },
-                Realms = [new(realm) { Kdcs = [endpoint] }]
+                Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
             };
 
-            foreach (bool usingKeytab in new[] { false, true })
+            foreach (var usingKeytab in new[] { false, true })
             {
                 await using var client = usingKeytab
                     ? KerberosClient.WithKeytab(username, realm, clientKeytab, configuration)
                     : KerberosClient.WithPassword(username, realm, password, configuration);
                 await client.LoginAsync(deadline.Token);
-                KerberosServiceTicket issued = await client.GetServiceTicketAsync(service, deadline.Token);
+                var issued = await client.GetServiceTicketAsync(service, deadline.Token);
                 if (issued.Ticket.Realm != realm || issued.SessionKey.Type != id)
                     throw new InvalidOperationException($"Login and service lookup did not negotiate {profile.Name}.");
 
-                KdcRequest asRequest = client.CreateAsRequest();
+                var asRequest = client.CreateAsRequest();
                 asRequest = asRequest with { Body = asRequest.Body with { Nonce = 42 } };
-                KdcExchangeResult asExchange = await client.AsExchangeAsync(asRequest, cancellationToken: deadline.Token);
+                var asExchange = await client.AsExchangeAsync(asRequest, cancellationToken: deadline.Token);
                 if (asExchange.Request.Body.Nonce != 42 || asExchange.Reply.RequestType != KdcRequestType.Authentication)
                     throw new InvalidOperationException("The supplied AS request did not reach the KDC.");
 
@@ -53,7 +53,7 @@ internal static class KdcProfileTests
                 asExchange.Reply.Ticket.EncryptedPart.Cipher[0] ^= 1;
 
                 var (principal, _) = PrincipalName.Parse(service);
-                KdcRequest tgsRequest = client.CreateTgsRequest(principal, realm);
+                var tgsRequest = client.CreateTgsRequest(principal, realm);
                 tgsRequest = tgsRequest with { Body = tgsRequest.Body with { Nonce = 43, Client = null } };
                 var tgsExchange = await client.TgsExchangeAsync(tgsRequest, cancellationToken: deadline.Token);
                 if (tgsExchange.Request.Body.Nonce != 43 || !tgsExchange.Reply.Ticket.Service.Matches(principal))
@@ -66,10 +66,10 @@ internal static class KdcProfileTests
 
                 IGssMechanism initiator = new SpnegoMechanism(client, service);
                 await initiator.AcquireCredentialsAsync(deadline.Token);
-                GssInitiatorContext context = await initiator.InitSecurityContextAsync(deadline.Token);
+                var context = await initiator.InitSecurityContextAsync(deadline.Token);
                 var acceptMechanism = new SpnegoMechanism(acceptor);
-                byte[] encoded = context.Token.Encode();
-                GssContextResult result = acceptMechanism.AcceptSecurityContext(encoded);
+                var encoded = context.Token.Encode();
+                var result = acceptMechanism.AcceptSecurityContext(encoded);
                 if (!result.IsAuthenticated || result.Context is not { } acceptance)
                     throw new InvalidOperationException($"SPNEGO verification failed. {result}");
                 try
@@ -97,17 +97,17 @@ internal static class KdcProfileTests
     {
         var configuration = new KerberosConfiguration
         {
-            Defaults = new()
+            Defaults = new KerberosLibraryDefaults
             {
                 DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
                 TicketLifetime = TimeSpan.FromHours(1), RenewLifetime = TimeSpan.FromMinutes(1)
             },
-            Realms = [new(realm) { Kdcs = [endpoint] }]
+            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
         };
         var clock = new VerificationClock(DateTimeOffset.UtcNow);
         var transport = new ServiceRenewalTransport(new KdcTransport(configuration));
         await using var client = KerberosClient.WithPassword(username, realm, password, configuration,
-            new() { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
+            new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
         if (await client.GetCachedTicketAsync(service, cancellationToken) is not null ||
             client.GetSessionTimes(realm) is not null || transport.Exchanges != 0)
             throw new InvalidOperationException("A cache miss started ticket acquisition.");
@@ -115,9 +115,9 @@ internal static class KdcProfileTests
         await client.LoginAsync(cancellationToken);
         // Keep the TGT valid when the ordinary service ticket expires.
         client.Config = configuration with { Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromSeconds(6) } };
-        KerberosServiceTicket original = await client.GetServiceTicketAsync(service, cancellationToken);
-        string initialCache = client.GetServiceCacheMetadata().ToJson();
-        string qualifiedService = $"{service}@{realm}";
+        var original = await client.GetServiceTicketAsync(service, cancellationToken);
+        var initialCache = client.GetServiceCacheMetadata().ToJson();
+        var qualifiedService = $"{service}@{realm}";
         try
         {
             await client.GetServiceTicketAsync(qualifiedService, cancellationToken);
@@ -132,7 +132,7 @@ internal static class KdcProfileTests
 
         if (original.RenewUntil is not { } renewUntil || renewUntil <= original.EndTime)
             throw new InvalidOperationException("The test KDC did not issue a renewable service ticket.");
-        int exchanges = transport.Exchanges;
+        var exchanges = transport.Exchanges;
         clock.UtcNow = original.EndTime.AddTicks(-1);
         if (!client.TryGetCachedTicket(service, out _) ||
             await client.GetCachedTicketAsync(service, cancellationToken) is not { } cached ||
@@ -148,7 +148,7 @@ internal static class KdcProfileTests
             throw new InvalidOperationException($"Service ticket renewal did not retain the original cache entry after KDC error 31. " +
                 $"Observed renewal error: {transport.RenewalError}.");
 
-        KerberosServiceTicket fresh = await client.GetServiceTicketAsync(service, cancellationToken);
+        var fresh = await client.GetServiceTicketAsync(service, cancellationToken);
         var entries = client.GetServiceCacheMetadata().Entries;
         if (transport.Exchanges != exchanges + 3 || fresh.EndTime <= original.EndTime || SameTicket(fresh, original) ||
             entries.Count != 1 || !entries.TryGetValue(service, out var refreshed) || refreshed.EndTime != fresh.EndTime)
@@ -159,7 +159,7 @@ internal static class KdcProfileTests
 
         if (fresh.RenewUntil is not { } freshRenewUntil || freshRenewUntil <= fresh.EndTime)
             throw new InvalidOperationException("The replacement service ticket was not renewable.");
-        string replacementCache = client.GetServiceCacheMetadata().ToJson();
+        var replacementCache = client.GetServiceCacheMetadata().ToJson();
         clock.UtcNow = freshRenewUntil;
         if (await client.GetCachedTicketAsync(service, cancellationToken) is not null ||
             transport.Exchanges != exchanges + 3 || client.GetServiceCacheMetadata().ToJson() != replacementCache)
@@ -181,8 +181,8 @@ internal static class KdcProfileTests
             CancellationToken cancellationToken = default)
         {
             Exchanges++;
-            KdcRequest request = KdcRequest.Decode(encoded);
-            bool renewal = request.Type == KdcRequestType.TicketGranting &&
+            var request = KdcRequest.Decode(encoded);
+            var renewal = request.Type == KdcRequestType.TicketGranting &&
                 request.Body.Options.IsSet(KerberosIana.FlagIndex.Renew);
             try { return await inner.ExchangeAsync(realm, encoded, cancellationToken); }
             catch (KerberosException error) when (renewal && error.ProtocolError is not null)
@@ -196,13 +196,13 @@ internal static class KdcProfileTests
     private static void CheckOfflineAsReply(KerberosClient verifier, VerificationClock clock, KdcExchangeResult exchange,
         EncryptionProfile profile, bool checkMismatches)
     {
-        byte[] requestBytes = exchange.Request.Encode();
-        byte[] replyBytes = exchange.Reply.Encode();
-        KdcRequest request = KdcRequest.Decode(requestBytes);
-        KdcRequestBody body = request.Body;
-        KdcReply reply = KdcReply.Decode(replyBytes);
+        var requestBytes = exchange.Request.Encode();
+        var replyBytes = exchange.Reply.Encode();
+        var request = KdcRequest.Decode(requestBytes);
+        var body = request.Body;
+        var reply = KdcReply.Decode(replyBytes);
         verifier.VerifyAsReply(request, reply);
-        KdcReplyPart part = verifier.DecryptAsReply(request, reply);
+        var part = verifier.DecryptAsReply(request, reply);
         try
         {
             if (part.Key.Type != profile.Type || part.Key.Value.Length != profile.KeySize ||
@@ -233,10 +233,10 @@ internal static class KdcProfileTests
             Reject(KerberosErrorCode.BadMatch, request, reply with { Ticket = reply.Ticket with { Realm = otherRealm } });
             Reject(KerberosErrorCode.BadMatch, request, reply with { Ticket = reply.Ticket with { Service = otherService } });
             Reject(KerberosErrorCode.BadMatch, request with { Body = body with { Nonce = body.Nonce + 1 } }, reply);
-            Reject(KerberosErrorCode.BadAddress, request with { Body = body with { Addresses = [new(2, [192, 0, 2, 1])] } }, reply);
+            Reject(KerberosErrorCode.BadAddress, request with { Body = body with { Addresses = [new HostAddress(2, [192, 0, 2, 1])] } }, reply);
             Reject(KerberosErrorCode.BadIntegrity, request with { Body = body with { Till = body.Till.AddMinutes(1) } }, reply);
 
-            byte[] cipher = reply.EncryptedPart.Cipher.ToArray();
+            var cipher = reply.EncryptedPart.Cipher.ToArray();
             cipher[^1] ^= 1;
             Reject(KerberosErrorCode.BadIntegrity, request, reply with { EncryptedPart = reply.EncryptedPart with { Cipher = cipher } });
 

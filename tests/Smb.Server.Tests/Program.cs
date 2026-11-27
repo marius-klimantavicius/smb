@@ -9,6 +9,7 @@ using Smb.Wire;
 using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
+using FileInfo = Smb.Server.Vfs.FileInfo;
 
 if (args is ["--check-wire-buffers"])
 {
@@ -94,7 +95,7 @@ if (fixtureShares is not null)
 {
     await using var fixtureServer = new SmbServer(new SmbServerOptions
     {
-        EndPoint = new(IPAddress.Loopback, 0),
+        EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = fixtureShares,
         Authentication = GuestAuthentication.CreateFactory(),
         Log = Console.WriteLine
@@ -166,18 +167,18 @@ static async Task NegotiationLimits()
     {
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new PipeBackend())],
             Authentication = GuestAuthentication.CreateFactory(),
             MaximumDialect = test.Ceiling,
             MaximumCredits = test.Credits
         });
         using var stop = new CancellationTokenSource();
-        Task serving = server.ListenAndServeAsync(stop.Token);
+        var serving = server.ListenAndServeAsync(stop.Token);
         try
         {
             await using var peer = await Peer.ConnectAsync(server);
-            byte[] negotiate = peer.Build(CmdNegotiate, Peer.NegotiateBody(offers, SigningEnabled, default, 0));
+            var negotiate = peer.Build(CmdNegotiate, Peer.NegotiateBody(offers, SigningEnabled, default, 0));
             WriteUInt16LittleEndian(negotiate.AsSpan(14), test.Request);
             await peer.WritePacketAsync(negotiate);
             var reply = await peer.ReceiveAsync();
@@ -199,10 +200,10 @@ static async Task Authentication()
 {
     using var scratch = new Scratch();
     byte[] key = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-    int exchanges = 0;
+    var exchanges = 0;
     await using var server = new SmbServer(new SmbServerOptions
     {
-        EndPoint = new(IPAddress.Loopback, 0),
+        EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
         Authentication = () => { Interlocked.Increment(ref exchanges); return new TwoStepAuthentication(key); },
         RequireSigning = true,
@@ -229,9 +230,9 @@ static async Task Authentication()
         Check(client.Signer.Verify(completed.Packet));
         var mounted = await client.TreeConnectAsync("share");
         Check(mounted.Header.TreeId == 0 && client.Signer.Verify(mounted.Packet));
-        foreach (ushort expectedGrant in new ushort[] { 24, 1 })
+        foreach (var expectedGrant in new ushort[] { 24, 1 })
         {
-            byte[] request = client.Build(CmdEcho, [4, 0, 0, 0]);
+            var request = client.Build(CmdEcho, [4, 0, 0, 0]);
             WriteUInt16LittleEndian(request.AsSpan(6), 1);
             WriteUInt16LittleEndian(request.AsSpan(14), 33);
             client.Signer.SignClient(request);
@@ -243,7 +244,7 @@ static async Task Authentication()
         await CheckSkippedCloseAsync(client);
         var echo = await client.SendAsync(CmdEcho, [4, 0, 0, 0], signed: false, expectedStatus: StatusAccessDenied);
         Check(echo.Header.SessionId == client.SessionId);
-        byte[] invalidSignature = client.Build(CmdEcho, [4, 0, 0, 0]);
+        var invalidSignature = client.Build(CmdEcho, [4, 0, 0, 0]);
         client.Signer.SignClient(invalidSignature);
         invalidSignature[48] ^= 1;
         await client.WritePacketAsync(invalidSignature);
@@ -278,14 +279,14 @@ static async Task CheckSkippedCloseAsync(Peer client)
     WriteUInt32LittleEndian(close.AsSpan(36), uint.MaxValue);
     WriteUInt64LittleEndian(close.AsSpan(40), ulong.MaxValue);
     var compound = Peer.Compound(open, close);
-    int next = (int)ReadUInt32LittleEndian(open.AsSpan(20));
+    var next = (int)ReadUInt32LittleEndian(open.AsSpan(20));
     client.Signer!.SignClient(compound.AsSpan(0, next));
     client.Signer.SignClient(compound.AsSpan(next));
     await client.WritePacketAsync(compound);
 
     var response = await client.ReceiveAsync();
     Check(response.Header.Command == CmdCreate && response.Header.Status == StatusObjectNameNotFound);
-    int offset = (int)response.Header.NextCommand;
+    var offset = (int)response.Header.NextCommand;
     Check(offset == HeaderSize + 8 && response.Packet.Length == offset + HeaderSize + 8);
     byte[] errorBody = [9, 0, 0, 0, 0, 0, 0, 0];
     Check(response.Body[..8].SequenceEqual(errorBody));
@@ -319,7 +320,7 @@ static async Task Files()
     Check(ReadUInt32LittleEndian(filesystem.Body[4..]) == 10);
     await client.QueryInfoAsync(fileId, InfoSecurity, 0, 100, StatusNotSupported);
 
-    byte[] length = new byte[8];
+    var length = new byte[8];
     WriteInt64LittleEndian(length, 2);
     await client.SetInfoAsync(fileId, FileEndOfFileInformation, length);
     Check((await client.ReadAsync(fileId, 5)).Body[16..].SequenceEqual(new byte[] { 1, 2 }));
@@ -337,11 +338,11 @@ static async Task Files()
     await client.DirectoryAsync(rootId, "*.txt", flags: QueryDirRestartScans);
     await client.CloseAsync(rootId);
 
-    byte[] first = client.Build(CmdCreate, Peer.CreateBody("document.txt", FileOpen));
-    byte[] second = client.Build(CmdClose, Peer.CloseBody(default), FlagRelatedOps);
+    var first = client.Build(CmdCreate, Peer.CreateBody("document.txt", FileOpen));
+    var second = client.Build(CmdClose, Peer.CloseBody(default), FlagRelatedOps);
     WriteUInt32LittleEndian(second.AsSpan(36), uint.MaxValue);
     WriteUInt64LittleEndian(second.AsSpan(40), ulong.MaxValue);
-    byte[] request = Peer.Compound(first, second);
+    var request = Peer.Compound(first, second);
     await client.WritePacketAsync(request);
     var reply = await client.ReceiveAsync();
     Check(reply.Header.Status == StatusSuccess && reply.Header.NextCommand > 0);
@@ -360,14 +361,14 @@ static async Task Locks(bool serverRequiresSigning)
     accounts.Add("TEST", "alice", "secret");
     await using var server = new SmbServer(new SmbServerOptions
     {
-        EndPoint = new(IPAddress.Loopback, 0),
+        EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", new LocalBackend(fixture.Path))],
         Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
         RequireSigning = serverRequiresSigning
     });
     _ = server.ListenAndServeAsync();
     await using var client = await Peer.ConnectAsync(server);
-    byte clientSecurityMode = (byte)(serverRequiresSigning ? SigningEnabled : SigningRequired);
+    var clientSecurityMode = (byte)(serverRequiresSigning ? SigningEnabled : SigningRequired);
     var negotiate = await client.NegotiateAsync([DialectSMB302], clientSecurityMode, default, CapLargeMTU);
     Check(ReadUInt16LittleEndian(negotiate.Body[2..]) ==
         (serverRequiresSigning ? SigningEnabled | SigningRequired : SigningEnabled));
@@ -385,7 +386,7 @@ static async Task Locks(bool serverRequiresSigning)
     var secondId = new WireId(second.Body[64..80]);
     Check(firstId != secondId);
 
-    byte[] acknowledgment = Peer.OplockAcknowledgmentBody(firstId);
+    var acknowledgment = Peer.OplockAcknowledgmentBody(firstId);
     await CheckAcknowledgment(acknowledgment[..23], StatusInvalidParameter);
     var badStructureSize = acknowledgment.ToArray();
     WriteUInt16LittleEndian(badStructureSize, 36);
@@ -395,7 +396,7 @@ static async Task Locks(bool serverRequiresSigning)
     wrongPersistentId[8] ^= 1;
     await CheckAcknowledgment(wrongPersistentId, StatusFileClosed);
 
-    uint ownerTree = client.TreeId;
+    var ownerTree = client.TreeId;
     CheckSigned(await client.TreeConnectAsync("share"));
     Check(client.TreeId != ownerTree);
     await CheckAcknowledgment(acknowledgment, StatusFileClosed);
@@ -426,7 +427,7 @@ static async Task Locks(bool serverRequiresSigning)
 
     // A lease request with a read/write/handle caching context still opens the file.
     var leaseRequest = Peer.SharedFileCreateBody("lock.txt", FileOpen, requestedOplock: 0xff);
-    int contextOffset = (leaseRequest.Length + 7) & ~7;
+    var contextOffset = (leaseRequest.Length + 7) & ~7;
     Array.Resize(ref leaseRequest, contextOffset + 56);
     WriteUInt32LittleEndian(leaseRequest.AsSpan(48), (uint)(HeaderSize + contextOffset));
     WriteUInt32LittleEndian(leaseRequest.AsSpan(52), 56);
@@ -474,11 +475,11 @@ static async Task CustomBackendPaths()
     const string target = @"target\file";
     var created = await client.CreateAsync(original, FileOverwriteIf);
     var id = new WireId(created.Body[64..80]);
-    var root = backend.Open(new("", CreateDisposition.Open));
+    var root = backend.Open(new OpenOptions("", CreateDisposition.Open));
     Check(root.Enumerate("*").Single().Name == original);
 
-    byte[] name = Utf16ToBytes(target);
-    byte[] rename = new byte[20 + name.Length];
+    var name = Utf16ToBytes(target);
+    var rename = new byte[20 + name.Length];
     WriteUInt32LittleEndian(rename.AsSpan(16), (uint)name.Length);
     name.CopyTo(rename, 20);
     await client.SetInfoAsync(id, FileRenameInformation, rename);
@@ -494,12 +495,12 @@ static async Task CustomBackendPaths()
 static async Task AliasDeleteOnClose()
 {
     using var fixture = new Scratch();
-    string share = Directory.CreateDirectory(Path.Combine(fixture.Path, "share")).FullName;
-    string tree = Directory.CreateDirectory(Path.Combine(share, "tree")).FullName;
-    string childPath = Path.Combine(tree, "child.txt");
+    var share = Directory.CreateDirectory(Path.Combine(fixture.Path, "share")).FullName;
+    var tree = Directory.CreateDirectory(Path.Combine(share, "tree")).FullName;
+    var childPath = Path.Combine(tree, "child.txt");
     File.WriteAllBytes(childPath, [3]);
-    string outside = Directory.CreateDirectory(Path.Combine(fixture.Path, "outside")).FullName;
-    string outsideFile = Path.Combine(outside, "child.txt");
+    var outside = Directory.CreateDirectory(Path.Combine(fixture.Path, "outside")).FullName;
+    var outsideFile = Path.Combine(outside, "child.txt");
     File.WriteAllBytes(outsideFile, [5]);
     const string smbPath = @"alias\child.txt";
     try
@@ -518,7 +519,7 @@ static async Task AliasDeleteOnClose()
     {
         // A direct Unix VFS call can still address a literal backslash filename.
         File.WriteAllBytes(Path.Combine(share, smbPath), [4]);
-        var literal = backend.Open(new(smbPath, CreateDisposition.Open));
+        var literal = backend.Open(new OpenOptions(smbPath, CreateDisposition.Open));
         Check(literal.Stat().Name == smbPath);
         literal.Close();
     }
@@ -548,7 +549,7 @@ static async Task BackendFailures()
     Check(direct.WriteWithResult(6, "z"u8) is { BytesWritten: 0, Error: EndOfStreamException });
     byte[] readBuffer = [0xff, 0xff, 0xff];
     Check(direct.ReadWithError(8, readBuffer) == (1, (Exception?)null));
-    var custom = new CustomErrorBackend().Open(new("read-status", CreateDisposition.Open));
+    var custom = new CustomErrorBackend().Open(new OpenOptions("read-status", CreateDisposition.Open));
     var wrapped = custom.ReadWithError(0, readBuffer);
     Check(wrapped.BytesRead == 2 && readBuffer.AsSpan().SequenceEqual(new byte[] { (byte)'a', (byte)'b', 0xff }));
     Check(wrapped.Error?.InnerException?.InnerException is HandleIoException { InnerException: AggregateException group }
@@ -561,7 +562,7 @@ static async Task BackendFailures()
     await using var client = await Peer.ConnectGuestAsync(server);
     await client.TreeConnectAsync("share");
     await client.SendAsync(CmdCreate, Peer.CreateBody("retryable", FileOpen), expectedStatus: StatusAccessDenied);
-    foreach (string name in new[] { "native-exists", "wrapped-native-exists", "denied-native-exists" })
+    foreach (var name in new[] { "native-exists", "wrapped-native-exists", "denied-native-exists" })
         await client.SendAsync(CmdCreate, Peer.CreateBody(name, FileCreate), expectedStatus: StatusObjectNameCollision);
     await client.SendAsync(CmdCreate, Peer.CreateBody("missing-native-exists", FileCreate), expectedStatus: StatusObjectNameNotFound);
     await client.SendAsync(CmdCreate, Peer.CreateBody("multiple-missing", FileOpen), expectedStatus: StatusObjectNameNotFound);
@@ -653,15 +654,15 @@ static async Task Notifications()
 
 static async Task ShareNameGetters()
 {
-    foreach (string ipcName in new[] { "ipc$", "IPC$" })
+    foreach (var ipcName in new[] { "ipc$", "IPC$" })
     {
         using var fixture = new Scratch();
         var reads = new List<string>();
         IShare Register(string lookup, string listed, string marker)
         {
-            string root = Directory.CreateDirectory(Path.Combine(fixture.Path, marker)).FullName;
+            var root = Directory.CreateDirectory(Path.Combine(fixture.Path, marker)).FullName;
             File.WriteAllText(Path.Combine(root, "marker"), marker);
-            int count = 0;
+            var count = 0;
             return new NamingShare(new LocalBackend(root), () =>
             {
                 reads.Add(lookup);
@@ -669,10 +670,10 @@ static async Task ShareNameGetters()
             });
         }
 
-        bool useDefault = ipcName == "ipc$";
+        var useDefault = ipcName == "ipc$";
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares =
             [
                 Register("lookup-a", "listed-a", "0"),
@@ -683,7 +684,7 @@ static async Task ShareNameGetters()
             Log = _ => { }
         });
         string[] lookupOrder = ["lookup-a", ipcName, "lookup-b"];
-        string[] expectedReads = useDefault ? [.. lookupOrder, .. lookupOrder] : lookupOrder;
+        var expectedReads = useDefault ? [.. lookupOrder, .. lookupOrder] : lookupOrder;
         Check(reads.SequenceEqual(expectedReads));
 
         using var stop = new CancellationTokenSource();
@@ -691,7 +692,7 @@ static async Task ShareNameGetters()
         try
         {
             await using var client = await Peer.ConnectGuestAsync(server);
-            for (int i = 0; i < lookupOrder.Length; i++)
+            for (var i = 0; i < lookupOrder.Length; i++)
             {
                 await client.TreeConnectAsync(lookupOrder[i]);
                 var created = await client.CreateAsync("marker", FileOpen);
@@ -708,7 +709,7 @@ static async Task ShareNameGetters()
             {
                 var opened = await client.CreateAsync("srvsvc", FileOpen);
                 var pipe = new WireId(opened.Body[64..80]);
-                byte[] request = Convert.FromHexString("050000031000000018000000000000000000000000000f00");
+                var request = Convert.FromHexString("050000031000000018000000000000000000000000000f00");
                 await client.WriteAsync(pipe, request);
                 var reply = await client.ReadAsync(pipe, 4096);
                 var expected = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("listed-a", ""), ("ipc$", ""), ("listed-b", "")]);
@@ -747,7 +748,7 @@ static async Task Pipes()
     ];
     await using var server = new SmbServer(new SmbServerOptions
     {
-        EndPoint = new(IPAddress.Loopback, 0),
+        EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = registrations,
         Authentication = GuestAuthentication.CreateFactory()
     });
@@ -762,16 +763,16 @@ static async Task Pipes()
     var created = await client.CreateAsync(@"\PIPE\srvsvc", FileOpen);
     var pipe = new WireId(created.Body[64..80]);
 
-    byte[] bind = new byte[28];
+    var bind = new byte[28];
     bind[0] = 5;
     bind[2] = 11;
     WriteUInt16LittleEndian(bind.AsSpan(8), (ushort)bind.Length);
     var ack = await client.IoctlAsync(FSCTLPipeTransceive, pipe, bind);
     Check(ack.Body[50] == 12);
 
-    byte[] enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
+    var enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
     var enumeration = await client.IoctlAsync(FSCTLPipeTransceive, pipe, enumerate);
-    PipeHandler handler = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("first", ""), ("share", "")]);
+    var handler = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("first", ""), ("share", "")]);
     Check(enumeration.Body[48..].SequenceEqual(handler(enumerate)));
     await client.CloseAsync(pipe);
 }
@@ -816,13 +817,13 @@ static async Task ListenerShutdown()
     var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
     await using var server = new SmbServer(new SmbServerOptions
     {
-        EndPoint = new(IPAddress.Loopback, 0),
+        EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", backend)],
         Authentication = GuestAuthentication.CreateFactory(),
         Log = log.Enqueue
     });
     var accepting = server.ListenAndServeAsync();
-    Check(log.TryPeek(out string? listening) && listening == $"SMB server listening on {server.LocalEndPoint}");
+    Check(log.TryPeek(out var listening) && listening == $"SMB server listening on {server.LocalEndPoint}");
     await using var client = await Peer.ConnectGuestAsync(server);
     await client.TreeConnectAsync("share");
     await client.CreateAsync("kept", FileOpen);
@@ -848,7 +849,7 @@ static SmbServer Start(IBackend backend)
 {
     var server = new SmbServer(new SmbServerOptions
     {
-        EndPoint = new(IPAddress.Loopback, 0),
+        EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", backend)],
         Authentication = GuestAuthentication.CreateFactory()
     });
@@ -882,7 +883,7 @@ internal sealed class TwoStepAuthentication(byte[] key) : IAuthenticator
     public ValueTask<AcceptResult> AcceptAsync(ReadOnlyMemory<byte> token, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        int step = ++calls;
+        var step = ++calls;
         return token.Span switch
         {
             [1] when step == 1 => ValueTask.FromResult(new AcceptResult(OutputToken: [2])),
@@ -896,7 +897,7 @@ internal sealed class TrackingBackend : IBackend
 {
     public int OpenCount;
     public int ScanCount;
-    public TaskCompletionSource FirstClose { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource FirstClose { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public IHandle Open(OpenOptions options, CancellationToken cancellationToken = default)
     {
@@ -908,8 +909,7 @@ internal sealed class TrackingBackend : IBackend
     {
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => 0;
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
-        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) =>
-            new(path, 0, true, 0, default, default, default, default);
+        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) => new FileInfo(path, 0, true, 0, default, default, default, default);
         public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {
             if (pattern != "scan*")
@@ -917,8 +917,8 @@ internal sealed class TrackingBackend : IBackend
             Interlocked.Increment(ref backend.ScanCount);
             try
             {
-                yield return new() { Name = "scan1" };
-                yield return new() { Name = "scan2" };
+                yield return new FileInfo { Name = "scan1" };
+                yield return new FileInfo { Name = "scan2" };
             }
             finally { Interlocked.Decrement(ref backend.ScanCount); }
         }
@@ -967,12 +967,12 @@ internal sealed class CustomErrorBackend : IBackend
             _ => new Handle(options.Path)
         };
 
-    private static IOException Context(Exception cause) => new("Opening backend file failed.", new IOException("Storage error.", cause));
+    private static IOException Context(Exception cause) => new IOException("Opening backend file failed.", new IOException("Storage error.", cause));
 
     private static IOException ExclusiveCreateError()
     {
         using var root = new Scratch();
-        string path = Path.Combine(root.Path, "existing");
+        var path = Path.Combine(root.Path, "existing");
         File.WriteAllText(path, "seed");
         try { using var file = File.Open(path, FileMode.CreateNew); }
         catch (IOException error) { return error; }
@@ -996,7 +996,7 @@ internal sealed class CustomErrorBackend : IBackend
         public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken)
         {
             if (path != "read-status")
-                return new(Read(offset, buffer, cancellationToken), false);
+                return new HandleReadResult(Read(offset, buffer, cancellationToken), false);
             var missing = new FileNotFoundException();
             if (offset == 0)
             {
@@ -1028,8 +1028,7 @@ internal sealed class CustomErrorBackend : IBackend
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => buffer.Length;
         public void Close(CancellationToken cancellationToken) { }
 
-        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) =>
-            new(path, 2, path.Length == 0 || path == "byte-names", 0, default, default, default, default);
+        public Smb.Server.Vfs.FileInfo Stat(CancellationToken cancellationToken) => new FileInfo(path, 2, path.Length == 0 || path == "byte-names", 0, default, default, default, default);
 
         public IEnumerable<Smb.Server.Vfs.FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {

@@ -14,32 +14,32 @@ internal static class ClientConfigurationTests
         ClientInteropTests.Passed("TestAssumePreauthentication", "true and false client options and exact settings JSON");
         var emptyRealm = new KerberosRealmConfiguration(Realm);
         var populatedRealm = emptyRealm with { Kdcs = ["kdc.fixture:88"] };
-        var configured = new KerberosConfiguration { Defaults = new() { DefaultRealm = Realm }, Realms = [populatedRealm] };
+        var configured = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm }, Realms = [populatedRealm] };
         var emptyFirst = configured with { Realms = [emptyRealm, populatedRealm] };
         var options = new KerberosClientOptions { AutoRenewTickets = false };
         var keytab = new Keytab();
         keytab.AddEntry(Username, Realm, Password, DateTimeOffset.UnixEpoch, 1, EncryptionType.Aes128CtsHmacSha1);
         var credentials = new KerberosCredentials(Username, Realm).WithPassword(Password);
         credentials.Username = string.Empty;
-        string reference = Path.Combine(AppContext.BaseDirectory, "Reference");
+        var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         var cache = CredentialCache.Decode(Convert.FromHexString(File.ReadAllText(Path.Combine(reference, "ccache.hex")).Trim()));
 
         KerberosClient WithPassword(string username, string realm, string password, KerberosConfiguration configuration)
             => KerberosClient.WithPassword(username, realm, password, configuration, options);
 
-        foreach (string line in File.ReadLines(Path.Combine(reference, "client-configuration.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(reference, "client-configuration.txt")))
         {
-            string[] fields = line.Split('\t', 2);
-            string name = fields[0];
-            string? expectedError = fields.Length == 2 ? fields[1] : null;
-            using KerberosClient client = name switch
+            var fields = line.Split('\t', 2);
+            var name = fields[0];
+            var expectedError = fields.Length == 2 ? fields[1] : null;
+            using var client = name switch
             {
                 "password" => WithPassword(Username, Realm, Password, configured),
                 "empty-username" => WithPassword(string.Empty, string.Empty, string.Empty, configured),
                 "empty-realm" => WithPassword(Username, string.Empty, string.Empty, configured),
                 "empty-password" => WithPassword(Username, Realm, string.Empty, configured),
                 "empty-credential-username" => KerberosClient.WithCredentials(credentials, configured, options),
-                "empty-keytab" => KerberosClient.WithKeytab(Username, Realm, new(), configured, options),
+                "empty-keytab" => KerberosClient.WithKeytab(Username, Realm, new Keytab(), configured, options),
                 "keytab" => KerberosClient.WithKeytab(Username, Realm, keytab, configured, options),
                 "first-realm-empty" => WithPassword(Username, Realm, Password, emptyFirst),
                 "unlisted-realm" => WithPassword(Username, Realm.ToLowerInvariant(), Password, emptyFirst),
@@ -70,7 +70,7 @@ internal static class ClientConfigurationTests
         using (var client = KerberosClient.WithPassword(Username, Realm, string.Empty, emptyFirst, transportOptions))
             await ExpectKerberosErrorAsync(() => client.AffirmLoginAsync(), KerberosErrorCode.Generic, MissingCredentials);
 
-        DateTimeOffset endTime = cache.GetEntry(new(PrincipalNameType.ServiceInstance, $"krbtgt/{Realm}"))!.EndTime;
+        var endTime = cache.GetEntry(new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{Realm}"))!.EndTime;
         using (var client = KerberosClient.FromCredentialCache(cache, configured, transportOptions with { TimeProvider = new FixedClock(endTime) }))
             await client.LoginAsync();
         using (var client = KerberosClient.FromCredentialCache(cache, configured, transportOptions with { TimeProvider = new FixedClock(endTime.AddTicks(1)) }))
@@ -89,11 +89,11 @@ internal static class ClientConfigurationTests
             Transport = new StubTransport(),
             Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger.")
         };
-        foreach (string fast in new[] { "false", "true" })
-        foreach (string preauthentication in new[] { "false", "true" })
+        foreach (var fast in new[] { "false", "true" })
+        foreach (var preauthentication in new[] { "false", "true" })
         {
-            string expected = $"{{\n  \"DisablePAFXFast\": {fast},\n  \"AssumePreAuthentication\": {preauthentication}\n}}";
-            string actual = (options with
+            var expected = $"{{\n  \"DisablePAFXFast\": {fast},\n  \"AssumePreAuthentication\": {preauthentication}\n}}";
+            var actual = (options with
             {
                 DisablePaFxFast = bool.Parse(fast),
                 AssumePreauthentication = bool.Parse(preauthentication)
@@ -105,7 +105,7 @@ internal static class ClientConfigurationTests
 
     private static void CheckConfiguration(KerberosClient client, string name, string? expectedError)
     {
-        bool configured = client.TryValidateConfiguration(out string? error);
+        var configured = client.TryValidateConfiguration(out var error);
         if (configured != (expectedError is null) || error != expectedError)
             throw new InvalidOperationException($"Unexpected configuration result for {name}. Received {configured}, {error}.");
     }

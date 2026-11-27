@@ -8,9 +8,9 @@ internal static class HostAddressTests
     public static void Run()
     {
         var expected = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "host-addresses.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "host-addresses.txt")))
         {
-            string[] fields = line.Split('\t', 3);
+            var fields = line.Split('\t', 3);
             if (fields[0] == "parse")
                 Check(fields[2], fields[1], Parse(JsonSerializer.Deserialize<string>(fields[2])!));
             else
@@ -20,9 +20,9 @@ internal static class HostAddressTests
         IPAddress?[] ips = [IPAddress.Parse("::ffff:192.0.2.1"), IPAddress.IPv6Loopback, null, IPAddress.Parse("192.0.2.1")];
         Check("from-ips", expected["from-ips"], string.Join(',', HostAddress.FromIpAddresses(ips).Select(Describe)));
 
-        HostAddress a = HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.1"));
-        HostAddress b = HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.2"));
-        HostAddress copyOfA = HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.1"));
+        var a = HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.1"));
+        var b = HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.2"));
+        var copyOfA = HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.1"));
         var otherType = new HostAddress(KerberosIana.AddressType.IPv6, copyOfA.Address);
         HostAddress[] first = [a, b];
         HostAddress[] duplicates = [copyOfA, copyOfA];
@@ -40,7 +40,7 @@ internal static class HostAddressTests
 
         CheckCodecs(expected, a, b);
 
-        foreach (HostAddress address in HostAddress.GetLocalAddresses())
+        foreach (var address in HostAddress.GetLocalAddresses())
             Check("local address round trip", Describe(address), Describe(HostAddress.FromIpAddress(address.ToIpAddress())));
 
         void CheckBoolean(string name, bool actual) => Check(name, expected[name], actual ? "true" : "false");
@@ -48,8 +48,8 @@ internal static class HostAddressTests
 
     private static void CheckCodecs(IReadOnlyDictionary<string, string> expected, HostAddress a, HostAddress b)
     {
-        HostAddress v6 = HostAddress.FromIpAddress(IPAddress.Parse("2001:db8::1"));
-        HostAddress loopback = HostAddress.FromIpAddress(IPAddress.IPv6Loopback);
+        var v6 = HostAddress.FromIpAddress(IPAddress.Parse("2001:db8::1"));
+        var loopback = HostAddress.FromIpAddress(IPAddress.IPv6Loopback);
         var binary = new HostAddress(7, [4, 2, 0, 255]);
         var text = new HostAddress(7, [4, 3, (byte)'a', (byte)'b', (byte)'c']);
         HostAddress[] mixed = [loopback, a, v6, b, a, binary, text];
@@ -77,7 +77,7 @@ internal static class HostAddressTests
         Check("request addresses", DescribeSequence(mixed), DescribeSequence(KdcRequestBody.Decode(request.Encode()).Addresses));
         Check("reply addresses", DescribeSequence(mixed), DescribeSequence(KdcReplyPart.Decode(reply.Encode()).Addresses));
 
-        byte[] mixedDer = Convert.FromHexString(expected["sequence-mixed"]);
+        var mixedDer = Convert.FromHexString(expected["sequence-mixed"]);
         ShouldReject("truncated sequence", () => HostAddress.DecodeSequence(mixedDer.AsMemory(0, mixedDer.Length - 1)));
         ShouldReject("trailing sequence data", () => HostAddress.DecodeSequence(new byte[] { 0x30, 0, 5, 0 }));
         ShouldReject("oversized sequence length", () => HostAddress.DecodeSequence(Convert.FromHexString("30847fffffff")));
@@ -85,9 +85,9 @@ internal static class HostAddressTests
 
         void CheckSequence(string name, IReadOnlyList<HostAddress>? addresses)
         {
-            string der = expected[name];
+            var der = expected[name];
             Check(name + " encode", der, Convert.ToHexStringLower(HostAddress.EncodeSequence(addresses)));
-            IReadOnlyList<HostAddress> decoded = HostAddress.DecodeSequence(Convert.FromHexString(der));
+            var decoded = HostAddress.DecodeSequence(Convert.FromHexString(der));
             Check(name + " decode", DescribeSequence(addresses ?? []), DescribeSequence(decoded));
             Check(name + " re-encode", der, Convert.ToHexStringLower(HostAddress.EncodeSequence(decoded)));
         }

@@ -6,14 +6,14 @@ internal static partial class ResponseBufferTests
 {
     private static async Task TestMetadataCloseContextAsync(CancellationToken guard)
     {
-        await using Peer peer = await Peer.CreateAsync(guard);
-        SmbShare share = await peer.MountAsync(guard);
+        await using var peer = await Peer.CreateAsync(guard);
+        var share = await peer.MountAsync(guard);
         const string path = "remote.bin";
-        foreach (string operation in new[] { "stat", "lstat", "truncate", "truncate-error", "chtimes", "symlink", "symlink-error" })
+        foreach (var operation in new[] { "stat", "lstat", "truncate", "truncate-error", "chtimes", "symlink", "symlink-error" })
         {
             using var cancellation = new CancellationTokenSource();
-            SmbShare view = share.WithContext(cancellation.Token);
-            Task pending = operation switch
+            var view = share.WithContext(cancellation.Token);
+            var pending = operation switch
             {
                 "stat" => view.StatAsync(path),
                 "lstat" => view.LstatAsync(path),
@@ -24,7 +24,7 @@ internal static partial class ResponseBufferTests
             await peer.RespondCreateAsync(guard, expectedPath: path);
             if (operation.StartsWith("symlink", StringComparison.Ordinal))
             {
-                Message ioctl = await peer.ReceiveAsync(CmdIoctl, guard);
+                var ioctl = await peer.ReceiveAsync(CmdIoctl, guard);
                 if (operation == "symlink-error")
                 {
                     await peer.RespondErrorAsync(ioctl, StatusAccessDenied, guard);
@@ -40,13 +40,13 @@ internal static partial class ResponseBufferTests
             }
             if (operation is "truncate" or "truncate-error" or "chtimes")
             {
-                Message set = await peer.ReceiveAsync(CmdSetInfo, guard);
+                var set = await peer.ReceiveAsync(CmdSetInfo, guard);
                 if (operation == "truncate-error")
                     await peer.RespondErrorAsync(set, StatusAccessDenied, guard);
                 else
                     await peer.RespondAsync(set, ClientResponseWire.EncodeEmpty(CmdSetInfo), guard);
             }
-            Message close = await peer.ReceiveAsync(CmdClose, guard);
+            var close = await peer.ReceiveAsync(CmdClose, guard);
             var request = new CloseRequest();
             request.Parse(close.Packet);
             if (!request.FileId.Equals(Peer.FileId))
@@ -62,9 +62,9 @@ internal static partial class ResponseBufferTests
 
         // A call-specific cancellation can end the metadata request, but cleanup uses the share context.
         using var perCall = new CancellationTokenSource();
-        Task<SmbFileStat> stat = share.StatAsync(path, perCall.Token);
+        var stat = share.StatAsync(path, perCall.Token);
         await peer.RespondCreateAsync(guard, expectedPath: path);
-        Message finalClose = await peer.ReceiveAsync(CmdClose, guard);
+        var finalClose = await peer.ReceiveAsync(CmdClose, guard);
         perCall.Cancel();
         await peer.RespondAsync(finalClose, Peer.EncodeBody(new CloseResponse().Append), guard);
         await stat.WaitAsync(guard);

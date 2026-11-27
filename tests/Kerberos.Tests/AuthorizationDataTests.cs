@@ -9,27 +9,27 @@ internal static class AuthorizationDataTests
             .Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
-        AuthorizationData payload = new(16500, [0x00, 0x80, 0xff]);
-        AuthorizationData empty = new(16501, []);
-        AuthorizationData[] ordered = [payload, empty, new(16500, [0xaa])];
+        AuthorizationData payload = new AuthorizationData(16500, [0x00, 0x80, 0xff]);
+        AuthorizationData empty = new AuthorizationData(16501, []);
+        AuthorizationData[] ordered = [payload, empty, new AuthorizationData(16500, [0xaa])];
 
         Entry("entry-payload", payload);
         Entry("entry-empty", empty);
         Sequence("sequence-ordered", ordered);
         Sequence("sequence-empty", []);
-        Conditional("conditional-ordered", new(2, ordered));
-        Conditional("conditional-empty", new(0, []));
+        Conditional("conditional-ordered", new ConditionalAuthorizationData(2, ordered));
+        Conditional("conditional-empty", new ConditionalAuthorizationData(0, []));
 
-        KdcIssuedAuthorizationData issued = new(new(-16500, [0xaa, 0x55]), ordered);
+        KdcIssuedAuthorizationData issued = new KdcIssuedAuthorizationData(new KerberosChecksum(-16500, [0xaa, 0x55]), ordered);
         Issued("issued-both", issued with
         {
             IssuerRealm = "EXAMPLE.TEST",
-            Issuer = new(PrincipalNameType.Principal, "synthetic/issuer")
+            Issuer = new PrincipalName(PrincipalNameType.Principal, "synthetic/issuer")
         });
         Issued("issued-realm-only", issued with { IssuerRealm = "EXAMPLE.TEST" });
-        Issued("issued-name-only", issued with { Issuer = new(PrincipalNameType.Unknown, Array.Empty<string>()) });
+        Issued("issued-name-only", issued with { Issuer = new PrincipalName(PrincipalNameType.Unknown, Array.Empty<string>()) });
 
-        KdcIssuedAuthorizationData emptyIssued = new(new(0, []), []);
+        KdcIssuedAuthorizationData emptyIssued = new KdcIssuedAuthorizationData(new KerberosChecksum(0, []), []);
         Issued("issued-absent", emptyIssued);
         Issued("issued-empty-realm", emptyIssued with { IssuerRealm = "" });
 
@@ -46,16 +46,16 @@ internal static class AuthorizationDataTests
 
         void Entry(string name, AuthorizationData expected)
         {
-            byte[] der = fixtures[name];
+            var der = fixtures[name];
             EqualDer(der, expected.Encode(), name);
-            AuthorizationData decoded = AuthorizationData.DecodeEntry(der);
+            var decoded = AuthorizationData.DecodeEntry(der);
             EqualEntries([expected], [decoded], name);
             EqualDer(der, decoded.Encode(), name);
         }
 
         void Sequence(string name, IReadOnlyList<AuthorizationData> expected)
         {
-            byte[] der = fixtures[name];
+            var der = fixtures[name];
             EqualDer(der, AuthorizationData.EncodeSequence(expected), name);
             var decoded = AuthorizationData.Decode(der);
             EqualEntries(expected, decoded, name);
@@ -64,7 +64,7 @@ internal static class AuthorizationDataTests
 
         void Conditional(string name, ConditionalAuthorizationData expected)
         {
-            byte[] der = fixtures[name];
+            var der = fixtures[name];
             EqualDer(der, expected.Encode(), name);
             var decoded = ConditionalAuthorizationData.Decode(der);
             if (decoded.ConditionCount != expected.ConditionCount)
@@ -75,7 +75,7 @@ internal static class AuthorizationDataTests
 
         void Issued(string name, KdcIssuedAuthorizationData expected)
         {
-            byte[] der = fixtures[name];
+            var der = fixtures[name];
             EqualDer(der, expected.Encode(), name);
             var decoded = KdcIssuedAuthorizationData.Decode(der);
             if (decoded.Checksum.Type != expected.Checksum.Type ||
@@ -93,7 +93,7 @@ internal static class AuthorizationDataTests
     {
         if (expected.Count != actual.Count)
             throw new InvalidOperationException($"Unexpected authorization data entry count for {name}.");
-        for (int i = 0; i < expected.Count; i++)
+        for (var i = 0; i < expected.Count; i++)
             if (expected[i].Type != actual[i].Type || !expected[i].Data.AsSpan().SequenceEqual(actual[i].Data))
                 throw new InvalidOperationException($"Unexpected authorization data entry {i} for {name}.");
     }

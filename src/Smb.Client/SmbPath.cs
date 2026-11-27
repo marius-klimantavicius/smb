@@ -17,7 +17,7 @@ public static partial class SmbPath
 
     internal static string Base(string path)
     {
-        ReadOnlySpan<char> trimmed = path.AsSpan().TrimEnd(PathSeparator);
+        var trimmed = path.AsSpan().TrimEnd(PathSeparator);
         return trimmed[(trimmed.LastIndexOf(PathSeparator) + 1)..].ToString();
     }
 
@@ -26,15 +26,15 @@ public static partial class SmbPath
         if (path.Length == 0)
             return path;
 
-        ReadOnlySpan<char> trimmed = path.AsSpan().TrimEnd(PathSeparator);
+        var trimmed = path.AsSpan().TrimEnd(PathSeparator);
         if (trimmed.IsEmpty)
             return "\\";
 
-        int index = trimmed.LastIndexOf(PathSeparator);
+        var index = trimmed.LastIndexOf(PathSeparator);
         if (index < 0)
             return "";
 
-        ReadOnlySpan<char> prefix = trimmed[..index].TrimEnd(PathSeparator);
+        var prefix = trimmed[..index].TrimEnd(PathSeparator);
         return prefix.IsEmpty ? "\\" : prefix.ToString();
     }
 
@@ -74,7 +74,7 @@ public static partial class SmbPath
 
     private static int CurrentDirectoryPrefixLength(ReadOnlySpan<char> path)
     {
-        int offset = 0;
+        var offset = 0;
         while (path.Length - offset >= 2 && path[offset] == '.' && path[offset + 1] is '/' or PathSeparator)
             offset += 2;
         return offset;
@@ -91,7 +91,7 @@ public static partial class SmbPath
 
     internal static (string Directory, string File) Split(string path)
     {
-        int separator = path.LastIndexOf(PathSeparator) + 1;
+        var separator = path.LastIndexOf(PathSeparator) + 1;
         return (path[..separator], path[separator..]);
     }
 

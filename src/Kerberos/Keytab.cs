@@ -75,7 +75,7 @@ public sealed class Keytab
 
         do
         {
-            int size = records.ReadInt32();
+            var size = records.ReadInt32();
             if (size == 0)
                 break;
             if (size < 0)
@@ -87,21 +87,21 @@ public sealed class Keytab
             }
 
             var record = new KeytabReader(records.Take(size), UseLittleEndian);
-            int count = record.ReadInt16() - (Version == 1 ? 1 : 0);
+            var count = record.ReadInt16() - (Version == 1 ? 1 : 0);
             if (count < 0 || count > record.Remaining / 2)
                 throw new FormatException("Invalid number of principal components in keytab record.");
-            string realm = record.ReadString();
+            var realm = record.ReadString();
             var components = new string[count];
-            for (int index = 0; index < count; index++)
+            for (var index = 0; index < count; index++)
                 components[index] = record.ReadString();
-            PrincipalNameType type = Version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)record.ReadInt32();
+            var type = Version == 1 ? PrincipalNameType.Unknown : (PrincipalNameType)record.ReadInt32();
             var timestamp = DateTimeOffset.FromUnixTimeSeconds(record.ReadInt32()).ToLocalTime();
-            byte shortVersion = record.Take(1)[0];
+            var shortVersion = record.Take(1)[0];
             var keyType = (EncryptionType)record.ReadInt16();
-            byte[] key = record.Take(record.ReadInt16()).ToArray();
-            uint fullVersion = record.Remaining >= 4 ? unchecked((uint)record.ReadInt32()) : 0;
-            entries.Add(new(new(type, Array.AsReadOnly(components)), realm, timestamp, shortVersion,
-                fullVersion != 0 ? fullVersion : shortVersion, new(keyType, key)));
+            var key = record.Take(record.ReadInt16()).ToArray();
+            var fullVersion = record.Remaining >= 4 ? unchecked((uint)record.ReadInt32()) : 0;
+            entries.Add(new KeytabEntry(new PrincipalName(type, Array.AsReadOnly(components)), realm, timestamp, shortVersion,
+                fullVersion != 0 ? fullVersion : shortVersion, new EncryptionKey(keyType, key)));
         }
         while (records.Remaining >= 4);
     }
@@ -111,7 +111,7 @@ public sealed class Keytab
     {
         // gokrb5 starts the timestamp comparison at 0001-01-01T00:00:00Z.
         KeytabEntry? newest = null;
-        foreach (KeytabEntry entry in entries)
+        foreach (var entry in entries)
         {
             if (entry.Realm == realm && entry.Key.Type == type && (entry.KeyVersion == keyVersion || keyVersion == 0)
                 && entry.Timestamp > (newest?.Timestamp ?? DateTimeOffset.MinValue) && entry.Principal.Matches(principal))
@@ -123,15 +123,15 @@ public sealed class Keytab
         if (newest is null || newest.Key.Value.Length == 0)
             throw new KerberosException(KerberosErrorCode.NoKey,
                 FormattableString.Invariant($"matching key not found in keytab. Looking for {GoText.Quote(principal.ToString())} realm: {realm} kvno: {keyVersion} etype: {(int)type}"));
-        return (new(newest.Key.Type, newest.Key.Value.ToArray()), newest.KeyVersion);
+        return (new EncryptionKey(newest.Key.Type, newest.Key.Value.ToArray()), newest.KeyVersion);
     }
 
     public void AddEntry(string principal, string realm, string password, DateTimeOffset timestamp,
         byte keyVersion, EncryptionType type)
     {
-        PrincipalName name = PrincipalName.Parse(principal).Name;
+        var name = PrincipalName.Parse(principal).Name;
         var key = KerberosCryptography.StringToKey(type, password, name.GetSalt(realm));
-        entries.Add(new(name, realm, timestamp, keyVersion, keyVersion, key)
+        entries.Add(new KeytabEntry(name, realm, timestamp, keyVersion, keyVersion, key)
         {
             PrincipalComponentCount = unchecked((short)(name.Components.Count + (Version == 1 ? 1 : 0)))
         });
@@ -139,15 +139,15 @@ public sealed class Keytab
 
     public byte[] Encode()
     {
-        using MemoryStream stream = new();
+        using MemoryStream stream = new MemoryStream();
         stream.WriteByte(5);
         stream.WriteByte(Version);
-        foreach (KeytabEntry entry in entries)
+        foreach (var entry in entries)
         {
-            using MemoryStream record = new();
+            using MemoryStream record = new MemoryStream();
             WriteInt16(record, entry.PrincipalComponentCount);
             WriteString(record, entry.Realm);
-            foreach (string component in entry.Principal.Components)
+            foreach (var component in entry.Principal.Components)
                 WriteString(record, component);
             if (Version != 1)
                 WriteInt32(record, (int)entry.Principal.Type);
@@ -170,7 +170,7 @@ public sealed class Keytab
     public int WriteTo(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        byte[] encoded = Encode();
+        var encoded = Encode();
         stream.Write(encoded, 0, encoded.Length);
         return encoded.Length;
     }
@@ -191,7 +191,7 @@ public sealed class Keytab
 
     private void WriteString(Stream writer, string value)
     {
-        byte[] encoded = Encoding.UTF8.GetBytes(value);
+        var encoded = Encoding.UTF8.GetBytes(value);
         WriteInt16(writer, checked((short)encoded.Length));
         writer.Write(encoded);
     }
@@ -233,7 +233,7 @@ public sealed class Keytab
         {
             if ((uint)count > (uint)input.Length)
                 throw new FormatException("Truncated Kerberos keytab record.");
-            ReadOnlySpan<byte> result = input[..count];
+            var result = input[..count];
             input = input[count..];
             return result;
         }

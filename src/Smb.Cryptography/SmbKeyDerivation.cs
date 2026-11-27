@@ -15,7 +15,7 @@ public static class SmbKeyDerivation
         mac.AppendData([0, 0, 0, 128]);
         Span<byte> hash = stackalloc byte[32];
         mac.GetHashAndReset(hash);
-        byte[] key = hash[..16].ToArray();
+        var key = hash[..16].ToArray();
         CryptographicOperations.ZeroMemory(hash);
         return key;
     }

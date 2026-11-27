@@ -15,10 +15,10 @@ internal static class ClientWire
 
     internal static int ContextListLength(int start, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
-        int size = start;
+        var size = start;
         if (contexts is not null)
         {
-            foreach (ReadOnlyMemory<byte> context in contexts)
+            foreach (var context in contexts)
                 size = checked(Align8(size) + context.Length);
         }
         return size;
@@ -34,11 +34,11 @@ internal static class ClientWire
         if (contexts is not { Count: > 0 })
             return 0;
 
-        int offset = Align8(start);
-        int first = offset;
-        for (int i = 0; i < contexts.Count; i++)
+        var offset = Align8(start);
+        var first = offset;
+        for (var i = 0; i < contexts.Count; i++)
         {
-            ReadOnlySpan<byte> context = contexts[i].Span;
+            var context = contexts[i].Span;
             context.CopyTo(bytes[offset..]);
             // Go links CREATE contexts by their unpadded size and aligns the next independently.
             if (updateNext && i < contexts.Count - 1)
@@ -56,7 +56,7 @@ internal static class ClientWire
         if (contexts is { Count: > 0 })
             Put32(body[fieldOffset..], (uint)(HeaderSize + Align8(start)));
 
-        WriteContexts(body, start, contexts, true, out int end);
+        WriteContexts(body, start, contexts, true, out var end);
         Put32(body[(fieldOffset + 4)..], (uint)(end - start));
     }
 
@@ -81,7 +81,7 @@ internal static class ClientWire
 
     internal static byte[] Request(ushort structureSize, int length)
     {
-        byte[] bytes = new byte[HeaderSize + length];
+        var bytes = new byte[HeaderSize + length];
         Put16(bytes.AsSpan(HeaderSize), structureSize);
         return bytes;
     }
@@ -97,7 +97,7 @@ internal static class ClientWire
                 return default;
             throw Broken(format);
         }
-        uint start = offset - HeaderSize;
+        var start = offset - HeaderSize;
         if (start > body.Length || length > body.Length - start)
             throw Broken(format);
         return body.Slice((int)start, (int)length);
@@ -109,26 +109,26 @@ internal static class ClientWire
             throw Broken(format);
     }
 
-    internal static SmbInvalidResponseException Broken(string format) => new($"broken {format} format");
+    internal static SmbInvalidResponseException Broken(string format) => new SmbInvalidResponseException($"broken {format} format");
 
     internal static SmbResponseException DecodeError(uint status, ReadOnlyMemory<byte> body)
     {
-        ClientErrorResponse response = ClientErrorWire.DecodeError(body);
-        ReadOnlyMemory<byte> data = response.Data;
+        var response = ClientErrorWire.DecodeError(body);
+        var data = response.Data;
         if (response.ContextCount == 0)
-            return new(status, [data]);
+            return new SmbResponseException(status, [data]);
 
         var contexts = new ReadOnlyMemory<byte>[response.ContextCount];
-        for (int i = 0; i < contexts.Length; i++)
+        for (var i = 0; i < contexts.Length; i++)
         {
-            ClientErrorContext context = ClientErrorWire.DecodeContext(data);
+            var context = ClientErrorWire.DecodeContext(data);
             contexts[i] = context.Data;
             if (context.Next > data.Length)
                 throw Broken("error context response");
             data = data[context.Next..];
         }
 
-        return new(status, contexts);
+        return new SmbResponseException(status, contexts);
     }
 }
 

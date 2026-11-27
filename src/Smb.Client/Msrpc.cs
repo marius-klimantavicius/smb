@@ -17,12 +17,12 @@ internal static class Msrpc
     private const string BindAckFormat = "bind ack response";
     private const string ShareEnumFormat = "net share enum response";
 
-    private static readonly Guid ServerServiceSyntax = new("4b324fc8-1670-01d3-1278-5a47bf6ee188");
-    private static readonly Guid NdrSyntax = new("8a885d04-1ceb-11c9-9fe8-08002b104860");
+    private static readonly Guid ServerServiceSyntax = new Guid("4b324fc8-1670-01d3-1278-5a47bf6ee188");
+    private static readonly Guid NdrSyntax = new Guid("8a885d04-1ceb-11c9-9fe8-08002b104860");
 
     internal static byte[] EncodeBind(uint callId)
     {
-        byte[] packet = CreatePdu(72, Bind, callId);
+        var packet = CreatePdu(72, Bind, callId);
         Put16(packet.AsSpan(16), FragmentSize);
         Put16(packet.AsSpan(18), FragmentSize);
         Put32(packet.AsSpan(24), 1);
@@ -40,26 +40,26 @@ internal static class Msrpc
         if (header.FragmentLength != packet.Length || packet.Length < 28 || !header.First || !header.Last)
             throw Broken(BindAckFormat);
 
-        int resultList = Align4(26 + U16(packet[24..]));
+        var resultList = Align4(26 + U16(packet[24..]));
         if (resultList > packet.Length - 28 || packet[resultList] != 1)
             throw Broken(BindAckFormat);
 
-        ReadOnlySpan<byte> result = packet[(resultList + 4)..];
+        var result = packet[(resultList + 4)..];
         if (U16(result) != 0 || new Guid(result[4..20]) != NdrSyntax || U32(result[20..]) != 2)
             throw Broken(BindAckFormat);
 
-        return new(header, U16(packet[16..]), U16(packet[18..]), U32(packet[20..]));
+        return new MsrpcBindAck(header, U16(packet[16..]), U16(packet[18..]), U32(packet[20..]));
     }
 
     internal static byte[] EncodeShareEnum(uint callId, string serverName, uint level = 1)
     {
-        int nameLength = Utf16ByteCount(serverName);
-        int container = Align4(40 + nameLength + 2);
-        byte[] packet = CreatePdu(container + 28, Request, callId);
+        var nameLength = Utf16ByteCount(serverName);
+        var container = Align4(40 + nameLength + 2);
+        var packet = CreatePdu(container + 28, Request, callId);
         Put32(packet.AsSpan(16), (uint)(packet.Length - ResponseHeaderSize));
         Put16(packet.AsSpan(22), 15);
         Put32(packet.AsSpan(24), 0x20000);
-        uint count = (uint)(nameLength / 2 + 1);
+        var count = (uint)(nameLength / 2 + 1);
         Put32(packet.AsSpan(28), count);
         Put32(packet.AsSpan(36), count);
         Utf16(serverName, packet.AsSpan(40, nameLength));
@@ -75,7 +75,7 @@ internal static class Msrpc
         var header = DecodeHeader(packet, Response, callId, ShareEnumFormat);
         if (packet.Length < ResponseHeaderSize || header.FragmentLength < ResponseHeaderSize)
             throw Broken(ShareEnumFormat);
-        return new(header, U32(packet[16..]), U16(packet[20..]), packet[22]);
+        return new MsrpcResponseHeader(header, U32(packet[16..]), U16(packet[20..]), packet[22]);
     }
 
     internal static IReadOnlyList<string> DecodeShareNames(ReadOnlySpan<byte> stub) =>
@@ -103,13 +103,13 @@ internal static class Msrpc
 
         private string[]? TryDecode(ReadOnlySpan<byte> stub, bool allowPartialTrailer)
         {
-            string[]? entries = names ??= ReadRecordTable(stub);
+            var entries = names ??= ReadRecordTable(stub);
             if (entries is null)
                 return null;
 
             for (; nextEntry < entries.Length; nextEntry++)
             {
-                int recordOffset = RecordTableOffset + nextEntry * recordSize;
+                var recordOffset = RecordTableOffset + nextEntry * recordSize;
                 if (!readingComment)
                 {
                     if (U32(stub[recordOffset..]) == 0)
@@ -130,14 +130,14 @@ internal static class Msrpc
                 readingComment = false;
             }
 
-            ReadOnlySpan<byte> trailer = stub[offset..];
+            var trailer = stub[offset..];
             // The pinned server appends entries after declaring a null level-one array.
             if (mayHavePinnedEmptyContainer && IsPinnedEmptyContainer(trailer))
                 return entries;
 
             // Total entries, optional resume handle, and Windows result. The pinned client
             // returns the names regardless of the result value.
-            int trailerLength = trailer.Length >= 8 && U32(trailer[4..]) != 0 ? 16 : 12;
+            var trailerLength = trailer.Length >= 8 && U32(trailer[4..]) != 0 ? 16 : 12;
             return trailer.Length == trailerLength || (allowPartialTrailer && trailer.Length < trailerLength)
                 ? entries
                 : null;
@@ -147,7 +147,7 @@ internal static class Msrpc
         {
             if (stub.Length < 12)
                 return null;
-            uint level = U32(stub);
+            var level = U32(stub);
             if (level > 1 || U32(stub[4..]) != level)
                 return null;
             if (U32(stub[8..]) == 0)
@@ -158,7 +158,7 @@ internal static class Msrpc
 
             if (stub.Length < 20)
                 return null;
-            uint count = U32(stub[12..]);
+            var count = U32(stub[12..]);
             if (U32(stub[16..]) == 0)
             {
                 if (count != 0)
@@ -183,15 +183,15 @@ internal static class Msrpc
             stub = stub[offset..];
             if (stub.Length < descriptorSize)
                 return false;
-            uint maxCount = U32(stub);
-            uint start = U32(stub[4..]);
-            uint count = U32(stub[8..]);
-            int available = stub.Length - descriptorSize;
+            var maxCount = U32(stub);
+            var start = U32(stub[4..]);
+            var count = U32(stub[8..]);
+            var available = stub.Length - descriptorSize;
             if (start > maxCount || count > maxCount - start || count > available / 2)
                 return false;
 
-            int bytes = (int)count * 2;
-            int padding = bytes % 4;
+            var bytes = (int)count * 2;
+            var padding = bytes % 4;
             if (padding > available - bytes)
                 return false;
             value = stub.Slice(descriptorSize, bytes);
@@ -202,7 +202,7 @@ internal static class Msrpc
 
     private static byte[] CreatePdu(int length, byte type, uint callId)
     {
-        ushort fragmentLength = checked((ushort)length);
+        var fragmentLength = checked((ushort)length);
         var packet = new byte[fragmentLength];
         packet[0] = 5;
         packet[2] = type;

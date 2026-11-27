@@ -207,16 +207,16 @@ internal static class GoLowercase
         // Each pinned mapping preserves the scalar's UTF-16 width.
         return string.Create(value.Length, value, static (destination, source) =>
         {
-            for (int offset = 0; offset < source.Length;)
+            for (var offset = 0; offset < source.Length;)
             {
-                if (!Rune.TryGetRuneAt(source, offset, out Rune rune))
+                if (!Rune.TryGetRuneAt(source, offset, out var rune))
                 {
                     destination[offset] = source[offset];
                     offset++;
                     continue;
                 }
 
-                Rune lower = rune.IsAscii ? Rune.ToLowerInvariant(rune) : new(ToLowerNonAscii(rune.Value));
+                var lower = rune.IsAscii ? Rune.ToLowerInvariant(rune) : new Rune(ToLowerNonAscii(rune.Value));
                 offset += lower.EncodeToUtf16(destination[offset..]);
             }
         });
@@ -224,11 +224,11 @@ internal static class GoLowercase
 
     private static int ToLowerNonAscii(int scalar)
     {
-        int low = 0;
-        int high = NonAsciiRanges.Length - 1;
+        var low = 0;
+        var high = NonAsciiRanges.Length - 1;
         while (low <= high)
         {
-            int middle = low + (high - low) / 2;
+            var middle = low + (high - low) / 2;
             var (start, end, step, delta) = NonAsciiRanges[middle];
             if (scalar < start)
                 high = middle - 1;

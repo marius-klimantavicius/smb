@@ -48,7 +48,7 @@ if (args.Length == 0 || args[0].Split('=', 2)[0] is "-h" or "--h" or "-help" or 
     return 0;
 }
 
-string mode = args[0];
+var mode = args[0];
 if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or
     "custom-auth" or "kerberos-auth" or "samba-kerberos-auth"))
 {
@@ -78,8 +78,8 @@ try
 {
     string Get(string key, string fallback) => settings.GetValue(key) ?? fallback;
 
-    string root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
-    string shareName = Get("share", "share");
+    var root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
+    var shareName = Get("share", "share");
     var shares = mode switch
     {
         "mem-backend" => new[] { new DiskShare(shareName, new MemoryBackend()) },
@@ -92,12 +92,12 @@ try
         _ => new[] { new DiskShare(shareName, new LocalBackend(root)) }
     };
 
-    string serverName = Get("server-name", "FILESRV");
+    var serverName = Get("server-name", "FILESRV");
     AuthenticatorFactory authentication;
     if (mode is "kerberos-auth" or "samba-kerberos-auth")
     {
-        string defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
-        string? spn = settings.GetValue("spn");
+        var defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
+        var spn = settings.GetValue("spn");
         authentication = KerberosAuthentication.CreateFactory(Keytab.Load(Get("keytab", defaultKeytab)),
             new KerberosServiceOptions
             {
@@ -108,7 +108,7 @@ try
     }
     else if (mode == "custom-auth" || settings.GetValue("users") is not null)
     {
-        string json = await File.ReadAllTextAsync(Get("users", "users.json")).ConfigureAwait(false);
+        var json = await File.ReadAllTextAsync(Get("users", "users.json")).ConfigureAwait(false);
         authentication = NtlmServer.CreateFactory(FileCredentials.Parse(json), serverName);
     }
     else
@@ -191,22 +191,22 @@ internal sealed record UserEntry(
 
 internal sealed class FileCredentials : ICredentialLookup
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
     private readonly Dictionary<(string Domain, string User), byte[]> keys = [];
 
     private FileCredentials(IEnumerable<UserEntry?> users)
     {
         foreach (var entry in users)
         {
-            string domain = entry?.Domain ?? string.Empty;
-            string username = entry?.Username ?? string.Empty;
+            var domain = entry?.Domain ?? string.Empty;
+            var username = entry?.Username ?? string.Empty;
             var identity = CaseFold(domain, username);
             if (!keys.ContainsKey(identity))
                 keys.Add(identity, NtlmServer.ComputeResponseKey(entry?.Password ?? string.Empty, username, domain));
         }
     }
 
-    public static FileCredentials Parse(string json) => new(JsonSerializer.Deserialize<UserEntry?[]>(json, JsonOptions) ?? []);
+    public static FileCredentials Parse(string json) => new FileCredentials(JsonSerializer.Deserialize<UserEntry?[]>(json, JsonOptions) ?? []);
 
     public ValueTask<ReadOnlyMemory<byte>?> LookupNtOwfV2Async(string domain, string user, CancellationToken cancellationToken)
     {

@@ -33,7 +33,7 @@ public static class KerberosAuthentication
                 throw new LogonFailedException();
             }
 
-            byte[] sessionKey = result.SessionKey;
+            var sessionKey = result.SessionKey;
             // Apply SMB's 128-bit GSS session key rule to the negotiated mutual context.
             if (result.MutualAuthentication && sessionKey.Length > 16)
             {

@@ -66,7 +66,7 @@ public sealed class KerberosService
     {
         ArgumentNullException.ThrowIfNull(keytab);
         this.keytab = keytab;
-        this.options = options ?? new();
+        this.options = options ?? new KerberosServiceOptions();
         if (this.options.KeytabPrincipal is not null)
             keytabPrincipal = PrincipalName.Parse(this.options.KeytabPrincipal).Name;
         skew = this.options.MaxClockSkew == TimeSpan.Zero ? TimeSpan.FromMinutes(5) : this.options.MaxClockSkew;
@@ -87,7 +87,7 @@ public sealed class KerberosService
         ApplicationRequest request;
         try
         {
-            ReadOnlyMemory<byte> mechanismToken = token;
+            var mechanismToken = token;
             try
             {
                 var (initial, response) = Spnego.Decode(token);
@@ -113,8 +113,8 @@ public sealed class KerberosService
 
     private KerberosAcceptance Verify(ApplicationRequest request, bool completeMutualAuthentication, IPAddress? clientAddress)
     {
-        Ticket envelope = request.Ticket;
-        (EncryptionKey serviceKey, _) = keytab.GetEncryptionKey(keytabPrincipal ?? envelope.Service,
+        var envelope = request.Ticket;
+        (var serviceKey, _) = keytab.GetEncryptionKey(keytabPrincipal ?? envelope.Service,
             envelope.Realm, envelope.EncryptedPart.KeyVersion, envelope.EncryptedPart.Type);
 
         EncryptionKey? sessionKey = null;
@@ -122,13 +122,13 @@ public sealed class KerberosService
         EncryptionKey? acceptorSubkey = null;
         try
         {
-            EncryptedTicketPart ticket = envelope.Decrypt(serviceKey);
+            var ticket = envelope.Decrypt(serviceKey);
             sessionKey = ticket.Key;
-            DateTimeOffset now = options.TimeProvider.GetUtcNow();
+            var now = options.TimeProvider.GetUtcNow();
             envelope.ValidateLifetime(ticket.StartTime, ticket.EndTime, ticket.Flags, skew, now);
 
-            IPAddress? address = options.ClientAddress ?? clientAddress;
-            HostAddress? host = address is null ? null : HostAddress.FromIpAddress(address);
+            var address = options.ClientAddress ?? clientAddress;
+            var host = address is null ? null : HostAddress.FromIpAddress(address);
             if ((ticket.Addresses.Count > 0 && (host is null || !ticket.Addresses.Any(host.Matches))) ||
                 (options.RequireHostAddress && ticket.Addresses.Count == 0))
                 throw new KerberosException(KerberosErrorCode.BadAddress, "The client address does not match the service ticket.");
@@ -136,7 +136,7 @@ public sealed class KerberosService
             var authenticator = request.DecryptAuthenticator(ticket.Key);
             subkey = authenticator.Subkey;
             ValidateClientPrincipal(ticket.Client, authenticator.Client);
-            DateTimeOffset presented = authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
+            var presented = authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
             if ((presented - now).Duration() > skew)
                 throw new KerberosException(KerberosErrorCode.ClockSkew, "Clock skew between the service and the client is too large.");
 
@@ -161,7 +161,7 @@ public sealed class KerberosService
                 }
             }
 
-            EncryptionKey selected = subkey is { Value.Length: > 0 } ? subkey : ticket.Key;
+            var selected = subkey is { Value.Length: > 0 } ? subkey : ticket.Key;
             byte[]? mechanismReply = null;
             if (completeMutualAuthentication && request.Options.IsSet(KerberosIana.FlagIndex.APOptionMutualRequired))
             {
@@ -169,23 +169,23 @@ public sealed class KerberosService
                 mechanismReply = CreateApplicationReply(authenticator, ticket.Key, acceptorSubkey);
                 selected = acceptorSubkey;
             }
-            byte[] response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid, mechanismReply).Encode();
+            var response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid, mechanismReply).Encode();
             var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm)
             {
                 Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime
             };
             if (pac is not null)
                 credentials.ApplyActiveDirectory(pac.Logon);
-            return new(authenticator.Client.ToString(), authenticator.Realm, selected.Value.ToArray(), response,
+            return new KerberosAcceptance(authenticator.Client.ToString(), authenticator.Realm, selected.Value.ToArray(), response,
                 pac?.GroupSids ?? [], ticket.EndTime)
             {
                 Credentials = credentials,
                 Pac = pac,
                 MutualAuthentication = mechanismReply is not null,
-                Ticket = new(envelope.Version, envelope.Realm, envelope.Service, ticket.ClientRealm, ticket.Client,
+                Ticket = new KerberosTicketMetadata(envelope.Version, envelope.Realm, envelope.Service, ticket.ClientRealm, ticket.Client,
                     ticket.Flags, ticket.Transited, ticket.AuthTime, ticket.StartTime, ticket.EndTime, ticket.RenewUntil,
                     ticket.Addresses, Array.AsReadOnly(ticket.AuthorizationData.Select(static entry => entry.Type).ToArray())),
-                Authenticator = new(authenticator.Version, authenticator.Realm, authenticator.Client, authenticator.Time,
+                Authenticator = new KerberosAuthenticatorMetadata(authenticator.Version, authenticator.Realm, authenticator.Client, authenticator.Time,
                     authenticator.Microseconds, authenticator.SequenceNumber, authenticator.Checksum?.Type, subkey?.Type,
                     authenticator.HasAuthorizationData,
                     Array.AsReadOnly(authenticator.AuthorizationData.Select(static entry => entry.Type).ToArray()))
@@ -210,7 +210,7 @@ public sealed class KerberosService
     private static byte[] CreateApplicationReply(KerberosAuthenticator authenticator, EncryptionKey ticketKey,
         EncryptionKey acceptorSubkey)
     {
-        byte[] plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds)
+        var plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds)
         {
             Subkey = acceptorSubkey,
             SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30)

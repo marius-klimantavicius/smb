@@ -25,17 +25,17 @@ internal static class ClientFileWire
 
     internal static byte[] Create(string name, uint access, uint attributes, uint sharing, uint disposition, uint options) =>
         ClientRequestWire.EncodeCreate(
-            new(0, 0, 2, 0, access, attributes, sharing, disposition, options, 0, 0, 0, 0, name, default), null);
+            new ClientCreateRequest(0, 0, 2, 0, access, attributes, sharing, disposition, options, 0, 0, 0, 0, name, default), null);
 
     internal static (WireId Id, SmbFileStat Stat) Opened(string name, ReadOnlyMemory<byte> body)
     {
-        ClientCreateResponse response = ClientResponseWire.DecodeCreate(body);
+        var response = ClientResponseWire.DecodeCreate(body);
         return (response.FileId, response.Metadata.Stat(SmbPath.Base(name)));
     }
 
     internal static byte[] WithId(ushort structure, int length, int fileIdOffset, WireId id)
     {
-        byte[] packet = Request(structure, length);
+        var packet = Request(structure, length);
         ((ReadOnlySpan<byte>)id).CopyTo(packet.Body()[fileIdOffset..]);
         return packet;
     }
@@ -52,7 +52,7 @@ internal static class ClientFileWire
         SmbFileStat.TimestampZone? zone = null;
         while (true)
         {
-            ClientDirectoryInformation entry = DecodeDirectoryEntry(entries);
+            var entry = DecodeDirectoryEntry(entries);
             if (entry.Name is not ("." or ".."))
             {
                 // Verify the zone once per page. The next response captures the current zone again.
@@ -73,21 +73,21 @@ internal static class ClientFileWire
     {
         const string format = "query directory response";
         ClientMetadataWire.Need(entry, FileDirInfoMinSize, format);
-        uint nameLength = U32(entry[60..]);
+        var nameLength = U32(entry[60..]);
         if (nameLength > entry.Length - FileDirInfoMinSize)
             throw Broken(format);
 
-        var metadata = new ClientFileMetadata(new(U64(entry[8..])), new(U64(entry[16..])),
-            new(U64(entry[24..])), new(U64(entry[32..])), (long)U64(entry[48..]), (long)U64(entry[40..]),
+        var metadata = new ClientFileMetadata(new ClientFiletime(U64(entry[8..])), new ClientFiletime(U64(entry[16..])),
+            new ClientFiletime(U64(entry[24..])), new ClientFiletime(U64(entry[32..])), (long)U64(entry[48..]), (long)U64(entry[40..]),
             U32(entry[56..]));
-        return new(U32(entry), U32(entry[4..]), nameLength, Utf16(entry.Slice(FileDirInfoMinSize, (int)nameLength)), metadata);
+        return new ClientDirectoryInformation(U32(entry), U32(entry[4..]), nameLength, Utf16(entry.Slice(FileDirInfoMinSize, (int)nameLength)), metadata);
     }
 
     internal static byte[] EncodeSymlink(string substitute, string print, bool relative)
     {
-        byte[] target = Utf16(substitute);
-        byte[] printed = Utf16(print);
-        byte[] buffer = new byte[20 + target.Length + printed.Length];
+        var target = Utf16(substitute);
+        var printed = Utf16(print);
+        var buffer = new byte[20 + target.Length + printed.Length];
         Put32(buffer, ClientErrorWire.SymlinkTag);
         Put16(buffer.AsSpan(4), checked((ushort)(buffer.Length - 8)));
         Put16(buffer.AsSpan(10), (ushort)target.Length);
@@ -112,12 +112,12 @@ internal static class ClientFileWire
 
     internal static string ResolveSymlinkError(string path, ReadOnlySpan<byte> buffer)
     {
-        ClientSymbolicLinkError error = ClientErrorWire.DecodeSymbolicLinkError(buffer);
-        (string parsed, string unparsed) = error.SplitPath(path);
+        var error = ClientErrorWire.DecodeSymbolicLinkError(buffer);
+        (var parsed, var unparsed) = error.SplitPath(path);
         if (parsed.Length == 0 && unparsed.Length == 0)
             throw Broken("symbolic link error response");
 
-        string target = DisplayTarget(error.Names.SubstituteName);
+        var target = DisplayTarget(error.Names.SubstituteName);
         return (error.Names.Flags & 1) != 0
             ? SmbPath.Dir(parsed) + target + unparsed
             : target + unparsed;

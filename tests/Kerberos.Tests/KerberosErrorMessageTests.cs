@@ -7,7 +7,7 @@ internal static class KerberosErrorMessageTests
         var fixtures = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "krb-errors.txt"))
             .Select(line => line.Split('\t', 3)).ToDictionary(row => row[0]);
         var serverSecond = DateTimeOffset.FromUnixTimeSeconds(1700000000);
-        DateTimeOffset now = serverSecond.AddTicks(1_234_567);
+        var now = serverSecond.AddTicks(1_234_567);
         const string realm = "EXAMPLE.TEST";
         const string text = "拒否 – accès refusé 🔒";
         var service = new PrincipalName(PrincipalNameType.ServiceInstance, "krbtgt/EXAMPLE.TEST");
@@ -24,7 +24,7 @@ internal static class KerberosErrorMessageTests
         var empty = KerberosErrorMessage.Create(service, realm, KerberosErrorCode.Generic, "", new FixedClock(serverSecond));
         Equal("", empty.Text, "empty factory text");
         Check("omitted", empty);
-        KerberosErrorMessage decodedEmpty = Check("empty", empty with
+        var decodedEmpty = Check("empty", empty with
         {
             ClientTime = DateTimeOffset.MinValue,
             ClientMicroseconds = 0,
@@ -38,13 +38,13 @@ internal static class KerberosErrorMessageTests
         Equal(null, decodedEmpty.Text, "omitted empty text");
 
         var clientSecond = serverSecond.AddSeconds(-1);
-        KerberosErrorMessage decodedPopulated = Check("populated", current with
+        var decodedPopulated = Check("populated", current with
         {
             Code = KerberosErrorCode.PreauthenticationRequired,
             ClientTime = clientSecond.AddTicks(6_543_210),
             ClientMicroseconds = 654321,
             ClientRealm = "例.TEST",
-            Client = new(PrincipalNameType.Principal, "用户/α"),
+            Client = new PrincipalName(PrincipalNameType.Principal, "用户/α"),
             Data = [0x30, 0x00]
         });
         Equal(clientSecond, decodedPopulated.ClientTime, "client time at second precision");
@@ -58,10 +58,10 @@ internal static class KerberosErrorMessageTests
 
         KerberosErrorMessage Check(string name, KerberosErrorMessage message)
         {
-            string[] fixture = fixtures[name];
+            var fixture = fixtures[name];
             var expected = Convert.FromHexString(fixture[1]);
             Equal(Convert.ToHexString(expected), Convert.ToHexString(message.Encode()), $"{name} encoding");
-            KerberosException error = message.ToException();
+            var error = message.ToException();
             Equal(fixture[2], error.Message, $"{name} exception message");
             Equal(message.Code, error.Code, $"{name} exception code");
             Equal(true, ReferenceEquals(message, error.ProtocolError), $"{name} exception protocol error");

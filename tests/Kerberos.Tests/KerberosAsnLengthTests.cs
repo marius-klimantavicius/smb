@@ -6,26 +6,26 @@ internal static class KerberosAsnLengthTests
 {
     internal static void Run()
     {
-        bool is32Bit = IntPtr.Size == sizeof(int);
-        string fixture = is32Bit ? "asn1-lengths-32.txt" : "asn1-lengths.txt";
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", fixture);
-        string[] cases = File.ReadAllLines(path);
-        foreach (string line in cases)
+        var is32Bit = IntPtr.Size == sizeof(int);
+        var fixture = is32Bit ? "asn1-lengths-32.txt" : "asn1-lengths.txt";
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", fixture);
+        var cases = File.ReadAllLines(path);
+        foreach (var line in cases)
         {
-            string[] fields = line.Split(' ');
-            string input = fields[1];
-            string expected = fields[2];
+            var fields = line.Split(' ');
+            var input = fields[1];
+            var expected = fields[2];
             switch (fields[0])
             {
                 case "marshal":
-                    long length = long.Parse(input, CultureInfo.InvariantCulture);
+                    var length = long.Parse(input, CultureInfo.InvariantCulture);
                     if (expected == "divide-by-zero")
                         Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes(length));
                     else
                         Equal(expected.ToUpperInvariant(), Convert.ToHexString(KerberosAsn.MarshalLengthBytes(length)));
                     break;
                 case "read":
-                    byte[] encoded = input == "-" ? [] : Convert.FromHexString(input);
+                    var encoded = input == "-" ? [] : Convert.FromHexString(input);
                     if (expected == "truncated")
                         Throws<AsnContentException>(() => KerberosAsn.GetLengthFromAsn(encoded));
                     else
@@ -42,7 +42,7 @@ internal static class KerberosAsnLengthTests
             Throws<ArgumentOutOfRangeException>(() => KerberosAsn.MarshalLengthBytes((long)int.MaxValue + 1));
         }
 
-        byte[] highTag = KerberosAsn.AddApplicationTag([2, 1, 1], 31);
+        var highTag = KerberosAsn.AddApplicationTag([2, 1, 1], 31);
         Equal("7F1F03020101", Convert.ToHexString(highTag));
         Equal(31L, KerberosAsn.GetLengthFromAsn(highTag));
         Equal((3, 1), KerberosAsn.ReadLength(highTag));

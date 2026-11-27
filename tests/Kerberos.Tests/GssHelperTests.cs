@@ -8,17 +8,17 @@ internal static class GssHelperTests
     {
         GssOidName[] names =
         [
-            new(GssOidName.OIDKRB5), new(GssOidName.OIDMSLegacyKRB5), new(GssOidName.OIDSPNEGO), new(GssOidName.OIDGSSIAKerb),
-            default, new("krb5"), new("MSLEGACYKRB5"), new("GSSIAKERB"), new(" KRB5"), new("SPNEGO "),
-            new("1.2.840.113554.1.2.2"), new("unknown")
+            new GssOidName(GssOidName.OIDKRB5), new GssOidName(GssOidName.OIDMSLegacyKRB5), new GssOidName(GssOidName.OIDSPNEGO), new GssOidName(GssOidName.OIDGSSIAKerb),
+            default, new GssOidName("krb5"), new GssOidName("MSLEGACYKRB5"), new GssOidName("GSSIAKERB"), new GssOidName(" KRB5"), new GssOidName("SPNEGO "),
+            new GssOidName("1.2.840.113554.1.2.2"), new GssOidName("unknown")
         ];
         if (default(GssOidName) != new GssOidName(string.Empty) || new GssOidName(null).ToOid() != string.Empty)
             throw new InvalidOperationException("Empty GSS mechanism names must have the default value.");
 
         var actual = new List<string>();
-        foreach (GssOidName name in names)
+        foreach (var name in names)
         {
-            string oid = name.ToOid();
+            var oid = name.ToOid();
             ArgumentNullException.ThrowIfNull(oid);
             actual.Add($"oid\t\"{name.Value}\"\t\"{oid}\"");
         }
@@ -31,10 +31,10 @@ internal static class GssHelperTests
         ];
         actual.Add("masks\t" + string.Join(',', masks.Select(mask => ((uint)mask).ToString(CultureInfo.InvariantCulture))));
 
-        string[] expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "gss-helpers.txt"));
+        var expected = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "gss-helpers.txt"));
         if (expected.Length != actual.Count)
             throw new InvalidOperationException($"GSS helper fixture contains {expected.Length} rows, expected {actual.Count}.");
-        for (int index = 0; index < expected.Length; index++)
+        for (var index = 0; index < expected.Length; index++)
         {
             if (expected[index] != actual[index])
                 throw new InvalidOperationException($"Expected GSS helper row '{expected[index]}', received '{actual[index]}'.");
@@ -45,10 +45,10 @@ internal static class GssHelperTests
     private static void CheckLegacyFlags(List<string> output)
     {
         output.Add(DescribeFlags("zero", default));
-        GssLegacyContextFlags flags = GssLegacyContextFlags.Create();
-        GssLegacyContextFlags separate = GssLegacyContextFlags.Create();
+        var flags = GssLegacyContextFlags.Create();
+        var separate = GssLegacyContextFlags.Create();
         output.Add(DescribeFlags("created", flags));
-        GssLegacyContextFlags copy = flags;
+        var copy = flags;
         copy.Bytes![0] = 0x80;
         copy.BitLength = 31;
         output.Add(DescribeFlags("copy", copy));
@@ -61,7 +61,7 @@ internal static class GssHelperTests
 
     private static string DescribeFlags(string label, GssLegacyContextFlags flags)
     {
-        string data = flags.Bytes is null ? "nil" : Convert.ToHexString(flags.Bytes);
+        var data = flags.Bytes is null ? "nil" : Convert.ToHexString(flags.Bytes);
         ReadOnlySpan<byte> bytes = flags.Bytes;
         var writer = new AsnWriter(AsnEncodingRules.DER);
         writer.WriteBitString(bytes, bytes.Length * 8 - flags.BitLength);

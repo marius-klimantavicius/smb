@@ -23,7 +23,7 @@ internal static class SharedByteRanges
         accounts.Add("TEST", "bob", "secret");
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
             RequireSigning = true
@@ -54,12 +54,12 @@ internal static class SharedByteRanges
         Verify(contender, await contender.CloseAsync(independent));
         Verify(contender, await contender.WriteAsync(contenderId, "IO"u8.ToArray(), offset: 14));
 
-        uint firstTree = owner.TreeId;
+        var firstTree = owner.TreeId;
         Verify(owner, await owner.TreeConnectAsync("share"));
         var otherTreeId = await OpenAsync(owner, "./ranges.txt");
         Verify(owner, await owner.LockAsync(otherTreeId, Exclusive, StatusLockNotGranted, length: 4));
         Verify(owner, await owner.LockAsync(otherTreeId, Exclusive, offset: 8, length: 4));
-        uint secondTree = owner.TreeId;
+        var secondTree = owner.TreeId;
         owner.TreeId = firstTree;
         Verify(owner, await owner.LockAsync(ownerId, StatusRangeNotLocked, (0, 4, Unlock), (8, 4, Unlock), (4, 4, Unlock)));
         Verify(contender, await contender.LockAsync(contenderId, Shared, length: 4));
@@ -103,8 +103,7 @@ internal static class SharedByteRanges
         Verify(peer, await peer.TreeConnectAsync("share"));
     }
 
-    private static async Task<WireId> OpenAsync(Peer peer, string path) =>
-        new(Verify(peer, await peer.SendAsync(CmdCreate, Peer.SharedFileCreateBody(path, FileOpen, requestedOplock: 0))).Body[64..80]);
+    private static async Task<WireId> OpenAsync(Peer peer, string path) => new WireId(Verify(peer, await peer.SendAsync(CmdCreate, Peer.SharedFileCreateBody(path, FileOpen, requestedOplock: 0))).Body[64..80]);
 
     private static Peer.Reply Verify(Peer peer, Peer.Reply reply)
     {

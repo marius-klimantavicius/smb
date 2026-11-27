@@ -11,20 +11,20 @@ internal static class KdcTransportTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var configuration = new KerberosConfiguration
         {
-            Defaults = new() { UdpPreferenceLimit = 1 },
-            Realms = [new("FIXTURE") { Kdcs = [$"127.0.0.1:{port}"] }]
+            Defaults = new KerberosLibraryDefaults { UdpPreferenceLimit = 1 },
+            Realms = [new KerberosRealmConfiguration("FIXTURE") { Kdcs = [$"127.0.0.1:{port}"] }]
         };
         var transport = new KdcTransport(configuration);
-        byte[] request = "fixture request"u8.ToArray();
-        byte[] response = new byte[257 * 1024];
+        var request = "fixture request"u8.ToArray();
+        var response = new byte[257 * 1024];
         new Random(72).NextBytes(response);
         response[0] = 0x32;
 
-        Task fixture = ReplyAsync(listener, request, response, deadline.Token);
-        byte[] result = await transport.ExchangeAsync("FIXTURE", request, deadline.Token);
+        var fixture = ReplyAsync(listener, request, response, deadline.Token);
+        var result = await transport.ExchangeAsync("FIXTURE", request, deadline.Token);
         if (!result.AsSpan().SequenceEqual(response))
             throw new InvalidOperationException("The segmented KDC response was altered.");
         await fixture;
@@ -40,9 +40,9 @@ internal static class KdcTransportTests
         }
         await fixture;
 
-        using UdpClient udp = new(new IPEndPoint(IPAddress.Loopback, port));
-        var udpTransport = new KdcTransport(configuration with { Defaults = new() { UdpPreferenceLimit = 1465 } });
-        byte[] datagram = response[..4096];
+        using UdpClient udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+        var udpTransport = new KdcTransport(configuration with { Defaults = new KerberosLibraryDefaults { UdpPreferenceLimit = 1465 } });
+        var datagram = response[..4096];
         fixture = ReplyUdpAsync(udp, request, datagram, deadline.Token);
         result = await udpTransport.ExchangeAsync("FIXTURE", request, deadline.Token);
         if (!result.AsSpan().SequenceEqual(datagram))
@@ -51,8 +51,8 @@ internal static class KdcTransportTests
 
         if (OperatingSystem.IsLinux())
         {
-            byte[] oversized = new KerberosErrorMessage(KerberosErrorCode.Generic, DateTimeOffset.UtcNow, 0, "FIXTURE",
-                new(PrincipalNameType.ServiceInstance, "krbtgt/FIXTURE")) { Data = new byte[4096] }.Encode();
+            var oversized = new KerberosErrorMessage(KerberosErrorCode.Generic, DateTimeOffset.UtcNow, 0, "FIXTURE",
+                new PrincipalName(PrincipalNameType.ServiceInstance, "krbtgt/FIXTURE")) { Data = new byte[4096] }.Encode();
             fixture = ReplyUdpAsync(udp, request, oversized, deadline.Token);
             result = await udpTransport.ExchangeAsync("FIXTURE", request, deadline.Token);
             if (!result.AsSpan().SequenceEqual(oversized.AsSpan(0, 4096)))
@@ -71,7 +71,7 @@ internal static class KdcTransportTests
 
     private static async Task ReplyUdpAsync(UdpClient listener, byte[] expectedRequest, byte[] response, CancellationToken token)
     {
-        UdpReceiveResult request = await listener.ReceiveAsync(token);
+        var request = await listener.ReceiveAsync(token);
         if (!request.Buffer.AsSpan().SequenceEqual(expectedRequest))
             throw new InvalidOperationException("The UDP request was altered.");
         await listener.SendAsync(response, request.RemoteEndPoint, token);
@@ -79,18 +79,18 @@ internal static class KdcTransportTests
 
     private static async Task ReplyAsync(TcpListener listener, byte[] expectedRequest, byte[] response, CancellationToken token, bool truncate = false)
     {
-        using TcpClient client = await listener.AcceptTcpClientAsync(token);
+        using var client = await listener.AcceptTcpClientAsync(token);
         client.NoDelay = true;
-        NetworkStream stream = client.GetStream();
-        byte[] prefix = new byte[4];
+        var stream = client.GetStream();
+        var prefix = new byte[4];
         await stream.ReadExactlyAsync(prefix, token);
-        byte[] request = new byte[BinaryPrimitives.ReadInt32BigEndian(prefix)];
+        var request = new byte[BinaryPrimitives.ReadInt32BigEndian(prefix)];
         await stream.ReadExactlyAsync(request, token);
         if (!request.AsSpan().SequenceEqual(expectedRequest))
             throw new InvalidOperationException("The request length prefix was malformed.");
 
         BinaryPrimitives.WriteInt32BigEndian(prefix, response.Length);
-        for (int index = 0; index < prefix.Length; index++)
+        for (var index = 0; index < prefix.Length; index++)
         {
             await stream.WriteAsync(prefix.AsMemory(index, 1), token);
             await Task.Delay(8, token);

@@ -4,11 +4,11 @@ internal static class Utf8StringOrder
 {
     internal static int Compare(string left, string right)
     {
-        int prefixLength = left.AsSpan().CommonPrefixLength(right);
+        var prefixLength = left.AsSpan().CommonPrefixLength(right);
         if (prefixLength < left.Length && prefixLength < right.Length)
         {
-            char leftChar = left[prefixLength];
-            char rightChar = right[prefixLength];
+            var leftChar = left[prefixLength];
+            var rightChar = right[prefixLength];
             if (!char.IsSurrogate(leftChar) && !char.IsSurrogate(rightChar))
                 return leftChar - rightChar;
         }
@@ -31,7 +31,7 @@ internal static class Utf8StringOrder
         {
             if (!rightRunes.MoveNext())
                 return 1;
-            int comparison = leftRunes.Current.CompareTo(rightRunes.Current);
+            var comparison = leftRunes.Current.CompareTo(rightRunes.Current);
             if (comparison != 0)
                 return comparison;
         }

@@ -7,15 +7,15 @@ using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 internal static class TgsReferralTests
 {
     private const string ReferralRealm = "REFERRAL.TEST";
-    private static readonly PrincipalName Service = new(PrincipalNameType.Principal, "HTTP/referral.fixture");
+    private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.Principal, "HTTP/referral.fixture");
     private static readonly TimeSpan ReferralDelay = TimeSpan.FromSeconds(37);
-    private static readonly EncryptionKey ReferralKey = new(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
-    private static readonly EncryptionKey ServiceKey = new(EncryptionType.Aes128CtsHmacSha1, "fedcba9876543210"u8.ToArray());
+    private static readonly EncryptionKey ReferralKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
+    private static readonly EncryptionKey ServiceKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "fedcba9876543210"u8.ToArray());
 
     internal static async Task RunAsync(CredentialCache cache)
     {
-        string home = cache.DefaultPrincipal.Realm;
-        var tgt = cache.GetEntry(new(PrincipalNameType.ServiceInstance, $"krbtgt/{home}"))!;
+        var home = cache.DefaultPrincipal.Realm;
+        var tgt = cache.GetEntry(new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{home}"))!;
         var config = KerberosConfiguration.Parse("""
             [libdefaults]
             ticket_lifetime = 1h
@@ -31,13 +31,13 @@ internal static class TgsReferralTests
 
     private static async Task CheckOrdinaryReferralAsync(CredentialCache cache, KerberosConfiguration config, CredentialCacheEntry tgt)
     {
-        DateTimeOffset now = tgt.StartTime.AddMinutes(1);
+        var now = tgt.StartTime.AddMinutes(1);
         var transport = new ReferralTransport(tgt, now);
         using var client = KerberosClient.FromCredentialCache(cache, config,
-            new() { AutoRenewTickets = false, TimeProvider = transport.Clock, Transport = transport });
-        KdcRequest template = client.CreateTgsRequest(Service, client.Realm, renewal: true);
+            new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = transport.Clock, Transport = transport });
+        var template = client.CreateTgsRequest(Service, client.Realm, renewal: true);
         var pacRequest = new PreauthenticationData(PA_PAC_REQUEST, [0x30, 5, 0xa0, 3, 1, 1, 0xff]);
-        KdcRequest source = template with
+        var source = template with
         {
             Body = template.Body with
             {
@@ -53,7 +53,7 @@ internal static class TgsReferralTests
             Preauthentication = [pacRequest]
         };
 
-        KdcExchangeResult exchange = await client.TgsExchangeAsync(source);
+        var exchange = await client.TgsExchangeAsync(source);
         if (transport.Requests is not [var first, var second])
             throw new InvalidOperationException("Expected an ordinary TGS request and one referral request.");
         if (!first.Body.Encode().AsSpan().SequenceEqual(source.Body.Encode()) ||
@@ -81,8 +81,8 @@ internal static class TgsReferralTests
 
         void CompareBody(string name, KdcRequestBody body, uint normalizedNonce)
         {
-            TimeSpan offset = epoch - now;
-            byte[] normalized = (body with
+            var offset = epoch - now;
+            var normalized = (body with
             {
                 From = body.From?.Add(offset), Till = body.Till.Add(offset),
                 RenewUntil = body.RenewUntil?.Add(offset), Nonce = normalizedNonce
@@ -96,11 +96,11 @@ internal static class TgsReferralTests
     {
         var transport = new ReferralTransport(tgt, tgt.StartTime.AddMinutes(1));
         using var client = KerberosClient.FromCredentialCache(cache, config,
-            new() { AutoRenewTickets = false, TimeProvider = transport.Clock, Transport = transport });
+            new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = transport.Clock, Transport = transport });
         var verifyingTicket = new Ticket(5, "VERIFYING.TEST",
-            new(PrincipalNameType.ServiceInstance, "krbtgt/VERIFYING.TEST"), new(ReferralKey.Type, 1, [4, 5, 6]));
+            new PrincipalName(PrincipalNameType.ServiceInstance, "krbtgt/VERIFYING.TEST"), new EncryptedData(ReferralKey.Type, 1, [4, 5, 6]));
 
-        KerberosServiceTicket result = await client.GetUserToUserTicketAsync(Service.ToString(), verifyingTicket);
+        var result = await client.GetUserToUserTicketAsync(Service.ToString(), verifyingTicket);
         if (transport.Requests is not [var first, var second] ||
             first.Body.AdditionalTickets is not [var sent] || !sent.Encode().AsSpan().SequenceEqual(verifyingTicket.Encode()) ||
             !first.Body.Options.IsSet(EncTktInSkey) ||
@@ -118,25 +118,25 @@ internal static class TgsReferralTests
 
     private sealed class ReferralTransport(CredentialCacheEntry tgt, DateTimeOffset now) : IKdcTransport
     {
-        internal ManualClock Clock { get; } = new(now);
+        internal ManualClock Clock { get; } = new ManualClock(now);
         internal List<KdcRequest> Requests { get; } = [];
         internal byte[] LastReply { get; private set; } = [];
 
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bool first = Requests.Count == 0;
-            string home = tgt.Client.Realm;
-            KdcRequest request = KdcRequest.Decode(encoded);
+            var first = Requests.Count == 0;
+            var home = tgt.Client.Realm;
+            var request = KdcRequest.Decode(encoded);
             if (Requests.Count >= 2 || request.Type != KdcRequestType.TicketGranting ||
                 realm != (first ? home : ReferralRealm) || request.Body.Realm != realm ||
                 request.Preauthentication.FirstOrDefault() is not { Type: PA_TGS_REQ } pa)
                 throw new InvalidOperationException("Unexpected request to the TGS referral fixture.");
 
-            var referral = new Ticket(5, home, new(PrincipalNameType.ServiceInstance, $"krbtgt/{ReferralRealm}"),
-                new(ReferralKey.Type, 1, [1, 2, 3]));
-            EncryptionKey requestKey = first ? tgt.SessionKey : ReferralKey;
-            ApplicationRequest ap = ApplicationRequest.Decode(pa.Value);
+            var referral = new Ticket(5, home, new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{ReferralRealm}"),
+                new EncryptedData(ReferralKey.Type, 1, [1, 2, 3]));
+            var requestKey = first ? tgt.SessionKey : ReferralKey;
+            var ap = ApplicationRequest.Decode(pa.Value);
             var authenticator = KerberosAuthenticator.Decode(KerberosCryptography.Decrypt(ap.Authenticator, requestKey, 7));
             if (!ap.Ticket.Encode().AsSpan().SequenceEqual(first ? tgt.Ticket : referral.Encode()) ||
                 !authenticator.Client.Matches(tgt.Client.Principal) || authenticator.Realm != home ||
@@ -145,13 +145,13 @@ internal static class TgsReferralTests
                 throw new InvalidOperationException("The TGS request did not authenticate the transmitted body with the expected ticket.");
 
             Requests.Add(request);
-            var issued = first ? referral : new Ticket(5, realm, Service, new(ServiceKey.Type, 1, [7, 8, 9]));
-            DateTimeOffset authTime = Clock.Now.AddSeconds(-1);
+            var issued = first ? referral : new Ticket(5, realm, Service, new EncryptedData(ServiceKey.Type, 1, [7, 8, 9]));
+            var authTime = Clock.Now.AddSeconds(-1);
             var part = new KdcReplyPart(first ? ReferralKey : ServiceKey, request.Body.Nonce, default, authTime,
                 authTime.AddHours(1), realm, issued.Service)
             {
                 ApplicationTag = 26,
-                Preauthentication = [new(16500, [first ? (byte)1 : (byte)2])]
+                Preauthentication = [new PreauthenticationData(16500, [first ? (byte)1 : (byte)2])]
             };
             var reply = new KdcReply(request.Type, home, tgt.Client.Principal, issued,
                 KerberosCryptography.Encrypt(part.Encode(), requestKey, 8));

@@ -5,13 +5,12 @@ using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
 using static System.Buffers.Binary.BinaryPrimitives;
-using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 
 internal static class MultiProtocolFiles
 {
     private const string WindowsOffer = "\u0002NT LM 0.12\0\u0002SMB 2.002\0\u0002SMB 2.???\0";
-    private static readonly WireId NoFile = new(Convert.FromHexString("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"));
+    private static readonly WireId NoFile = new WireId(Convert.FromHexString("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"));
 
     public static async Task RunAsync()
     {
@@ -22,7 +21,7 @@ internal static class MultiProtocolFiles
         var authentication = NtlmServer.CreateFactory(accounts, "FILESRV");
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = shares,
             Authentication = authentication,
             RequireSigning = true
@@ -48,7 +47,7 @@ internal static class MultiProtocolFiles
 
         await using var encrypted = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = shares,
             Authentication = authentication,
             RequireEncryption = true
@@ -103,10 +102,10 @@ internal static class MultiProtocolFiles
         CheckSigned(peer, await peer.TreeConnectAsync("share"), "connect disk tree");
 
         const string name = "redirector.bin";
-        byte[] create = Peer.CreateBody(name, FileCreate);
+        var create = Peer.CreateBody(name, FileCreate);
         WriteUInt32LittleEndian(create.AsSpan(24), 0x4000_0000); // GENERIC_WRITE
         await peer.SendAsync(CmdCreate, create, signed: false, expectedStatus: StatusAccessDenied);
-        string backingFile = Path.Combine(root, name);
+        var backingFile = Path.Combine(root, name);
         Check(!File.Exists(backingFile), "unsigned create left no file");
         var created = await peer.SendAsync(CmdCreate, create);
         CheckSigned(peer, created, "exclusive create with write access");
@@ -122,7 +121,7 @@ internal static class MultiProtocolFiles
         var reopened = await peer.CreateAsync(name, FileOpen);
         CheckSigned(peer, reopened, "reopen");
         file = new WireId(reopened.Body[64..80]);
-        byte[] query = new byte[40];
+        var query = new byte[40];
         WriteUInt16LittleEndian(query, 41);
         query[2] = InfoFile;
         query[3] = FileNetworkOpenInformation;

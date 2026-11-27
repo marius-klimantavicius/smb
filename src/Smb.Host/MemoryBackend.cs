@@ -7,8 +7,8 @@ namespace Smb.Host;
 
 internal sealed class MemoryBackend : IBackend, IRemover
 {
-    private readonly SemaphoreSlim gate = new(1, 1);
-    private readonly Node root = new("", true);
+    private readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
+    private readonly Node root = new Node("", true);
 
     private Lease Acquire(CancellationToken cancellationToken)
     {
@@ -25,7 +25,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
     {
         using var lease = Acquire(cancellationToken);
         var (parent, name) = ResolveParent(options.Path);
-        Node? node = name.Length == 0 ? root : parent.Children.GetValueOrDefault(name);
+        var node = name.Length == 0 ? root : parent.Children.GetValueOrDefault(name);
         var disposition = (CreateDisposition)options.Disposition;
         if (!options.CreateDir && disposition == CreateDisposition.Create && node is not null)
             throw new ObjectNameCollisionException(options.Path);
@@ -68,8 +68,8 @@ internal sealed class MemoryBackend : IBackend, IRemover
             }
             names.Add(part);
         }
-        Node parent = root;
-        for (int index = 0; index < names.Count - 1; index++)
+        var parent = root;
+        for (var index = 0; index < names.Count - 1; index++)
         {
             if (!parent.Children.TryGetValue(names[index], out var next) || !next.IsDirectory)
                 throw new DirectoryNotFoundException(path);
@@ -82,12 +82,13 @@ internal sealed class MemoryBackend : IBackend, IRemover
     {
         public string Name { get; set; } = name;
         public bool IsDirectory { get; } = isDirectory;
-        public Dictionary<string, Node> Children { get; } = new(StringComparer.Ordinal);
-        public SparseFile Data { get; } = new();
+        public Dictionary<string, Node> Children { get; } = new Dictionary<string, Node>(StringComparer.Ordinal);
+        public SparseFile Data { get; } = new SparseFile();
         public DateTimeOffset Time { get; set; } = DateTimeOffset.Now;
         public FiletimeTimestamp? Timestamp { get; set; }
 
-        public FileInfo Stat() => new(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time)
+        public FileInfo Stat() =>
+            new FileInfo(Name, Data.Length, IsDirectory, 0, Time, Time, Time, Time)
         {
             CreationTimestamp = Timestamp,
             LastAccessTimestamp = Timestamp,
@@ -108,12 +109,12 @@ internal sealed class MemoryBackend : IBackend, IRemover
             if (offset >= Length)
                 return 0;
 
-            int length = (int)Math.Min(buffer.Length, Length - offset);
-            Span<byte> remaining = buffer[..length];
+            var length = (int)Math.Min(buffer.Length, Length - offset);
+            var remaining = buffer[..length];
             while (!remaining.IsEmpty)
             {
-                int pageOffset = (int)(offset % PageSize);
-                int count = Math.Min(remaining.Length, PageSize - pageOffset);
+                var pageOffset = (int)(offset % PageSize);
+                var count = Math.Min(remaining.Length, PageSize - pageOffset);
                 if (pages is not null && pages.TryGetValue(offset / PageSize, out var page))
                     page.AsSpan(pageOffset, count).CopyTo(remaining);
                 else
@@ -133,9 +134,9 @@ internal sealed class MemoryBackend : IBackend, IRemover
 
             while (!buffer.IsEmpty)
             {
-                long number = offset / PageSize;
-                int pageOffset = (int)(offset % PageSize);
-                int count = Math.Min(buffer.Length, PageSize - pageOffset);
+                var number = offset / PageSize;
+                var pageOffset = (int)(offset % PageSize);
+                var count = Math.Min(buffer.Length, PageSize - pageOffset);
                 pages ??= [];
                 if (!pages.TryGetValue(number, out var page))
                     pages.Add(number, page = new byte[PageSize]);
@@ -159,8 +160,8 @@ internal sealed class MemoryBackend : IBackend, IRemover
             }
             else if (pages is not null)
             {
-                long firstRemoved = length / PageSize;
-                int finalCount = (int)(length % PageSize);
+                var firstRemoved = length / PageSize;
+                var finalCount = (int)(length % PageSize);
                 if (finalCount != 0)
                 {
                     if (pages.TryGetValue(firstRemoved, out var last))
@@ -168,7 +169,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
                     firstRemoved++;
                 }
 
-                foreach (long number in pages.Keys)
+                foreach (var number in pages.Keys)
                 {
                     if (number >= firstRemoved)
                         pages.Remove(number);
@@ -189,8 +190,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
         }
 
         // The Go memory handle returns a nil error even when the offset is past the end.
-        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken) =>
-            new(Read(offset, buffer, cancellationToken), IsEndOfFile: false);
+        public HandleReadResult ReadWithResult(long offset, Span<byte> buffer, CancellationToken cancellationToken) => new HandleReadResult(Read(offset, buffer, cancellationToken), IsEndOfFile: false);
 
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken)
         {
@@ -236,7 +236,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
                 var entries = new List<(byte[] Key, Node Child)>();
                 foreach (var (name, child) in node.Children)
                 {
-                    byte[] key = Encoding.UTF8.GetBytes(name);
+                    var key = Encoding.UTF8.GetBytes(name);
                     if (MatchesGlob(pattern, key))
                         entries.Add((key, child));
                 }

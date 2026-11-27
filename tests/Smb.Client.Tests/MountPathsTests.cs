@@ -12,16 +12,16 @@ internal static partial class ResponseBufferTests
     {
         var (socket, server) = await Peer.OpenPairAsync(token);
         await using var transport = server;
-        string prefix = $@"\\127.0.0.1:{((IPEndPoint)socket.RemoteEndPoint!).Port}\";
+        var prefix = $@"\\127.0.0.1:{((IPEndPoint)socket.RemoteEndPoint!).Port}\";
         using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
         var dialer = new Dialer
         {
             Initiator = initiator,
             Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }
         };
-        Task<SmbSession> dialing = dialer.DialAsync(socket, token);
+        var dialing = dialer.DialAsync(socket, token);
         await Peer.CompleteHandshakeAsync(server, token);
-        await using SmbSession session = await dialing;
+        await using var session = await dialing;
 
         const string unicode = "Café-漢😀";
         const string qualified = @"\\FiLeSrV\fixture";
@@ -46,14 +46,14 @@ internal static partial class ResponseBufferTests
             ("Cafe\u0301-漢😀", true, prefix + "Cafe\u0301-漢😀", StatusBadNetworkName)
         ];
         const string invalidName = @"mount path must be a valid share name (\\<server>\<share>)";
-        bool previous = SmbPath.NormalizePaths;
+        var previous = SmbPath.NormalizePaths;
         uint nextTreeId = 23;
         try
         {
             foreach (var (input, normalize, expectedPath, status) in cases)
             {
                 SmbPath.NormalizePaths = normalize;
-                Task<SmbShare> mounting = session.MountAsync(input, token);
+                var mounting = session.MountAsync(input, token);
                 if (status is null)
                 {
                     try
@@ -67,7 +67,7 @@ internal static partial class ResponseBufferTests
                     continue;
                 }
 
-                Message request = await Peer.ReceiveAsync(server, CmdTreeConnect, token);
+                var request = await Peer.ReceiveAsync(server, CmdTreeConnect, token);
                 var fields = new TreeConnectRequest();
                 fields.Parse(request.Packet);
                 if (request.Header.TreeId != 0 || fields.Flags != 0 || U16(request.Body.Span[4..]) != HeaderSize + 8 ||
@@ -86,23 +86,23 @@ internal static partial class ResponseBufferTests
                     continue;
                 }
 
-                uint treeId = nextTreeId++;
+                var treeId = nextTreeId++;
                 var reply = new TreeConnectResponse { ShareType = ShareTypeDisk };
                 await Peer.RespondAsync(server, request, Peer.EncodeBody(reply.Append), token, treeId: treeId);
-                SmbShare share = await mounting;
+                var share = await mounting;
                 if (share.Path != expectedPath)
                     throw new InvalidOperationException($"Expected the mounted tree path '{expectedPath}', got '{share.Path}'.");
 
-                Task unmounting = share.UnmountAsync(token);
-                Message disconnect = await Peer.ReceiveAsync(server, CmdTreeDisconnect, token);
+                var unmounting = share.UnmountAsync(token);
+                var disconnect = await Peer.ReceiveAsync(server, CmdTreeDisconnect, token);
                 if (disconnect.Header.TreeId != treeId || disconnect.Header.SessionId != request.Header.SessionId)
                     throw new InvalidOperationException($"Expected TREE_DISCONNECT for '{expectedPath}'.");
                 await Peer.RespondAsync(server, disconnect, ClientRequestWire.EncodeEmpty(CmdTreeDisconnect), token);
                 await unmounting;
             }
 
-            Task logoff = session.LogoffAsync(token);
-            Message requestLogoff = await Peer.ReceiveAsync(server, CmdLogoff, token);
+            var logoff = session.LogoffAsync(token);
+            var requestLogoff = await Peer.ReceiveAsync(server, CmdLogoff, token);
             await Peer.RespondAsync(server, requestLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), token);
             await logoff;
         }

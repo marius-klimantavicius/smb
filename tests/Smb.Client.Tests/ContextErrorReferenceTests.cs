@@ -11,9 +11,9 @@ internal static class ContextErrorReferenceTests
     {
         var observations = new Dictionary<string, Observation>();
         using var canceled = new CancellationTokenSource();
-        SmbSession sessionView = session.WithContext(canceled.Token);
-        SmbShare view = share.WithContext(canceled.Token);
-        await using SmbFile file = await view.OpenAsync(".");
+        var sessionView = session.WithContext(canceled.Token);
+        var view = share.WithContext(canceled.Token);
+        await using var file = await view.OpenAsync(".");
         canceled.Cancel();
 
         using (var socket = new Socket(SocketType.Stream, ProtocolType.Tcp))
@@ -34,9 +34,9 @@ internal static class ContextErrorReferenceTests
         await CaptureAsync("open", () => view.OpenAsync("aaa"));
         await CaptureAsync("openfile", () => view.OpenFileAsync("aaa", SmbOpenFlags.ReadOnly, 0));
         await CaptureAsync("readdir", () => view.ReadDirectoryAsync("aaa"));
-        SmbReadFileResult readFile = await view.ReadFileWithResultAsync("aaa");
+        var readFile = await view.ReadFileWithResultAsync("aaa");
         Record("readfile", readFile.Data, readFile.Error);
-        SmbReadLinkResult readLink = await view.ReadLinkWithResultAsync("aaa");
+        var readLink = await view.ReadLinkWithResultAsync("aaa");
         Record("readlink", readLink.Target, readLink.Error);
         await CaptureAsync("remove", () => view.RemoveAsync("aaa"));
         await CaptureAsync("removeall", () => view.RemoveAllAsync("aaa"));
@@ -50,16 +50,16 @@ internal static class ContextErrorReferenceTests
 
         // Result-returning overloads expose the counts and nil/empty shapes that Go returns alongside errors.
         await CaptureAsync("fchmod", () => file.ChmodAsync(0));
-        SmbReadResult read = await file.ReadWithResultAsync(new byte[10]);
+        var read = await file.ReadWithResultAsync(new byte[10]);
         Record("fread", read.BytesRead, read.Error);
-        SmbReadResult readAt = await file.ReadAtWithResultAsync(new byte[10], 0);
+        var readAt = await file.ReadAtWithResultAsync(new byte[10], 0);
         Record("freadat", readAt.BytesRead, readAt.Error);
         using var source = new MemoryStream("aaa"u8.ToArray());
-        SmbCopyResult readFrom = await file.ReadFromWithResultAsync(source);
+        var readFrom = await file.ReadFromWithResultAsync(source);
         Record("freadfrom", readFrom.BytesCopied, readFrom.Error);
-        SmbDirectoryReadResult<SmbFileStat> entries = await file.ReadDirectoryWithResultAsync(-1);
+        var entries = await file.ReadDirectoryWithResultAsync(-1);
         Record("freaddir", entries.Entries, entries.Error);
-        SmbDirectoryReadResult<string> names = await file.ReadDirectoryNamesWithResultAsync(-1);
+        var names = await file.ReadDirectoryNamesWithResultAsync(-1);
         Record("freaddirnames", names.Entries, names.Error);
         var (position, seekError) = await file.SeekWithResultAsync(1, SeekOrigin.End);
         Record("fseek", position, seekError);
@@ -68,17 +68,17 @@ internal static class ContextErrorReferenceTests
         await CaptureAsync("fsync", () => file.FlushAsync());
         await CaptureAsync("ftruncate", () => file.TruncateAsync(1));
         Record("rewind1", await file.SeekAsync(0, SeekOrigin.Begin));
-        SmbWriteResult write = await file.WriteWithResultAsync("aa"u8.ToArray());
+        var write = await file.WriteWithResultAsync("aa"u8.ToArray());
         Record("fwrite", write.BytesWritten, write.Error);
-        SmbWriteResult writeAt = await file.WriteAtWithResultAsync("aa"u8.ToArray(), 0);
+        var writeAt = await file.WriteAtWithResultAsync("aa"u8.ToArray(), 0);
         Record("fwriteat", writeAt.BytesWritten, writeAt.Error);
         Record("rewind2", await file.SeekAsync(0, SeekOrigin.Begin));
-        SmbWriteResult writeString = await file.WriteStringWithResultAsync("aa");
+        var writeString = await file.WriteStringWithResultAsync("aa");
         Record("fwritestring", writeString.BytesWritten, writeString.Error);
         Record("rewind3", await file.SeekAsync(0, SeekOrigin.Begin));
         using var destination = new MemoryStream();
         destination.Write("aaa"u8);
-        SmbCopyResult writeTo = await file.WriteToWithResultAsync(destination);
+        var writeTo = await file.WriteToWithResultAsync(destination);
         Record("fwriteto", writeTo.BytesCopied, writeTo.Error);
 
         return observations;
@@ -107,7 +107,7 @@ internal static class ContextErrorReferenceTests
                 _ => (error.GetType().Name, null, null, null, error)
             };
             var context = cause as SmbContextException;
-            observations.Add(call, new(value, wrapper, operation, path, newPath,
+            observations.Add(call, new Observation(value, wrapper, operation, path, newPath,
                 ReferenceEquals(context?.Cause, SmbContextException.Canceled), context?.IsTimeout ?? false, error?.Message));
         }
     }

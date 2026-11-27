@@ -1,5 +1,4 @@
 using Smb.Wire;
-using static Smb.Client.ClientMetadataWire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
@@ -9,8 +8,8 @@ internal static class ClientResponseWire
 {
     internal static byte[] EncodeEmpty(ushort command)
     {
-        ushort size = command == CmdSetInfo ? (ushort)2 : (ushort)4;
-        byte[] packet = Request(size, size);
+        var size = command == CmdSetInfo ? (ushort)2 : (ushort)4;
+        var packet = Request(size, size);
         Header.Create(command).EncodeAt(packet);
         return packet;
     }
@@ -29,7 +28,7 @@ internal static class ClientResponseWire
 
     internal static void DecodeEmpty(ushort command, ReadOnlySpan<byte> body)
     {
-        string format = command switch
+        var format = command switch
         {
             CmdLogoff => "logoff response",
             CmdTreeDisconnect => "tree disconnect response",
@@ -37,22 +36,22 @@ internal static class ClientResponseWire
             CmdSetInfo => "set info response",
             _ => throw new ArgumentOutOfRangeException(nameof(command))
         };
-        ushort size = command == CmdSetInfo ? (ushort)2 : (ushort)4;
+        var size = command == CmdSetInfo ? (ushort)2 : (ushort)4;
         Check(body, size, size, format);
     }
 
     internal static ClientNegotiateResponse DecodeNegotiate(ReadOnlyMemory<byte> body)
     {
         const string format = "negotiate response";
-        ReadOnlySpan<byte> bytes = body.Span;
+        var bytes = body.Span;
         Check(bytes, 64, 65, format);
-        ushort securityOffset = U16(bytes[56..]);
-        ushort securityLength = U16(bytes[58..]);
-        ReadOnlyMemory<byte> securityBuffer = Buffer(body, securityOffset, securityLength, 64, format);
+        var securityOffset = U16(bytes[56..]);
+        var securityLength = U16(bytes[58..]);
+        var securityBuffer = Buffer(body, securityOffset, securityLength, 64, format);
 
-        ushort dialect = U16(bytes[4..]);
-        uint offset = U32(bytes[60..]);
-        ushort count = U16(bytes[6..]);
+        var dialect = U16(bytes[4..]);
+        var offset = U32(bytes[60..]);
+        var count = U16(bytes[6..]);
         ReadOnlyMemory<byte> contexts = default;
         if (dialect == DialectSMB311)
         {
@@ -63,21 +62,21 @@ internal static class ClientResponseWire
                 contexts = body[((int)offset - HeaderSize)..];
         }
 
-        return new(U16(bytes[2..]), dialect, count, new(bytes[8..24]), U32(bytes[24..]), U32(bytes[28..]),
-            U32(bytes[32..]), U32(bytes[36..]), new(U64(bytes[40..])), new(U64(bytes[48..])),
+        return new ClientNegotiateResponse(U16(bytes[2..]), dialect, count, new WireId(bytes[8..24]), U32(bytes[24..]), U32(bytes[28..]),
+            U32(bytes[32..]), U32(bytes[36..]), new ClientFiletime(U64(bytes[40..])), new ClientFiletime(U64(bytes[48..])),
             securityOffset, securityLength, offset, securityBuffer, contexts);
     }
 
     internal static byte[] EncodeNegotiate(ClientNegotiateResponse fields, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
-        int fixedEnd = 64 + fields.SecurityBuffer.Length;
-        int size = ContextListLength(fixedEnd, contexts);
-        byte[] packet = Request(65, Math.Max(65, size));
-        Span<byte> body = packet.Body();
+        var fixedEnd = 64 + fields.SecurityBuffer.Length;
+        var size = ContextListLength(fixedEnd, contexts);
+        var packet = Request(65, Math.Max(65, size));
+        var body = packet.Body();
         Put16(body[2..], fields.SecurityMode);
         Put16(body[4..], fields.Dialect);
         Put16(body[6..], checked((ushort)(contexts?.Count ?? 0)));
-        WireId guid = fields.ServerGuid;
+        var guid = fields.ServerGuid;
         ((ReadOnlySpan<byte>)guid).CopyTo(body[8..24]);
         Put32(body[24..], fields.Capabilities);
         Put32(body[28..], fields.MaxTransactSize);
@@ -95,17 +94,17 @@ internal static class ClientResponseWire
     internal static ClientSessionSetupResponse DecodeSessionSetup(ReadOnlyMemory<byte> body)
     {
         const string format = "session setup response";
-        ReadOnlySpan<byte> bytes = body.Span;
+        var bytes = body.Span;
         Check(bytes, 8, 9, format);
-        ushort offset = U16(bytes[4..]);
-        ushort length = U16(bytes[6..]);
-        return new(U16(bytes[2..]), offset, length, Buffer(body, offset, length, 8, format));
+        var offset = U16(bytes[4..]);
+        var length = U16(bytes[6..]);
+        return new ClientSessionSetupResponse(U16(bytes[2..]), offset, length, Buffer(body, offset, length, 8, format));
     }
 
     internal static byte[] EncodeSessionSetup(ushort flags, ReadOnlySpan<byte> token)
     {
-        byte[] packet = Request(9, 8 + Math.Max(1, token.Length));
-        Span<byte> body = packet.Body();
+        var packet = Request(9, 8 + Math.Max(1, token.Length));
+        var body = packet.Body();
         Put16(body[2..], flags);
         if (!token.IsEmpty)
         {
@@ -119,26 +118,26 @@ internal static class ClientResponseWire
     internal static ClientTreeConnectResponse DecodeTreeConnect(ReadOnlySpan<byte> bytes)
     {
         Check(bytes, 16, 16, "tree connect response");
-        return new(bytes[2], U32(bytes[4..]), U32(bytes[8..]), U32(bytes[12..]));
+        return new ClientTreeConnectResponse(bytes[2], U32(bytes[4..]), U32(bytes[8..]), U32(bytes[12..]));
     }
 
     internal static ClientCreateResponse DecodeCreate(ReadOnlyMemory<byte> body)
     {
         const string format = "create response";
-        ReadOnlySpan<byte> bytes = body.Span;
+        var bytes = body.Span;
         Check(bytes, 88, 89, format);
-        uint offset = U32(bytes[80..]);
-        uint length = U32(bytes[84..]);
+        var offset = U32(bytes[80..]);
+        var length = U32(bytes[84..]);
         if ((offset & 7) != 0)
             throw Broken(format);
-        return new(bytes[2], bytes[3], U32(bytes[4..]), DecodeFileMetadata(bytes), new(bytes[64..80]),
+        return new ClientCreateResponse(bytes[2], bytes[3], U32(bytes[4..]), DecodeFileMetadata(bytes), new WireId(bytes[64..80]),
             offset, length, Buffer(body, offset, length, 88, format));
     }
 
     internal static byte[] EncodeCreate(ClientCreateResponse fields, IReadOnlyList<ReadOnlyMemory<byte>>? contexts)
     {
-        int size = ContextListLength(88, contexts);
-        byte[] packet = new byte[HeaderSize + Math.Max(89, size)];
+        var size = ContextListLength(88, contexts);
+        var packet = new byte[HeaderSize + Math.Max(89, size)];
         EncodeCreate(packet.Body(), fields, contexts);
         return packet;
     }
@@ -159,26 +158,26 @@ internal static class ClientResponseWire
     internal static ClientCloseResponse DecodeClose(ReadOnlySpan<byte> bytes)
     {
         Check(bytes, 60, 60, "close response");
-        return new(U16(bytes[2..]), DecodeFileMetadata(bytes));
+        return new ClientCloseResponse(U16(bytes[2..]), DecodeFileMetadata(bytes));
     }
 
     internal static ClientReadResponse DecodeRead(ReadOnlyMemory<byte> body)
     {
         const string format = "read response";
-        ReadOnlySpan<byte> bytes = body.Span;
+        var bytes = body.Span;
         Check(bytes, 16, 17, format);
-        byte offset = bytes[2];
-        uint length = U32(bytes[4..]);
+        var offset = bytes[2];
+        var length = U32(bytes[4..]);
         if ((ulong)offset + length > (ulong)body.Length + HeaderSize)
             throw Broken(format);
-        ReadOnlyMemory<byte> data = offset < HeaderSize + 16 ? default : body.Slice(offset - HeaderSize, (int)length);
-        return new(offset, length, U32(bytes[8..]), data);
+        var data = offset < HeaderSize + 16 ? default : body.Slice(offset - HeaderSize, (int)length);
+        return new ClientReadResponse(offset, length, U32(bytes[8..]), data);
     }
 
     internal static byte[] EncodeRead(uint remaining, ReadOnlySpan<byte> data)
     {
-        byte[] packet = Request(17, 16 + Math.Max(1, data.Length));
-        Span<byte> body = packet.Body();
+        var packet = Request(17, 16 + Math.Max(1, data.Length));
+        var body = packet.Body();
         // The reference writes a body-relative offset of sixteen.
         body[2] = 16;
         Put32(body[4..], (uint)data.Length);
@@ -190,12 +189,12 @@ internal static class ClientResponseWire
     internal static ClientWriteResponse DecodeWrite(ReadOnlySpan<byte> bytes)
     {
         Check(bytes, 16, 17, "write response");
-        return new(U32(bytes[4..]), U32(bytes[8..]), U16(bytes[12..]), U16(bytes[14..]));
+        return new ClientWriteResponse(U32(bytes[4..]), U32(bytes[8..]), U16(bytes[12..]), U16(bytes[14..]));
     }
 
     internal static byte[] EncodeWrite(uint count, uint remaining)
     {
-        byte[] packet = Request(17, 17);
+        var packet = Request(17, 17);
         Put32(packet.Body()[4..], count);
         Put32(packet.Body()[8..], remaining);
         return packet;
@@ -204,13 +203,13 @@ internal static class ClientResponseWire
     internal static ClientIoctlResponse DecodeIoctl(ReadOnlyMemory<byte> body)
     {
         const string format = "ioctl response";
-        ReadOnlySpan<byte> bytes = body.Span;
+        var bytes = body.Span;
         Check(bytes, 48, 49, format);
-        uint inputOffset = U32(bytes[24..]);
-        uint inputCount = U32(bytes[28..]);
-        uint outputOffset = U32(bytes[32..]);
-        uint outputCount = U32(bytes[36..]);
-        return new(U32(bytes[4..]), new(bytes[8..24]), inputOffset, inputCount, outputOffset, outputCount,
+        var inputOffset = U32(bytes[24..]);
+        var inputCount = U32(bytes[28..]);
+        var outputOffset = U32(bytes[32..]);
+        var outputCount = U32(bytes[36..]);
+        return new ClientIoctlResponse(U32(bytes[4..]), new WireId(bytes[8..24]), inputOffset, inputCount, outputOffset, outputCount,
             U32(bytes[40..]), Buffer(body, inputOffset, inputCount, 48, format),
             Buffer(body, outputOffset, outputCount, 48, format));
     }
@@ -218,9 +217,9 @@ internal static class ClientResponseWire
     internal static byte[] EncodeIoctl(uint control, WireId fileId, uint flags,
         ReadOnlyMemory<byte>? input, ReadOnlyMemory<byte>? output)
     {
-        int size = (input?.Length ?? 0) + (output?.Length ?? 0);
-        byte[] packet = ClientFileWire.WithId(49, 48 + (input is null && output is null ? 1 : size), 8, fileId);
-        Span<byte> body = packet.Body();
+        var size = (input?.Length ?? 0) + (output?.Length ?? 0);
+        var packet = ClientFileWire.WithId(49, 48 + (input is null && output is null ? 1 : size), 8, fileId);
+        var body = packet.Body();
         Put32(body[4..], control);
         Put32(body[40..], flags);
         if (input is { } sent)
@@ -242,7 +241,7 @@ internal static class ClientResponseWire
 
     internal static byte[] EncodeInfo(ReadOnlyMemory<byte>? output)
     {
-        byte[] packet = Request(9, 8 + (output?.Length ?? 1));
+        var packet = Request(9, 8 + (output?.Length ?? 1));
         if (output is { } data)
         {
             Put16(packet.Body()[2..], HeaderSize + 8);
@@ -252,9 +251,7 @@ internal static class ClientResponseWire
         return packet;
     }
 
-    private static ClientFileMetadata DecodeFileMetadata(ReadOnlySpan<byte> bytes) =>
-        new(new(U64(bytes[8..])), new(U64(bytes[16..])), new(U64(bytes[24..])), new(U64(bytes[32..])),
-            (long)U64(bytes[40..]), (long)U64(bytes[48..]), U32(bytes[56..]));
+    private static ClientFileMetadata DecodeFileMetadata(ReadOnlySpan<byte> bytes) => new ClientFileMetadata(new ClientFiletime(U64(bytes[8..])), new ClientFiletime(U64(bytes[16..])), new ClientFiletime(U64(bytes[24..])), new ClientFiletime(U64(bytes[32..])), (long)U64(bytes[40..]), (long)U64(bytes[48..]), U32(bytes[56..]));
 
     private static void EncodeFileMetadata(Span<byte> bytes, ClientFileMetadata fields)
     {

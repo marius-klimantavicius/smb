@@ -1,7 +1,6 @@
 using System.Net.Sockets;
 using Smb.Client;
 using Smb.Transport;
-using Smb.Wire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
@@ -9,20 +8,20 @@ internal static partial class ResponseBufferTests
 {
     private sealed class MissingSourceStream(Socket socket) : NetworkStream(socket, ownsSocket: true)
     {
-        internal FileNotFoundException ReadError { get; } = new("Fixture source is missing.");
+        internal FileNotFoundException ReadError { get; } = new FileNotFoundException("Fixture source is missing.");
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            int read = await base.ReadAsync(buffer, cancellationToken);
+            var read = await base.ReadAsync(buffer, cancellationToken);
             return read == 0 && !buffer.IsEmpty ? throw ReadError : read;
         }
     }
 
     private static async Task TestFileErrorPredicatesAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        foreach (uint status in new[] { StatusObjectNameCollision, StatusObjectNameNotFound, StatusObjectPathNotFound,
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        foreach (var status in new[] { StatusObjectNameCollision, StatusObjectNameNotFound, StatusObjectPathNotFound,
                                         StatusAccessDenied, CannotDelete, StatusNoSuchFile })
         {
             Task open = share.OpenAsync("target", token);
@@ -36,7 +35,7 @@ internal static partial class ResponseBufferTests
             {
                 var expected = (status == StatusObjectNameCollision, status is StatusObjectNameNotFound or StatusObjectPathNotFound,
                                 status is StatusAccessDenied or CannotDelete);
-                Exception cause = error.InnerException!;
+                var cause = error.InnerException!;
                 var link = new SmbLinkException("rename", "target", "other", cause);
                 if (Classify(error) != expected || Classify(cause) != expected || Classify(link) != expected ||
                     Classify(new SmbTransportException(cause)) != default ||
@@ -55,8 +54,8 @@ internal static partial class ResponseBufferTests
         var stream = new MissingSourceStream(socket);
         var client = new ClientConnection(new DirectTcpConnection(stream, DirectTcpRole.Client), 1);
         await using var peer = new Peer(client, server);
-        SmbShare share = await peer.MountAsync(token);
-        Task removal = share.RemoveAllAsync("target", token);
+        var share = await peer.MountAsync(token);
+        var removal = share.RemoveAllAsync("target", token);
         await peer.ReceiveAsync(CmdCreate, token);
         await peer.CloseTransportAsync();
         await ExpectPathErrorAsync(removal, "stat", "target", cause =>
@@ -65,8 +64,8 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestRemoveAllCancellationAsync(CancellationToken guard)
     {
-        await using Peer peer = await Peer.CreateAsync(guard);
-        SmbShare share = await peer.MountAsync(guard);
+        await using var peer = await Peer.CreateAsync(guard);
+        var share = await peer.MountAsync(guard);
         const string input = "./directory/file";
         const string path = "directory\\file";
         var clock = new DeadlineClock();
@@ -79,7 +78,7 @@ internal static partial class ResponseBufferTests
         await peer.ExpectNoMessageAsync();
 
         using var context = new CancellationTokenSource();
-        Task removal = share.WithContext(context.Token).RemoveAllAsync(input);
+        var removal = share.WithContext(context.Token).RemoveAllAsync(input);
         await peer.ReceiveAsync(CmdCreate, guard);
         context.Cancel();
         await ExpectContextAsync(removal, false, "stat", path);
@@ -103,7 +102,7 @@ internal static partial class ResponseBufferTests
         await peer.ExpectNoMessageAsync();
 
         const uint directoryNotEmpty = 0xC0000101;
-        foreach (bool cancelDuringRead in new[] { true, false })
+        foreach (var cancelDuringRead in new[] { true, false })
         {
             using var directoryContext = new CancellationTokenSource();
             removal = share.WithContext(directoryContext.Token).RemoveAllAsync(input);
@@ -111,7 +110,7 @@ internal static partial class ResponseBufferTests
             await peer.RespondCreateAsync(guard, attributes: FileAttributes.Directory);
             await peer.RespondCloseAsync(guard);
             await peer.RespondCreateAsync(guard, attributes: FileAttributes.Directory);
-            Message read = await peer.ReceiveAsync(CmdQueryDirectory, guard);
+            var read = await peer.ReceiveAsync(CmdQueryDirectory, guard);
             if (!cancelDuringRead)
             {
                 await peer.RespondErrorAsync(read, StatusAccessDenied, guard);
@@ -130,12 +129,12 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestRemoveChmodRetryAsync(CancellationToken guard)
     {
-        await using Peer peer = await Peer.CreateAsync(guard);
-        SmbShare share = await peer.MountAsync(guard);
+        await using var peer = await Peer.CreateAsync(guard);
+        var share = await peer.MountAsync(guard);
         const string input = "./directory/file";
         const string path = "directory\\file";
 
-        Task removal = share.RemoveAsync(input);
+        var removal = share.RemoveAsync(input);
         await DenyRemoveAsync();
         await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, guard), StatusObjectNameNotFound, guard);
         await ExpectPathErrorAsync(removal, "remove", path, IsOriginalPermission);
@@ -149,10 +148,10 @@ internal static partial class ResponseBufferTests
         await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, guard), StatusObjectNameNotFound, guard);
         await ExpectPathErrorAsync(removal, "remove", path, error => error is FileNotFoundException);
 
-        foreach (bool removeAll in new[] { false, true })
+        foreach (var removeAll in new[] { false, true })
         {
             using var context = new CancellationTokenSource();
-            SmbShare view = share.WithContext(context.Token);
+            var view = share.WithContext(context.Token);
             removal = removeAll ? view.RemoveAllAsync(input) : view.RemoveAsync(input);
             await DenyRemoveAsync();
             await peer.RespondCreateAsync(guard, expectedPath: path);

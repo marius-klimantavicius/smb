@@ -26,14 +26,14 @@ public static partial class SmbPath
     {
         ArgumentNullException.ThrowIfNull(pattern);
         ArgumentNullException.ThrowIfNull(name);
-        bool normalize = NormalizePaths;
-        ReadOnlySpan<char> text = normalize ? pattern.AsSpan(CurrentDirectoryPrefixLength(pattern)) : pattern;
+        var normalize = NormalizePaths;
+        var text = normalize ? pattern.AsSpan(CurrentDirectoryPrefixLength(pattern)) : pattern;
 
         // A UTF-16 code unit needs at most three UTF-8 bytes, including a replacement character.
         const int stackChars = 128;
-        Span<byte> patternBytes = text.Length <= stackChars
+        var patternBytes = text.Length <= stackChars
             ? stackalloc byte[text.Length * 3] : new byte[Encoding.UTF8.GetByteCount(text)];
-        Span<byte> nameBytes = name.Length <= stackChars
+        var nameBytes = name.Length <= stackChars
             ? stackalloc byte[name.Length * 3] : new byte[Encoding.UTF8.GetByteCount(name)];
         patternBytes = patternBytes[..Encoding.UTF8.GetBytes(text, patternBytes)];
         if (normalize)
@@ -67,7 +67,7 @@ public static partial class SmbPath
 
             if (pattern.Contains((byte)'/'))
             {
-                byte[] normalized = pattern.ToArray();
+                var normalized = pattern.ToArray();
                 normalized.AsSpan().Replace((byte)'/', (byte)PathSeparator);
                 pattern = normalized;
             }
@@ -80,15 +80,15 @@ public static partial class SmbPath
         // The reference scans bytes after a star and reads Unicode scalars for ? and classes.
         while (!remaining.IsEmpty)
         {
-            (bool star, int start, int end) = ScanChunk(remaining);
-            ReadOnlySpan<byte> chunk = remaining[start..end];
+            (var star, var start, var end) = ScanChunk(remaining);
+            var chunk = remaining[start..end];
             remaining = remaining[end..];
             if (star && chunk.IsEmpty)
-                return new(!input.Contains((byte)PathSeparator), null);
+                return new SmbMatchResult(!input.Contains((byte)PathSeparator), null);
 
-            (int consumed, SmbBadPatternException? error) = MatchChunk(chunk, input);
+            (var consumed, var error) = MatchChunk(chunk, input);
             if (error is not null)
-                return new(false, error);
+                return new SmbMatchResult(false, error);
             if (consumed >= 0 && (!remaining.IsEmpty || consumed == input.Length))
             {
                 input = input[consumed..];
@@ -97,13 +97,13 @@ public static partial class SmbPath
             if (!star)
                 return default;
 
-            bool matched = false;
-            for (int i = 0; i < input.Length && !IsPathSeparatorByte(input[i]); i++)
+            var matched = false;
+            for (var i = 0; i < input.Length && !IsPathSeparatorByte(input[i]); i++)
             {
-                int skip = i + 1;
+                var skip = i + 1;
                 (consumed, error) = MatchChunk(chunk, input[skip..]);
                 if (error is not null)
-                    return new(false, error);
+                    return new SmbMatchResult(false, error);
                 if (consumed >= 0 && (!remaining.IsEmpty || skip + consumed == input.Length))
                 {
                     input = input[(skip + consumed)..];
@@ -114,7 +114,7 @@ public static partial class SmbPath
             if (!matched)
                 return default;
         }
-        return new(input.IsEmpty, null);
+        return new SmbMatchResult(input.IsEmpty, null);
     }
 
     internal static bool HasMeta(string path) => path.AsSpan().ContainsAny('*', '?', '[');
@@ -123,12 +123,12 @@ public static partial class SmbPath
 
     private static (bool Star, int Start, int End) ScanChunk(ReadOnlySpan<byte> pattern)
     {
-        int start = 0;
+        var start = 0;
         while (start < pattern.Length && pattern[start] == '*')
             start++;
 
-        bool inClass = false;
-        int end = start;
+        var inClass = false;
+        var end = start;
         for (; end < pattern.Length; end++)
         {
             switch (pattern[end])
@@ -148,12 +148,12 @@ public static partial class SmbPath
 
     private static (int Consumed, SmbBadPatternException? Error) MatchChunk(ReadOnlySpan<byte> pattern, ReadOnlySpan<byte> name)
     {
-        int position = 0;
-        bool failed = false;
+        var position = 0;
+        var failed = false;
         while (!pattern.IsEmpty)
         {
             failed |= position == name.Length;
-            byte token = pattern[0];
+            var token = pattern[0];
             pattern = pattern[1..];
             // Continue parsing the chunk after a mismatch to detect malformed classes.
             if (token == '[')
@@ -161,7 +161,7 @@ public static partial class SmbPath
                 Rune rune = default;
                 if (!failed)
                     rune = ReadNameRune(name, ref position);
-                if (!TryMatchClass(ref pattern, rune.Value, out bool matched))
+                if (!TryMatchClass(ref pattern, rune.Value, out var matched))
                     return (-1, SmbErrors.BadPattern);
                 failed |= !matched;
             }
@@ -180,16 +180,16 @@ public static partial class SmbPath
 
     private static bool TryMatchClass(ref ReadOnlySpan<byte> pattern, int value, out bool matched)
     {
-        bool negated = !pattern.IsEmpty && pattern[0] == '^';
+        var negated = !pattern.IsEmpty && pattern[0] == '^';
         if (negated)
             pattern = pattern[1..];
 
         matched = false;
         do
         {
-            if (!TryReadClassRune(ref pattern, out int low))
+            if (!TryReadClassRune(ref pattern, out var low))
                 return false;
-            int high = low;
+            var high = low;
             if (pattern[0] == '-')
             {
                 pattern = pattern[1..];
@@ -208,7 +208,7 @@ public static partial class SmbPath
     {
         value = default;
         if (pattern.IsEmpty || pattern[0] is (byte)'-' or (byte)']' ||
-            Rune.DecodeFromUtf8(pattern, out Rune rune, out int length) != OperationStatus.Done ||
+            Rune.DecodeFromUtf8(pattern, out var rune, out var length) != OperationStatus.Done ||
             length == pattern.Length)
             return false;
         pattern = pattern[length..];
@@ -218,7 +218,7 @@ public static partial class SmbPath
 
     private static Rune ReadNameRune(ReadOnlySpan<byte> name, ref int position)
     {
-        OperationStatus status = Rune.DecodeFromUtf8(name[position..], out Rune rune, out int length);
+        var status = Rune.DecodeFromUtf8(name[position..], out var rune, out var length);
         position += status == OperationStatus.Done ? length : 1;
         return status == OperationStatus.Done ? rune : Rune.ReplacementChar;
     }

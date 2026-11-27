@@ -20,17 +20,17 @@ internal static class CopyChunkFileSizeLimit
         const int prefixLength = 3;
         const int writeOffset = limit - prefixLength;
         byte[] initial = [1, 2, 3, 4, 5];
-        string path = Path.Combine(share.Path, name);
+        var path = Path.Combine(share.Path, name);
         File.WriteAllBytes(path, initial);
         const string copyName = "copy-name";
-        string copyPath = Path.Combine(share.Path, copyName);
+        var copyPath = Path.Combine(share.Path, copyName);
         File.CreateSymbolicLink(copyPath, name);
         var backend = new LocalBackend(share.Path);
 
         CheckLimitCall(GetResourceLimit(FileSizeResource, out var original));
         var reduced = original;
         reduced.Current = limit;
-        nint previousSignalHandler = SetSignalHandler(FileSizeSignal, IgnoreSignal);
+        var previousSignalHandler = SetSignalHandler(FileSizeSignal, IgnoreSignal);
         if (previousSignalHandler == -1)
             throw new Win32Exception(Marshal.GetLastPInvokeError());
         try
@@ -48,20 +48,20 @@ internal static class CopyChunkFileSizeLimit
                 CheckFileTooLarge(error, "write", copyPath);
             }
 
-            byte[] actual = File.ReadAllBytes(path);
-            byte[] expected = new byte[limit];
+            var actual = File.ReadAllBytes(path);
+            var expected = new byte[limit];
             initial.CopyTo(expected, 0);
             initial.AsSpan(0, prefixLength).CopyTo(expected.AsSpan(writeOffset));
             if (!actual.AsSpan().SequenceEqual(expected))
                 throw new InvalidDataException("The short destination write left unexpected bytes.");
 
-            IHandle handle = backend.Open(new(name, CreateDisposition.Open));
+            var handle = backend.Open(new OpenOptions(name, CreateDisposition.Open));
             try
             {
                 var setter = (ISetInfoer)handle;
                 try
                 {
-                    setter.SetInfo(new() { EndOfFile = limit + 1 });
+                    setter.SetInfo(new SetInfoRequest { EndOfFile = limit + 1 });
                     throw new InvalidOperationException("Expected the extension to exceed the file-size limit.");
                 }
                 catch (IOException error)
@@ -70,7 +70,7 @@ internal static class CopyChunkFileSizeLimit
                 }
                 try
                 {
-                    setter.SetInfo(new() { EndOfFile = -1 });
+                    setter.SetInfo(new SetInfoRequest { EndOfFile = -1 });
                     throw new InvalidOperationException("Expected a negative length to fail.");
                 }
                 catch (ArgumentOutOfRangeException)
@@ -78,20 +78,20 @@ internal static class CopyChunkFileSizeLimit
                 }
                 if (handle.Stat().Size != limit || !File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
                     throw new InvalidDataException("Failed length changes modified the file.");
-                setter.SetInfo(new() { EndOfFile = initial.Length });
+                setter.SetInfo(new SetInfoRequest { EndOfFile = initial.Length });
                 if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(initial))
                     throw new InvalidDataException("Truncating the same handle did not preserve its prefix.");
 
                 // The pinned Go backend reports zero with EFBIG after storing the three-byte prefix.
-                HandleWriteResult write = handle.WriteWithResult(writeOffset, initial);
+                var write = handle.WriteWithResult(writeOffset, initial);
                 if (write.BytesWritten != 0)
                     throw new InvalidOperationException($"Expected zero bytes from the failed direct write, got {write.BytesWritten}.");
                 CheckFileTooLarge(write.Error, "write", path);
                 if (handle.Stat().Size != limit || !File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
                     throw new InvalidDataException("The direct write left unexpected bytes.");
 
-                int retryOffset = limit - initial.Length;
-                HandleWriteResult retry = handle.WriteWithResult(retryOffset, initial);
+                var retryOffset = limit - initial.Length;
+                var retry = handle.WriteWithResult(retryOffset, initial);
                 if (retry.BytesWritten != initial.Length || retry.Error is not null)
                     throw new InvalidOperationException($"Expected the retry to write all bytes, got {retry}.");
                 initial.CopyTo(expected, retryOffset);
@@ -105,8 +105,8 @@ internal static class CopyChunkFileSizeLimit
         }
         finally
         {
-            int result = SetResourceLimit(FileSizeResource, in original);
-            int limitError = Marshal.GetLastPInvokeError();
+            var result = SetResourceLimit(FileSizeResource, in original);
+            var limitError = Marshal.GetLastPInvokeError();
             if (SetSignalHandler(FileSizeSignal, previousSignalHandler) == -1)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             if (result != 0)

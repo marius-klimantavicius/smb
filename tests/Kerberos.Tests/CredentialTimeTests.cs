@@ -14,16 +14,16 @@ internal static class CredentialTimeTests
                 new DateTimeOffset(2026, 1, 2, 12, 38, 24, TimeSpan.Zero).AddMilliseconds(120))
         ];
         var editedExpiry = new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.FromMinutes(345)).AddTicks(1_234_567);
-        string[] rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "credential-times.txt"));
+        var rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "credential-times.txt"));
         Check(rows.Length == projections.Length);
         var managedGobs = new List<string>();
 
-        for (int i = 0; i < rows.Length; i++)
+        for (var i = 0; i < rows.Length; i++)
         {
-            string[] fields = rows[i].Split('\t');
+            var fields = rows[i].Split('\t');
             var imported = KerberosCredentials.DecodeGoGob(Convert.FromHexString(fields[0]));
             var managed = KerberosCredentials.Decode(imported.Encode());
-            (DateTimeOffset auth, DateTimeOffset expiry) = projections[i];
+            (var auth, var expiry) = projections[i];
             CheckIdentity(imported, fields[1], auth, expiry);
             CheckIdentity(managed, fields[1], auth, expiry);
             RecordGob(managed, fields[1], auth, expiry);
@@ -41,10 +41,10 @@ internal static class CredentialTimeTests
              "AuthTime":"2026-01-02T03:04:05.1234567Z","ValidUntil":"2030-01-02T03:04:05.1234567+05:45",
              "SessionId":"aabbccdd-0000-4000-8000-112233445566","Attributes":{},"Authorization":{}}
             """u8);
-        byte[] encodedLegacy = legacy.Encode();
+        var encodedLegacy = legacy.Encode();
         using var snapshot = JsonDocument.Parse(encodedLegacy);
         Check(!snapshot.RootElement.TryGetProperty("GoAuthTime", out _) && !snapshot.RootElement.TryGetProperty("GoValidUntil", out _));
-        foreach (KerberosCredentials identity in new[] { legacy, KerberosCredentials.Decode(encodedLegacy),
+        foreach (var identity in new[] { legacy, KerberosCredentials.Decode(encodedLegacy),
             KerberosCredentials.DecodeGoGob(legacy.EncodeGoGob()) })
         {
             Check(identity.AuthTime.EqualsExact(projections[0].Auth));
@@ -52,7 +52,7 @@ internal static class CredentialTimeTests
         }
 
         // An edited legacy field takes precedence over mismatched exact metadata in a snapshot.
-        string[] original = rows[0].Split('\t');
+        var original = rows[0].Split('\t');
         var exact = KerberosCredentials.DecodeGoGob(Convert.FromHexString(original[0]));
         var changedSnapshot = JsonNode.Parse(exact.Encode())!.AsObject();
         changedSnapshot["ValidUntil"] = JsonValue.Create(editedExpiry);
@@ -65,7 +65,7 @@ internal static class CredentialTimeTests
         void RecordGob(KerberosCredentials identity, string json, DateTimeOffset auth, DateTimeOffset expiry)
         {
             CheckIdentity(identity, json, auth, expiry);
-            byte[] gob = identity.EncodeGoGob();
+            var gob = identity.EncodeGoGob();
             CheckIdentity(KerberosCredentials.DecodeGoGob(gob), json, auth, expiry);
             managedGobs.Add(Convert.ToHexString(gob));
         }

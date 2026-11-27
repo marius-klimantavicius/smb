@@ -11,19 +11,19 @@ internal static class AsExchangeSaltTests
     private const string Realm = "PA.TEST";
     private const string Username = "alice";
     private const string Password = "fixture-pässword";
-    private static readonly DateTimeOffset Now = new(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+    private static readonly DateTimeOffset Now = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
 
     internal static async Task RunAsync(string reference)
     {
-        foreach (string line in File.ReadLines(Path.Combine(reference, "as-exchange-salts.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(reference, "as-exchange-salts.txt")))
         {
-            string[] fields = line.Split(' ');
+            var fields = line.Split(' ');
             var type = (EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture);
-            string saltCase = fields[1];
+            var saltCase = fields[1];
             var hint = new PreauthenticationData(int.Parse(fields[2], CultureInfo.InvariantCulture), Convert.FromHexString(fields[3]));
-            EncryptionProfile profile = KerberosCryptography.GetProfile(type);
+            var profile = KerberosCryptography.GetProfile(type);
             uint? iterations = profile.DefaultIterations != 0 && saltCase != "absent" ? 4097u : null;
-            string? textSalt = saltCase switch
+            var textSalt = saltCase switch
             {
                 "binary" => null,
                 "text" => "test.Žąsis💡",
@@ -33,7 +33,7 @@ internal static class AsExchangeSaltTests
             };
 
             byte[] binarySalt = [0, 0xff];
-            EncryptionKey key = textSalt is null
+            var key = textSalt is null
                 ? DeriveFixtureKey(profile, binarySalt, iterations)
                 : KerberosCryptography.StringToKey(type, Password, textSalt, iterations);
             try
@@ -43,7 +43,7 @@ internal static class AsExchangeSaltTests
 
                 var configuration = new KerberosConfiguration
                 {
-                    Defaults = new()
+                    Defaults = new KerberosLibraryDefaults
                     {
                         DefaultRealm = Realm, NoAddresses = true,
                         DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name]
@@ -55,7 +55,7 @@ internal static class AsExchangeSaltTests
                     AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport, TimeProvider = new FixedClock()
                 };
                 using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
-                KdcExchangeResult exchange = await client.AsExchangeAsync(client.CreateAsRequest());
+                var exchange = await client.AsExchangeAsync(client.CreateAsRequest());
                 if (transport.RequestCount != 2)
                     throw new InvalidOperationException("Expected an AS request and an encrypted timestamp retry.");
                 if (exchange.ReplyMetadata is not { HasPreauthentication: false, StartTime: null, RenewUntil: null } metadata ||
@@ -70,8 +70,8 @@ internal static class AsExchangeSaltTests
                 verifier.VerifyAsReply(exchange.Request, exchange.Reply with { Preauthentication = [hint] });
                 if (hint.Type == PA_ETYPE_INFO && saltCase != "absent")
                 {
-                    byte[] salt = textSalt is null ? binarySalt : Encoding.UTF8.GetBytes(textSalt);
-                    verifier.VerifyAsReply(exchange.Request, exchange.Reply with { Preauthentication = [new(PA_PW_SALT, salt)] });
+                    var salt = textSalt is null ? binarySalt : Encoding.UTF8.GetBytes(textSalt);
+                    verifier.VerifyAsReply(exchange.Request, exchange.Reply with { Preauthentication = [new PreauthenticationData(PA_PW_SALT, salt)] });
                 }
                 if (transport.RequestCount != 2 || verifier.GetSessionTimes(Realm) is not null)
                     throw new InvalidOperationException("Offline verification exchanged a message or stored a session.");
@@ -106,7 +106,7 @@ internal static class AsExchangeSaltTests
 
     private static EncryptionKey DeriveFixtureKey(EncryptionProfile profile, byte[] salt, uint? iterations)
     {
-        EncryptionType type = profile.Type;
+        var type = profile.Type;
         if (type == EncryptionType.Rc4Hmac)
             return KerberosCryptography.StringToKey(type, Password, string.Empty);
 
@@ -121,11 +121,11 @@ internal static class AsExchangeSaltTests
         {
             if (profile.Hash != HashAlgorithmName.SHA1)
                 salt = [.. Encoding.ASCII.GetBytes(profile.Name), 0, .. salt];
-            int count = iterations is uint supplied ? checked((int)supplied) : profile.DefaultIterations;
+            var count = iterations is uint supplied ? checked((int)supplied) : profile.DefaultIterations;
             seed = Rfc2898DeriveBytes.Pbkdf2(Password, salt, count, profile.Hash, profile.KeySize);
         }
 
-        try { return new(type, KerberosCryptography.DeriveKey(type, seed, "kerberos"u8)); }
+        try { return new EncryptionKey(type, KerberosCryptography.DeriveKey(type, seed, "kerberos"u8)); }
         finally { CryptographicOperations.ZeroMemory(seed); }
     }
 
@@ -141,9 +141,9 @@ internal static class AsExchangeSaltTests
         public ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> encoded, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            KdcRequest request = KdcRequest.Decode(encoded);
-            KdcRequestBody body = request.Body;
-            PrincipalName service = body.Service!;
+            var request = KdcRequest.Decode(encoded);
+            var body = request.Body;
+            var service = body.Service!;
             if (realm != Realm || request.Type != KdcRequestType.Authentication || !body.EncryptionTypes.Contains(key.Type))
                 throw new InvalidOperationException("Unexpected AS request at the fixture KDC.");
             if (++RequestCount == 1)
@@ -158,10 +158,10 @@ internal static class AsExchangeSaltTests
                 return ValueTask.FromResult(error.Encode());
             }
 
-            EncryptedData timestamp = EncryptedData.Decode(request.Preauthentication.Single(item => item.Type == PA_ENC_TIMESTAMP).Value);
+            var timestamp = EncryptedData.Decode(request.Preauthentication.Single(item => item.Type == PA_ENC_TIMESTAMP).Value);
             if (timestamp.Type != key.Type)
                 throw new InvalidOperationException("The client used a different timestamp enctype.");
-            byte[] plaintext = KerberosCryptography.Decrypt(timestamp, key, AS_REQ_PA_ENC_TIMESTAMP);
+            var plaintext = KerberosCryptography.Decrypt(timestamp, key, AS_REQ_PA_ENC_TIMESTAMP);
             try
             {
                 // The triple DES profile pads the DER plaintext to a cipher block.
@@ -171,12 +171,12 @@ internal static class AsExchangeSaltTests
             }
             finally { CryptographicOperations.ZeroMemory(plaintext); }
 
-            EncryptionKey sessionKey = KerberosCryptography.GenerateKey(key.Type);
+            var sessionKey = KerberosCryptography.GenerateKey(key.Type);
             try
             {
                 var part = new KdcReplyPart(sessionKey, body.Nonce, default, Now, Now.AddHours(1), realm, service);
-                var ticket = new Ticket(5, realm, service, new(key.Type, 1, [1, 2, 3]));
-                byte[] replyPart = part.Encode();
+                var ticket = new Ticket(5, realm, service, new EncryptedData(key.Type, 1, [1, 2, 3]));
+                var replyPart = part.Encode();
                 try
                 {
                     var reply = new KdcReply(request.Type, realm, body.Client!, ticket,

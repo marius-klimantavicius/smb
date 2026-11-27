@@ -8,7 +8,7 @@ internal static class LocalVolumeEnospc
         const int noSpace = 28;
         const string data = "data";
         var backend = new LocalBackend(root);
-        IHandle handle = backend.Open(new(data, CreateDisposition.Open));
+        var handle = backend.Open(new OpenOptions(data, CreateDisposition.Open));
         var expected = new byte[3 * block];
         expected.AsSpan(0, block).Fill(0x53);
         expected.AsSpan(block, block).Fill(0x61);

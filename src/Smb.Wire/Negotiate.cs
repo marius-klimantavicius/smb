@@ -121,7 +121,7 @@ public sealed class NegotiateRequest
         if (dialectCount > previousStorage.Count)
         {
             // Go appends one dialect at a time. Only the final allocation escapes this parse.
-            int capacity = previousStorage.Count;
+            var capacity = previousStorage.Count;
             do
                 capacity = (int)GoSliceGrowth.AppendOne(capacity, sizeof(ushort));
             while (capacity < dialectCount);
@@ -139,7 +139,7 @@ public sealed class NegotiateRequest
             offers.Span[..previousStorage.Count].CopyTo(previousStorage.AsSpan());
         RefreshDialectArrays(offers.Span);
 
-        long offset = (long)U32(bytes[28..32]) - HeaderSize;
+        var offset = (long)U32(bytes[28..32]) - HeaderSize;
         var count = offers.Span.Contains(DialectSMB311) ? U16(bytes[32..34]) : 0;
         ParseContexts(body, bytes, offset, count, dataViews);
         return offers;
@@ -218,7 +218,7 @@ public sealed class NegotiateRequest
         var data = body.Slice((int)dataStart, length);
         // The parse entry point supplying dataViews takes a writable body.
         dataViews?.Add(MemoryMarshal.AsMemory(data));
-        return new(type, data);
+        return new NegotiateContext(type, data);
     }
 }
 
@@ -240,14 +240,14 @@ public sealed class NegotiateResponse
     {
         const int fixedSize = 64;
         var contexts = Contexts;
-        int contextCount = contexts.Count;
+        var contextCount = contexts.Count;
         var total = checked(fixedSize + SecurityBuffer.Length);
         var contextOffset = 0;
         if (DialectRevision == DialectSMB311)
         {
             contextOffset = Align8(total);
             total = contextOffset;
-            for (int i = 0; i < contextCount; i++)
+            for (var i = 0; i < contextCount; i++)
                 total = checked(total + Align8(8 + contexts[i].Data.Length));
         }
 
@@ -271,7 +271,7 @@ public sealed class NegotiateResponse
         if (DialectRevision == DialectSMB311)
         {
             Put32(body[60..64], (uint)(HeaderSize + contextOffset));
-            for (int i = 0; i < contextCount; i++)
+            for (var i = 0; i < contextCount; i++)
             {
                 var context = contexts[i];
                 Put16(body[contextOffset..], context.Type);

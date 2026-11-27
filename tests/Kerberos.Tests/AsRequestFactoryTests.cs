@@ -4,13 +4,13 @@ using Smb.Kerberos;
 internal static class AsRequestFactoryTests
 {
     private const string Realm = "AUDIT.TEST";
-    private static readonly PrincipalName Client = new(PrincipalNameType.Principal, "alice/admin");
-    private static readonly PrincipalName Service = new(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
-    private static readonly TimeProvider Clock = new FixedClock(new(2025, 1, 2, 3, 4, 5, TimeSpan.Zero));
+    private static readonly PrincipalName Client = new PrincipalName(PrincipalNameType.Principal, "alice/admin");
+    private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
+    private static readonly TimeProvider Clock = new FixedClock(new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero));
 
     internal static void Run()
     {
-        string fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "as-request-factories.txt");
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "as-request-factories.txt");
         var reference = File.ReadLines(fixture).Select(line => line.Split('\t', 2))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
@@ -22,10 +22,10 @@ internal static class AsRequestFactoryTests
 
         var configured = new KerberosConfiguration
         {
-            Defaults = new()
+            Defaults = new KerberosLibraryDefaults
             {
                 DefaultRealm = "OTHER.TEST",
-                KdcDefaultOptions = new(0x0400_0010),
+                KdcDefaultOptions = new KerberosFlags(0x0400_0010),
                 Forwardable = true,
                 Canonicalize = true,
                 Proxiable = true,
@@ -52,28 +52,28 @@ internal static class AsRequestFactoryTests
         }
 
         IPAddress[] addresses = [IPAddress.Parse("::ffff:198.51.100.7"), IPAddress.Parse("2001:db8::1")];
-        KerberosConfiguration renewable = configured with
+        var renewable = configured with
         {
             Defaults = configured.Defaults with { RenewLifetime = TimeSpan.FromHours(3), ExtraAddresses = addresses }
         };
         Verify("password-change", KdcRequest.CreateAsRequestForPasswordChange(Realm, renewable, Client, Clock));
 
-        KerberosConfiguration addressed = renewable with
+        var addressed = renewable with
         {
             Defaults = renewable.Defaults with
             {
                 NoAddresses = false, TicketLifetime = TimeSpan.Zero, RenewLifetime = TimeSpan.FromHours(-1)
             }
         };
-        KdcRequest request = KdcRequest.CreateAsRequest(Realm, addressed, Client, Service, Clock);
-        IReadOnlyList<HostAddress> local = HostAddress.GetLocalAddresses();
+        var request = KdcRequest.CreateAsRequest(Realm, addressed, Client, Service, Clock);
+        var local = HostAddress.GetLocalAddresses();
         if (!request.Body.Addresses.Take(local.Count).Select(address => address.ToIpAddress())
             .SequenceEqual(local.Select(address => address.ToIpAddress())))
             throw new InvalidOperationException("Expected the AS request to include local addresses before the configured addresses.");
         Verify("with-addresses", request with { Body = request.Body with { Addresses = request.Body.Addresses.Skip(local.Count).ToArray() } });
 
         var flags = new KerberosFlags([0, 0, 0, 0x10, 0x80], 33);
-        KerberosConfiguration extended = configured with { Defaults = configured.Defaults with { KdcDefaultOptions = flags } };
+        var extended = configured with { Defaults = configured.Defaults with { KdcDefaultOptions = flags } };
         var extendedRequest = KdcRequest.CreateAsRequestForTgt(Realm, extended, Client, Clock);
         var expectedFlags = flags.With(KerberosIana.FlagIndex.Forwardable).With(KerberosIana.FlagIndex.Canonicalize)
             .With(KerberosIana.FlagIndex.Proxiable);
@@ -84,7 +84,7 @@ internal static class AsRequestFactoryTests
         {
             if (generated.Body.Nonce >= int.MaxValue)
                 throw new InvalidOperationException($"AS request nonce is outside the pinned range for {name}.");
-            byte[] actual = (generated with { Body = generated.Body with { Nonce = 42 } }).Encode();
+            var actual = (generated with { Body = generated.Body with { Nonce = 42 } }).Encode();
             if (!actual.AsSpan().SequenceEqual(reference[$"as-factory-{name}"]))
                 throw new InvalidOperationException($"AS request DER differs from gokrb5 for {name}. Got {Convert.ToHexString(actual)}.");
         }

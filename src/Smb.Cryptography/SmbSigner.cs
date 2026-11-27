@@ -15,7 +15,7 @@ public sealed class SmbSigner : IDisposable
     private const int SignatureSize = 16;
     private const int HeaderSize = SignatureOffset + SignatureSize;
     private const uint SignedFlag = 0x00000008;
-    private readonly object sync = new();
+    private readonly object sync = new object();
     private readonly Cmac? cmac;
     private readonly byte[]? hmacKey;
     private bool disposed;
@@ -51,7 +51,7 @@ public sealed class SmbSigner : IDisposable
         lock (sync)
         {
             ValidateMessage(message);
-            Span<byte> flags = message.Slice(16, 4);
+            var flags = message.Slice(16, 4);
             BinaryPrimitives.WriteUInt32LittleEndian(flags, BinaryPrimitives.ReadUInt32LittleEndian(flags) | SignedFlag);
             WriteSignature(message);
         }
@@ -64,7 +64,7 @@ public sealed class SmbSigner : IDisposable
         {
             ValidateMessage(message);
             Span<byte> signature = stackalloc byte[SignatureSize];
-            Span<byte> field = message.Slice(SignatureOffset, SignatureSize);
+            var field = message.Slice(SignatureOffset, SignatureSize);
             field.CopyTo(signature);
             field.Clear();
             WriteSignature(message);
@@ -95,7 +95,7 @@ public sealed class SmbSigner : IDisposable
 
     private void WriteSignature(Span<byte> message)
     {
-        Span<byte> destination = message.Slice(SignatureOffset, SignatureSize);
+        var destination = message.Slice(SignatureOffset, SignatureSize);
         if (cmac is not null)
         {
             cmac.HashMessage(message, destination);

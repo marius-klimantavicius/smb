@@ -10,16 +10,16 @@ public readonly record struct FiletimeTimestamp(long UnixSeconds, int Nanosecond
     public FiletimeTimestamp Normalize()
     {
         var (seconds, nanos, zero) = NormalizeParts();
-        return new(checked((long)seconds), nanos, zero);
+        return new FiletimeTimestamp(checked((long)seconds), nanos, zero);
     }
 
     internal (Int128 Seconds, int Nanoseconds, bool IsZero) NormalizeParts()
     {
         Int128 seconds = UnixSeconds;
-        int nanos = Nanoseconds;
+        var nanos = Nanoseconds;
         if ((uint)nanos >= NanosecondsPerSecond)
         {
-            int extraSeconds = Math.DivRem(nanos, NanosecondsPerSecond, out nanos);
+            var extraSeconds = Math.DivRem(nanos, NanosecondsPerSecond, out nanos);
             seconds += extraSeconds;
             if (nanos < 0)
             {
@@ -71,7 +71,7 @@ public static class Filetime
 
     public static ulong TimeToFiletime(FiletimeTimestamp value)
     {
-        if (TryTimeToFiletime(value, out ulong filetime))
+        if (TryTimeToFiletime(value, out var filetime))
             return filetime;
 
         throw new ArgumentOutOfRangeException(nameof(value), "Timestamp is outside the FILETIME range.");
@@ -84,7 +84,7 @@ public static class Filetime
         if (time.IsZero)
             return true;
 
-        Int128 ticks = time.Seconds * TicksPerSecond + time.Nanoseconds / 100 + UnixEpoch;
+        var ticks = time.Seconds * TicksPerSecond + time.Nanoseconds / 100 + UnixEpoch;
         if (ticks < 0 || ticks > ulong.MaxValue)
             return false;
 
@@ -95,12 +95,12 @@ public static class Filetime
     public static FiletimeTimestamp FiletimeToTime(ulong filetime)
     {
         if (filetime == 0)
-            return new(FiletimeTimestamp.GoZeroUnixSeconds, 0, IsZero: true);
+            return new FiletimeTimestamp(FiletimeTimestamp.GoZeroUnixSeconds, 0, IsZero: true);
 
         // The epoch offset is a whole number of seconds. The quotient fits in Int64
         // across the full UInt64 FILETIME range and the remainder stays nonnegative.
-        long seconds = (long)(filetime / TicksPerSecond) - (long)(UnixEpoch / TicksPerSecond);
-        return new(seconds, (int)(filetime % TicksPerSecond) * 100);
+        var seconds = (long)(filetime / TicksPerSecond) - (long)(UnixEpoch / TicksPerSecond);
+        return new FiletimeTimestamp(seconds, (int)(filetime % TicksPerSecond) * 100);
     }
 
     /// <summary>Encodes a timestamp with the pinned Go implementation's wraparound arithmetic.</summary>

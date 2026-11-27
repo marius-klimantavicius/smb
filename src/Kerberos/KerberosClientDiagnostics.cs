@@ -22,7 +22,7 @@ public sealed partial class KerberosClient
         }
         finally { gate.Release(); }
 
-        foreach (string section in sections)
+        foreach (var section in sections)
         {
             try { writer.Write(section); }
             catch (Exception exception) when (exception is IOException or ObjectDisposedException) { }
@@ -36,7 +36,7 @@ public sealed partial class KerberosClient
     {
         ArgumentNullException.ThrowIfNull(writer);
         using var operation = BeginOperation(cancellationToken);
-        CancellationToken token = operation.Token;
+        var token = operation.Token;
         string[] sections;
         KerberosConfiguration configuration;
         var errors = new List<string>();
@@ -50,7 +50,7 @@ public sealed partial class KerberosClient
         }
         finally { gate.Release(); }
 
-        foreach (string section in sections)
+        foreach (var section in sections)
             await WriteDiagnosticSectionAsync(writer, section, token).ConfigureAwait(false);
         await WriteDiagnosticKdcHostsAsync(configuration, writer, "UDP", errors, token).ConfigureAwait(false);
         await WriteDiagnosticKdcHostsAsync(configuration, writer, "TCP", errors, token).ConfigureAwait(false);
@@ -61,8 +61,8 @@ public sealed partial class KerberosClient
 
     private string[] FormatClientDetailSections(KerberosConfiguration configuration)
     {
-        string credentials = diagnosticIdentity.ToJson(keytab?.Entries.Count > 0, !string.IsNullOrEmpty(password));
-        string tgtSessions = GoJson.SerializeIndented(sessions.Count == 0 ? null : GoJson.OrderByKey(sessions).Select(pair => new
+        var credentials = diagnosticIdentity.ToJson(keytab?.Entries.Count > 0, !string.IsNullOrEmpty(password));
+        var tgtSessions = GoJson.SerializeIndented(sessions.Count == 0 ? null : GoJson.OrderByKey(sessions).Select(pair => new
         {
             Realm = pair.Key,
             AuthTime = GoJson.FormatTime(pair.Value.Ticket.AuthTime),
@@ -70,7 +70,7 @@ public sealed partial class KerberosClient
             RenewTill = GoJson.FormatTime(pair.Value.Ticket.RenewUntil.GetValueOrDefault()),
             SessionKeyExpiration = GoJson.FormatTime(pair.Value.KeyExpiration.GetValueOrDefault())
         }));
-        string keytabJson = keytab?.ToJson() ?? (fromCredentialCache ? "null" : EmptyKeytabJson);
+        var keytabJson = keytab?.ToJson() ?? (fromCredentialCache ? "null" : EmptyKeytabJson);
 
         return
         [
@@ -89,10 +89,10 @@ public sealed partial class KerberosClient
             return;
 
         var available = keytab.Entries.Where(entry => entry.Realm == Realm).Select(entry => (int)entry.Key.Type).ToHashSet();
-        foreach (EncryptionType type in defaults.GetInitialTicketTypes())
+        foreach (var type in defaults.GetInitialTicketTypes())
             if (!available.Contains((int)type))
                 errors.Add(FormattableString.Invariant($"default_tkt_enctypes specifies {(int)type} but this enctype is not available in the client's keytab"));
-        foreach (int type in defaults.PreferredPreauthenticationTypes)
+        foreach (var type in defaults.PreferredPreauthenticationTypes)
             if (!available.Contains(type))
                 errors.Add(FormattableString.Invariant($"preferred_preauth_types specifies {type} but this enctype is not available in the client's keytab"));
     }
@@ -116,7 +116,7 @@ public sealed partial class KerberosClient
         }
 
         var orderedHosts = hosts.Select((host, index) => KeyValuePair.Create((index + 1).ToString(CultureInfo.InvariantCulture), host));
-        string json = GoJson.SerializeIndented(GoJson.OrderByKey(orderedHosts).ToDictionary());
+        var json = GoJson.SerializeIndented(GoJson.OrderByKey(orderedHosts).ToDictionary());
         await WriteDiagnosticSectionAsync(writer, $"{label} KDCs: {json}\n", token).ConfigureAwait(false);
     }
 

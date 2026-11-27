@@ -7,23 +7,23 @@ internal static partial class ResponseBufferTests
 {
     private static async Task TestFileCloseDuringReadAsync(CancellationToken token)
     {
-        string path = Path.Combine(Path.GetTempPath(), $"smb-file-close-{Guid.NewGuid():N}.bin");
+        var path = Path.Combine(Path.GetTempPath(), $"smb-file-close-{Guid.NewGuid():N}.bin");
         await using var fixture = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
             bufferSize: 4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
         const string name = "remote.bin";
         await fixture.WriteAsync(new byte[] { 10, 20, 30, 40, 50 }, token);
         await fixture.FlushAsync(token);
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        byte[] buffer = new byte[2];
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        var buffer = new byte[2];
 
-        foreach (bool readSucceeds in new[] { true, false })
+        foreach (var readSucceeds in new[] { true, false })
         {
-            SmbFile file = await OpenAsync();
-            Task<SmbReadResult> read = file.ReadWithResultAsync(buffer, token).AsTask();
-            Message pendingRead = await peer.ReceiveReadAsync(1, 2, token);
+            var file = await OpenAsync();
+            var read = file.ReadWithResultAsync(buffer, token).AsTask();
+            var pendingRead = await peer.ReceiveReadAsync(1, 2, token);
 
-            Task close = file.CloseAsync(token);
+            var close = file.CloseAsync(token);
             await peer.RespondCloseAsync(token);
             await close;
             if (read.IsCompleted || file.CanRead || file.CanSeek)
@@ -42,24 +42,24 @@ internal static partial class ResponseBufferTests
                 Check(await read, 0, error => IsInvalidHandle(error, file));
             }
 
-            ulong expectedPosition = readSucceeds ? 3UL : 1UL;
+            var expectedPosition = readSucceeds ? 3UL : 1UL;
             await CheckPositionAsync(file, (long)expectedPosition);
             read = file.ReadWithResultAsync(buffer, token).AsTask();
-            Message closedRead = await peer.ReceiveReadAsync(expectedPosition, 2, token, default(WireId));
+            var closedRead = await peer.ReceiveReadAsync(expectedPosition, 2, token, default(WireId));
             await peer.RespondErrorAsync(closedRead, StatusInvalidHandle, token);
             Check(await read, 0, error => IsInvalidHandle(error, file));
             await CheckPositionAsync(file, (long)expectedPosition);
             await file.DisposeAsync();
         }
 
-        SmbFile retryFile = await OpenAsync();
-        Task<int> activeRead = retryFile.ReadAsync(buffer, token).AsTask();
-        Message heldRead = await peer.ReceiveReadAsync(1, 2, token);
-        Task deniedClose = retryFile.CloseAsync(token);
-        Message heldClose = await peer.ReceiveAsync(CmdClose, token);
+        var retryFile = await OpenAsync();
+        var activeRead = retryFile.ReadAsync(buffer, token).AsTask();
+        var heldRead = await peer.ReceiveReadAsync(1, 2, token);
+        var deniedClose = retryFile.CloseAsync(token);
+        var heldClose = await peer.ReceiveAsync(CmdClose, token);
         using (var cancellation = new CancellationTokenSource())
         {
-            Task queuedClose = retryFile.CloseAsync(cancellation.Token);
+            var queuedClose = retryFile.CloseAsync(cancellation.Token);
             Task queuedRead = retryFile.ReadAsync(new byte[2], cancellation.Token).AsTask();
             if (queuedClose.IsCompleted || queuedRead.IsCompleted)
                 throw new InvalidOperationException("The second CLOSE and sequential READ must be queued.");
@@ -81,11 +81,11 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("The outstanding stream READ lost the fixture data.");
         await CheckPositionAsync(retryFile, 3);
 
-        Task<int> retryRead = retryFile.ReadAsync(buffer, token).AsTask();
-        Message pendingRetry = await peer.ReceiveReadAsync(3, 2, token);
+        var retryRead = retryFile.ReadAsync(buffer, token).AsTask();
+        var pendingRetry = await peer.ReceiveReadAsync(3, 2, token);
         Stream stream = retryFile;
-        Task dispose = stream.DisposeAsync().AsTask();
-        Task retryClose = retryFile.CloseAsync(token);
+        var dispose = stream.DisposeAsync().AsTask();
+        var retryClose = retryFile.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await retryClose;
         if (dispose.IsCompleted || retryRead.IsCompleted)
@@ -103,23 +103,23 @@ internal static partial class ResponseBufferTests
         catch (ObjectDisposedException)
         {
         }
-        Task unmount = share.UnmountAsync(token);
-        Message disconnect = await peer.ReceiveDisconnectAsync(token);
+        var unmount = share.UnmountAsync(token);
+        var disconnect = await peer.ReceiveDisconnectAsync(token);
         await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
         await unmount;
 
         async Task<SmbFile> OpenAsync()
         {
-            Task<SmbFile> open = share.OpenAsync(name, token);
+            var open = share.OpenAsync(name, token);
             await peer.RespondCreateAsync(token, size: (ulong)fixture.Length, expectedPath: name);
-            SmbFile file = await open;
+            var file = await open;
             await file.SeekAsync(1, SeekOrigin.Begin, token);
             return file;
         }
 
         async Task ReplyWithFileDataAsync(Message request, long offset)
         {
-            byte[] data = new byte[2];
+            var data = new byte[2];
             fixture.Position = offset;
             await fixture.ReadExactlyAsync(data, token);
             await peer.RespondReadAsync(request, data, token);
@@ -137,18 +137,18 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestCloseBetweenIoChunksAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
-        foreach (bool closed in new[] { true, false })
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
+        foreach (var closed in new[] { true, false })
         {
-            SmbFile reader = await OpenAsync();
-            byte[] buffer = "...."u8.ToArray();
+            var reader = await OpenAsync();
+            var buffer = "...."u8.ToArray();
             var reading = reader.ReadWithResultAsync(buffer, token);
-            Message first = await peer.ReceiveReadAsync(1, 2, token);
+            var first = await peer.ReceiveReadAsync(1, 2, token);
             await CloseAsync(reader, closed);
             await peer.RespondReadAsync(first, "bc"u8.ToArray(), token);
-            WireId nextId = closed ? default : Peer.FileId;
-            Message second = await peer.ReceiveReadAsync(3, 2, token, nextId);
+            var nextId = closed ? default : Peer.FileId;
+            var second = await peer.ReceiveReadAsync(3, 2, token, nextId);
             if (closed)
             {
                 await peer.RespondErrorAsync(second, StatusInvalidHandle, token);
@@ -167,7 +167,7 @@ internal static partial class ResponseBufferTests
                 await CloseAsync(reader, true);
             await reader.DisposeAsync();
 
-            SmbFile writer = await OpenAsync();
+            var writer = await OpenAsync();
             var writing = writer.WriteWithResultAsync("WXYZ"u8.ToArray(), token);
             first = await peer.ReceiveWriteAsync(1, "WX"u8.ToArray(), token);
             await CloseAsync(writer, closed);
@@ -191,17 +191,17 @@ internal static partial class ResponseBufferTests
         }
 
         // The second positional operation has started but cannot send until the first returns its credit.
-        await using SmbFile file = await OpenAsync();
+        await using var file = await OpenAsync();
         var active = file.ReadAtWithResultAsync(new byte[1], 0, token);
-        Message held = await peer.ReceiveReadAsync(0, 1, token);
+        var held = await peer.ReceiveReadAsync(0, 1, token);
         var queued = file.WriteAtWithResultAsync(new byte[] { 1 }, 0, token);
-        Task close = file.CloseAsync(token);
-        Message closeRequest = await peer.ReceiveAsync(CmdClose, token);
+        var close = file.CloseAsync(token);
+        var closeRequest = await peer.ReceiveAsync(CmdClose, token);
         await peer.RespondAsync(closeRequest, Peer.EncodeBody(new CloseResponse().Append), token, creditGrant: 0);
         await close;
         await peer.RespondReadAsync(held, [1], token);
         Check(await active, 1);
-        Message released = await peer.ReceiveWriteAsync(0, [1], token, default(WireId));
+        var released = await peer.ReceiveWriteAsync(0, [1], token, default(WireId));
         await peer.RespondErrorAsync(released, StatusInvalidHandle, token);
         Check(await queued, -1, error => IsPath(error, file, "write", IsInvalidHandle));
 
@@ -209,14 +209,14 @@ internal static partial class ResponseBufferTests
         {
             var opening = share.OpenFileAsync("chunked", FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
             await peer.RespondCreateAsync(token);
-            SmbFile result = await opening;
+            var result = await opening;
             result.Position = 1;
             return result;
         }
 
         async Task CloseAsync(SmbFile target, bool succeeds)
         {
-            Task attempt = target.CloseAsync(token);
+            var attempt = target.CloseAsync(token);
             await peer.RespondCloseAsync(token, succeeds ? StatusSuccess : StatusAccessDenied);
             if (succeeds)
                 await attempt;
@@ -229,12 +229,12 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestAbandonedFilesAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
 
-        foreach (uint? closeStatus in new uint?[] { null, StatusAccessDenied, StatusSuccess })
+        foreach (var closeStatus in new uint?[] { null, StatusAccessDenied, StatusSuccess })
         {
-            WeakReference file = DropFile(peer, share, closeStatus, token);
+            var file = DropFile(peer, share, closeStatus, token);
             while (file.IsAlive)
             {
                 token.ThrowIfCancellationRequested();
@@ -252,12 +252,12 @@ internal static partial class ResponseBufferTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference DropFile(Peer peer, SmbShare share, uint? closeStatus, CancellationToken token)
     {
-        Task<SmbFile> open = share.OpenAsync("abandoned.bin", token);
+        var open = share.OpenAsync("abandoned.bin", token);
         peer.RespondCreateAsync(token, expectedPath: "abandoned.bin").GetAwaiter().GetResult();
-        SmbFile file = open.GetAwaiter().GetResult();
+        var file = open.GetAwaiter().GetResult();
         if (closeStatus is uint status)
         {
-            Task close = file.CloseAsync(token);
+            var close = file.CloseAsync(token);
             peer.RespondCloseAsync(token, status).GetAwaiter().GetResult();
             try
             {
@@ -273,15 +273,15 @@ internal static partial class ResponseBufferTests
     private static async Task TestFileCloseAsync(CancellationToken token)
     {
         const string name = @"folder\remote.bin";
-        CancellationToken canceledToken = new(canceled: true);
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        CancellationToken canceledToken = new CancellationToken(canceled: true);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
 
-        SmbFile file = await OpenAsync(share);
+        var file = await OpenAsync(share);
         Stream stream = file;
-        Task close = file.CloseAsync(token);
-        Task duplicate = file.CloseAsync(token);
-        Task dispose = stream.DisposeAsync().AsTask();
+        var close = file.CloseAsync(token);
+        var duplicate = file.CloseAsync(token);
+        var dispose = stream.DisposeAsync().AsTask();
         if (duplicate.IsCompleted || dispose.IsCompleted)
             throw new InvalidOperationException("Concurrent close and disposal must wait for the CLOSE reply.");
         await peer.RespondCloseAsync(token);
@@ -298,7 +298,7 @@ internal static partial class ResponseBufferTests
         file = await OpenAsync(share);
         close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token, StatusAccessDenied);
-        UnauthorizedAccessException denied = await ExpectCloseErrorAsync<UnauthorizedAccessException>(close);
+        var denied = await ExpectCloseErrorAsync<UnauthorizedAccessException>(close);
         if (denied.InnerException is not SmbResponseException { Status: StatusAccessDenied } || !file.CanRead)
             throw new InvalidOperationException("A failed CLOSE must report the server status and leave the file open.");
         close = file.CloseAsync(token);
@@ -307,14 +307,14 @@ internal static partial class ResponseBufferTests
         await ExpectCloseErrorAsync<ObjectDisposedException>(file.CloseAsync(token));
 
         file = await OpenAsync(share);
-        SmbContextException canceled = await ExpectCloseErrorAsync<SmbContextException>(file.CloseAsync(canceledToken));
+        var canceled = await ExpectCloseErrorAsync<SmbContextException>(file.CloseAsync(canceledToken));
         if (canceled.CancellationToken != canceledToken || !file.CanRead)
             throw new InvalidOperationException("A pre-canceled close must leave the file open.");
 
         using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
             close = file.CloseAsync(cancellation.Token);
-            Message request = await peer.ReceiveAsync(CmdClose, token);
+            var request = await peer.ReceiveAsync(CmdClose, token);
             cancellation.Cancel();
             await ExpectCloseErrorAsync<SmbContextException>(close);
             await peer.RespondErrorAsync(request, StatusAccessDenied, token);
@@ -343,7 +343,7 @@ internal static partial class ResponseBufferTests
 
         async Task<SmbFile> OpenAsync(SmbShare view)
         {
-            Task<SmbFile> open = view.OpenAsync(name, token);
+            var open = view.OpenAsync(name, token);
             await peer.RespondCreateAsync(token, expectedPath: name);
             return await open;
         }

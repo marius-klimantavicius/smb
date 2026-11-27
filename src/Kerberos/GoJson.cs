@@ -8,11 +8,11 @@ namespace Smb.Kerberos;
 
 internal static class GoJson
 {
-    private static readonly JsonSerializerOptions IndentedOptions = new()
+    private static readonly JsonSerializerOptions IndentedOptions = new JsonSerializerOptions
     {
         WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
-    private static readonly Regex JsonEscapes = new(@"\\\\|\\u([0-9a-fA-F]{4})|[<>&]", RegexOptions.CultureInvariant);
+    private static readonly Regex JsonEscapes = new Regex(@"\\\\|\\u([0-9a-fA-F]{4})|[<>&]", RegexOptions.CultureInvariant);
     private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
         (left, right) => left.AsSpan().SequenceCompareTo(right));
 
@@ -35,15 +35,15 @@ internal static class GoJson
 
     private static string FormatTime(GoCredentialTime time)
     {
-        long localSeconds = time.Seconds + time.OffsetSeconds;
-        int offsetMinutes = time.OffsetSeconds / 60;
+        var localSeconds = time.Seconds + time.OffsetSeconds;
+        var offsetMinutes = time.OffsetSeconds / 60;
         if (localSeconds > DateTime.MaxValue.Ticks / TimeSpan.TicksPerSecond || Math.Abs(offsetMinutes) >= 24 * 60)
             throw new FormatException("Credential gob timestamp cannot be represented in Go JSON.");
 
         // Go supports year zero. Shift by a Gregorian cycle to format that date with DateTime.
         var local = localSeconds < 0 ? new DateTime(401, 1, 1).AddSeconds(localSeconds)
             : new DateTime(localSeconds * TimeSpan.TicksPerSecond);
-        string timestamp = local.ToString(localSeconds < 0 ? "'0000'-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm:ss",
+        var timestamp = local.ToString(localSeconds < 0 ? "'0000'-MM-dd'T'HH:mm:ss" : "yyyy-MM-dd'T'HH:mm:ss",
             CultureInfo.InvariantCulture);
         if (time.Nanosecond != 0)
             timestamp += "." + time.Nanosecond.ToString("D9", CultureInfo.InvariantCulture).TrimEnd('0');
@@ -51,7 +51,7 @@ internal static class GoJson
             return timestamp + "Z";
 
         // Go prints the actual local clock and truncates only the RFC 3339 offset suffix.
-        int minutes = Math.Abs(offsetMinutes);
+        var minutes = Math.Abs(offsetMinutes);
         return FormattableString.Invariant($"{timestamp}{(offsetMinutes < 0 ? '-' : '+')}{minutes / 60:D2}:{minutes % 60:D2}");
     }
 
@@ -59,7 +59,7 @@ internal static class GoJson
     {
         if (match.Groups[1].Success)
         {
-            char value = (char)int.Parse(match.Groups[1].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            var value = (char)int.Parse(match.Groups[1].ValueSpan, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
             return value is <= '\u001f' or '"' or '\\' or '<' or '>' or '&' or '\u2028' or '\u2029'
                 ? match.Value.ToLowerInvariant()
                 : value.ToString();

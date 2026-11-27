@@ -12,15 +12,15 @@ public sealed record GoCredentialAttributeField(string Name, GoCredentialAttribu
 /// <summary>A Go gob wire schema. Registered interface names are carried by <see cref="GoCredentialAttribute"/>.</summary>
 public sealed class GoCredentialAttributeType
 {
-    public static GoCredentialAttributeType Boolean { get; } = new(GoCredentialAttributeKind.Boolean);
-    public static GoCredentialAttributeType SignedInteger { get; } = new(GoCredentialAttributeKind.SignedInteger);
-    public static GoCredentialAttributeType UnsignedInteger { get; } = new(GoCredentialAttributeKind.UnsignedInteger);
-    public static GoCredentialAttributeType FloatingPoint { get; } = new(GoCredentialAttributeKind.FloatingPoint);
-    public static GoCredentialAttributeType Bytes { get; } = new(GoCredentialAttributeKind.Bytes);
-    public static GoCredentialAttributeType String { get; } = new(GoCredentialAttributeKind.String);
-    public static GoCredentialAttributeType Complex { get; } = new(GoCredentialAttributeKind.Complex);
-    public static GoCredentialAttributeType Interface { get; } = new(GoCredentialAttributeKind.Interface);
-    public static GoCredentialAttributeType Time { get; } = new(GoCredentialAttributeKind.Time, "Time");
+    public static GoCredentialAttributeType Boolean { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.Boolean);
+    public static GoCredentialAttributeType SignedInteger { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.SignedInteger);
+    public static GoCredentialAttributeType UnsignedInteger { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.UnsignedInteger);
+    public static GoCredentialAttributeType FloatingPoint { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.FloatingPoint);
+    public static GoCredentialAttributeType Bytes { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.Bytes);
+    public static GoCredentialAttributeType String { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.String);
+    public static GoCredentialAttributeType Complex { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.Complex);
+    public static GoCredentialAttributeType Interface { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.Interface);
+    public static GoCredentialAttributeType Time { get; } = new GoCredentialAttributeType(GoCredentialAttributeKind.Time, "Time");
 
     internal GoCredentialAttributeType(GoCredentialAttributeKind kind, string wireName = "")
     {
@@ -40,14 +40,13 @@ public sealed class GoCredentialAttributeType
     public static GoCredentialAttributeType Array(string wireName, GoCredentialAttributeType elementType, int length)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(length);
-        return new(GoCredentialAttributeKind.Array, wireName) { ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)), ArrayLength = length };
+        return new GoCredentialAttributeType(GoCredentialAttributeKind.Array, wireName) { ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)), ArrayLength = length };
     }
 
-    public static GoCredentialAttributeType Slice(string wireName, GoCredentialAttributeType elementType)
-        => new(GoCredentialAttributeKind.Slice, wireName) { ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)) };
+    public static GoCredentialAttributeType Slice(string wireName, GoCredentialAttributeType elementType) => new GoCredentialAttributeType(GoCredentialAttributeKind.Slice, wireName) { ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)) };
 
-    public static GoCredentialAttributeType Map(string wireName, GoCredentialAttributeType keyType, GoCredentialAttributeType elementType)
-        => new(GoCredentialAttributeKind.Map, wireName)
+    public static GoCredentialAttributeType Map(string wireName, GoCredentialAttributeType keyType, GoCredentialAttributeType elementType) =>
+        new GoCredentialAttributeType(GoCredentialAttributeKind.Map, wireName)
         {
             KeyType = keyType ?? throw new ArgumentNullException(nameof(keyType)),
             ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType))
@@ -56,14 +55,14 @@ public sealed class GoCredentialAttributeType
     public static GoCredentialAttributeType Structure(string wireName, params GoCredentialAttributeField[] fields)
     {
         ArgumentNullException.ThrowIfNull(fields);
-        GoCredentialAttributeField[] snapshot = (GoCredentialAttributeField[])fields.Clone();
+        var snapshot = (GoCredentialAttributeField[])fields.Clone();
         var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (GoCredentialAttributeField field in snapshot)
+        foreach (var field in snapshot)
         {
             if (field is null || string.IsNullOrEmpty(field.Name) || field.Type is null || !names.Add(field.Name))
                 throw new ArgumentException("Gob field names must be unique and each field needs a schema.", nameof(fields));
         }
-        return new(GoCredentialAttributeKind.Structure, wireName) { Fields = System.Array.AsReadOnly(snapshot) };
+        return new GoCredentialAttributeType(GoCredentialAttributeKind.Structure, wireName) { Fields = System.Array.AsReadOnly(snapshot) };
     }
 }
 

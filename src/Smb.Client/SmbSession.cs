@@ -23,19 +23,19 @@ public sealed partial class SmbSession : IAsyncDisposable
     public SmbCipherAlgorithm? Cipher => connection.Parameters.Cipher;
 
     /// <summary>Returns a view that supplies the given cancellation token to operations on this session.</summary>
-    public SmbSession WithContext(CancellationToken token) => new(connection, serverName, token);
+    public SmbSession WithContext(CancellationToken token) => new SmbSession(connection, serverName, token);
 
     /// <summary>Returns a view that uses the given deadline context for session operations.</summary>
     public SmbSession WithDeadline(SmbDeadline deadline)
     {
         ArgumentNullException.ThrowIfNull(deadline);
-        return new(connection, serverName, deadline.Context);
+        return new SmbSession(connection, serverName, deadline.Context);
     }
 
     public async Task LogoffAsync(CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(context, cancellationToken);
-        ClientResponse response = await connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context)
+        var response = await connection.ExchangeAsync(CmdLogoff, ClientRequestWire.EncodeEmpty(CmdLogoff), scope.Context)
             .ConfigureAwait(false);
         response.Accept(CmdLogoff);
         try
@@ -57,15 +57,15 @@ public sealed partial class SmbSession : IAsyncDisposable
 
     private async Task<SmbShare> MountCoreAsync(string shareName, OperationCancellation cancellation)
     {
-        string path = SmbPath.Normalize(shareName);
+        var path = SmbPath.Normalize(shareName);
         if (!path.Contains('\\'))
             path = $@"\\{serverName}\{path}";
         SmbPath.ValidateMount(path);
 
-        byte[] packet = ClientRequestWire.EncodeTreeConnect(0, path);
-        ClientResponse response = await connection.ExchangeAsync(CmdTreeConnect, packet, cancellation)
+        var packet = ClientRequestWire.EncodeTreeConnect(0, path);
+        var response = await connection.ExchangeAsync(CmdTreeConnect, packet, cancellation)
             .ConfigureAwait(false);
-        ClientTreeConnectResponse treeResponse = ClientResponseWire.DecodeTreeConnect(response.Accept(CmdTreeConnect).Span);
+        var treeResponse = ClientResponseWire.DecodeTreeConnect(response.Accept(CmdTreeConnect).Span);
         var tree = new SmbTree(connection, path, response.Header.TreeId, treeResponse.ShareFlags);
         return new SmbShare(tree, default);
     }
@@ -82,6 +82,6 @@ internal sealed class SmbTree(ClientConnection connection, string path, uint id,
     internal string Path { get; } = path;
     internal uint Id { get; } = id;
     internal uint Flags { get; } = flags;
-    internal SemaphoreSlim DisconnectGate { get; } = new(1);
+    internal SemaphoreSlim DisconnectGate { get; } = new SemaphoreSlim(1);
     internal volatile State DisconnectState;
 }

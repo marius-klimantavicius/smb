@@ -1,5 +1,3 @@
-using System.Formats.Asn1;
-
 namespace Smb.Kerberos;
 
 /// <summary>The plaintext timestamp and optional microseconds in PA-ENC-TS-ENC.</summary>
@@ -8,19 +6,19 @@ public sealed record PreauthenticationTimestamp(DateTimeOffset Time, int? Micros
     /// <summary>Samples the UTC clock and omits the optional integer when the computed microseconds are zero.</summary>
     public static PreauthenticationTimestamp Create(TimeProvider? clock = null)
     {
-        DateTimeOffset now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
+        var now = (clock ?? TimeProvider.System).GetUtcNow().ToUniversalTime();
         // Go truncates Unix microseconds toward zero before subtracting the whole Unix seconds.
-        long unixTicks = now.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
-        int microseconds = (int)(unixTicks / TimeSpan.TicksPerMicrosecond - now.ToUnixTimeSeconds() * 1_000_000);
-        return new(now, microseconds == 0 ? null : microseconds);
+        var unixTicks = now.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
+        var microseconds = (int)(unixTicks / TimeSpan.TicksPerMicrosecond - now.ToUnixTimeSeconds() * 1_000_000);
+        return new PreauthenticationTimestamp(now, microseconds == 0 ? null : microseconds);
     }
 
     /// <summary>Decodes the timestamp, retaining the distinction between an absent integer and an explicit zero.</summary>
     public static PreauthenticationTimestamp Decode(ReadOnlyMemory<byte> encoding)
         => KerberosAsn.Decode(encoding, static reader =>
         {
-            AsnReader sequence = reader.ReadSequence();
-            DateTimeOffset time = KerberosAsn.ReadTime(sequence, 0);
+            var sequence = reader.ReadSequence();
+            var time = KerberosAsn.ReadTime(sequence, 0);
             int? microseconds = KerberosAsn.HasField(sequence, 1) ? KerberosAsn.ReadInt(sequence, 1) : null;
             sequence.ThrowIfNotEmpty();
             return new PreauthenticationTimestamp(time, microseconds);

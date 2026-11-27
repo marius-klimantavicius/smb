@@ -98,7 +98,7 @@ internal static class NtlmMessages
         int minimumOffset,
         bool checkMaximumLength = true)
     {
-        ReadOnlySpan<byte> field = token[fieldOffset..];
+        var field = token[fieldOffset..];
         int length = BinaryPrimitives.ReadUInt16LittleEndian(field);
         if (checkMaximumLength && BinaryPrimitives.ReadUInt16LittleEndian(field[2..]) < length)
             throw new AuthenticationException("ntlmssp: inconsistent security buffer length");
@@ -106,7 +106,7 @@ internal static class NtlmMessages
         if (length == 0)
             return default;
 
-        uint offset = BinaryPrimitives.ReadUInt32LittleEndian(field[4..]);
+        var offset = BinaryPrimitives.ReadUInt32LittleEndian(field[4..]);
         if (offset < minimumOffset || offset > token.Length || length > token.Length - (int)offset)
             throw new AuthenticationException("ntlmssp: invalid security buffer range");
         return token.Slice((int)offset, length);
@@ -117,7 +117,7 @@ internal static class NtlmMessages
         if (length > ushort.MaxValue)
             throw new AuthenticationException("ntlmssp: security buffer exceeds 65535 bytes");
 
-        Span<byte> field = token[fieldOffset..];
+        var field = token[fieldOffset..];
         BinaryPrimitives.WriteUInt16LittleEndian(field, (ushort)length);
         BinaryPrimitives.WriteUInt16LittleEndian(field[2..], (ushort)length);
         BinaryPrimitives.WriteUInt32LittleEndian(field[4..], (uint)valueOffset);
@@ -135,16 +135,16 @@ internal static class NtlmMessages
     internal static Dictionary<ushort, Range> ReadAvPairs(ReadOnlySpan<byte> bytes, bool allowReservedTail = false)
     {
         var positions = new Dictionary<ushort, Range>();
-        for (int offset = 0; offset <= bytes.Length - 4;)
+        for (var offset = 0; offset <= bytes.Length - 4;)
         {
-            ushort type = BinaryPrimitives.ReadUInt16LittleEndian(bytes[offset..]);
-            ushort length = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(offset + 2)..]);
+            var type = BinaryPrimitives.ReadUInt16LittleEndian(bytes[offset..]);
+            var length = BinaryPrimitives.ReadUInt16LittleEndian(bytes[(offset + 2)..]);
             offset += 4;
             if (length > bytes.Length - offset)
                 break;
             if (type == AvEnd)
             {
-                bool hasReservedTail = allowReservedTail && bytes.Length - offset == 4 &&
+                var hasReservedTail = allowReservedTail && bytes.Length - offset == 4 &&
                     BinaryPrimitives.ReadUInt32LittleEndian(bytes[offset..]) == 0;
                 if (length == 0 && (offset == bytes.Length || hasReservedTail))
                     return positions;
@@ -161,7 +161,7 @@ internal static class NtlmMessages
         Dictionary<ushort, Range>? positions = null)
     {
         positions ??= ReadAvPairs(bytes);
-        return new(DecodeTargetInfoField(bytes, positions, NtlmAvId.NetBiosComputerName),
+        return new NtlmTargetInfo(DecodeTargetInfoField(bytes, positions, NtlmAvId.NetBiosComputerName),
             DecodeTargetInfoField(bytes, positions, NtlmAvId.NetBiosDomainName),
             DecodeTargetInfoField(bytes, positions, NtlmAvId.DnsComputerName),
             DecodeTargetInfoField(bytes, positions, NtlmAvId.DnsDomainName),
@@ -169,7 +169,7 @@ internal static class NtlmMessages
     }
 
     private static string DecodeTargetInfoField(ReadOnlySpan<byte> bytes, Dictionary<ushort, Range> positions, NtlmAvId id) =>
-        positions.TryGetValue((ushort)id, out Range field) ? DecodeUnicode(bytes[field]) : "";
+        positions.TryGetValue((ushort)id, out var field) ? DecodeUnicode(bytes[field]) : "";
 
     internal static string DecodeUnicode(ReadOnlySpan<byte> bytes)
     {

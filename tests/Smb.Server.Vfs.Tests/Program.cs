@@ -91,18 +91,18 @@ static void Disk()
     var backend = new LocalBackend(root.Path);
     IShare share = new DiskShare("data", backend);
     Check(share.Name == "data" && ReferenceEquals(share.Backend, backend));
-    IHandle dir = backend.Open(new("", CreateDisposition.Open));
+    var dir = backend.Open(new OpenOptions("", CreateDisposition.Open));
     Check(dir.Stat().IsDir);
     dir.Close();
 
-    Throws<FileNotFoundException>(() => backend.Open(new("test.txt", CreateDisposition.OpenIf)));
-    IHandle created = backend.Open(new("test.txt", CreateDisposition.Create));
+    Throws<FileNotFoundException>(() => backend.Open(new OpenOptions("test.txt", CreateDisposition.OpenIf)));
+    var created = backend.Open(new OpenOptions("test.txt", CreateDisposition.Create));
     Check(created.Stat().Size == 0);
     CheckCreateAccess(created);
     created.Close();
-    Throws<ObjectNameCollisionException>(() => backend.Open(new("test.txt", CreateDisposition.Create)));
+    Throws<ObjectNameCollisionException>(() => backend.Open(new OpenOptions("test.txt", CreateDisposition.Create)));
 
-    IHandle file = backend.Open(new("test.txt", CreateDisposition.OpenIf));
+    var file = backend.Open(new OpenOptions("test.txt", CreateDisposition.OpenIf));
     Check(file.Write(0, [1, 2, 3]) == 3);
     Span<byte> storage = stackalloc byte[8];
     Check(file.Read(1, storage) == 2 && storage[..2].SequenceEqual(new byte[] { 2, 3 }));
@@ -110,16 +110,16 @@ static void Disk()
     file.Close();
     Throws<ObjectDisposedException>(() => file.Stat());
 
-    IHandle append = backend.Open(new("test.txt", CreateDisposition.Open, append: true));
+    var append = backend.Open(new OpenOptions("test.txt", CreateDisposition.Open, append: true));
     Throws<IOException>(() => append.Write(0, [5]));
     append.Close();
 
-    IHandle superseded = backend.Open(new("test.txt", CreateDisposition.Supersede));
+    var superseded = backend.Open(new OpenOptions("test.txt", CreateDisposition.Supersede));
     Check(superseded.Stat().Size == 0);
     CheckCreateAccess(superseded);
     superseded.Close();
 
-    IHandle overwrite = backend.Open(new("other.txt", CreateDisposition.Overwrite));
+    var overwrite = backend.Open(new OpenOptions("other.txt", CreateDisposition.Overwrite));
     Check(overwrite.Write(0, [7]) == 1);
     overwrite.Close();
     backend.Remove("test.txt");
@@ -133,8 +133,8 @@ static void ExclusiveDirectoryCreate()
     var first = new LocalBackend(root.Path);
     var second = new LocalBackend(root.Path);
     var options = new OpenOptions("new", CreateDisposition.Create, createDir: true);
-    int successes = 0;
-    int collisions = 0;
+    var successes = 0;
+    var collisions = 0;
     Parallel.Invoke(() => Create(first), () => Create(second));
     Check(successes == 1 && collisions == 1 && Directory.Exists(Path.Combine(root.Path, "new")));
 
@@ -168,13 +168,13 @@ static void CreateWithUmask()
 
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    uint previous = UnixTestMode.Umask((uint)UnixFileMode.UserRead);
+    var previous = UnixTestMode.Umask((uint)UnixFileMode.UserRead);
     try
     {
-        foreach (CreateDisposition disposition in new[] { CreateDisposition.Create, CreateDisposition.Supersede })
+        foreach (var disposition in new[] { CreateDisposition.Create, CreateDisposition.Supersede })
         {
-            string name = disposition.ToString();
-            var handle = backend.Open(new(name, disposition));
+            var name = disposition.ToString();
+            var handle = backend.Open(new OpenOptions(name, disposition));
             try
             {
                 Check(handle.Stat().Size == 0 && handle.Read(0, new byte[1]) == 0);
@@ -199,13 +199,13 @@ static void CheckCreateAccess(IHandle handle)
     if (OperatingSystem.IsWindows())
     {
         Check(handle.Write(0, [5]) == 1);
-        setter.SetInfo(new() { EndOfFile = 0 });
+        setter.SetInfo(new SetInfoRequest { EndOfFile = 0 });
         Check(handle.Stat().Size == 0);
     }
     else
     {
         Throws<UnauthorizedAccessException>(() => handle.Write(0, [5]));
-        Throws<UnauthorizedAccessException>(() => setter.SetInfo(new() { EndOfFile = 1 }));
+        Throws<UnauthorizedAccessException>(() => setter.SetInfo(new SetInfoRequest { EndOfFile = 1 }));
     }
 }
 
@@ -224,14 +224,14 @@ static void LinuxReadOnlyFileMutations()
     ];
     foreach (var (name, disposition, createDir, contents) in cases)
     {
-        string path = Path.Combine(root.Path, name);
+        var path = Path.Combine(root.Path, name);
         if (createDir)
         {
             File.WriteAllBytes(path, contents);
             File.SetUnixFileMode(path, UnixFileMode.UserRead);
         }
-        IHandle handle = backend.Open(new("./" + name, disposition, createDir));
-        string renamed = path + "-renamed";
+        var handle = backend.Open(new OpenOptions("./" + name, disposition, createDir));
+        var renamed = path + "-renamed";
         try
         {
             File.Move(path, renamed);
@@ -239,7 +239,7 @@ static void LinuxReadOnlyFileMutations()
             Check(handle.ReadWithError(0, buffer) == (contents.Length, HandleReadExtensions.EndOfFile));
             Check(buffer.AsSpan(0, contents.Length).SequenceEqual(contents) && buffer[^1] == 0);
             Check(handle.WriteWithResult(0, []) == default);
-            foreach (long offset in new[] { 0L, long.MaxValue })
+            foreach (var offset in new[] { 0L, long.MaxValue })
             {
                 CheckIoError("write", 9, Throws<UnauthorizedAccessException>(() => handle.Write(offset, [5])));
                 var result = handle.WriteWithResult(offset, [5]);
@@ -250,9 +250,9 @@ static void LinuxReadOnlyFileMutations()
             var setter = (ISetInfoer)handle;
             var mtime = File.GetLastWriteTimeUtc(renamed);
             var mode = File.GetUnixFileMode(renamed);
-            foreach (long length in new[] { -1L, 0L, 1L })
+            foreach (var length in new[] { -1L, 0L, 1L })
             {
-                var error = Throws<UnauthorizedAccessException>(() => setter.SetInfo(new()
+                var error = Throws<UnauthorizedAccessException>(() => setter.SetInfo(new SetInfoRequest
                 {
                     EndOfFile = length,
                     LastWriteTime = mtime.AddDays(-1),
@@ -283,23 +283,23 @@ static void LocalOperations()
     using var root = new ScratchDirectory();
     using var outside = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    Throws<DirectoryNotFoundException>(() => backend.Open(new("outer/inner", CreateDisposition.Open, createDir: true)));
+    Throws<DirectoryNotFoundException>(() => backend.Open(new OpenOptions("outer/inner", CreateDisposition.Open, createDir: true)));
     backend.Mkdir("outer/inner");
     if (!OperatingSystem.IsWindows())
     {
-        UnixFileMode outer = File.GetUnixFileMode(Path.Combine(root.Path, "outer"));
-        UnixFileMode inner = File.GetUnixFileMode(Path.Combine(root.Path, "outer", "inner"));
+        var outer = File.GetUnixFileMode(Path.Combine(root.Path, "outer"));
+        var inner = File.GetUnixFileMode(Path.Combine(root.Path, "outer", "inner"));
         Check(outer == inner && (outer & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0);
     }
 
-    var directory = (IReadResultHandle)backend.Open(new("outer/inner", CreateDisposition.Open));
+    var directory = (IReadResultHandle)backend.Open(new OpenOptions("outer/inner", CreateDisposition.Open));
     Check(directory.ReadWithResult(0, []) == default && directory.Write(0, []) == 0);
     directory.Close();
 
-    var created = backend.Open(new("outer/inner/data", CreateDisposition.Create));
+    var created = backend.Open(new OpenOptions("outer/inner/data", CreateDisposition.Create));
     Check(created.Write(0, []) == 0);
     created.Close();
-    var file = (IReadResultHandle)backend.Open(new("outer/inner/data", CreateDisposition.Open));
+    var file = (IReadResultHandle)backend.Open(new OpenOptions("outer/inner/data", CreateDisposition.Open));
     Check(file.Write(0, [1, 2, 3]) == 3);
     Span<byte> buffer = stackalloc byte[3];
     Check(file.ReadWithResult(0, buffer) == new HandleReadResult(3, false));
@@ -314,9 +314,9 @@ static void LocalOperations()
     Throws<ArgumentOutOfRangeException>(() => file.ReadWithResult(-1, []));
     if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
     {
-        string path = Path.Combine(root.Path, "outer", "inner", "data");
+        var path = Path.Combine(root.Path, "outer", "inner", "data");
         var canceled = new CancellationToken(canceled: true);
-        foreach (byte[] request in new[] { Array.Empty<byte>(), new byte[] { 0xa5 } })
+        foreach (var request in new[] { Array.Empty<byte>(), new byte[] { 0xa5 } })
         {
             var (bytesRead, readError) = file.ReadWithError(-1, request, canceled);
             var write = file.WriteWithResult(-1, request, canceled);
@@ -351,7 +351,7 @@ static void CheckNegativeOffset(string operation, string path, Exception? error)
 static void RecursivePathComponents()
 {
     using var scratch = new ScratchDirectory();
-    string root = Path.Combine(scratch.Path, "share");
+    var root = Path.Combine(scratch.Path, "share");
     var backend = new LocalBackend(root);
     backend.Mkdir("");
     backend.Mkdir("");
@@ -365,13 +365,13 @@ static void RecursivePathComponents()
     backend.Remove("nested/parent");
     backend.Remove("nested/parent");
     Check(!Directory.EnumerateFileSystemEntries(Path.Combine(root, "nested")).Any());
-    int notDirectory = OperatingSystem.IsWindows() ? unchecked((int)0x80070003) : 20;
-    foreach (string path in new[] { "marker", "marker/child", "marker/child/leaf" })
+    var notDirectory = OperatingSystem.IsWindows() ? unchecked((int)0x80070003) : 20;
+    foreach (var path in new[] { "marker", "marker/child", "marker/child/leaf" })
         Check(Throws<IOException>(() => backend.Mkdir(path)).HResult == notDirectory);
-    foreach (string path in new[] { "marker/child", "marker/child/leaf" })
+    foreach (var path in new[] { "marker/child", "marker/child/leaf" })
     {
-        Check(Throws<IOException>(() => backend.Open(new(path, CreateDisposition.Open))).HResult == notDirectory);
-        foreach (int length in new[] { 0, 1 })
+        Check(Throws<IOException>(() => backend.Open(new OpenOptions(path, CreateDisposition.Open))).HResult == notDirectory);
+        foreach (var length in new[] { 0, 1 })
             Check(Throws<IOException>(() => backend.CopyChunk(path, 0, 1, length)).HResult == notDirectory);
         if (OperatingSystem.IsWindows())
             backend.Remove(path);
@@ -382,11 +382,11 @@ static void RecursivePathComponents()
     if (OperatingSystem.IsWindows())
     {
         var used = DriveInfo.GetDrives().Select(drive => char.ToUpperInvariant(drive.Name[0])).ToHashSet();
-        for (char letter = 'Z'; letter >= 'A'; letter--)
+        for (var letter = 'Z'; letter >= 'A'; letter--)
         {
             if (used.Contains(letter))
                 continue;
-            string missingRoot = $@"{letter}:\smb-vfs-{Guid.NewGuid():N}";
+            var missingRoot = $@"{letter}:\smb-vfs-{Guid.NewGuid():N}";
             var unavailable = new LocalBackend(missingRoot);
             var error = Throws<DirectoryNotFoundException>(() => unavailable.Mkdir("child/leaf"));
             Check(error.HResult == unchecked((int)0x80070003) && error.Message.Contains(missingRoot, StringComparison.Ordinal));
@@ -406,12 +406,12 @@ static void Metadata()
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
     backend.Mkdir("parent");
-    IHandle file = backend.Open(new("parent/original", CreateDisposition.OverwriteIf));
+    var file = backend.Open(new OpenOptions("parent/original", CreateDisposition.OverwriteIf));
     file.Write(0, [4, 3, 2, 1]);
     var access = new DateTimeOffset(2018, 4, 5, 6, 7, 8, TimeSpan.Zero);
     var write = access.AddDays(2);
     var before = DateTimeOffset.UtcNow;
-    ((ISetInfoer)file).SetInfo(new()
+    ((ISetInfoer)file).SetInfo(new SetInfoRequest
     {
         EndOfFile = 2,
         LastAccessTime = access,
@@ -427,7 +427,7 @@ static void Metadata()
         && info.CreationTime.EqualsExact(info.LastWrite) && info.ChangeTime.EqualsExact(info.ChangeTime.ToLocalTime()));
     Check(info.ChangeTime >= before && info.ChangeTime <= DateTimeOffset.UtcNow);
     Check(File.GetLastAccessTimeUtc(Path.Combine(root.Path, "parent", "original")) == access.UtcDateTime);
-    var parent = backend.Open(new("parent", CreateDisposition.Open, createDir: true));
+    var parent = backend.Open(new OpenOptions("parent", CreateDisposition.Open, createDir: true));
     try
     {
         var entry = parent.Enumerate("original").Single();
@@ -442,7 +442,7 @@ static void Metadata()
     Check(revised.CreationTimestamp == info.CreationTimestamp && revised.LastAccessTimestamp == info.LastAccessTimestamp);
     Check(info.LastWriteTimestamp.HasValue);
 
-    var conflicting = backend.Open(new("parent/other", CreateDisposition.OverwriteIf));
+    var conflicting = backend.Open(new OpenOptions("parent/other", CreateDisposition.OverwriteIf));
     conflicting.Close();
     Throws<ObjectNameCollisionException>(() => ((IRenamer)file).Rename("ignored/other", false));
     if (OperatingSystem.IsWindows())
@@ -471,12 +471,12 @@ static void LocalRemoveSharing()
 {
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    string path = Path.Combine(root.Path, "file");
+    var path = Path.Combine(root.Path, "file");
     File.WriteAllText(path, "seed");
-    IHandle first = backend.Open(new("file", CreateDisposition.Open));
+    var first = backend.Open(new OpenOptions("file", CreateDisposition.Open));
     try
     {
-        IHandle second = backend.Open(new("file", CreateDisposition.Open));
+        var second = backend.Open(new OpenOptions("file", CreateDisposition.Open));
         second.Close();
 
         if (OperatingSystem.IsWindows())
@@ -511,21 +511,21 @@ static void ClosedLocalHandle()
     using var outside = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
     backend.Mkdir("parent");
-    string parent = Path.Combine(root.Path, "parent");
-    string source = Path.Combine(parent, "source");
-    string target = Path.Combine(parent, "target");
+    var parent = Path.Combine(root.Path, "parent");
+    var source = Path.Combine(parent, "source");
+    var target = Path.Combine(parent, "target");
     File.WriteAllText(target, "other");
-    IHandle handle = backend.Open(new("parent/./source", CreateDisposition.OverwriteIf));
+    var handle = backend.Open(new OpenOptions("parent/./source", CreateDisposition.OverwriteIf));
     Check(handle is not IDisposable && handle is not IAsyncDisposable);
     Check(handle.Write(0, "disk"u8) == 4);
     var reader = (IReadResultHandle)handle;
-    byte[] buffer = new byte[2];
+    var buffer = new byte[2];
     Check(reader.ReadWithResult(3, buffer) == new HandleReadResult(1, true) && buffer[0] == (byte)'k');
     Check(reader.ReadWithResult(4, buffer) == new HandleReadResult(0, true));
     handle.Close();
     Check(File.ReadAllText(source) == "disk");
 
-    string statOperation = OperatingSystem.IsWindows() ? "GetFileType" : "stat";
+    var statOperation = OperatingSystem.IsWindows() ? "GetFileType" : "stat";
     int? statNativeError = OperatingSystem.IsWindows() ? 6 : null;
     var previousDisposal = Throws<ObjectDisposedException>(() => ObjectDisposedException.ThrowIf(true, handle));
     void CheckClosed(string operation, Action action, int? nativeError = null)
@@ -545,12 +545,12 @@ static void ClosedLocalHandle()
     CheckClosed("write", () => handle.Write(0, "x"u8));
     Check(reader.ReadWithResult(long.MaxValue, []) == default);
     Check(handle.Write(long.MaxValue, []) == 0);
-    foreach (byte[] bytes in new[] { Array.Empty<byte>(), buffer })
+    foreach (var bytes in new[] { Array.Empty<byte>(), buffer })
     {
         CheckNegativeOffset("readat", source, Throws<ArgumentOutOfRangeException>(() => handle.Read(-1, bytes)));
         CheckNegativeOffset("writeat", source, Throws<ArgumentOutOfRangeException>(() => handle.Write(-1, bytes)));
     }
-    IHandle appendHandle = backend.Open(new("parent/source", CreateDisposition.Open, append: true));
+    var appendHandle = backend.Open(new OpenOptions("parent/source", CreateDisposition.Open, append: true));
     appendHandle.Close();
     Check(appendHandle.Read(0, []) == 0);
     Throws<IOException>(() => appendHandle.Write(-1, []));
@@ -564,15 +564,15 @@ static void ClosedLocalHandle()
     File.SetLastAccessTimeUtc(source, stamp.UtcDateTime);
     File.SetLastWriteTimeUtc(source, stamp.UtcDateTime);
     var nativeCreation = File.GetCreationTimeUtc(source);
-    FileAttributes attributes = File.GetAttributes(source);
-    set.SetInfo(new());
-    set.SetInfo(new() { ChangeTime = write, Attributes = 0x01 });
-    CheckClosed("truncate", () => set.SetInfo(new() { EndOfFile = -1, LastWriteTime = write, Attributes = 0x02 }));
+    var attributes = File.GetAttributes(source);
+    set.SetInfo(new SetInfoRequest());
+    set.SetInfo(new SetInfoRequest { ChangeTime = write, Attributes = 0x01 });
+    CheckClosed("truncate", () => set.SetInfo(new SetInfoRequest { EndOfFile = -1, LastWriteTime = write, Attributes = 0x02 }));
     Check(new System.IO.FileInfo(source).Length == 4 && File.GetAttributes(source) == attributes);
     Check(File.GetLastAccessTimeUtc(source) == stamp.UtcDateTime && File.GetLastWriteTimeUtc(source) == stamp.UtcDateTime);
 
     var before = DateTime.UtcNow.AddSeconds(-1);
-    set.SetInfo(new() { LastAccessTime = access });
+    set.SetInfo(new SetInfoRequest { LastAccessTime = access });
     var actualWrite = File.GetLastWriteTimeUtc(source);
     Check(actualWrite >= before && actualWrite <= DateTime.UtcNow.AddSeconds(1));
     Check(File.GetLastAccessTimeUtc(source) == access.UtcDateTime);
@@ -580,7 +580,7 @@ static void ClosedLocalHandle()
     File.SetLastAccessTimeUtc(source, stamp.UtcDateTime);
     File.SetLastWriteTimeUtc(source, stamp.UtcDateTime);
     before = DateTime.UtcNow.AddSeconds(-1);
-    set.SetInfo(new() { CreationTime = stamp });
+    set.SetInfo(new SetInfoRequest { CreationTime = stamp });
     var after = DateTime.UtcNow.AddSeconds(1);
     var actualAccess = File.GetLastAccessTimeUtc(source);
     actualWrite = File.GetLastWriteTimeUtc(source);
@@ -588,7 +588,7 @@ static void ClosedLocalHandle()
     if (OperatingSystem.IsWindows())
         Check(File.GetCreationTimeUtc(source) == nativeCreation);
 
-    set.SetInfo(new()
+    set.SetInfo(new SetInfoRequest
     {
         LastAccessTime = access,
         LastWriteTimestamp = new FiletimeTimestamp(write.ToUnixTimeSeconds(), 123456700),
@@ -612,38 +612,38 @@ static void ClosedLocalHandle()
     Check(!File.Exists(source) && File.ReadAllText(target) == "disk");
     Throws<ObjectNameCollisionException>(() => rename.Rename("target", false));
     Throws<FileNotFoundException>(() => rename.Rename("source", true));
-    Check(Throws<FileNotFoundException>(() => set.SetInfo(new() { LastWriteTime = stamp })).FileName == source);
+    Check(Throws<FileNotFoundException>(() => set.SetInfo(new SetInfoRequest { LastWriteTime = stamp })).FileName == source);
     CheckClosed(statOperation, () => handle.Stat(), statNativeError);
-    CheckClosed("truncate", () => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
-    set.SetInfo(new());
+    CheckClosed("truncate", () => set.SetInfo(new SetInfoRequest { EndOfFile = 1, LastWriteTime = stamp }));
+    set.SetInfo(new SetInfoRequest());
     Check(File.ReadAllText(target) == "disk");
 
     Directory.CreateDirectory(source);
     File.WriteAllText(Path.Combine(source, "marker"), "fresh");
-    set.SetInfo(new() { LastWriteTime = stamp });
+    set.SetInfo(new SetInfoRequest { LastWriteTime = stamp });
     Check(Directory.GetLastWriteTimeUtc(source) == stamp.UtcDateTime && File.GetLastWriteTimeUtc(target) == write.UtcDateTime);
     CheckClosed(statOperation, () => handle.Stat(), statNativeError);
-    IHandle directory = backend.Open(new("parent/source", CreateDisposition.Open));
+    var directory = backend.Open(new OpenOptions("parent/source", CreateDisposition.Open));
     directory.Close();
     Check(directory.Enumerate("*").Single().Name == "marker");
     rename.Rename("ignored/moved", false);
     Check(!Directory.Exists(source) && File.ReadAllText(Path.Combine(parent, "moved", "marker")) == "fresh");
     CheckClosed(statOperation, () => directory.Stat(), statNativeError);
 
-    IHandle rootHandle = backend.Open(new("", CreateDisposition.Open));
+    var rootHandle = backend.Open(new OpenOptions("", CreateDisposition.Open));
     rootHandle.Close();
     Throws<UnauthorizedAccessException>(() => ((IRenamer)rootHandle).Rename("moved-root", true));
 
     if (!OperatingSystem.IsWindows())
     {
-        string external = Path.Combine(outside.Path, "external");
+        var external = Path.Combine(outside.Path, "external");
         File.WriteAllText(external, "outside");
         var initialWrite = File.GetLastWriteTimeUtc(external);
         File.CreateSymbolicLink(source, external);
-        Throws<UnauthorizedAccessException>(() => set.SetInfo(new() { LastWriteTime = stamp }));
+        Throws<UnauthorizedAccessException>(() => set.SetInfo(new SetInfoRequest { LastWriteTime = stamp }));
         Throws<UnauthorizedAccessException>(() => rename.Rename("ignored/escaped", false));
-        Throws<UnauthorizedAccessException>(() => ((ISetInfoer)directory).SetInfo(new() { Attributes = 0x02 }));
-        CheckClosed("truncate", () => set.SetInfo(new() { EndOfFile = 1, LastWriteTime = stamp }));
+        Throws<UnauthorizedAccessException>(() => ((ISetInfoer)directory).SetInfo(new SetInfoRequest { Attributes = 0x02 }));
+        CheckClosed("truncate", () => set.SetInfo(new SetInfoRequest { EndOfFile = 1, LastWriteTime = stamp }));
         Check(new System.IO.FileInfo(source).LinkTarget == external && File.GetLastWriteTimeUtc(external) == initialWrite);
         Check(File.ReadAllText(external) == "outside");
     }
@@ -653,21 +653,21 @@ static void TimestampPrecision()
 {
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    var handle = backend.Open(new("timestamps", CreateDisposition.OverwriteIf));
+    var handle = backend.Open(new OpenOptions("timestamps", CreateDisposition.OverwriteIf));
     var setter = (ISetInfoer)handle;
-    string path = Path.Combine(root.Path, "timestamps");
+    var path = Path.Combine(root.Path, "timestamps");
 
     var time = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero);
-    setter.SetInfo(new() { LastAccessTime = time, LastWriteTime = time.AddHours(1) });
-    setter.SetInfo(new() { LastAccessTimestamp = new(-62135596801, 1000000000), LastWriteTimestamp = new(-62135596799, -1000000000) });
-    setter.SetInfo(new() { ChangeTimestamp = Filetime.FiletimeToTime(1) });
-    setter.SetInfo(new());
+    setter.SetInfo(new SetInfoRequest { LastAccessTime = time, LastWriteTime = time.AddHours(1) });
+    setter.SetInfo(new SetInfoRequest { LastAccessTimestamp = new FiletimeTimestamp(-62135596801, 1000000000), LastWriteTimestamp = new FiletimeTimestamp(-62135596799, -1000000000) });
+    setter.SetInfo(new SetInfoRequest { ChangeTimestamp = Filetime.FiletimeToTime(1) });
+    setter.SetInfo(new SetInfoRequest());
     Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime && handle.Stat().LastWrite == time.AddHours(1));
 
     if (Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
     {
         using var diskHandle = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
-        setter.SetInfo(new() { LastWriteTimestamp = new FiletimeTimestamp(1704164645, 123456789) });
+        setter.SetInfo(new SetInfoRequest { LastWriteTimestamp = new FiletimeTimestamp(1704164645, 123456789) });
         var initial = LocalFileTimes.ReadModifiedTime(diskHandle);
         Check(initial.UnixSeconds == 1704164645);
         if (OperatingSystem.IsLinux())
@@ -681,7 +681,7 @@ static void TimestampPrecision()
     {
         using var diskHandle = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
         var expected = new FiletimeTimestamp(-102, 889_999_980);
-        setter.SetInfo(new() { LastWriteTimestamp = expected });
+        setter.SetInfo(new SetInfoRequest { LastWriteTimestamp = expected });
         Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
         CheckPartialUpdates(diskHandle, expected);
     }
@@ -689,16 +689,16 @@ static void TimestampPrecision()
 
     void CheckPartialUpdates(SafeFileHandle diskHandle, FiletimeTimestamp expected)
     {
-        setter.SetInfo(new() { LastAccessTime = time });
+        setter.SetInfo(new SetInfoRequest { LastAccessTime = time });
         Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
         Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime);
 
-        setter.SetInfo(new() { CreationTime = time });
+        setter.SetInfo(new SetInfoRequest { CreationTime = time });
         Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
         Check(File.GetLastAccessTimeUtc(path) == expected.ToDateTimeOffset().UtcDateTime);
 
         CheckExactModifiedTime(handle.Stat(), expected);
-        var directory = backend.Open(new("", CreateDisposition.Open));
+        var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
         try { CheckExactModifiedTime(directory.Enumerate("timestamps").Single(), expected); }
         finally { directory.Close(); }
     }
@@ -717,7 +717,7 @@ static void WindowsLocalMetadata()
 
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    var parent = backend.Open(new("", CreateDisposition.Open));
+    var parent = backend.Open(new OpenOptions("", CreateDisposition.Open));
     try
     {
         CheckEntry("file", false);
@@ -730,24 +730,24 @@ static void WindowsLocalMetadata()
 
     void CheckEntry(string name, bool directory)
     {
-        string path = Path.Combine(root.Path, name);
+        var path = Path.Combine(root.Path, name);
         long size = directory ? 0 : 4;
-        var entry = backend.Open(new(name, directory ? CreateDisposition.Open : CreateDisposition.OverwriteIf, directory));
+        var entry = backend.Open(new OpenOptions(name, directory ? CreateDisposition.Open : CreateDisposition.OverwriteIf, directory));
         if (!directory)
         {
             try { Check(entry.Write(0, [1, 2, 3, 4, 5]) == 5); }
             finally { entry.Close(); }
-            entry = backend.Open(new(name, CreateDisposition.Open));
+            entry = backend.Open(new OpenOptions(name, CreateDisposition.Open));
         }
 
-        FileAttributes originalAttributes = File.GetAttributes(path);
-        FileAttributes seededAttributes = originalAttributes | FileAttributes.System;
+        var originalAttributes = File.GetAttributes(path);
+        var seededAttributes = originalAttributes | FileAttributes.System;
         try
         {
             File.SetAttributes(path, seededAttributes);
-            DateTimeOffset initial = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567);
-            DateTimeOffset access = initial.AddHours(-1).AddTicks(1);
-            DateTime creation = File.GetCreationTimeUtc(path);
+            var initial = new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567);
+            var access = initial.AddHours(-1).AddTicks(1);
+            var creation = File.GetCreationTimeUtc(path);
             if (directory)
             {
                 Directory.SetLastWriteTimeUtc(path, initial.UtcDateTime);
@@ -760,29 +760,29 @@ static void WindowsLocalMetadata()
             }
             var setter = (ISetInfoer)entry;
             if (!directory)
-                setter.SetInfo(new() { EndOfFile = size, LastAccessTime = access, LastWriteTime = initial });
+                setter.SetInfo(new SetInfoRequest { EndOfFile = size, LastAccessTime = access, LastWriteTime = initial });
             Verify("initial", initial, access, seededAttributes);
 
-            setter.SetInfo(new() { LastAccessTime = access.AddTicks(1) });
+            setter.SetInfo(new SetInfoRequest { LastAccessTime = access.AddTicks(1) });
             Verify("access-only", initial, access.AddTicks(1), seededAttributes);
 
-            setter.SetInfo(new() { CreationTime = access });
+            setter.SetInfo(new SetInfoRequest { CreationTime = access });
             Verify("creation-only", initial, initial, seededAttributes);
 
             var explicitWrite = new FiletimeTimestamp(-1, 123_456_789);
             var roundedWrite = new FiletimeTimestamp(-1, 123_456_800).ToDateTimeOffset();
-            setter.SetInfo(new() { LastWriteTimestamp = explicitWrite });
+            setter.SetInfo(new SetInfoRequest { LastWriteTimestamp = explicitWrite });
             Verify("write-only", roundedWrite, initial, seededAttributes);
 
-            setter.SetInfo(new() { LastAccessTime = access, LastWriteTime = initial, CreationTime = access });
+            setter.SetInfo(new SetInfoRequest { LastAccessTime = access, LastWriteTime = initial, CreationTime = access });
             Verify("explicit", initial, access, seededAttributes);
 
-            setter.SetInfo(new() { ChangeTime = access, Attributes = 1 });
-            setter.SetInfo(new());
+            setter.SetInfo(new SetInfoRequest { ChangeTime = access, Attributes = 1 });
+            setter.SetInfo(new SetInfoRequest());
             Verify("omitted", initial, access, seededAttributes);
 
-            setter.SetInfo(new() { Attributes = 2 });
-            setter.SetInfo(new() { Attributes = 0 });
+            setter.SetInfo(new SetInfoRequest { Attributes = 2 });
+            setter.SetInfo(new SetInfoRequest { Attributes = 0 });
             Verify("read-only", initial, access, seededAttributes | FileAttributes.ReadOnly);
 
             void Verify(string step, DateTimeOffset write, DateTimeOffset expectedAccess, FileAttributes attributes)
@@ -823,7 +823,7 @@ static void Enumeration()
     File.WriteAllText(Path.Combine(root.Path, "listing", "a.txt"), "");
     File.WriteAllText(Path.Combine(root.Path, "listing", "𝄞.txt"), "");
 
-    IHandle directory = backend.Open(new("listing", CreateDisposition.Open, createDir: true));
+    var directory = backend.Open(new OpenOptions("listing", CreateDisposition.Open, createDir: true));
     Check(directory.Enumerate("").Select(info => info.Name).SequenceEqual(["a.txt", "nested", "z.txt", "𝄞.txt"]));
     Check(directory.Enumerate("[^a-z].txt").Single().Name == "𝄞.txt");
     Check(directory.Enumerate("?.txt").Count() == 3);
@@ -831,7 +831,7 @@ static void Enumeration()
     Throws<ArgumentException>(() => directory.Enumerate("[").ToArray());
     directory.Close();
 
-    IHandle created = backend.Open(new("new", CreateDisposition.Open, createDir: true));
+    var created = backend.Open(new OpenOptions("new", CreateDisposition.Open, createDir: true));
     Check(created.Stat().IsDir);
     created.Close();
     backend.Remove("listing");
@@ -845,9 +845,9 @@ static void EnumerationPathErrors()
 
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    string path = Path.Combine(root.Path, "entry");
+    var path = Path.Combine(root.Path, "entry");
     File.WriteAllText(path, "file");
-    var handle = backend.Open(new("entry", CreateDisposition.Open));
+    var handle = backend.Open(new OpenOptions("entry", CreateDisposition.Open));
     try
     {
         var listing = handle.Enumerate("*");
@@ -870,10 +870,10 @@ static void EnumerationPathErrors()
 static void EnumerationMutation()
 {
     using var root = new ScratchDirectory();
-    foreach (string name in new[] { "c", "b", "a" })
+    foreach (var name in new[] { "c", "b", "a" })
         File.WriteAllText(Path.Combine(root.Path, name), "1");
     var backend = new LocalBackend(root.Path);
-    IHandle directory = backend.Open(new("", CreateDisposition.Open));
+    var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
     try
     {
         var listing = directory.Enumerate("*");
@@ -914,11 +914,11 @@ static void EnumerationDirectoryReplacement()
     using var root = new ScratchDirectory();
     using var outside = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    string path = Path.Combine(root.Path, "listing");
+    var path = Path.Combine(root.Path, "listing");
     Directory.CreateDirectory(path);
     File.WriteAllText(Path.Combine(path, "a"), "1");
     File.WriteAllText(Path.Combine(path, "b"), "1");
-    IHandle directory = backend.Open(new("listing", CreateDisposition.Open));
+    var directory = backend.Open(new OpenOptions("listing", CreateDisposition.Open));
     try
     {
         var listing = directory.Enumerate("*");
@@ -952,22 +952,22 @@ static void EnumerationAncestorRedirect()
         return;
 
     using var root = new ScratchDirectory();
-    string parent = Path.Combine(root.Path, "parent");
-    string share = Path.Combine(parent, "share");
-    string nested = Path.Combine(share, "nested");
-    string path = Path.Combine(nested, "listing");
+    var parent = Path.Combine(root.Path, "parent");
+    var share = Path.Combine(parent, "share");
+    var nested = Path.Combine(share, "nested");
+    var path = Path.Combine(nested, "listing");
     Directory.CreateDirectory(path);
     File.WriteAllText(Path.Combine(path, "a"), "1");
     File.WriteAllText(Path.Combine(path, "b"), "12");
     var backend = new LocalBackend(share);
-    IHandle directory = backend.Open(new("nested/listing", CreateDisposition.Open));
+    var directory = backend.Open(new OpenOptions("nested/listing", CreateDisposition.Open));
     try
     {
         var listing = directory.Enumerate("*");
         using (var iterator = listing.GetEnumerator())
         {
             Check(iterator.MoveNext() && iterator.Current.Name == "a");
-            string movedParent = Path.Combine(root.Path, "moved");
+            var movedParent = Path.Combine(root.Path, "moved");
             Directory.Move(parent, movedParent);
             Directory.CreateSymbolicLink(parent, "moved");
             Throws<UnauthorizedAccessException>(() => iterator.MoveNext());
@@ -993,14 +993,14 @@ static void EnumerationAncestorRedirect()
 
 static void FilePatterns()
 {
-    string fixturePath = Path.Combine(AppContext.BaseDirectory, "Reference", "file-pattern.json");
+    var fixturePath = Path.Combine(AppContext.BaseDirectory, "Reference", "file-pattern.json");
     using var fixtures = JsonDocument.Parse(File.ReadAllText(fixturePath));
-    string platform = OperatingSystem.IsWindows() ? "windows" : "unix";
+    var platform = OperatingSystem.IsWindows() ? "windows" : "unix";
     foreach (var fixture in fixtures.RootElement.EnumerateArray())
     {
-        string pattern = fixture.GetProperty("pattern").GetString()!;
-        string name = fixture.GetProperty("name").GetString()!;
-        string expected = fixture.GetProperty(platform).GetString()!;
+        var pattern = fixture.GetProperty("pattern").GetString()!;
+        var name = fixture.GetProperty("name").GetString()!;
+        var expected = fixture.GetProperty(platform).GetString()!;
         var matcher = FilePattern.FromString(pattern);
         string result;
         try
@@ -1018,7 +1018,7 @@ static void FilePatterns()
 
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    IHandle directory = backend.Open(new("", CreateDisposition.Open));
+    var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
     try
     {
         Check(!directory.Enumerate("[").Any());
@@ -1044,10 +1044,10 @@ static void DirectoryMetadata()
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
     backend.Mkdir("parent");
-    string openPath = OperatingSystem.IsWindows() ? @"parent\original" : "parent/original";
-    IHandle original = backend.Open(new(openPath, CreateDisposition.Open, createDir: true));
-    string sourcePath = Path.Combine(root.Path, "parent", "original");
-    string targetPath = Path.Combine(root.Path, "parent", "target");
+    var openPath = OperatingSystem.IsWindows() ? @"parent\original" : "parent/original";
+    var original = backend.Open(new OpenOptions(openPath, CreateDisposition.Open, createDir: true));
+    var sourcePath = Path.Combine(root.Path, "parent", "original");
+    var targetPath = Path.Combine(root.Path, "parent", "target");
     try
     {
         var stat = original.Stat();
@@ -1060,7 +1060,7 @@ static void DirectoryMetadata()
         else
         {
             Directory.CreateDirectory(targetPath);
-            string marker = Path.Combine(targetPath, "marker");
+            var marker = Path.Combine(targetPath, "marker");
             File.WriteAllText(marker, "present");
             Throws<ObjectNameCollisionException>(() => ((IRenamer)original).Rename("target", true));
             Check(File.Exists(marker) && Directory.Exists(sourcePath));
@@ -1099,12 +1099,12 @@ static void LocalPartialRead()
     const long sourceOffset = 1;
     const int requested = 4;
     const int prefixLength = 2;
-    string path = Path.Combine(root.Path, name);
+    var path = Path.Combine(root.Path, name);
     File.WriteAllBytes(path, [10, 20, 30, 40, 50, 60, 70, 80]);
     var readError = new IOException("Scripted storage read failure.");
     var backend = new LocalBackend(root.Path, ReadPrefixThenFail);
 
-    IHandle handle = backend.Open(new(name, CreateDisposition.Open));
+    var handle = backend.Open(new OpenOptions(name, CreateDisposition.Open));
     try
     {
         byte[] buffer = [255, 255, 255, 255];
@@ -1151,7 +1151,7 @@ static void Copy()
     using var root = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
     ICopier copier = backend;
-    string path = Path.Combine(root.Path, "copy");
+    var path = Path.Combine(root.Path, "copy");
     File.WriteAllBytes(path, [1, 2, 3, 4, 5, 6]);
     backend.CopyChunk("copy", 0, 3, 2);
     Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 1, 2, 3, 1, 2, 6 }));
@@ -1167,8 +1167,8 @@ static void Copy()
     Check(File.ReadAllBytes(path).SequenceEqual(new byte[] { 6, 2, 3, 1, 2, 6 }));
 
     const int chunk = 65536;
-    byte[] seed = new byte[chunk + 8];
-    for (int i = 0; i < seed.Length; i++)
+    var seed = new byte[chunk + 8];
+    for (var i = 0; i < seed.Length; i++)
         seed[i] = (byte)(i % 251);
 
     // Build expected bytes from the original seed, including the bytes reread after the first write.
@@ -1178,7 +1178,7 @@ static void Copy()
         [.. seed[3..(chunk + 6)], .. seed[(chunk + 3)..]]);
     CheckCopy("partial-final-read", seed, 4, 0, chunk + 8, true,
         [.. seed[4..], .. seed[^4..]]);
-    byte[] block = seed[..chunk];
+    var block = seed[..chunk];
     CheckCopy("append-full-blocks", block, 0, chunk, 2 * chunk + 3, false,
         [.. block, .. block, .. block, .. block[..3]]);
     CheckCopy("append-short-read", seed[..3], 0, 3, 6, true, [0, 1, 2, 0, 1, 2]);
@@ -1186,7 +1186,7 @@ static void Copy()
     Throws<FileNotFoundException>(() => backend.CopyChunk("missing", 19, 24, 0));
     Check(!File.Exists(Path.Combine(root.Path, "missing")));
 
-    string readOnlyPath = Path.Combine(root.Path, "read-only");
+    var readOnlyPath = Path.Combine(root.Path, "read-only");
     File.WriteAllBytes(readOnlyPath, [17]);
     var attributes = File.GetAttributes(readOnlyPath);
     File.SetAttributes(readOnlyPath, attributes | FileAttributes.ReadOnly);
@@ -1219,16 +1219,16 @@ static void Copy()
 
     void CheckCopy(string name, byte[] initial, int from, int to, int length, bool expectEof, byte[] expected)
     {
-        string copyPath = Path.Combine(root.Path, name);
+        var copyPath = Path.Combine(root.Path, name);
         File.WriteAllBytes(copyPath, initial);
-        IHandle observer = backend.Open(new(name, CreateDisposition.Open));
+        var observer = backend.Open(new OpenOptions(name, CreateDisposition.Open));
         try
         {
             if (expectEof)
                 Throws<EndOfStreamException>(() => backend.CopyChunk(name, from, to, length));
             else
                 backend.CopyChunk(name, from, to, length);
-            byte[] visible = new byte[expected.Length];
+            var visible = new byte[expected.Length];
             if (observer.Stat().Size != expected.Length || observer.Read(0, visible) != expected.Length ||
                 !visible.AsSpan().SequenceEqual(expected))
                 throw new InvalidDataException($"Unexpected bytes or file size after {name}.");
@@ -1244,9 +1244,9 @@ static void Copy()
 static void RootReplacement()
 {
     using var scratch = new ScratchDirectory();
-    string first = Path.Combine(scratch.Path, "first");
-    string replacement = Path.Combine(scratch.Path, "replacement-longer");
-    foreach (string root in new[] { first, replacement })
+    var first = Path.Combine(scratch.Path, "first");
+    var replacement = Path.Combine(scratch.Path, "replacement-longer");
+    foreach (var root in new[] { first, replacement })
     {
         Directory.CreateDirectory(Path.Combine(root, "listing"));
         File.WriteAllText(Path.Combine(root, "remove"), "remove candidate");
@@ -1258,9 +1258,9 @@ static void RootReplacement()
     File.WriteAllText(Path.Combine(replacement, "listing", "c"), "");
 
     var backend = new LocalBackend(first);
-    IHandle oldRoot = backend.Open(new("", CreateDisposition.Open));
-    IHandle oldFile = backend.Open(new("file", CreateDisposition.Open));
-    IHandle oldListing = backend.Open(new("listing", CreateDisposition.Open));
+    var oldRoot = backend.Open(new OpenOptions("", CreateDisposition.Open));
+    var oldFile = backend.Open(new OpenOptions("file", CreateDisposition.Open));
+    var oldListing = backend.Open(new OpenOptions("listing", CreateDisposition.Open));
     try
     {
         using (var entries = oldListing.Enumerate("*").GetEnumerator())
@@ -1276,7 +1276,7 @@ static void RootReplacement()
 
         if (!OperatingSystem.IsWindows())
         {
-            string alias = Path.Combine(scratch.Path, "alias");
+            var alias = Path.Combine(scratch.Path, "alias");
             Directory.CreateSymbolicLink(alias, "replacement-longer");
             Throws<UnauthorizedAccessException>(() => backend.Root = alias);
             Throws<UnauthorizedAccessException>(() => backend.Root = Path.Combine(alias, "listing"));
@@ -1287,19 +1287,19 @@ static void RootReplacement()
             Check(oldListing.Enumerate("*").Select(entry => entry.Name).SequenceEqual(["a", "b"]));
         }
 
-        IHandle newListing = backend.Open(new("listing", CreateDisposition.Open));
+        var newListing = backend.Open(new OpenOptions("listing", CreateDisposition.Open));
         try { Check(newListing.Enumerate("*").Single().Name == "c"); }
         finally { newListing.Close(); }
 
         Span<byte> content = stackalloc byte[6];
         Check(oldFile.Stat().Size == 3 && oldFile.Read(0, content) == 3 && content[..3].SequenceEqual("abc"u8));
-        IHandle newFile = backend.Open(new("file", CreateDisposition.Open));
+        var newFile = backend.Open(new OpenOptions("file", CreateDisposition.Open));
         try { Check(newFile.Read(0, content) == 6 && content.SequenceEqual("UVWXYZ"u8)); }
         finally { newFile.Close(); }
 
         Check(oldFile.Write(1, "!"u8) == 1);
         var modified = new DateTimeOffset(2024, 1, 15, 0, 0, 0, TimeSpan.Zero);
-        ((ISetInfoer)oldFile).SetInfo(new() { LastWriteTime = modified });
+        ((ISetInfoer)oldFile).SetInfo(new SetInfoRequest { LastWriteTime = modified });
         Check(File.GetLastWriteTimeUtc(Path.Combine(first, "file")) == modified.UtcDateTime);
         if (!OperatingSystem.IsWindows())
             ((IRenamer)oldFile).Rename("renamed", false);
@@ -1328,12 +1328,12 @@ static void ShareLinks()
     using var root = new ScratchDirectory();
     using var sibling = new ScratchDirectory();
     var backend = new LocalBackend(root.Path);
-    string target = Path.Combine(root.Path, "regular.txt");
-    string directoryPath = Path.Combine(root.Path, "tree");
+    var target = Path.Combine(root.Path, "regular.txt");
+    var directoryPath = Path.Combine(root.Path, "tree");
     Directory.CreateDirectory(directoryPath);
     File.WriteAllBytes(target, [1, 2, 3]);
     File.WriteAllBytes(Path.Combine(directoryPath, "child.txt"), [4]);
-    string otherFile = Path.Combine(sibling.Path, "ordinary.txt");
+    var otherFile = Path.Combine(sibling.Path, "ordinary.txt");
     File.WriteAllText(otherFile, "another directory");
     try
     {
@@ -1348,31 +1348,31 @@ static void ShareLinks()
         Console.WriteLine("SKIP Operating system denied the privilege to create symlinks.");
         return;
     }
-    IHandle alias = backend.Open(new("alias.txt", CreateDisposition.Open));
+    var alias = backend.Open(new OpenOptions("alias.txt", CreateDisposition.Open));
     var aliasInfo = alias.Stat();
     Check(aliasInfo.Name == "alias.txt" && aliasInfo.Size == 3 && !aliasInfo.IsDir);
     Span<byte> read = stackalloc byte[3];
     Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
-    Throws<UnauthorizedAccessException>(() => backend.Open(new("alias.txt", CreateDisposition.Overwrite)));
+    Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("alias.txt", CreateDisposition.Overwrite)));
     var modified = DateTimeOffset.UnixEpoch.AddDays(20_000);
-    ((ISetInfoer)alias).SetInfo(new() { LastWriteTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(modified)) });
+    ((ISetInfoer)alias).SetInfo(new SetInfoRequest { LastWriteTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(modified)) });
     Check(File.GetLastWriteTimeUtc(target) == modified.UtcDateTime);
     Check(new System.IO.FileInfo(Path.Combine(root.Path, "alias.txt")).LinkTarget == "regular.txt");
 
-    IHandle aliasTree = backend.Open(new("alias-tree", CreateDisposition.Open));
+    var aliasTree = backend.Open(new OpenOptions("alias-tree", CreateDisposition.Open));
     Check(aliasTree.Stat().Name == "alias-tree" && aliasTree.Stat().IsDir);
     Check(aliasTree.Enumerate("*").Select(info => info.Name).SequenceEqual(["back.txt", "child.txt"]));
-    IHandle child = backend.Open(new("alias-tree/child.txt", CreateDisposition.Open));
+    var child = backend.Open(new OpenOptions("alias-tree/child.txt", CreateDisposition.Open));
     Check(child.Read(0, read) == 1 && read[0] == 4);
     child.Close();
     if (OperatingSystem.IsWindows())
     {
         WindowsJunction();
-        IHandle windowsChild = backend.Open(new(@"alias-tree\child.txt", CreateDisposition.Open));
+        var windowsChild = backend.Open(new OpenOptions(@"alias-tree\child.txt", CreateDisposition.Open));
         Check(windowsChild.Read(0, read) == 1 && read[0] == 4);
         windowsChild.Close();
     }
-    IHandle back = backend.Open(new("tree/back.txt", CreateDisposition.Open));
+    var back = backend.Open(new OpenOptions("tree/back.txt", CreateDisposition.Open));
     Check(back.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 2, 3 }));
     back.Close();
     backend.Mkdir("alias-tree");
@@ -1382,14 +1382,14 @@ static void ShareLinks()
     Check(alias.Read(0, read) == 3 && read.SequenceEqual(new byte[] { 1, 1, 2 }));
     backend.CopyChunk("alias-tree/child.txt", 0, 1, 1);
     Check(File.ReadAllBytes(Path.Combine(directoryPath, "child.txt")).SequenceEqual(new byte[] { 4, 4 }));
-    string removable = Path.Combine(directoryPath, "remove.txt");
+    var removable = Path.Combine(directoryPath, "remove.txt");
     File.WriteAllText(removable, "temporary file");
     backend.Remove("alias-tree/remove.txt");
     Check(!File.Exists(removable));
     backend.Remove("alias-tree/back.txt");
     Check(new System.IO.FileInfo(Path.Combine(directoryPath, "back.txt")).LinkTarget is null && File.Exists(target));
 
-    var directory = backend.Open(new("", CreateDisposition.Open));
+    var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
     var entries = directory.Enumerate("*").ToArray();
     Check(entries.Select(info => info.Name).SequenceEqual(["alias-tree", "alias.txt", "regular.txt", "tree"]));
     Check(!entries[0].IsDir && !entries[1].IsDir && entries[3].IsDir);
@@ -1397,15 +1397,15 @@ static void ShareLinks()
         Check(entries[0].Size == "tree"u8.Length && entries[1].Size == "regular.txt"u8.Length);
     if (Environment.Is64BitProcess && (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()))
     {
-        string aliasPath = Path.Combine(root.Path, "alias.txt");
-        string removedPath = Path.Combine(root.Path, "aliasz");
+        var aliasPath = Path.Combine(root.Path, "alias.txt");
+        var removedPath = Path.Combine(root.Path, "aliasz");
         File.CreateSymbolicLink(removedPath, "regular.txt");
         using var iterator = directory.Enumerate("alias*").GetEnumerator();
         Check(iterator.MoveNext() && iterator.Current.Name == "alias-tree");
         var stamp = new FiletimeTimestamp(1704164645, 123456789);
         File.Delete(aliasPath);
         File.CreateSymbolicLink(aliasPath, "tree");
-        LocalFileTimes.Set(aliasPath, null, false, new() { LastWriteTimestamp = stamp });
+        LocalFileTimes.Set(aliasPath, null, false, new SetInfoRequest { LastWriteTimestamp = stamp });
         File.Delete(removedPath);
         Check(iterator.MoveNext() && iterator.Current.Name == "alias.txt" &&
             !iterator.Current.IsDir && iterator.Current.Size == "tree"u8.Length);
@@ -1417,8 +1417,8 @@ static void ShareLinks()
     }
     directory.Close();
 
-    Throws<UnauthorizedAccessException>(() => backend.Open(new("chain.txt", CreateDisposition.Open)));
-    Throws<UnauthorizedAccessException>(() => backend.Open(new("other.txt", CreateDisposition.Open)));
+    Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("chain.txt", CreateDisposition.Open)));
+    Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("other.txt", CreateDisposition.Open)));
     Throws<UnauthorizedAccessException>(() => backend.Remove("other.txt"));
     Throws<UnauthorizedAccessException>(() => new LocalBackend(Path.Combine(root.Path, "alias-tree")));
 
@@ -1430,7 +1430,7 @@ static void ShareLinks()
     Check(aliasTree.Stat().Name == "alias-tree" && aliasTree.Stat().LastWrite == originalDirectory.LastWrite);
     Throws<DirectoryNotFoundException>(() => aliasTree.Enumerate("*").ToArray());
 
-    string replacement = Path.Combine(root.Path, "replacement");
+    var replacement = Path.Combine(root.Path, "replacement");
     Directory.CreateDirectory(replacement);
     File.CreateSymbolicLink(Path.Combine(replacement, "new-alias.txt"), Path.Combine("..", "regular.txt"));
     Directory.CreateSymbolicLink(Path.Combine(root.Path, "alias-tree"), "replacement");
@@ -1448,8 +1448,8 @@ static void ShareLinks()
 static void WindowsJunction()
 {
     var root = Directory.CreateTempSubdirectory("smb-junction-");
-    string target = Path.Combine(root.FullName, "tree");
-    string junction = Path.Combine(root.FullName, "junction");
+    var target = Path.Combine(root.FullName, "tree");
+    var junction = Path.Combine(root.FullName, "junction");
     Exception? failure = null;
     try
     {
@@ -1465,9 +1465,9 @@ static void WindowsJunction()
         Check(mklink.WaitForExit(5000) && mklink.ExitCode == 0);
 
         var backend = new LocalBackend(root.FullName);
-        Throws<UnauthorizedAccessException>(() => backend.Open(new("junction", CreateDisposition.Open)));
+        Throws<UnauthorizedAccessException>(() => backend.Open(new OpenOptions("junction", CreateDisposition.Open)));
         Throws<UnauthorizedAccessException>(() => backend.Remove("junction"));
-        IHandle directory = backend.Open(new("", CreateDisposition.Open));
+        var directory = backend.Open(new OpenOptions("", CreateDisposition.Open));
         try { Check(directory.Enumerate("*").Single().Name == "tree"); }
         finally { directory.Close(); }
     }
@@ -1495,7 +1495,7 @@ static void Pipes()
 {
     var backend = new PipeBackend();
     backend.Register("echo", input => input.Reverse().ToArray());
-    var pipe = (IReadResultHandle)backend.Open(new("\\PIPE\\echo", CreateDisposition.Open));
+    var pipe = (IReadResultHandle)backend.Open(new OpenOptions("\\PIPE\\echo", CreateDisposition.Open));
     foreach (var (requested, quotedName) in new[]
     {
         (@"\PIPE\Echo", "\"Echo\""),
@@ -1504,7 +1504,7 @@ static void Pipes()
         ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\"")
     })
     {
-        var error = Throws<IOException>(() => backend.Open(new(requested, CreateDisposition.Open)));
+        var error = Throws<IOException>(() => backend.Open(new OpenOptions(requested, CreateDisposition.Open)));
         Check(error.Message == $"vfs: pipe {quotedName} not found");
     }
     var info = pipe.Stat();
@@ -1532,14 +1532,14 @@ static void Pipes()
     Check(pipe.Read(0, output) == 0);
     Check(((IPipeProcessor)pipe).ProcessPipe([1, 2]).SequenceEqual(new byte[] { 2, 1 }));
 
-    int emptyCalls = 0;
+    var emptyCalls = 0;
     backend.Register("empty", input =>
     {
         Check(input.Length == 0);
         emptyCalls++;
         return null;
     });
-    var empty = (IReadResultHandle)backend.Open(new("empty", CreateDisposition.Open));
+    var empty = (IReadResultHandle)backend.Open(new OpenOptions("empty", CreateDisposition.Open));
     Check(empty.Write(0, []) == 0);
     Check(empty.ReadWithResult(0, output) == default && emptyCalls == 1);
     Check(empty.Write(0, [1]) == 1);
@@ -1558,7 +1558,7 @@ static void Pipes()
 static void PipeHandlerReplacement()
 {
     var backend = new PipeBackend();
-    int originalCalls = 0;
+    var originalCalls = 0;
     byte[] reply = [10, 20];
     backend.Register("service", input =>
     {
@@ -1575,7 +1575,7 @@ static void PipeHandlerReplacement()
     byte[] request = [7];
     Check(original.Write(17, request) == 1);
 
-    int replacementCalls = 0;
+    var replacementCalls = 0;
     backend.Register("service", input =>
     {
         replacementCalls++;
@@ -1614,7 +1614,7 @@ static void PipeInputOwnership(bool nullable)
         backend.RegisterNullable("echo", Echo);
     else
         backend.Register("echo", Echo);
-    var handle = backend.Open(new("echo", CreateDisposition.Open));
+    var handle = backend.Open(new OpenOptions("echo", CreateDisposition.Open));
     var processor = (IPipeProcessor)handle;
     byte[] storage = [6, 7, 8, 9];
     ReadOnlySpan<byte> request = storage.AsSpan(1, 2);
@@ -1631,7 +1631,7 @@ static void PipeInputOwnership(bool nullable)
     Check(ReferenceEquals(second, received) && second.AsSpan().SequenceEqual(new byte[] { 8, 42 }));
     Check(first.AsSpan().SequenceEqual(new byte[] { 0xa5, 8 }) && storage[1] == 7);
 
-    foreach (byte[]? emptyRequest in new byte[]?[] { [], null })
+    foreach (var emptyRequest in new byte[]?[] { [], null })
     {
         received = retained;
         var result = processor.ProcessPipeOrNull(emptyRequest);
@@ -1651,12 +1651,12 @@ static void NullablePipeBufferedRequests()
         requests.Add(input);
         return input;
     });
-    var handle = (IReadResultHandle)backend.Open(new("echo", CreateDisposition.Open));
-    byte[] output = new byte[2];
+    var handle = (IReadResultHandle)backend.Open(new OpenOptions("echo", CreateDisposition.Open));
+    var output = new byte[2];
     Check(handle.ReadWithResult(0, output) == default && requests.Count == 0);
-    foreach (byte[]? emptyRequest in new byte[]?[] { [], null })
+    foreach (var emptyRequest in new byte[]?[] { [], null })
     {
-        int before = requests.Count;
+        var before = requests.Count;
         Check(handle.Write(0, emptyRequest) == 0);
         Check(handle.ReadWithResult(0, output) == default && requests.Count == before + 1 && requests[^1] is null);
 
@@ -1714,11 +1714,11 @@ static void NullablePipeRepliesAndReplacement()
 
 static void ConcurrentPipeReads()
 {
-    TimeSpan timeout = TimeSpan.FromSeconds(10);
+    var timeout = TimeSpan.FromSeconds(10);
     using var entered = new ManualResetEventSlim();
     using var resume = new ManualResetEventSlim();
     var backend = new PipeBackend();
-    int calls = 0;
+    var calls = 0;
     backend.Register("echo", input =>
     {
         Interlocked.Increment(ref calls);
@@ -1729,12 +1729,12 @@ static void ConcurrentPipeReads()
         }
         return input;
     });
-    var pipe = (IReadResultHandle)backend.Open(new("echo", CreateDisposition.Open));
+    var pipe = (IReadResultHandle)backend.Open(new OpenOptions("echo", CreateDisposition.Open));
     byte[] first = [1, 2, 3];
     byte[] firstOutput = [0];
     Check(pipe.Write(0, first) == first.Length);
     Array.Fill<byte>(first, 99);
-    HandleReadResult firstRead = ReadWithPausedCallback(pipe, firstOutput, () =>
+    var firstRead = ReadWithPausedCallback(pipe, firstOutput, () =>
     {
         Span<byte> output = stackalloc byte[1];
         Check(pipe.Read(0, output) == 0);
@@ -1761,12 +1761,12 @@ static void ConcurrentPipeReads()
     Check(pipe.Read(0, remaining) == 0);
 
     pipe.Close();
-    foreach (byte[] output in new byte[][] { [99], [] })
+    foreach (var output in new byte[][] { [99], [] })
     {
-        var closing = (IReadResultHandle)backend.Open(new("echo", CreateDisposition.Open));
-        int expectedCalls = Volatile.Read(ref calls) + 1;
+        var closing = (IReadResultHandle)backend.Open(new OpenOptions("echo", CreateDisposition.Open));
+        var expectedCalls = Volatile.Read(ref calls) + 1;
         Check(closing.Write(0, [1, 9]) == 2);
-        HandleReadResult inFlight = ReadWithPausedCallback(closing, output, () =>
+        var inFlight = ReadWithPausedCallback(closing, output, () =>
         {
             Check(closing.Write(0, [10]) == 1);
             closing.Close();
@@ -1809,13 +1809,13 @@ static void ConcurrentPipeReads()
 static void SrvsvcFixtures()
 {
     var handler = Srvsvc.CreateHandler([("DATA", "Files"), ("𝄞", "📄")]);
-    byte[] bind = Convert.FromHexString("05000b03100000001000000078654321");
-    byte[] enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
+    var bind = Convert.FromHexString("05000b03100000001000000078654321");
+    var enumerate = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
 
-    string bindAck = "05000c03100000004400000078654321d016d016b6530000" +
+    var bindAck = "05000c03100000004400000078654321d016d016b6530000" +
         "0d005c504950455c7372767376630000" +
         "0100000000000000045d888aeb1cc9119fe808002b10486002000000";
-    string enumeration = "0500020310000000ac000000786543219400000000000000" +
+    var enumeration = "0500020310000000ac000000786543219400000000000000" +
         "010000000100000000000200020000000400020002000000" +
         "08000200000000000c000200100002000000000014000200" +
         "050000000000000005000000440041005400410000000000" +
@@ -1832,14 +1832,14 @@ static void SrvsvcFixtures()
 
 static void SrvsvcShareCapture()
 {
-    byte[] request = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
-    byte[] empty = Convert.FromHexString("050002031000000038000000786543212000000000000000" +
+    var request = Convert.FromHexString("050000031000000018000000786543210000000000000f00");
+    var empty = Convert.FromHexString("050002031000000038000000786543212000000000000000" +
         "0100000001000000000002000000000000000000000000000000000000000000");
-    byte[] initial = Convert.FromHexString("050002031000000078000000786543216000000000000000" +
+    var initial = Convert.FromHexString("050002031000000078000000786543216000000000000000" +
         "01000000010000000000020001000000040002000100000008000200000000000c000200" +
         "050000000000000005000000440041005400410000000000060000000000000006000000460069006c00650073000000" +
         "010000000000000000000000");
-    byte[] replacement = Convert.FromHexString("05000203100000007c000000786543216400000000000000" +
+    var replacement = Convert.FromHexString("05000203100000007c000000786543216400000000000000" +
         "01000000010000000000020001000000040002000100000008000200000000000c000200" +
         "05000000000000000500000045004400490054000000000008000000000000000800000055007000640061007400650064000000" +
         "010000000000000000000000");
@@ -1869,19 +1869,19 @@ static void SrvsvcShareCapture()
     CheckResponse(Srvsvc.CreateHandler(ImmutableArray<(string, string)>.Empty), empty, "empty immutable array");
     CheckResponse(Srvsvc.CreateHandler(ImmutableArray.Create(first)), initial, "populated immutable array");
     var zeroInitialized = new (string Name, string Remark)[1];
-    byte[] blank = Convert.FromHexString("050002031000000068000000786543215000000000000000" +
+    var blank = Convert.FromHexString("050002031000000068000000786543215000000000000000" +
         "01000000010000000000020001000000040002000100000008000200000000000c000200" +
         "0100000000000000010000000000000001000000000000000100000000000000" +
         "010000000000000000000000");
     CheckResponse(Srvsvc.CreateHandler(zeroInitialized), blank, "zero-initialized entry");
     var emptyList = new List<(string, string)>(1);
-    PipeHandler emptyHandler = Srvsvc.CreateHandler(emptyList);
+    var emptyHandler = Srvsvc.CreateHandler(emptyList);
     CheckResponse(emptyHandler, empty, "empty");
     emptyList.Add(first);
     CheckResponse(emptyHandler, empty, "append to empty");
 
     var array = new[] { first };
-    PipeHandler arrayHandler = Srvsvc.CreateHandler(array);
+    var arrayHandler = Srvsvc.CreateHandler(array);
     CheckResponse(arrayHandler, initial, "array");
     array[0] = edit;
     CheckResponse(arrayHandler, replacement, "replace in array");
@@ -1892,7 +1892,7 @@ static void SrvsvcShareCapture()
 
     var storage = new[] { ("SKIP", ""), first, ("MORE", "") };
     var segment = new ArraySegment<(string, string)>(storage, 1, 1);
-    PipeHandler segmentHandler = Srvsvc.CreateHandler(segment);
+    var segmentHandler = Srvsvc.CreateHandler(segment);
     CheckResponse(segmentHandler, initial, "array segment with offset");
     storage[1] = edit;
     CheckResponse(segmentHandler, replacement, "replace in array segment");
@@ -1900,7 +1900,7 @@ static void SrvsvcShareCapture()
     var builder = ImmutableArray.CreateBuilder<(string, string)>(2);
     builder.Add(first);
     var original = ImmutableCollectionsMarshal.AsMemory(builder);
-    PipeHandler builderHandler = Srvsvc.CreateHandler(builder);
+    var builderHandler = Srvsvc.CreateHandler(builder);
     builder.Add(("MORE", ""));
     builder[0] = edit;
     CheckResponse(builderHandler, replacement, "builder edit within capacity");
@@ -1911,8 +1911,8 @@ static void SrvsvcShareCapture()
     CheckResponse(builderHandler, initial, "edit through original builder storage");
 
     var list = new List<(string, string)>(2) { first };
-    PipeHandler listHandler = Srvsvc.CreateHandler(list);
-    PipeHandler readOnlyHandler = Srvsvc.CreateHandler(list.AsReadOnly());
+    var listHandler = Srvsvc.CreateHandler(list);
+    var readOnlyHandler = Srvsvc.CreateHandler(list.AsReadOnly());
     CheckList(initial, "initial entries");
     list.Add(("MORE", ""));
     CheckList(initial, "append within capacity");
@@ -1933,7 +1933,7 @@ static void SrvsvcShareCapture()
 
     void CheckResponse(PipeHandler handler, byte[] expected, string stage)
     {
-        byte[]? actual = handler(request);
+        var actual = handler(request);
         if (actual is null || !actual.AsSpan().SequenceEqual(expected))
             throw new InvalidOperationException($"Unexpected SRVSVC enumeration for {stage}.");
     }

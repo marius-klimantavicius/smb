@@ -38,8 +38,8 @@ internal static partial class PinnedCryptoTests
         ];
         foreach (var test in tests)
         {
-            EncryptionProfile profile = KerberosCryptography.GetProfile(test.Type);
-            string name = profile.Name;
+            var profile = KerberosCryptography.GetProfile(test.Type);
+            var name = profile.Name;
             Equal(name, "encryption ID", test.EncryptionId, (int)profile.Type);
             Equal(name, "signed checksum ID", test.ChecksumId, profile.ChecksumType);
             Equal(name, "checksum profile", profile, KerberosCryptography.GetChecksumProfile(test.ChecksumId));
@@ -53,7 +53,7 @@ internal static partial class PinnedCryptoTests
             Equal(name, "message block bytes", test.MessageBlock, profile.MessageBlockSize);
             Equal(name, "hash", test.Hash, profile.Hash);
             Equal(name, "default string-to-key parameters", test.Parameters, profile.DefaultParameters);
-            EncryptionKey key = KerberosCryptography.GenerateKey(profile);
+            var key = KerberosCryptography.GenerateKey(profile);
             try { Equal(name, "generated protocol key size", test.Key, key.Value.Length); }
             finally { CryptographicOperations.ZeroMemory(key.Value); }
         }
@@ -65,16 +65,16 @@ internal static partial class PinnedCryptoTests
 
     private static void ProfileHashes()
     {
-        byte[] input = Enumerable.Range(0, 257).Select(static value => (byte)value).ToArray();
+        var input = Enumerable.Range(0, 257).Select(static value => (byte)value).ToArray();
         byte[] alternate = [0xff, 0x00, 0x80, 0x42, 0x0a];
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-hashes.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-hashes.txt")))
         {
-            string[] fields = line.Split(' ');
-            EncryptionProfile profile = KerberosCryptography.GetProfile((EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture));
+            var fields = line.Split(' ');
+            var profile = KerberosCryptography.GetProfile((EncryptionType)int.Parse(fields[0], CultureInfo.InvariantCulture));
             IEncryptionType contract = profile;
-            Func<HashAlgorithm> factory = contract.GetHashFunc();
-            using HashAlgorithm first = factory();
-            using HashAlgorithm second = factory();
+            var factory = contract.GetHashFunc();
+            using var first = factory();
+            using var second = factory();
             Equal(profile.Name, "independent hash instances", false, ReferenceEquals(first, second));
 
             first.TransformBlock(input, 0, 63, null, 0);
@@ -91,7 +91,7 @@ internal static partial class PinnedCryptoTests
             Bytes(profile.Name, "empty digest after reset", fields[3], first.Hash);
             Bytes(profile.Name, "first digest after reuse", fields[1], first.ComputeHash(input));
 
-            using HashAlgorithm fresh = profile.GetHashFunc()();
+            using var fresh = profile.GetHashFunc()();
             Bytes(profile.Name, "fresh empty digest", fields[3], fresh.ComputeHash([]));
         }
     }
@@ -99,7 +99,7 @@ internal static partial class PinnedCryptoTests
     private static void Rc4StringToKey()
     {
         const string name = "RFC 4757 string-to-key (foo)";
-        EncryptionKey key = KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, "foo", string.Empty);
+        var key = KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, "foo", string.Empty);
         Equal(name, "key type", EncryptionType.Rc4Hmac, key.Type);
         Bytes(name, "key", "ac8e657f83df82beea5d43bdaf7800cc", key.Value);
     }

@@ -6,12 +6,12 @@ internal static partial class ResponseBufferTests
     private static async Task TestReadLinkResultAsync(CancellationToken guard)
     {
         const string input = "./dir/link", path = @"dir\link", target = @"\\server\share\file";
-        byte[] reparse = ClientFileWire.EncodeSymlink(@"\??\UNC\server\share\file", target, relative: false);
-        await using Peer peer = await Peer.CreateAsync(guard);
-        SmbSession session = await peer.EstablishSessionAsync(guard);
-        SmbShare share = await peer.CompleteMountAsync(session.MountAsync("fixture", guard), guard);
+        var reparse = ClientFileWire.EncodeSymlink(@"\??\UNC\server\share\file", target, relative: false);
+        await using var peer = await Peer.CreateAsync(guard);
+        var session = await peer.EstablishSessionAsync(guard);
+        var share = await peer.CompleteMountAsync(session.MountAsync("fixture", guard), guard);
 
-        Task<SmbReadLinkResult> pending = share.ReadLinkWithResultAsync(input, guard);
+        var pending = share.ReadLinkWithResultAsync(input, guard);
         await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, guard), StatusObjectNameNotFound, guard);
         CheckError(await pending, error => error is FileNotFoundException);
 
@@ -30,7 +30,7 @@ internal static partial class ResponseBufferTests
         {
             pending = share.ReadLinkWithResultAsync(input, perCall.Token);
             await ReplyWithTargetAsync();
-            Message close = await peer.ReceiveAsync(CmdClose, guard);
+            var close = await peer.ReceiveAsync(CmdClose, guard);
             perCall.Cancel();
             if (pending.IsCompleted)
                 throw new InvalidOperationException("Readlink must wait for CLOSE under the share context.");
@@ -45,8 +45,8 @@ internal static partial class ResponseBufferTests
         CheckError(await share.WithContext(canceled).ReadLinkWithResultAsync(input),
             error => error is SmbContextException cause && cause.CancellationToken == canceled);
 
-        Task dispose = share.DisposeAsync().AsTask();
-        Message disconnect = await peer.ReceiveDisconnectAsync(guard);
+        var dispose = share.DisposeAsync().AsTask();
+        var disconnect = await peer.ReceiveDisconnectAsync(guard);
         await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), guard);
         await dispose;
         await ExpectPathErrorAsync(share.ReadLinkWithResultAsync(input, guard), "readlink", path,
@@ -61,7 +61,7 @@ internal static partial class ResponseBufferTests
         async Task ReplyWithTargetAsync()
         {
             await peer.RespondCreateAsync(guard, expectedPath: path);
-            Message ioctl = await peer.ReceiveAsync(CmdIoctl, guard);
+            var ioctl = await peer.ReceiveAsync(CmdIoctl, guard);
             var request = ClientRequestWire.DecodeIoctl(ioctl.Body);
             await peer.RespondAsync(ioctl,
                 ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 0, null, reparse), guard);

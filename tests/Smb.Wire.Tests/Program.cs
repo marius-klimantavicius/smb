@@ -51,7 +51,7 @@ var negotiate = new NegotiateResponse
 };
 Vector("negotiate-302", negotiate.Append);
 negotiate.DialectRevision = DialectSMB311;
-negotiate.Contexts = [new(CtxPreauthIntegrity, data), new(CtxSigning, new byte[] { 1, 0, 2, 0 })];
+negotiate.Contexts = [new NegotiateContext(CtxPreauthIntegrity, data), new NegotiateContext(CtxSigning, new byte[] { 1, 0, 2, 0 })];
 Vector("negotiate-311", negotiate.Append);
 VerifyNegotiateBufferReuse(negotiate);
 
@@ -259,7 +259,7 @@ foreach (var timestamp in new[]
     DateTimeOffset.MaxValue
 })
 {
-    ulong expected = (ulong)timestamp.ToFileTime();
+    var expected = (ulong)timestamp.ToFileTime();
     Equal(expected, Filetime.TimeToFiletime(timestamp));
     var decoded = Filetime.FiletimeToTime(expected);
     Equal(timestamp.ToUnixTimeSeconds(), decoded.UnixSeconds);
@@ -283,9 +283,9 @@ Equal(ulong.MaxValue, Filetime.TimeToFiletime(maximum));
 Equal(false, maximum.TryToDateTimeOffset(out _));
 Equal(false, Filetime.FiletimeToTime((ulong)DateTimeOffset.MaxValue.ToFileTime() + 1).TryToDateTimeOffset(out _));
 Equal(false, Filetime.TryTimeToFiletime(maximum with { Nanoseconds = maximum.Nanoseconds + 100 }, out _));
-Equal(false, Filetime.TryTimeToFiletime(new(-11_644_473_600, -1), out var rejectedFiletime));
+Equal(false, Filetime.TryTimeToFiletime(new FiletimeTimestamp(-11_644_473_600, -1), out var rejectedFiletime));
 Equal(0UL, rejectedFiletime);
-Equal(false, Filetime.TryTimeToFiletime(new(long.MaxValue, int.MaxValue), out _));
+Equal(false, Filetime.TryTimeToFiletime(new FiletimeTimestamp(long.MaxValue, int.MaxValue), out _));
 Equal(false, new FiletimeTimestamp(long.MinValue, int.MinValue).TryToDateTimeOffset(out _));
 ExpectFiletimeRangeError(() => Filetime.TimeToFiletime(DateTimeOffset.FromFileTime(0).AddTicks(-1)));
 ExpectFiletimeRangeError(() => Filetime.TimeToFiletime(new FiletimeTimestamp(-11_644_473_600, -100)));
@@ -299,7 +299,7 @@ Equal(vectors["filetime-nanos"], Filetime.TimeToFiletime(new FiletimeTimestamp(1
 const string partsPrefix = "filetime-parts-";
 foreach (var (name, expected) in vectors.Where(pair => pair.Key.StartsWith(partsPrefix, StringComparison.Ordinal)))
 {
-    string[] parts = name[partsPrefix.Length..].Split(',');
+    var parts = name[partsPrefix.Length..].Split(',');
     var time = new FiletimeTimestamp(long.Parse(parts[0]), int.Parse(parts[1]));
     Equal(ulong.Parse(expected), Filetime.TimeToRawFiletime(time), name);
 }
@@ -332,7 +332,7 @@ void VerifyRawFiletimeCalendar()
     Equal(9, calendarVectors.Length, "FILETIME calendar fixture count");
     foreach (var (name, expected) in calendarVectors)
     {
-        string[] fields = expected.Split('\t');
+        var fields = expected.Split('\t');
         var input = ReadTimestamp(fields[0]);
         var filetime = ulong.Parse(fields[4], CultureInfo.InvariantCulture);
         Equal(input, input.Normalize(), name);
@@ -354,8 +354,8 @@ void VerifyRawFiletimeCalendar()
 
     static FiletimeTimestamp ReadTimestamp(string text)
     {
-        string[] parts = text.Split(',');
-        return new(long.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture), bool.Parse(parts[2]));
+        var parts = text.Split(',');
+        return new FiletimeTimestamp(long.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture), bool.Parse(parts[2]));
     }
 
     static DateTimeOffset? VerifyProjection(FiletimeTimestamp time, string expected, string name)
@@ -419,8 +419,8 @@ void VerifyFileRequests()
     Memory<byte> LoadRequest(string name)
     {
         const int prefix = 5;
-        byte[] packet = Bin(name);
-        byte[] storage = new byte[prefix + packet.Length];
+        var packet = Bin(name);
+        var storage = new byte[prefix + packet.Length];
         packet.CopyTo(storage, prefix);
         return storage.AsMemory(prefix);
     }
@@ -431,7 +431,7 @@ void VerifyFileRequests()
 void VerifyTreeGrowth(TreeConnectResponse response)
 {
     byte[] prefix = [0xA0, 0xB1, 0xC2];
-    foreach (int room in new[] { 1, 3, 7, 11, 15 })
+    foreach (var room in new[] { 1, 3, 7, 11, 15 })
     {
         var writer = new ArrayBufferWriter<byte>(prefix.Length + room);
         var original = writer.GetMemory(writer.Capacity);
@@ -466,15 +466,15 @@ void VerifyFixedFileResponses()
 
 void VerifyFixedResponse(string name, Action<ArrayBufferWriter<byte>> append)
 {
-    byte[] expected = Bin(name);
+    var expected = Bin(name);
     byte[] prefix = [0xA0, 0xB1, 0xC2];
-    foreach (int capacity in new[] { expected.Length + 1, expected.Length - 1 })
+    foreach (var capacity in new[] { expected.Length + 1, expected.Length - 1 })
     {
         var writer = new ArrayBufferWriter<byte>(capacity);
         var original = writer.GetMemory(capacity);
         original.Span.Fill(0xFF);
         writer.Write(prefix);
-        byte[] beforeAppend = original.ToArray();
+        var beforeAppend = original.ToArray();
 
         append(writer);
 
@@ -495,7 +495,7 @@ void VerifyDirectoryGrowth(string name, int fixedSize, Func<ArrayBufferWriter<by
 {
     byte[] prefix = [0xA0, 0xB1, 0xC2];
     var info = new FileInfo { Name = "abc", EndOfFile = 123, FileAttributes = 0x20 };
-    foreach (int room in new[] { fixedSize + 1, fixedSize + 7 })
+    foreach (var room in new[] { fixedSize + 1, fixedSize + 7 })
     {
         var writer = new ArrayBufferWriter<byte>(prefix.Length + room);
         var original = writer.GetMemory(writer.Capacity);
@@ -511,7 +511,7 @@ void VerifyGrowableReadResponse()
 {
     const int start = 3;
     const int length = 8;
-    byte[] expected = Bin("read-allocated");
+    var expected = Bin("read-allocated");
     Memory<byte> storage = expected[..start];
     var original = storage;
 
@@ -524,7 +524,7 @@ void VerifyGrowableReadResponse()
 
     var reservation = ReadResponseAlloc(ref storage, start, length);
     data.CopyTo(ReadResponseData(reservation, start).Span);
-    string reserved = Convert.ToHexString(reservation.Span);
+    var reserved = Convert.ToHexString(reservation.Span);
     Throws<ArgumentOutOfRangeException>(() => ReadResponseSetCount(reservation, start, -1));
     Throws<ArgumentOutOfRangeException>(() => ReadResponseSetCount(reservation, start, length + 1));
     Equal(reserved, Convert.ToHexString(reservation.Span), "invalid counts preserve the entire reservation");
@@ -545,8 +545,8 @@ void VerifyNegotiateRequest()
     var dialects = new ushort[] { DialectSMB311, DialectSMB302 };
     var contexts = new List<NegotiateContext>
     {
-        new(CtxPreauthIntegrity, body.AsMemory(48, 38)),
-        new(CtxSigning, new byte[] { 1, 0, 1, 0 })
+        new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)),
+        new NegotiateContext(CtxSigning, new byte[] { 1, 0, 1, 0 })
     };
     var request = new NegotiateRequest
     {
@@ -569,8 +569,8 @@ void VerifyNegotiateRequest()
     Equal(2, contexts.Count, "parse refills supplied context list");
     Equal(true, contexts[0].Data.Equals(packetBody.Slice(48, 38)), "parse overwrites supplied context entries");
 
-    ushort[] reusedDialects = request.Dialects;
-    IReadOnlyList<NegotiateContext> reusedContexts = request.Contexts;
+    var reusedDialects = request.Dialects;
+    var reusedContexts = request.Contexts;
     request.Parse(packetBody);
     Equal(true, ReferenceEquals(reusedDialects, request.Dialects), "reuse parsed dialect array");
     Equal(true, ReferenceEquals(reusedContexts, request.Contexts), "reuse parsed context list");
@@ -619,8 +619,7 @@ static void VerifyNegotiateReuse(byte[] body)
     var dialects = new ushort[] { DialectSMB202, DialectSMB311 };
     var contexts = new NegotiateContext[]
     {
-        new(CtxPreauthIntegrity, body.AsMemory(48, 38)),
-        new(CtxSigning, body.AsMemory(96, 4))
+        new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)), new NegotiateContext(CtxSigning, body.AsMemory(96, 4))
     };
     var request = new NegotiateRequest { Dialects = dialects, Contexts = contexts };
     var sameLength = body.ToArray();
@@ -670,7 +669,7 @@ static void VerifyNegotiateReuse(byte[] body)
     longer[62] = 0xDD;
     Equal(((byte)0xDD, (byte)0xDD), (request.Contexts[0].Data.Span[6], contexts[0].Data.Span[6]), "new and old contexts borrow the input");
 
-    NegotiateContext[] backing = [new(CtxNetname, default), .. contexts, new(CtxTransport, default)];
+    NegotiateContext[] backing = [new NegotiateContext(CtxNetname, default), .. contexts, new NegotiateContext(CtxTransport, default)];
     var segment = new ArraySegment<NegotiateContext>(backing, 1, 2);
     request.Contexts = segment;
     request.Parse(shorter);
@@ -707,13 +706,13 @@ static void VerifyNegotiateBufferReuse(NegotiateResponse response)
     // Use the context collection type supplied by the server on the normal NEGOTIATE path.
     response.Contexts = response.Contexts.ToList();
     var buffer = new ArrayBufferWriter<byte>(256);
-    for (int i = 0; i < 256; i++)
+    for (var i = 0; i < 256; i++)
     {
         buffer.ResetWrittenCount();
         response.Append(buffer);
     }
-    long before = GC.GetAllocatedBytesForCurrentThread();
-    for (int i = 0; i < 256; i++)
+    var before = GC.GetAllocatedBytesForCurrentThread();
+    for (var i = 0; i < 256; i++)
     {
         buffer.ResetWrittenCount();
         response.Append(buffer);
@@ -728,7 +727,7 @@ static void VerifyDialectViewGrowth()
         var body = new byte[36 + 2 * count];
         U16(body, 0, 36);
         U16(body, 2, count);
-        for (int i = 0; i < count; i++)
+        for (var i = 0; i < count; i++)
             U16(body, 36 + 2 * i, value);
         return body;
     }
@@ -778,7 +777,7 @@ static void VerifyDialectViewGrowth()
     Equal(true, reserved.AsSpan().SequenceEqual<ushort>([7, DialectSMB21, 9]));
     Equal(true, legacy.Dialects.AsSpan().SequenceEqual<ushort>([DialectSMB21]));
 
-    NegotiateContext[] contexts = [new(CtxNetname, default)];
+    NegotiateContext[] contexts = [new NegotiateContext(CtxNetname, default)];
     legacy.SetContextStorage(contexts, 1);
     Throws<ArgumentOutOfRangeException>(() => legacy.SetContextStorage(contexts, 2));
     Throws<ArgumentOutOfRangeException>(() => legacy.SetContextStorage(contexts, -1));
@@ -792,8 +791,8 @@ static void VerifyDialectViewGrowth()
 void UnicodeDirectoryVector(string key, int fixedSize, string nameHex, Action<ArrayBufferWriter<byte>> append)
 {
     const int prefix = 3;
-    byte[] name = Convert.FromHexString(nameHex);
-    byte[] expected = new byte[prefix + ((fixedSize + name.Length + 7) & ~7)];
+    var name = Convert.FromHexString(nameHex);
+    var expected = new byte[prefix + ((fixedSize + name.Length + 7) & ~7)];
     Bin(key).AsSpan(0, prefix + fixedSize).CopyTo(expected);
     System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(expected.AsSpan(prefix + 60), (uint)name.Length);
     name.CopyTo(expected, prefix + fixedSize);

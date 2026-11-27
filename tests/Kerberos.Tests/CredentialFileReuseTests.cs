@@ -13,15 +13,15 @@ internal static class CredentialFileReuseTests
 
     private static void CheckKeytab(byte[] fixture)
     {
-        Keytab keytab = Keytab.Decode(fixture);
-        IReadOnlyList<KeytabEntry> entries = keytab.Entries;
-        KeytabEntry first = entries[0];
+        var keytab = Keytab.Decode(fixture);
+        var entries = keytab.Entries;
+        var first = entries[0];
         Check(entries.Count == 12);
 
-        byte[] input = fixture.ToArray();
+        var input = fixture.ToArray();
         keytab.Unmarshal(input);
         Check(entries.Count == 24 && ReferenceEquals(first, entries[0]));
-        KeytabEntry repeated = entries[12];
+        var repeated = entries[12];
         Check(repeated.Principal.Matches(first.Principal) && repeated.KeyVersion == first.KeyVersion);
         Array.Clear(input);
         Check(repeated.Key.Value.AsSpan().SequenceEqual(first.Key.Value));
@@ -46,7 +46,7 @@ internal static class CredentialFileReuseTests
 
         // AddEntry retains its original count even after another file changes the keytab version.
         var mixed = new Keytab();
-        DateTimeOffset time = DateTimeOffset.FromUnixTimeSeconds(1_600_000_000);
+        var time = DateTimeOffset.FromUnixTimeSeconds(1_600_000_000);
         mixed.AddEntry("first", "R", "fixture-password", time, 1, EncryptionType.Rc4Hmac);
         mixed.Unmarshal(new byte[] { 5, 1, 0, 0, 0, 0 });
         mixed.AddEntry("second", "R", "fixture-password", time, 2, EncryptionType.Rc4Hmac);
@@ -55,7 +55,7 @@ internal static class CredentialFileReuseTests
         Check(mixed.Version == 2 && mixed.Entries.Count == 14);
         Check(ReadRecordCounts(mixed.Encode()).Take(2).SequenceEqual(new[] { 1, 2 }));
 
-        IReadOnlyList<KeytabEntry> view = mixed.Entries;
+        var view = mixed.Entries;
         (mixed.MutableEntries[0], mixed.MutableEntries[1]) = (view[1], view[0]);
         Check(view[0].QualifiedPrincipalName == "second@R" && view[0].PrincipalComponentCount == 2);
         Check(view[1].QualifiedPrincipalName == "first@R" && view[1].PrincipalComponentCount == 1);
@@ -63,28 +63,28 @@ internal static class CredentialFileReuseTests
 
         var versionOne = new Keytab(1);
         versionOne.AddEntry("svc//名@input", "R@ONE", "fixture-password", time, 3, EncryptionType.Rc4Hmac);
-        KeytabEntry added = versionOne.Entries.Single();
+        var added = versionOne.Entries.Single();
         Check(added.QualifiedPrincipalName == "svc//名@R@ONE" && added.PrincipalComponentCount == 4);
-        KeytabEntry decoded = Keytab.Decode(versionOne.Encode()).Entries.Single();
+        var decoded = Keytab.Decode(versionOne.Encode()).Entries.Single();
         Check(decoded.QualifiedPrincipalName == added.QualifiedPrincipalName && decoded.PrincipalComponentCount == 3);
 
         mixed.MutableEntries.Clear();
         mixed.MutableEntries.Add(decoded with
         {
             Realm = "",
-            Principal = new(PrincipalNameType.Principal, "edited//名/"),
+            Principal = new PrincipalName(PrincipalNameType.Principal, "edited//名/"),
             PrincipalComponentCount = 4
         });
-        KeytabEntry edited = Keytab.Decode(mixed.Encode()).Entries.Single();
+        var edited = Keytab.Decode(mixed.Encode()).Entries.Single();
         Check(view.Count == 1 && edited.QualifiedPrincipalName == "edited//名/@" && edited.PrincipalComponentCount == 4);
     }
 
     private static IEnumerable<int> ReadRecordCounts(byte[] keytab)
     {
-        bool littleEndian = keytab[1] == 1 && BitConverter.IsLittleEndian;
-        for (int offset = 2; offset < keytab.Length;)
+        var littleEndian = keytab[1] == 1 && BitConverter.IsLittleEndian;
+        for (var offset = 2; offset < keytab.Length;)
         {
-            int size = littleEndian ? BinaryPrimitives.ReadInt32LittleEndian(keytab.AsSpan(offset))
+            var size = littleEndian ? BinaryPrimitives.ReadInt32LittleEndian(keytab.AsSpan(offset))
                 : BinaryPrimitives.ReadInt32BigEndian(keytab.AsSpan(offset));
             yield return littleEndian ? BinaryPrimitives.ReadInt16LittleEndian(keytab.AsSpan(offset + 4))
                 : BinaryPrimitives.ReadInt16BigEndian(keytab.AsSpan(offset + 4));
@@ -97,17 +97,17 @@ internal static class CredentialFileReuseTests
         using var stream = new RecordingStream();
         Check(keytab.WriteTo(stream) == expected.Length);
         Check(stream.Writes == 1 && stream.ToArray().AsSpan().SequenceEqual(expected));
-        Action<Stream> write = keytab.Write;
+        var write = keytab.Write;
         write(stream);
         Check(stream.Writes == 2 && stream.ToArray().AsSpan(expected.Length).SequenceEqual(expected));
         Check(stream.CanWrite);
 
         var failure = new IOException("Synthetic writer error");
-        foreach ((int count, Exception? error) in new (int, Exception?)[]
+        foreach ((var count, var error) in new (int, Exception?)[]
             { (expected.Length, null), (0, failure), (7, failure), (11, null) })
         {
             using var output = new MemoryStream();
-            int calls = 0;
+            var calls = 0;
             var result = keytab.WriteCounted(encoded =>
             {
                 calls++;
@@ -153,14 +153,14 @@ internal static class CredentialFileReuseTests
         Check(cache.Version == 0 && cache.Entries.Count == 0 && cache.Header.Count == 0 && cache.Path == "");
         cache.Unmarshal(fixture);
         cache.Path = "fixture-path";
-        IReadOnlyList<CredentialCacheEntry> entries = cache.Entries;
-        CredentialCacheEntry first = entries[0];
-        RealmPrincipal principal = cache.DefaultPrincipal;
-        IReadOnlyList<CredentialCacheHeader> header = cache.Header;
-        IEnumerable<CredentialCacheEntry> filtered = cache.GetEntries();
+        var entries = cache.Entries;
+        var first = entries[0];
+        var principal = cache.DefaultPrincipal;
+        var header = cache.Header;
+        var filtered = cache.GetEntries();
         Check(entries.Count == 3);
 
-        byte[] input = fixture.ToArray();
+        var input = fixture.ToArray();
         input[15] ^= 1;
         cache.Unmarshal(input);
         Check(cache.Version == 4 && entries.Count == 6 && cache.GetEntries().Count() == 4);
@@ -168,7 +168,7 @@ internal static class CredentialFileReuseTests
         Check(ReferenceEquals(first, cache.GetEntry(first.Service.Principal)));
         Check(cache.DefaultPrincipal.Principal.Matches(principal.Principal));
         Check(!ReferenceEquals(header, cache.Header) && header[0].Value[7] != cache.Header[0].Value[7]);
-        CredentialCacheEntry repeated = entries[3];
+        var repeated = entries[3];
         Array.Clear(input);
         Check(repeated.SessionKey.Value.AsSpan().SequenceEqual(first.SessionKey.Value));
         Check(repeated.Ticket.AsSpan().SequenceEqual(first.Ticket));
@@ -183,7 +183,7 @@ internal static class CredentialFileReuseTests
         Check(cache.Version == 3 && cache.DefaultPrincipal.Realm == "R" && cache.GetClientCredentials().Username == "u");
         Check(cache.Path == "fixture-path" && ReferenceEquals(header, cache.Header) && entries.Count == 6);
 
-        byte[] invalidHeader = fixture.ToArray();
+        var invalidHeader = fixture.ToArray();
         invalidHeader[5] = 2;
         ExpectFormatError(() => cache.Unmarshal(invalidHeader));
         Check(cache.Version == 4 && ReferenceEquals(header, cache.Header) && cache.DefaultPrincipal.Realm == "R");
@@ -193,7 +193,7 @@ internal static class CredentialFileReuseTests
         ExpectFormatError(() => cache.Unmarshal(truncated));
         Check(cache.Version == 4 && cache.DefaultPrincipal.Principal.Matches(principal.Principal));
         Check(cache.Path == "fixture-path" && entries.Count == 9 && cache.Header[0].Value[7] == 0);
-        CredentialCache fresh = CredentialCache.Decode(fixture);
+        var fresh = CredentialCache.Decode(fixture);
         Check(fresh.Entries.Count == 3 && fresh.Path == "");
     }
 

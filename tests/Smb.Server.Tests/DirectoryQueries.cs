@@ -16,7 +16,7 @@ internal static class DirectoryQueries
         accounts.Add("TEST", "alice", "secret");
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV")
         });
@@ -53,7 +53,7 @@ internal static class DirectoryQueries
         await peer.SendAsync(CmdCreate, createDirectory, expectedStatus: StatusObjectNameCollision);
         await peer.SendAsync(CmdCreate, Peer.CreateBody("listing/marker", FileCreate, FileDirectoryFile),
             expectedStatus: StatusObjectNameCollision);
-        WireId marker = await OpenAsync("listing/marker", FileOpen, 0, access: 1);
+        var marker = await OpenAsync("listing/marker", FileOpen, 0, access: 1);
         var read = await peer.ReadAsync(marker, 3);
         Check(read.Body[16..].SequenceEqual("abc"u8), "collisions preserve the marker contents");
         await peer.CloseAsync(marker);
@@ -62,14 +62,14 @@ internal static class DirectoryQueries
         const string unicode = "水é.txt";
         await CreateFileAsync($"listing/{second}");
         await CreateFileAsync($"listing/{first}");
-        WireId directory = await OpenAsync("listing", FileOpen, FileDirectoryFile, fileListDirectory);
-        WireId other = await OpenAsync("listing", FileOpen, FileDirectoryFile, fileListDirectory);
+        var directory = await OpenAsync("listing", FileOpen, FileDirectoryFile, fileListDirectory);
+        var other = await OpenAsync("listing", FileOpen, FileDirectoryFile, fileListDirectory);
         Check(directory != other, "independent directory opens");
 
-        uint firstFits = FileDirInfoMinSize + 2u * (uint)first.Length;
-        uint firstFitsIdBoth = FileIdBothDirInfoMinSize + 2u * (uint)first.Length;
+        var firstFits = FileDirInfoMinSize + 2u * (uint)first.Length;
+        var firstFitsIdBoth = FileIdBothDirInfoMinSize + 2u * (uint)first.Length;
         // The window could hold b.txt by itself, so this also checks that the scan stops at alpha.txt.
-        uint small = pinned ? StatusNoMoreFiles : StatusBufferTooSmall;
+        var small = pinned ? StatusNoMoreFiles : StatusBufferTooSmall;
         await QueryAsync("first window under budget", directory, "*.txt", [], budget: firstFits - 1, error: small);
         await QueryAsync("unflagged retry at first entry threshold", directory, pinned ? "*.txt" : "", [first], budget: firstFits);
         if (!pinned)
@@ -97,11 +97,11 @@ internal static class DirectoryQueries
         if (!pinned)
         {
             await CreateFileAsync($"listing/{unicode}");
-            uint unicodeFits = FileIdBothDirInfoMinSize + 2u * (uint)unicode.Length;
+            var unicodeFits = FileIdBothDirInfoMinSize + 2u * (uint)unicode.Length;
             await QueryAsync("Unicode record fits its encoded byte budget exactly", directory, unicode, [unicode],
                 QueryDirReopen, unicodeFits, FileIdBothDirectoryInformation);
             const int fullRecordHeaderSize = 68;
-            uint fullBudget = fullRecordHeaderSize + 2u * (uint)unicode.Length;
+            var fullBudget = fullRecordHeaderSize + 2u * (uint)unicode.Length;
             await QueryAsync("undersized full directory window", directory, unicode, [],
                 QueryDirReopen, fullBudget - 1, FileFullDirectoryInformation, StatusBufferTooSmall);
             await QueryAsync("Unicode full directory record fits exactly on retry", directory, "", [unicode],
@@ -114,21 +114,21 @@ internal static class DirectoryQueries
                 error: StatusInvalidInfoClass);
             await QueryAsync("negotiate fallback from unsupported extended directory class", directory, "", [],
                 infoClass: 81, error: StatusNotSupported);
-            uint namesBudget = 12 + 2u * (uint)unicode.Length;
+            var namesBudget = 12 + 2u * (uint)unicode.Length;
             await QueryAsync("names-only record fits its encoded byte budget exactly", directory, unicode, [unicode],
                 QueryDirReopen | QueryDirReturnSingle, namesBudget, FileNamesInformation);
             await QueryAsync("aligned names-only records", directory, "*.txt", [first, second, added, unicode],
                 QueryDirReopen, infoClass: FileNamesInformation);
 
-            byte[] compound = Peer.Compound(peer.Build(CmdEcho, [4, 0, 0, 0], FlagSigned),
+            var compound = Peer.Compound(peer.Build(CmdEcho, [4, 0, 0, 0], FlagSigned),
                 peer.Build(CmdQueryDirectory, Peer.DirectoryBody(directory, "b.*", QueryDirReopen, 4096,
                     FileDirectoryInformation), FlagSigned));
-            int next = (int)ReadUInt32LittleEndian(compound.AsSpan(20));
+            var next = (int)ReadUInt32LittleEndian(compound.AsSpan(20));
             peer.Signer!.SignClient(compound.AsSpan(0, next));
             peer.Signer.SignClient(compound.AsSpan(next));
             await peer.WritePacketAsync(compound);
             var reply = await peer.ReceiveAsync();
-            int responseNext = (int)reply.Header.NextCommand;
+            var responseNext = (int)reply.Header.NextCommand;
             Check(responseNext == HeaderSize + 8 && reply.Header.Status == StatusSuccess, "compound ECHO");
             var queryHeader = new Header();
             queryHeader.Parse(reply.Packet.AsSpan(responseNext));
@@ -138,7 +138,7 @@ internal static class DirectoryQueries
             CheckPage(reply.Packet.AsSpan(responseNext + HeaderSize), FileDirectoryInformation, [second],
                 "compound output offset relative to directory response", 4096, pinned);
 
-            uint twoFit = ((firstFits + 7) & ~7u) + FileDirInfoMinSize + 2u * (uint)second.Length;
+            var twoFit = ((firstFits + 7) & ~7u) + FileDirInfoMinSize + 2u * (uint)second.Length;
             await QueryAsync("first record aligned, final record fits exactly", directory, "*.txt", [first, second],
                 QueryDirReopen, twoFit);
             await QueryAsync("resume after a page with a short final record", directory, "", [added, unicode]);
@@ -150,7 +150,7 @@ internal static class DirectoryQueries
         async Task<WireId> OpenAsync(string path, uint disposition, uint options, uint access)
         {
             const uint impersonation = 2, shareReadWriteDelete = 7;
-            byte[] body = Peer.CreateBody(path, disposition, options);
+            var body = Peer.CreateBody(path, disposition, options);
             WriteUInt32LittleEndian(body.AsSpan(4), impersonation);
             WriteUInt32LittleEndian(body.AsSpan(24), access);
             WriteUInt32LittleEndian(body.AsSpan(32), shareReadWriteDelete);
@@ -161,7 +161,7 @@ internal static class DirectoryQueries
         async Task CreateFileAsync(string path)
         {
             const uint fileWriteData = 2, fileNonDirectoryFile = 0x40;
-            WireId handle = await OpenAsync(path, FileOverwriteIf, fileNonDirectoryFile, fileWriteData);
+            var handle = await OpenAsync(path, FileOverwriteIf, fileNonDirectoryFile, fileWriteData);
             await peer.WriteAsync(handle, "abc"u8.ToArray());
             await peer.CloseAsync(handle);
         }
@@ -169,7 +169,7 @@ internal static class DirectoryQueries
         async Task QueryAsync(string step, WireId id, string pattern, string[] names,
             byte flags = 0, uint budget = 4096, byte infoClass = FileDirectoryInformation, uint error = StatusNoMoreFiles)
         {
-            uint status = names.Length == 0 ? error : StatusSuccess;
+            var status = names.Length == 0 ? error : StatusSuccess;
             var reply = await peer.DirectoryAsync(id, pattern, status, flags, budget, infoClass, omitEmptyBuffer: !pinned);
             Check(reply.Header.Flags == (FlagServerToRedir | FlagSigned) && reply.Header.NextCommand == 0 &&
                 reply.Header.SessionId == peer.SessionId && reply.Header.TreeId == peer.TreeId &&
@@ -192,22 +192,22 @@ internal static class DirectoryQueries
             $"{step} output buffer header");
         body = body[8..];
         Check(pinned || body.Length <= budget, $"{step} output limit");
-        bool namesOnly = infoClass == FileNamesInformation;
-        int fixedSize = infoClass switch
+        var namesOnly = infoClass == FileNamesInformation;
+        var fixedSize = infoClass switch
         {
             FileNamesInformation => 12,
             FileFullDirectoryInformation => 68,
             FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
             _ => FileDirInfoMinSize
         };
-        for (int i = 0; i < names.Length; i++)
+        for (var i = 0; i < names.Length; i++)
         {
-            byte[] name = Utf16ToBytes(names[i]);
-            int unpadded = fixedSize + name.Length;
-            int length = (unpadded + 7) & ~7;
+            var name = Utf16ToBytes(names[i]);
+            var unpadded = fixedSize + name.Length;
+            var length = (unpadded + 7) & ~7;
             if (!pinned && i + 1 == names.Length && length > body.Length)
                 length = unpadded;
-            int next = i + 1 == names.Length ? 0 : length;
+            var next = i + 1 == names.Length ? 0 : length;
             Check(length >= unpadded && body.Length >= length && ReadUInt32LittleEndian(body) == next &&
                 (namesOnly || ReadUInt64LittleEndian(body[40..]) == 3) &&
                 (infoClass != FileFullDirectoryInformation || ReadUInt32LittleEndian(body[64..]) == 0) &&

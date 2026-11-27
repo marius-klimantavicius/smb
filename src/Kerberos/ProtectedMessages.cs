@@ -19,14 +19,14 @@ public sealed record ProtectedMessageBody(byte[] Data, HostAddress Sender)
 
     private static ProtectedMessageBody ReadFields(AsnReader reader)
     {
-        byte[] data = KerberosAsn.ReadOctets(reader, 0);
-        DateTimeOffset? timestamp = KerberosAsn.ReadOptionalTime(reader, 1);
+        var data = KerberosAsn.ReadOctets(reader, 0);
+        var timestamp = KerberosAsn.ReadOptionalTime(reader, 1);
         int? usec = KerberosAsn.HasField(reader, 2) ? KerberosAsn.ReadInt(reader, 2) : null;
         long? sequence = KerberosAsn.HasField(reader, 3) ? KerberosAsn.ReadLong(reader, 3) : null;
-        HostAddress sender = KerberosAsn.Read(reader, 4, HostAddress.Read);
-        HostAddress? recipient = KerberosAsn.HasField(reader, 5) ? KerberosAsn.Read(reader, 5, HostAddress.Read) : null;
+        var sender = KerberosAsn.Read(reader, 4, HostAddress.Read);
+        var recipient = KerberosAsn.HasField(reader, 5) ? KerberosAsn.Read(reader, 5, HostAddress.Read) : null;
         reader.ThrowIfNotEmpty();
-        return new(data, sender) { Timestamp = timestamp, Microseconds = usec, SequenceNumber = sequence, Recipient = recipient };
+        return new ProtectedMessageBody(data, sender) { Timestamp = timestamp, Microseconds = usec, SequenceNumber = sequence, Recipient = recipient };
     }
 
     internal void Write(AsnWriter writer)
@@ -56,13 +56,13 @@ public sealed record KerberosPrivateMessage(int Version, EncryptedData Encrypted
     {
         if (encoded.Span.StartsWith(new byte[] { 0x7E }))
             throw KerberosErrorMessage.Decode(encoded).ToException();
-        AsnReader body = KerberosAsn.ReadApplication(encoded, 21);
-        int version = KerberosAsn.ReadInt(body, 0);
+        var body = KerberosAsn.ReadApplication(encoded, 21);
+        var version = KerberosAsn.ReadInt(body, 0);
         if (KerberosAsn.ReadInt(body, 1) != 21)
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected KRB-PRIV.");
-        EncryptedData data = KerberosAsn.Read(body, 3, EncryptedData.Read);
+        var data = KerberosAsn.Read(body, 3, EncryptedData.Read);
         body.ThrowIfNotEmpty();
-        return new(version, data);
+        return new KerberosPrivateMessage(version, data);
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(21, writer =>
@@ -74,14 +74,14 @@ public sealed record KerberosPrivateMessage(int Version, EncryptedData Encrypted
 
     public static KerberosPrivateMessage Encrypt(ProtectedMessageBody body, EncryptionKey key)
     {
-        byte[] encoded = body.EncodePrivate();
-        try { return new(5, KerberosCryptography.Encrypt(encoded, key, 13, 1)); }
+        var encoded = body.EncodePrivate();
+        try { return new KerberosPrivateMessage(5, KerberosCryptography.Encrypt(encoded, key, 13, 1)); }
         finally { CryptographicOperations.ZeroMemory(encoded); }
     }
 
     public ProtectedMessageBody Decrypt(EncryptionKey key)
     {
-        byte[] encoded = KerberosCryptography.Decrypt(EncryptedPart, key, 13);
+        var encoded = KerberosCryptography.Decrypt(EncryptedPart, key, 13);
         try { return ProtectedMessageBody.DecodePrivate(encoded); }
         finally { CryptographicOperations.ZeroMemory(encoded); }
     }
@@ -93,14 +93,14 @@ public sealed record KerberosSafeMessage(int Version, ProtectedMessageBody Body,
     {
         if (encoded.Span.StartsWith(new byte[] { 0x7E }))
             throw KerberosErrorMessage.Decode(encoded).ToException();
-        AsnReader body = KerberosAsn.ReadApplication(encoded, 20);
-        int version = KerberosAsn.ReadInt(body, 0);
+        var body = KerberosAsn.ReadApplication(encoded, 20);
+        var version = KerberosAsn.ReadInt(body, 0);
         if (KerberosAsn.ReadInt(body, 1) != 20)
             throw new KerberosException(KerberosErrorCode.MessageType, "Expected KRB-SAFE.");
         var value = KerberosAsn.Read(body, 2, ProtectedMessageBody.Read);
         var checksum = KerberosAsn.Read(body, 3, KerberosChecksum.Read);
         body.ThrowIfNotEmpty();
-        return new(version, value, checksum);
+        return new KerberosSafeMessage(version, value, checksum);
     }
 
     public byte[] Encode() => KerberosAsn.EncodeApplication(20, writer =>

@@ -10,7 +10,7 @@ internal static class GoText
     {
         // Go's %q leaves printable Unicode in place and escapes other runes.
         var quoted = new StringBuilder("\"");
-        foreach (Rune rune in value.EnumerateRunes())
+        foreach (var rune in value.EnumerateRunes())
             AppendRune(quoted, rune);
         return quoted.Append('"').ToString();
     }
@@ -20,7 +20,7 @@ internal static class GoText
         var quoted = new StringBuilder("\"");
         while (!utf8.IsEmpty)
         {
-            if (Rune.DecodeFromUtf8(utf8, out var rune, out int length) == OperationStatus.Done)
+            if (Rune.DecodeFromUtf8(utf8, out var rune, out var length) == OperationStatus.Done)
             {
                 AppendRune(quoted, rune);
                 utf8 = utf8[length..];

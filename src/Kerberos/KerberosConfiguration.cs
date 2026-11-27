@@ -107,7 +107,7 @@ public sealed record KerberosLibraryDefaults
             field = value;
             KdcDefaultOptionByteCount = null;
         }
-    } = new(0x10);
+    } = new KerberosFlags(0x10);
     public int KdcTimeSync { get; init; } = 1;
     public bool NoAddresses { get; init; } = true;
     public IReadOnlyList<int> PreferredPreauthenticationTypes { get; init; } = [17, 16, 15, 14];
@@ -185,7 +185,7 @@ public sealed record KerberosLibraryDefaults
     public IReadOnlyList<EncryptionType> GetServiceTicketTypes() => DefaultServiceTicketEncryptionTypeIds ?? [];
     public IReadOnlyList<EncryptionType> GetPermittedTypes() => PermittedEncryptionTypeIds ?? [];
 
-    private static readonly HashSet<string> WeakEncryptionTypeNames = new(WeakEncryptionTypes.Split(' '), StringComparer.Ordinal);
+    private static readonly HashSet<string> WeakEncryptionTypeNames = new HashSet<string>(WeakEncryptionTypes.Split(' '), StringComparer.Ordinal);
 
     private IReadOnlyList<EncryptionType>? ResolveConfigurationEncryptionTypeIds(IReadOnlyList<string> names)
     {
@@ -199,9 +199,9 @@ public sealed record KerberosLibraryDefaults
     public static IReadOnlyList<EncryptionType> ResolveEncryptionTypes(IEnumerable<string> names)
     {
         var result = new List<EncryptionType>();
-        foreach (string name in names)
+        foreach (var name in names)
         {
-            int type = KerberosIana.EncryptionTypeId.GetSupportedType(name);
+            var type = KerberosIana.EncryptionTypeId.GetSupportedType(name);
             if (type != 0)
                 result.Add((EncryptionType)type);
         }
@@ -210,25 +210,25 @@ public sealed record KerberosLibraryDefaults
 
     private static (string Id, string Home) GetCurrentUser()
     {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (OperatingSystem.IsWindows())
         {
-            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            using var identity = WindowsIdentity.GetCurrent();
             return (identity.User?.Value ?? "0", home);
         }
 
-        string id = "0";
+        var id = "0";
         if (OperatingSystem.IsLinux())
         {
             try
             {
-                string? line = File.ReadLines("/proc/self/status").FirstOrDefault(value => value.StartsWith("Uid:", StringComparison.Ordinal));
+                var line = File.ReadLines("/proc/self/status").FirstOrDefault(value => value.StartsWith("Uid:", StringComparison.Ordinal));
                 if (line is not null)
                 {
                     id = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[1];
-                    foreach (string account in File.ReadLines("/etc/passwd"))
+                    foreach (var account in File.ReadLines("/etc/passwd"))
                     {
-                        string[] fields = account.Split(':');
+                        var fields = account.Split(':');
                         if (fields.Length >= 6 && fields[2] == id)
                             return (id, fields[5]);
                     }
@@ -253,7 +253,7 @@ public sealed record KerberosRealmConfiguration(string Name)
     public IReadOnlyList<string> Kdcs
     {
         get => Volatile.Read(ref kdcs).Hosts;
-        init => kdcs = value is null ? EndpointOrder.Unspecified : new(value);
+        init => kdcs = value is null ? EndpointOrder.Unspecified : new EndpointOrder(value);
     }
 
     /// <summary>Gets the configured admin servers, or an empty list when unspecified.</summary>
@@ -271,7 +271,7 @@ public sealed record KerberosRealmConfiguration(string Name)
     public IReadOnlyList<string> PasswordServers
     {
         get => Volatile.Read(ref passwordServers).Hosts;
-        init => passwordServers = value is null ? EndpointOrder.Unspecified : new(value);
+        init => passwordServers = value is null ? EndpointOrder.Unspecified : new EndpointOrder(value);
     }
 
     /// <summary>Gets the configured master KDCs, or an empty list when unspecified.</summary>
@@ -304,23 +304,23 @@ public sealed record KerberosRealmConfiguration(string Name)
 
     private static T[]? OrderEndpoints<T>(ref EndpointOrder current, Func<string, T> mapHost, bool useRawHosts = false)
     {
-        EndpointOrder order = Volatile.Read(ref current);
-        IReadOnlyList<string> lookupHosts = useRawHosts ? order.RawHosts ?? order.Hosts : order.Hosts;
-        int count = order.Hosts.Count;
+        var order = Volatile.Read(ref current);
+        var lookupHosts = useRawHosts ? order.RawHosts ?? order.Hosts : order.Hosts;
+        var count = order.Hosts.Count;
         if (count == 0)
             return null;
         if (count == 1)
             return [mapHost(lookupHosts[0])];
 
-        int[] indices = Enumerable.Range(0, count).ToArray();
+        var indices = Enumerable.Range(0, count).ToArray();
         Random.Shared.Shuffle(indices);
         var endpoints = new T[count];
         var hosts = new string[count];
         var rawHosts = order.RawHosts is null ? null : new string[count];
-        for (int index = 0; index < count; index++)
+        for (var index = 0; index < count; index++)
         {
-            int preferenceIndex = indices[index];
-            int storedIndex = count - 1 - preferenceIndex;
+            var preferenceIndex = indices[index];
+            var storedIndex = count - 1 - preferenceIndex;
             endpoints[preferenceIndex] = mapHost(lookupHosts[index]);
             hosts[storedIndex] = order.Hosts[index];
             if (rawHosts is not null)
@@ -334,7 +334,7 @@ public sealed record KerberosRealmConfiguration(string Name)
 
     private sealed record EndpointOrder(IReadOnlyList<string>? Source)
     {
-        internal static readonly EndpointOrder Unspecified = new(Source: null);
+        internal static readonly EndpointOrder Unspecified = new EndpointOrder(Source: null);
         internal IReadOnlyList<string> Hosts { get; init; } = Source is null ? [] : Array.AsReadOnly(Source.ToArray());
         internal IReadOnlyList<string>? RawHosts { get; init; }
         internal IReadOnlyList<string>? HostsForJson => Source is null ? null : RawHosts ?? Hosts;
@@ -357,23 +357,20 @@ public sealed class KerberosConfigurationException(KerberosConfigurationError ki
     public KerberosConfigurationError Kind { get; } = kind;
 
     /// <summary>Creates an invalid configuration exception with the given message or invariant composite format.</summary>
-    public static KerberosConfigurationException CreateInvalid(string format, params object?[] arguments)
-        => new(KerberosConfigurationError.Invalid, InvalidPrefix +
-            (arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments)));
+    public static KerberosConfigurationException CreateInvalid(string format, params object?[] arguments) => new KerberosConfigurationException(KerberosConfigurationError.Invalid, InvalidPrefix + (arguments.Length == 0 ? format : string.Format(CultureInfo.InvariantCulture, format, arguments)));
 }
 
 public sealed partial record KerberosConfiguration
 {
     private const int MaxScanLineBytes = 64 * 1024;
     private const string LegacyRealmWarning = "v4 configurations are not supported";
-    private static readonly Regex DurationParts = new(@"\G([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)",
-        RegexOptions.CultureInvariant);
-    internal static JsonSerializerOptions JsonOptions { get; } = new() { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
+    private static readonly Regex DurationParts = new Regex(@"\G([0-9]+(?:\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h)", RegexOptions.CultureInvariant);
+    internal static JsonSerializerOptions JsonOptions { get; } = new JsonSerializerOptions { WriteIndented = true, Converters = { new IpAddressJsonConverter() } };
 
     private static readonly IReadOnlyDictionary<string, string> EmptyDomainRealms =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
 
-    private KerberosLibraryDefaults defaults = new();
+    private KerberosLibraryDefaults defaults = new KerberosLibraryDefaults();
     private IReadOnlyList<KerberosRealmConfiguration>? realms;
     private IReadOnlyDictionary<string, string>? domainRealms = EmptyDomainRealms;
 
@@ -468,7 +465,7 @@ public sealed partial record KerberosConfiguration
             current = Realms;
             ArgumentOutOfRangeException.ThrowIfNegative(index);
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, current.Count);
-            KerberosRealmConfiguration[] entries = current.ToArray();
+            var entries = current.ToArray();
             entries[index] = realm;
             updated = Array.AsReadOnly(entries);
         }
@@ -488,10 +485,10 @@ public sealed partial record KerberosConfiguration
         catch (IOException)
         {
             warning = null;
-            return new();
+            return new KerberosConfiguration();
         }
-        Encoding encoding = reader.CurrentEncoding;
-        bool hasUtf8Bom = encoding.CodePage == Encoding.UTF8.CodePage && !encoding.Preamble.IsEmpty;
+        var encoding = reader.CurrentEncoding;
+        var hasUtf8Bom = encoding.CodePage == Encoding.UTF8.CodePage && !encoding.Preamble.IsEmpty;
         return ParseTokens(ReadLines(reader, hasUtf8Bom), out warning);
     }
 
@@ -499,7 +496,7 @@ public sealed partial record KerberosConfiguration
 
     public static KerberosConfiguration Parse(string input, out KerberosConfigurationException? warning)
     {
-        using StringReader reader = new(input);
+        using StringReader reader = new StringReader(input);
         return Parse(reader, out warning);
     }
 
@@ -534,7 +531,7 @@ public sealed partial record KerberosConfiguration
     private static IEnumerable<string> ReadLines(TextReader reader, bool prependBom = false)
     {
         var buffer = new char[1024];
-        int? count = Read(reader, buffer);
+        var count = Read(reader, buffer);
         if (count == 0 && !prependBom)
         {
             // Some callers supply a custom TextReader that implements only ReadLine.
@@ -545,8 +542,8 @@ public sealed partial record KerberosConfiguration
 
         // Match Go's ScanLines, which splits on LF and drops one trailing CR from each token.
         var token = new StringBuilder();
-        int byteCount = 0;
-        bool previousHighSurrogate = false;
+        var byteCount = 0;
+        var previousHighSurrogate = false;
         if (prependBom)
         {
             token.Append('\uFEFF');
@@ -554,9 +551,9 @@ public sealed partial record KerberosConfiguration
         }
         while (count > 0)
         {
-            for (int index = 0; index < count; index++)
+            for (var index = 0; index < count; index++)
             {
-                char character = buffer[index];
+                var character = buffer[index];
                 if (character == '\n')
                 {
                     yield return FinishToken(token);
@@ -612,19 +609,19 @@ public sealed partial record KerberosConfiguration
     private static KerberosConfiguration ParseCore(IEnumerable<string> lines, out KerberosConfigurationException? warning)
     {
         warning = null;
-        bool hasLegacyDirective = false;
+        var hasLegacyDirective = false;
         var defaults = new KerberosLibraryDefaults();
         var domainRealms = new Dictionary<string, string>(StringComparer.Ordinal);
         var realms = new List<KerberosRealmConfiguration>();
         string? section = null;
         string? realmName = null;
         List<(string Raw, string Trimmed)> realmLines = [];
-        int realmDepth = 0;
-        bool pendingRealmSection = false;
-        foreach (string rawLine in lines)
+        var realmDepth = 0;
+        var pendingRealmSection = false;
+        foreach (var rawLine in lines)
         {
             // Go tests the token for comment and section prefixes before parsing its body.
-            ReadOnlySpan<char> prefix = rawLine.AsSpan().TrimStart(" \t\f\r");
+            var prefix = rawLine.AsSpan().TrimStart(" \t\f\r");
             if (!prefix.IsEmpty && prefix[0] is '#' or ';' or '\n')
                 continue;
             if (!prefix.IsEmpty && prefix[0] == '[' && prefix.IndexOfAny(']', '\n') is int close && close > 0 && prefix[close] == ']')
@@ -637,9 +634,9 @@ public sealed partial record KerberosConfiguration
                 continue;
             }
 
-            int comment = rawLine.AsSpan().IndexOfAny('#', ';');
-            string uncommented = comment < 0 ? rawLine : rawLine[..comment];
-            string line = uncommented.Trim();
+            var comment = rawLine.AsSpan().IndexOfAny('#', ';');
+            var uncommented = comment < 0 ? rawLine : rawLine[..comment];
+            var line = uncommented.Trim();
 
             // Go indexes headers by body line count, including blank lines and skipping comments.
             // Adjacent headers share an index and the last header wins.
@@ -654,10 +651,10 @@ public sealed partial record KerberosConfiguration
             if (section == "realms")
             {
                 // A realm and its warning are available only after its closing line.
-                bool startsRealm = false;
+                var startsRealm = false;
                 if (line.Contains('{'))
                 {
-                    int equals = line.IndexOf('=');
+                    var equals = line.IndexOf('=');
                     if (equals < 0)
                         throw SectionError(section, $"realm configuration line invalid: {line}");
                     startsRealm = realmDepth++ == 0;
@@ -670,7 +667,7 @@ public sealed partial record KerberosConfiguration
                         throw SectionError(section, "invalid Realms section in configuration");
                     if (realmDepth == 0)
                     {
-                        realms.Add(ParseRealm(realmName!, realmLines, out bool realmHasLegacyDirective));
+                        realms.Add(ParseRealm(realmName!, realmLines, out var realmHasLegacyDirective));
                         hasLegacyDirective |= realmHasLegacyDirective;
                         realmLines.Clear();
                         realmName = null;
@@ -683,14 +680,14 @@ public sealed partial record KerberosConfiguration
 
             if (section == "libdefaults")
             {
-                int equals = line.IndexOf('=');
+                var equals = line.IndexOf('=');
                 if (equals < 0)
                     throw InvalidSectionLine(section, line);
-                (string key, string value) = ParseSetting(line, equals);
+                (var key, var value) = ParseSetting(line, equals);
                 try { defaults = SetDefault(defaults, key, value); }
                 catch (Exception exception) when (exception is FormatException or OverflowException)
                 {
-                    string? detail = key switch
+                    var detail = key switch
                     {
                         "ccache_type" or "kdc_timesync" or "realm_try_domains" or "safe_checksum_type" or "udp_preference_limit" => null,
                         "clockskew" or "renew_lifetime" or "ticket_lifetime" =>
@@ -703,10 +700,10 @@ public sealed partial record KerberosConfiguration
             }
             else if (section == "domain_realm")
             {
-                int equals = line.IndexOf('=');
+                var equals = line.IndexOf('=');
                 if (equals < 0)
                     throw InvalidSectionLine(section, uncommented);
-                (string host, string realm) = ParseSetting(line, equals);
+                (var host, var realm) = ParseSetting(line, equals);
                 domainRealms[host] = realm;
             }
         }
@@ -714,8 +711,8 @@ public sealed partial record KerberosConfiguration
         if (pendingRealmSection)
             realms.Clear();
         if (hasLegacyDirective)
-            warning = new(KerberosConfigurationError.UnsupportedDirective, LegacyRealmWarning);
-        return new()
+            warning = new KerberosConfigurationException(KerberosConfigurationError.UnsupportedDirective, LegacyRealmWarning);
+        return new KerberosConfiguration
         {
             Defaults = defaults,
             Realms = realms.Count == 0 ? null : realms.AsReadOnly(),
@@ -725,8 +722,8 @@ public sealed partial record KerberosConfiguration
 
     private static KerberosConfigurationException InvalidSectionLine(string section, string line, string? detail = null, Exception? cause = null)
     {
-        string label = section == "domain_realm" ? "realm" : $"{section} section";
-        string message = KerberosConfigurationException.InvalidPrefix + $"{label} line ({line})";
+        var label = section == "domain_realm" ? "realm" : $"{section} section";
+        var message = KerberosConfigurationException.InvalidPrefix + $"{label} line ({line})";
         if (detail is not null)
             message += $": {detail}";
         return SectionError(section, message, cause);
@@ -735,8 +732,8 @@ public sealed partial record KerberosConfiguration
     private static KerberosConfigurationException SectionError(string section, string message, Exception? cause = null)
     {
         // The upstream domain_realm wrapper includes this spelling.
-        string label = section == "domain_realm" ? "domaain_realm" : section;
-        return new(KerberosConfigurationError.Invalid, $"error processing {label} section: {message}", cause);
+        var label = section == "domain_realm" ? "domaain_realm" : section;
+        return new KerberosConfigurationException(KerberosConfigurationError.Invalid, $"error processing {label} section: {message}", cause);
     }
 
     public string ResolveRealm(string hostname)
@@ -744,10 +741,10 @@ public sealed partial record KerberosConfiguration
         var mappings = DomainRealms;
         if (hostname.EndsWith('.'))
             hostname = hostname[..^1];
-        if (mappings.TryGetValue(hostname, out string? exact))
+        if (mappings.TryGetValue(hostname, out var exact))
             return exact;
-        for (int index = hostname.IndexOf('.'); index >= 0; index = hostname.IndexOf('.', index + 1))
-            if (mappings.TryGetValue(hostname[index..], out string? suffix))
+        for (var index = hostname.IndexOf('.'); index >= 0; index = hostname.IndexOf('.', index + 1))
+            if (mappings.TryGetValue(hostname[index..], out var suffix))
                 return suffix;
         return string.Empty;
     }
@@ -757,7 +754,7 @@ public sealed partial record KerberosConfiguration
     /// <exception cref="KerberosException">No KDCs are configured and DNS discovery is disabled or fails.</exception>
     public async ValueTask<IReadOnlyList<string>> GetKdcHostsAsync(string? realm, bool tcp, CancellationToken cancellationToken = default)
     {
-        KerberosLibraryDefaults defaults = Defaults;
+        var defaults = Defaults;
         realm = string.IsNullOrEmpty(realm) ? defaults.DefaultRealm : realm;
         if (Realms.LastOrDefault(entry => entry.Name == realm)?.OrderKdcHosts() is { } hosts)
             return hosts;
@@ -780,12 +777,12 @@ public sealed partial record KerberosConfiguration
                 return hosts;
 
             List<string> adminHosts = [];
-            foreach (string endpoint in configured.AdminServers)
+            foreach (var endpoint in configured.AdminServers)
                 if (TryGetAdminHost(endpoint, out var host))
                     adminHosts.Add(host.ToString() + ":464");
             if (adminHosts.Count > 0)
             {
-                string[] ordered = adminHosts.ToArray();
+                var ordered = adminHosts.ToArray();
                 Random.Shared.Shuffle(ordered);
                 return ordered;
             }
@@ -798,7 +795,7 @@ public sealed partial record KerberosConfiguration
     private static bool TryGetAdminHost(ReadOnlySpan<char> endpoint, out ReadOnlySpan<char> host)
     {
         host = default;
-        int colon = endpoint.LastIndexOf(':');
+        var colon = endpoint.LastIndexOf(':');
         if (colon < 0 || endpoint[(colon + 1)..].IndexOfAny('[', ']') >= 0)
             return false;
 
@@ -836,14 +833,14 @@ public sealed partial record KerberosConfiguration
             if (configured.OrderPasswordServers() is { } passwordEndpoints)
                 return passwordEndpoints;
             List<KerberosEndpoint> adminEndpoints = [];
-            foreach (string endpoint in configured.AdminServers)
+            foreach (var endpoint in configured.AdminServers)
             {
                 if (TryGetAdminHost(endpoint, out var host) && !host.IsEmpty)
-                    adminEndpoints.Add(new(host.ToString(), 464));
+                    adminEndpoints.Add(new KerberosEndpoint(host.ToString(), 464));
             }
             if (adminEndpoints.Count > 0)
             {
-                KerberosEndpoint[] ordered = adminEndpoints.ToArray();
+                var ordered = adminEndpoints.ToArray();
                 Random.Shared.Shuffle(ordered);
                 return ordered;
             }
@@ -855,19 +852,19 @@ public sealed partial record KerberosConfiguration
     private static KerberosRealmConfiguration ParseRealm(string name, List<(string Raw, string Trimmed)> lines, out bool hasLegacyDirective)
     {
         hasLegacyDirective = false;
-        Dictionary<string, List<string>> servers = new(StringComparer.Ordinal);
-        HashSet<string> final = new(StringComparer.Ordinal);
-        string domain = string.Empty;
-        bool ignoreLegacyBlock = false;
-        int depth = 0;
+        Dictionary<string, List<string>> servers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        HashSet<string> final = new HashSet<string>(StringComparer.Ordinal);
+        var domain = string.Empty;
+        var ignoreLegacyBlock = false;
+        var depth = 0;
         foreach (var (raw, line) in lines)
         {
-            bool opens = line.Contains('{');
-            bool closes = line.Contains('}');
+            var opens = line.Contains('{');
+            var closes = line.Contains('}');
             if (ignoreLegacyBlock && depth > 0 && raw.AsSpan().IndexOfAny('{', '}') < 0)
                 continue;
 
-            int equals = line.IndexOf('=');
+            var equals = line.IndexOf('=');
             if (equals < 0 && !closes)
                 throw InvalidSectionLine("realms", line);
 
@@ -883,7 +880,7 @@ public sealed partial record KerberosConfiguration
 
             if (depth > 0)
                 continue;
-            (string key, string value) = ParseSetting(line, equals);
+            (var key, var value) = ParseSetting(line, equals);
             if (key == "default_domain")
             {
                 domain = value;
@@ -891,10 +888,10 @@ public sealed partial record KerberosConfiguration
             }
             if (key is not ("kdc" or "admin_server" or "kpasswd_server" or "master_kdc") || final.Contains(key))
                 continue;
-            if (!servers.TryGetValue(key, out List<string>? values))
+            if (!servers.TryGetValue(key, out var values))
                 servers[key] = values = [];
-            bool isFinal = value.EndsWith('*');
-            string host = isFinal ? value[..^1] : value;
+            var isFinal = value.EndsWith('*');
+            var host = isFinal ? value[..^1] : value;
             if (isFinal)
                 final.Add(key);
             if (key == "kdc" && !host.Contains(':'))
@@ -902,15 +899,15 @@ public sealed partial record KerberosConfiguration
             values.Add(host);
         }
 
-        IReadOnlyList<string>? admin = Get("admin_server");
-        IReadOnlyList<string>? passwords = Get("kpasswd_server");
+        var admin = Get("admin_server");
+        var passwords = Get("kpasswd_server");
         IReadOnlyList<string>? parsedPasswordHosts = null;
         if (passwords is null && admin is not null)
         {
             passwords = admin.Select(AdminPasswordEndpoint).ToArray();
             parsedPasswordHosts = admin.Select(host => host.Split(':', 2)[0] + ":464").ToArray();
         }
-        return new(name)
+        return new KerberosRealmConfiguration(name)
         {
             Kdcs = Get("kdc"), AdminServers = admin,
             PasswordServers = passwords, ParsedPasswordServerHosts = parsedPasswordHosts,
@@ -922,9 +919,9 @@ public sealed partial record KerberosConfiguration
 
     private static string AdminPasswordEndpoint(string server)
     {
-        string host = server.TrimEnd();
-        int bracket = host.IndexOf(']');
-        int colon = host.IndexOf(':');
+        var host = server.TrimEnd();
+        var bracket = host.IndexOf(']');
+        var colon = host.IndexOf(':');
         if (host.StartsWith('[') && bracket >= 0)
             host = host[1..bracket];
         else if (colon >= 0 && colon == host.LastIndexOf(':'))
@@ -937,7 +934,7 @@ public sealed partial record KerberosConfiguration
         switch (key)
         {
             case "extra_addresses":
-                IPAddress[] addresses = value.Split(',').Select(static text => HostAddress.ParseIpLiteral(text)).OfType<IPAddress>().ToArray();
+                var addresses = value.Split(',').Select(static text => HostAddress.ParseIpLiteral(text)).OfType<IPAddress>().ToArray();
                 return addresses.Length == 0 ? defaults : defaults with { ExtraAddresses = [..defaults.ExtraAddresses, ..addresses] };
             case "clockskew":
                 return defaults.WithClockSkewNanoseconds(ParseDurationNanoseconds(value));
@@ -946,10 +943,10 @@ public sealed partial record KerberosConfiguration
             case "ticket_lifetime":
                 return defaults.WithTicketLifetimeNanoseconds(ParseDurationNanoseconds(value));
             case "kdc_default_options":
-                byte[] bytes = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
+                var bytes = Convert.FromHexString(value.Replace("0x", string.Empty, StringComparison.Ordinal));
                 return defaults with
                 {
-                    KdcDefaultOptions = new(bytes, checked(bytes.Length * 8)),
+                    KdcDefaultOptions = new KerberosFlags(bytes, checked(bytes.Length * 8)),
                     KdcDefaultOptionByteCount = bytes.Length < sizeof(uint) ? bytes.Length : null
                 };
         }
@@ -987,13 +984,13 @@ public sealed partial record KerberosConfiguration
 
     private static string DescribeInvalidHex(string value)
     {
-        byte[] utf8 = Encoding.UTF8.GetBytes(value.Replace("0x", string.Empty, StringComparison.Ordinal));
-        int invalid = utf8.AsSpan().IndexOfAnyExcept("0123456789abcdefABCDEF"u8);
+        var utf8 = Encoding.UTF8.GetBytes(value.Replace("0x", string.Empty, StringComparison.Ordinal));
+        var invalid = utf8.AsSpan().IndexOfAnyExcept("0123456789abcdefABCDEF"u8);
         if (invalid < 0)
             return "encoding/hex: odd length hex string";
 
-        byte code = utf8[invalid];
-        string message = FormattableString.Invariant($"encoding/hex: invalid byte: U+{code:X4}");
+        var code = utf8[invalid];
+        var message = FormattableString.Invariant($"encoding/hex: invalid byte: U+{code:X4}");
         return GoText.IsPrintable(new Rune(code)) ? message + $" '{(char)code}'" : message;
     }
 
@@ -1006,26 +1003,26 @@ public sealed partial record KerberosConfiguration
         const long nanosecondsPerMinute = 60 * nanosecondsPerSecond;
         const long nanosecondsPerHour = 60 * nanosecondsPerMinute;
 
-        int day = value.IndexOf('d');
+        var day = value.IndexOf('d');
         if (day >= 0)
         {
-            ReadOnlySpan<char> dayCount = value.AsSpan(0, day);
+            var dayCount = value.AsSpan(0, day);
             if (dayCount.Contains('\0'))
                 throw new FormatException($"Invalid Kerberos duration {value}.");
-            uint days = uint.Parse(dayCount, NumberStyles.None, CultureInfo.InvariantCulture);
-            string remaining = value[(day + 1)..];
-            long remainder = remaining.Length == 0 ? 0 : ParseUnitDuration(remaining);
+            var days = uint.Parse(dayCount, NumberStyles.None, CultureInfo.InvariantCulture);
+            var remaining = value[(day + 1)..];
+            var remainder = remaining.Length == 0 ? 0 : ParseUnitDuration(remaining);
             return unchecked(days * (24 * nanosecondsPerHour) + remainder);
         }
 
-        if (!value.Contains('\0') && uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out uint seconds) && seconds > 0)
+        if (!value.Contains('\0') && uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds > 0)
             return seconds * nanosecondsPerSecond;
         if (value.Contains(':'))
         {
-            string[] fields = value.Split(':');
+            var fields = value.Split(':');
             if (fields.Length is not (2 or 3))
                 throw new FormatException($"Invalid Kerberos duration {value}.");
-            long duration = ParseInt(fields[0], short.MinValue, short.MaxValue) * nanosecondsPerHour
+            var duration = ParseInt(fields[0], short.MinValue, short.MaxValue) * nanosecondsPerHour
                 + ParseInt(fields[1], short.MinValue, short.MaxValue) * nanosecondsPerMinute;
             return fields.Length == 2 ? duration : duration + ParseInt(fields[2], short.MinValue, short.MaxValue) * nanosecondsPerSecond;
         }
@@ -1034,15 +1031,15 @@ public sealed partial record KerberosConfiguration
 
         static long ParseUnitDuration(string duration)
         {
-            bool negative = duration.StartsWith('-');
+            var negative = duration.StartsWith('-');
             if (negative || duration.StartsWith('+'))
                 duration = duration[1..];
             if (duration == "0")
                 return 0;
 
-            ulong limit = negative ? 1UL << 63 : long.MaxValue;
+            var limit = negative ? 1UL << 63 : long.MaxValue;
             ulong total = 0;
-            int end = 0;
+            var end = 0;
             foreach (Match match in DurationParts.Matches(duration))
             {
                 ulong unit = match.Groups[2].Value switch
@@ -1050,16 +1047,16 @@ public sealed partial record KerberosConfiguration
                     "h" => nanosecondsPerHour, "m" => nanosecondsPerMinute, "s" => nanosecondsPerSecond,
                     "ms" => 1_000_000, "ns" => 1, _ => 1_000
                 };
-                ReadOnlySpan<char> number = match.Groups[1].ValueSpan;
-                int dot = number.IndexOf('.');
-                ReadOnlySpan<char> whole = dot < 0 ? number : number[..dot];
-                ulong count = whole.IsEmpty ? 0 : ulong.Parse(whole, NumberStyles.None, CultureInfo.InvariantCulture);
+                var number = match.Groups[1].ValueSpan;
+                var dot = number.IndexOf('.');
+                var whole = dot < 0 ? number : number[..dot];
+                var count = whole.IsEmpty ? 0 : ulong.Parse(whole, NumberStyles.None, CultureInfo.InvariantCulture);
                 if (count > (limit - total) / unit)
                     throw new OverflowException("Kerberos duration exceeds the nanosecond range.");
                 total += count * unit;
                 if (dot >= 0)
                 {
-                    ulong fraction = FractionalNanoseconds(number[(dot + 1)..], unit);
+                    var fraction = FractionalNanoseconds(number[(dot + 1)..], unit);
                     if (fraction > limit - total)
                         throw new OverflowException("Kerberos duration exceeds the nanosecond range.");
                     total += fraction;
@@ -1077,11 +1074,11 @@ public sealed partial record KerberosConfiguration
         const ulong limit = 1UL << 63;
         ulong fraction = 0;
         double scale = 1;
-        foreach (char digit in digits)
+        foreach (var digit in digits)
         {
             if (fraction > limit / 10)
                 break;
-            ulong next = fraction * 10 + (uint)(digit - '0');
+            var next = fraction * 10 + (uint)(digit - '0');
             if (next > limit)
                 break;
             fraction = next;
@@ -1092,11 +1089,11 @@ public sealed partial record KerberosConfiguration
 
     private static (string Key, string Value) ParseSetting(string line, int equals)
     {
-        ReadOnlySpan<char> value = line.AsSpan(equals + 1);
-        int next = value.IndexOf('=');
+        var value = line.AsSpan(equals + 1);
+        var next = value.IndexOf('=');
         if (next >= 0)
             value = value[..next];
-        string key = GoLowercase.ToLower(line[..equals].Trim());
+        var key = GoLowercase.ToLower(line[..equals].Trim());
         return (key, value.Trim().ToString());
     }
 
@@ -1113,8 +1110,8 @@ public sealed partial record KerberosConfiguration
 
     private static int ParsePreauthenticationType(string input)
     {
-        bool negative = input.StartsWith('-');
-        ReadOnlySpan<char> digits = input.AsSpan();
+        var negative = input.StartsWith('-');
+        var digits = input.AsSpan();
         if (negative || input.StartsWith('+'))
             digits = digits[1..];
         if (digits.IsEmpty)
@@ -1122,7 +1119,7 @@ public sealed partial record KerberosConfiguration
 
         // Go checks the unsigned magnitude while reading digits and the signed range after reading them.
         ulong magnitude = 0;
-        foreach (char digit in digits)
+        foreach (var digit in digits)
         {
             if (!char.IsAsciiDigit(digit))
                 throw InvalidNumber("invalid syntax");
@@ -1130,17 +1127,17 @@ public sealed partial record KerberosConfiguration
             if (magnitude > uint.MaxValue)
                 throw InvalidNumber("value out of range");
         }
-        long value = negative ? -(long)magnitude : (long)magnitude;
+        var value = negative ? -(long)magnitude : (long)magnitude;
         if (value is < int.MinValue or > int.MaxValue)
             throw InvalidNumber("value out of range");
         return (int)value;
 
-        FormatException InvalidNumber(string reason) => new($"strconv.ParseInt: parsing {GoText.Quote(input)}: {reason}");
+        FormatException InvalidNumber(string reason) => new FormatException($"strconv.ParseInt: parsing {GoText.Quote(input)}: {reason}");
     }
 
     private static int ParseInt(string input, int min = int.MinValue, int max = int.MaxValue)
     {
-        if (input.Contains('\0') || !int.TryParse(input, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int value)
+        if (input.Contains('\0') || !int.TryParse(input, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value)
             || value < min || value > max)
             throw new FormatException($"Invalid Kerberos number {input}.");
         return value;
@@ -1148,7 +1145,7 @@ public sealed partial record KerberosConfiguration
 
     private static int ParseUnsigned(string input, int max)
     {
-        if (input.Contains('\0') || !int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value > max)
+        if (input.Contains('\0') || !int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out var value) || value > max)
             throw new FormatException($"Invalid Kerberos number {input}.");
         return value;
     }
@@ -1171,24 +1168,24 @@ public sealed record KerberosEndpoint(string Host, int Port)
             throw new FormatException("An endpoint must specify a hostname.");
         if (endpoint[0] == '[')
         {
-            int end = endpoint.IndexOf(']');
+            var end = endpoint.IndexOf(']');
             if (end < 0)
                 throw new FormatException($"Invalid Kerberos endpoint {endpoint}.");
             if (end + 1 == endpoint.Length)
-                return new(endpoint[1..end], defaultPort);
+                return new KerberosEndpoint(endpoint[1..end], defaultPort);
             if (endpoint[end + 1] == ':')
-                return new(endpoint[1..end], ParsePort(endpoint[(end + 2)..]));
+                return new KerberosEndpoint(endpoint[1..end], ParsePort(endpoint[(end + 2)..]));
             throw new FormatException($"Invalid Kerberos endpoint {endpoint}.");
         }
 
-        int colon = endpoint.IndexOf(':');
+        var colon = endpoint.IndexOf(':');
         if (colon < 0 || endpoint.IndexOf(':', colon + 1) >= 0)
-            return new(endpoint, defaultPort);
-        return new(endpoint[..colon], ParsePort(endpoint[(colon + 1)..]));
+            return new KerberosEndpoint(endpoint, defaultPort);
+        return new KerberosEndpoint(endpoint[..colon], ParsePort(endpoint[(colon + 1)..]));
     }
 
     private static int ParsePort(string port)
-        => ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out ushort value) && value != 0
+        => ushort.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var value) && value != 0
             ? value : throw new FormatException($"Invalid Kerberos endpoint port {port}.");
 
     public override string ToString() => Host.Contains(':') ? $"[{Host}]:{Port}" : $"{Host}:{Port}";

@@ -7,7 +7,7 @@ namespace Smb.Authentication;
 public sealed class NtlmStandaloneServer : IDisposable
 {
     private readonly NtlmServer server;
-    private readonly Accounts accounts = new();
+    private readonly Accounts accounts = new Accounts();
     private int disposed;
 
     public NtlmStandaloneServer(string targetName) : this(targetName, RandomNumberGenerator.Fill) { }
@@ -28,7 +28,7 @@ public sealed class NtlmStandaloneServer : IDisposable
     {
         CheckDisposed();
         NtlmMessages.CheckType(negotiate.Span, NtlmMessageType.Negotiate, NtlmMessages.NegotiateHeaderLength);
-        AcceptResult result = await server.AcceptAsync(negotiate, cancellationToken).ConfigureAwait(false);
+        var result = await server.AcceptAsync(negotiate, cancellationToken).ConfigureAwait(false);
         CheckDisposed();
         return result.OutputToken ?? throw new AuthenticationException("ntlmssp: challenge unavailable");
     }
@@ -38,10 +38,10 @@ public sealed class NtlmStandaloneServer : IDisposable
     {
         CheckDisposed();
         NtlmMessages.CheckType(authenticate.Span, NtlmMessageType.Authenticate, 64);
-        AcceptResult result = await server.AcceptAsync(authenticate, cancellationToken).ConfigureAwait(false);
+        var result = await server.AcceptAsync(authenticate, cancellationToken).ConfigureAwait(false);
         if (result.SessionKey is { } key)
             CryptographicOperations.ZeroMemory(key);
-        NtlmSession session = Session ?? throw new LogonFailedException();
+        var session = Session ?? throw new LogonFailedException();
         if (Volatile.Read(ref disposed) != 0)
         {
             session.Dispose();
@@ -62,8 +62,8 @@ public sealed class NtlmStandaloneServer : IDisposable
 
     private sealed class Accounts : ICredentialLookup, IDisposable
     {
-        private readonly object gate = new();
-        private readonly Dictionary<string, byte[]> keys = new(StringComparer.Ordinal);
+        private readonly object gate = new object();
+        private readonly Dictionary<string, byte[]> keys = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         private bool disposed;
 
         internal void Add(string user, string password)
@@ -73,11 +73,11 @@ public sealed class NtlmStandaloneServer : IDisposable
             lock (gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
-                byte[] encoded = Encoding.Unicode.GetBytes(password);
+                var encoded = Encoding.Unicode.GetBytes(password);
                 try
                 {
-                    byte[] hash = NtlmCrypto.ComputeNtHash(encoded);
-                    if (keys.TryGetValue(user, out byte[]? previous))
+                    var hash = NtlmCrypto.ComputeNtHash(encoded);
+                    if (keys.TryGetValue(user, out var previous))
                         CryptographicOperations.ZeroMemory(previous);
                     keys[user] = hash;
                 }
@@ -96,7 +96,7 @@ public sealed class NtlmStandaloneServer : IDisposable
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
                 ReadOnlyMemory<byte>? key = null;
-                if (keys.TryGetValue(user, out byte[]? hash))
+                if (keys.TryGetValue(user, out var hash))
                 {
                     key = NtlmCrypto.HmacMd5(hash, Encoding.Unicode.GetBytes(GoUppercase.ToUpper(user)),
                         Encoding.Unicode.GetBytes(domain));
@@ -112,7 +112,7 @@ public sealed class NtlmStandaloneServer : IDisposable
                 if (disposed)
                     return;
                 disposed = true;
-                foreach (byte[] hash in keys.Values)
+                foreach (var hash in keys.Values)
                     CryptographicOperations.ZeroMemory(hash);
                 keys.Clear();
             }

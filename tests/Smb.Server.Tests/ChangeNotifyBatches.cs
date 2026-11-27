@@ -18,7 +18,7 @@ internal static class ChangeNotifyBatches
         var backend = new DirectoryFixture();
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = GuestAuthentication.CreateFactory()
         });
@@ -31,7 +31,7 @@ internal static class ChangeNotifyBatches
             [(1, "\uFFFD"), (2, "\uFFFD")]);
 
         FileInfo[] before = [Entry("grow"), Entry("é"), Entry("removed"), Entry("old-dir", isDirectory: true)];
-        FileInfo[] after = [Entry("grow", 4), Entry("é") with { LastWriteTimestamp = new(1, 1) },
+        FileInfo[] after = [Entry("grow", 4), Entry("é") with { LastWriteTimestamp = new FiletimeTimestamp(1, 1) },
             Entry("a😀"), Entry("new-dir", isDirectory: true)];
         (uint Action, string Name)[] expected =
             [(3, "grow"), (3, "é"), (1, "a😀"), (1, "new-dir"), (2, "removed"), (2, "old-dir")];
@@ -67,10 +67,10 @@ internal static class ChangeNotifyBatches
 
     public static ReadOnlySpan<byte> GetOutputBuffer(Peer.Reply reply)
     {
-        ReadOnlySpan<byte> body = reply.Body;
+        var body = reply.Body;
         Check(body.Length >= 8 && ReadUInt16LittleEndian(body) == 9, "response structure size");
         int offset = ReadUInt16LittleEndian(body[2..]);
-        uint length = ReadUInt32LittleEndian(body[4..]);
+        var length = ReadUInt32LittleEndian(body[4..]);
         Check(offset == HeaderSize + 8 && length == reply.Packet.Length - offset, "response buffer offset and length");
         return reply.Packet.AsSpan(offset, (int)length);
     }
@@ -82,13 +82,13 @@ internal static class ChangeNotifyBatches
         while (true)
         {
             Check(buffer.Length >= 12, "notification record header");
-            uint next = ReadUInt32LittleEndian(buffer);
-            uint action = ReadUInt32LittleEndian(buffer[4..]);
-            uint nameLength = ReadUInt32LittleEndian(buffer[8..]);
-            int recordLength = next == 0 ? buffer.Length : checked((int)next);
+            var next = ReadUInt32LittleEndian(buffer);
+            var action = ReadUInt32LittleEndian(buffer[4..]);
+            var nameLength = ReadUInt32LittleEndian(buffer[8..]);
+            var recordLength = next == 0 ? buffer.Length : checked((int)next);
             Check(recordLength >= 12 && recordLength <= buffer.Length && recordLength % 4 == 0 &&
                 nameLength <= recordLength - 12 && nameLength % 2 == 0, "notification record offset and name length");
-            int nameEnd = 12 + (int)nameLength;
+            var nameEnd = 12 + (int)nameLength;
             Check(recordLength == ((nameEnd + 3) & ~3) && !buffer[nameEnd..recordLength].ContainsAnyExcept((byte)0),
                 "notification record padding");
             records.Add((action, Encoding.Unicode.GetString(buffer[12..nameEnd])));
@@ -107,8 +107,7 @@ internal static class ChangeNotifyBatches
             throw new InvalidDataException($"CHANGE_NOTIFY mismatch in {observation}.");
     }
 
-    private static FileInfo Entry(string name, long size = 1, bool isDirectory = false) =>
-        new(name, size, isDirectory, 0, default, default, default, default) { LastWriteTimestamp = new(1, 0) };
+    private static FileInfo Entry(string name, long size = 1, bool isDirectory = false) => new FileInfo(name, size, isDirectory, 0, default, default, default, default) { LastWriteTimestamp = new FiletimeTimestamp(1, 0) };
 
     private sealed class DirectoryFixture : IBackend, IHandle
     {
@@ -118,7 +117,7 @@ internal static class ChangeNotifyBatches
         public IHandle Open(OpenOptions options, CancellationToken cancellationToken) => this;
         public int Read(long offset, Span<byte> buffer, CancellationToken cancellationToken) => throw new NotSupportedException();
         public int Write(long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public FileInfo Stat(CancellationToken cancellationToken) => new("", 0, true, 0, default, default, default, default);
+        public FileInfo Stat(CancellationToken cancellationToken) => new FileInfo("", 0, true, 0, default, default, default, default);
         public IEnumerable<FileInfo> Enumerate(string pattern, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -21,7 +21,7 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
         if (stage != 0)
             throw new InvalidOperationException("The SPNEGO exchange has already started.");
 
-        byte[] token = SpnegoToken.EncodeInitial(mechanismList, mechanism.Negotiate());
+        var token = SpnegoToken.EncodeInitial(mechanismList, mechanism.Negotiate());
         stage = 1;
         return token;
     }
@@ -31,7 +31,7 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
         if (stage != 1)
             throw new InvalidOperationException("The SPNEGO exchange is not awaiting a challenge.");
 
-        SpnegoResponse response = SpnegoToken.DecodeResponse(challenge.ToArray());
+        var response = SpnegoToken.DecodeResponse(challenge.ToArray());
         if (response.State == SpnegoState.Reject)
             throw new LogonFailedException();
         if (response.State == SpnegoState.AcceptCompleted ||
@@ -41,9 +41,9 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
             throw new AuthenticationException("spnego: invalid challenge or unsupported mechanism");
         }
 
-        byte[] token = mechanism.Authenticate(response.Token);
-        byte[]? mic = mechanism.ComputeMic(SpnegoToken.EncodeMechanismList(mechanismList));
-        byte[] reply = SpnegoToken.EncodeResponse(SpnegoState.AcceptIncomplete, mechanismToken: token, mechanismListMic: mic);
+        var token = mechanism.Authenticate(response.Token);
+        var mic = mechanism.ComputeMic(SpnegoToken.EncodeMechanismList(mechanismList));
+        var reply = SpnegoToken.EncodeResponse(SpnegoState.AcceptIncomplete, mechanismToken: token, mechanismListMic: mic);
         stage = 2;
         return reply;
     }
@@ -59,7 +59,7 @@ public sealed class SpnegoInitiator : IAuthenticationInitiator
         }
         else
         {
-            SpnegoResponse response = SpnegoToken.DecodeResponse(finalToken.ToArray());
+            var response = SpnegoToken.DecodeResponse(finalToken.ToArray());
             if (response.State == SpnegoState.Reject)
                 throw new LogonFailedException();
             if (response.State is SpnegoState.AcceptIncomplete or SpnegoState.RequestMic ||

@@ -67,7 +67,7 @@ public struct GssLegacyContextFlags
     public int BitLength { get; set; }
 
     /// <summary>Creates a 32-bit value with four clear bytes.</summary>
-    public static GssLegacyContextFlags Create() => new() { Bytes = new byte[4], BitLength = 32 };
+    public static GssLegacyContextFlags Create() => new GssLegacyContextFlags { Bytes = new byte[4], BitLength = 32 };
 }
 
 public interface IGssContextToken
@@ -125,7 +125,7 @@ public static class GssStatusExtensions
 {
     public static string GetDescription(this GssStatus status, string? message = null)
     {
-        string description = status switch
+        var description = status switch
         {
             GssStatus.BadBindings => "channel binding mismatch",
             GssStatus.BadMechanism => "unsupported mechanism requested",

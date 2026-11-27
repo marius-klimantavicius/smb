@@ -12,7 +12,7 @@ internal static class ClientMetadataWire
 
     private static byte[] EncodeFileNameInformation(byte replaceIfExists, ulong rootDirectory, string name)
     {
-        byte[] filename = Utf16(name);
+        var filename = Utf16(name);
         var bytes = new byte[20 + filename.Length];
         bytes[0] = replaceIfExists;
         Put64(bytes.AsSpan(8), rootDirectory);
@@ -37,7 +37,7 @@ internal static class ClientMetadataWire
 
     internal static string DecodeName(ReadOnlySpan<byte> bytes)
     {
-        uint length = DecodeUInt32(bytes, "file name information");
+        var length = DecodeUInt32(bytes, "file name information");
         if (length > bytes.Length - 4)
             throw Broken("file name information");
         return Utf16(bytes.Slice(4, (int)length));
@@ -58,39 +58,39 @@ internal static class ClientMetadataWire
     internal static ClientFileBasicInformation DecodeBasic(ReadOnlySpan<byte> bytes)
     {
         Need(bytes, 40, "file basic information");
-        return new(new(U64(bytes)), new(U64(bytes[8..])), new(U64(bytes[16..])), new(U64(bytes[24..])), U32(bytes[32..]));
+        return new ClientFileBasicInformation(new ClientFiletime(U64(bytes)), new ClientFiletime(U64(bytes[8..])), new ClientFiletime(U64(bytes[16..])), new ClientFiletime(U64(bytes[24..])), U32(bytes[32..]));
     }
 
     internal static ClientFileStandardInformation DecodeStandard(ReadOnlySpan<byte> bytes)
     {
         Need(bytes, 24, "file standard information");
-        return new((long)U64(bytes), (long)U64(bytes[8..]), U32(bytes[16..]), bytes[20], bytes[21]);
+        return new ClientFileStandardInformation((long)U64(bytes), (long)U64(bytes[8..]), U32(bytes[16..]), bytes[20], bytes[21]);
     }
 
     internal static ClientFileAllInformation DecodeAll(ReadOnlyMemory<byte> bytes)
     {
         Need(bytes.Span, 96, "query info response");
-        return new(bytes);
+        return new ClientFileAllInformation(bytes);
     }
 
     internal static ClientQuotaInformation DecodeQuota(ReadOnlySpan<byte> bytes)
     {
         const string format = "file quota information";
         Need(bytes, 40, format);
-        uint sidLength = U32(bytes[4..]);
+        var sidLength = U32(bytes[4..]);
         if (sidLength > bytes.Length - 40)
             throw Broken(format);
-        return new(U32(bytes), sidLength, new(U64(bytes[8..])), (long)U64(bytes[16..]),
+        return new ClientQuotaInformation(U32(bytes), sidLength, new ClientFiletime(U64(bytes[8..])), (long)U64(bytes[16..]),
             (long)U64(bytes[24..]), (long)U64(bytes[32..]), ClientSid.Decode(bytes.Slice(40, (int)sidLength)));
     }
 
     internal static byte[] EncodeQueryQuota(bool returnSingle, bool restartScan, ReadOnlySpan<ClientSid> sids)
     {
-        int length = 16;
-        foreach (ClientSid sid in sids)
+        var length = 16;
+        foreach (var sid in sids)
             length += sid.Size + (sids.Length == 1 ? 0 : 8);
 
-        byte[] result = new byte[length];
+        var result = new byte[length];
         Span<byte> fields = result;
         fields[0] = returnSingle ? (byte)1 : (byte)0;
         fields[1] = restartScan ? (byte)1 : (byte)0;
@@ -104,8 +104,8 @@ internal static class ClientMetadataWire
                 break;
             default:
                 Put32(fields[4..], 1);
-                int offset = 16;
-                foreach (ClientSid sid in sids)
+                var offset = 16;
+                foreach (var sid in sids)
                 {
                     Put32(fields[offset..], (uint)(offset + sid.Size));
                     Put32(fields[(offset + 4)..], (uint)sid.Size);
@@ -153,10 +153,10 @@ internal readonly record struct ClientFiletime(ulong Value)
 
     internal static DateTimeOffset ToDateTimeOffset(long unixNanoseconds, TimeZoneInfo localZone)
     {
-        DateTimeOffset utc = DateTimeOffset.UnixEpoch.AddTicks(unixNanoseconds / 100);
+        var utc = DateTimeOffset.UnixEpoch.AddTicks(unixNanoseconds / 100);
         // Go's time.Unix uses the local zone at the original instant.
         // A negative remainder puts the instant in the tick before the truncated value.
-        DateTimeOffset offsetInstant = unixNanoseconds % 100 < 0 ? utc.AddTicks(-1) : utc;
+        var offsetInstant = unixNanoseconds % 100 < 0 ? utc.AddTicks(-1) : utc;
         return utc.ToOffset(localZone.GetUtcOffset(offsetInstant));
     }
 
@@ -166,18 +166,14 @@ internal readonly record struct ClientFiletime(ulong Value)
     internal static long ToUnixNanoseconds(long utcTicks) =>
         unchecked((utcTicks - DateTimeOffset.UnixEpoch.UtcTicks) * 100);
 
-    internal static ClientFiletime FromNanoseconds(long nanoseconds) =>
-        new((ulong)(nanoseconds / 100 + UnixFiletimeOffset));
+    internal static ClientFiletime FromNanoseconds(long nanoseconds) => new ClientFiletime((ulong)(nanoseconds / 100 + UnixFiletimeOffset));
 }
 
 internal readonly record struct ClientFileBasicInformation(
     ClientFiletime CreationTime, ClientFiletime LastAccessTime, ClientFiletime LastWriteTime, ClientFiletime ChangeTime,
     uint FileAttributes)
 {
-    internal SmbFileStat Stat(string name, long size, long allocation, SmbFileStat.TimestampZone? zone = null) =>
-        new(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.Nanoseconds,
-            LastAccessTime.Nanoseconds, LastWriteTime.Nanoseconds, ChangeTime.Nanoseconds,
-            zone ?? SmbFileStat.TimestampZone.Capture());
+    internal SmbFileStat Stat(string name, long size, long allocation, SmbFileStat.TimestampZone? zone = null) => new SmbFileStat(name, size, allocation, (FileAttributes)FileAttributes, CreationTime.Nanoseconds, LastAccessTime.Nanoseconds, LastWriteTime.Nanoseconds, ChangeTime.Nanoseconds, zone ?? SmbFileStat.TimestampZone.Capture());
 }
 
 internal readonly record struct ClientFileStandardInformation(

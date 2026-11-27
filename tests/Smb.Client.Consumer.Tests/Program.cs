@@ -11,7 +11,7 @@ using Smb.Wire;
 using static Smb.Wire.WireConstants;
 
 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-CancellationToken token = timeout.Token;
+var token = timeout.Token;
 using var deadline = new SmbDeadline(DateTimeOffset.UtcNow.AddSeconds(15), token);
 using var firstUser = new NtlmInitiator("first", "first-password", "FIXTURE");
 using var secondUser = new NtlmInitiator("second", "second-password", "FIXTURE");
@@ -25,10 +25,10 @@ template.RequireMessageSigning = false;
 Require(dialer.Negotiator.ClientGuid == Guid.Empty, "assigning a negotiator copies its settings");
 
 var first = new ExpectedDial(SmbDialect.Smb210, true, Guid.Empty, "first", "first-password",
-    new(126, 126, 126, [1]));
+    new CreditTrace(126, 126, 126, [1]));
 var second = new ExpectedDial(SmbDialect.Smb202, false, explicitGuid, "second", "second-password",
-    new(5, 5, 5, [1]));
-Guid generated = await CheckDialAsync(first, listener => dialer.ConnectAsync("127.0.0.1", Port(listener), token),
+    new CreditTrace(5, 5, 5, [1]));
+var generated = await CheckDialAsync(first, listener => dialer.ConnectAsync("127.0.0.1", Port(listener), token),
     duringNegotiation: () =>
     {
         Require(dialer.Negotiator.ClientGuid == Guid.Empty, "generated GUID stays on the wire");
@@ -56,28 +56,28 @@ dialer.Negotiator.RequireMessageSigning = true;
 dialer.Initiator = firstUser;
 Task<SmbSession> ConnectWithDeadlineAsync(TcpListener listener) =>
     dialer.ConnectWithDeadlineAsync("127.0.0.1", deadline, Port(listener));
-Guid regenerated = await CheckDialAsync(first, ConnectWithDeadlineAsync);
+var regenerated = await CheckDialAsync(first, ConnectWithDeadlineAsync);
 Require(regenerated != generated && dialer.Negotiator.ClientGuid == Guid.Empty, "fresh GUID when the setting is cleared");
-Guid nextGenerated = await CheckDialAsync(first, ConnectWithDeadlineAsync, corruptSignature: true);
+var nextGenerated = await CheckDialAsync(first, ConnectWithDeadlineAsync, corruptSignature: true);
 Require(nextGenerated != regenerated, "fresh GUID on the next dial with the same options");
 
-await CheckGrantsAsync(0, new(123, 121, 120, [4], ChallengeGrant: 3, FinalGrant: 2));
-await CheckGrantsAsync(7, new(2, 1, 1, [4], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new(1, 1, 1, [9], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new(3, 2, 2, [1, 2], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new(5, 4, 4, [2, 0], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new(3, 2, 2, [1, 1, 1], ChallengeGrant: 2));
-await CheckGrantsAsync(7, new(3, 2, 2, [1, 2], ChallengeGrant: 2), editDuringFallback: true);
-await CheckGrantsAsync(1, new(1, 1, 1, [1]));
+await CheckGrantsAsync(0, new CreditTrace(123, 121, 120, [4], ChallengeGrant: 3, FinalGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(2, 1, 1, [4], ChallengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(1, 1, 1, [9], ChallengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], ChallengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(5, 4, 4, [2, 0], ChallengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 1, 1], ChallengeGrant: 2));
+await CheckGrantsAsync(7, new CreditTrace(3, 2, 2, [1, 2], ChallengeGrant: 2), editDuringFallback: true);
+await CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]));
 var zeroChallenge = new CreditTrace(1, 2, 2, [1], ChallengeGrant: 0);
 await CheckGrantsAsync(1, zeroChallenge);
-await CheckGrantsAsync(1, new(2, 3, 4, [0], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 1));
-await CheckGrantsAsync(7, new(1, 1, 2, [9], ChallengeGrant: 2, FinalGrant: 0, IoCredits: 7));
-await CheckGrantsAsync(7, new(1, 2, 3, [0, 6], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 7));
-await CheckGrantsAsync(1, new(1, 1, 1, [1]), scenario: CreditScenario.Lifecycle);
-await CheckGrantsAsync(2, new(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.Pending);
-await CheckGrantsAsync(2, new(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.FileErrors);
-await CheckGrantsAsync(1, new(1, 1, 1, [1], IoCredits: 1), scenario: CreditScenario.ReadFileResults);
+await CheckGrantsAsync(1, new CreditTrace(2, 3, 4, [0], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 1));
+await CheckGrantsAsync(7, new CreditTrace(1, 1, 2, [9], ChallengeGrant: 2, FinalGrant: 0, IoCredits: 7));
+await CheckGrantsAsync(7, new CreditTrace(1, 2, 3, [0, 6], ChallengeGrant: 0, FinalGrant: 0, IoCredits: 7));
+await CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1]), scenario: CreditScenario.Lifecycle);
+await CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.Pending);
+await CheckGrantsAsync(2, new CreditTrace(1, 1, 1, [1], IoCredits: 2), scenario: CreditScenario.FileErrors);
+await CheckGrantsAsync(1, new CreditTrace(1, 1, 1, [1], IoCredits: 1), scenario: CreditScenario.ReadFileResults);
 using (var cancelFinalSetup = new CancellationTokenSource())
     await CheckGrantsAsync(1, zeroChallenge, cancelFinalSetup);
 
@@ -99,10 +99,10 @@ async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTok
         cancelFinalSetup: cancelFinalSetup, scenario: scenario);
     if (credits.NegotiateGrants.Length > 1)
     {
-        SmbDialect next = editDuringFallback ? SmbDialect.Smb300 : SmbDialect.Smb210;
+        var next = editDuringFallback ? SmbDialect.Smb300 : SmbDialect.Smb210;
         Require(creditDialer.Negotiator.SpecifiedDialect == next, "dialer dialect after wildcard response");
         if (!editDuringFallback)
-            await CheckDialAsync(first with { Credits = new(5, 5, 5, [1]) },
+            await CheckDialAsync(first with { Credits = new CreditTrace(5, 5, 5, [1]) },
                 listener => creditDialer.ConnectAsync("127.0.0.1", Port(listener), token));
     }
 }
@@ -116,28 +116,28 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     const uint maxIo = 1024 * 1024;
     using var listener = new TcpListener(IPAddress.Loopback, 0);
     listener.Start();
-    Task<SmbSession> dialing = start(listener);
-    using Socket peer = await listener.AcceptSocketAsync(token);
+    var dialing = start(listener);
+    using var peer = await listener.AcceptSocketAsync(token);
     await using var transport = new DirectTcpConnection(peer, DirectTcpRole.Server);
 
-    CreditTrace credits = expected.Credits;
+    var credits = expected.Credits;
     ulong nextMessageId = 0;
-    Guid wireGuid = Guid.Empty;
-    ushort securityMode = expected.SigningRequired ? SigningRequired : SigningEnabled;
+    var wireGuid = Guid.Empty;
+    var securityMode = expected.SigningRequired ? SigningRequired : SigningEnabled;
     ushort negotiateRequest = 1;
-    for (int round = 0; round < credits.NegotiateGrants.Length; round++)
+    for (var round = 0; round < credits.NegotiateGrants.Length; round++)
     {
         var (negotiate, packet) = await ReceiveAsync(transport, CmdNegotiate, token);
         CheckHeader(negotiate, negotiateRequest);
         Require(negotiate.SessionId == 0 && negotiate.TreeId == 0 && negotiate.Flags == 0, "NEGOTIATE header");
         var request = new NegotiateRequest();
         request.Parse(packet.AsMemory(HeaderSize));
-        bool wildcard = round + 1 < credits.NegotiateGrants.Length;
+        var wildcard = round + 1 < credits.NegotiateGrants.Length;
         var offered = wildcard && round == 0 ? SmbDialect.Smb202 : expected.Dialect;
         Require(request.Dialects is [var dialect] && dialect == (ushort)offered, "offered dialect");
         Require(request.SecurityMode == securityMode, "NEGOTIATE signing mode");
-        WireId clientGuid = request.ClientGuid;
-        wireGuid = new((ReadOnlySpan<byte>)clientGuid);
+        var clientGuid = request.ClientGuid;
+        wireGuid = new Guid((ReadOnlySpan<byte>)clientGuid);
         Require(wireGuid != Guid.Empty && (expected.ClientGuid == Guid.Empty || wireGuid == expected.ClientGuid), "wire GUID");
         if (round == 0)
             duringNegotiation?.Invoke();
@@ -151,7 +151,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
             MaxWriteSize = maxIo,
             MaxTransactSize = maxIo
         };
-        ushort grant = credits.NegotiateGrants[round];
+        var grant = credits.NegotiateGrants[round];
         await RespondAsync(negotiate, response.Append, grant: grant);
         negotiateRequest = (ushort)(1 + Math.Max(0, negotiateRequest - grant));
     }
@@ -166,7 +166,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     var setupRequest = new SessionSetupRequest();
     setupRequest.Parse(initial);
     Require(setupRequest.SecurityMode == securityMode, "SESSION_SETUP signing mode");
-    AcceptResult challenge = await acceptor.AcceptAsync(setupRequest.SecurityBuffer, token);
+    var challenge = await acceptor.AcceptAsync(setupRequest.SecurityBuffer, token);
     await RespondAsync(setup, new SessionSetupResponse { SecurityBuffer = challenge.OutputToken! }.Append,
         StatusMoreProcessingRequired, sessionId, grant: credits.ChallengeGrant);
 
@@ -179,11 +179,11 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         cancelFinalSetup.Cancel();
         try
         {
-            await using SmbSession rejected = await dialing.WaitAsync(token);
+            await using var rejected = await dialing.WaitAsync(token);
         }
         catch (SmbContextException error) when (!error.IsTimeout && error.CancellationToken == cancelFinalSetup.Token)
         {
-            using DirectTcpFrame? unexpected = await transport.ReadMessageAsync(token);
+            using var unexpected = await transport.ReadMessageAsync(token);
             Require(unexpected is null, "canceling the final SESSION_SETUP closes the connection");
             return wireGuid;
         }
@@ -192,7 +192,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
 
     setupRequest.Parse(final);
     Require(setupRequest.SecurityMode == securityMode, "final SESSION_SETUP signing mode");
-    AcceptResult completed = await acceptor.AcceptAsync(setupRequest.SecurityBuffer, token);
+    var completed = await acceptor.AcceptAsync(setupRequest.SecurityBuffer, token);
     Require(completed.Identity?.Username == expected.User && completed.SessionKey is not null, "authenticated account");
     using var signer = new SmbSigner(completed.SessionKey, SmbSigningAlgorithm.HmacSha256);
     await RespondAsync(authenticate, new SessionSetupResponse { SecurityBuffer = completed.OutputToken! }.Append,
@@ -202,7 +202,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     {
         try
         {
-            await using SmbSession rejected = await dialing;
+            await using var rejected = await dialing;
         }
         catch (SmbInvalidResponseException error) when (error.RawMessage == "unverified packet returned")
         {
@@ -211,7 +211,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         throw new InvalidOperationException("Expected rejection of a bad SESSION_SETUP signature.");
     }
 
-    await using SmbSession session = await dialing;
+    await using var session = await dialing;
     Require(session.Dialect == expected.Dialect && session.RequiresSigning == expected.SigningRequired, "session settings");
     if (scenario == CreditScenario.Lifecycle)
     {
@@ -220,7 +220,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     }
     else if (scenario is CreditScenario.Pending or CreditScenario.FileErrors)
     {
-        ushort logoffRequest = await CheckFileCreditsAsync(scenario);
+        var logoffRequest = await CheckFileCreditsAsync(scenario);
         await LogoffAsync(logoffRequest, grant: 0);
     }
     else
@@ -235,7 +235,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
 
     async Task LogoffAsync(ushort request, ushort grant)
     {
-        Task logoff = session.LogoffAsync(token);
+        var logoff = session.LogoffAsync(token);
         var (header, _) = await ReceiveSignedAsync(CmdLogoff, request);
         await RespondAsync(header, new LogoffResponse().Append, signer: signer, grant: grant);
         await logoff;
@@ -243,7 +243,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
 
     async Task CheckLifecycleAsync()
     {
-        WireId fileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
         await CheckTreeAsync("./share", $@"\\127.0.0.1:{Port(listener)}\share",
             treeId: 17, connectRequest: 1, connectGrant: 0, createRequest: 2);
         await CheckTreeAsync("//fixture/Share", @"\\fixture\Share",
@@ -252,29 +252,29 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         async Task CheckTreeAsync(string shareName, string expectedPath, uint treeId,
             ushort connectRequest, ushort connectGrant, ushort createRequest)
         {
-            Task<SmbShare> mounting = session.MountAsync(shareName, token);
+            var mounting = session.MountAsync(shareName, token);
             var (tree, treePacket) = await ReceiveSignedAsync(CmdTreeConnect, connectRequest);
             var mount = new TreeConnectRequest();
             mount.Parse(treePacket);
             Require(Encoding.Unicode.GetString(mount.Path.Span) == expectedPath, "normalized TREE_CONNECT path");
             await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
                 signer: signer, grant: connectGrant, tree: treeId);
-            SmbShare share = await mounting;
+            var share = await mounting;
             Require(share.Path == expectedPath, "mounted share path");
 
-            Task<SmbFile> creating = share.CreateAsync("credits.bin", token);
+            var creating = share.CreateAsync("credits.bin", token);
             var (create, _) = await ReceiveSignedAsync(CmdCreate, createRequest, tree: treeId);
             await RespondAsync(create, new CreateResponse { FileId = fileId }.Append, signer: signer, grant: 0);
-            SmbFile file = await creating;
+            var file = await creating;
 
             await CheckEmptyBalanceAsync(share);
 
-            Task closing = file.CloseAsync(token);
+            var closing = file.CloseAsync(token);
             var (closeHeader, _) = await ReceiveSignedAsync(CmdClose, (ushort)(createRequest + 1), tree: treeId);
             await RespondAsync(closeHeader, new CloseResponse().Append, signer: signer, grant: 0);
             await closing;
 
-            Task unmounting = share.UnmountAsync(token);
+            var unmounting = share.UnmountAsync(token);
             var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, (ushort)(createRequest + 2), tree: treeId);
             await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer, grant: 0);
             await unmounting;
@@ -287,49 +287,49 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         const ulong fileOffset = 7;
         const string sharePath = @"\\fixture\share";
         const string fileName = "credits.bin";
-        WireId fileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
-        Task<SmbShare> mounting = session.MountAsync(sharePath, token);
+        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        var mounting = session.MountAsync(sharePath, token);
         var (tree, treePacket) = await ReceiveSignedAsync(CmdTreeConnect, credits.FirstOperationRequest);
         var mount = new TreeConnectRequest();
         mount.Parse(treePacket);
         Require(Encoding.Unicode.GetString(mount.Path.Span) == sharePath, "TREE_CONNECT path");
         await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
             signer: signer, grant: credits.FirstOperationRequest, tree: treeId);
-        SmbShare share = await mounting;
+        var share = await mounting;
 
-        Task<SmbFile> creating = share.CreateAsync(fileName, token);
+        var creating = share.CreateAsync(fileName, token);
         var (createHeader, createPacket) = await ReceiveSignedAsync(CmdCreate, tree: treeId);
         var create = new CreateRequest();
         create.Parse(createPacket);
         Require(Encoding.Unicode.GetString(create.Name.Span) == fileName && create.CreateDisposition == FileOverwriteIf,
             "CREATE path and disposition");
         await RespondAsync(createHeader, new CreateResponse { FileId = fileId }.Append, signer: signer);
-        SmbFile file = await creating;
+        var file = await creating;
 
-        int window = credits.IoCredits * bytesPerCredit;
-        byte[] contents = new byte[window + 3];
-        for (int i = 0; i < contents.Length; i++)
+        var window = credits.IoCredits * bytesPerCredit;
+        var contents = new byte[window + 3];
+        for (var i = 0; i < contents.Length; i++)
             contents[i] = (byte)(17 * i + 3);
 
-        Task<int> writing = file.WriteAtAsync(contents, (long)fileOffset, token).AsTask();
+        var writing = file.WriteAtAsync(contents, (long)fileOffset, token).AsTask();
         await CheckWriteAsync(0, window, credits.IoCredits);
         await CheckWriteAsync(window, 3, 1);
         Require(await writing == contents.Length, "write count");
 
-        byte[] readback = new byte[contents.Length];
-        Task<int> reading = file.ReadAtAsync(readback, (long)fileOffset, token).AsTask();
+        var readback = new byte[contents.Length];
+        var reading = file.ReadAtAsync(readback, (long)fileOffset, token).AsTask();
         await CheckReadAsync(0, window, credits.IoCredits);
         await CheckReadAsync(window, 3, 1);
         Require(await reading == contents.Length && readback.AsSpan().SequenceEqual(contents), "read count and data");
 
-        Task closing = file.CloseAsync(token);
+        var closing = file.CloseAsync(token);
         var (closeHeader, closePacket) = await ReceiveSignedAsync(CmdClose, tree: treeId);
         var close = new CloseRequest();
         close.Parse(closePacket);
         Require(close.FileId.Equals(fileId), "CLOSE file ID");
         await RespondAsync(closeHeader, new CloseResponse().Append, signer: signer);
         await closing;
-        Task unmounting = share.UnmountAsync(token);
+        var unmounting = share.UnmountAsync(token);
         var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, tree: treeId);
         await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer);
         await unmounting;
@@ -362,19 +362,19 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     {
         const uint treeId = 17;
         const ulong advertisedSize = 2 * bytesPerCredit + 4;
-        WireId fileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
-        Task<SmbShare> mounting = session.MountAsync(@"\\fixture\share", token);
+        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        var mounting = session.MountAsync(@"\\fixture\share", token);
         var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect);
         await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
             signer: signer, tree: treeId);
-        SmbShare share = await mounting;
+        var share = await mounting;
         byte[] prefix = [0, 1, 2];
-        byte[] chunk = new byte[bytesPerCredit];
+        var chunk = new byte[bytesPerCredit];
         SmbReadFileResult firstPartial = default;
 
-        foreach (bool rooted in new[] { false, true })
+        foreach (var rooted in new[] { false, true })
         {
-            string path = rooted ? @"parent\nested\remote.bin" : "remote.bin";
+            var path = rooted ? @"parent\nested\remote.bin" : "remote.bin";
             var missing = await RunReadAsync(0, StatusObjectNameNotFound, 0);
             Require(missing.Data is null && missing.Error is { Operation: "open", Path: var missingPath,
                 InnerException: FileNotFoundException { InnerException: SmbResponseException
@@ -412,7 +412,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
             async Task<SmbReadFileResult> RunReadAsync(ulong size, uint openStatus, uint closeStatus,
                 params (ulong Offset, uint Length, uint Status, byte[] Data)[] reads)
             {
-                Task<SmbReadFileResult> reading = rooted
+                var reading = rooted
                     ? share.DirFS("./parent/nested").ReadFileWithResultAsync("./remote.bin", token)
                     : share.ReadFileWithResultAsync("./remote.bin", token);
                 var (openHeader, openPacket) = await ReceiveSignedAsync(CmdCreate, tree: treeId);
@@ -452,7 +452,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
 
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
-        SmbReadFileResult canceledOpen = await share.WithContext(canceled.Token).ReadFileWithResultAsync("remote.bin");
+        var canceledOpen = await share.WithContext(canceled.Token).ReadFileWithResultAsync("remote.bin");
         Require(canceledOpen.Data is null && canceledOpen.Error is { Operation: "open", InnerException:
             OperationCanceledException shareError } && shareError.CancellationToken == canceled.Token,
             "a canceled share returns the opening error and its token");
@@ -466,7 +466,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         {
         }
 
-        Task unmounting = share.UnmountAsync(token);
+        var unmounting = share.UnmountAsync(token);
         var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, tree: treeId);
         await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer);
         await unmounting;
@@ -477,35 +477,35 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         const uint treeId = 17;
         const ulong asyncId = 23;
         const int largeRead = 3 * bytesPerCredit;
-        WireId fileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
-        Task<SmbShare> mounting = session.MountAsync(@"\\fixture\share", token);
+        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        var mounting = session.MountAsync(@"\\fixture\share", token);
         var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect);
         await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
             signer: signer, grant: 0, tree: treeId);
-        SmbShare share = await mounting;
-        Task<SmbFile> creating = share.CreateAsync("credits.bin", token);
+        var share = await mounting;
+        var creating = share.CreateAsync("credits.bin", token);
         var (create, _) = await ReceiveSignedAsync(CmdCreate, requested: 2, tree: treeId);
         await RespondAsync(create, new CreateResponse { FileId = fileId }.Append, signer: signer, grant: 2);
-        SmbFile file = await creating;
+        var file = await creating;
 
         ushort closeRequest;
         if (fileScenario == CreditScenario.Pending)
         {
             var firstData = new byte[largeRead];
-            Task<int> firstRead = file.ReadAtAsync(firstData, 0, token).AsTask();
-            Header firstHeader = await ReceiveReadAsync(0, 2 * bytesPerCredit, requested: 2, charge: 2);
+            var firstRead = file.ReadAtAsync(firstData, 0, token).AsTask();
+            var firstHeader = await ReceiveReadAsync(0, 2 * bytesPerCredit, requested: 2, charge: 2);
             await RespondAsync(firstHeader, EmptyError, StatusPending, signer: signer, grant: 1, asyncId: asyncId);
 
             var secondData = new byte[1];
-            Task<int> secondRead = file.ReadAtAsync(secondData, 7, token).AsTask();
-            Header secondHeader = await ReceiveReadAsync(7, 1, requested: 2, charge: 1);
+            var secondRead = file.ReadAtAsync(secondData, 7, token).AsTask();
+            var secondHeader = await ReceiveReadAsync(7, 1, requested: 2, charge: 1);
             Require(!firstRead.IsCompleted, "STATUS_PENDING keeps the first READ outstanding");
             await ReplyReadAsync(firstHeader, 0x41, grant: 1, replyAsyncId: asyncId);
             Require(await firstRead == 1 && firstData[0] == 0x41, "async READ result");
 
             var thirdData = new byte[1];
-            Task<int> thirdRead = file.ReadAtAsync(thirdData, 8, token).AsTask();
-            Header thirdHeader = await ReceiveReadAsync(8, 1, requested: 2, charge: 1);
+            var thirdRead = file.ReadAtAsync(thirdData, 8, token).AsTask();
+            var thirdHeader = await ReceiveReadAsync(8, 1, requested: 2, charge: 1);
             await ReplyReadAsync(thirdHeader, 0x43, grant: 5);
             Require(await thirdRead == 1 && thirdData[0] == 0x43 && !secondRead.IsCompleted,
                 "out-of-order READ result");
@@ -515,7 +515,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         }
         else
         {
-            Task<SmbFile> opening = share.OpenAsync("missing.bin", token);
+            var opening = share.OpenAsync("missing.bin", token);
             var (missing, missingPacket) = await ReceiveSignedAsync(CmdCreate, tree: treeId);
             var open = new CreateRequest();
             open.Parse(missingPacket);
@@ -531,13 +531,13 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
             {
             }
 
-            byte[] data = new byte[largeRead];
-            Task<SmbReadResult> reading = file.ReadAtWithResultAsync(data, 0, token).AsTask();
-            Header eof = await ReceiveReadAsync(0, 2 * bytesPerCredit, requested: 3, charge: 2);
+            var data = new byte[largeRead];
+            var reading = file.ReadAtWithResultAsync(data, 0, token).AsTask();
+            var eof = await ReceiveReadAsync(0, 2 * bytesPerCredit, requested: 3, charge: 2);
             await RespondAsync(eof, EmptyError, StatusEndOfFile, signer: signer, grant: 0);
             Require(await reading is { BytesRead: 0, Error: EndOfStreamException }, "READ EOF result");
 
-            Task<SmbWriteResult> writing = file.WriteAtWithResultAsync(data, 7, token).AsTask();
+            var writing = file.WriteAtWithResultAsync(data, 7, token).AsTask();
             var (denied, writePacket) = await ReceiveSignedAsync(CmdWrite, requested: 5, charge: 2, tree: treeId);
             var write = new WriteRequest();
             write.Parse(writePacket);
@@ -547,19 +547,19 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
             Require(await writing is { BytesWritten: -1, Error: SmbPathException { InnerException: UnauthorizedAccessException
                 { InnerException: SmbResponseException { Status: StatusAccessDenied } } } }, "denied WRITE result");
 
-            Task<int> recovered = file.ReadAtAsync(data, 8, token).AsTask();
-            Header recoveredHeader = await ReceiveReadAsync(8, 2 * bytesPerCredit, requested: 6, charge: 2);
+            var recovered = file.ReadAtAsync(data, 8, token).AsTask();
+            var recoveredHeader = await ReceiveReadAsync(8, 2 * bytesPerCredit, requested: 6, charge: 2);
             await ReplyReadAsync(recoveredHeader, 0x44, grant: 0);
             Require(await recovered == 1 && data[0] == 0x44, "READ after the denied WRITE");
             await CheckEmptyBalanceAsync(share);
             closeRequest = 7;
         }
 
-        Task closing = file.CloseAsync(token);
+        var closing = file.CloseAsync(token);
         var (close, _) = await ReceiveSignedAsync(CmdClose, closeRequest, tree: treeId);
         await RespondAsync(close, new CloseResponse().Append, signer: signer, grant: 0);
         await closing;
-        Task unmounting = share.UnmountAsync(token);
+        var unmounting = share.UnmountAsync(token);
         var (disconnect, _) = await ReceiveSignedAsync(CmdTreeDisconnect, (ushort)(closeRequest + 1), tree: treeId);
         await RespondAsync(disconnect, new TreeDisconnectResponse().Append, signer: signer, grant: 0);
         await unmounting;
@@ -583,7 +583,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     async Task CheckEmptyBalanceAsync(SmbShare share)
     {
         using var stop = new CancellationTokenSource();
-        Task<SmbFile> waiting = share.CreateAsync("blocked.bin", stop.Token);
+        var waiting = share.CreateAsync("blocked.bin", stop.Token);
         Require(!waiting.IsCompleted, "CREATE should wait on the empty credit balance");
         stop.Cancel();
         try
@@ -619,7 +619,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     async Task RespondAsync(Header sent, Action<ArrayBufferWriter<byte>> append, uint status = 0,
         ulong? session = null, SmbSigner? signer = null, ushort grant = 1, uint? tree = null, ulong asyncId = 0)
     {
-        Header header = Header.Create(sent.Command);
+        var header = Header.Create(sent.Command);
         header.Flags = FlagServerToRedir | (asyncId == 0 ? 0 : FlagAsyncCommand);
         header.MessageId = sent.MessageId;
         header.Credit = grant;
@@ -632,7 +632,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         var writer = new ArrayBufferWriter<byte>();
         header.Append(writer);
         append(writer);
-        byte[] reply = writer.WrittenSpan.ToArray();
+        var reply = writer.WrittenSpan.ToArray();
         signer?.SignClient(reply);
         if (corruptSignature && signer is not null)
             reply[48] ^= 1;
@@ -667,8 +667,8 @@ static int Port(TcpListener listener) => ((IPEndPoint)listener.LocalEndpoint).Po
 static async Task<(Header Header, byte[] Packet)> ReceiveAsync(DirectTcpConnection transport, ushort command,
     CancellationToken token)
 {
-    using DirectTcpFrame frame = await transport.ReadMessageAsync(token) ?? throw new EndOfStreamException();
-    byte[] packet = frame.GetPayloadMemory().ToArray();
+    using var frame = await transport.ReadMessageAsync(token) ?? throw new EndOfStreamException();
+    var packet = frame.GetPayloadMemory().ToArray();
     var header = new Header();
     header.Parse(packet);
     Require(header.Command == command, $"expected command {command}, received {header.Command}");

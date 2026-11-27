@@ -7,17 +7,17 @@ internal static partial class ResponseBufferTests
     {
         const string input = "./data/source", path = @"data\source";
         const string destination = "./data/moved", newPath = @"data\moved";
-        await using Peer peer = await Peer.CreateAsync(guard);
-        SmbShare share = await peer.MountAsync(guard);
+        await using var peer = await Peer.CreateAsync(guard);
+        var share = await peer.MountAsync(guard);
 
-        foreach (string operation in new[] { "rename", "readlink", "symlink", "truncate", "chtimes", "chmod", "statfs" })
+        foreach (var operation in new[] { "rename", "readlink", "symlink", "truncate", "chtimes", "chmod", "statfs" })
         {
-            foreach (bool cancelShare in new[] { true, false })
+            foreach (var cancelShare in new[] { true, false })
             {
                 using var cancellation = new CancellationTokenSource();
-                SmbShare view = cancelShare ? share.WithContext(cancellation.Token) : share;
-                CancellationToken request = cancelShare ? default : cancellation.Token;
-                Task pending = operation switch
+                var view = cancelShare ? share.WithContext(cancellation.Token) : share;
+                var request = cancelShare ? default : cancellation.Token;
+                var pending = operation switch
                 {
                     "rename" => view.RenameAsync(input, destination, request),
                     "readlink" => view.ReadLinkAsync(input, request),
@@ -29,7 +29,7 @@ internal static partial class ResponseBufferTests
                     _ => throw new InvalidOperationException(operation)
                 };
                 await peer.RespondCreateAsync(guard, expectedPath: path);
-                Message io = await peer.ReceiveAsync(operation switch
+                var io = await peer.ReceiveAsync(operation switch
                 {
                     "readlink" or "symlink" => CmdIoctl,
                     "chmod" or "statfs" => CmdQueryInfo,
@@ -45,8 +45,8 @@ internal static partial class ResponseBufferTests
                 {
                     if (operation == "symlink")
                     {
-                        Message rollback = await peer.ReceiveAsync(CmdSetInfo, guard);
-                        ClientSetInfoRequest fields = ClientRequestWire.DecodeSetInfo(rollback.Body);
+                        var rollback = await peer.ReceiveAsync(CmdSetInfo, guard);
+                        var fields = ClientRequestWire.DecodeSetInfo(rollback.Body);
                         if (fields.FileInfoClass != FileDispositionInformation || fields.FileId != Peer.FileId ||
                             fields.Input.Span is not [1, 0, 0, 0])
                             throw new InvalidOperationException("Expected to mark the symlink placeholder for deletion.");
@@ -76,8 +76,8 @@ internal static partial class ResponseBufferTests
             }
         }
 
-        Task disconnect = share.UnmountAsync(guard);
-        Message tree = await peer.ReceiveDisconnectAsync(guard);
+        var disconnect = share.UnmountAsync(guard);
+        var tree = await peer.ReceiveDisconnectAsync(guard);
         await peer.RespondAsync(tree, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), guard);
         await disconnect;
     }

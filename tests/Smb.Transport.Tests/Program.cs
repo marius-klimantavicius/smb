@@ -117,14 +117,14 @@ static async Task CallerBufferReads()
 {
     byte[] bytes = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 0, 0, 1, 5];
     foreach (var role in Enum.GetValues<DirectTcpRole>())
-    foreach (bool leaveOpen in new[] { false, true })
+    foreach (var leaveOpen in new[] { false, true })
     {
         using Stream stream = leaveOpen ? new ShortReadStream(bytes) : new MemoryStream(bytes);
         await using var connection = new DirectTcpConnection(stream, role, leaveOpen);
         byte[] storage = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
         var destination = storage.AsMemory(1, 4);
 
-        for (int i = 0; i < 2; i++)
+        for (var i = 0; i < 2; i++)
         {
             var tooSmall = await Throws<ArgumentException>(() => connection.ReadMessageIntoAsync(destination[..2]).AsTask());
             Check(tooSmall.ParamName == "destination" && storage.AsSpan().IndexOfAnyExcept((byte)0xff) == -1);
@@ -163,7 +163,7 @@ static async Task CallerBufferEndOfStream()
         byte[] storage = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
         var error = await Throws<EndOfStreamException>(() => connection.ReadMessageIntoAsync(storage.AsMemory(1, 4)).AsTask());
         Check(error.GetType() == (noBytesInPart ? typeof(DirectTcpEndOfStreamException) : typeof(EndOfStreamException)));
-        string context = role == DirectTcpRole.Server ? $"transport: read frame {part}: " : "";
+        var context = role == DirectTcpRole.Server ? $"transport: read frame {part}: " : "";
         Check(error.Message == context + (noBytesInPart ? "EOF" : "unexpected EOF"));
         Check(storage.AsSpan(1, prefix.Length).SequenceEqual(prefix));
         Check(storage[0] == 0xff && storage.AsSpan(1 + prefix.Length).IndexOfAnyExcept((byte)0xff) == -1);
@@ -174,7 +174,7 @@ static async Task CallerBufferEndOfStream()
 static async Task TimedOutCallerBufferRead()
 {
     var timeout = new TimeoutException("temporary read timeout");
-    bool interrupted = false;
+    var interrupted = false;
     using var stream = new ShortReadStream([0, 0, 0, 3, 1, 2, 3])
     {
         BeforeRead = (position, _) =>
@@ -241,7 +241,7 @@ static async Task CanceledCallerBufferReads()
         Check(original.AsSpan().IndexOfAnyExcept((byte)0xff) == -1);
 
         await connection.DisposeAsync();
-        byte[] following = new byte[5];
+        var following = new byte[5];
         await stream.ReadExactlyAsync(following);
         Check(following.AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 1, 4 }));
     }
@@ -335,7 +335,7 @@ static async Task FragmentedFrame()
 {
     var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 2, resumeWriterThreshold: 1, minimumSegmentSize: 16));
     await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
-    byte[] payload = new byte[513];
+    var payload = new byte[513];
     new Random(4817).NextBytes(payload);
 
     var send = SendInFragments();
@@ -347,7 +347,7 @@ static async Task FragmentedFrame()
     {
         await pipe.Writer.WriteAsync(new byte[] { 0, 0 });
         await pipe.Writer.WriteAsync(new byte[] { 2, 1 });
-        for (int offset = 0; offset < payload.Length; offset += 7)
+        for (var offset = 0; offset < payload.Length; offset += 7)
         {
             await pipe.Writer.WriteAsync(payload.AsMemory(offset, Math.Min(7, payload.Length - offset)));
             await Task.Yield();
@@ -363,7 +363,7 @@ static async Task PipeReadPositions(bool fragmented)
     var output = new Pipe();
     await using var connection = new DirectTcpConnection(reader, output.Writer, DirectTcpRole.Server, leaveOpen: true);
     byte[] frames = [0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 1, 9];
-    int offset = 0;
+    var offset = 0;
 
     reader.CancelPendingRead();
     await Throws<OperationCanceledException>(() => connection.ReadRequiredMessageAsync().AsTask());
@@ -423,7 +423,7 @@ static async Task LargeRoundTrip()
     var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 2048, resumeWriterThreshold: 1024));
     await using var sender = new DirectTcpConnection(new Pipe().Reader, pipe.Writer, DirectTcpRole.Client);
     await using var receiver = new DirectTcpConnection(pipe.Reader, new Pipe().Writer, DirectTcpRole.Server);
-    byte[] payload = new byte[128 * 1024 + 27];
+    var payload = new byte[128 * 1024 + 27];
     new Random(31).NextBytes(payload);
     var send = sender.WriteMessageAsync(payload).AsTask();
     Check(!send.IsCompleted);
@@ -480,7 +480,7 @@ static async Task CanceledLeaveOpenReads()
 {
     byte[] following = [0, 0, 0, 1, 9];
     byte[] input = [0, 0, 0, 3, 1, 2, 3, .. following];
-    int pauseAt = 2;
+    var pauseAt = 2;
     var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     using var stream = new ShortReadStream(input)
     {
@@ -646,11 +646,11 @@ static async Task ReadEndOfStream()
         ([0, 0, 0, 3, 1], "body", false),
     ];
     foreach (var role in Enum.GetValues<DirectTcpRole>())
-    foreach (bool leaveOpen in new[] { false, true })
+    foreach (var leaveOpen in new[] { false, true })
     {
         foreach (var (input, part, requiredEof) in cases)
         {
-            string context = role == DirectTcpRole.Server ? $"transport: read frame {part}: " : "";
+            var context = role == DirectTcpRole.Server ? $"transport: read frame {part}: " : "";
             using var requiredInput = new MemoryStream(input);
             await using var required = new DirectTcpConnection(requiredInput, role, leaveOpen);
             var error = await Throws<EndOfStreamException>(() => required.ReadRequiredMessageAsync().AsTask());
@@ -677,12 +677,12 @@ static async Task ReadEndOfStream()
 static async Task StreamReadErrors()
 {
     foreach (var role in Enum.GetValues<DirectTcpRole>())
-    foreach (bool leaveOpen in new[] { false, true })
-    foreach (bool body in new[] { false, true })
+    foreach (var leaveOpen in new[] { false, true })
+    foreach (var body in new[] { false, true })
     {
         byte[] prefix = body ? [0, 0, 0, 4, 1, 2] : [0, 0];
         var failure = new IOException("Read interrupted by the stream.");
-        bool failed = false;
+        var failed = false;
         using var input = new ShortReadStream([.. prefix, 0, 0, 0, 1, 9])
         {
             BeforeRead = (position, _) =>
@@ -697,7 +697,7 @@ static async Task StreamReadErrors()
         var error = await Throws<IOException>(() => connection.ReadRequiredMessageAsync().AsTask());
         if (role == DirectTcpRole.Server)
         {
-            string part = body ? "body" : "header";
+            var part = body ? "body" : "header";
             Check(error.Message == $"transport: read frame {part}: {failure.Message}" && ReferenceEquals(error.InnerException, failure));
         }
         else
@@ -722,7 +722,7 @@ static async Task RejectedFrames()
 
 static async Task RoleBoundaries()
 {
-    byte[] payload = new byte[DirectTcpConnection.ServerMaximumMessageLength + 1];
+    var payload = new byte[DirectTcpConnection.ServerMaximumMessageLength + 1];
     using var stream = new MemoryStream();
     await using (var client = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true))
     {
@@ -730,7 +730,7 @@ static async Task RoleBoundaries()
         var clientError = await Throws<ArgumentOutOfRangeException>(() => client.WriteMessageAsync(payload.AsMemory(1)).AsTask());
         Check(clientError is not FrameTooLargeException);
         Check(clientError.ParamName == "payload" && Equals(clientError.ActualValue, (long)payload.Length - 1));
-        int length = DirectTcpConnection.MaximumWirePayloadLength;
+        var length = DirectTcpConnection.MaximumWirePayloadLength;
         Check(await client.WriteMessageAsync(payload.AsMemory(0, length)) == length + 4);
         Check(stream.GetBuffer().AsSpan(0, 8).SequenceEqual(new byte[] { 0, 0, 0, 0, 0, 255, 255, 255 }));
     }
@@ -750,7 +750,7 @@ static async Task RoleBoundaries()
     Check(await server.WriteMessageAsync(new byte[] { 42 }) == 5);
     Check(stream.ToArray().AsSpan().SequenceEqual(new byte[] { 0, 0, 0, 1, 42 }));
     stream.SetLength(0);
-    int serverLength = DirectTcpConnection.ServerMaximumMessageLength;
+    var serverLength = DirectTcpConnection.ServerMaximumMessageLength;
     Check(await server.WriteMessageAsync(payload.AsMemory(0, serverLength)) == serverLength + 4);
     Check(stream.GetBuffer().AsSpan(0, 4).SequenceEqual(new byte[] { 0, 0, 0, 0 }));
 }
@@ -762,7 +762,7 @@ static async Task SocketHalfClose(bool useStream, bool observeWrites = false)
     using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
     await socket.ConnectAsync(listener.LocalEndpoint);
     using var accepted = await listener.AcceptSocketAsync();
-    using NetworkStream? stream = useStream
+    using var stream = useStream
         ? observeWrites ? new RecordingNetworkStream(socket) : new NetworkStream(socket, ownsSocket: false)
         : null;
     await using var client = stream is null
@@ -790,11 +790,11 @@ static async Task SocketHalfClose(bool useStream, bool observeWrites = false)
 static async Task LeaveOpenStreamHandoff()
 {
     byte[] following = [0, 0, 0, 1, 9];
-    foreach (int size in new[] { 0, 3, 128 * 1024 + 3 })
+    foreach (var size in new[] { 0, 3, 128 * 1024 + 3 })
     {
-        byte[] payload = new byte[size];
+        var payload = new byte[size];
         new Random(12).NextBytes(payload);
-        byte[] input = new byte[DirectTcpConnection.HeaderLength + size + following.Length];
+        var input = new byte[DirectTcpConnection.HeaderLength + size + following.Length];
         BinaryPrimitives.WriteUInt32BigEndian(input, (uint)payload.Length);
         payload.CopyTo(input, DirectTcpConnection.HeaderLength);
         following.CopyTo(input, input.Length - following.Length);

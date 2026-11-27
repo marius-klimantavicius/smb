@@ -9,17 +9,17 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestFileIoResultsAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
-        Task<SmbFile> open = share.OpenFileAsync("remote.bin", FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
+        var open = share.OpenFileAsync("remote.bin", FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
         file.Position = 7;
 
         Check(await file.ReadWithResultAsync(Memory<byte>.Empty, token), 0);
         Check(await file.WriteStringWithResultAsync("", token), 0);
         byte[] buffer = [42, 42, 42, 42, 42];
-        Memory<byte> window = buffer.AsMemory(1, 3);
+        var window = buffer.AsMemory(1, 3);
         Check(await file.ReadAtWithResultAsync(window, -1, token), -1, error =>
             SmbFileErrors.IsInvalidArgument(error) && error is ArgumentOutOfRangeException { Message: "invalid argument", ParamName: "offset", ActualValue: -1L });
         Check(await file.WriteAtWithResultAsync(ReadOnlyMemory<byte>.Empty, -1, token), -1, error =>
@@ -67,9 +67,9 @@ internal static partial class ResponseBufferTests
         CheckPosition(8);
         CheckBuffer([42, 1, 42, 42, 42]);
 
-        foreach (bool positional in new[] { false, true })
+        foreach (var positional in new[] { false, true })
         {
-            ulong offset = positional ? 17UL : 8UL;
+            var offset = positional ? 17UL : 8UL;
             read = positional ? file.ReadAtWithResultAsync(window, (long)offset, token) :
                 file.ReadWithResultAsync(window, token);
             await peer.RespondReadAsync(await peer.ReceiveReadAsync(offset, 2, token), [2, 3], token);
@@ -108,7 +108,7 @@ internal static partial class ResponseBufferTests
         Check(await write, -1, error => IsPath(error, file, "write", cause => cause is SmbResponseException { Status: DiskFull }));
         CheckPosition(9);
 
-        Task close = file.CloseAsync(token);
+        var close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
         await ExpectDisposed(file.ReadAsync(window, token).AsTask());
@@ -153,8 +153,8 @@ internal static partial class ResponseBufferTests
 
         async Task<Message> ReceiveClosedRead(ulong expectedOffset)
         {
-            Message request = await peer.ReceiveAsync(CmdRead, token);
-            ClientReadRequest read = ClientRequestWire.DecodeRead(request.Body.Span);
+            var request = await peer.ReceiveAsync(CmdRead, token);
+            var read = ClientRequestWire.DecodeRead(request.Body.Span);
             if (!read.FileId.Equals(default(WireId)) || read.Offset != expectedOffset || read.Length != 2 || read.MinimumCount != 1)
                 throw new InvalidOperationException("Expected a read with the cleared file ID.");
             return request;
@@ -162,8 +162,8 @@ internal static partial class ResponseBufferTests
 
         async Task<Message> ReceiveWrite(ulong expectedOffset, byte[] data, WireId id)
         {
-            Message request = await peer.ReceiveAsync(CmdWrite, token);
-            ClientWriteRequest write = ClientRequestWire.DecodeWrite(request.Body);
+            var request = await peer.ReceiveAsync(CmdWrite, token);
+            var write = ClientRequestWire.DecodeWrite(request.Body);
             if (!write.FileId.Equals(id) || write.Offset != expectedOffset || !write.Data.Span.SequenceEqual(data))
                 throw new InvalidOperationException("Unexpected file ID, offset or data in write request.");
             return request;
@@ -191,7 +191,7 @@ internal static partial class ResponseBufferTests
         ];
         foreach (var (prefix, cleanEof) in endings)
         {
-            await using Peer peer = await Peer.CreateAsync(token);
+            await using var peer = await Peer.CreateAsync(token);
             var share = await peer.MountAsync(token);
             var opening = share.OpenAsync("end.bin", token);
             await peer.RespondCreateAsync(token);
@@ -212,12 +212,12 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestFileIoResultCancellationAndTransportAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
         using var context = new CancellationTokenSource();
-        Task<SmbFile> open = share.WithContext(context.Token).OpenAsync("remote.bin");
+        var open = share.WithContext(context.Token).OpenAsync("remote.bin");
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
         file.Position = 5;
         context.Cancel();
         Check(await file.ReadWithResultAsync(Memory<byte>.Empty), 0);
@@ -229,7 +229,7 @@ internal static partial class ResponseBufferTests
         await ExpectCanceledAsync(file.WriteStringWithResultAsync("", context.Token).AsTask());
         if (await file.SeekAsync(0, SeekOrigin.Current, token) != 4 || data[0] != 42)
             throw new InvalidOperationException("Canceled I/O moved the wrong position or modified read memory.");
-        Task dispose = file.DisposeAsync().AsTask();
+        var dispose = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(token);
         await dispose;
 

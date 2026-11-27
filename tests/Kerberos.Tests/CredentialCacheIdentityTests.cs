@@ -10,7 +10,7 @@ internal static class CredentialCacheIdentityTests
     {
         string[] timestamps = ["2017-07-12T17:25:34Z", "2017-07-12T17:26:38Z",
             "2017-07-13T05:25:34Z", "2017-07-13T17:25:28Z"];
-        foreach (string timestamp in timestamps)
+        foreach (var timestamp in timestamps)
         {
             var local = DateTimeOffset.Parse(timestamp, CultureInfo.InvariantCulture).ToLocalTime();
             if (local.Offset != TimeSpan.Zero)
@@ -22,7 +22,7 @@ internal static class CredentialCacheIdentityTests
 
     internal static void Run()
     {
-        string[] fixture = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "ccache-identity.txt"));
+        var fixture = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "ccache-identity.txt"));
         var cache = CredentialCache.Decode(Convert.FromHexString(fixture[0]));
         using var expectedJson = JsonDocument.Parse(fixture[1]);
         var go = KerberosCredentials.DecodeGoGob(Convert.FromHexString(fixture[2]));
@@ -33,8 +33,8 @@ internal static class CredentialCacheIdentityTests
         Check(go.Principal.Type == PrincipalNameType.ServiceInstance);
         Check(go.Principal.Components.SequenceEqual(new[] { "fixture", "agent" }));
 
-        byte[] gob = second.EncodeGoGob();
-        foreach (KerberosCredentials identity in new[]
+        var gob = second.EncodeGoGob();
+        foreach (var identity in new[]
         {
             go, first, second, KerberosCredentials.Decode(second.Encode()), KerberosCredentials.DecodeGoGob(gob)
         })
@@ -51,18 +51,18 @@ internal static class CredentialCacheIdentityTests
         }
 
         first.Username = "changed";
-        first.Principal = new(PrincipalNameType.Principal, "changed");
+        first.Principal = new PrincipalName(PrincipalNameType.Principal, "changed");
         first.SetAttribute("changed", true);
         first.AddAuthorizationAttribute("changed");
-        foreach (KerberosCredentials identity in new[] { second, cache.GetClientCredentials() })
+        foreach (var identity in new[] { second, cache.GetClientCredentials() })
         {
             Check(identity.Username == go.Username && identity.Principal.Matches(go.Principal));
             Check(identity.Attributes.Count == 0 && identity.AuthorizationState.Count == 0);
         }
 
-        foreach (KerberosCredentials identity in new KerberosCredentials[]
+        foreach (var identity in new KerberosCredentials[]
         {
-            new(go.Username, go.Realm), new(go.Principal, go.Realm)
+            new KerberosCredentials(go.Username, go.Realm), new KerberosCredentials(go.Principal, go.Realm)
         })
         {
             Check(identity.DisplayName == go.Username && identity.Human && identity.SessionId != Guid.Empty);
@@ -86,10 +86,10 @@ internal static class CredentialCacheIdentityTests
 
         edited.SetAttribute("flag", true);
         Check(edited.Attributes["flag"].GetBoolean() && edited.RemoveAttribute("flag"));
-        byte[] attributesOnly = CheckMapRoundTrips(edited, attributesPresent: true, groupsPresent: false);
+        var attributesOnly = CheckMapRoundTrips(edited, attributesPresent: true, groupsPresent: false);
 
         edited.SetAttributes(null);
-        edited.SetGoAttribute("flag", new("bool", GoCredentialAttributeType.Boolean, true));
+        edited.SetGoAttribute("flag", new GoCredentialAttribute("bool", GoCredentialAttributeType.Boolean, true));
         var typedRoundTrip = KerberosCredentials.DecodeGoGob(edited.EncodeGoGob());
         Check(typedRoundTrip.GoAttributes.TryGetValue("flag", out var flag) && flag.Value is true);
         edited.SetAttributes(null);
@@ -97,12 +97,12 @@ internal static class CredentialCacheIdentityTests
 
         edited.AddAuthorizationAttribute("flag");
         edited.SetAuthorizationEnabled("flag", false);
-        Check(edited.AuthorizationState.TryGetValue("flag", out bool enabled) && !enabled);
+        Check(edited.AuthorizationState.TryGetValue("flag", out var enabled) && !enabled);
         Check(edited.RemoveAuthorizationAttribute("flag"));
-        byte[] groupsOnly = CheckMapRoundTrips(edited, attributesPresent: false, groupsPresent: true);
+        var groupsOnly = CheckMapRoundTrips(edited, attributesPresent: false, groupsPresent: true);
 
         edited.SetAttributes(edited.Attributes);
-        byte[] bothMaps = CheckMapRoundTrips(edited, attributesPresent: true, groupsPresent: true);
+        var bothMaps = CheckMapRoundTrips(edited, attributesPresent: true, groupsPresent: true);
 
         if (Environment.GetEnvironmentVariable("KERBEROS_TEST_WRITE_CCACHE_IDENTITY_GOB") is { } path)
             File.WriteAllLines(path, new[] { gob, attributesOnly, groupsOnly, bothMaps }.Select(Convert.ToHexString));
@@ -113,7 +113,7 @@ internal static class CredentialCacheIdentityTests
         CheckEmptyMaps(identity, attributesPresent, groupsPresent);
         var managed = KerberosCredentials.Decode(identity.Encode());
         CheckEmptyMaps(managed, attributesPresent, groupsPresent);
-        byte[] gob = managed.EncodeGoGob();
+        var gob = managed.EncodeGoGob();
         CheckEmptyMaps(KerberosCredentials.DecodeGoGob(gob), attributesPresent, groupsPresent);
         return gob;
     }

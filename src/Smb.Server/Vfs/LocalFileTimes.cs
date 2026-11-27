@@ -52,18 +52,17 @@ internal static class LocalFileTimes
         if (OperatingSystem.IsWindows())
         {
             // Preserve the Windows omit marker and its signed rounding at 100 ns.
-            bool beforeEpoch = timestamp.UnixSeconds < 0;
+            var beforeEpoch = timestamp.UnixSeconds < 0;
             if (beforeEpoch && timestamp.Nanoseconds == 999_999_999)
                 return null;
-            int nanos = (timestamp.Nanoseconds + (beforeEpoch ? 99 : 0)) / 100 * 100;
+            var nanos = (timestamp.Nanoseconds + (beforeEpoch ? 99 : 0)) / 100 * 100;
             return timestamp with { Nanoseconds = nanos };
         }
 
         return timestamp;
     }
 
-    internal static FiletimeTimestamp FromDateTimeOffset(DateTimeOffset time) =>
-        new(time.ToUnixTimeSeconds(), (int)(time.UtcTicks % TimeSpan.TicksPerSecond) * 100);
+    internal static FiletimeTimestamp FromDateTimeOffset(DateTimeOffset time) => new FiletimeTimestamp(time.ToUnixTimeSeconds(), (int)(time.UtcTicks % TimeSpan.TicksPerSecond) * 100);
 
     internal static FiletimeTimestamp ReadModifiedTime(SafeFileHandle handle)
     {
@@ -75,17 +74,17 @@ internal static class LocalFileTimes
             try
             {
                 if (Statx(handle, "", atEmptyPath, statxMtime, out var stat) == 0 && (stat.Mask & statxMtime) != 0)
-                    return new(stat.ModifiedSeconds, (int)stat.ModifiedNanoseconds);
+                    return new FiletimeTimestamp(stat.ModifiedSeconds, (int)stat.ModifiedNanoseconds);
             }
             catch (EntryPointNotFoundException) { } // Older libc versions may lack statx.
         }
         else if (OperatingSystem.IsMacOS())
         {
-            int result = RuntimeInformation.ProcessArchitecture == Architecture.X64
+            var result = RuntimeInformation.ProcessArchitecture == Architecture.X64
                 ? FStatDarwinX64(handle, out var stat)
                 : FStatDarwinArm64(handle, out stat);
             if (result == 0)
-                return new(stat.Modified.Seconds, (int)stat.Modified.Nanoseconds);
+                return new FiletimeTimestamp(stat.Modified.Seconds, (int)stat.Modified.Nanoseconds);
         }
 
         return FromDateTimeOffset(File.GetLastWriteTimeUtc(handle));
@@ -93,17 +92,17 @@ internal static class LocalFileTimes
 
     private static void SetUnixTimes(string path, FiletimeTimestamp? access, FiletimeTimestamp? write)
     {
-        bool linux = OperatingSystem.IsLinux();
-        int atCurrentDirectory = linux ? -100 : -2;
-        int noFollow = linux ? 0x100 : 0x20;
-        int omit = linux ? 0x3ffffffe : -2;
+        var linux = OperatingSystem.IsLinux();
+        var atCurrentDirectory = linux ? -100 : -2;
+        var noFollow = linux ? 0x100 : 0x20;
+        var omit = linux ? 0x3ffffffe : -2;
         var times = new FileTimes(
-            access is { } atime ? new(atime.UnixSeconds, atime.Nanoseconds) : new(0, omit),
-            write is { } mtime ? new(mtime.UnixSeconds, mtime.Nanoseconds) : new(0, omit));
+            access is { } atime ? new Timespec(atime.UnixSeconds, atime.Nanoseconds) : new Timespec(0, omit),
+            write is { } mtime ? new Timespec(mtime.UnixSeconds, mtime.Nanoseconds) : new Timespec(0, omit));
         if (Utimensat(atCurrentDirectory, path, in times, noFollow) == 0)
             return;
 
-        int error = Marshal.GetLastPInvokeError();
+        var error = Marshal.GetLastPInvokeError();
         if (error == 2)
             throw new FileNotFoundException(null, path);
         var inner = new Win32Exception(error);

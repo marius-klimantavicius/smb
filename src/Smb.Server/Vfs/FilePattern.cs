@@ -9,27 +9,27 @@ namespace Smb.Server.Vfs;
 
 internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 {
-    private static readonly FilePattern Star = new("*"u8.ToArray());
+    private static readonly FilePattern Star = new FilePattern("*"u8.ToArray());
 
     public bool IsEmpty => bytes.IsEmpty;
 
     public static FilePattern FromString(string pattern) =>
-        pattern == "*" ? Star : new(Encoding.UTF8.GetBytes(pattern));
+        pattern == "*" ? Star : new FilePattern(Encoding.UTF8.GetBytes(pattern));
 
     public bool Matches(string name)
     {
         if (bytes.Span.SequenceEqual("*"u8))
             return !name.Contains(Path.DirectorySeparatorChar);
 
-        int capacity = Encoding.UTF8.GetMaxByteCount(name.Length);
+        var capacity = Encoding.UTF8.GetMaxByteCount(name.Length);
         byte[]? rented = null;
-        Span<byte> buffer = capacity <= 1024
+        var buffer = capacity <= 1024
             ? stackalloc byte[capacity]
             : (rented = ArrayPool<byte>.Shared.Rent(capacity));
 
         try
         {
-            int length = Encoding.UTF8.GetBytes(name, buffer);
+            var length = Encoding.UTF8.GetBytes(name, buffer);
             return Matches(buffer[..length]);
         }
         finally
@@ -41,28 +41,28 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 
     public bool Matches(ReadOnlySpan<byte> name)
     {
-        ReadOnlySpan<byte> pattern = bytes.Span;
-        byte separator = (byte)Path.DirectorySeparatorChar;
-        bool allowEscape = separator != '\\';
+        var pattern = bytes.Span;
+        var separator = (byte)Path.DirectorySeparatorChar;
+        var allowEscape = separator != '\\';
         while (!pattern.IsEmpty)
         {
-            int stars = 0;
+            var stars = 0;
             while (stars < pattern.Length && pattern[stars] == '*')
                 stars++;
-            bool star = stars > 0;
+            var star = stars > 0;
             pattern = pattern[stars..];
             if (pattern.IsEmpty)
                 return !name.Contains(separator);
 
-            int end = FindChunkEnd(pattern, allowEscape);
-            ReadOnlySpan<byte> chunk = pattern[..end];
+            var end = FindChunkEnd(pattern, allowEscape);
+            var chunk = pattern[..end];
             pattern = pattern[end..];
 
             // Retry after every byte until the star would cross a separator. '?' and
             // classes may then start on a UTF-8 continuation byte.
-            for (int start = 0; ; start++)
+            for (var start = 0; ; start++)
             {
-                int consumed = MatchChunk(chunk, name[start..], separator, allowEscape);
+                var consumed = MatchChunk(chunk, name[start..], separator, allowEscape);
                 if (consumed >= 0 && (!pattern.IsEmpty || start + consumed == name.Length))
                 {
                     name = name[(start + consumed)..];
@@ -79,8 +79,8 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 
     private static int FindChunkEnd(ReadOnlySpan<byte> pattern, bool allowEscape)
     {
-        bool inClass = false;
-        for (int i = 0; i < pattern.Length; i++)
+        var inClass = false;
+        for (var i = 0; i < pattern.Length; i++)
         {
             switch (pattern[i])
             {
@@ -103,12 +103,12 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
     private int MatchChunk(ReadOnlySpan<byte> chunk, ReadOnlySpan<byte> name, byte separator,
         bool allowEscape)
     {
-        int length = name.Length;
-        bool failed = false;
+        var length = name.Length;
+        var failed = false;
         while (!chunk.IsEmpty)
         {
             failed |= name.IsEmpty;
-            byte token = chunk[0];
+            var token = chunk[0];
             chunk = chunk[1..];
 
             // Finish parsing this chunk even after a mismatch. Later chunks are only
@@ -116,7 +116,7 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
             switch (token)
             {
                 case (byte)'[':
-                    int value = failed ? 0 : ReadNameRune(ref name);
+                    var value = failed ? 0 : ReadNameRune(ref name);
                     failed |= !MatchClass(ref chunk, value, allowEscape);
                     break;
                 case (byte)'?':
@@ -147,15 +147,15 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 
     private bool MatchClass(ref ReadOnlySpan<byte> chunk, int value, bool allowEscape)
     {
-        bool negated = !chunk.IsEmpty && chunk[0] == '^';
+        var negated = !chunk.IsEmpty && chunk[0] == '^';
         if (negated)
             chunk = chunk[1..];
 
-        bool matched = false;
+        var matched = false;
         do
         {
-            int lower = ReadClassRune(ref chunk, allowEscape);
-            int upper = lower;
+            var lower = ReadClassRune(ref chunk, allowEscape);
+            var upper = lower;
             if (chunk[0] == '-')
             {
                 chunk = chunk[1..];
@@ -174,7 +174,7 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
             throw new BadPatternException(bytes.Span);
         if (chunk[0] == '\\' && allowEscape)
             chunk = chunk[1..];
-        if (Rune.DecodeFromUtf8(chunk, out Rune rune, out int length) != OperationStatus.Done || length == chunk.Length)
+        if (Rune.DecodeFromUtf8(chunk, out var rune, out var length) != OperationStatus.Done || length == chunk.Length)
             throw new BadPatternException(bytes.Span);
 
         chunk = chunk[length..];
@@ -183,7 +183,7 @@ internal readonly struct FilePattern(ReadOnlyMemory<byte> bytes)
 
     private static int ReadNameRune(ref ReadOnlySpan<byte> name)
     {
-        OperationStatus status = Rune.DecodeFromUtf8(name, out Rune rune, out int length);
+        var status = Rune.DecodeFromUtf8(name, out var rune, out var length);
         name = name[(status == OperationStatus.Done ? length : 1)..];
         return status == OperationStatus.Done ? rune.Value : Rune.ReplacementChar.Value;
     }

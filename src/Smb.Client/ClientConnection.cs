@@ -16,14 +16,14 @@ namespace Smb.Client;
 internal sealed class ClientConnection : IAsyncDisposable
 {
     private readonly DirectTcpConnection transport;
-    private readonly SemaphoreSlim writeGate = new(1);
-    private readonly CancellationTokenSource ended = new();
-    private readonly ConcurrentDictionary<ulong, OutstandingRequest> pending = new();
+    private readonly SemaphoreSlim writeGate = new SemaphoreSlim(1);
+    private readonly CancellationTokenSource ended = new CancellationTokenSource();
+    private readonly ConcurrentDictionary<ulong, OutstandingRequest> pending = new ConcurrentDictionary<ulong, OutstandingRequest>();
     private readonly CreditAccount credits;
     private readonly Channel<OutstandingRequest>? handshakeReads;
     private readonly bool useNegotiatedFileOutputSizes;
     private readonly Task receiver;
-    private readonly object disposeGate = new();
+    private readonly object disposeGate = new object();
     private Task? disposeTask;
     private Exception? terminalError;
     private ulong nextMessageId;
@@ -41,7 +41,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         credits = new CreditAccount(maxCredits);
         // Read only requested handshake frames on a borrowed stream so a failed dial can hand it back.
         if (leaveOpen)
-            handshakeReads = Channel.CreateUnbounded<OutstandingRequest>(new() { SingleReader = true, SingleWriter = true });
+            handshakeReads = Channel.CreateUnbounded<OutstandingRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
         receiver = ReceiveAsync();
     }
 
@@ -53,12 +53,12 @@ internal sealed class ClientConnection : IAsyncDisposable
     internal async Task EstablishAsync(Negotiator negotiator, IAuthenticationInitiator mechanism, OperationCancellation token,
         Negotiator? configuredNegotiator = null)
     {
-        byte[] preauth = SmbPreauthentication.CreateClientHash();
-        SmbDialect specified = negotiator.SpecifiedDialect;
+        var preauth = SmbPreauthentication.CreateClientHash();
+        var specified = negotiator.SpecifiedDialect;
         ClientResponse response;
         while (true)
         {
-            byte[] packet = negotiator.CreateRequest(specified);
+            var packet = negotiator.CreateRequest(specified);
             response = await ExchangeAsync(CmdNegotiate, packet, token).ConfigureAwait(false);
             Parameters = negotiator.Decode(response.Accept(CmdNegotiate), specified);
             if ((ushort)Parameters.Dialect != DialectWildcard)
@@ -78,8 +78,8 @@ internal sealed class ClientConnection : IAsyncDisposable
         // Negotiation is complete with no requests outstanding. The reference starts SESSION_SETUP at ID 1.
         nextMessageId = 1;
         var spnego = new SpnegoInitiator(mechanism);
-        byte[] initial = AuthenticationToken(spnego.Negotiate);
-        byte[] setup = CreateSetup(initial);
+        var initial = AuthenticationToken(spnego.Negotiate);
+        var setup = CreateSetup(initial);
         response = await ExchangeAsync(CmdSessionSetup, setup, token,
             requestCredits: credits.InitialSessionSetupRequest())
             .ConfigureAwait(false);
@@ -87,7 +87,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             throw new SmbInvalidResponseException(
                 $"expected status: {new SmbResponseException(StatusMoreProcessingRequired).Message}, got {new SmbResponseException(response.Header.Status).Message}");
 
-        ClientSessionSetupResponse challenge = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
+        var challenge = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
         SessionId = response.Header.SessionId;
         CheckSigningFlags(challenge.Flags);
         if (Parameters.UsePreauthentication)
@@ -96,12 +96,12 @@ internal sealed class ClientConnection : IAsyncDisposable
             SmbPreauthentication.Update(preauth, response.Packet.Span);
         }
 
-        byte[] authenticate = AuthenticationToken(() => spnego.Authenticate(challenge.Token.Span));
+        var authenticate = AuthenticationToken(() => spnego.Authenticate(challenge.Token.Span));
         setup = CreateSetup(authenticate);
         response = await ExchangeAsync(CmdSessionSetup, setup, token).ConfigureAwait(false);
         if (response.Header.SessionId != SessionId)
             throw new SmbInvalidResponseException($"expected session id: {SessionId}, got {response.Header.SessionId}");
-        ClientSessionSetupResponse final = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
+        var final = ClientResponseWire.DecodeSessionSetup(response.Accept(CmdSessionSetup));
         sessionFlags = final.Flags;
         if (response.Header.Status != StatusSuccess)
             throw Broken("session setup response");
@@ -111,7 +111,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             SmbPreauthentication.Update(preauth, setup);
         if ((sessionFlags & (SessionFlagIsGuest | SessionFlagIsNull)) == 0)
         {
-            byte[] key = spnego.SessionKey ?? throw new SmbInvalidResponseException("missing session key");
+            var key = spnego.SessionKey ?? throw new SmbInvalidResponseException("missing session key");
             try
             {
                 CreateSecurity(key, preauth);
@@ -148,7 +148,7 @@ internal sealed class ClientConnection : IAsyncDisposable
         uint treeId = 0, uint shareFlags = 0, ushort requestCredits = 0, int payloadSize = 0,
         Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null)
     {
-        CancellationToken token = cancellation.Token;
+        var token = cancellation.Token;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, ended.Token);
         ushort borrowed = 0;
         OutstandingRequest? request = null;
@@ -158,7 +158,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             if (command is not (CmdNegotiate or CmdSessionSetup or CmdTreeConnect or CmdTreeDisconnect or CmdLogoff or CmdClose))
                 borrowed = await credits.LoanAsync(payloadSize, Parameters.Capabilities, operation.Token).ConfigureAwait(false);
             requestHandle?.ClearClosedFileId(command, packet.Body());
-            ushort charge = Math.Max((ushort)1, borrowed);
+            var charge = Math.Max((ushort)1, borrowed);
             await writeGate.WaitAsync(operation.Token).ConfigureAwait(false);
             byte[] toSend;
             try
@@ -167,7 +167,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                     throw error;
                 operation.Token.ThrowIfCancellationRequested();
 
-                uint payloadLimit = (uint)charge * CreditAccount.PayloadPerCredit;
+                var payloadLimit = (uint)charge * CreditAccount.PayloadPerCredit;
                 if (payloadSize > payloadLimit)
                     LimitPayloadToCharge(command, packet, payloadLimit);
 
@@ -315,8 +315,8 @@ internal sealed class ClientConnection : IAsyncDisposable
             return;
         }
 
-        bool modern = Parameters.Dialect == SmbDialect.Smb311;
-        byte[] signingKey = modern ? SmbKeyDerivation.DeriveSmb311SigningKey(sessionKey, preauth)
+        var modern = Parameters.Dialect == SmbDialect.Smb311;
+        var signingKey = modern ? SmbKeyDerivation.DeriveSmb311SigningKey(sessionKey, preauth)
             : SmbKeyDerivation.DeriveSigningKey(sessionKey);
         try
         {
@@ -329,9 +329,9 @@ internal sealed class ClientConnection : IAsyncDisposable
 
         if (Parameters.Cipher is { } cipher)
         {
-            byte[] clientKey = modern ? SmbKeyDerivation.DeriveSmb311ClientEncryptionKey(sessionKey, preauth)
+            var clientKey = modern ? SmbKeyDerivation.DeriveSmb311ClientEncryptionKey(sessionKey, preauth)
                 : SmbKeyDerivation.DeriveClientEncryptionKey(sessionKey);
-            byte[] serverKey = modern ? SmbKeyDerivation.DeriveSmb311ClientDecryptionKey(sessionKey, preauth)
+            var serverKey = modern ? SmbKeyDerivation.DeriveSmb311ClientDecryptionKey(sessionKey, preauth)
                 : SmbKeyDerivation.DeriveClientDecryptionKey(sessionKey);
             try
             {
@@ -360,7 +360,7 @@ internal sealed class ClientConnection : IAsyncDisposable
 
     private void LimitPayloadToCharge(ushort command, byte[] packet, uint limit)
     {
-        Span<byte> body = packet.Body();
+        var body = packet.Body();
         // Metadata and IOCTL inputs are indivisible.
         if (command == CmdSetInfo || (command == CmdIoctl && U32(body[28..]) > limit))
             throw new SmbInternalException($"request input exceeds the {limit}-byte window granted by the peer");
@@ -374,21 +374,21 @@ internal sealed class ClientConnection : IAsyncDisposable
             })
             return;
 
-        int lengthOffset = command switch
+        var lengthOffset = command switch
         {
             CmdRead or CmdWrite or CmdQueryInfo => 4,
             CmdQueryDirectory => 28,
             CmdIoctl => 44,
             _ => throw new InvalidOperationException("Only multi-credit operations can resize their payload.")
         };
-        Span<byte> length = body[lengthOffset..];
+        var length = body[lengthOffset..];
         Put32(length, Math.Min(U32(length), limit));
     }
 
     private static byte[] AddWriteData(byte[] packet, ReadOnlySpan<byte> data)
     {
-        int size = (int)U32(packet.Body()[4..]);
-        byte[] outgoing = new byte[packet.Length + size];
+        var size = (int)U32(packet.Body()[4..]);
+        var outgoing = new byte[packet.Length + size];
         packet.CopyTo(outgoing, 0);
         data[..size].CopyTo(outgoing.AsSpan(packet.Length));
         return outgoing;
@@ -398,7 +398,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     {
         try
         {
-            ChannelReader<OutstandingRequest>? handshake = handshakeReads?.Reader;
+            var handshake = handshakeReads?.Reader;
             OutstandingRequest? handshakeRequest = null;
             while (!ended.IsCancellationRequested)
             {
@@ -414,11 +414,11 @@ internal sealed class ClientConnection : IAsyncDisposable
                     handshake = null;
                 }
 
-                using DirectTcpFrame frame = await transport.ReadRequiredMessageAsync(ended.Token,
+                using var frame = await transport.ReadRequiredMessageAsync(ended.Token,
                     static atStartOfPart => new SmbTransportException(
                         atStartOfPart ? SmbErrors.EndOfFile : SmbErrors.UnexpectedEndOfFile)).ConfigureAwait(false);
 
-                ReadOnlySequence<byte> payload = frame.Payload;
+                var payload = frame.Payload;
                 if (payload.IsSingleSegment)
                     ProcessFrame(payload.First, ownsPacket: false);
                 else
@@ -434,8 +434,8 @@ internal sealed class ClientConnection : IAsyncDisposable
 
     private void ProcessFrame(ReadOnlyMemory<byte> bytes, bool ownsPacket)
     {
-        bool encrypted = !bytes.IsEmpty && bytes.Span[0] == 0xFD;
-        bool established = Volatile.Read(ref authenticated);
+        var encrypted = !bytes.IsEmpty && bytes.Span[0] == 0xFD;
+        var established = Volatile.Read(ref authenticated);
         if (encrypted)
         {
             if (!established || decrypter is null)
@@ -452,7 +452,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             }
         }
 
-        ReadOnlyMemory<byte> packet = bytes;
+        var packet = bytes;
         while (!packet.IsEmpty)
         {
             var header = new Header();
@@ -470,8 +470,8 @@ internal sealed class ClientConnection : IAsyncDisposable
                     (header.NextCommand & 7) != 0 || header.NextCommand > packet.Length - HeaderSize)))
                 return;
 
-            int length = header.NextCommand == 0 ? packet.Length : (int)header.NextCommand;
-            ReadOnlyMemory<byte> part = packet[..length];
+            var length = header.NextCommand == 0 ? packet.Length : (int)header.NextCommand;
+            var part = packet[..length];
             ProcessResponse(header, part, established, encrypted, ownsPacket);
             packet = packet[length..];
         }
@@ -480,7 +480,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     private void ProcessResponse(Header header, ReadOnlyMemory<byte> packet, bool established, bool encrypted,
         bool ownsPacket)
     {
-        if (!header.IsResponse || !pending.TryGetValue(header.MessageId, out OutstandingRequest? request))
+        if (!header.IsResponse || !pending.TryGetValue(header.MessageId, out var request))
             return;
         if (established && header.SessionId != SessionId)
             return;
@@ -497,17 +497,17 @@ internal sealed class ClientConnection : IAsyncDisposable
                 {
                     // DirectTcpConnection owns the writable stream buffers for this frame.
                     if (signer is null || !signer.Verify(MemoryMarshal.AsMemory(packet).Span))
-                        invalid = new("unverified packet returned");
+                        invalid = new SmbInvalidResponseException("unverified packet returned");
                 }
                 else if (Parameters.RequireSigning && !encrypted && signer is not null)
                 {
-                    invalid = new("signing required");
+                    invalid = new SmbInvalidResponseException("signing required");
                 }
 
                 if (request.AsyncId != 0 && header.AsyncId != request.AsyncId)
-                    invalid ??= new($"expected async id: {request.AsyncId}, got {header.AsyncId}");
+                    invalid ??= new SmbInvalidResponseException($"expected async id: {request.AsyncId}, got {header.AsyncId}");
                 else if (request.TreeId != 0 && (header.Flags & FlagAsyncCommand) == 0 && header.TreeId != request.TreeId)
-                    invalid ??= new($"expected tree id: {request.TreeId}, got {header.TreeId}");
+                    invalid ??= new SmbInvalidResponseException($"expected tree id: {request.TreeId}, got {header.TreeId}");
             }
 
             if (invalid is null && header.Status == StatusPending)
@@ -553,7 +553,7 @@ internal sealed class ClientConnection : IAsyncDisposable
 
         foreach (var entry in pending)
         {
-            OutstandingRequest request = entry.Value;
+            var request = entry.Value;
             lock (request.Gate)
             {
                 if (pending.TryRemove(entry.Key, out _))
@@ -572,15 +572,14 @@ internal sealed class ClientConnection : IAsyncDisposable
         private readonly ushort borrowedCredits = borrowed;
 
         // A request's registry entry, credits, and borrowed caller buffer are retired under the same lock.
-        internal object Gate { get; } = new();
+        internal object Gate { get; } = new object();
         internal ulong MessageId { get; } = messageId;
         internal uint TreeId { get; } = treeId;
         internal ushort RequestedCredits { get; } = requested;
         internal ushort UnreturnedLoan { get; private set; } = borrowed;
         internal bool ReceivedPending { get; private set; }
         internal ulong AsyncId { get; private set; }
-        internal TaskCompletionSource<ClientResponse> Completion { get; } =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<ClientResponse> Completion { get; } = new TaskCompletionSource<ClientResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal void RecordPending(ulong asyncId, ushort credits)
         {
@@ -608,7 +607,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             {
                 try
                 {
-                    ReadOnlyMemory<byte> data = ClientResponseWire.DecodeRead(packet[HeaderSize..]).Data;
+                    var data = ClientResponseWire.DecodeRead(packet[HeaderSize..]).Data;
                     if (data.Length > readLength)
                         throw Broken("read response");
 
@@ -638,15 +637,15 @@ internal sealed class ClientConnection : IAsyncDisposable
 internal sealed class CreditAccount(ushort maximum)
 {
     internal const int PayloadPerCredit = 64 * 1024;
-    private readonly object gate = new();
-    private readonly SemaphoreSlim available = new(1, maximum);
+    private readonly object gate = new object();
+    private readonly SemaphoreSlim available = new SemaphoreSlim(1, maximum);
     private ushort opening;
 
     internal ushort InitialSessionSetupRequest() => (ushort)(maximum - available.CurrentCount);
 
     internal async ValueTask<ushort> LoanAsync(int payloadSize, uint capabilities, CancellationToken token)
     {
-        int demand = (capabilities & CapLargeMTU) == 0
+        var demand = (capabilities & CapLargeMTU) == 0
             ? 1 : Math.Max(1, (payloadSize + PayloadPerCredit - 1) / PayloadPerCredit);
 
         await available.WaitAsync(token).ConfigureAwait(false);
@@ -660,7 +659,7 @@ internal sealed class CreditAccount(ushort maximum)
     {
         lock (gate)
         {
-            ushort requested = (ushort)Math.Min(ushort.MaxValue, charge + opening);
+            var requested = (ushort)Math.Min(ushort.MaxValue, charge + opening);
             opening = 0;
             return requested;
         }
@@ -673,7 +672,7 @@ internal sealed class CreditAccount(ushort maximum)
             if (granted < requested)
                 opening = (ushort)Math.Min(ushort.MaxValue, opening + requested - granted);
 
-            int count = Math.Min(granted, maximum - available.CurrentCount);
+            var count = Math.Min(granted, maximum - available.CurrentCount);
             if (count != 0)
                 available.Release(count);
         }

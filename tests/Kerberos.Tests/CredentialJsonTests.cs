@@ -6,7 +6,7 @@ internal static class CredentialJsonTests
 {
     internal static void Run()
     {
-        string cacheHex = File.ReadLines(Reference("ccache-identity.txt")).First();
+        var cacheHex = File.ReadLines(Reference("ccache-identity.txt")).First();
         var identity = CredentialCache.Decode(Convert.FromHexString(cacheHex)).GetClientCredentials();
         AssertJson("empty", identity);
 
@@ -37,8 +37,8 @@ internal static class CredentialJsonTests
 
     private static void AssertJson(string name, KerberosCredentials identity)
     {
-        byte[] expected = File.ReadAllBytes(Reference($"credential-json-{name}.json"));
-        string actual = identity.ToJson();
+        var expected = File.ReadAllBytes(Reference($"credential-json-{name}.json"));
+        var actual = identity.ToJson();
         if (!expected.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(actual)))
             throw new InvalidOperationException($"Credential JSON mismatch for {name}.\nExpected\n{Encoding.UTF8.GetString(expected)}\nActual\n{actual}");
     }

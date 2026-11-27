@@ -31,7 +31,7 @@ public sealed record EncryptionTypeInfoEntry(EncryptionType Type, byte[]? Salt)
     public static IReadOnlyList<EncryptionTypeInfoEntry> DecodeSequence(ReadOnlyMemory<byte> encoded)
         => KerberosAsn.Decode(encoded, static parent =>
         {
-            AsnReader sequence = parent.ReadSequence();
+            var sequence = parent.ReadSequence();
             var entries = new List<EncryptionTypeInfoEntry>();
             while (sequence.HasData)
                 entries.Add(Read(sequence));
@@ -42,17 +42,17 @@ public sealed record EncryptionTypeInfoEntry(EncryptionType Type, byte[]? Salt)
         => KerberosAsn.Encode(writer =>
         {
             using (writer.PushSequence())
-                foreach (EncryptionTypeInfoEntry entry in entries)
+                foreach (var entry in entries)
                     entry.Write(writer);
         });
 
     private static EncryptionTypeInfoEntry Read(AsnReader parent)
     {
-        AsnReader reader = parent.ReadSequence();
+        var reader = parent.ReadSequence();
         var type = (EncryptionType)KerberosAsn.ReadInt(reader, 0);
-        byte[]? salt = KerberosAsn.HasField(reader, 1) ? KerberosAsn.ReadOctets(reader, 1) : null;
+        var salt = KerberosAsn.HasField(reader, 1) ? KerberosAsn.ReadOctets(reader, 1) : null;
         reader.ThrowIfNotEmpty();
-        return new(type, salt);
+        return new EncryptionTypeInfoEntry(type, salt);
     }
 
     private void Write(AsnWriter writer)
@@ -107,7 +107,7 @@ public sealed record EncryptionTypeInfo2Entry(EncryptionType Type, string? Salt,
     public static IReadOnlyList<EncryptionTypeInfo2Entry> DecodeSequence(ReadOnlyMemory<byte> encoded)
         => KerberosAsn.Decode(encoded, static parent =>
         {
-            AsnReader sequence = parent.ReadSequence();
+            var sequence = parent.ReadSequence();
             var entries = new List<EncryptionTypeInfo2Entry>();
             while (sequence.HasData)
                 entries.Add(Read(sequence));
@@ -118,19 +118,19 @@ public sealed record EncryptionTypeInfo2Entry(EncryptionType Type, string? Salt,
         => KerberosAsn.Encode(writer =>
         {
             using (writer.PushSequence())
-                foreach (EncryptionTypeInfo2Entry entry in entries)
+                foreach (var entry in entries)
                     entry.Write(writer);
         });
 
     private static EncryptionTypeInfo2Entry Read(AsnReader parent)
     {
-        AsnReader reader = parent.ReadSequence();
+        var reader = parent.ReadSequence();
         var type = (EncryptionType)KerberosAsn.ReadInt(reader, 0);
-        byte[]? salt = KerberosAsn.HasField(reader, 1)
+        var salt = KerberosAsn.HasField(reader, 1)
             ? KerberosAsn.Read(reader, 1, KerberosAsn.ReadStringBytes).ToArray() : null;
-        byte[]? parameters = KerberosAsn.HasField(reader, 2) ? KerberosAsn.ReadOctets(reader, 2) : null;
+        var parameters = KerberosAsn.HasField(reader, 2) ? KerberosAsn.ReadOctets(reader, 2) : null;
         reader.ThrowIfNotEmpty();
-        return new(type, salt, parameters);
+        return new EncryptionTypeInfo2Entry(type, salt, parameters);
     }
 
     private void Write(AsnWriter writer)

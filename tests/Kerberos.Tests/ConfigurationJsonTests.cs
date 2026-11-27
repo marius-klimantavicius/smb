@@ -24,19 +24,19 @@ internal static class ConfigurationJsonTests
         var populated = KerberosConfiguration.Load(Reference("configuration-populated.conf"), out var warning);
         if (warning?.Kind != KerberosConfigurationError.UnsupportedDirective)
             throw new InvalidOperationException("Expected a Kerberos 4 directive warning.");
-        string expected = ReadJsonFixture("configuration-populated.json");
+        var expected = ReadJsonFixture("configuration-populated.json");
         AssertJson("populated", expected, populated.ToJson());
         AssertJson("managed resolver omitted", expected,
-            (populated with { DnsResolvers = [new("127.0.0.1", 53)] }).ToJson());
+            (populated with { DnsResolvers = [new KerberosEndpoint("127.0.0.1", 53)] }).ToJson());
 
         var managed = populated with
         {
             Defaults = populated.Defaults with { DnsLookupKdc = false }
         };
-        for (int i = 0; i < 32; i++)
+        for (var i = 0; i < 32; i++)
         {
-            IReadOnlyList<KerberosEndpoint> passwordServers = await managed.GetPasswordEndpointsAsync("EXAMPLE.TEST", true);
-            if (passwordServers.Count != 2 || !passwordServers.Contains(new("2001:db8::10", 464)))
+            var passwordServers = await managed.GetPasswordEndpointsAsync("EXAMPLE.TEST", true);
+            if (passwordServers.Count != 2 || !passwordServers.Contains(new KerberosEndpoint("2001:db8::10", 464)))
                 throw new InvalidOperationException("The managed password servers lost the IPv6 admin server address.");
             using var managedJson = JsonDocument.Parse(managed.ToJson());
             var expectedPasswordJson = passwordServers.Reverse()
@@ -51,15 +51,15 @@ internal static class ConfigurationJsonTests
             Defaults = populated.Defaults with
             {
                 ClockSkew = TimeSpan.FromTicks(2),
-                KdcDefaultOptions = new(0x10),
+                KdcDefaultOptions = new KerberosFlags(0x10),
                 RenewLifetime = TimeSpan.Zero,
                 TicketLifetime = TimeSpan.FromSeconds(10)
             },
             Realms = [populated.Realms[0] with { PasswordServers = ["replacement.example.test:464"] }]
         };
-        using JsonDocument updatedJson = JsonDocument.Parse(updated.ToJson());
-        JsonElement library = updatedJson.RootElement.GetProperty("LibDefaults");
-        JsonElement options = library.GetProperty("KDCDefaultOptions");
+        using var updatedJson = JsonDocument.Parse(updated.ToJson());
+        var library = updatedJson.RootElement.GetProperty("LibDefaults");
+        var options = library.GetProperty("KDCDefaultOptions");
         if (library.GetProperty("Clockskew").GetInt64() != 200 ||
             library.GetProperty("RenewLifetime").GetInt64() != 0 ||
             library.GetProperty("TicketLifetime").GetInt64() != 10_000_000_000 ||
@@ -90,7 +90,7 @@ internal static class ConfigurationJsonTests
             """;
         var parsed = KerberosConfiguration.Parse(input);
         using var empty = JsonDocument.Parse(parsed.ToJson());
-        JsonElement realms = empty.RootElement.GetProperty("Realms");
+        var realms = empty.RootElement.GetProperty("Realms");
         if (parsed.Defaults.ExtraAddresses.Count != 0 ||
             empty.RootElement.GetProperty("LibDefaults").GetProperty("ExtraAddresses").ValueKind != JsonValueKind.Null)
             throw new InvalidOperationException("A directive with no valid IP addresses changed the address list.");
@@ -123,12 +123,12 @@ internal static class ConfigurationJsonTests
 
     private static void CheckExactDurations(KerberosConfiguration configuration)
     {
-        foreach (string row in File.ReadLines(Reference("configuration-durations.txt")))
+        foreach (var row in File.ReadLines(Reference("configuration-durations.txt")))
         {
-            string[] fields = row.Split('\t');
-            long skew = long.Parse(fields[0], CultureInfo.InvariantCulture);
-            long renew = long.Parse(fields[1], CultureInfo.InvariantCulture);
-            long ticket = long.Parse(fields[2], CultureInfo.InvariantCulture);
+            var fields = row.Split('\t');
+            var skew = long.Parse(fields[0], CultureInfo.InvariantCulture);
+            var renew = long.Parse(fields[1], CultureInfo.InvariantCulture);
+            var ticket = long.Parse(fields[2], CultureInfo.InvariantCulture);
             var parsed = KerberosConfiguration.Parse(FormattableString.Invariant($"""
                 [libdefaults]
                 clockskew = {skew}ns
@@ -141,9 +141,9 @@ internal static class ConfigurationJsonTests
                 .WithRenewLifetimeNanoseconds(renew).WithTicketLifetimeNanoseconds(ticket);
             CheckDurationViews(configuration with { Defaults = assigned with { Forwardable = true } }, (skew, renew, ticket));
 
-            long wholeTickSkew = skew - skew % TimeSpan.NanosecondsPerTick;
-            long wholeTickRenew = renew - renew % TimeSpan.NanosecondsPerTick;
-            long wholeTickTicket = ticket - ticket % TimeSpan.NanosecondsPerTick;
+            var wholeTickSkew = skew - skew % TimeSpan.NanosecondsPerTick;
+            var wholeTickRenew = renew - renew % TimeSpan.NanosecondsPerTick;
+            var wholeTickTicket = ticket - ticket % TimeSpan.NanosecondsPerTick;
             var edited = parsed.Defaults with { ClockSkew = parsed.Defaults.ClockSkew };
             CheckDurationViews(parsed with { Defaults = edited }, (wholeTickSkew, renew, ticket));
             edited = edited with { RenewLifetime = edited.RenewLifetime };
@@ -154,7 +154,7 @@ internal static class ConfigurationJsonTests
         }
 
         CheckDurationViews(configuration, (300_000_000_000, 0, 86_400_000_000_000));
-        foreach (TimeSpan duration in new[] { TimeSpan.MinValue, TimeSpan.MaxValue })
+        foreach (var duration in new[] { TimeSpan.MinValue, TimeSpan.MaxValue })
         {
             var skew = configuration with { Defaults = configuration.Defaults with { ClockSkew = duration } };
             var renew = configuration with { Defaults = configuration.Defaults with { RenewLifetime = duration } };
@@ -173,7 +173,7 @@ internal static class ConfigurationJsonTests
 
     private static void CheckDurationViews(KerberosConfiguration configuration, (long Skew, long Renew, long Ticket) expected)
     {
-        KerberosLibraryDefaults defaults = configuration.Defaults;
+        var defaults = configuration.Defaults;
         var exact = (defaults.GetClockSkewNanoseconds(), defaults.GetRenewLifetimeNanoseconds(), defaults.GetTicketLifetimeNanoseconds());
         if (exact != expected)
             throw new InvalidOperationException($"Expected exact durations {expected}, received {exact}.");
@@ -183,8 +183,8 @@ internal static class ConfigurationJsonTests
             expected.Ticket / TimeSpan.NanosecondsPerTick))
             throw new InvalidOperationException($"Unexpected TimeSpan ticks {ticks} for exact durations {expected}.");
 
-        using JsonDocument json = JsonDocument.Parse(configuration.ToJson());
-        JsonElement library = json.RootElement.GetProperty("LibDefaults");
+        using var json = JsonDocument.Parse(configuration.ToJson());
+        var library = json.RootElement.GetProperty("LibDefaults");
         var serialized = (library.GetProperty("Clockskew").GetInt64(), library.GetProperty("RenewLifetime").GetInt64(),
             library.GetProperty("TicketLifetime").GetInt64());
         if (serialized != expected)
@@ -200,9 +200,9 @@ internal static class ConfigurationJsonTests
 
     private static async Task CheckSectionsAsync()
     {
-        string input = File.ReadAllText(Reference("configuration-sections.conf"));
-        JsonNode withRealms = JsonNode.Parse(ReadJsonFixture("configuration-sections.json"))!;
-        JsonNode withoutRealms = withRealms.DeepClone();
+        var input = File.ReadAllText(Reference("configuration-sections.conf"));
+        var withRealms = JsonNode.Parse(ReadJsonFixture("configuration-sections.json"))!;
+        var withoutRealms = withRealms.DeepClone();
         withoutRealms["Realms"] = null;
         (string Name, string Suffix, bool HasRealms)[] cases =
         [
@@ -217,14 +217,14 @@ internal static class ConfigurationJsonTests
 
         foreach (var (name, suffix, hasRealms) in cases)
         {
-            string text = input + suffix;
+            var text = input + suffix;
             using var reader = new StringReader(text);
             var fromString = KerberosConfiguration.Parse(text, out var stringWarning);
             var fromReader = KerberosConfiguration.Parse(reader, out var readerWarning);
             if (stringWarning is not null || readerWarning is not null)
                 throw new InvalidOperationException($"Unexpected configuration warning for {name}.");
 
-            JsonNode expected = hasRealms ? withRealms : withoutRealms;
+            var expected = hasRealms ? withRealms : withoutRealms;
             await CheckSectionValuesAsync(fromString, $"{name} (string)", hasRealms, expected);
             await CheckSectionValuesAsync(fromReader, $"{name} (TextReader)", hasRealms, expected);
         }
@@ -253,7 +253,7 @@ internal static class ConfigurationJsonTests
                 throw new InvalidOperationException($"Repeated realms changed the active endpoints for {name}.");
         }
 
-        string json = config.ToJson();
+        var json = config.ToJson();
         if (!JsonNode.DeepEquals(expected, JsonNode.Parse(json)))
             throw new InvalidOperationException($"Configuration JSON mismatch for {name}.\nExpected\n{expected}\nActual\n{json}");
     }

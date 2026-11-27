@@ -19,26 +19,26 @@ internal static partial class ResponseBufferTests
     private static async Task TestSameViewCopyContextAsync(bool fallback, CancellationToken token)
     {
         const int batch = 16 * 1024 * 1024;
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
         using var cancellation = new CancellationTokenSource();
-        SmbShare view = share.WithContext(cancellation.Token);
-        SmbFile source = await OpenCopyFileAsync(peer, view, "source.bin", Peer.FileId, token);
-        SmbFile destination = await OpenCopyFileAsync(peer, view, "destination.bin", CopyDestinationId, token);
+        var view = share.WithContext(cancellation.Token);
+        var source = await OpenCopyFileAsync(peer, view, "source.bin", Peer.FileId, token);
+        var destination = await OpenCopyFileAsync(peer, view, "destination.bin", CopyDestinationId, token);
         await destination.SeekAsync(3, SeekOrigin.Begin, token);
 
-        Task<SmbCopyResult> copy = destination.ReadFromWithResultAsync(source, token);
-        Message resume = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
-        ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(resume.Body);
+        var copy = destination.ReadFromWithResultAsync(source, token);
+        var resume = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
+        var request = ClientRequestWire.DecodeIoctl(resume.Body);
         if (request.ControlCode != FSCTLSrvRequestResumeKey || request.FileId != Peer.FileId)
             throw new InvalidOperationException("Expected the source handle's resume key request.");
         if (fallback)
         {
             await peer.RespondErrorAsync(resume, StatusNotSupported, token);
             await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 2, token), [1, 2], token);
-            Message write = await peer.ReceiveWriteAsync(3, [1, 2], token, CopyDestinationId);
+            var write = await peer.ReceiveWriteAsync(3, [1, 2], token, CopyDestinationId);
             await peer.RespondAsync(write, ClientResponseWire.EncodeWrite(2, 0), token);
-            Message pending = await peer.ReceiveReadAsync(2, 2, token);
+            var pending = await peer.ReceiveReadAsync(2, 2, token);
             cancellation.Cancel();
             CheckCopyContext(await copy, 2, "read", source);
             await peer.RespondReadAsync(pending, [3, 4], token);
@@ -47,24 +47,24 @@ internal static partial class ResponseBufferTests
         {
             await peer.RespondAsync(resume, ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 1,
                 null, new byte[28]), token);
-            Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
-            byte[] info = new byte[24];
+            var query = await peer.ReceiveAsync(CmdQueryInfo, token);
+            var info = new byte[24];
             Put64(info.AsSpan(8), batch + 1);
             await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(info), token);
 
-            Message first = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
-            byte[] counts = new byte[12];
+            var first = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
+            var counts = new byte[12];
             Put32(counts, 16);
             Put32(counts.AsSpan(4), 1024 * 1024);
             Put32(counts.AsSpan(8), batch);
             await peer.RespondAsync(first, ClientResponseWire.EncodeIoctl(FSCTLSrvCopychunk, CopyDestinationId, 1,
                 null, counts), token);
-            Message pending = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
+            var pending = await ReceiveCopyRequestAsync(peer, copy, CmdIoctl, token);
             request = ClientRequestWire.DecodeIoctl(pending.Body);
             if (request.ControlCode != FSCTLSrvCopychunk || request.FileId != CopyDestinationId)
                 throw new InvalidOperationException("Expected a second copy chunk request on the destination handle.");
             cancellation.Cancel();
-            SmbCopyResult result = await copy;
+            var result = await copy;
             if (result.BytesCopied != -1 || result.Error is not SmbLinkException
                 { Operation: "copy", InnerException: SmbContextException { IsTimeout: false, Message: "context canceled" } } link ||
                 link.OldPath != source.Name || link.NewPath != destination.Name)
@@ -79,17 +79,17 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestDifferentViewCopyContextAsync(bool expireDestination, CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
         var clock = new DeadlineClock();
         using var deadline = new SmbDeadline(clock.GetUtcNow().AddSeconds(1), timeProvider: clock);
-        SmbShare expiring = share.WithDeadline(deadline);
-        SmbFile source = await OpenCopyFileAsync(peer, expireDestination ? share : expiring, "source.bin", Peer.FileId, token);
-        SmbFile destination = await OpenCopyFileAsync(peer, expireDestination ? expiring : share, "destination.bin",
+        var expiring = share.WithDeadline(deadline);
+        var source = await OpenCopyFileAsync(peer, expireDestination ? share : expiring, "source.bin", Peer.FileId, token);
+        var destination = await OpenCopyFileAsync(peer, expireDestination ? expiring : share, "destination.bin",
             CopyDestinationId, token);
 
-        Task<SmbCopyResult> copy = source.WriteToWithResultAsync(destination, token);
-        Message read = await ReceiveCopyRequestAsync(peer, copy, CmdRead, token);
+        var copy = source.WriteToWithResultAsync(destination, token);
+        var read = await ReceiveCopyRequestAsync(peer, copy, CmdRead, token);
         if (expireDestination)
             clock.Advance(TimeSpan.FromSeconds(1));
         await peer.RespondReadAsync(read, [1, 2], token);
@@ -97,8 +97,8 @@ internal static partial class ResponseBufferTests
             CheckCopyContext(await copy, 0, "write", destination, timeout: true);
         else
         {
-            Message write = await ReceiveCopyRequestAsync(peer, copy, CmdWrite, token);
-            ClientWriteRequest request = ClientRequestWire.DecodeWrite(write.Body);
+            var write = await ReceiveCopyRequestAsync(peer, copy, CmdWrite, token);
+            var request = ClientRequestWire.DecodeWrite(write.Body);
             if (request.FileId != CopyDestinationId || request.Offset != 0)
                 throw new InvalidOperationException("Expected the ordinary write on the destination handle.");
             CheckCopyBytes(request.Data.Span, [1, 2]);
@@ -114,16 +114,16 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestStreamWriteCopyContextAsync(bool cancelPerCall, CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
         using var cancellation = new CancellationTokenSource();
-        SmbShare view = cancelPerCall ? share : share.WithContext(cancellation.Token);
-        SmbFile destination = await OpenCopyFileAsync(peer, view, "destination.bin", Peer.FileId, token);
+        var view = cancelPerCall ? share : share.WithContext(cancellation.Token);
+        var destination = await OpenCopyFileAsync(peer, view, "destination.bin", Peer.FileId, token);
         using var input = new MemoryStream(new byte[] { 1, 2, 3, 4 });
-        Task<SmbCopyResult> copy = destination.ReadFromWithResultAsync(input, cancelPerCall ? cancellation.Token : token);
+        var copy = destination.ReadFromWithResultAsync(input, cancelPerCall ? cancellation.Token : token);
         await peer.RespondWriteAsync(0, [1, 2], 2, token);
         await peer.RespondWriteAsync(2, [3, 4], 1, token);
-        Message pending = await peer.ReceiveWriteAsync(3, [4], token);
+        var pending = await peer.ReceiveWriteAsync(3, [4], token);
         cancellation.Cancel();
         if (cancelPerCall)
             await ExpectContextAsync(copy, false, "write", destination.Name);
@@ -134,7 +134,7 @@ internal static partial class ResponseBufferTests
 
         input.Position = cancelPerCall ? 2 : input.Length;
         await destination.SeekAsync(2, SeekOrigin.Begin, token);
-        Task<SmbCopyResult> retry = destination.ReadFromWithResultAsync(input, token);
+        var retry = destination.ReadFromWithResultAsync(input, token);
         if (cancelPerCall)
             await peer.RespondWriteAsync(2, [3, 4], 2, token);
         CheckCopyResult(await retry, cancelPerCall ? 2 : 0, null);
@@ -143,12 +143,12 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestStreamReadCopyContextAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
         using var cancellation = new CancellationTokenSource();
-        SmbFile source = await OpenCopyFileAsync(peer, share.WithContext(cancellation.Token), "source.bin", Peer.FileId, token);
+        var source = await OpenCopyFileAsync(peer, share.WithContext(cancellation.Token), "source.bin", Peer.FileId, token);
         using var output = new CancelingCopyWriter(cancellation);
-        Task<SmbCopyResult> copy = source.WriteToWithResultAsync(output, token);
+        var copy = source.WriteToWithResultAsync(output, token);
         await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 2, token), [1, 2], token);
         CheckCopyContext(await copy, 2, "read", source);
         CheckCopyBytes(output.ToArray(), [1, 2]);
@@ -173,8 +173,8 @@ internal static partial class ResponseBufferTests
 
     private static async Task<SmbFile> OpenCopyFileAsync(Peer peer, SmbShare share, string path, WireId id, CancellationToken token)
     {
-        Task<SmbFile> open = share.OpenFileAsync(path, FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
-        Message request = await peer.ReceiveAsync(CmdCreate, token);
+        var open = share.OpenFileAsync(path, FileMode.Open, FileAccess.ReadWrite, cancellationToken: token);
+        var request = await peer.ReceiveAsync(CmdCreate, token);
         var response = new CreateResponse { FileId = id };
         await peer.RespondAsync(request, Peer.EncodeBody(response.Append), token);
         return await open;
@@ -182,8 +182,8 @@ internal static partial class ResponseBufferTests
 
     private static async Task DisposeCopyFileAsync(Peer peer, SmbFile file, WireId id, CancellationToken token)
     {
-        Task dispose = file.DisposeAsync().AsTask();
-        Message request = await peer.ReceiveAsync(CmdClose, token);
+        var dispose = file.DisposeAsync().AsTask();
+        var request = await peer.ReceiveAsync(CmdClose, token);
         var close = new CloseRequest();
         close.Parse(request.Packet);
         if (close.FileId != id)

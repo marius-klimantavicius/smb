@@ -15,7 +15,7 @@ internal static class LengthPrefixedExchange
         try
         {
             WriteFrame(writer, request, prefixSize);
-            FlushResult flush = await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            var flush = await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
             if (flush.IsCanceled)
                 throw new OperationCanceledException(cancellationToken);
         }
@@ -37,7 +37,7 @@ internal static class LengthPrefixedExchange
 
     private static void WriteFrame(PipeWriter writer, ReadOnlyMemory<byte> request, int prefixSize)
     {
-        Span<byte> prefix = writer.GetSpan(prefixSize);
+        var prefix = writer.GetSpan(prefixSize);
         switch (prefixSize)
         {
             case 2:
@@ -58,19 +58,19 @@ internal static class LengthPrefixedExchange
         CancellationToken cancellationToken)
     {
         byte[]? message = null;
-        int copied = 0;
+        var copied = 0;
         while (true)
         {
-            ReadResult read = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
-            ReadOnlySequence<byte> buffer = read.Buffer;
-            SequencePosition consumed = buffer.Start;
-            SequencePosition examined = buffer.End;
+            var read = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var buffer = read.Buffer;
+            var consumed = buffer.Start;
+            var examined = buffer.End;
             try
             {
                 if (read.IsCanceled)
                     throw new OperationCanceledException(cancellationToken);
 
-                if (message is null && TryReadLength(buffer, prefixSize, out int length, out SequencePosition afterPrefix))
+                if (message is null && TryReadLength(buffer, prefixSize, out var length, out var afterPrefix))
                 {
                     if (length <= 0 || length > maximumMessageSize)
                         throw new InvalidDataException("Invalid length-prefixed Kerberos transport message size.");
@@ -80,8 +80,8 @@ internal static class LengthPrefixedExchange
 
                 if (message is not null)
                 {
-                    ReadOnlySequence<byte> body = buffer.Slice(consumed);
-                    int available = (int)Math.Min(body.Length, message.Length - copied);
+                    var body = buffer.Slice(consumed);
+                    var available = (int)Math.Min(body.Length, message.Length - copied);
                     body.Slice(0, available).CopyTo(message.AsSpan(copied));
                     copied += available;
                     consumed = body.GetPosition(available);

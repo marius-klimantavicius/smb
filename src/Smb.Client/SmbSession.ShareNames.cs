@@ -10,14 +10,14 @@ public sealed partial class SmbSession
     public async Task<IReadOnlyList<string>> ListShareNamesAsync(CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(context, cancellationToken);
-        SmbShare share = await MountCoreAsync("IPC$", scope.Context).ConfigureAwait(false);
+        var share = await MountCoreAsync("IPC$", scope.Context).ConfigureAwait(false);
         try
         {
-            SmbFile pipe = await share.WithOperationContext(scope.Context)
+            var pipe = await share.WithOperationContext(scope.Context)
                 .OpenFileAsync("srvsvc", FileMode.Open, FileAccess.ReadWrite).ConfigureAwait(false);
             try
             {
-                uint callId = ClientWire.U32(RandomNumberGenerator.GetBytes(4));
+                var callId = ClientWire.U32(RandomNumberGenerator.GetBytes(4));
                 var (ack, _) = await pipe.IoctlAsync(FSCTLPipeTransceive, Msrpc.EncodeBind(callId),
                     Msrpc.FragmentSize, scope.Context).ConfigureAwait(false);
                 _ = Msrpc.DecodeBindAck(ack.Span, callId);
@@ -57,8 +57,8 @@ public sealed partial class SmbSession
         var decoder = new Msrpc.ShareNamesDecoder();
         byte[]? buffer = null;
         // The first overflow READ fills the unused IOCTL window, even when it starts a new RPC fragment.
-        bool readBeforeParsing = status == ClientWire.BufferOverflow;
-        bool readFullWindow = false;
+        var readBeforeParsing = status == ClientWire.BufferOverflow;
+        var readFullWindow = false;
         while (true)
         {
             if (!readBeforeParsing && pending.Length >= Msrpc.ResponseHeaderSize)
@@ -99,12 +99,12 @@ public sealed partial class SmbSession
             if (status != ClientWire.BufferOverflow || pending.Length >= Msrpc.FragmentSize)
                 throw ClientWire.Broken("net share enum response");
 
-            int window = readFullWindow ? Msrpc.FragmentSize : Msrpc.FragmentSize - pending.Length;
-            int capacity = pending.Length + window;
+            var window = readFullWindow ? Msrpc.FragmentSize : Msrpc.FragmentSize - pending.Length;
+            var capacity = pending.Length + window;
             if (buffer is null || buffer.Length < capacity)
                 buffer = new byte[capacity];
             pending.CopyTo(buffer);
-            int read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length, window), 0, cancellation,
+            var read = await pipe.ReadAtWithContextAsync(buffer.AsMemory(pending.Length, window), 0, cancellation,
                 rawErrors: true)
                 .ConfigureAwait(false);
             // After an empty first READ, Go inspects the IOCTL's RPC header and can request a fresh window.

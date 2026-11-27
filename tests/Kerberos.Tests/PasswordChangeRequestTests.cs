@@ -6,17 +6,17 @@ internal static class PasswordChangeRequestTests
 {
     internal static void Run(byte[] upstream)
     {
-        PasswordChangeRequest fixture = PasswordChangeRequest.Decode(upstream);
-        Require(fixture.TryEncode(out byte[] encoded, out var error) && error == PasswordChangeRequestEncodeError.None &&
+        var fixture = PasswordChangeRequest.Decode(upstream);
+        Require(fixture.TryEncode(out var encoded, out var error) && error == PasswordChangeRequestEncodeError.None &&
             encoded.AsSpan().SequenceEqual(upstream) && fixture.Encode().AsSpan().SequenceEqual(upstream), "Go request round trip");
 
         var client = new PrincipalName(PrincipalNameType.Principal, "testuser1");
         const string realm = "TEST.GOKRB5";
         const string password = "Disposable-ñ-密!";
-        DateTimeOffset second = new(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        DateTimeOffset second = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var clock = new FixedClock(second.AddTicks(1234567));
-        Ticket ticket = fixture.Application.Ticket;
-        byte[] originalTicket = ticket.Encode();
+        var ticket = fixture.Application.Ticket;
+        var originalTicket = ticket.Encode();
         foreach (var (type, size) in new[]
         {
             (EncryptionType.Des3CbcSha1, 24), (EncryptionType.Aes128CtsHmacSha1, 16),
@@ -24,19 +24,19 @@ internal static class PasswordChangeRequestTests
             (EncryptionType.Rc4Hmac, 16)
         })
         {
-            byte[] keyBytes = Enumerable.Range(1, size).Select(value => (byte)value).ToArray();
+            var keyBytes = Enumerable.Range(1, size).Select(value => (byte)value).ToArray();
             var key = new EncryptionKey(type, keyBytes.ToArray());
             var (request, replySubkey) = PasswordChangeRequest.Create(client, realm, password, ticket, key, clock);
             Require(replySubkey.Type == type && replySubkey.Value.Length == size && !ReferenceEquals(key.Value, replySubkey.Value),
                 "reply subkey type, length, and separate storage");
-            PasswordChangeRequest decoded = PasswordChangeRequest.Decode(request.Encode());
+            var decoded = PasswordChangeRequest.Decode(request.Encode());
             Require(decoded.Application.Ticket.Encode().AsSpan().SequenceEqual(originalTicket), "issued ticket bytes");
             Require(decoded.Application.Authenticator.KeyVersion == ticket.EncryptedPart.KeyVersion &&
                 decoded.PrivateMessage.EncryptedPart.KeyVersion == 1, "key version fields");
 
-            byte[] authenticatorDer = KerberosCryptography.Decrypt(decoded.Application.Authenticator, key,
+            var authenticatorDer = KerberosCryptography.Decrypt(decoded.Application.Authenticator, key,
                 KerberosIana.KeyUsage.AP_REQ_AUTHENTICATOR);
-            KerberosAuthenticator auth = KerberosAuthenticator.Decode(authenticatorDer);
+            var auth = KerberosAuthenticator.Decode(authenticatorDer);
             var body = decoded.PrivateMessage.Decrypt(replySubkey);
             Require(auth.Client.Matches(client) && auth.Realm == realm && auth.Time == second && auth.Microseconds == 123456 &&
                 auth.SequenceNumber is >= 0 and <= 0x3fffffff, "authenticator identity and timestamp");
@@ -66,23 +66,23 @@ internal static class PasswordChangeRequestTests
 
     private static void VerifySizeLimits(PasswordChangeRequest fixture)
     {
-        byte[] app = fixture.Application.Encode();
-        int privateOverhead = PrivateAt(60_000).Encode().Length - 60_000;
-        int cipherAtLimit = ushort.MaxValue - 6 - app.Length - privateOverhead;
+        var app = fixture.Application.Encode();
+        var privateOverhead = PrivateAt(60_000).Encode().Length - 60_000;
+        var cipherAtLimit = ushort.MaxValue - 6 - app.Length - privateOverhead;
         var fits = fixture with { PrivateMessage = PrivateAt(cipherAtLimit) };
-        Require(fits.TryEncode(out byte[] frame, out var error) && error == PasswordChangeRequestEncodeError.None &&
+        Require(fits.TryEncode(out var frame, out var error) && error == PasswordChangeRequestEncodeError.None &&
             frame.Length == ushort.MaxValue && BinaryPrimitives.ReadUInt16BigEndian(frame) == ushort.MaxValue, "maximum frame length");
 
         var oversized = fixture with { PrivateMessage = PrivateAt(cipherAtLimit + 1) };
-        byte[] privateMessage = oversized.PrivateMessage.Encode();
+        var privateMessage = oversized.PrivateMessage.Encode();
         Require(!oversized.TryEncode(out frame, out error) && error == PasswordChangeRequestEncodeError.MessageTooLarge &&
             BinaryPrimitives.ReadUInt16BigEndian(frame) == 0xFF80 && BinaryPrimitives.ReadUInt16BigEndian(frame.AsSpan(2)) == app.Length &&
             frame.AsSpan(4, app.Length).SequenceEqual(app) && frame.AsSpan(4 + app.Length).SequenceEqual(privateMessage),
             "partial bytes on message overflow");
         RequireOverflow(oversized, "message length");
 
-        int appOverhead = ApplicationAt(60_000).Encode().Length - 60_000;
-        int appCipherAtLimit = ushort.MaxValue - appOverhead;
+        var appOverhead = ApplicationAt(60_000).Encode().Length - 60_000;
+        var appCipherAtLimit = ushort.MaxValue - appOverhead;
         var appFits = fixture with { Application = ApplicationAt(appCipherAtLimit) };
         Require(!appFits.TryEncode(out frame, out error) && error == PasswordChangeRequestEncodeError.MessageTooLarge &&
             BinaryPrimitives.ReadUInt16BigEndian(frame.AsSpan(2)) == ushort.MaxValue, "maximum AP-REQ length");

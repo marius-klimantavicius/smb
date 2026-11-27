@@ -9,7 +9,7 @@ internal static class NtlmCrypto
     internal static byte[] ComputeNtHash(ReadOnlySpan<byte> password)
     {
         Span<uint> state = stackalloc uint[] { 0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476 };
-        int messageLength = password.Length;
+        var messageLength = password.Length;
         while (password.Length >= 64)
         {
             ProcessMd4Block(state, password[..64]);
@@ -20,15 +20,15 @@ internal static class NtlmCrypto
         last.Clear();
         password.CopyTo(last);
         last[password.Length] = 0x80;
-        int paddedLength = password.Length < 56 ? 64 : 128;
+        var paddedLength = password.Length < 56 ? 64 : 128;
         BinaryPrimitives.WriteUInt64LittleEndian(last[(paddedLength - 8)..], (ulong)messageLength * 8);
         ProcessMd4Block(state, last[..64]);
         if (paddedLength == 128)
             ProcessMd4Block(state, last[64..]);
         CryptographicOperations.ZeroMemory(last);
 
-        byte[] result = new byte[16];
-        for (int index = 0; index < state.Length; index++)
+        var result = new byte[16];
+        for (var index = 0; index < state.Length; index++)
             BinaryPrimitives.WriteUInt32LittleEndian(result.AsSpan(index * 4), state[index]);
         return result;
     }
@@ -49,7 +49,7 @@ internal static class NtlmCrypto
     private static void ProcessMd4Block(Span<uint> state, ReadOnlySpan<byte> block)
     {
         Span<uint> words = stackalloc uint[16];
-        for (int index = 0; index < words.Length; index++)
+        for (var index = 0; index < words.Length; index++)
             words[index] = BinaryPrimitives.ReadUInt32LittleEndian(block[(index * 4)..]);
 
         ReadOnlySpan<int> roundTwo = [0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15];
@@ -58,22 +58,22 @@ internal static class NtlmCrypto
         ReadOnlySpan<int> shiftsTwo = [3, 5, 9, 13];
         ReadOnlySpan<int> shiftsThree = [3, 9, 11, 15];
 
-        (uint a, uint b, uint c, uint d) = (state[0], state[1], state[2], state[3]);
+        (var a, var b, var c, var d) = (state[0], state[1], state[2], state[3]);
         unchecked
         {
-            for (int index = 0; index < words.Length; index++)
+            for (var index = 0; index < words.Length; index++)
             {
-                uint next = BitOperations.RotateLeft(a + ((b & c) | (~b & d)) + words[index], shiftsOne[index % 4]);
+                var next = BitOperations.RotateLeft(a + ((b & c) | (~b & d)) + words[index], shiftsOne[index % 4]);
                 (a, b, c, d) = (d, next, b, c);
             }
-            for (int index = 0; index < words.Length; index++)
+            for (var index = 0; index < words.Length; index++)
             {
-                uint next = BitOperations.RotateLeft(a + ((b & c) | (b & d) | (c & d)) + words[roundTwo[index]] + 0x5A827999, shiftsTwo[index % 4]);
+                var next = BitOperations.RotateLeft(a + ((b & c) | (b & d) | (c & d)) + words[roundTwo[index]] + 0x5A827999, shiftsTwo[index % 4]);
                 (a, b, c, d) = (d, next, b, c);
             }
-            for (int index = 0; index < words.Length; index++)
+            for (var index = 0; index < words.Length; index++)
             {
-                uint next = BitOperations.RotateLeft(a + (b ^ c ^ d) + words[roundThree[index]] + 0x6ED9EBA1, shiftsThree[index % 4]);
+                var next = BitOperations.RotateLeft(a + (b ^ c ^ d) + words[roundThree[index]] + 0x6ED9EBA1, shiftsThree[index % 4]);
                 (a, b, c, d) = (d, next, b, c);
             }
             state[0] += a;
@@ -94,11 +94,11 @@ internal sealed class NtlmKeyStream : IDisposable
 
     internal NtlmKeyStream(ReadOnlySpan<byte> key)
     {
-        for (int index = 0; index < state.Length; index++)
+        for (var index = 0; index < state.Length; index++)
             state[index] = (byte)index;
 
-        int other = 0;
-        for (int index = 0; index < state.Length; index++)
+        var other = 0;
+        for (var index = 0; index < state.Length; index++)
         {
             other = (other + state[index] + key[index % key.Length]) & 255;
             (state[index], state[other]) = (state[other], state[index]);
@@ -107,7 +107,7 @@ internal sealed class NtlmKeyStream : IDisposable
 
     internal void Xor(ReadOnlySpan<byte> input, Span<byte> output)
     {
-        for (int index = 0; index < input.Length; index++)
+        for (var index = 0; index < input.Length; index++)
         {
             first = (first + 1) & 255;
             second = (second + state[first]) & 255;

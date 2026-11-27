@@ -20,7 +20,7 @@ public sealed class KerberosCredentialPartMetadata
     /// <remarks>Omitted integers and times have their zero values. Omitted addresses are null.</remarks>
     public static KerberosCredentialPartMetadata Decode(ReadOnlyMemory<byte> encoded)
     {
-        AsnReader sequence = KerberosAsn.ReadApplication(encoded, KerberosIana.ApplicationTag.EncKrbCredPart);
+        var sequence = KerberosAsn.ReadApplication(encoded, KerberosIana.ApplicationTag.EncKrbCredPart);
         var result = new KerberosCredentialPartMetadata(KerberosAsn.Read(sequence, 0, ReadTicketInfo))
         {
             Nonce = KerberosAsn.HasField(sequence, 1) ? KerberosAsn.ReadLong(sequence, 1) : 0,
@@ -35,7 +35,7 @@ public sealed class KerberosCredentialPartMetadata
 
     private static IReadOnlyList<KerberosCredentialInfoMetadata> ReadTicketInfo(AsnReader field)
     {
-        AsnReader entries = field.ReadSequence();
+        var entries = field.ReadSequence();
         var result = new List<KerberosCredentialInfoMetadata>();
         while (entries.HasData)
             result.Add(KerberosCredentialInfoMetadata.Read(entries));
@@ -67,7 +67,7 @@ public sealed class KerberosCredentialInfoMetadata
 
     internal static KerberosCredentialInfoMetadata Read(AsnReader reader)
     {
-        AsnReader sequence = reader.ReadSequence();
+        var sequence = reader.ReadSequence();
         var result = new KerberosCredentialInfoMetadata(KerberosAsn.Read(sequence, 0, static field => EncryptionKey.ReadValue(field).Type))
         {
             ClientRealm = ReadRealm(sequence, 1),
@@ -94,9 +94,9 @@ public sealed class KerberosCredentialInfoMetadata
 
     private static KerberosCredentialFlags ReadFlags(AsnReader field)
     {
-        if (!field.TryReadPrimitiveBitString(out int unusedBits, out ReadOnlyMemory<byte> bytes))
+        if (!field.TryReadPrimitiveBitString(out var unusedBits, out var bytes))
             throw new AsnContentException("Expected a primitive Kerberos BIT STRING.");
-        return new(ImmutableArray.Create(bytes.Span), checked((int)(bytes.Length * 8L - unusedBits)));
+        return new KerberosCredentialFlags(ImmutableArray.Create(bytes.Span), checked((int)(bytes.Length * 8L - unusedBits)));
     }
 
     private static IReadOnlyList<KerberosCredentialAddress> ReadAddresses(AsnReader field)
@@ -111,6 +111,5 @@ public readonly record struct KerberosCredentialAddress(int Type, ImmutableArray
 {
     internal static KerberosCredentialAddress Read(AsnReader field) => FromHostAddress(HostAddress.Read(field));
 
-    internal static KerberosCredentialAddress FromHostAddress(HostAddress address)
-        => new(address.Type, ImmutableArray.Create(address.Address.AsSpan()));
+    internal static KerberosCredentialAddress FromHostAddress(HostAddress address) => new KerberosCredentialAddress(address.Type, ImmutableArray.Create(address.Address.AsSpan()));
 }

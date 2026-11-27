@@ -63,7 +63,7 @@ internal sealed partial class ServerConnection
             return Error(output, error.Status);
         }
 
-        ulong id = ++nextAsyncId;
+        var id = ++nextAsyncId;
         var final = Header.Create(CmdChangeNotify);
         final.MessageId = header.MessageId;
         final.SessionId = header.SessionId;
@@ -86,7 +86,7 @@ internal sealed partial class ServerConnection
 
     private void Cancel(Header header)
     {
-        PendingNotification? notification = (header.Flags & FlagAsyncCommand) != 0
+        var notification = (header.Flags & FlagAsyncCommand) != 0
             ? pending.GetValueOrDefault(header.AsyncId)
             : pending.Values.FirstOrDefault(item => item.Header.MessageId == header.MessageId &&
                 item.Header.SessionId == header.SessionId);
@@ -97,8 +97,8 @@ internal sealed partial class ServerConnection
 
     private TimeSpan GetPollDelay()
     {
-        long nextPoll = pending.Values.Min(item => item.NextPoll);
-        long now = Stopwatch.GetTimestamp();
+        var nextPoll = pending.Values.Min(item => item.NextPoll);
+        var now = Stopwatch.GetTimestamp();
         return nextPoll > now ? Stopwatch.GetElapsedTime(now, nextPoll) : TimeSpan.Zero;
     }
 
@@ -106,8 +106,8 @@ internal sealed partial class ServerConnection
     {
         foreach (var notification in pending.Values)
         {
-            long now = Stopwatch.GetTimestamp();
-            long overdue = now - notification.NextPoll;
+            var now = Stopwatch.GetTimestamp();
+            var overdue = now - notification.NextPoll;
             if (overdue < 0)
                 continue;
             // Keep the original 500 ms cadence if the connection wakes late.
@@ -131,8 +131,8 @@ internal sealed partial class ServerConnection
         Dictionary<NotificationName, NotificationEntry> current)
     {
         ArrayBufferWriter<byte>? response = null;
-        int previousRecord = -1;
-        int maximumLength = (int)notification.MaximumLength;
+        var previousRecord = -1;
+        var maximumLength = (int)notification.MaximumLength;
         var filter = notification.Filter;
         var before = notification.Snapshot;
         foreach (var (name, entry) in current)
@@ -168,8 +168,8 @@ internal sealed partial class ServerConnection
 
         bool AppendEvent(uint action, string name)
         {
-            int offset = response?.WrittenCount ?? NotifyBufferOffset;
-            int remaining = maximumLength - (offset - NotifyBufferOffset);
+            var offset = response?.WrittenCount ?? NotifyBufferOffset;
+            var remaining = maximumLength - (offset - NotifyBufferOffset);
             // Round down the budget to leave space for the record's alignment padding.
             if (name.Length > ((remaining & ~3) - NotifyRecordSize) / sizeof(char))
             {
@@ -177,8 +177,8 @@ internal sealed partial class ServerConnection
                 return false;
             }
 
-            int nameLength = name.Length * sizeof(char);
-            int recordLength = (NotifyRecordSize + nameLength + 3) & ~3;
+            var nameLength = name.Length * sizeof(char);
+            var recordLength = (NotifyRecordSize + nameLength + 3) & ~3;
             if (response is null)
             {
                 response = new ArrayBufferWriter<byte>();
@@ -186,7 +186,7 @@ internal sealed partial class ServerConnection
                 response.Advance(NotifyBufferOffset);
             }
 
-            Span<byte> record = response.GetSpan(recordLength)[..recordLength];
+            var record = response.GetSpan(recordLength)[..recordLength];
             record.Clear();
             WriteUInt32LittleEndian(record[4..], action);
             WriteUInt32LittleEndian(record[8..], (uint)nameLength);
@@ -208,7 +208,7 @@ internal sealed partial class ServerConnection
         foreach (var info in EnumerateBackend(open.Handle, "*", cancellationToken))
         {
             var lastWrite = (info.LastWriteTimestamp ?? LocalFileTimes.FromDateTimeOffset(info.LastWrite)).Normalize();
-            snapshot[new NotificationName(info.Name, info.OriginalNameOctets)] = new(info.Size, info.IsDir, lastWrite);
+            snapshot[new NotificationName(info.Name, info.OriginalNameOctets)] = new NotificationEntry(info.Size, info.IsDir, lastWrite);
         }
 
         return snapshot;
@@ -238,7 +238,7 @@ internal sealed partial class ServerConnection
         if (status is StatusSuccess or StatusNotifyEnumDirectory)
         {
             packet = response is null ? new byte[NotifyBufferOffset] : response.WrittenSpan.ToArray();
-            Span<byte> body = packet.AsSpan(HeaderSize);
+            var body = packet.AsSpan(HeaderSize);
             WriteUInt16LittleEndian(body, 9);
             WriteUInt16LittleEndian(body[2..], NotifyBufferOffset);
             WriteUInt32LittleEndian(body[4..], (uint)(packet.Length - NotifyBufferOffset));

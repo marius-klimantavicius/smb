@@ -17,20 +17,20 @@ internal static partial class PacHpackHuffman
     internal static byte[] Decode(ReadOnlySpan<byte> compressed)
     {
         var result = new ArrayBufferWriter<byte>();
-        int node = 0;
-        int pending = 0;
-        bool padding = true;
-        foreach (byte current in compressed)
+        var node = 0;
+        var pending = 0;
+        var padding = true;
+        foreach (var current in compressed)
         {
-            for (int bit = 7; bit >= 0; bit--)
+            for (var bit = 7; bit >= 0; bit--)
             {
-                bool one = (current & (1 << bit)) != 0;
+                var one = (current & (1 << bit)) != 0;
                 node = one ? Prefixes[node].One : Prefixes[node].Zero;
                 if (node == 0)
                     throw new FormatException("Invalid PAC HPACK Huffman code.");
                 pending++;
                 padding &= one;
-                int symbol = Prefixes[node].Symbol;
+                var symbol = Prefixes[node].Symbol;
                 if (symbol != 0)
                 {
                     result.GetSpan(1)[0] = (byte)(symbol - 1);
@@ -48,15 +48,15 @@ internal static partial class PacHpackHuffman
 
     private static Node[] BuildPrefixes()
     {
-        Node[] result = new Node[512];
-        int next = 1;
-        for (int symbol = 0; symbol < Codes.Length; symbol++)
+        var result = new Node[512];
+        var next = 1;
+        for (var symbol = 0; symbol < Codes.Length; symbol++)
         {
-            uint code = Codes[symbol];
-            int node = 0;
-            for (int bit = CodeLengths[symbol] - 1; bit >= 0; bit--)
+            var code = Codes[symbol];
+            var node = 0;
+            for (var bit = CodeLengths[symbol] - 1; bit >= 0; bit--)
             {
-                ref int child = ref ((code & (1u << bit)) == 0 ? ref result[node].Zero : ref result[node].One);
+                ref var child = ref ((code & (1u << bit)) == 0 ? ref result[node].Zero : ref result[node].One);
                 if (child == 0)
                     child = next++;
                 node = child;

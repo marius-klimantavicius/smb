@@ -12,18 +12,18 @@ internal static class NamedFilesystemTests
 
     internal static async Task RunAsync(string[] args)
     {
-        bool contextOnly = args is ["--context-error", ..];
+        var contextOnly = args is ["--context-error", ..];
         if (contextOnly)
             args = args[1..];
         var (host, port, user, password, domain, first, second) =
             args is [var h, var p, var u, var pw, var d, var f, var s] ? (h, p, u, pw, d, f, s) :
             throw new ArgumentException("Expected host, port, user, password, domain, and two share names.");
         using var initiator = new NtlmInitiator(user, password, domain);
-        var dialer = new Dialer { Initiator = initiator, Negotiator = new() { SpecifiedDialect = SmbDialect.Smb300 } };
-        int serverPort = int.Parse(port, CultureInfo.InvariantCulture);
-        await using SmbSession session = await dialer.ConnectAsync(host, serverPort);
-        await using SmbShare share = await session.MountAsync(first);
-        await using SmbShare otherShare = await session.MountAsync(second);
+        var dialer = new Dialer { Initiator = initiator, Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb300 } };
+        var serverPort = int.Parse(port, CultureInfo.InvariantCulture);
+        await using var session = await dialer.ConnectAsync(host, serverPort);
+        await using var share = await session.MountAsync(first);
+        await using var otherShare = await session.MountAsync(second);
         var results = new Dictionary<string, List<string>>();
         IReadOnlyDictionary<string, ContextErrorReferenceTests.Observation>? contextError = null;
 
@@ -37,7 +37,7 @@ internal static class NamedFilesystemTests
         await InDirectory("TestDirFS", async (root, notes) =>
         {
             await SeedRootedAsync(root);
-            SmbDirectoryFileSystem fs = share.DirFS(root);
+            var fs = share.DirFS(root);
             Match(notes, "walk from .", await WalkAsync(fs, "."), [".", "hello", "hello/hello2.txt", "hello.txt"]);
             Match(notes, "walk from hello", await WalkAsync(fs, "hello"), ["hello", "hello/hello2.txt"]);
         });
@@ -45,7 +45,7 @@ internal static class NamedFilesystemTests
         await InDirectory("TestGlobFS", async (root, notes) =>
         {
             await SeedRootedAsync(root);
-            SmbDirectoryFileSystem fs = share.DirFS(root);
+            var fs = share.DirFS(root);
             Match(notes, "hello.txt", await fs.GlobOrNullAsync("hello.txt"), ["hello.txt"]);
             Match(notes, "hel?o.txt", await fs.GlobOrNullAsync("hel?o.txt"), ["hello.txt"]);
             Match(notes, "*", await fs.GlobOrNullAsync("*"), ["hello", "hello.txt"]);
@@ -54,11 +54,11 @@ internal static class NamedFilesystemTests
 
         await InDirectory("TestReaddir", async (root, notes) =>
         {
-            await using SmbFile empty = await share.OpenAsync(root);
+            await using var empty = await share.OpenAsync(root);
             Check(notes, "initial directory count", (await empty.ReadDirectoryAsync(-1)).Count, 0);
             await WithTemporaryFileAsync(root + @"\testFile", notes, async _ =>
             {
-                await using SmbFile populated = await share.OpenAsync(root);
+                await using var populated = await share.OpenAsync(root);
                 Check(notes, "populated directory count", (await populated.ReadDirectoryAsync(-1)).Count, 1);
                 if ((await populated.ReadDirectoryWithResultAsync(1)).Error is not EndOfStreamException)
                     notes.Add("positive-count read should report EOF");
@@ -67,7 +67,7 @@ internal static class NamedFilesystemTests
 
         await InDirectory("TestFile", async (root, notes) =>
         {
-            string path = root + @"\testFile";
+            var path = root + @"\testFile";
             await WithTemporaryFileAsync(path, notes, async file =>
             {
                 Check(notes, "name", file.Name, path);
@@ -77,13 +77,13 @@ internal static class NamedFilesystemTests
                 var buffer = new byte[10];
                 Check(notes, "first read count", await file.ReadAsync(buffer), 10);
                 Check(notes, "first read data", Encoding.ASCII.GetString(buffer), "testConten");
-                SmbFileStat stat = await file.StatAsync();
+                var stat = await file.StatAsync();
                 Check(notes, "stat name", stat.Name, "testFile");
                 Check(notes, "stat size", stat.Size, 11L);
                 Check(notes, "is directory", stat.IsDirectory, false);
                 await file.TruncateAsync(4);
                 Check(notes, "seek from end", await file.SeekAsync(-3, SeekOrigin.End), 1L);
-                int count = await file.ReadAsync(buffer);
+                var count = await file.ReadAsync(buffer);
                 Check(notes, "tail count", count, 3);
                 Check(notes, "tail content", Encoding.ASCII.GetString(buffer, 0, count), "est");
             });
@@ -91,8 +91,8 @@ internal static class NamedFilesystemTests
 
         await InDirectory("TestSymlink", async (root, notes) =>
         {
-            string target = root + @"\testFile";
-            string link = root + @"\linkToTestFile";
+            var target = root + @"\testFile";
+            var link = root + @"\linkToTestFile";
             await WithTemporaryFileAsync(target, notes, async file =>
             {
                 await file.WriteStringAsync("testContent");
@@ -107,7 +107,7 @@ internal static class NamedFilesystemTests
                 }
                 await RecordErrorsAsync(notes, async () =>
                 {
-                    SmbFileStat stat = await share.LstatAsync(link);
+                    var stat = await share.LstatAsync(link);
                     Check(notes, "link basename", stat.Name, "linkToTestFile");
                     Check(notes, "is link", stat.IsSymbolicLink, true);
                     Check(notes, "link target", await share.ReadLinkAsync(link), target);
@@ -130,12 +130,12 @@ internal static class NamedFilesystemTests
 
         await InDirectory("TestIsXXX", async (root, notes) =>
         {
-            string existing = root + @"\Exist";
-            string missing = root + @"\notExist";
-            string readOnly = root + @"\aaa";
+            var existing = root + @"\Exist";
+            var missing = root + @"\notExist";
+            var readOnly = root + @"\aaa";
             await WithTemporaryFileAsync(existing, notes, async _ =>
             {
-                string collision = await ProbeOpenAsync(() => share.OpenFileAsync(existing,
+                var collision = await ProbeOpenAsync(() => share.OpenFileAsync(existing,
                     SmbOpenFlags.Create | SmbOpenFlags.Exclusive));
                 Check(notes, "exclusive open", collision, $"open {existing}: SmbAlreadyExistsException 0xc0000035 file already exists");
                 Check(notes, "missing open", await ProbeOpenAsync(() => share.OpenAsync(missing)), $"open {missing}: missing");
@@ -162,9 +162,9 @@ internal static class NamedFilesystemTests
 
         await InDirectory("TestRename", async (root, notes) =>
         {
-            string oldPath = root + @"\old";
-            string newPath = root + @"\new";
-            await using (SmbFile file = await share.CreateAsync(oldPath))
+            var oldPath = root + @"\old";
+            var newPath = root + @"\new";
+            await using (var file = await share.CreateAsync(oldPath))
                 await file.WriteStringAsync("testContent");
             await share.RenameAsync(oldPath, newPath);
             try
@@ -183,7 +183,7 @@ internal static class NamedFilesystemTests
 
         await InDirectory("TestChtimes", async (root, notes) =>
         {
-            string path = root + @"\testFile";
+            var path = root + @"\testFile";
             await using (await share.CreateAsync(path)) { }
             var atime = new DateTimeOffset(2006, 1, 2, 15, 4, 5, TimeSpan.Zero);
             var mtime = new DateTimeOffset(2006, 3, 8, 19, 32, 5, TimeSpan.Zero);
@@ -201,19 +201,19 @@ internal static class NamedFilesystemTests
 
         await Run("TestListSharenames", async notes =>
         {
-            IReadOnlyList<string> names = await session.ListShareNamesAsync();
-            foreach (string name in new[] { "IPC$", "tmp", "tmp2" })
+            var names = await session.ListShareNamesAsync();
+            foreach (var name in new[] { "IPC$", "tmp", "tmp2" })
                 if (!names.Contains(name))
                     notes.Add($"missing share {name} in [{string.Join(", ", names.Order(StringComparer.Ordinal))}]");
         });
 
         await InDirectory("TestServerSideCopy", async (root, notes) =>
         {
-            string src = root + @"\src.txt";
-            string dst = root + @"\dst.txt";
+            var src = root + @"\src.txt";
+            var dst = root + @"\dst.txt";
             await share.WriteFileAsync(src, Hello);
-            await using SmbFile source = await share.OpenAsync(src);
-            await using SmbFile destination = await share.CreateAsync(dst);
+            await using var source = await share.OpenAsync(src);
+            await using var destination = await share.CreateAsync(dst);
             Check(notes, "copied count", await source.WriteToAsync(destination), (long)Hello.Length);
             Check(notes, "copied data", Encoding.ASCII.GetString(await share.ReadFileAsync(dst)), "hello world!");
         });
@@ -229,15 +229,15 @@ internal static class NamedFilesystemTests
 
         await InDirectory("TestGlob", async (root, notes) =>
         {
-            foreach (string directory in new[] { "", "dir1", "dir2", "dir3" })
+            foreach (var directory in new[] { "", "dir1", "dir2", "dir3" })
             {
                 if (directory.Length != 0)
                     await share.CreateDirectoryAsync(root + "\\" + directory, DirectoryMode);
-                foreach (string file in new[] { "abc.ext", "ab1.ext", "ab9.ext", "test", "tes" })
+                foreach (var file in new[] { "abc.ext", "ab1.ext", "ab9.ext", "test", "tes" })
                     await share.WriteFileAsync(root + "\\" + directory + "\\" + file, Hello);
             }
 
-            foreach ((string pattern, string[] expected) in new (string, string[])[]
+            foreach ((var pattern, var expected) in new (string, string[])[]
             {
                 ("ab[0-9].ext", ["ab1.ext", "ab9.ext"]),
                 ("tes?", ["test"]),
@@ -276,7 +276,7 @@ internal static class NamedFilesystemTests
         Task InDirectory(string name, Func<string, List<string>, Task> test) =>
             Run(name, async notes =>
             {
-                string root = "testDir-PID-" + name;
+                var root = "testDir-PID-" + name;
                 await share.CreateDirectoryAsync(root, DirectoryMode);
                 await RecordErrorsAsync(notes, () => test(root, notes));
                 await share.RemoveAllAsync(root);
@@ -291,7 +291,7 @@ internal static class NamedFilesystemTests
 
         async Task WithTemporaryFileAsync(string path, List<string> notes, Func<SmbFile, Task> test)
         {
-            SmbFile file = await share.CreateAsync(path);
+            var file = await share.CreateAsync(path);
             await RecordErrorsAsync(notes, async () =>
             {
                 await using (file)
@@ -328,7 +328,7 @@ internal static class NamedFilesystemTests
             paths.Add(name);
             if (!directory)
                 return;
-            foreach (SmbFileStat entry in await fs.ReadDirectoryAsync(name))
+            foreach (var entry in await fs.ReadDirectoryAsync(name))
                 await WalkAsync(name == "." ? entry.Name : name + "/" + entry.Name, entry.IsDirectory);
         }
     }
@@ -337,7 +337,7 @@ internal static class NamedFilesystemTests
     {
         try
         {
-            await using SmbFile file = await open();
+            await using var file = await open();
             return "success";
         }
         catch (SmbPathException error)

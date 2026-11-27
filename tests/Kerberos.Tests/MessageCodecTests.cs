@@ -13,16 +13,16 @@ internal static class MessageCodecTests
 
     private static void CheckApplicationReplyError()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "krb-errors.txt");
-        foreach (string line in File.ReadLines(path))
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "krb-errors.txt");
+        foreach (var line in File.ReadLines(path))
         {
-            string[] fixture = line.Split('\t', 3);
+            var fixture = line.Split('\t', 3);
             if (fixture[0] is not ("text" or "populated"))
                 continue;
 
-            byte[] encoding = Convert.FromHexString(fixture[1]);
+            var encoding = Convert.FromHexString(fixture[1]);
             var expectedCode = fixture[0] == "text" ? KerberosErrorCode.Generic : KerberosErrorCode.PreauthenticationRequired;
-            KerberosException error = Throws<KerberosException>(() => ApplicationReply.Decode(encoding));
+            var error = Throws<KerberosException>(() => ApplicationReply.Decode(encoding));
             Equal(expectedCode, error.Code);
             Equal(fixture[2], error.Message);
             var protocolError = error.ProtocolError ?? throw new InvalidOperationException("Missing AP-REP protocol error.");
@@ -37,7 +37,7 @@ internal static class MessageCodecTests
 
     private static void CheckProtectedBodies()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "protected-message-bodies.txt");
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "protected-message-bodies.txt");
         var fixtures = File.ReadLines(path).Where(line => !line.StartsWith('#'))
             .Select(line => line.Split(' ')).ToDictionary(row => row[0]);
         var body = new ProtectedMessageBody("hello"u8.ToArray(), new HostAddress(2, [192, 0, 2, 1]))
@@ -55,19 +55,19 @@ internal static class MessageCodecTests
         ];
         foreach (var (name, microseconds, sequenceNumber) in cases)
         {
-            string[] fixture = fixtures[name];
+            var fixture = fixtures[name];
             var input = body with { Microseconds = microseconds, SequenceNumber = sequenceNumber };
             Equal(fixture[1].ToUpperInvariant(), Convert.ToHexString(input.EncodePrivate()));
             Equal(fixture[2].ToUpperInvariant(), Convert.ToHexString(new KerberosSafeMessage(5, input, checksum).Encode()));
 
             var decodedPrivate = ProtectedMessageBody.DecodePrivate(Convert.FromHexString(fixture[1]));
             var decodedSafe = KerberosSafeMessage.Decode(Convert.FromHexString(fixture[2]));
-            (int?, long?) expectedFields = (microseconds == 0 ? null : microseconds, sequenceNumber == 0 ? null : sequenceNumber);
+            var expectedFields = (microseconds == 0 ? null : microseconds, sequenceNumber == 0 ? null : sequenceNumber);
             Equal(expectedFields, (decodedPrivate.Microseconds, decodedPrivate.SequenceNumber));
             Equal(expectedFields, (decodedSafe.Body.Microseconds, decodedSafe.Body.SequenceNumber));
         }
 
-        string[] presentZero = fixtures["present-zero"];
+        var presentZero = fixtures["present-zero"];
         var privateBody = ProtectedMessageBody.DecodePrivate(Convert.FromHexString(presentZero[1]));
         var safe = KerberosSafeMessage.Decode(Convert.FromHexString(presentZero[2]));
         Equal(((int?)0, (long?)0), (privateBody.Microseconds, privateBody.SequenceNumber));
@@ -78,14 +78,14 @@ internal static class MessageCodecTests
 
     private static void CheckTransitedEncoding()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "transited-encoding.txt");
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "transited-encoding.txt");
         var fixtures = File.ReadLines(path).Select(line => line.Split('\t', 2))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
-        Check("transited-zero", new(0, []));
-        Check("transited-min-type", new(int.MinValue, []));
-        Check("transited-max-type", new(int.MaxValue, []));
-        Check("transited-opaque", new(KerberosIana.TransitedType.DOMAIN_X500_COMPRESS, [0x00, 0xff, 0x80, 0x2c, 0x5c, 0x00]));
+        Check("transited-zero", new TransitedEncoding(0, []));
+        Check("transited-min-type", new TransitedEncoding(int.MinValue, []));
+        Check("transited-max-type", new TransitedEncoding(int.MaxValue, []));
+        Check("transited-opaque", new TransitedEncoding(KerberosIana.TransitedType.DOMAIN_X500_COMPRESS, [0x00, 0xff, 0x80, 0x2c, 0x5c, 0x00]));
 
         Throws<AsnContentException>(() => TransitedEncoding.Decode(Convert.FromHexString("3004A1020400")));
         Throws<AsnContentException>(() => TransitedEncoding.Decode(Convert.FromHexString("3005A003020100")));
@@ -94,9 +94,9 @@ internal static class MessageCodecTests
 
         void Check(string label, TransitedEncoding expected)
         {
-            byte[] der = fixtures[label];
+            var der = fixtures[label];
             Equal(Convert.ToHexString(der), Convert.ToHexString(expected.Encode()));
-            TransitedEncoding decoded = TransitedEncoding.Decode(der);
+            var decoded = TransitedEncoding.Decode(der);
             Equal(expected.Type, decoded.Type);
             Equal(Convert.ToHexString(expected.Contents), Convert.ToHexString(decoded.Contents));
             Equal(Convert.ToHexString(der), Convert.ToHexString(decoded.Encode()));
@@ -105,9 +105,9 @@ internal static class MessageCodecTests
 
     private static void CheckTicketPartStructure()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "standalone-protocol-codecs.txt");
-        string fixture = File.ReadLines(path).Single(line => line.StartsWith("ticket-part\tpopulated\t", StringComparison.Ordinal));
-        byte[] der = Convert.FromHexString(fixture.Split('\t')[2]);
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "standalone-protocol-codecs.txt");
+        var fixture = File.ReadLines(path).Single(line => line.StartsWith("ticket-part\tpopulated\t", StringComparison.Ordinal));
+        var der = Convert.FromHexString(fixture.Split('\t')[2]);
         byte[] trailing = [.. der, 0];
         Throws<AsnContentException>(() => KerberosTicketPartMetadata.Decode(trailing));
         Throws<AsnContentException>(() => KerberosTicketPartMetadata.Decode(der.AsMemory(0, der.Length - 1)));
@@ -117,8 +117,8 @@ internal static class MessageCodecTests
 
         void RejectWrongOctetStringTag(string field)
         {
-            byte[] malformed = der.ToArray();
-            int offset = malformed.AsSpan().IndexOf(Convert.FromHexString(field));
+            var malformed = der.ToArray();
+            var offset = malformed.AsSpan().IndexOf(Convert.FromHexString(field));
             if (offset < 0)
                 throw new InvalidOperationException("The ticket fixture does not contain the expected field.");
             malformed[offset + 2] = 0x03;

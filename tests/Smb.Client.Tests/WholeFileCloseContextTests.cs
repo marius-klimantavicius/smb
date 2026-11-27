@@ -8,22 +8,22 @@ internal static partial class ResponseBufferTests
     {
         const string path = "remote.bin";
         byte[] data = [42];
-        await using Peer peer = await Peer.CreateAsync(guard);
-        SmbShare share = await peer.MountAsync(guard);
+        await using var peer = await Peer.CreateAsync(guard);
+        var share = await peer.MountAsync(guard);
 
-        foreach (bool write in new[] { false, true })
+        foreach (var write in new[] { false, true })
         foreach (var (perCall, ioFailed) in new[] { (false, false), (false, true), (true, false) })
         {
             using var cancellation = new CancellationTokenSource();
-            SmbShare view = perCall ? share : share.WithContext(cancellation.Token);
-            CancellationToken callToken = perCall ? cancellation.Token : default;
+            var view = perCall ? share : share.WithContext(cancellation.Token);
+            var callToken = perCall ? cancellation.Token : default;
             Task<byte[]>? read = null;
             Task operation;
             if (write)
             {
                 operation = view.WriteFileAsync(path, data, cancellationToken: callToken);
                 await peer.RespondCreateAsync(guard, expectedPath: path);
-                Message request = await peer.ReceiveWriteAsync(0, data, guard);
+                var request = await peer.ReceiveWriteAsync(0, data, guard);
                 if (ioFailed)
                     await peer.RespondErrorAsync(request, StatusAccessDenied, guard);
                 else
@@ -38,7 +38,7 @@ internal static partial class ResponseBufferTests
                 await peer.RespondErrorAsync(await peer.ReceiveReadAsync(1, 511, guard),
                     ioFailed ? StatusAccessDenied : StatusEndOfFile, guard);
             }
-            Message close = await peer.ReceiveAsync(CmdClose, guard);
+            var close = await peer.ReceiveAsync(CmdClose, guard);
             cancellation.Cancel();
             if (perCall)
             {

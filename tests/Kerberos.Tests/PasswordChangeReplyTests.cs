@@ -6,7 +6,7 @@ internal static class PasswordChangeReplyTests
 {
     internal static void Run(byte[] upstream)
     {
-        PasswordChangeReply reply = PasswordChangeReply.Decode(upstream);
+        var reply = PasswordChangeReply.Decode(upstream);
         Equal((236, 1, 140), (reply.MessageLength, reply.Version, reply.APREPLength));
         Equal((5, EncryptionType.Aes256CtsHmacSha1), (reply.Application!.Version, reply.Application.EncryptedPart.Type));
         Equal((5, EncryptionType.Aes256CtsHmacSha1), (reply.PrivateMessage!.Version, reply.PrivateMessage.EncryptedPart.Type));
@@ -17,7 +17,7 @@ internal static class PasswordChangeReplyTests
         Throws<FormatException>(() => PasswordChangeReply.Decode(upstream.AsMemory(0, upstream.Length - 1)));
         foreach (var (offset, value) in new (int Offset, ushort Value)[] { (0, 5), (2, 2), (4, 231) })
         {
-            byte[] invalid = upstream.ToArray();
+            var invalid = upstream.ToArray();
             BinaryPrimitives.WriteUInt16BigEndian(invalid.AsSpan(offset), value);
             Throws<FormatException>(() => PasswordChangeReply.Decode(invalid));
         }
@@ -28,13 +28,13 @@ internal static class PasswordChangeReplyTests
         var seen = new HashSet<PasswordChangeStatus>();
         var key = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
         var wrongKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "fedcba9876543210"u8.ToArray());
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "kpasswd-replies.txt")))
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "kpasswd-replies.txt")))
         {
-            string[] row = line.Split('\t');
-            int messageLength = int.Parse(row[1], CultureInfo.InvariantCulture);
-            int version = int.Parse(row[2], CultureInfo.InvariantCulture);
-            int appLength = int.Parse(row[3], CultureInfo.InvariantCulture);
-            int status = int.Parse(row[4], CultureInfo.InvariantCulture);
+            var row = line.Split('\t');
+            var messageLength = int.Parse(row[1], CultureInfo.InvariantCulture);
+            var version = int.Parse(row[2], CultureInfo.InvariantCulture);
+            var appLength = int.Parse(row[3], CultureInfo.InvariantCulture);
+            var status = int.Parse(row[4], CultureInfo.InvariantCulture);
             reply = PasswordChangeReply.Decode(Convert.FromHexString(row[6]));
             Equal((messageLength, version, appLength), (reply.MessageLength, reply.Version, reply.APREPLength));
 
@@ -47,7 +47,7 @@ internal static class PasswordChangeReplyTests
                 Equal(result, reply.ReadResult(key));
                 if (row[0] == "policy-error")
                 {
-                    KerberosErrorMessage error = reply.Error;
+                    var error = reply.Error;
                     var missing = reply with { Error = error with { Data = null } };
                     var truncated = reply with { Error = error with { Data = [0] } };
                     Throws<FormatException>(() => missing.ReadResult());
@@ -70,7 +70,7 @@ internal static class PasswordChangeReplyTests
                 }
             }
 
-            string message = row[0] switch
+            var message = row[0] switch
             {
                 "private" => "ok",
                 "private-empty" => "",

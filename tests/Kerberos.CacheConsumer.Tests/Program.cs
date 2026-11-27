@@ -14,16 +14,16 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
 static void CheckFilePath()
 {
     // FILE v4 with an empty header and the default principal user@EX.TEST.
-    byte[] bytes = Convert.FromHexString("0504000000000001000000010000000745582e544553540000000475736572");
+    var bytes = Convert.FromHexString("0504000000000001000000010000000745582e544553540000000475736572");
     var decoded = CredentialCache.Decode(bytes);
     Check(decoded.Path == string.Empty);
 
-    DirectoryInfo directory = Directory.CreateTempSubdirectory("kerberos-cache-consumer-");
+    var directory = Directory.CreateTempSubdirectory("kerberos-cache-consumer-");
     try
     {
-        string path = Path.Combine(directory.FullName, ".", "credentials");
+        var path = Path.Combine(directory.FullName, ".", "credentials");
         File.WriteAllBytes(path, bytes);
-        CredentialCache loaded = CredentialCache.Load(path);
+        var loaded = CredentialCache.Load(path);
         Check(loaded.Path == string.Empty && loaded.DefaultPrincipal.Realm == "EX.TEST");
         loaded.Path = "caller-supplied";
         Check(loaded.Path == "caller-supplied" && CredentialCache.Load(path).Path == string.Empty);
@@ -53,27 +53,27 @@ static void CheckMetadata()
 
 static async Task CheckClientCacheAsync(string endpoint)
 {
-    string realm = Setting("KERBEROS_TEST_REALM");
-    string firstService = Setting("KERBEROS_TEST_SERVICE");
-    string secondService = Setting("KERBEROS_TEST_CACHE_SECOND_SERVICE");
+    var realm = Setting("KERBEROS_TEST_REALM");
+    var firstService = Setting("KERBEROS_TEST_SERVICE");
+    var secondService = Setting("KERBEROS_TEST_CACHE_SECOND_SERVICE");
     var configuration = new KerberosConfiguration
     {
-        Defaults = new() { DefaultRealm = realm, UdpPreferenceLimit = 1 },
-        Realms = [new(realm) { Kdcs = [endpoint] }]
+        Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 },
+        Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
     };
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     var clock = new TestClock();
     await using var client = KerberosClient.WithPassword(Setting("KERBEROS_TEST_USERNAME"), realm,
-        Setting("KERBEROS_TEST_PASSWORD"), configuration, new() { AutoRenewTickets = false, TimeProvider = clock });
+        Setting("KERBEROS_TEST_PASSWORD"), configuration, new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock });
 
     await client.LoginAsync(deadline.Token);
-    KerberosTicketTimes? session = client.GetSessionTimes(realm);
+    var session = client.GetSessionTimes(realm);
     Check(session is not null && client.GetServiceCacheMetadata().Entries.Count == 0);
 
-    KerberosServiceTicket second = await client.GetServiceTicketAsync(secondService, deadline.Token);
-    KerberosServiceTicket first = await client.GetServiceTicketAsync(firstService, deadline.Token);
-    string firstKey = first.Ticket.Service.ToString();
-    string secondKey = second.Ticket.Service.ToString();
+    var second = await client.GetServiceTicketAsync(secondService, deadline.Token);
+    var first = await client.GetServiceTicketAsync(firstService, deadline.Token);
+    var firstKey = first.Ticket.Service.ToString();
+    var secondKey = second.Ticket.Service.ToString();
     Check(firstKey != secondKey);
 
     var snapshot = client.GetServiceCacheMetadata();
@@ -114,8 +114,7 @@ static async Task CheckClientCacheAsync(string endpoint)
     catch (ObjectDisposedException) { return; }
     throw new InvalidOperationException("Clearing a disposed client's cache should fail.");
 
-    static KerberosServiceCacheEntry Metadata(KerberosServiceTicket ticket) => new(ticket.Ticket.Service.ToString(),
-        ticket.AuthTime, ticket.HasStartTime ? ticket.StartTime : default, ticket.EndTime, ticket.RenewUntil);
+    static KerberosServiceCacheEntry Metadata(KerberosServiceTicket ticket) => new KerberosServiceCacheEntry(ticket.Ticket.Service.ToString(), ticket.AuthTime, ticket.HasStartTime ? ticket.StartTime : default, ticket.EndTime, ticket.RenewUntil);
 }
 
 static string Setting(string name) => Environment.GetEnvironmentVariable(name)

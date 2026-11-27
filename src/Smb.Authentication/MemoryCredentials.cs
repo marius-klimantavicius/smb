@@ -1,11 +1,10 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 
 namespace Smb.Authentication;
 
 public sealed class MemoryCredentials : ICredentialLookup
 {
-    private readonly ConcurrentDictionary<(string Domain, string User), byte[]> keys = new();
+    private readonly ConcurrentDictionary<(string Domain, string User), byte[]> keys = new ConcurrentDictionary<(string Domain, string User), byte[]>();
 
     public void Add(string domain, string user, string password)
     {
@@ -30,7 +29,7 @@ public sealed class MemoryCredentials : ICredentialLookup
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!keys.TryGetValue((domain, user), out byte[]? storedKey))
+        if (!keys.TryGetValue((domain, user), out var storedKey))
             return ValueTask.FromResult<ReadOnlyMemory<byte>?>(null);
         return ValueTask.FromResult<ReadOnlyMemory<byte>?>(new ReadOnlyMemory<byte>(storedKey.ToArray()));
     }

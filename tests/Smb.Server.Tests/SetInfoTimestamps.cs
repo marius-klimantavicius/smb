@@ -5,7 +5,6 @@ using Smb.Authentication;
 using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
-using static Smb.Wire.FileSystemInformation;
 using static Smb.Wire.WireConstants;
 using FileInfo = Smb.Server.Vfs.FileInfo;
 using SetInfoRequest = Smb.Server.Vfs.SetInfoRequest;
@@ -16,8 +15,8 @@ internal static class SetInfoTimestamps
     {
         using var scratch = new Scratch();
         const string name = "timestamps";
-        string path = Path.Combine(scratch.Path, name);
-        string expectedPath = Path.Combine(scratch.Path, "expected");
+        var path = Path.Combine(scratch.Path, name);
+        var expectedPath = Path.Combine(scratch.Path, "expected");
         File.WriteAllBytes(path, []);
         File.WriteAllBytes(expectedPath, []);
         var backend = new RecordingBackend(new LocalBackend(scratch.Path));
@@ -25,7 +24,7 @@ internal static class SetInfoTimestamps
         accounts.Add("TEST", "alice", "secret");
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
             RequireSigning = true
@@ -38,7 +37,7 @@ internal static class SetInfoTimestamps
         var id = new WireId((await client.CreateAsync(name, FileOpen)).Body[64..80]);
 
         var preEpoch = new DateTime(1965, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(1_234_567);
-        foreach (DateTime timestamp in new[]
+        foreach (var timestamp in new[]
         {
             new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(1_234_567),
             preEpoch,
@@ -48,11 +47,11 @@ internal static class SetInfoTimestamps
             new DateTime(2500, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks(1_234_567)
         })
         {
-            string label = $"{timestamp:O}";
-            ulong filetime = (ulong)timestamp.ToFileTimeUtc();
+            var label = $"{timestamp:O}";
+            var filetime = (ulong)timestamp.ToFileTimeUtc();
             var callbackTime = new FiletimeTimestamp(new DateTimeOffset(timestamp).ToUnixTimeSeconds(),
                 (int)(timestamp.Ticks % TimeSpan.TicksPerSecond) * 100);
-            var request = await SetBasicInfoAsync(new()
+            var request = await SetBasicInfoAsync(new FileBasicInformation
             {
                 CreationTime = filetime, LastAccessTime = filetime, LastWriteTime = filetime, ChangeTime = filetime
             }, label);
@@ -63,23 +62,23 @@ internal static class SetInfoTimestamps
 
             // Calibrate the filesystem's range for the boundary dates with an independent file.
             File.SetLastWriteTimeUtc(expectedPath, timestamp);
-            DateTime expected = timestamp == preEpoch ? preEpoch : File.GetLastWriteTimeUtc(expectedPath);
-            DateTime actual = File.GetLastWriteTimeUtc(path);
+            var expected = timestamp == preEpoch ? preEpoch : File.GetLastWriteTimeUtc(expectedPath);
+            var actual = File.GetLastWriteTimeUtc(path);
             Verify(actual == expected, label, $"local mtime expected {expected:O}, got {actual:O}");
-            ulong expectedFiletime = (ulong)expected.ToFileTimeUtc();
+            var expectedFiletime = (ulong)expected.ToFileTimeUtc();
             var response = new FileBasicInformation();
             response.Parse((await client.QueryInfoAsync(id, InfoFile, FileBasicInfoClass, 40)).Body[8..]);
             Verify(response.CreationTime == expectedFiletime && response.LastAccessTime == expectedFiletime &&
                 response.LastWriteTime == expectedFiletime, label, "disk QUERY_INFO timestamp values");
         }
 
-        DateTime previous = File.GetLastWriteTimeUtc(path);
-        var omitted = await SetBasicInfoAsync(new() { LastAccessTime = ulong.MaxValue, ChangeTime = ulong.MaxValue - 1 }, "omit");
+        var previous = File.GetLastWriteTimeUtc(path);
+        var omitted = await SetBasicInfoAsync(new FileBasicInformation { LastAccessTime = ulong.MaxValue, ChangeTime = ulong.MaxValue - 1 }, "omit");
         Verify(omitted.CreationTimestamp is null && omitted.LastAccessTimestamp is null &&
             omitted.LastWriteTimestamp is null && omitted.ChangeTimestamp is null && File.GetLastWriteTimeUtc(path) == previous,
             "omit", "omitted fields preserve mtime");
 
-        var mixed = await SetBasicInfoAsync(new() { CreationTime = 1, ChangeTime = long.MaxValue }, "mixed");
+        var mixed = await SetBasicInfoAsync(new FileBasicInformation { CreationTime = 1, ChangeTime = long.MaxValue }, "mixed");
         Verify(mixed.CreationTimestamp == new FiletimeTimestamp(-11_644_473_600, 100) &&
             mixed.CreationTime == DateTimeOffset.FromFileTime(1) && mixed.LastAccessTimestamp is null &&
             mixed.LastWriteTimestamp is null && mixed.ChangeTimestamp.HasValue && mixed.ChangeTime is null,

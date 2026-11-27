@@ -23,9 +23,9 @@ public sealed record ActiveDirectoryCredentials
 public sealed class KerberosCredentials : IKerberosIdentity
 {
     public const string ActiveDirectoryAttribute = "gokrb5AttributeKeyADCredentials";
-    private Dictionary<string, GoCredentialAttribute> goAttributes = new(StringComparer.Ordinal);
-    private Dictionary<string, JsonElement> attributes = new(StringComparer.Ordinal);
-    private Dictionary<string, bool> authorization = new(StringComparer.Ordinal);
+    private Dictionary<string, GoCredentialAttribute> goAttributes = new Dictionary<string, GoCredentialAttribute>(StringComparer.Ordinal);
+    private Dictionary<string, JsonElement> attributes = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+    private Dictionary<string, bool> authorization = new Dictionary<string, bool>(StringComparer.Ordinal);
     private DateTimeOffset authTime;
     private DateTimeOffset validUntil;
     private Keytab? keytab;
@@ -49,7 +49,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
         Realm = realm;
         Principal = principal;
         SessionIdText = sessionIdText;
-        SessionId = Guid.TryParse(sessionIdText, out Guid sessionId) ? sessionId : Guid.Empty;
+        SessionId = Guid.TryParse(sessionIdText, out var sessionId) ? sessionId : Guid.Empty;
         HasAttributeMap = hasAttributeMap;
         HasGroupMembershipMap = hasGroupMembershipMap;
     }
@@ -127,7 +127,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
         ArgumentNullException.ThrowIfNull(value);
         if (name == ActiveDirectoryAttribute)
             throw new ArgumentException("Use ApplyActiveDirectory for the AD identity attribute.", nameof(name));
-        (GoCredentialAttribute snapshot, JsonElement projection) = GoCredentialGob.SnapshotAttribute(value);
+        (var snapshot, var projection) = GoCredentialGob.SnapshotAttribute(value);
         attributes[name] = projection;
         goAttributes[name] = snapshot;
         HasAttributeMap = true;
@@ -136,12 +136,12 @@ public sealed class KerberosCredentials : IKerberosIdentity
     /// <summary>Replaces the attributes map. Passing null represents a nil map in snapshots.</summary>
     public void SetAttributes(IReadOnlyDictionary<string, JsonElement>? values)
     {
-        KeyValuePair<string, JsonElement>[] snapshot = values?
+        var snapshot = values?
             .Select(pair => new KeyValuePair<string, JsonElement>(pair.Key, pair.Value.Clone())).ToArray() ?? [];
         attributes.Clear();
         goAttributes.Clear();
         HasAttributeMap = values is not null;
-        foreach ((string name, JsonElement value) in snapshot)
+        foreach ((var name, var value) in snapshot)
             attributes[name] = value;
     }
 
@@ -184,12 +184,12 @@ public sealed class KerberosCredentials : IKerberosIdentity
             DisplayName = logon.FullName;
         if (logon.EffectiveName.Length != 0)
             Username = logon.EffectiveName;
-        foreach (string sid in logon.GroupMembershipSIDs)
+        foreach (var sid in logon.GroupMembershipSIDs)
             AddAuthorizationAttribute(sid);
     }
 
     public ActiveDirectoryCredentials? GetActiveDirectory()
-        => attributes.TryGetValue(ActiveDirectoryAttribute, out JsonElement value) ? value.Deserialize<ActiveDirectoryCredentials>() : null;
+        => attributes.TryGetValue(ActiveDirectoryAttribute, out var value) ? value.Deserialize<ActiveDirectoryCredentials>() : null;
 
     public byte[] EncodeGoGob() => GoCredentialGob.Encode(this);
 
@@ -198,7 +198,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
     /// <inheritdoc />
     public void LoadGoGob(ReadOnlyMemory<byte> encoded)
     {
-        KerberosCredentials snapshot = DecodeGoGob(encoded);
+        var snapshot = DecodeGoGob(encoded);
         Username = snapshot.Username;
         DisplayName = snapshot.DisplayName;
         Realm = snapshot.Realm;
@@ -227,7 +227,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
 
     public static KerberosCredentials Decode(ReadOnlySpan<byte> encoded)
     {
-        CredentialSnapshot snapshot = JsonSerializer.Deserialize<CredentialSnapshot>(encoded)
+        var snapshot = JsonSerializer.Deserialize<CredentialSnapshot>(encoded)
             ?? throw new FormatException("Kerberos credentials payload is empty.");
         var credentials = new KerberosCredentials(new PrincipalName(snapshot.PrincipalType, snapshot.PrincipalComponents),
             snapshot.Realm, snapshot.SessionIdText ?? FormatSessionId(snapshot.SessionId),
@@ -244,7 +244,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
             RestoreGoTime(snapshot.GoValidUntil, snapshot.ValidUntil));
         credentials.SetAttributes(snapshot.Attributes);
         if (snapshot.Authorization is { } groups)
-            foreach ((string key, bool value) in groups)
+            foreach ((var key, var value) in groups)
                 credentials.authorization[key] = value;
         return credentials;
     }
@@ -267,7 +267,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
     {
         if (payload is not { } bytes)
             return null;
-        GoCredentialTime exact = GoCredentialGob.DecodeIdentityTime(bytes);
+        var exact = GoCredentialGob.DecodeIdentityTime(bytes);
         return exact.Timestamp is { } projected && projected.EqualsExact(time) ? exact : null;
     }
 

@@ -13,7 +13,7 @@ using static Smb.Wire.WireConstants;
 
 internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = null) : IAsyncDisposable
 {
-    private readonly CancellationTokenSource timeout = new(lifetime ?? TimeSpan.FromSeconds(8));
+    private readonly CancellationTokenSource timeout = new CancellationTokenSource(lifetime ?? TimeSpan.FromSeconds(8));
     private ulong messageId;
 
     public ulong SessionId { get; set; }
@@ -59,8 +59,8 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public Task SendMultiProtocolNegotiateAsync(string dialects)
     {
-        byte[] offers = Encoding.ASCII.GetBytes(dialects);
-        byte[] packet = new byte[35 + offers.Length];
+        var offers = Encoding.ASCII.GetBytes(dialects);
+        var packet = new byte[35 + offers.Length];
         WriteUInt32LittleEndian(packet, 0x424d53ff);
         packet[4] = 0x72;
         WriteUInt16LittleEndian(packet.AsSpan(33), (ushort)offers.Length);
@@ -77,17 +77,17 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public static byte[] NegotiateBody(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities,
         SmbCipherAlgorithm? cipher = null)
     {
-        int offersEnd = 36 + 2 * dialects.Length;
-        int preauthOffset = (offersEnd + 7) & ~7;
-        int cipherOffset = preauthOffset + 16;
-        bool smb311 = dialects.Contains(DialectSMB311);
-        byte[] body = new byte[smb311 ? (cipher is null ? preauthOffset + 14 : cipherOffset + 12) : offersEnd];
+        var offersEnd = 36 + 2 * dialects.Length;
+        var preauthOffset = (offersEnd + 7) & ~7;
+        var cipherOffset = preauthOffset + 16;
+        var smb311 = dialects.Contains(DialectSMB311);
+        var body = new byte[smb311 ? (cipher is null ? preauthOffset + 14 : cipherOffset + 12) : offersEnd];
         WriteUInt16LittleEndian(body, 36);
         WriteUInt16LittleEndian(body.AsSpan(2), (ushort)dialects.Length);
         WriteUInt16LittleEndian(body.AsSpan(4), securityMode);
         WriteUInt32LittleEndian(body.AsSpan(8), capabilities);
         ((ReadOnlySpan<byte>)clientGuid).CopyTo(body.AsSpan(12));
-        for (int index = 0; index < dialects.Length; index++)
+        for (var index = 0; index < dialects.Length; index++)
             WriteUInt16LittleEndian(body.AsSpan(36 + 2 * index), dialects[index]);
         if (smb311)
         {
@@ -117,7 +117,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] SetupBody(ReadOnlySpan<byte> token, byte securityMode = 0)
     {
-        byte[] body = new byte[24 + token.Length];
+        var body = new byte[24 + token.Length];
         WriteUInt16LittleEndian(body, 25);
         body[3] = securityMode;
         WriteUInt16LittleEndian(body.AsSpan(12), HeaderSize + 24);
@@ -140,8 +140,8 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] TreeConnectBody(string share)
     {
-        byte[] path = Utf16ToBytes($@"\\server\{share}");
-        byte[] body = new byte[8 + path.Length];
+        var path = Utf16ToBytes($@"\\server\{share}");
+        var body = new byte[8 + path.Length];
         WriteUInt16LittleEndian(body, 9);
         WriteUInt16LittleEndian(body.AsSpan(4), HeaderSize + 8);
         WriteUInt16LittleEndian(body.AsSpan(6), (ushort)path.Length);
@@ -158,8 +158,8 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] CreateBody(string path, uint disposition, uint options = 0, byte requestedOplock = 0)
     {
-        byte[] name = Utf16ToBytes(path);
-        byte[] body = new byte[Math.Max(57, 56 + name.Length)];
+        var name = Utf16ToBytes(path);
+        var body = new byte[Math.Max(57, 56 + name.Length)];
         WriteUInt16LittleEndian(body, 57);
         body[3] = requestedOplock;
         WriteUInt32LittleEndian(body.AsSpan(36), disposition);
@@ -175,7 +175,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] SharedFileCreateBody(string path, uint disposition, byte requestedOplock)
     {
-        byte[] body = CreateBody(path, disposition, requestedOplock: requestedOplock);
+        var body = CreateBody(path, disposition, requestedOplock: requestedOplock);
         WriteUInt32LittleEndian(body.AsSpan(24), 3); // FILE_READ_DATA | FILE_WRITE_DATA
         WriteUInt32LittleEndian(body.AsSpan(32), 3); // FILE_SHARE_READ | FILE_SHARE_WRITE
         return body;
@@ -183,7 +183,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] ReadBody(WireId fileId, uint length, ulong offset = 0)
     {
-        byte[] body = new byte[49];
+        var body = new byte[49];
         WriteUInt16LittleEndian(body, 49);
         WriteUInt32LittleEndian(body.AsSpan(4), length);
         WriteUInt64LittleEndian(body.AsSpan(8), offset);
@@ -196,7 +196,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] WriteBody(WireId fileId, byte[] data, ulong offset = 0)
     {
-        byte[] body = new byte[48 + data.Length];
+        var body = new byte[48 + data.Length];
         WriteUInt16LittleEndian(body, 49);
         WriteUInt16LittleEndian(body.AsSpan(2), HeaderSize + 48);
         WriteUInt32LittleEndian(body.AsSpan(4), (uint)data.Length);
@@ -211,7 +211,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] CloseBody(WireId fileId)
     {
-        byte[] body = new byte[24];
+        var body = new byte[24];
         WriteUInt16LittleEndian(body, 24);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
         return body;
@@ -222,7 +222,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] OplockAcknowledgmentBody(WireId fileId)
     {
-        byte[] body = new byte[24];
+        var body = new byte[24];
         WriteUInt16LittleEndian(body, 24);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
         return body;
@@ -239,8 +239,8 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public static byte[] DirectoryBody(WireId fileId, string pattern, byte flags, uint outputLength,
         byte infoClass, bool omitEmptyBuffer = false)
     {
-        byte[] name = Utf16ToBytes(pattern);
-        byte[] body = new byte[32 + (omitEmptyBuffer ? name.Length : Math.Max(1, name.Length))];
+        var name = Utf16ToBytes(pattern);
+        var body = new byte[32 + (omitEmptyBuffer ? name.Length : Math.Max(1, name.Length))];
         WriteUInt16LittleEndian(body, 33);
         body[2] = infoClass;
         body[3] = flags;
@@ -258,7 +258,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public Task<Reply> QueryInfoAsync(WireId fileId, byte infoType, byte infoClass, uint outputLength,
         uint expectedStatus = StatusSuccess, byte[]? input = null)
     {
-        byte[] body = new byte[40 + Math.Max(1, input?.Length ?? 0)];
+        var body = new byte[40 + Math.Max(1, input?.Length ?? 0)];
         WriteUInt16LittleEndian(body, 41);
         body[2] = infoType;
         body[3] = infoClass;
@@ -276,7 +276,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public Task<Reply> SetInfoAsync(WireId fileId, byte infoClass, byte[] data, byte infoType = InfoFile,
         uint expectedStatus = StatusSuccess)
     {
-        byte[] body = new byte[32 + data.Length];
+        var body = new byte[32 + data.Length];
         WriteUInt16LittleEndian(body, 33);
         body[2] = infoType;
         body[3] = infoClass;
@@ -292,11 +292,11 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public Task<Reply> LockAsync(WireId fileId, uint expectedStatus, params (ulong Offset, ulong Length, uint Flags)[] ranges)
     {
-        byte[] body = new byte[24 + 24 * ranges.Length];
+        var body = new byte[24 + 24 * ranges.Length];
         WriteUInt16LittleEndian(body, 48);
         WriteUInt16LittleEndian(body.AsSpan(2), (ushort)ranges.Length);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
-        for (int i = 0; i < ranges.Length; i++)
+        for (var i = 0; i < ranges.Length; i++)
         {
             var element = body.AsSpan(24 + 24 * i);
             WriteUInt64LittleEndian(element, ranges[i].Offset);
@@ -309,7 +309,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public Task<Reply> NotifyAsync(WireId fileId, ChangeNotifyFilter filter = ChangeNotifyFilter.FileName,
         uint maximumLength = 4096, bool signed = true, ushort creditCharge = 1)
     {
-        byte[] body = new byte[32];
+        var body = new byte[32];
         WriteUInt16LittleEndian(body, 32);
         WriteUInt32LittleEndian(body.AsSpan(4), maximumLength);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
@@ -319,7 +319,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public Task CancelAsync(Header request, bool asynchronous = true)
     {
-        byte[] command = Build(CmdCancel, [4, 0, 0, 0], asynchronous ? FlagAsyncCommand : 0, request.MessageId);
+        var command = Build(CmdCancel, [4, 0, 0, 0], asynchronous ? FlagAsyncCommand : 0, request.MessageId);
         WriteUInt16LittleEndian(command.AsSpan(14), 0);
         if (asynchronous)
             WriteUInt64LittleEndian(command.AsSpan(32), request.AsyncId);
@@ -332,7 +332,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         uint expectedStatus = StatusSuccess, uint maximumOutput = 4096)
     {
         data ??= [];
-        byte[] body = new byte[Math.Max(57, 56 + data.Length)];
+        var body = new byte[Math.Max(57, 56 + data.Length)];
         WriteUInt16LittleEndian(body, 57);
         WriteUInt32LittleEndian(body.AsSpan(4), code);
         ((ReadOnlySpan<byte>)fileId).CopyTo(body.AsSpan(8));
@@ -349,9 +349,9 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
 
     public static byte[] Compound(byte[] first, byte[] second)
     {
-        int aligned = (first.Length + 7) & ~7;
+        var aligned = (first.Length + 7) & ~7;
         WriteUInt32LittleEndian(first.AsSpan(20), (uint)aligned);
-        byte[] packet = new byte[aligned + second.Length];
+        var packet = new byte[aligned + second.Length];
         first.CopyTo(packet, 0);
         second.CopyTo(packet, aligned);
         return packet;
@@ -366,7 +366,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         header.TreeId = TreeId;
         header.Credit = 1;
         header.CreditCharge = creditCharge;
-        byte[] packet = new byte[HeaderSize + body.Length];
+        var packet = new byte[HeaderSize + body.Length];
         header.EncodeAt(packet);
         body.CopyTo(packet.AsSpan(HeaderSize));
         return packet;
@@ -375,7 +375,7 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     public async Task<Reply> SendAsync(ushort command, byte[] body, bool signed = true,
         uint expectedStatus = StatusSuccess, ushort creditCharge = 0)
     {
-        byte[] packet = Build(command, body, creditCharge: creditCharge);
+        var packet = Build(command, body, creditCharge: creditCharge);
         if (signed && Signer is not null)
             Signer.SignClient(packet);
         await WritePacketAsync(packet);

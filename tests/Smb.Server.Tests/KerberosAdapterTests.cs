@@ -18,20 +18,20 @@ internal static class KerberosAdapterTests
             ?? throw new InvalidOperationException("Missing Go Kerberos fixture.");
         try
         {
-            Keytab keytab = Keytab.Decode(fixture.Keytab);
+            var keytab = Keytab.Decode(fixture.Keytab);
             var clock = new TestClock(fixture.Now);
             var options = new KerberosServiceOptions { TimeProvider = clock };
-            AuthenticatorFactory adapter = KerberosAuthentication.CreateFactory(keytab, options);
+            var adapter = KerberosAuthentication.CreateFactory(keytab, options);
             await CheckAdapterRejectionsAsync(keytab, options, fixture);
             using var scratch = new Scratch();
             await using var server = new SmbServer(new SmbServerOptions
             {
-                EndPoint = new(IPAddress.Loopback, 0),
+                EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
                 Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
                 Authentication = KerberosAuthentication.CreateFactory(keytab, options),
                 RequireSigning = true
             });
-            Task listener = server.ListenAndServeAsync();
+            var listener = server.ListenAndServeAsync();
             try
             {
                 foreach (var exchange in fixture.Exchanges)
@@ -63,7 +63,7 @@ internal static class KerberosAdapterTests
 
     private static async Task CheckAdapterAsync(AuthenticatorFactory factory, GoExchange exchange)
     {
-        AcceptResult result = await factory().AcceptAsync(exchange.Token);
+        var result = await factory().AcceptAsync(exchange.Token);
         try
         {
             Check(result.Identity is { } identity && identity.Username == exchange.Username && identity.Domain == exchange.Realm,
@@ -92,7 +92,7 @@ internal static class KerberosAdapterTests
         Check(offset == HeaderSize + 8 && offset + length == setup.Packet.Length, exchange.Name);
         CheckResponse(setup.Packet.AsMemory(offset, length), exchange);
 
-        byte[] signingKey = SmbKeyDerivation.DeriveSigningKey(exchange.SessionKey);
+        var signingKey = SmbKeyDerivation.DeriveSigningKey(exchange.SessionKey);
         try { peer.Signer = new SmbSigner(signingKey); }
         finally { CryptographicOperations.ZeroMemory(signingKey); }
         var tree = await peer.TreeConnectAsync("share");
@@ -112,7 +112,7 @@ internal static class KerberosAdapterTests
     {
         try
         {
-            KerberosAcceptance accepted = service.Accept(token);
+            var accepted = service.Accept(token);
             CryptographicOperations.ZeroMemory(accepted.SessionKey);
         }
         catch (KerberosException ex) when (ex.Code == error)
@@ -156,18 +156,18 @@ internal static class KerberosAdapterTests
         using var scratch = new Scratch();
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = KerberosAuthentication.CreateFactory(keytab),
             RequireSigning = true
         });
-        Task listener = server.ListenAndServeAsync();
+        var listener = server.ListenAndServeAsync();
         try
         {
-            KerberosServiceTicket ticket = await client.GetServiceTicketAsync(service, deadline.Token);
+            var ticket = await client.GetServiceTicketAsync(service, deadline.Token);
             try
             {
-                foreach (bool useSubkey in new[] { false, true })
+                foreach (var useSubkey in new[] { false, true })
                 {
                     var context = await client.CreateSpnegoTokenAsync(service,
                         GssContextFlags.Mutual | GssContextFlags.Integrity | GssContextFlags.Confidentiality,
@@ -205,7 +205,7 @@ internal static class KerberosAdapterTests
         var reply = KerberosMechanismToken.Decode(response.ResponseToken!).Reply
             ?? throw new InvalidOperationException("Expected Kerberos AP-REP.");
         Check(reply.Version == KerberosIana.PVNO && reply.EncryptedPart.Type == ticketKey.Type, name);
-        byte[] plain = KerberosCryptography.Decrypt(reply.EncryptedPart, ticketKey, KerberosIana.KeyUsage.AP_REP_ENCPART);
+        var plain = KerberosCryptography.Decrypt(reply.EncryptedPart, ticketKey, KerberosIana.KeyUsage.AP_REP_ENCPART);
         try
         {
             var part = ApplicationReplyPart.Decode(plain);
@@ -216,7 +216,7 @@ internal static class KerberosAdapterTests
                     part.ClientMicroseconds == context.Authenticator.Microseconds &&
                     part.SequenceNumber.HasValue && key.Type == ticketKey.Type, name);
                 Check(!CryptographicOperations.FixedTimeEquals(key.Value, context.SessionKey.Value), name);
-                byte[] signingKey = SmbKeyDerivation.DeriveSigningKey(key.Value.AsSpan(0, 16));
+                var signingKey = SmbKeyDerivation.DeriveSigningKey(key.Value.AsSpan(0, 16));
                 try { return new SmbSigner(signingKey); }
                 finally { CryptographicOperations.ZeroMemory(signingKey); }
             }
@@ -231,7 +231,7 @@ internal static class KerberosAdapterTests
         var (client, keytab, service, username) = CreateLiveFixture();
         await using var clientLifetime = client;
         var first = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
-        AcceptResult accepted = await KerberosAuthentication.CreateFactory(keytab)().AcceptAsync(first.Token, deadline.Token);
+        var accepted = await KerberosAuthentication.CreateFactory(keytab)().AcceptAsync(first.Token, deadline.Token);
         try
         {
             if (accepted.Identity?.Username != username || accepted.SessionKey is null ||
@@ -248,7 +248,7 @@ internal static class KerberosAdapterTests
         var second = await client.CreateSpnegoTokenAsync(service, cancellationToken: deadline.Token);
         try
         {
-            await KerberosAuthentication.CreateFactory(keytab, new() { RequireValidPac = true })()
+            await KerberosAuthentication.CreateFactory(keytab, new KerberosServiceOptions { RequireValidPac = true })()
                 .AcceptAsync(second.Token, deadline.Token);
             throw new InvalidOperationException("The explicitly strict SMB PAC policy accepted an invalid PAC.");
         }
@@ -263,29 +263,29 @@ internal static class KerberosAdapterTests
         static string Setting(string name) => Environment.GetEnvironmentVariable(name)
             ?? throw new InvalidOperationException($"Missing Kerberos SMB fixture setting {name}.");
 
-        string realm = Setting("KERBEROS_TEST_REALM");
-        string username = Setting("KERBEROS_TEST_USERNAME");
-        string service = Setting("KERBEROS_TEST_SERVICE");
-        Keytab keytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
-        KerberosConfiguration configuration = new()
+        var realm = Setting("KERBEROS_TEST_REALM");
+        var username = Setting("KERBEROS_TEST_USERNAME");
+        var service = Setting("KERBEROS_TEST_SERVICE");
+        var keytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
+        KerberosConfiguration configuration = new KerberosConfiguration
         {
-            Defaults = new() { DefaultRealm = realm, UdpPreferenceLimit = 1 },
-            Realms = [new(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }]
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 },
+            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }]
         };
-        KerberosClient client = KerberosClient.WithPassword(username, realm, Setting("KERBEROS_TEST_PASSWORD"), configuration);
+        var client = KerberosClient.WithPassword(username, realm, Setting("KERBEROS_TEST_PASSWORD"), configuration);
         return (client, keytab, service, username);
     }
 
     private static async Task CheckAdapterRejectionsAsync(Keytab keytab, KerberosServiceOptions options, GoFixture fixture)
     {
-        IAuthenticator adapter = KerberosAuthentication.CreateFactory(keytab, options)();
+        var adapter = KerberosAuthentication.CreateFactory(keytab, options)();
         await CheckAdapterRejectionAsync(adapter, [0xde, 0xad, 0xbe, 0xef], "garbage token");
         await CheckAdapterRejectionAsync(adapter, [], "empty token");
         await CheckAdapterRejectionAsync(adapter, fixture.NtlmToken, "NTLM SPNEGO token");
 
         // Match the upstream integrity test's change to a wrapped synthetic AP request.
-        GoExchange exchange = fixture.Exchanges[0];
-        byte[] tampered = exchange.Token.ToArray();
+        var exchange = fixture.Exchanges[0];
+        var tampered = exchange.Token.ToArray();
         tampered[^1] ^= 0xff;
         CheckServiceRejection(new KerberosService(keytab, options), tampered, KerberosErrorCode.BadIntegrity);
         await CheckAdapterRejectionAsync(adapter, tampered, "tampered token");
@@ -302,7 +302,7 @@ internal static class KerberosAdapterTests
     {
         try
         {
-            AcceptResult accepted = await adapter.AcceptAsync(token);
+            var accepted = await adapter.AcceptAsync(token);
             if (accepted.SessionKey is not null)
                 CryptographicOperations.ZeroMemory(accepted.SessionKey);
         }

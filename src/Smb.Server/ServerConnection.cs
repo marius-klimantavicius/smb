@@ -27,7 +27,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private byte[]? negotiateHash;
     private readonly List<ResponsePart> parts = [];
     private readonly List<Session> retired = [];
-    private ArrayBufferWriter<byte> output = new();
+    private ArrayBufferWriter<byte> output = new ArrayBufferWriter<byte>();
     private uint creditBalance = 1;
     private ushort negotiateDialect;
     private uint negotiateCapabilities;
@@ -44,7 +44,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         Task<DirectTcpFrame?>? read = null;
         Task? notificationTick = null;
         (int Id, string Message)? transferError = null;
-        bool receivedMessage = false;
+        var receivedMessage = false;
         try
         {
             while (!closing.IsCancellationRequested)
@@ -90,7 +90,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     var payload = frame.Payload;
                     if (payload.IsEmpty)
                         continue;
-                    byte packetType = PeekPacketType(payload);
+                    var packetType = PeekPacketType(payload);
                     if (packetType == 0xff)
                     {
                         if (receivedMessage || payload.Length > MultiProtocolDialectOffset + ushort.MaxValue ||
@@ -147,7 +147,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         if (payload.IsSingleSegment && !encrypted)
             return await HandleAsync(payload.First, null, cancellationToken).ConfigureAwait(false);
 
-        Memory<byte> buffer = frame.GetWritablePayloadMemory();
+        var buffer = frame.GetWritablePayloadMemory();
         try
         {
             if (!encrypted)
@@ -181,7 +181,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private static byte PeekPacketType(ReadOnlySequence<byte> frame)
     {
         var reader = new SequenceReader<byte>(frame);
-        reader.TryPeek(out byte packetType);
+        reader.TryPeek(out var packetType);
         return packetType;
     }
 
@@ -196,7 +196,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         Session? encryptWith = null;
         try
         {
-            int offset = 0;
+            var offset = 0;
             while (offset <= message.Length - HeaderSize)
             {
                 var header = Header.Create(0);
@@ -210,7 +210,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     break;
                 }
 
-                uint next = header.NextCommand;
+                var next = header.NextCommand;
                 if (negotiateDialect == DialectWildcard &&
                     (header.Command != CmdNegotiate || header.MessageId != 1 || next != 0 ||
                     header.SessionId != 0 || header.TreeId != 0 || header.IsResponse))
@@ -221,8 +221,8 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     (header.Command == CmdSessionSetup && negotiateDialect == DialectSMB311)))
                     throw new InvalidDataException("SMB negotiate and SMB 3.1.1 session setup must be standalone.");
                 var command = next == 0 ? message[offset..] : message.Slice(offset, (int)next);
-                bool related = offset != 0 && (header.Flags & FlagRelatedOps) != 0;
-                bool skippedRelated = related && status is not (StatusSuccess or StatusMoreProcessingRequired);
+                var related = offset != 0 && (header.Flags & FlagRelatedOps) != 0;
+                var skippedRelated = related && status is not (StatusSuccess or StatusMoreProcessingRequired);
                 var requestIds = (header.SessionId, header.TreeId);
                 if (related && header.SessionId == ulong.MaxValue)
                     header.SessionId = previousSessionId;
@@ -230,7 +230,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     header.TreeId = previousTreeId;
 
                 var session = sessions.GetValueOrDefault(header.SessionId);
-                bool encrypting = encryptedSession.HasValue || session?.RequireEncryption == true;
+                var encrypting = encryptedSession.HasValue || session?.RequireEncryption == true;
                 if (encryptedSession is ulong encryptedId && header.SessionId != encryptedId)
                     throw new InvalidDataException("SMB transform contains a command for another session.");
                 if (session?.RequireEncryption == true && !encryptedSession.HasValue &&
@@ -239,7 +239,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     server.Trace(TraceEventType.Verbose, 7, "plaintext on encrypted session, dropping");
                     throw new InvalidDataException("Unencrypted SMB command on an encrypted session.");
                 }
-                bool signedRequest = (header.Flags & FlagSigned) != 0;
+                var signedRequest = (header.Flags & FlagSigned) != 0;
                 if ((signedRequest && (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) ||
                     (session is { Identity: not null, RequireSigning: true } && !encrypting && !signedRequest))
                     status = StatusAccessDenied;
@@ -256,7 +256,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 if (related && FileIdOffset(header.Command) is >= 0 and var fileIdOffset &&
                     command.Length >= fileIdOffset + 16)
                 {
-                    byte[] substituted = command.ToArray();
+                    var substituted = command.ToArray();
                     ((ReadOnlySpan<byte>)lastFileId).CopyTo(substituted.AsSpan(fileIdOffset));
                     command = substituted;
                 }
@@ -274,12 +274,12 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
 
                 if (parts.Count > 0)
                 {
-                    int padding = (-output.WrittenCount) & 7;
+                    var padding = (-output.WrittenCount) & 7;
                     output.GetSpan(padding)[..padding].Clear();
                     output.Advance(padding);
                 }
 
-                int start = output.WrittenCount;
+                var start = output.WrittenCount;
                 header.NextCommand = 0;
                 header.Flags |= FlagServerToRedir;
                 if (parts.Count > 0)
@@ -288,7 +288,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 header.Signature = default;
                 header.Append(output);
 
-                ushort grant = GrantCredits(header);
+                var grant = GrantCredits(header);
                 if (status is StatusSuccess or StatusMoreProcessingRequired)
                 {
                     if (header.Command == CmdSessionSetup)
@@ -336,11 +336,11 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
 
             if (parts.Count == 0)
                 return ReadOnlyMemory<byte>.Empty;
-            Memory<byte> packet = MemoryMarshal.AsMemory(output.WrittenMemory);
-            for (int index = 0; index < parts.Count; index++)
+            var packet = MemoryMarshal.AsMemory(output.WrittenMemory);
+            for (var index = 0; index < parts.Count; index++)
             {
                 var part = parts[index];
-                int end = index + 1 < parts.Count ? parts[index + 1].Offset : packet.Length;
+                var end = index + 1 < parts.Count ? parts[index + 1].Offset : packet.Length;
                 var bytes = packet.Span[part.Offset..end];
                 part.Header.NextCommand = index + 1 < parts.Count ? (uint)bytes.Length : 0;
                 if (part.Signer is not null && part.Header.Status != StatusPending)
@@ -392,10 +392,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
 
     private static bool VerifySignature(ReadOnlySpan<byte> command, SmbSigner signer)
     {
-        byte[] scratch = ArrayPool<byte>.Shared.Rent(command.Length);
+        var scratch = ArrayPool<byte>.Shared.Rent(command.Length);
         try
         {
-            Span<byte> copy = scratch.AsSpan(0, command.Length);
+            var copy = scratch.AsSpan(0, command.Length);
             command.CopyTo(copy);
             return signer.Verify(copy);
         }
@@ -434,13 +434,13 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
 
     private ushort GrantCredits(Header request)
     {
-        uint charge = Math.Max(1u, request.CreditCharge);
+        var charge = Math.Max(1u, request.CreditCharge);
         creditBalance -= Math.Min(creditBalance, charge);
         uint requested = request.Credit;
         // Windows initially requests zero and asks for more credits before sending compounds.
         if (request.Command == CmdNegotiate || creditBalance == 0)
             requested = Math.Max(1u, requested);
-        uint grant = Math.Min(options.MaximumCredits - creditBalance, requested);
+        var grant = Math.Min(options.MaximumCredits - creditBalance, requested);
         creditBalance += grant;
         return (ushort)grant;
     }
@@ -478,8 +478,8 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     // Native VFS implementations may forward errno or a Win32 error directly or through IOException.
     private static uint? NativeFileStatus(Exception error)
     {
-        bool windows = OperatingSystem.IsWindows();
-        int code = error switch
+        var windows = OperatingSystem.IsWindows();
+        var code = error switch
         {
             Win32Exception native => native.NativeErrorCode,
             IOException io when !windows => io.HResult,
@@ -523,7 +523,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
             throw new BackendEnumerationException(error);
         }
 
-        bool faulted = false;
+        var faulted = false;
         try
         {
             while (true)

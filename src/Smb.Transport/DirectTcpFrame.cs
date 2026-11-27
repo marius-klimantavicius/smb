@@ -77,7 +77,7 @@ public sealed class DirectTcpFrame : IDisposable
 
     private Memory<byte> GetRentedMemory()
     {
-        int length = (int)_payload.Length;
+        var length = (int)_payload.Length;
         if (_rented is null)
         {
             var buffer = ArrayPool<byte>.Shared.Rent(length);

@@ -17,11 +17,11 @@ public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTran
 
     public async ValueTask<byte[]> ExchangeAsync(string realm, ReadOnlyMemory<byte> request, CancellationToken cancellationToken = default)
     {
-        int udpLimit = configuration.Defaults.UdpPreferenceLimit;
+        var udpLimit = configuration.Defaults.UdpPreferenceLimit;
         if (udpLimit == 1)
             return CheckKdcError(await SendAsync(realm, request, tcp: true, cancellationToken).ConfigureAwait(false));
 
-        bool firstTcp = request.Length > udpLimit;
+        var firstTcp = request.Length > udpLimit;
         try
         {
             return CheckKdcError(await SendAsync(realm, request, firstTcp, cancellationToken).ConfigureAwait(false));
@@ -49,7 +49,7 @@ public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTran
         bool tcp, CancellationToken cancellationToken)
     {
         Exception? error = null;
-        foreach (KerberosEndpoint endpoint in endpoints)
+        foreach (var endpoint in endpoints)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -79,14 +79,14 @@ public sealed class KdcTransport(KerberosConfiguration configuration) : IKdcTran
 
     private static async Task<byte[]> SendUdpAsync(KerberosEndpoint endpoint, ReadOnlyMemory<byte> request, CancellationToken cancellationToken)
     {
-        IPAddress[] addresses = await Dns.GetHostAddressesAsync(endpoint.Host, cancellationToken).ConfigureAwait(false);
-        foreach (IPAddress address in addresses)
+        var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, cancellationToken).ConfigureAwait(false);
+        foreach (var address in addresses)
         {
             using var udp = new UdpClient(address.AddressFamily);
             udp.Connect(address, endpoint.Port);
             await udp.SendAsync(request, cancellationToken).ConfigureAwait(false);
             var reply = new byte[MaximumUdpReplySize];
-            int received = await udp.Client.ReceiveAsync(reply, SocketFlags.None, cancellationToken).ConfigureAwait(false);
+            var received = await udp.Client.ReceiveAsync(reply, SocketFlags.None, cancellationToken).ConfigureAwait(false);
             if (received > 0)
                 return received == reply.Length ? reply : reply[..received];
         }

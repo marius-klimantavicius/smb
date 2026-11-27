@@ -1,5 +1,4 @@
 using static Smb.Client.ClientWire;
-using static Smb.Wire.WireConstants;
 
 namespace Smb.Client;
 
@@ -10,7 +9,7 @@ internal static class ClientErrorWire
 
     internal static byte[] EncodeError(ReadOnlyMemory<byte>? data, byte? contextCount = null)
     {
-        byte[] packet = Request(9, 8 + (data?.Length ?? 1));
+        var packet = Request(9, 8 + (data?.Length ?? 1));
         if (data is { } payload)
         {
             // The reference writes a two-byte size at offset two. The decoder reads ByteCount at offset four.
@@ -25,26 +24,26 @@ internal static class ClientErrorWire
     internal static ClientErrorResponse DecodeError(ReadOnlyMemory<byte> body)
     {
         const string format = "error response";
-        ReadOnlySpan<byte> bytes = body.Span;
+        var bytes = body.Span;
         Check(bytes, 8, 9, format);
-        uint length = U32(bytes[4..]);
+        var length = U32(bytes[4..]);
         if (length > body.Length - 8)
             throw Broken(format);
-        return new(bytes[2], length, body.Slice(8, (int)length));
+        return new ClientErrorResponse(bytes[2], length, body.Slice(8, (int)length));
     }
 
     internal static byte[] EncodeContexts(IReadOnlyList<ClientErrorContext> contexts)
     {
-        int total = 0;
-        foreach (ClientErrorContext context in contexts)
+        var total = 0;
+        foreach (var context in contexts)
             total = checked(Align8(total) + 8 + context.Data.Length);
 
         var bytes = new byte[total];
-        int offset = 0;
-        foreach (ClientErrorContext context in contexts)
+        var offset = 0;
+        foreach (var context in contexts)
         {
             offset = Align8(offset);
-            Span<byte> fields = bytes.AsSpan(offset);
+            var fields = bytes.AsSpan(offset);
             Put32(fields, (uint)context.Data.Length);
             Put32(fields[4..], context.Id);
             context.Data.Span.CopyTo(fields[8..]);
@@ -57,13 +56,13 @@ internal static class ClientErrorWire
     internal static ClientErrorContext DecodeContext(ReadOnlyMemory<byte> bytes)
     {
         const string format = "error context response";
-        ReadOnlySpan<byte> fields = bytes.Span;
+        var fields = bytes.Span;
         ClientMetadataWire.Need(fields, 8, format);
-        uint length = U32(fields);
+        var length = U32(fields);
         if (length > bytes.Length - 8)
             throw Broken(format);
 
-        return new(U32(fields[4..]), bytes.Slice(8, (int)length));
+        return new ClientErrorContext(U32(fields[4..]), bytes.Slice(8, (int)length));
     }
 
     internal static byte[] EncodeRequiredBufferLength(uint size)
@@ -82,8 +81,8 @@ internal static class ClientErrorWire
 
     internal static byte[] EncodeSymbolicLinkError(ushort unparsedPathLength, uint flags, string target, string print)
     {
-        byte[] targetName = Utf16(target);
-        byte[] printName = Utf16(print);
+        var targetName = Utf16(target);
+        var printName = Utf16(print);
         var bytes = new byte[28 + targetName.Length + printName.Length];
         Span<byte> fields = bytes;
         // The reference writes both path strings before writing flags over the first four path bytes.
@@ -107,25 +106,25 @@ internal static class ClientErrorWire
         if (buffer.Length < 28 || U32(buffer[4..]) != SymlinkErrorTag || U32(buffer[8..]) != SymlinkTag)
             throw Broken(format);
 
-        uint totalLength = U32(buffer);
-        ushort reparseLength = U16(buffer[12..]);
+        var totalLength = U32(buffer);
+        var reparseLength = U16(buffer[12..]);
         if (totalLength > buffer.Length - 4 || totalLength < 12 + reparseLength)
             throw Broken(format);
 
-        ClientLinkNames names = ReadLinkNames(buffer[16..], reparseLength, format);
-        return new(totalLength, SymlinkErrorTag, SymlinkTag, reparseLength, U16(buffer[14..]), names);
+        var names = ReadLinkNames(buffer[16..], reparseLength, format);
+        return new ClientSymbolicLinkError(totalLength, SymlinkErrorTag, SymlinkTag, reparseLength, U16(buffer[14..]), names);
     }
 
     internal static ClientLinkNames ReadLinkNames(ReadOnlySpan<byte> fields, int length, string format)
     {
-        ushort targetOffset = U16(fields);
-        ushort targetLength = U16(fields[2..]);
-        ushort printOffset = U16(fields[4..]);
-        ushort printLength = U16(fields[6..]);
+        var targetOffset = U16(fields);
+        var targetLength = U16(fields[2..]);
+        var printOffset = U16(fields[4..]);
+        var printLength = U16(fields[6..]);
         if (((targetOffset | printOffset) & 1) != 0 ||
             length < 12 + targetOffset + targetLength || length < 12 + printOffset + printLength)
             throw Broken(format);
-        return new(targetOffset, targetLength, printOffset, printLength, U32(fields[8..]),
+        return new ClientLinkNames(targetOffset, targetLength, printOffset, printLength, U32(fields[8..]),
             Utf16(fields.Slice(12 + targetOffset, targetLength)), Utf16(fields.Slice(12 + printOffset, printLength)));
     }
 }
@@ -147,7 +146,7 @@ internal readonly record struct ClientSymbolicLinkError(
 {
     internal (string Parsed, string Unparsed) SplitPath(string path)
     {
-        int count = UnparsedPathLength / 2;
+        var count = UnparsedPathLength / 2;
         if (count > path.Length)
             return ("", "");
         return (path[..(path.Length - count)], path[(path.Length - count)..]);

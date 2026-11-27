@@ -7,7 +7,7 @@ internal static class CredentialIdentityTests
     internal static void Run()
     {
         var authTime = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
-        DateTimeOffset expiry = authTime.AddHours(1);
+        var expiry = authTime.AddHours(1);
         var credentials = new KerberosCredentials("fixture/source", "INITIAL.TEST");
         IKerberosIdentity identity = credentials;
         Check(!identity.IsExpired(new FixedTimeProvider(expiry)));
@@ -38,7 +38,7 @@ internal static class CredentialIdentityTests
         CheckIdentity(identity, authTime, expiry);
 
         credentials.WithPassword("source-fixture-password");
-        byte[] gob = identity.EncodeGoGob();
+        var gob = identity.EncodeGoGob();
         Check(gob.AsSpan().IndexOf("source-fixture-password"u8) < 0);
         Check(!KerberosCredentials.DecodeGoGob(gob).HasPassword);
 
@@ -55,7 +55,7 @@ internal static class CredentialIdentityTests
         Check(restored.SessionIdText == identity.SessionIdText && receiver.SessionId == credentials.SessionId);
         CheckIdentity(restored, authTime, expiry);
         Check(!restored.IsAuthorized("old-role") && !restored.Attributes.ContainsKey("old-attribute"));
-        byte[] restoredGob = restored.EncodeGoGob();
+        var restoredGob = restored.EncodeGoGob();
         Check(restoredGob.AsSpan().IndexOf(keytab.Entries[0].Key.Value) < 0);
         Check(!KerberosCredentials.DecodeGoGob(restoredGob).HasKeytab);
 

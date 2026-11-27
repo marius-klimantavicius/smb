@@ -10,7 +10,7 @@ public sealed class NtlmSession : IDisposable
     private readonly byte[] exportedSessionKey;
     private readonly Direction outbound;
     private readonly Direction inbound;
-    private readonly object gate = new();
+    private readonly object gate = new object();
     private bool disposed;
 
     internal NtlmSession(string user, NtlmFlags flags, byte[] exportedSessionKey, NtlmTargetInfo targetInfo,
@@ -91,8 +91,8 @@ public sealed class NtlmSession : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var bytes = new byte[checked(prefix.Length + TagLength + message.Length)];
             prefix.CopyTo(bytes);
-            Span<byte> protectedMessage = bytes.AsSpan(prefix.Length);
-            Span<byte> payload = protectedMessage[TagLength..];
+            var protectedMessage = bytes.AsSpan(prefix.Length);
+            var payload = protectedMessage[TagLength..];
             if ((NegotiatedFlags & NtlmFlags.Seal) != 0)
                 outbound.KeyStream.Xor(message, payload);
             else if ((NegotiatedFlags & NtlmFlags.Sign) != 0)
@@ -121,15 +121,15 @@ public sealed class NtlmSession : IDisposable
             }
 
             var bytes = new byte[checked(prefix.Length + protectedMessage.Length - TagLength)];
-            Span<byte> message = bytes.AsSpan(prefix.Length);
-            ReadOnlySpan<byte> payload = protectedMessage[TagLength..];
+            var message = bytes.AsSpan(prefix.Length);
+            var payload = protectedMessage[TagLength..];
             if ((NegotiatedFlags & NtlmFlags.Seal) != 0)
                 inbound.KeyStream.Xor(payload, message);
             else
                 payload.CopyTo(message);
 
-            ReadOnlySpan<byte> signature = protectedMessage[..TagLength];
-            bool authenticated = (NegotiatedFlags & (NtlmFlags.Sign | NtlmFlags.Seal)) != 0
+            var signature = protectedMessage[..TagLength];
+            var authenticated = (NegotiatedFlags & (NtlmFlags.Sign | NtlmFlags.Seal)) != 0
                 ? VerifyCore(signature, message, ref sequenceNumber)
                 : !signature.ContainsAnyExcept((byte)0);
             if (!authenticated)
@@ -148,7 +148,7 @@ public sealed class NtlmSession : IDisposable
     {
         Span<byte> expected = stackalloc byte[TagLength];
         inbound.Sign(message, ref sequenceNumber, expected);
-        bool matches = CryptographicOperations.FixedTimeEquals(signature, expected);
+        var matches = CryptographicOperations.FixedTimeEquals(signature, expected);
         CryptographicOperations.ZeroMemory(expected);
         if (!matches)
             sequenceNumber = 0;
@@ -176,11 +176,11 @@ public sealed class NtlmSession : IDisposable
         internal Direction(NtlmFlags flags, ReadOnlySpan<byte> key, bool fromClient)
         {
             this.flags = flags;
-            ReadOnlySpan<byte> signingLabel = fromClient
+            var signingLabel = fromClient
                 ? "session key to client-to-server signing key magic constant\0"u8
                 : "session key to server-to-client signing key magic constant\0"u8;
             signingKey = (flags & NtlmFlags.ExtendedSessionSecurity) != 0 ? DeriveKey(key, signingLabel) : [];
-            byte[] sealingKey = MakeSealingKey(flags, key, fromClient);
+            var sealingKey = MakeSealingKey(flags, key, fromClient);
             try
             {
                 KeyStream = new NtlmKeyStream(sealingKey);
@@ -199,10 +199,10 @@ public sealed class NtlmSession : IDisposable
             BinaryPrimitives.WriteUInt32LittleEndian(signature, 1);
             if ((flags & NtlmFlags.ExtendedSessionSecurity) != 0)
             {
-                Span<byte> checksum = signature[4..12];
-                Span<byte> sequence = signature[12..16];
+                var checksum = signature[4..12];
+                var sequence = signature[12..16];
                 BinaryPrimitives.WriteUInt32LittleEndian(sequence, sequenceNumber);
-                byte[] hmac = NtlmCrypto.HmacMd5(signingKey, sequence, message);
+                var hmac = NtlmCrypto.HmacMd5(signingKey, sequence, message);
                 hmac.AsSpan(0, checksum.Length).CopyTo(checksum);
                 CryptographicOperations.ZeroMemory(hmac);
                 if ((flags & NtlmFlags.KeyExchange) != 0)
@@ -213,7 +213,7 @@ public sealed class NtlmSession : IDisposable
             {
                 BinaryPrimitives.WriteUInt32LittleEndian(signature[8..], Crc32(message));
                 KeyStream.Xor(signature[4..16], signature[4..16]);
-                uint sequence = BinaryPrimitives.ReadUInt32LittleEndian(signature[12..]);
+                var sequence = BinaryPrimitives.ReadUInt32LittleEndian(signature[12..]);
                 BinaryPrimitives.WriteUInt32LittleEndian(signature[12..], sequence ^ sequenceNumber);
                 signature[4..8].Clear();
                 if ((flags & NtlmFlags.Datagram) == 0)
@@ -223,11 +223,11 @@ public sealed class NtlmSession : IDisposable
 
         private static uint Crc32(ReadOnlySpan<byte> bytes)
         {
-            uint crc = uint.MaxValue;
-            foreach (byte value in bytes)
+            var crc = uint.MaxValue;
+            foreach (var value in bytes)
             {
                 crc ^= value;
-                for (int bit = 0; bit < 8; bit++)
+                for (var bit = 0; bit < 8; bit++)
                     crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xEDB88320;
             }
             return ~crc;
@@ -235,11 +235,11 @@ public sealed class NtlmSession : IDisposable
 
         private static byte[] MakeSealingKey(NtlmFlags flags, ReadOnlySpan<byte> key, bool fromClient)
         {
-            bool negotiate56 = (flags & NtlmFlags.Negotiate56) != 0;
+            var negotiate56 = (flags & NtlmFlags.Negotiate56) != 0;
             if ((flags & NtlmFlags.ExtendedSessionSecurity) != 0)
             {
-                int length = (flags & NtlmFlags.Negotiate128) != 0 ? 16 : negotiate56 ? 7 : 5;
-                ReadOnlySpan<byte> label = fromClient
+                var length = (flags & NtlmFlags.Negotiate128) != 0 ? 16 : negotiate56 ? 7 : 5;
+                var label = fromClient
                     ? "session key to client-to-server sealing key magic constant\0"u8
                     : "session key to server-to-client sealing key magic constant\0"u8;
                 return DeriveKey(key[..length], label);

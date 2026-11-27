@@ -15,12 +15,12 @@ static async Task CheckConfiguredHostsAsync()
     var last = new KerberosRealmConfiguration("DUP.TEST") { Kdcs = kdcs, PasswordServers = ["ignored-password.test"] };
     var configuration = new KerberosConfiguration
     {
-        Defaults = new() { DefaultRealm = "DUP.TEST" },
-        Realms = [first, last, new("dup.test") { Kdcs = ["case-sensitive.test"] }]
+        Defaults = new KerberosLibraryDefaults { DefaultRealm = "DUP.TEST" },
+        Realms = [first, last, new KerberosRealmConfiguration("dup.test") { Kdcs = ["case-sensitive.test"] }]
     };
 
-    IReadOnlyList<string> kdcHosts = await configuration.GetKdcHostsAsync(null, tcp: true);
-    IReadOnlyList<string> passwordHosts = await configuration.GetPasswordHostsAsync("DUP.TEST", tcp: false);
+    var kdcHosts = await configuration.GetKdcHostsAsync(null, tcp: true);
+    var passwordHosts = await configuration.GetPasswordHostsAsync("DUP.TEST", tcp: false);
     CheckSequence(kdcs.Order(StringComparer.Ordinal), kdcHosts.Order(StringComparer.Ordinal), "configured KDC strings");
     CheckSequence(passwords.Order(StringComparer.Ordinal), passwordHosts.Order(StringComparer.Ordinal), "configured password strings");
     CheckSequence(kdcHosts.Reverse(), last.Kdcs, "published KDC order");
@@ -31,12 +31,12 @@ static async Task CheckConfiguredHostsAsync()
 
     var single = new KerberosConfiguration
     {
-        Realms = [new("DIRECT.TEST") { Kdcs = ["Direct.Kdc"], PasswordServers = ["Direct.Password"] }]
+        Realms = [new KerberosRealmConfiguration("DIRECT.TEST") { Kdcs = ["Direct.Kdc"], PasswordServers = ["Direct.Password"] }]
     };
     CheckSequence(["Direct.Kdc"], await single.GetKdcHostsAsync("DIRECT.TEST", tcp: true), "direct portless KDC");
     CheckSequence(["Direct.Password"], await single.GetPasswordHostsAsync("DIRECT.TEST", tcp: true), "direct portless password server");
-    CheckSequence([new("Direct.Kdc", 88)], await single.GetKdcEndpointsAsync("DIRECT.TEST", tcp: true), "typed KDC port default");
-    CheckSequence([new("Direct.Password", 464)], await single.GetPasswordEndpointsAsync("DIRECT.TEST", tcp: true), "typed password port default");
+    CheckSequence([new KerberosEndpoint("Direct.Kdc", 88)], await single.GetKdcEndpointsAsync("DIRECT.TEST", tcp: true), "typed KDC port default");
+    CheckSequence([new KerberosEndpoint("Direct.Password", 464)], await single.GetPasswordEndpointsAsync("DIRECT.TEST", tcp: true), "typed password port default");
 }
 
 static async Task CheckParsedHostsAsync()
@@ -57,17 +57,17 @@ static async Task CheckParsedHostsAsync()
         }
         """);
 
-    IReadOnlyList<string> kdcHosts = await configuration.GetKdcHostsAsync("", tcp: false);
+    var kdcHosts = await configuration.GetKdcHostsAsync("", tcp: false);
     CheckSequence(["Marked.Kdc:kdc ", "Parsed.Kdc:88"], kdcHosts.Order(StringComparer.Ordinal), "parsed KDC strings");
     CheckSequence(["Parsed.Password"], await configuration.GetPasswordHostsAsync("EXPLICIT.TEST", tcp: true), "parsed explicit password string");
 
-    IReadOnlyList<string> passwordHosts = await configuration.GetPasswordHostsAsync("PARSED.TEST", tcp: true);
+    var passwordHosts = await configuration.GetPasswordHostsAsync("PARSED.TEST", tcp: true);
     CheckSequence(["Parsed.Admin:464", "[2001:464"], passwordHosts.Order(StringComparer.Ordinal), "parsed admin defaults");
     using var json = JsonDocument.Parse(configuration.ToJson());
     var stored = json.RootElement.GetProperty("Realms")[0].GetProperty("KPasswdServer").EnumerateArray();
     CheckSequence(passwordHosts.Reverse(), stored.Select(value => value.GetString()!), "parsed admin JSON order");
     var typed = await configuration.GetPasswordEndpointsAsync("PARSED.TEST", tcp: true);
-    CheckSequence([new("2001:db8::10", 464), new("Parsed.Admin", 464)], typed.OrderBy(endpoint => endpoint.Host, StringComparer.Ordinal),
+    CheckSequence([new KerberosEndpoint("2001:db8::10", 464), new KerberosEndpoint("Parsed.Admin", 464)], typed.OrderBy(endpoint => endpoint.Host, StringComparer.Ordinal),
         "typed parsed admin defaults");
 }
 
@@ -75,13 +75,13 @@ static async Task CheckDirectAdminFallbackAsync()
 {
     var configuration = new KerberosConfiguration
     {
-        Realms = [new("ADMIN.TEST")
+        Realms = [new KerberosRealmConfiguration("ADMIN.TEST")
         {
             AdminServers = ["MiXeD.Admin.:kadmin", "padded.test:00749", "empty.test:", "zero.test:0", ":arbitrary",
                 "[2001:db8::1%eth0]:kadmin", "[Bracketed.Host]:p", "portless", "2001:db8::2", "[::1]", "[broken:749", "bad.test:749]"]
         }]
     };
-    string before = configuration.ToJson();
+    var before = configuration.ToJson();
     var hosts = await configuration.GetPasswordHostsAsync("ADMIN.TEST", tcp: false);
     CheckSequence(["2001:db8::1%eth0:464", ":464", "Bracketed.Host:464", "MiXeD.Admin.:464", "empty.test:464",
         "padded.test:464", "zero.test:464"], hosts.Order(StringComparer.Ordinal), "direct admin defaults");
@@ -97,12 +97,12 @@ static async Task CheckMissingHostsAsync()
 {
     var configuration = new KerberosConfiguration
     {
-        Defaults = new() { DefaultRealm = "DUP.TEST" },
+        Defaults = new KerberosLibraryDefaults { DefaultRealm = "DUP.TEST" },
         Realms =
         [
-            new("DUP.TEST") { Kdcs = ["ignored-kdc.test"], AdminServers = ["portless", "[::1]", "invalid[.test:749"] },
-            new("DUP.TEST") { PasswordServers = ["ignored-password.test"] },
-            new("") { PasswordServers = ["empty-realm.test"] }
+            new KerberosRealmConfiguration("DUP.TEST") { Kdcs = ["ignored-kdc.test"], AdminServers = ["portless", "[::1]", "invalid[.test:749"] },
+            new KerberosRealmConfiguration("DUP.TEST") { PasswordServers = ["ignored-password.test"] },
+            new KerberosRealmConfiguration("") { PasswordServers = ["empty-realm.test"] }
         ]
     };
     await CheckMissingAsync(configuration.GetKdcHostsAsync("", tcp: false), "no KDCs defined in configuration for realm DUP.TEST");

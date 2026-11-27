@@ -5,9 +5,9 @@ using Smb.Kerberos;
 internal static class ConfigurationEnctypeTests
 {
     private const string Realm = "AUDIT.TEST";
-    private static readonly PrincipalName Client = new(PrincipalNameType.Principal, "alice");
-    private static readonly PrincipalName Service = new(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
-    private static readonly TimeProvider Clock = new FixedClock(new(2025, 1, 2, 3, 4, 5, TimeSpan.Zero));
+    private static readonly PrincipalName Client = new PrincipalName(PrincipalNameType.Principal, "alice");
+    private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
+    private static readonly TimeProvider Clock = new FixedClock(new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero));
 
     internal static async Task RunAsync()
     {
@@ -47,8 +47,8 @@ internal static class ConfigurationEnctypeTests
                 PermittedEncryptionTypeIds = parsed.Defaults.PermittedEncryptionTypeIds
             }
         };
-        EncryptionType aes128 = EncryptionType.Aes128CtsHmacSha1;
-        EncryptionType aes256 = EncryptionType.Aes256CtsHmacSha1;
+        var aes128 = EncryptionType.Aes128CtsHmacSha1;
+        var aes256 = EncryptionType.Aes256CtsHmacSha1;
         EncryptionType[] initialIds = [(EncryptionType)26, aes128, (EncryptionType)(-42), aes128, 0];
         var editedParsedIds = parsed with
         {
@@ -75,10 +75,10 @@ internal static class ConfigurationEnctypeTests
             ["default"] = defaults, ["parsed"] = parsed, ["parsed-no-ids"] = parsedNoIds, ["edited-default"] = editedDefault,
             ["edited-parsed-names"] = editedParsedNames, ["edited-parsed-ids"] = editedParsedIds, ["empty-initial"] = emptyInitial
         };
-        string fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-enctypes.txt");
-        foreach (string row in File.ReadLines(fixture))
+        var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-enctypes.txt");
+        foreach (var row in File.ReadLines(fixture))
         {
-            string[] fields = row.Split('\t');
+            var fields = row.Split('\t');
             if (!configurations.Remove(fields[0], out var configuration))
                 throw new InvalidOperationException($"Unexpected enctype configuration fixture {fields[0]}.");
             var expected = JsonNode.Parse(fields[1])!.AsObject();
@@ -87,7 +87,7 @@ internal static class ConfigurationEnctypeTests
                 if (!JsonNode.DeepEquals(value, actual[key]))
                     throw new InvalidOperationException($"Unexpected {key} for {fields[0]}.");
 
-            KerberosLibraryDefaults library = configuration.Defaults;
+            var library = configuration.Defaults;
             VerifyIds(expected, "DefaultTktEnctypeIDs", library.DefaultInitialTicketEncryptionTypeIds, library.GetInitialTicketTypes());
             VerifyIds(expected, "DefaultTGSEnctypeIDs", library.DefaultServiceTicketEncryptionTypeIds, library.GetServiceTicketTypes());
             VerifyIds(expected, "PermittedEnctypeIDs", library.PermittedEncryptionTypeIds, library.GetPermittedTypes());
@@ -118,7 +118,7 @@ internal static class ConfigurationEnctypeTests
 
         var unknownOnly = new KerberosConfiguration
         {
-            Defaults = new() { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] }
+            Defaults = new KerberosLibraryDefaults { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] }
         };
         await ExpectUnsupportedAsync(() => managedInitial.AsExchangeAsync(KdcRequest.CreateAsRequest(Realm, unknownOnly, Client, Service, Clock)));
         await ExpectUnsupportedAsync(() => managedService.TgsExchangeAsync(KdcRequest.CreateTgsRequestTemplate(Realm, unknownOnly, Client, Service, clock: Clock)));
@@ -133,7 +133,7 @@ internal static class ConfigurationEnctypeTests
 
     private static void VerifyBody(string name, string expected, KdcRequest request)
     {
-        byte[] bytes = (request.Body with { Nonce = 42 }).Encode();
+        var bytes = (request.Body with { Nonce = 42 }).Encode();
         if (!bytes.AsSpan().SequenceEqual(Convert.FromHexString(expected)))
             throw new InvalidOperationException($"{request.Type} body differs from gokrb5 for {name}.");
     }

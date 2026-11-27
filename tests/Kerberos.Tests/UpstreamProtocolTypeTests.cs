@@ -4,11 +4,11 @@ using static Smb.Kerberos.KerberosIana;
 internal static class UpstreamProtocolTypeTests
 {
     private const string Realm = "ATHENA.MIT.EDU";
-    private static readonly DateTimeOffset Time = new(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
+    private static readonly DateTimeOffset Time = new DateTimeOffset(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
 
     internal static void Run(Func<string, byte[]> fixture)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "Reference", "types-upstream.txt");
+        var path = Path.Combine(AppContext.BaseDirectory, "Reference", "types-upstream.txt");
         var vectors = File.ReadLines(path).Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
@@ -44,9 +44,9 @@ internal static class UpstreamProtocolTypeTests
         CheckAuthorizationEntries(authenticator.AuthorizationData);
         Bytes(encoding, authenticator.Encode(), "authenticator DER");
 
-        foreach (string name in new[] { "authenticatorOptionalsEmpty", "authenticatorOptionalsNULL" })
+        foreach (var name in new[] { "authenticatorOptionalsEmpty", "authenticatorOptionalsNULL" })
         {
-            byte[] wire = vectors[name];
+            var wire = vectors[name];
             authenticator = KerberosAuthenticator.Decode(wire);
             CheckAuthenticatorRequiredFields(authenticator, name);
             Equal<KerberosChecksum?>(null, authenticator.Checksum, $"{name} checksum");
@@ -110,7 +110,7 @@ internal static class UpstreamProtocolTypeTests
 
     private static void CheckHostAddresses()
     {
-        foreach ((string endpoint, int type, string hex) in new (string, int, string)[]
+        foreach ((var endpoint, var type, var hex) in new (string, int, string)[]
         {
             ("192.168.1.100:1234", AddressType.IPv4, "c0a80164"),
             ("127.0.0.1:1234", AddressType.IPv4, "7f000001"),
@@ -145,7 +145,7 @@ internal static class UpstreamProtocolTypeTests
         }
         Equal(0, PreauthenticationData.DecodeSequence(vectors["padataSequenceEmpty"]).Count, "empty PA-DATA count");
 
-        foreach ((string name, int? microseconds) in new (string, int?)[]
+        foreach ((var name, var microseconds) in new (string, int?)[]
         {
             ("pa_enc_ts", 123456), ("pa_enc_tsNoUsec", null)
         })
@@ -159,14 +159,14 @@ internal static class UpstreamProtocolTypeTests
 
     private static void CheckEncryptionTypeInfo(IReadOnlyDictionary<string, byte[]> vectors)
     {
-        foreach ((string name, int count) in new (string, int)[]
+        foreach ((var name, var count) in new (string, int)[]
         {
             ("etype_info", 3), ("etype_infoOnly1", 1), ("etype_infoNoInfo", 0)
         })
         {
             var entries = EncryptionTypeInfoEntry.DecodeSequence(vectors[name]);
             Equal(count, entries.Count, $"{name} count");
-            for (int index = 0; index < entries.Count; index++)
+            for (var index = 0; index < entries.Count; index++)
             {
                 var entry = entries[index];
                 Equal(index, (int)entry.Type, $"{name} entry {index} type");
@@ -179,11 +179,11 @@ internal static class UpstreamProtocolTypeTests
 
         string?[] salts = ["Morton's #0", null, "Morton's #2"];
         byte[][] parameters = ["s2k: 0"u8.ToArray(), "s2k: 1"u8.ToArray(), "s2k: 2"u8.ToArray()];
-        foreach ((string name, int count) in new (string, int)[] { ("etype_info2", 3), ("etype_info2Only1", 1) })
+        foreach ((var name, var count) in new (string, int)[] { ("etype_info2", 3), ("etype_info2Only1", 1) })
         {
             var entries = EncryptionTypeInfo2Entry.DecodeSequence(vectors[name]);
             Equal(count, entries.Count, $"{name} count");
-            for (int index = 0; index < entries.Count; index++)
+            for (var index = 0; index < entries.Count; index++)
             {
                 var entry = entries[index];
                 Equal(index, (int)entry.Type, $"{name} entry {index} type");
@@ -197,7 +197,7 @@ internal static class UpstreamProtocolTypeTests
     {
         var principal = new PrincipalName(PrincipalNameType.Principal, ["firststring", "secondstring"]);
         Equal("TEST.GOKRB5firststringsecondstring", principal.GetSalt("TEST.GOKRB5"), "default salt");
-        foreach ((string input, string realm, string[] components) in new (string, string, string[])[]
+        foreach ((var input, var realm, var components) in new (string, string, string[])[]
         {
             ("HTTP/www.example.com@REALM.COM", "REALM.COM", ["HTTP", "www.example.com"]),
             ("HTTP/www.example.com", "", ["HTTP", "www.example.com"]),

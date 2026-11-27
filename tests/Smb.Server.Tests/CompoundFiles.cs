@@ -14,7 +14,7 @@ internal static class CompoundFiles
     private const string Password = "secret";
     private static readonly byte[] Payload = [0x00, 0x41, 0xff, 0x0a, 0x7e];
     private static readonly byte[] DiskBytes = [0, 0, .. Payload];
-    private static readonly WireId InheritedFileId = new(Convert.FromHexString("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"));
+    private static readonly WireId InheritedFileId = new WireId(Convert.FromHexString("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"));
 
     public static async Task RunAsync()
     {
@@ -29,7 +29,7 @@ internal static class CompoundFiles
         accounts.Add(Domain, User, Password);
         await using var server = new SmbServer(new SmbServerOptions
         {
-            EndPoint = new(IPAddress.Loopback, 0),
+            EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
             RequireSigning = signingRequired
@@ -59,7 +59,7 @@ internal static class CompoundFiles
         await using (var peer = await Peer.ConnectAsync(endpoint))
         {
             await AuthenticateAsync(peer);
-            string path = Path.Combine(root, FileName);
+            var path = Path.Combine(root, FileName);
             var write = BuildWrite(peer, InheritedFileId, inheritHeaderIds: true);
             await ExpectGoFailureAsync(peer, write, CmdCreate, StatusAccessDenied, sign: true);
             Check(!File.Exists(path), "Go rejected signed CREATE before creating the file");
@@ -94,16 +94,16 @@ internal static class CompoundFiles
 
     private static async Task RunWorkflowsAsync(Peer peer, string root, bool sign, bool pinnedGo)
     {
-        string path = Path.Combine(root, FileName);
+        var path = Path.Combine(root, FileName);
         var firstId = OpenId(peer, 1);
         var write = BuildWrite(peer, sign ? InheritedFileId : firstId, inheritHeaderIds: sign);
         var response = await ExchangeAsync(peer, write, sign);
-        int start = 0;
+        var start = 0;
         CheckCreate(CheckSegment(peer, response, write[0], ref start, 89, pinnedGo), firstId, FileOverwritten, 0);
         var written = CheckSegment(peer, response, write[1], ref start, 16, pinnedGo);
         Check(ReadUInt16LittleEndian(written) == 17 && ReadUInt32LittleEndian(written[4..]) == Payload.Length &&
             IsZero(written[2..4]) && IsZero(written[8..]), "WRITE count and reserved fields");
-        int queryStart = start;
+        var queryStart = start;
         var query = CheckSegment(peer, response, write[2], ref start, 32, pinnedGo);
         Check(ReadUInt16LittleEndian(query) == 9 && ReadUInt16LittleEndian(query[2..]) == (pinnedGo ? queryStart + 72 : 72) &&
             ReadUInt32LittleEndian(query[4..]) == 24, "QUERY_INFO output offset and length");
@@ -119,7 +119,7 @@ internal static class CompoundFiles
         response = await ExchangeAsync(peer, read, sign);
         start = 0;
         CheckCreate(CheckSegment(peer, response, read[0], ref start, 89, pinnedGo), secondId, FileOpened, DiskBytes.Length);
-        int readStart = start;
+        var readStart = start;
         var data = CheckSegment(peer, response, read[1], ref start, 16 + Payload.Length, pinnedGo);
         Check(ReadUInt16LittleEndian(data) == 17 && ReadUInt16LittleEndian(data[2..]) == (pinnedGo ? readStart + 80 : 80) &&
             ReadUInt32LittleEndian(data[4..]) == Payload.Length && IsZero(data[8..16]) &&
@@ -140,7 +140,7 @@ internal static class CompoundFiles
     private static byte[][] BuildWrite(Peer peer, WireId queryId, bool inheritHeaderIds)
     {
         // The variable input buffer is empty even though StructureSize includes its first byte.
-        byte[] query = new byte[40];
+        var query = new byte[40];
         WriteUInt16LittleEndian(query, 41);
         query[2] = InfoFile;
         query[3] = FileStandardInfoClass;
@@ -158,7 +158,7 @@ internal static class CompoundFiles
     private static byte[][] BuildRead(Peer peer, bool inheritHeaderIds, bool deleteOnClose)
     {
         // Direct TCP READ has no channel information buffer.
-        byte[] read = new byte[48];
+        var read = new byte[48];
         WriteUInt16LittleEndian(read, 49);
         WriteUInt32LittleEndian(read.AsSpan(4), 16);
         WriteUInt64LittleEndian(read.AsSpan(8), 2);
@@ -180,7 +180,7 @@ internal static class CompoundFiles
 
     private static byte[] Related(Peer peer, ushort command, byte[] body, bool inheritHeaderIds)
     {
-        byte[] packet = peer.Build(command, body, FlagRelatedOps);
+        var packet = peer.Build(command, body, FlagRelatedOps);
         if (inheritHeaderIds)
             packet.AsSpan(36, 12).Fill(0xff);
         return packet;
@@ -188,19 +188,19 @@ internal static class CompoundFiles
 
     private static async Task<byte[]> ExchangeAsync(Peer peer, byte[][] requests, bool sign)
     {
-        for (int i = 0; i < requests.Length; i++)
+        for (var i = 0; i < requests.Length; i++)
             WriteUInt16LittleEndian(requests[i].AsSpan(6), 1);
-        byte[] packet = requests[^1];
-        for (int i = requests.Length - 2; i >= 0; i--)
+        var packet = requests[^1];
+        for (var i = requests.Length - 2; i >= 0; i--)
             packet = Peer.Compound(requests[i], packet);
 
         if (sign)
         {
-            int start = 0;
+            var start = 0;
             foreach (var request in requests)
             {
-                int next = (int)ReadUInt32LittleEndian(request.AsSpan(20));
-                int length = next == 0 ? request.Length : next;
+                var next = (int)ReadUInt32LittleEndian(request.AsSpan(20));
+                var length = next == 0 ? request.Length : next;
                 peer.Signer!.SignClient(packet.AsSpan(start, length));
                 start += length;
             }
@@ -214,27 +214,27 @@ internal static class CompoundFiles
     {
         var header = new Header();
         header.Parse(frame.AsSpan(start));
-        ushort command = ReadUInt16LittleEndian(request.AsSpan(12));
+        var command = ReadUInt16LittleEndian(request.AsSpan(12));
         Check(header.Command == command && header.Status == StatusSuccess,
             $"command 0x{command:X4} expected STATUS_SUCCESS, got 0x{header.Status:X8}");
-        uint expectedFlags = FlagServerToRedir | FlagSigned | (start == 0 ? 0 : FlagRelatedOps);
+        var expectedFlags = FlagServerToRedir | FlagSigned | (start == 0 ? 0 : FlagRelatedOps);
         Check(header.StructureSize == HeaderSize && header.Flags == expectedFlags &&
             header.CreditCharge == 1 && header.Credit == 1 && ReadUInt32LittleEndian(frame.AsSpan(start + 32)) == 0 &&
             header.MessageId == ReadUInt64LittleEndian(request.AsSpan(24)) &&
             header.TreeId == peer.TreeId && header.SessionId == peer.SessionId, $"command 0x{command:X4} header fields");
 
-        int unpadded = HeaderSize + bodyLength;
-        int length = last ? unpadded : (unpadded + 7) & ~7;
+        var unpadded = HeaderSize + bodyLength;
+        var length = last ? unpadded : (unpadded + 7) & ~7;
         Check(header.NextCommand == (last ? 0 : length) && (last ? frame.Length == start + length : frame.Length > start + length),
             $"command 0x{command:X4} next offset and frame length");
         var segment = frame.AsSpan(start, length);
         Check(IsZero(segment[unpadded..]), $"command 0x{command:X4} zero padding");
-        bool verifiesOnWire = peer.Signer!.Verify(segment.ToArray());
+        var verifiesOnWire = peer.Signer!.Verify(segment.ToArray());
         Check(verifiesOnWire == (!pinnedGo || last), $"command 0x{command:X4} signature on the transmitted bytes");
         if (pinnedGo && !last)
         {
             // Go signs before adjusting NextCommand and adding padding for the following response.
-            byte[] beforeAlignment = segment[..unpadded].ToArray();
+            var beforeAlignment = segment[..unpadded].ToArray();
             request.AsSpan(20, 4).CopyTo(beforeAlignment.AsSpan(20));
             Check(peer.Signer.Verify(beforeAlignment), $"command 0x{command:X4} Go signature before response alignment");
         }
@@ -271,7 +271,7 @@ internal static class CompoundFiles
     private static async Task ExpectGoFailureAsync(Peer peer, byte[][] requests, ushort command, uint status, bool sign = false)
     {
         var frame = await ExchangeAsync(peer, requests, sign);
-        int start = 0;
+        var start = 0;
         foreach (var request in requests)
         {
             var header = new Header();
@@ -282,7 +282,7 @@ internal static class CompoundFiles
                 $"Go diagnostic command 0x{header.Command:X4} returned 0x{header.Status:X8}");
             if (header.Command == command)
             {
-                string workflow = requests.Length == 4 ? "write/query" : "read";
+                var workflow = requests.Length == 4 ? "write/query" : "read";
                 Console.WriteLine($"Pinned Go {workflow} compound (request signing {sign}) first failed at command 0x{command:X4} with status 0x{status:X8}");
                 return;
             }

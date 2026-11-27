@@ -113,12 +113,12 @@ internal static partial class ResponseBufferTests
     {
         const string source = "./départ/ancien.txt", destination = "././données/水📄.txt";
         const string normalizedSource = @"départ\ancien.txt", normalizedDestination = @"données\水📄.txt";
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
 
-        foreach (uint status in new[] { StatusSuccess, StatusObjectNameCollision })
+        foreach (var status in new[] { StatusSuccess, StatusObjectNameCollision })
         {
-            Task rename = share.RenameAsync(source, destination, token);
+            var rename = share.RenameAsync(source, destination, token);
             await peer.RespondCreateAsync(token, expectedPath: normalizedSource);
             await RespondSetAsync("share-rename", status);
             await peer.RespondCloseAsync(token);
@@ -137,7 +137,7 @@ internal static partial class ResponseBufferTests
                 error.InnerException is SmbAlreadyExistsException { Status: StatusObjectNameCollision }) { }
         }
 
-        Task remove = share.RemoveAsync(destination, token);
+        var remove = share.RemoveAsync(destination, token);
         await peer.RespondCreateAsync(token, expectedPath: normalizedDestination);
         await RespondSetAsync("share-remove", StatusSuccess);
         await peer.RespondCloseAsync(token);
@@ -145,7 +145,7 @@ internal static partial class ResponseBufferTests
 
         async Task RespondSetAsync(string vector, uint status)
         {
-            Message set = await peer.ReceiveAsync(CmdSetInfo, token);
+            var set = await peer.ReceiveAsync(CmdSetInfo, token);
             if (!set.Body.Span.SequenceEqual(PacketCodecTests.Body(vector).Span))
                 throw new InvalidOperationException($"{vector} SET_INFO differs from pinned Go: {Convert.ToHexString(set.Body.Span)}");
             if (status == StatusSuccess)
@@ -157,18 +157,18 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestCreateDirectoryAllCancellationAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        SmbShare canceled = share.WithContext(cancellation.Token);
+        var canceled = share.WithContext(cancellation.Token);
         const string nested = "./top/inner/leaf/";
         const string normalized = "top\\inner\\leaf\\";
 
         await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync("single"), "mkdir", "single", cancellation.Token);
         await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync(nested), "mkdir", "top", cancellation.Token);
         await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync("top//leaf"), "mkdir", "top\\", cancellation.Token);
-        string deepPath = "top" + string.Concat(Enumerable.Repeat("/a", 12_000));
+        var deepPath = "top" + string.Concat(Enumerable.Repeat("/a", 12_000));
         await ExpectCancellationAsync(canceled.CreateDirectoryAllAsync(deepPath), "mkdir", "top", cancellation.Token);
         await ExpectCancellationAsync(share.CreateDirectoryAllAsync(nested, cancellationToken: cancellation.Token),
             "stat", normalized, cancellation.Token);
@@ -177,9 +177,9 @@ internal static partial class ResponseBufferTests
         await peer.ExpectNoMessageAsync();
 
         using var duringStat = new CancellationTokenSource();
-        Task pending = share.WithContext(duringStat.Token).CreateDirectoryAllAsync(nested);
-        Message request = await peer.ReceiveAsync(CmdCreate, token);
-        ClientCreateRequest stat = ClientRequestWire.DecodeCreate(request.Body);
+        var pending = share.WithContext(duringStat.Token).CreateDirectoryAllAsync(nested);
+        var request = await peer.ReceiveAsync(CmdCreate, token);
+        var stat = ClientRequestWire.DecodeCreate(request.Body);
         if (stat.Name != normalized || stat.CreateDisposition != FileOpen)
             throw new InvalidOperationException("Expected MkdirAll to stat the full path first.");
         duringStat.Cancel();
@@ -204,11 +204,11 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestCreateDirectoryAllExistingFileAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        foreach (string path in new[] { "./data/report", "./data/report/child" })
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        foreach (var path in new[] { "./data/report", "./data/report/child" })
         {
-            Task create = share.CreateDirectoryAllAsync(path, cancellationToken: token);
+            var create = share.CreateDirectoryAllAsync(path, cancellationToken: token);
             if (path.EndsWith("/child", StringComparison.Ordinal))
                 await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdCreate, token), StatusObjectPathNotFound, token);
             await peer.RespondCreateAsync(token, attributes: FileAttributes.Normal, expectedPath: @"data\report");
@@ -231,12 +231,12 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestCreateDirectoryAllRecheckAsync(CancellationToken token)
     {
-        foreach (bool perCall in new[] { false, true })
+        foreach (var perCall in new[] { false, true })
         {
-            await using Peer peer = await Peer.CreateAsync(token);
-            SmbShare share = await peer.MountAsync(token);
+            await using var peer = await Peer.CreateAsync(token);
+            var share = await peer.MountAsync(token);
             using var cancellation = new CancellationTokenSource();
-            Task create = perCall
+            var create = perCall
                 ? share.CreateDirectoryAllAsync("leaf", cancellationToken: cancellation.Token)
                 : share.WithContext(cancellation.Token).CreateDirectoryAllAsync("leaf");
 
@@ -265,9 +265,9 @@ internal static partial class ResponseBufferTests
     private static async Task TestRemoveAllAtEndOfDirectoryAsync(CancellationToken token)
     {
         const uint directoryNotEmpty = 0xC0000101;
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        Task remove = share.RemoveAllAsync("directory", token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        var remove = share.RemoveAllAsync("directory", token);
         await peer.RespondCreateAsync(token);
         await peer.RespondErrorAsync(await peer.ReceiveAsync(CmdSetInfo, token), directoryNotEmpty, token);
         await peer.RespondCloseAsync(token);
@@ -287,22 +287,22 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestDirectoryEndAndGlobCancellationAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        SmbShare canceled = share.WithContext(new CancellationToken(canceled: true));
-        foreach (string pattern in new[] { "a.txt", "*.txt" })
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        var canceled = share.WithContext(new CancellationToken(canceled: true));
+        foreach (var pattern in new[] { "a.txt", "*.txt" })
         {
             if ((await canceled.GlobAsync(pattern)).Count != 0)
                 throw new InvalidOperationException($"Canceled lookup yielded matches for {pattern}.");
         }
 
-        Task<SmbFile> open = share.DirFS("").OpenAsync("directory", token);
+        var open = share.DirFS("").OpenAsync("directory", token);
         await peer.RespondCreateAsync(token);
-        SmbFile directory = await open;
-        Task<IReadOnlyList<string>> page = directory.ReadDirectoryNamesAsync(2, token);
-        Message query = await peer.ReceiveAsync(CmdQueryDirectory, token);
-        byte[] name = Utf16("a.txt");
-        byte[] entry = new byte[FileDirInfoMinSize + name.Length];
+        var directory = await open;
+        var page = directory.ReadDirectoryNamesAsync(2, token);
+        var query = await peer.ReceiveAsync(CmdQueryDirectory, token);
+        var name = Utf16("a.txt");
+        var entry = new byte[FileDirInfoMinSize + name.Length];
         Put32(entry.AsSpan(60), (uint)name.Length);
         name.CopyTo(entry, FileDirInfoMinSize);
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(entry), token);
@@ -316,7 +316,7 @@ internal static partial class ResponseBufferTests
         if ((await directory.ReadDirectoryAsync(0, token)).Count != 0 ||
             (await directory.ReadDirectoryNamesAsync(-1, token)).Count != 0)
             throw new InvalidOperationException("A full read repeated entries after reaching the end.");
-        Task close = directory.CloseAsync(token);
+        var close = directory.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
 
@@ -332,18 +332,18 @@ internal static partial class ResponseBufferTests
     {
         const string name = "remote.bin";
         const uint diskFull = 0xC000007F;
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        Task<SmbFile> open = share.OpenFileAsync(name, FileMode.Open, FileAccess.Write, cancellationToken: token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        var open = share.OpenFileAsync(name, FileMode.Open, FileAccess.Write, cancellationToken: token);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
         if (!file.CanWrite)
             throw new InvalidOperationException("Expected a writable file handle.");
         file.Position = 5;
 
         Task write = file.WriteStringAsync("ab", token);
-        Message request = await peer.ReceiveAsync(CmdWrite, token);
-        ClientWriteRequest fields = ClientRequestWire.DecodeWrite(request.Body);
+        var request = await peer.ReceiveAsync(CmdWrite, token);
+        var fields = ClientRequestWire.DecodeWrite(request.Body);
         if (fields.Offset != 5 || !fields.Data.Span.SequenceEqual("ab"u8))
             throw new InvalidOperationException("Expected the sequential WRITE at offset 5.");
         await peer.RespondAsync(request, ClientResponseWire.EncodeWrite(1, 0), token);
@@ -352,7 +352,7 @@ internal static partial class ResponseBufferTests
         if (fields.Offset != 6 || !fields.Data.Span.SequenceEqual("b"u8))
             throw new InvalidOperationException("Expected the remaining byte to be written at offset 6.");
         await peer.RespondErrorAsync(request, diskFull, token);
-        SmbResponseException error = await ExpectWriteErrorAsync<SmbResponseException>(write, file, position: 4);
+        var error = await ExpectWriteErrorAsync<SmbResponseException>(write, file, position: 4);
         if (error.Status != diskFull)
             throw new InvalidOperationException("Expected STATUS_DISK_FULL from the sequential write.");
 
@@ -386,16 +386,16 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestWriteStringRetriesAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
-        Task<SmbFile> open = share.OpenFileAsync("remote.bin", FileMode.Open, FileAccess.Write, cancellationToken: token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
+        var open = share.OpenFileAsync("remote.bin", FileMode.Open, FileAccess.Write, cancellationToken: token);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
         file.Position = 5;
 
-        Task<int> write = file.WriteStringAsync("éAB", token);
+        var write = file.WriteStringAsync("éAB", token);
         await peer.RespondWriteAsync(5, [0xc3, 0xa9], 0, token);
-        Task<Message> retry = peer.ReceiveWriteAsync(5, [0xc3, 0xa9], token);
+        var retry = peer.ReceiveWriteAsync(5, [0xc3, 0xa9], token);
         if (await Task.WhenAny(write, retry) == write)
             throw new InvalidOperationException("The string write completed before retrying a zero-byte reply.", write.Exception);
         await peer.RespondAsync(await retry, ClientResponseWire.EncodeWrite(1, 0), token);
@@ -405,12 +405,12 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("The string write returned the wrong UTF-8 byte count or position.");
 
         Stream stream = file;
-        Task streamWrite = stream.WriteAsync(new byte[] { 1 }, token).AsTask();
+        var streamWrite = stream.WriteAsync(new byte[] { 1 }, token).AsTask();
         await peer.RespondWriteAsync(9, [1], 0, token);
         await ExpectWriteErrorAsync<SmbInvalidResponseException>(streamWrite, file, position: 8);
         file.Position = 9;
 
-        Task close = file.CloseAsync(token);
+        var close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
         if (await file.WriteStringAsync("", token) != 0 || await file.SeekAsync(0, SeekOrigin.Current, token) != 9)
@@ -435,39 +435,39 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestShareReadFileReferenceAsync(CancellationToken token)
     {
-        foreach (string line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "read-file.tsv")))
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "read-file.tsv")))
         {
             if (line.StartsWith('#'))
                 continue;
-            string[] fixture = line.Split('\t');
-            string scenario = fixture[0];
-            ushort creditBalance = ushort.Parse(fixture[1], CultureInfo.InvariantCulture);
-            ulong advertisedSize = ulong.Parse(fixture[2], CultureInfo.InvariantCulture);
-            uint closeStatus = uint.Parse(fixture[3], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            var fixture = line.Split('\t');
+            var scenario = fixture[0];
+            var creditBalance = ushort.Parse(fixture[1], CultureInfo.InvariantCulture);
+            var advertisedSize = ulong.Parse(fixture[2], CultureInfo.InvariantCulture);
+            var closeStatus = uint.Parse(fixture[3], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 
-            await using Peer peer = await Peer.CreateAsync(token, creditBalance);
-            SmbShare share = await peer.MountAsync(token);
+            await using var peer = await Peer.CreateAsync(token, creditBalance);
+            var share = await peer.MountAsync(token);
             const string name = "remote.bin";
-            Task<byte[]> read = share.ReadFileAsync(name, token);
-            Message open = await peer.ReceiveAsync(CmdCreate, token);
-            ClientCreateRequest create = ClientRequestWire.DecodeCreate(open.Body);
+            var read = share.ReadFileAsync(name, token);
+            var open = await peer.ReceiveAsync(CmdCreate, token);
+            var create = ClientRequestWire.DecodeCreate(open.Body);
             if (create.Name != name || create.DesiredAccess != ClientFileWire.GenericRead || create.CreateDisposition != FileOpen)
                 throw new InvalidOperationException($"{scenario} did not open the existing file for reading.");
             await peer.RespondCreateAsync(open, token, advertisedSize, creditBalance);
-            string[] reads = fixture[4].Split(',');
-            for (int i = 0; i < reads.Length; i++)
+            var reads = fixture[4].Split(',');
+            for (var i = 0; i < reads.Length; i++)
             {
-                string[] fields = reads[i].Split(':');
-                ulong offset = ulong.Parse(fields[0], CultureInfo.InvariantCulture);
-                uint length = uint.Parse(fields[1], CultureInfo.InvariantCulture);
-                ushort charge = ushort.Parse(fields[2], CultureInfo.InvariantCulture);
-                int reply = int.Parse(fields[3], CultureInfo.InvariantCulture);
-                Message message = await peer.ReceiveReadAsync(offset, length, token);
+                var fields = reads[i].Split(':');
+                var offset = ulong.Parse(fields[0], CultureInfo.InvariantCulture);
+                var length = uint.Parse(fields[1], CultureInfo.InvariantCulture);
+                var charge = ushort.Parse(fields[2], CultureInfo.InvariantCulture);
+                var reply = int.Parse(fields[3], CultureInfo.InvariantCulture);
+                var message = await peer.ReceiveReadAsync(offset, length, token);
                 if (message.Header.CreditCharge != charge)
                     throw new InvalidOperationException($"{scenario} READ {i} used {message.Header.CreditCharge} credits, expected {charge}.");
                 if (reply < 0)
                 {
-                    uint status = reply switch
+                    var status = reply switch
                     {
                         -2 => StatusEndOfFile,
                         -3 => StatusAccessDenied,
@@ -477,15 +477,15 @@ internal static partial class ResponseBufferTests
                 }
                 else
                 {
-                    byte[] data = new byte[reply];
-                    for (int j = 0; j < data.Length; j++)
+                    var data = new byte[reply];
+                    for (var j = 0; j < data.Length; j++)
                         data[j] = (byte)(j + i * 31);
                     await peer.RespondReadAsync(message, data, token, creditGrant: charge);
                 }
             }
             await peer.RespondCloseAsync(token, closeStatus);
 
-            string result = "ok";
+            var result = "ok";
             ReadOnlyMemory<byte> contents;
             try
             {
@@ -498,8 +498,8 @@ internal static partial class ResponseBufferTests
                 result = "denied";
                 contents = error.PartialData;
             }
-            int expectedLength = int.Parse(fixture[5], CultureInfo.InvariantCulture);
-            string digest = Convert.ToHexStringLower(SHA256.HashData(contents.Span));
+            var expectedLength = int.Parse(fixture[5], CultureInfo.InvariantCulture);
+            var digest = Convert.ToHexStringLower(SHA256.HashData(contents.Span));
             if (result != fixture[7] || contents.Length != expectedLength || digest != fixture[6])
                 throw new InvalidOperationException($"{scenario} did not return the reference data and error.");
         }
@@ -508,7 +508,7 @@ internal static partial class ResponseBufferTests
     private static void TestShareReadFileCapacity()
     {
         const long max32 = int.MaxValue;
-        bool is32Bit = IntPtr.Size == 4;
+        var is32Bit = IntPtr.Size == 4;
         (long Size, long Capacity)[] cases =
         [
             (long.MinValue + 1023, is32Bit ? 1024 : 512),
@@ -524,7 +524,7 @@ internal static partial class ResponseBufferTests
         ];
         foreach (var (size, expected) in cases)
         {
-            long capacity = SmbShare.GetInitialReadFileCapacity(size);
+            var capacity = SmbShare.GetInitialReadFileCapacity(size);
             if (capacity != expected)
                 throw new InvalidOperationException($"Expected {expected} for size {size} in a {IntPtr.Size * 8}-bit process, got {capacity}.");
         }
@@ -532,9 +532,9 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestShareReadFileLargeSizeHintAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        Task<byte[]> read = share.ReadFileAsync("remote.bin", token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        var read = share.ReadFileAsync("remote.bin", token);
         await peer.RespondCreateAsync(token, size: long.MaxValue - 1);
         const uint length = CreditAccount.PayloadPerCredit;
         await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, length, token), [1, 2], token);
@@ -546,11 +546,11 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestCancelReadAsync(bool statusPending, CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
         byte[] canceledBuffer = [1, 1, 1];
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task<ClientResponse> canceled = ReadAsync(peer.Client, canceledBuffer, cancellation.Token);
-        Message delayed = await peer.ReceiveAsync(CmdRead, token);
+        var canceled = ReadAsync(peer.Client, canceledBuffer, cancellation.Token);
+        var delayed = await peer.ReceiveAsync(CmdRead, token);
         if (statusPending)
             await peer.RespondAsync(delayed, Request(9, 9), token, status: StatusPending, asyncId: 19);
         else
@@ -559,9 +559,9 @@ internal static partial class ResponseBufferTests
             await ExpectCanceledAsync(canceled);
         }
 
-        byte[] actual = new byte[3];
-        Task<ClientResponse> next = ReadAsync(peer.Client, actual, token);
-        Message live = await peer.ReceiveAsync(CmdRead, token);
+        var actual = new byte[3];
+        var next = ReadAsync(peer.Client, actual, token);
+        var live = await peer.ReceiveAsync(CmdRead, token);
         if (statusPending)
         {
             // This request already consumed the interim credit.
@@ -571,11 +571,11 @@ internal static partial class ResponseBufferTests
 
         // The following request cannot use a credit from the canceled request's late reply.
         await peer.RespondReadAsync(delayed, [5, 6, 7], token, asyncId: statusPending ? 19UL : 0);
-        Task<ClientResponse> queued = ReadAsync(peer.Client, new byte[1], token);
+        var queued = ReadAsync(peer.Client, new byte[1], token);
         await peer.ExpectNoMessageAsync();
         await peer.RespondReadAsync(live, [8, 9, 10], token);
-        ClientResponse received = await next;
-        Message final = await peer.ReceiveAsync(CmdRead, token);
+        var received = await next;
+        var final = await peer.ReceiveAsync(CmdRead, token);
         await peer.RespondReadAsync(final, [11], token);
         await queued;
 
@@ -593,14 +593,14 @@ internal static partial class ResponseBufferTests
         var transport = new DirectTcpConnection(replies.Reader, requests.Writer, DirectTcpRole.Client);
         var server = new DirectTcpConnection(requests.Reader, replies.Writer, DirectTcpRole.Server);
         await using var peer = new Peer(new ClientConnection(transport, maxCredits: 1), server);
-        SmbShare share = await peer.MountAsync(token);
-        Task<SmbFile> open = share.OpenAsync("remote.bin", token);
+        var share = await peer.MountAsync(token);
+        var open = share.OpenAsync("remote.bin", token);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task<int> read = file.ReadAtAsync(new byte[1], 0, cancellation.Token).AsTask();
-        using (DirectTcpFrame frame = await server.ReadRequiredMessageAsync(token))
+        var read = file.ReadAtAsync(new byte[1], 0, cancellation.Token).AsTask();
+        using (var frame = await server.ReadRequiredMessageAsync(token))
         {
             var header = new Header();
             header.Parse(frame.GetPayloadMemory().Span);
@@ -610,25 +610,25 @@ internal static partial class ResponseBufferTests
             cancellation.Cancel();
             await ExpectCanceledAsync(read.WaitAsync(token));
         }
-        Task close = file.CloseAsync(token);
+        var close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
     }
 
     private static async Task TestShareCleanupAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
 
-        foreach (bool cancelShare in new[] { false, true })
+        foreach (var cancelShare in new[] { false, true })
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            SmbShare view = cancelShare ? share.WithContext(cancellation.Token) : share;
-            Task<byte[]> read = view.ReadFileAsync("remote.bin", cancelShare ? default : cancellation.Token);
+            var view = cancelShare ? share.WithContext(cancellation.Token) : share;
+            var read = view.ReadFileAsync("remote.bin", cancelShare ? default : cancellation.Token);
             await peer.RespondCreateAsync(token);
             byte[] prefix = [1, 2];
             await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 512, token), prefix, token);
-            Message pending = await peer.ReceiveReadAsync(2, 510, token);
+            var pending = await peer.ReceiveReadAsync(2, 510, token);
             cancellation.Cancel();
             if (!cancelShare)
                 await peer.RespondCloseAsync(token);
@@ -641,13 +641,13 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException("The canceled whole-file read did not expose the completed data.");
         }
 
-        foreach (bool globQuery in new[] { false, true })
+        foreach (var globQuery in new[] { false, true })
         {
-            foreach (bool cancelShare in new[] { true, false })
+            foreach (var cancelShare in new[] { true, false })
             {
                 using var source = new CancellationTokenSource();
-                SmbShare view = cancelShare ? share.WithContext(source.Token) : share;
-                CancellationToken callToken = cancelShare ? default : source.Token;
+                var view = cancelShare ? share.WithContext(source.Token) : share;
+                var callToken = cancelShare ? default : source.Token;
                 Task read = globQuery
                     ? view.GlobAsync(@"entries\*", callToken)
                     : view.ReadDirectoryAsync("entries", callToken);
@@ -657,7 +657,7 @@ internal static partial class ResponseBufferTests
                     await peer.RespondCloseAsync(token);
                 }
                 await peer.RespondCreateAsync(token, attributes: FileAttributes.Directory, expectedPath: "entries");
-                Message pending = await peer.ReceiveAsync(CmdQueryDirectory, token);
+                var pending = await peer.ReceiveAsync(CmdQueryDirectory, token);
                 AssertWindow(pending, U32(pending.Body.Span[28..]), credits: 1, Peer.MaxPayload);
                 source.Cancel();
                 if (!cancelShare)
@@ -671,19 +671,19 @@ internal static partial class ResponseBufferTests
 
         using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
-            SmbShare view = share.WithContext(cancellation.Token);
-            Task<SmbFile> open = view.OpenAsync("remote.bin", token);
+            var view = share.WithContext(cancellation.Token);
+            var open = view.OpenAsync("remote.bin", token);
             await peer.RespondCreateAsync(token);
-            SmbFile file = await open;
-            Task<SmbFileStat> stat = file.StatAsync(token);
-            Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
+            var file = await open;
+            var stat = file.StatAsync(token);
+            var query = await peer.ReceiveAsync(CmdQueryInfo, token);
             AssertWindow(query, U32(query.Body.Span[4..]), credits: 1, Peer.MaxPayload);
             await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token);
             await stat;
 
-            byte[] data = new byte[Peer.MaxPayload];
-            ValueTask<int> read = file.ReadAtAsync(data, 0, token);
-            Message readRequest = await peer.ReceiveAsync(CmdRead, token);
+            var data = new byte[Peer.MaxPayload];
+            var read = file.ReadAtAsync(data, 0, token);
+            var readRequest = await peer.ReceiveAsync(CmdRead, token);
             if (readRequest.Header.CreditCharge != 1 || U32(readRequest.Body.Span[4..]) != CreditAccount.PayloadPerCredit)
                 throw new InvalidOperationException("The large READ did not resize to the available credit.");
             await peer.RespondReadAsync(readRequest, [12], token);
@@ -691,22 +691,22 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException("The resized READ did not return the fixture data.");
 
             cancellation.Cancel();
-            Task dispose = file.DisposeAsync().AsTask();
+            var dispose = file.DisposeAsync().AsTask();
             await peer.RespondCloseAsync(token);
             await dispose;
             if (file.CanRead)
                 throw new InvalidOperationException("Disposing the canceled share's file did not close it.");
         }
 
-        foreach (bool cancelShare in new[] { false, true })
+        foreach (var cancelShare in new[] { false, true })
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            SmbShare view = cancelShare ? share.WithContext(cancellation.Token) : share;
-            Task write = view.WriteFileAsync("remote.bin", new byte[] { 1 },
+            var view = cancelShare ? share.WithContext(cancellation.Token) : share;
+            var write = view.WriteFileAsync("remote.bin", new byte[] { 1 },
                 cancellationToken: cancelShare ? default : cancellation.Token);
             await peer.RespondCreateAsync(token);
             await peer.RespondWriteAsync(0, [1], 0, token);
-            Message retry = await peer.ReceiveWriteAsync(0, [1], token);
+            var retry = await peer.ReceiveWriteAsync(0, [1], token);
             cancellation.Cancel();
             if (!cancelShare)
                 await peer.RespondCloseAsync(token);
@@ -729,15 +729,15 @@ internal static partial class ResponseBufferTests
 
         using (var shareCancellation = new CancellationTokenSource())
         {
-            SmbShare view = share.WithContext(shareCancellation.Token);
-            Task<SmbFile> append = view.OpenFileAsync("remote.bin", FileMode.Append, FileAccess.Write,
+            var view = share.WithContext(shareCancellation.Token);
+            var append = view.OpenFileAsync("remote.bin", FileMode.Append, FileAccess.Write,
                 cancellationToken: token);
             await peer.RespondCreateAsync(token);
             await peer.ReceiveAsync(CmdQueryInfo, token);
             shareCancellation.Cancel();
 
-            Task closeReply = peer.RespondCloseAsync(token);
-            SmbFile file = await append.WaitAsync(token);
+            var closeReply = peer.RespondCloseAsync(token);
+            var file = await append.WaitAsync(token);
             if (await file.SeekAsync(0, SeekOrigin.Current, token) != 0)
                 throw new InvalidOperationException("An interrupted append size query moved the file position.");
             await file.DisposeAsync();
@@ -747,9 +747,9 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestShareEnumerationAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbSession session = await peer.EstablishSessionAsync(token);
-        byte[] response = Convert.FromHexString(HelperTests.RpcLevelZeroResult5);
+        await using var peer = await Peer.CreateAsync(token);
+        var session = await peer.EstablishSessionAsync(token);
+        var response = Convert.FromHexString(HelperTests.RpcLevelZeroResult5);
         await CheckListingAsync(response);
 
         // A successful transceive can carry a full RPC reply larger than the continuation READ window.
@@ -757,12 +757,12 @@ internal static partial class ResponseBufferTests
         // With two extra RPC headers this produces the 4,280 / 4,280 / 108 byte
         // fragment sizes observed on Windows Server 2022 and 2025.
         const int nameUnits = 4272;
-        string longName = string.Create(nameUnits - 1, 0, static (name, _) =>
+        var longName = string.Create(nameUnits - 1, 0, static (name, _) =>
         {
-            for (int i = 0; i < name.Length; i++)
+            for (var i = 0; i < name.Length; i++)
                 name[i] = (char)('A' + i % 26);
         });
-        byte[] largeReply = new byte[response.Length + nameUnits * 2 - 4];
+        var largeReply = new byte[response.Length + nameUnits * 2 - 4];
         response.AsSpan(0, nameCountOffset).CopyTo(largeReply);
         Put16(largeReply.AsSpan(8), (ushort)largeReply.Length);
         Put32(largeReply.AsSpan(16), (uint)(largeReply.Length - Msrpc.ResponseHeaderSize));
@@ -774,7 +774,7 @@ internal static partial class ResponseBufferTests
         await CheckListingAsync(largeReply, overflowPrefix: 1024, fragmentBoundary: Msrpc.FragmentSize,
             expectedName: longName);
         await CheckListingAsync(largeReply[..^1], malformed: true);
-        byte[] oversizedFragmentHeader = (byte[])response.Clone();
+        var oversizedFragmentHeader = (byte[])response.Clone();
         Put16(oversizedFragmentHeader.AsSpan(8), (ushort)largeReply.Length);
         await CheckListingAsync(oversizedFragmentHeader, malformed: true, overflowPrefix: 40);
 
@@ -802,7 +802,7 @@ internal static partial class ResponseBufferTests
         // Same level-one reply as the Go fixture. The first fragment splits the name "docs",
         // the optional middle fragment splits the "Images" comment descriptor, and the last
         // fragment contains only the total count, null resume handle and result.
-        byte[] listing = Convert.FromHexString("05000203100000000401000000000000EC00000000000000" +
+        var listing = Convert.FromHexString("05000203100000000401000000000000EC00000000000000" +
             "010000000100000000000200030000000400020003000000" +
             "08000200000000000C00020010000200000000001400020018000200000000001C000200" +
             "05000000000000000500000064006F006300730000000000" +
@@ -822,47 +822,47 @@ internal static partial class ResponseBufferTests
         await CheckListingAsync(listing[..^4], malformed: true, overflowPrefix: 40, fragmentBoundary: 100,
             continuationBoundaries: [248], coalesceTrailer: true);
 
-        byte[] invalidComment = (byte[])listing.Clone();
+        var invalidComment = (byte[])listing.Clone();
         Put32(invalidComment.AsSpan(224), 8); // The final comment declares a maximum count of seven.
         await CheckListingAsync(invalidComment, malformed: true, overflowPrefix: 40, fragmentBoundary: 100,
             continuationBoundaries: [176, 248]);
 
-        byte[] firstFragment = response[..48];
+        var firstFragment = response[..48];
         Put16(firstFragment.AsSpan(8), (ushort)firstFragment.Length);
         firstFragment[3] = Msrpc.FirstFragment;
         await CheckListingAsync(firstFragment, malformed: true);
 
-        byte[] missingResult = response[..^4];
+        var missingResult = response[..^4];
         await CheckListingAsync(missingResult, malformed: true);
         Put16(missingResult.AsSpan(8), (ushort)missingResult.Length);
         Put32(missingResult.AsSpan(16), (uint)(missingResult.Length - Msrpc.ResponseHeaderSize));
         await CheckListingAsync(missingResult, malformed: true);
 
-        byte[] wrongContext = (byte[])response.Clone();
+        var wrongContext = (byte[])response.Clone();
         Put16(wrongContext.AsSpan(20), 1);
         await CheckListingAsync(wrongContext, malformed: true);
 
-        byte[] invalidNameOffset = (byte[])response.Clone();
+        var invalidNameOffset = (byte[])response.Clone();
         Put32(invalidNameOffset.AsSpan(56), 3); // The declared maximum name count is two.
         await CheckListingAsync(invalidNameOffset, malformed: true);
 
-        foreach (bool cancelSession in new[] { true, false })
+        foreach (var cancelSession in new[] { true, false })
         {
             using var cancellation = new CancellationTokenSource();
-            SmbSession view = cancelSession ? session.WithContext(cancellation.Token) : session;
-            Task<IReadOnlyList<string>> names = view.ListShareNamesAsync(cancelSession ? token : cancellation.Token);
+            var view = cancelSession ? session.WithContext(cancellation.Token) : session;
+            var names = view.ListShareNamesAsync(cancelSession ? token : cancellation.Token);
             await RespondIpcMountAsync();
             await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
             await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
             await RespondPipeAsync(0, response);
-            Message close = await peer.ReceiveAsync(CmdClose, token);
+            var close = await peer.ReceiveAsync(CmdClose, token);
             cancellation.Cancel();
             if (!cancelSession)
             {
                 await peer.ExpectNoMessageAsync();
                 await peer.RespondAsync(close, Peer.EncodeBody(new CloseResponse().Append), token);
             }
-            Message disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, token);
+            var disconnect = await peer.ReceiveAsync(CmdTreeDisconnect, token);
             if (names.IsCompleted)
                 throw new InvalidOperationException("Share enumeration returned before IPC$ was disconnected.");
             await peer.RespondAsync(disconnect, ClientResponseWire.EncodeEmpty(CmdTreeDisconnect), token);
@@ -872,8 +872,8 @@ internal static partial class ResponseBufferTests
                 await peer.RespondErrorAsync(close, StatusAccessDenied, token);
         }
 
-        Task logoff = session.LogoffAsync(token);
-        Message logoffRequest = await peer.ReceiveAsync(CmdLogoff, token);
+        var logoff = session.LogoffAsync(token);
+        var logoffRequest = await peer.ReceiveAsync(CmdLogoff, token);
         if (logoffRequest.Header.Status != 0 || U64(logoffRequest.Packet.Span[32..]) != 0 ||
             (logoffRequest.Header.Flags & FlagAsyncCommand) != 0)
             throw new InvalidOperationException("Ordinary LOGOFF must send zeroes in the two overlapping header fields.");
@@ -883,7 +883,7 @@ internal static partial class ResponseBufferTests
 
         async Task RespondIpcMountAsync()
         {
-            Message mount = await peer.ReceiveAsync(CmdTreeConnect, token);
+            var mount = await peer.ReceiveAsync(CmdTreeConnect, token);
             var fields = new TreeConnectRequest();
             fields.Parse(mount.Packet);
             if (Utf16(fields.Path.Span) != @"\\loopback\IPC$")
@@ -896,19 +896,19 @@ internal static partial class ResponseBufferTests
             int closeAfterReads = 0, int[]? continuationBoundaries = null, string[]? expectedNames = null,
             bool coalesceTrailer = false)
         {
-            Task<IReadOnlyList<string>> names = session.ListShareNamesAsync(token);
+            var names = session.ListShareNamesAsync(token);
             await RespondIpcMountAsync();
             await peer.RespondCreateAsync(token, expectedPath: "srvsvc");
-            uint bindCallId = await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
-            uint enumCallId = await RespondPipeAsync(0, reply, overflowPrefix, fragmentBoundary, readStatus, emptyInitialRead,
+            var bindCallId = await RespondPipeAsync(11, Convert.FromHexString(HelperTests.RpcBindAck));
+            var enumCallId = await RespondPipeAsync(0, reply, overflowPrefix, fragmentBoundary, readStatus, emptyInitialRead,
                 closeAfterReads, continuationBoundaries, coalesceTrailer);
             if (enumCallId != unchecked(bindCallId + 1))
                 throw new InvalidOperationException("Expected consecutive RPC call IDs.");
-            Message close = await peer.ReceiveAsync(CmdClose, token);
+            var close = await peer.ReceiveAsync(CmdClose, token);
             if (names.IsCompleted)
                 throw new InvalidOperationException("Share enumeration must await CLOSE on the pipe.");
             await peer.RespondCloseAsync(close, token);
-            Message disconnect = await peer.ReceiveDisconnectAsync(token);
+            var disconnect = await peer.ReceiveDisconnectAsync(token);
             if (close.Header.SessionId != disconnect.Header.SessionId || close.Header.TreeId != disconnect.Header.TreeId ||
                 names.IsCompleted)
                 throw new InvalidOperationException("Share enumeration must await TREE_DISCONNECT after closing the pipe.");
@@ -931,23 +931,23 @@ internal static partial class ResponseBufferTests
             int fragmentBoundary = 0, uint? readStatus = null, bool emptyInitialRead = false, int closeAfterReads = 0,
             int[]? continuationBoundaries = null, bool coalesceTrailer = false)
         {
-            Message message = await peer.ReceiveAsync(CmdIoctl, token);
-            ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(message.Body);
+            var message = await peer.ReceiveAsync(CmdIoctl, token);
+            var request = ClientRequestWire.DecodeIoctl(message.Body);
             if (request.ControlCode != FSCTLPipeTransceive || request.Input.Span[2] != type ||
                 request.MaxOutputResponse != (type == 11 ? Msrpc.FragmentSize : 1024) ||
                 (type == 0 && U16(request.Input.Span[22..]) != 15))
                 throw new InvalidOperationException($"Expected an RPC PDU of type {type}.");
-            uint callId = U32(request.Input.Span[12..]);
+            var callId = U32(request.Input.Span[12..]);
             Put32(reply.AsSpan(12), callId);
-            Queue<byte[]> continuations = new();
+            Queue<byte[]> continuations = new Queue<byte[]>();
             if (fragmentBoundary != 0)
             {
-                int position = fragmentBoundary;
-                int boundaryIndex = 0;
+                var position = fragmentBoundary;
+                var boundaryIndex = 0;
                 while (position < reply.Length)
                 {
-                    int remaining = reply.Length - position;
-                    int count = continuationBoundaries is not null && boundaryIndex < continuationBoundaries.Length
+                    var remaining = reply.Length - position;
+                    var count = continuationBoundaries is not null && boundaryIndex < continuationBoundaries.Length
                         ? continuationBoundaries[boundaryIndex++] - position
                         : Math.Min(remaining, Msrpc.FragmentSize - Msrpc.ResponseHeaderSize);
                     byte[] fragment = [.. reply[..Msrpc.ResponseHeaderSize], .. reply.AsSpan(position, count)];
@@ -963,18 +963,18 @@ internal static partial class ResponseBufferTests
             }
             if (coalesceTrailer)
             {
-                byte[] records = continuations.Dequeue();
-                byte[] trailer = continuations.Dequeue();
+                var records = continuations.Dequeue();
+                var trailer = continuations.Dequeue();
                 continuations.Enqueue([.. records, .. trailer]);
             }
-            byte[] output = overflowPrefix == 0 ? reply : reply[..overflowPrefix];
+            var output = overflowPrefix == 0 ? reply : reply[..overflowPrefix];
             await peer.RespondAsync(message,
                 ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 0, null, output),
                 token, status: overflowPrefix == 0 ? StatusSuccess : ClientWire.BufferOverflow);
             if (overflowPrefix != 0)
             {
-                int reads = 0;
-                Message read = await peer.ReceiveReadAsync(0, (uint)(Msrpc.FragmentSize - overflowPrefix), token);
+                var reads = 0;
+                var read = await peer.ReceiveReadAsync(0, (uint)(Msrpc.FragmentSize - overflowPrefix), token);
                 if (emptyInitialRead)
                 {
                     await peer.RespondReadAsync(read, [], token);
@@ -1000,7 +1000,7 @@ internal static partial class ResponseBufferTests
                 }
                 if (++reads == closeAfterReads)
                     return callId;
-                foreach (byte[] fragment in continuations)
+                foreach (var fragment in continuations)
                 {
                     read = await peer.ReceiveReadAsync(0, Msrpc.FragmentSize, token);
                     await peer.RespondReadAsync(read, fragment, token);
@@ -1015,34 +1015,34 @@ internal static partial class ResponseBufferTests
     private static async Task TestGrantedTransactWindowAsync(CancellationToken token, bool useNegotiatedFileOutputSizes)
     {
         const uint bytesPerCredit = CreditAccount.PayloadPerCredit;
-        await using Peer peer = await Peer.CreateAsync(token, maxCredits: 16, useNegotiatedFileOutputSizes);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token, maxCredits: 16, useNegotiatedFileOutputSizes);
+        var share = await peer.MountAsync(token);
 
-        Task<string> link = share.ReadLinkAsync("link", token);
+        var link = share.ReadLinkAsync("link", token);
         await peer.RespondCreateAsync(token, creditGrant: 2, expectedPath: "link");
-        Message ioctl = await peer.ReceiveAsync(CmdIoctl, token);
-        ClientIoctlRequest request = ClientRequestWire.DecodeIoctl(ioctl.Body);
+        var ioctl = await peer.ReceiveAsync(CmdIoctl, token);
+        var request = ClientRequestWire.DecodeIoctl(ioctl.Body);
         // Four handshake credits plus one from TREE_CONNECT and a net gain of one from CREATE.
         AssertWindow(ioctl, request.MaxOutputResponse, credits: 6, ExpectedOutput(6));
         if (request.ControlCode != ClientFileWire.GetReparsePoint || !request.Input.IsEmpty)
             throw new InvalidOperationException("Expected a GET_REPARSE_POINT request without input data.");
-        byte[] reparse = ClientFileWire.EncodeSymlink("target", "target", relative: true);
+        var reparse = ClientFileWire.EncodeSymlink("target", "target", relative: true);
         await peer.RespondAsync(ioctl,
             ClientResponseWire.EncodeIoctl(request.ControlCode, request.FileId, 0, null, reparse), token);
         await peer.RespondCloseAsync(token);
         if (await link != "target")
             throw new InvalidOperationException("Reading the link lost its target when the output window shrank.");
 
-        Task<SmbFile> open = share.OpenAsync("directory", token);
+        var open = share.OpenAsync("directory", token);
         await peer.RespondCreateAsync(token, creditGrant: 2, attributes: FileAttributes.Directory);
-        SmbFile directory = await open;
-        Task<SmbFileStat> stat = directory.StatAsync(token);
-        Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
+        var directory = await open;
+        var stat = directory.StatAsync(token);
+        var query = await peer.ReceiveAsync(CmdQueryInfo, token);
         AssertWindow(query, U32(query.Body.Span[4..]), credits: 3, ExpectedOutput(3));
         await peer.RespondAsync(query, ClientResponseWire.EncodeInfo(new byte[96]), token, creditGrant: 2);
         await stat;
 
-        Task<IReadOnlyList<string>> names = directory.ReadDirectoryNamesAsync(0, token);
+        var names = directory.ReadDirectoryNamesAsync(0, token);
         query = await peer.ReceiveAsync(CmdQueryDirectory, token);
         AssertWindow(query, U32(query.Body.Span[28..]), credits: 2, ExpectedOutput(2));
         var page = new ArrayBufferWriter<byte>();
@@ -1053,12 +1053,12 @@ internal static partial class ResponseBufferTests
         await peer.RespondErrorAsync(query, StatusNoMoreFiles, token, creditGrant: 0);
         if (!(await names).SequenceEqual(["entry"]))
             throw new InvalidOperationException("Changing the window between pages lost a directory entry.");
-        Task close = directory.CloseAsync(token);
+        var close = directory.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
 
-        string destination = new('x', (int)bytesPerCredit / 2 - 1);
-        Task rename = share.RenameAsync("old", destination, token);
+        string destination = new string('x', (int)bytesPerCredit / 2 - 1);
+        var rename = share.RenameAsync("old", destination, token);
         await peer.RespondCreateAsync(token, creditGrant: 0, expectedPath: "old");
         // The next request must be cleanup. An indivisible SET_INFO cannot spend a credit the peer never granted.
         await peer.RespondCloseAsync(token);
@@ -1078,31 +1078,31 @@ internal static partial class ResponseBufferTests
 
     private static async Task TestNegotiatedFileOutputBufferBoundsAsync(CancellationToken token)
     {
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
         const string path = "file";
-        Task<SmbFile> open = share.OpenAsync(path, token);
+        var open = share.OpenAsync(path, token);
         await peer.RespondCreateAsync(token, expectedPath: path);
-        SmbFile file = await open;
+        var file = await open;
 
-        Task<SmbFileStat> stat = file.StatAsync(token);
-        Message query = await peer.ReceiveAsync(CmdQueryInfo, token);
+        var stat = file.StatAsync(token);
+        var query = await peer.ReceiveAsync(CmdQueryInfo, token);
         AssertWindow(query, U32(query.Body.Span[4..]), credits: 1, Peer.MaxPayload);
-        byte[] truncated = ClientResponseWire.EncodeInfo(new byte[96]);
+        var truncated = ClientResponseWire.EncodeInfo(new byte[96]);
         Put32(truncated.Body()[4..], Peer.MaxPayload);
         await peer.RespondAsync(query, truncated, token);
         await ExpectPathErrorAsync(stat, "stat", path, error => error is SmbInvalidResponseException);
 
-        byte[] buffer = new byte[CreditAccount.PayloadPerCredit + 1];
+        var buffer = new byte[CreditAccount.PayloadPerCredit + 1];
         buffer.AsSpan().Fill(0xCC);
-        Task<int> read = file.ReadAtAsync(buffer, 0, token).AsTask();
-        Message request = await peer.ReceiveReadAsync(0, CreditAccount.PayloadPerCredit, token);
+        var read = file.ReadAtAsync(buffer, 0, token).AsTask();
+        var request = await peer.ReceiveReadAsync(0, CreditAccount.PayloadPerCredit, token);
         await peer.RespondReadAsync(request, new byte[buffer.Length], token);
         await ExpectPathErrorAsync(read, "read", path, error => error is SmbInvalidResponseException);
         if (buffer.AsSpan().ContainsAnyExcept((byte)0xCC))
             throw new InvalidOperationException("An oversized READ reply modified the caller's buffer.");
 
-        Task close = file.CloseAsync(token);
+        var close = file.CloseAsync(token);
         await peer.RespondCloseAsync(token);
         await close;
     }
@@ -1110,18 +1110,18 @@ internal static partial class ResponseBufferTests
     private static async Task TestWriteFileRetriesAsync(CancellationToken token)
     {
         const string path = @"folder\file";
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token, ioLimit: 2);
-        byte[] data = "abcd"u8.ToArray();
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token, ioLimit: 2);
+        var data = "abcd"u8.ToArray();
 
-        foreach ((uint writeStatus, uint closeStatus) in new[]
+        foreach ((var writeStatus, var closeStatus) in new[]
         {
             (StatusSuccess, StatusSuccess), (StatusSuccess, StatusAccessDenied), (DiskFull, StatusAccessDenied),
         })
         {
-            Task write = share.WriteFileAsync("./folder/file", data, cancellationToken: token);
-            Message create = await peer.ReceiveAsync(CmdCreate, token);
-            ClientCreateRequest fields = ClientRequestWire.DecodeCreate(create.Body);
+            var write = share.WriteFileAsync("./folder/file", data, cancellationToken: token);
+            var create = await peer.ReceiveAsync(CmdCreate, token);
+            var fields = ClientRequestWire.DecodeCreate(create.Body);
             if (fields.Name != path || fields.CreateDisposition != FileOverwriteIf)
                 throw new InvalidOperationException("Expected a CREATE that creates or truncates the destination.");
             await peer.RespondCreateAsync(create, token);
@@ -1129,7 +1129,7 @@ internal static partial class ResponseBufferTests
             await peer.RespondWriteAsync(0, "ab"u8.ToArray(), 0, token);
             await peer.RespondWriteAsync(0, "ab"u8.ToArray(), 1, token);
             await peer.RespondWriteAsync(1, "bc"u8.ToArray(), 1, token);
-            Message last = await peer.ReceiveWriteAsync(2, "cd"u8.ToArray(), token);
+            var last = await peer.ReceiveWriteAsync(2, "cd"u8.ToArray(), token);
             if (writeStatus == StatusSuccess)
                 await peer.RespondAsync(last, ClientResponseWire.EncodeWrite(2, 0), token);
             else
@@ -1151,14 +1151,14 @@ internal static partial class ResponseBufferTests
     private static async Task TestTransportEofAsync(CancellationToken token)
     {
         const string path = "remote.bin";
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
-        Task<SmbFile> open = share.OpenAsync(path, token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
+        var open = share.OpenAsync(path, token);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
-        byte[] data = new byte[3];
+        var file = await open;
+        var data = new byte[3];
 
-        Task<int> read = file.ReadAsync(data, token).AsTask();
+        var read = file.ReadAsync(data, token).AsTask();
         await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 3, token), [1, 2], token);
         if (await read != 2 || file.Position != 2 || !data.AsSpan().SequenceEqual(new byte[] { 1, 2, 0 }))
             throw new InvalidOperationException("A short read returned the wrong bytes or file position.");
@@ -1183,12 +1183,12 @@ internal static partial class ResponseBufferTests
     private static async Task TestCanceledSequentialIoAsync(CancellationToken token)
     {
         const string path = "remote.bin";
-        await using Peer peer = await Peer.CreateAsync(token);
-        SmbShare share = await peer.MountAsync(token);
+        await using var peer = await Peer.CreateAsync(token);
+        var share = await peer.MountAsync(token);
         using var context = new CancellationTokenSource();
-        Task<SmbFile> open = share.WithContext(context.Token).CreateAsync(path);
+        var open = share.WithContext(context.Token).CreateAsync(path);
         await peer.RespondCreateAsync(token);
-        SmbFile file = await open;
+        var file = await open;
         file.Position = 5;
         context.Cancel();
 
@@ -1212,7 +1212,7 @@ internal static partial class ResponseBufferTests
             throw new InvalidOperationException("A per-call cancellation changed the position before taking the lock.");
         await peer.ExpectNoMessageAsync();
 
-        Task dispose = file.DisposeAsync().AsTask();
+        var dispose = file.DisposeAsync().AsTask();
         await peer.RespondCloseAsync(token);
         await dispose;
 
@@ -1260,7 +1260,7 @@ internal static partial class ResponseBufferTests
     private static Task<ClientResponse> ReadAsync(ClientConnection connection, Memory<byte> buffer,
         CancellationToken token)
     {
-        byte[] packet = Request(49, 49);
+        var packet = Request(49, 49);
         Put32(packet.Body()[4..], (uint)buffer.Length);
         return connection.ExchangeAsync(CmdRead, packet, token, readBuffer: buffer).AsTask();
     }
@@ -1275,7 +1275,7 @@ internal static partial class ResponseBufferTests
         internal const uint MaxPayload = 1024 * 1024;
         private const ulong SessionId = 13;
         private const uint TreeId = 17;
-        internal static readonly WireId FileId = new([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        internal static readonly WireId FileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
         private SmbSigner? clientSignatureVerifier;
 
         internal ClientConnection Client { get; } = client;
@@ -1296,7 +1296,7 @@ internal static partial class ResponseBufferTests
             try
             {
                 await socket.ConnectAsync(listener.LocalEndpoint, token);
-                Socket peer = await listener.AcceptSocketAsync(token);
+                var peer = await listener.AcceptSocketAsync(token);
                 peer.NoDelay = true;
                 return (socket, new DirectTcpConnection(peer, DirectTcpRole.Server));
             }
@@ -1311,8 +1311,8 @@ internal static partial class ResponseBufferTests
             uint? writeLimit = null, bool verifyClientSignatures = false)
         {
             using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
-            Task handshake = Client.EstablishAsync(new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, initiator, token);
-            AcceptResult completed = await CompleteHandshakeAsync(server, token, ioLimit, writeLimit);
+            var handshake = Client.EstablishAsync(new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }, initiator, token);
+            var completed = await CompleteHandshakeAsync(server, token, ioLimit, writeLimit);
             await handshake;
             if (verifyClientSignatures)
                 clientSignatureVerifier = new SmbSigner(completed.SessionKey ?? throw new InvalidOperationException("Missing NTLM session key."),
@@ -1327,19 +1327,19 @@ internal static partial class ResponseBufferTests
             var credentials = new MemoryCredentials();
             credentials.Add("FIXTURE", "local", "synthetic");
             var acceptor = new NtlmServer(credentials, "FIXTURE");
-            Message negotiate = await ReceiveAsync(server, CmdNegotiate, token);
-            byte[] parameters = ClientResponseWire.EncodeNegotiate(
-                new(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
+            var negotiate = await ReceiveAsync(server, CmdNegotiate, token);
+            var parameters = ClientResponseWire.EncodeNegotiate(
+                new ClientNegotiateResponse(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
                     MaxPayload, ioLimit, writeLimit ?? ioLimit, default, default, 0, 0, 0, default, default), null);
             await RespondAsync(server, negotiate, parameters, token);
 
-            Message setup = await ReceiveAsync(server, CmdSessionSetup, token);
-            AcceptResult challenge = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
+            var setup = await ReceiveAsync(server, CmdSessionSetup, token);
+            var challenge = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
             await RespondAsync(server, setup, ClientResponseWire.EncodeSessionSetup(0, challenge.OutputToken), token,
                 status: StatusMoreProcessingRequired, sessionId: SessionId);
 
             setup = await ReceiveAsync(server, CmdSessionSetup, token);
-            AcceptResult completed = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
+            var completed = await acceptor.AcceptAsync(ClientRequestWire.DecodeSessionSetup(setup.Body).SecurityBuffer, token);
             await RespondAsync(server, setup, ClientResponseWire.EncodeSessionSetup(0, completed.OutputToken), token,
                 sessionId: SessionId);
             return completed;
@@ -1348,13 +1348,13 @@ internal static partial class ResponseBufferTests
         internal async Task<SmbShare> MountAsync(CancellationToken token, uint ioLimit = MaxPayload, uint? writeLimit = null,
             bool verifyClientSignatures = false)
         {
-            SmbSession session = await EstablishSessionAsync(token, ioLimit, writeLimit, verifyClientSignatures);
+            var session = await EstablishSessionAsync(token, ioLimit, writeLimit, verifyClientSignatures);
             return await CompleteMountAsync(session.MountAsync("fixture", token), token);
         }
 
         internal async Task<SmbShare> CompleteMountAsync(Task<SmbShare> mounted, CancellationToken token)
         {
-            Message tree = await ReceiveAsync(CmdTreeConnect, token);
+            var tree = await ReceiveAsync(CmdTreeConnect, token);
             await RespondTreeConnectAsync(tree, token);
             return await mounted;
         }
@@ -1367,7 +1367,7 @@ internal static partial class ResponseBufferTests
 
         internal async Task<Message> ReceiveAsync(ushort command, CancellationToken token)
         {
-            Message message = await ReceiveAsync(server, command, token);
+            var message = await ReceiveAsync(server, command, token);
             if (clientSignatureVerifier is { } verifier &&
                 ((message.Header.Flags & FlagSigned) == 0 || !verifier.Verify(message.Packet.ToArray())))
                 throw new InvalidOperationException($"Invalid signature for client command {command}.");
@@ -1376,8 +1376,8 @@ internal static partial class ResponseBufferTests
 
         internal static async Task<Message> ReceiveAsync(DirectTcpConnection server, ushort command, CancellationToken token)
         {
-            using DirectTcpFrame frame = await server.ReadMessageAsync(token) ?? throw new EndOfStreamException();
-            byte[] packet = frame.Payload.ToArray();
+            using var frame = await server.ReadMessageAsync(token) ?? throw new EndOfStreamException();
+            var packet = frame.Payload.ToArray();
             var header = new Header();
             header.Parse(packet);
             if (header.Command != command)
@@ -1387,7 +1387,7 @@ internal static partial class ResponseBufferTests
 
         internal async Task<Message> ReceiveDisconnectAsync(CancellationToken token)
         {
-            Message request = await ReceiveAsync(CmdTreeDisconnect, token);
+            var request = await ReceiveAsync(CmdTreeDisconnect, token);
             if (request.Header.SessionId != SessionId || request.Header.TreeId != TreeId ||
                 request.Header.CreditCharge != 1 || request.Body.Span is not [4, 0, 0, 0])
                 throw new InvalidOperationException("Expected TREE_DISCONNECT for the mounted tree and session.");
@@ -1399,7 +1399,7 @@ internal static partial class ResponseBufferTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
             try
             {
-                using DirectTcpFrame? packet = await server.ReadMessageAsync(timeout.Token);
+                using var packet = await server.ReadMessageAsync(timeout.Token);
                 throw new InvalidOperationException("A new request used an extra credit.");
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
@@ -1410,7 +1410,7 @@ internal static partial class ResponseBufferTests
         internal async Task RespondCreateAsync(CancellationToken token, ulong size = 3, ushort creditGrant = 1,
             ReadOnlyMemory<byte> timestamps = default, FileAttributes attributes = default, string? expectedPath = null)
         {
-            Message request = await ReceiveAsync(CmdCreate, token);
+            var request = await ReceiveAsync(CmdCreate, token);
             if (expectedPath is not null && ClientRequestWire.DecodeCreate(request.Body).Name != expectedPath)
                 throw new InvalidOperationException($"Expected a CREATE for {expectedPath}.");
             await RespondCreateAsync(request, token, size, creditGrant, timestamps, attributes);
@@ -1420,7 +1420,7 @@ internal static partial class ResponseBufferTests
             ushort creditGrant = 1, ReadOnlyMemory<byte> timestamps = default, FileAttributes attributes = default)
         {
             var response = new CreateResponse { FileId = FileId, EndOfFile = size, FileAttributes = (uint)attributes };
-            byte[] packet = EncodeBody(response.Append);
+            var packet = EncodeBody(response.Append);
             timestamps.Span.CopyTo(packet.Body()[8..40]);
             await RespondAsync(request, packet, token, creditGrant: creditGrant);
         }
@@ -1445,10 +1445,10 @@ internal static partial class ResponseBufferTests
 
         internal async Task<Message> ReceiveReadAsync(ulong offset, uint length, CancellationToken token, WireId? fileId = null)
         {
-            Message request = await ReceiveAsync(CmdRead, token);
-            ClientReadRequest fields = ClientRequestWire.DecodeRead(request.Body.Span);
-            WireId expectedId = fileId ?? FileId;
-            WireId actualId = fields.FileId;
+            var request = await ReceiveAsync(CmdRead, token);
+            var fields = ClientRequestWire.DecodeRead(request.Body.Span);
+            var expectedId = fileId ?? FileId;
+            var actualId = fields.FileId;
             if (fields.Offset != offset || fields.Length != length || fields.MinimumCount != 1 || !actualId.Equals(expectedId))
                 throw new InvalidOperationException($"Expected READ length {length} at offset {offset} with minimum count 1, " +
                     $"received length {fields.Length} at offset {fields.Offset} with minimum count {fields.MinimumCount}. " +
@@ -1458,8 +1458,8 @@ internal static partial class ResponseBufferTests
 
         internal async Task<Message> ReceiveWriteAsync(ulong offset, byte[] data, CancellationToken token, WireId? fileId = null)
         {
-            Message request = await ReceiveAsync(CmdWrite, token);
-            ClientWriteRequest fields = ClientRequestWire.DecodeWrite(request.Body);
+            var request = await ReceiveAsync(CmdWrite, token);
+            var fields = ClientRequestWire.DecodeWrite(request.Body);
             if (fields.Offset != offset || !fields.FileId.Equals(fileId ?? FileId) || !fields.Data.Span.SequenceEqual(data))
                 throw new InvalidOperationException($"Expected WRITE of {Convert.ToHexString(data)} at offset {offset}.");
             return request;
@@ -1467,7 +1467,7 @@ internal static partial class ResponseBufferTests
 
         internal async Task RespondWriteAsync(ulong offset, byte[] data, uint count, CancellationToken token)
         {
-            Message request = await ReceiveWriteAsync(offset, data, token);
+            var request = await ReceiveWriteAsync(offset, data, token);
             await RespondAsync(request, ClientResponseWire.EncodeWrite(count, 0), token);
         }
 
@@ -1499,7 +1499,7 @@ internal static partial class ResponseBufferTests
         internal static byte[] EncodeResponse(Message request, byte[] packet, uint status = 0, ulong? sessionId = null,
             uint? treeId = null, ulong asyncId = 0, ushort creditGrant = 1)
         {
-            Header response = Header.Create(request.Header.Command);
+            var response = Header.Create(request.Header.Command);
             response.Flags = FlagServerToRedir | (asyncId == 0 ? 0 : FlagAsyncCommand);
             response.Status = status;
             response.MessageId = request.Header.MessageId;
