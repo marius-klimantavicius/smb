@@ -1,5 +1,25 @@
 # Phase 5 Linux kernel CIFS verification
 
+## Populated and post-delete directory listings
+
+The diskless Linux `6.8.0-138-generic` guest compared managed `20ea2e5` and `7a426a3` with Samba 4.19.5 over signed and sealed SMB 3.0.2. With `iocharset=utf8`, the guest created `renamed.bin` and `雪.txt`, compared the literal `ls` output byte for byte, deleted both files, and required empty output. Each listing had to exit 0 independently.
+
+| Managed build | Protection | Managed populated listing | Managed post-delete listing | Samba populated and post-delete listings | Gate exit |
+| --- | --- | --- | --- | --- | --- |
+| `20ea2e5` | Signed | Exit 2, no names | Exit 2, no output | Both exit 0 with `renamed.bin` and `雪.txt`, then empty | 1 |
+| `20ea2e5` | Sealed | Exit 2, no names | Exit 2, no output | Both exit 0 with `renamed.bin` and `雪.txt`, then empty | 1 |
+| `7a426a3` | Signed | Exit 0 with exactly `renamed.bin` and `雪.txt` | Exit 0, empty | Both exit 0 with `renamed.bin` and `雪.txt`, then empty | 0 |
+| `7a426a3` | Sealed | Exit 0 with exactly `renamed.bin` and `雪.txt` | Exit 0, empty | Both exit 0 with `renamed.bin` and `雪.txt`, then empty | 0 |
+
+On the signed managed connection, Linux first tried `FileIdFullDirectoryInformation` (`0x26`, message 137). After `STATUS_NOT_SUPPORTED`, it switched to `FileFullDirectoryInformation` (`0x02`). At `20ea2e5` the server also rejected class `0x02` for both listings, and GNU `ls` reported `Operation not supported`. At `7a426a3` the class `0x02` populated request (message 140) returned `STATUS_SUCCESS`, its continuation (141) returned `STATUS_NO_MORE_FILES`, and the post-delete request (151) returned `STATUS_NO_MORE_FILES`. Samba used class `0x26` and returned a successful page followed by `STATUS_NO_MORE_FILES` for each listing. Both sealed connections negotiated session flags `0x0004` and exchanged encrypted transforms in both directions. [Linux CIFS class selection](https://github.com/torvalds/linux/blob/v6.8/fs/smb/client/readdir.c#L360-L388) · [FileFullDirectoryInformation layout](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/e8d926d1-3a22-4654-be9c-58317a85540b)
+
+The guest uses GNU `ls -1AN` to preserve UTF-8 bytes and report directory read errors. A fault injection that returned exit 2 with empty stdout failed the post-delete check. The focused Release `Smb.Server.Tests` and `Smb.Wire.Tests` suites passed. Both passing guests unmounted the shares and unloaded CIFS, and the runners verified empty backing shares and closed fixture listeners.
+
+```sh
+docs/interop/Linux/run-kernel-cifs.sh 7a426a3 smb-ad-client-fixture:ubuntu24 --matched-signing --kernel-only --require-managed-pass
+docs/interop/Linux/run-kernel-cifs.sh 7a426a3 smb-ad-client-fixture:ubuntu24 --encrypted --kernel-only --require-managed-pass
+```
+
 ## File service at `20ea2e5`
 
 On 2026-11-27 both strict SMB 3.0.2 kernel CIFS gates exited 0 against managed `20ea2e55c12e4d2e0f0f585cb45fc6085e874791` after the credit, directory, and byte-range-lock changes. The diskless KVM guest used Linux `6.8.0-138-generic`, CIFS 2.47, and `mount.cifs` 7.0. The runners used fresh fixture shares, Samba 4.19.5, and pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. [Console and wire excerpts](file-service-20ea2e5.txt)
@@ -9,7 +29,7 @@ On 2026-11-27 both strict SMB 3.0.2 kernel CIFS gates exited 0 against managed `
 | Signed (`sec=ntlmsspi`) | Rejected the wrong password with `STATUS_LOGON_FAILURE` and errno 13. Mounted with the valid password and completed create, write, FLUSH, byte comparison, stat, rename, removal, and unmount. The checker verified signed file commands and successful signed replies. | Both passwords stopped at the wrapped Type 2 challenge with errno 22 and mount helper exit 32. |
 | Sealed (`sec=ntlmsspi,seal`) | Same password and file workflow results. Successful sessions set encryption flag `0x0004` and exchanged encrypted transforms in both directions. | Same result as signed. |
 
-The four successful transfers each read back 2,097,152 bytes with SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. Both guests reported an empty listing and the runner independently verified all six backing shares were empty. The final signed managed `QUERY_DIRECTORY` reply changed from `STATUS_NO_MORE_FILES` (`0x80000006`) at `d30ad1b` to `STATUS_NOT_SUPPORTED` (`0xc00000bb`). The gate uses the guest's listing result and allows this reply. CIFS also logged that it disabled server inode numbers on the managed mount in both profiles. [Earlier signed trace](kernel-cifs-d30ad1b.txt)
+The four successful transfers each read back 2,097,152 bytes with SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. Both guests reported an empty listing and the runner independently verified all six backing shares were empty. The final signed managed `QUERY_DIRECTORY` reply changed from `STATUS_NO_MORE_FILES` (`0x80000006`) at `d30ad1b` to `STATUS_NOT_SUPPORTED` (`0xc00000bb`). The BusyBox listing check accepted the empty output. CIFS logged that it disabled server inode numbers on the managed mount in both profiles. [Populated and post-delete comparison](#populated-and-post-delete-directory-listings) · [Earlier signed trace](kernel-cifs-d30ad1b.txt)
 
 Both guests unmounted the shares, unloaded CIFS, and powered down. The runner removed both Samba containers and temporary fixtures and closed all six loopback listeners after each run. The host had no CIFS or SMB3 module, filesystem registration, or mount before or after the runs.
 
