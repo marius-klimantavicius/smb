@@ -1,0 +1,115 @@
+Managed BindFlt run, server code 70fc8283536fa75fbc17a58eb2097b7c6010d9ed
+build=26100.32230 edition=Windows Server 2025 Standard Evaluation installation=Server Core
+bindflt_present=True bindfltapi_dll_present=True load_error=0 create_export=True remove_export=True
+original_local bytes=29 sha256=ba093f59317cebb6efd0286b453c2bc191cf3e57b2c521842848ea8c915c38c8
+The command completed successfully.
+
+seed_backing bytes=4096 sha256=f1a9116e64d5ce92231de69558afad42a650a9ee7ad481813ef824d649784ded
+dialect=3.0.2 signed=True encrypted=False credential=WORKGROUP\alice
+CreateBindLink=0x00000000
+seed_virtual bytes=4096 sha256=f1a9116e64d5ce92231de69558afad42a650a9ee7ad481813ef824d649784ded
+virtual_write_reopen_backing bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+virtual_write_reopen_virtual bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+VERIFY_BACKING virtual_write
+host virtual_write verified=True bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+backing_write_reopen_virtual bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+backing_write_reopen_backing bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+VERIFY_BACKING backing_write
+host backing_write verified=True bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+RemoveBindLink=0x00000000
+restored_local bytes=29 sha256=ba093f59317cebb6efd0286b453c2bc191cf3e57b2c521842848ea8c915c38c8
+backing_after_removal bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+local_fixtures_removed=True
+\\10.0.2.111\share was deleted successfully.
+
+mapping_removed=True
+workflow=Smb PASS
+ssh_exit=0 host_checks=2/2
+host_fixture_removed=True
+
+Managed Direct TCP observer (selected messages)
+129779 response NEGOTIATE signed=False status=0x00000000 dialect=0x02ff security=0x0003 caps=0x00000004
+129779 request id=1 cmd=0 status=00000000 flags=00000000 length=220 next=0 credit=0 charge=0
+129779 response NEGOTIATE signed=False status=0x00000000 dialect=0x0302 security=0x0003 caps=0x00000004
+129779 response id=1 cmd=0 status=00000000 flags=00000001 length=64 next=0 credits=1 body=64 credit=1 charge=0
+129779 request id=2 cmd=1 status=00000000 flags=00000000 length=64 next=0 credit=33 charge=1
+129779 response SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=raw ntlm-flags=0xe28a8215
+129779 response id=2 cmd=1 status=c0000016 flags=00000001 length=118 next=0 credit=33 charge=1
+129779 response SESSION_SETUP signed=True status=0x00000000 session_flags=0x0000
+129779 request id=22 cmd=14 status=00000000 flags=00000008 length=54 next=0 credit=11 charge=1 class=12 flags=3 id=01000000000000000000000003000000 maxout=1024
+129779 response id=22 cmd=14 status=00000000 flags=00000009 length=48 next=0 credit=11 charge=1
+129779 request id=23 cmd=6 status=00000000 flags=00000008 length=24 next=0 credit=10 charge=1
+129779 response id=23 cmd=6 status=00000000 flags=00000009 length=60 next=0 credit=10 charge=1
+129779 request id=40 cmd=5 status=00000000 flags=00000008 length=88 next=0 disposition=1 name='' credit=1 charge=1 oplock=0 access=81001000 share=07000000 opts=21400000 ctx=8000000018000000
+129779 response id=40 cmd=5 status=00000000 flags=00000009 length=89 next=0 credit=1 charge=1 oplock=0 action=01000000 attr=10000000 id=01000000000000000000000006000000 ctx=0000000000000000
+129779 request id=41 cmd=14 status=00000000 flags=00000008 length=54 next=0 credit=1 charge=1 class=12 flags=3 id=01000000000000000000000006000000 maxout=1024
+129779 response id=41 cmd=14 status=00000000 flags=00000009 length=48 next=0 credit=1 charge=1
+129779 request id=49 cmd=9 status=00000000 flags=00000008 length=4144 next=0 credit=1 charge=1
+129779 response id=49 cmd=9 status=00000000 flags=00000009 length=16 next=0 credit=1 charge=1
+129779 request id=50 cmd=7 status=00000000 flags=00000008 length=24 next=0 credit=1 charge=1
+129779 response id=50 cmd=7 status=00000000 flags=00000009 length=4 next=0 credit=1 charge=1
+129779 request id=89 cmd=9 status=00000000 flags=00000008 length=4144 next=0 credit=1 charge=1
+129779 response id=89 cmd=9 status=00000000 flags=00000009 length=16 next=0 credit=1 charge=1
+129779 request id=90 cmd=7 status=00000000 flags=00000008 length=24 next=0 credit=1 charge=1
+129779 response id=90 cmd=7 status=00000000 flags=00000009 length=4 next=0 credit=1 charge=1
+
+Server 2025 local-to-local shadow link
+build=26100.32230 edition=Windows Server 2025 Standard Evaluation installation=Server Core
+bindflt_present=True bindfltapi_dll_present=True load_error=0 create_export=True remove_export=True
+original_local bytes=29 sha256=ba093f59317cebb6efd0286b453c2bc191cf3e57b2c521842848ea8c915c38c8
+seed_backing bytes=4096 sha256=f1a9116e64d5ce92231de69558afad42a650a9ee7ad481813ef824d649784ded
+CreateBindLink=0x00000000
+seed_virtual bytes=4096 sha256=f1a9116e64d5ce92231de69558afad42a650a9ee7ad481813ef824d649784ded
+virtual_write_reopen_backing bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+virtual_write_reopen_virtual bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+backing_write_reopen_virtual bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+backing_write_reopen_backing bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+RemoveBindLink=0x00000000
+restored_local bytes=29 sha256=ba093f59317cebb6efd0286b453c2bc191cf3e57b2c521842848ea8c915c38c8
+backing_after_removal bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+local_fixtures_removed=True
+workflow=Local PASS
+ssh_exit=0 host_checks=0/0
+
+Server 2025 Samba 4.19.5 control (selected output)
+dialect=3.0.2 signed=True encrypted=False credential=WORKGROUP\alice
+CreateBindLink=0x00000000
+host virtual_write verified=True bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+host backing_write verified=True bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+RemoveBindLink=0x00000000
+restored_local bytes=29 sha256=ba093f59317cebb6efd0286b453c2bc191cf3e57b2c521842848ea8c915c38c8
+local_fixtures_removed=True
+mapping_removed=True
+workflow=Smb PASS
+ssh_exit=0 host_checks=2/2
+host_fixture_removed=True
+
+Server 2025 direct managed UNC control (selected output)
+dialect=3.0.2 signed=True encrypted=False credential=WORKGROUP\alice
+unc_write_reopen_unc bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+host unc_write verified=True bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+mapping_removed=True
+workflow=SmbOnly PASS
+ssh_exit=0 host_checks=1/1
+host_fixture_removed=True
+
+Server 2022 runtime availability and Microsoft Win32 SDK import map
+build=20348.587 edition=Windows Server 2022 Datacenter Evaluation installation=Server Core
+bindflt_present=True bindfltapi_dll_present=True load_error=0 create_export=False remove_export=False
+ssh_exit=0 host_checks=0/0
+method=CreateBindLink module=BINDFLTAPI.dll import=CreateBindLink
+method=RemoveBindLink module=BINDFLTAPI.dll import=RemoveBindLink
+
+Build and runtime checks
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:09.58
+Release executables passed: Server, Host, Server.Vfs, Wire, Client, Client.Consumer, Authentication, Cryptography, Transport.
+PASS 18 exchanges, 6 matched pairs and 6 required-signing controls
+Full pinned replay stopped in the managed locking fixture on an existing oplock expectation.
+    locking_workflows_test.go:117: initial open: unexpected CREATE body 5900000003000000d4e3aa571c7edd01d4e3aa571c7edd01d4e3aa571c7edd011f4eac571c7edd0100000000000000000000000000000000200000000000000001000000000000000100000001000000000000000000000000
+
+Teardown
+Both Windows overlays shut down and were removed with private firmware. Temporary Samba and managed hosts stopped. SSH and SMB forwarding ports closed, share folders empty, and base disk and firmware size/mtime/ctime unchanged.
