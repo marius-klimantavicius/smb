@@ -150,6 +150,8 @@ static async Task NegotiationLimits()
     ushort[] offers = [DialectSMB311, DialectSMB21, DialectSMB302, DialectSMB202, DialectSMB30];
     (ushort Ceiling, uint Credits, ushort Request, ushort? Selected, ushort Grant)[] cases =
     [
+        (DialectSMB202, 0, 0, DialectSMB202, 0),
+        (DialectSMB302, 0, 33, DialectSMB302, 0),
         (DialectSMB202, 1, 0, DialectSMB202, 1),
         (DialectSMB21, 24, 33, DialectSMB21, 24),
         (DialectSMB30, 8192, 4096, DialectSMB30, 4096),

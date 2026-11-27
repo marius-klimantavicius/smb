@@ -441,8 +441,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         // Windows initially requests zero and asks for more credits before sending compounds.
         if (request.Command == CmdNegotiate || creditBalance == 0)
             requested = Math.Max(1u, requested);
-        uint ceiling = Math.Max(1u, options.MaximumCredits);
-        uint grant = Math.Min(ceiling - creditBalance, requested);
+        uint grant = Math.Min(options.MaximumCredits - creditBalance, requested);
         creditBalance += grant;
         return (ushort)grant;
     }
