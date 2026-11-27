@@ -1,5 +1,25 @@
 # Phase 5 Linux kernel CIFS verification
 
+## File service at `20ea2e5`
+
+On 2026-11-27 both strict SMB 3.0.2 kernel CIFS gates exited 0 against managed `20ea2e55c12e4d2e0f0f585cb45fc6085e874791` after the credit, directory, and byte-range-lock changes. The diskless KVM guest used Linux `6.8.0-138-generic`, CIFS 2.47, and `mount.cifs` 7.0. The runners used fresh fixture shares, Samba 4.19.5, and pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. [Console and wire excerpts](file-service-20ea2e5.txt)
+
+| Profile | Managed and Samba | Pinned Go |
+| --- | --- | --- |
+| Signed (`sec=ntlmsspi`) | Rejected the wrong password with `STATUS_LOGON_FAILURE` and errno 13. Mounted with the valid password and completed create, write, FLUSH, byte comparison, stat, rename, removal, and unmount. The checker verified signed file commands and successful signed replies. | Both passwords stopped at the wrapped Type 2 challenge with errno 22 and mount helper exit 32. |
+| Sealed (`sec=ntlmsspi,seal`) | Same password and file workflow results. Successful sessions set encryption flag `0x0004` and exchanged encrypted transforms in both directions. | Same result as signed. |
+
+The four successful transfers each read back 2,097,152 bytes with SHA-256 `91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938`. Both guests reported an empty listing and the runner independently verified all six backing shares were empty. The final signed managed `QUERY_DIRECTORY` reply changed from `STATUS_NO_MORE_FILES` (`0x80000006`) at `d30ad1b` to `STATUS_NOT_SUPPORTED` (`0xc00000bb`). The gate uses the guest's listing result and allows this reply. CIFS also logged that it disabled server inode numbers on the managed mount in both profiles. [Earlier signed trace](kernel-cifs-d30ad1b.txt)
+
+Both guests unmounted the shares, unloaded CIFS, and powered down. The runner removed both Samba containers and temporary fixtures and closed all six loopback listeners after each run. The host had no CIFS or SMB3 module, filesystem registration, or mount before or after the runs.
+
+```sh
+docs/interop/Linux/run-kernel-cifs.sh 20ea2e5 smb-ad-client-fixture:ubuntu24 --matched-signing --kernel-only --require-managed-pass
+docs/interop/Linux/run-kernel-cifs.sh 20ea2e5 smb-ad-client-fixture:ubuntu24 --encrypted --kernel-only --require-managed-pass
+```
+
+The existing userspace checker also exited 0 at the same revision. [Six userspace profile results](managed-file-operations.md#rerun-at-20ea2e5)
+
 ## File service at `d30ad1b`
 
 The 2026-11-27 diskless KVM replay tested managed `d30ad1bbc0bb7ee39a72626a58108a6e07f1cd9d`, Samba 4.19.5, and pinned Go `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. The Linux kernel `6.8.0-138-generic` guest used CIFS 2.47, `mount.cifs` 7.0, SMB 3.0.2, and `sec=ntlmsspi`. The encrypted profile added `seal` and required session encryption. [Guest serial logs and SMB headers](kernel-cifs-d30ad1b.txt)

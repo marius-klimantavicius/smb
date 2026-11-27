@@ -1,0 +1,158 @@
+Selected console, guest serial, and SMB header lines from the SMB 3.0.2 rerun.
+
+=== Kernel matched-signing (--kernel-only --require-managed-pass) ===
+Run started 2026-11-27T03:14:15Z
+C# 20ea2e55c12e4d2e0f0f585cb45fc6085e874791
+.NET SDK 10.0.114
+Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+Samba image sha256:c69a9e00d0f2a0bb3258fd2d6900a2a1fd5c92f8e14d38099d87c5b6b4e57a0c
+samba	2:4.19.5+dfsg-4ubuntu9.8
+Profile sign (Samba signing=auto, session encryption=off)
+6.8.0-138-generic
+mount.cifs version: 7.0
+Guest CIFS module version 2.47
+=== Samba //10.0.2.102/share:1445 ===
+mount error(13): Permission denied
+bad-password mount exit=32
+create/write passed
+flush passed
+91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938  /readback.bin
+stat passed (size=2097152)
+rename passed
+remove and empty listing passed
+RESULT Samba pass
+unmount passed
+=== Go //10.0.2.100/share:1445 ===
+mount error(22): Invalid argument
+bad-password mount exit=32
+mount error(22): Invalid argument
+valid-password mount exit=32
+RESULT Go mount-failed
+=== CSharp //10.0.2.101/share:1445 ===
+mount error(13): Permission denied
+bad-password mount exit=32
+create/write passed
+flush passed
+91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938  /readback.bin
+stat passed (size=2097152)
+rename passed
+remove and empty listing passed
+RESULT CSharp pass
+unmount passed
+[    6.421661] CIFS: VFS: Autodisabling the use of server inode numbers on \\10.0.2.101\share
+guest CIFS unloaded
+guest checks complete
+guest shutdown
+[    7.464673] reboot: Power down
+Selected SMB headers
+30146:127.0.0.1:30145 #1 response: SESSION_SETUP signed=False status=0xc000006d
+31146:127.0.0.1:31145 #3 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+31146:127.0.0.1:31145 #4 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+32146:127.0.0.1:32145 #5 response: SESSION_SETUP signed=False status=0xc000006d
+32146:127.0.0.1:32145 #6 request: FLUSH signed=True
+32146:127.0.0.1:32145 #6 response: FLUSH signed=True status=0x00000000
+32146:127.0.0.1:32145 #6 request: QUERY_DIRECTORY signed=True
+32146:127.0.0.1:32145 #6 response: QUERY_DIRECTORY signed=True status=0xc00000bb
+go-share backend after probes: empty
+cs-share backend after probes: empty
+Samba backend after probes: empty
+Host CIFS state after guest exit
+/proc/modules: CIFS absent
+/proc/filesystems: CIFS absent
+/proc/self/mountinfo: CIFS absent
+Samba: file workflow passed
+Go: known mount failure at the wrapped Type 2 challenge (both passwords)
+CSharp: file workflow passed
+Samba control container removed
+Fixture listeners closed
+temporary fixture removed
+Kernel matched-signing exit=0
+
+=== Kernel encrypted (--kernel-only --require-managed-pass) ===
+Run started 2026-11-27T03:14:36Z
+C# 20ea2e55c12e4d2e0f0f585cb45fc6085e874791
+.NET SDK 10.0.114
+Microsoft.NETCore.App 10.0.14 [/usr/lib/dotnet/shared/Microsoft.NETCore.App]
+Samba image sha256:c69a9e00d0f2a0bb3258fd2d6900a2a1fd5c92f8e14d38099d87c5b6b4e57a0c
+samba	2:4.19.5+dfsg-4ubuntu9.8
+Profile encrypt (Samba signing=auto, session encryption=required)
+6.8.0-138-generic
+mount.cifs version: 7.0
+Guest CIFS module version 2.47
+=== Samba //10.0.2.102/share:1445 ===
+mount error(13): Permission denied
+bad-password mount exit=32
+create/write passed
+flush passed
+91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938  /readback.bin
+stat passed (size=2097152)
+rename passed
+remove and empty listing passed
+RESULT Samba pass
+unmount passed
+=== Go //10.0.2.100/share:1445 ===
+mount error(22): Invalid argument
+bad-password mount exit=32
+mount error(22): Invalid argument
+valid-password mount exit=32
+RESULT Go mount-failed
+=== CSharp //10.0.2.101/share:1445 ===
+mount error(13): Permission denied
+bad-password mount exit=32
+create/write passed
+flush passed
+91d3beb88a9b2f778a6c44a1c53b63d3c79931845a9aef84b3fb414610bd1938  /readback.bin
+stat passed (size=2097152)
+rename passed
+remove and empty listing passed
+RESULT CSharp pass
+unmount passed
+[    6.606025] CIFS: VFS: Autodisabling the use of server inode numbers on \\10.0.2.101\share
+guest CIFS unloaded
+guest checks complete
+guest shutdown
+[    7.647588] reboot: Power down
+Selected SMB headers
+30146:127.0.0.1:30145 #1 response: SESSION_SETUP signed=False status=0xc000006d
+30146:127.0.0.1:30145 #2 response: SESSION_SETUP signed=True status=0x00000000 session_flags=0x0004
+30146:127.0.0.1:30145 #2 request: ENCRYPTED_TRANSFORM
+30146:127.0.0.1:30145 #2 response: ENCRYPTED_TRANSFORM
+31146:127.0.0.1:31145 #3 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+31146:127.0.0.1:31145 #4 response: SESSION_SETUP signed=False status=0xc0000016 token=NTLMSSP-2 format=wrapped ntlm-flags=0x62888235
+32146:127.0.0.1:32145 #5 response: SESSION_SETUP signed=False status=0xc000006d
+32146:127.0.0.1:32145 #6 response: SESSION_SETUP signed=True status=0x00000000 session_flags=0x0004
+32146:127.0.0.1:32145 #6 request: ENCRYPTED_TRANSFORM
+32146:127.0.0.1:32145 #6 response: ENCRYPTED_TRANSFORM
+go-share backend after probes: empty
+cs-share backend after probes: empty
+Samba backend after probes: empty
+Host CIFS state after guest exit
+/proc/modules: CIFS absent
+/proc/filesystems: CIFS absent
+/proc/self/mountinfo: CIFS absent
+Samba: file workflow passed
+Go: known mount failure at the wrapped Type 2 challenge (both passwords)
+CSharp: file workflow passed
+Samba control container removed
+Fixture listeners closed
+temporary fixture removed
+Kernel encrypted exit=0
+
+=== Userspace check-managed-file-operations.py ===
+Samba smbclient version 4.19.5-Ubuntu
+libsmb2 v6.0.0 b9444620ba7f26ed216a663bf2282a9427e36c36
+PASS libsmb2 sign
+PASS smbclient sign
+PASS libsmb2 sign-required
+PASS smbclient sign-required
+PASS libsmb2 encrypt
+PASS smbclient encrypt
+Userspace exit=0
+Userspace scratch directory empty after the checker exited
+No userspace managed host process remained
+
+=== Independent host cleanup checks ===
+All six kernel fixture ports clear
+No kernel fixture containers remained
+No kernel fixture directories remained
+Host CIFS and SMB3 absent from modules, filesystems, and mounts

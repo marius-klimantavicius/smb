@@ -18,6 +18,18 @@ The managed server writes offsets relative to the response command header for QU
 
 At `5f88f1c`, Ubuntu Samba 4.19.5 `smbclient` and libsmb2 v6.0.0 each passed all three profiles on Linux. The combined server changes allowed encrypted tree validation, file metadata queries, the 2 MiB upload and download, nested Unicode path operations with `smbclient`, and cleanup. The observer verified SMB transforms in both directions during encrypted operations. Earlier builds stopped at encrypted tree validation. [Original encrypted tree validation failure](smbclient-bc01904.md#encrypted-tree-validation)
 
+## Rerun at `20ea2e5`
+
+On 2026-11-27 the existing checker exited 0 against a locked Release build from Git revision `20ea2e55c12e4d2e0f0f585cb45fc6085e874791`, using .NET SDK 10.0.114 and runtime 10.0.14. It used the repository wrapper linked to libsmb2 v6.0.0 (`b9444620ba7f26ed216a663bf2282a9427e36c36`) and Ubuntu `smbclient` 4.19.5 (`2:4.19.5+dfsg-4ubuntu9.8`). [Console excerpts](file-service-20ea2e5.txt)
+
+| SMB 3.0.2 profile | libsmb2 | `smbclient` |
+| --- | --- | --- |
+| Client-required signing | Pass | Pass |
+| Client- and server-required signing | Pass | Pass |
+| Encryption required | Pass | Pass |
+
+The checker verified signed replies or two-way transforms as appropriate, byte-exact 2 MiB transfers, metadata, rename and removal. The libsmb2 missing-file checks and the `smbclient` directory listings and nested Unicode path checks passed. All three disposable backing shares were empty at teardown. The hosts exited, their loopback relays closed, and the checker removed its temporary tree. [Kernel CIFS results for the same revision](kernel-cifs.md#file-service-at-20ea2e5)
+
 ## Reproduction
 
 Install `smbclient` and build the libsmb2 wrapper from the pinned library. Supply its binary to the regression runner. The runner starts the Release host on ephemeral loopback listeners and uses only its built-in fixture credentials. [libsmb2 build setup](README.md#reproduction)
