@@ -326,3 +326,5 @@ The Release packaging verifier exited zero for all seven packages, three fresh-f
 python3 tests/packaging/verify.py --configuration Release
 bash tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server
 ```
+
+At `e481b4f`, after adding the directory record layout requested by Linux CIFS, all nine SMB Release executables, software-only cryptography, the Release package verifier, and the full pinned server replay passed again. The Windows BindFlt probe exercised the names-only directory layout on `20ea2e5`. [Windows result](../windows-bindlink.md#combined-main-recheck)
