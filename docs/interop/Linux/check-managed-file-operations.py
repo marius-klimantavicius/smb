@@ -87,19 +87,22 @@ def check_libsmb2(port, binary, directory, password_file, encrypted):
     assert not list(directory.iterdir())
 
 
-def check_smbclient(port, binary, directory, work, credentials):
+def check_smbclient(port, binary, directory, work, credentials, encrypted):
+    protection = "encrypt" if encrypted else "sign"
+
     def call(operation, expected_command):
         def command(relay):
             return [binary, "//127.0.0.1/share", "-I", "127.0.0.1", "-p", str(relay), "-s", "/dev/null",
                     "-m", "SMB3_02", "--option=client min protocol=SMB3_02", "--use-kerberos=off",
-                    "-A", str(credentials), "--client-protection=sign", "-c", operation]
+                    "-A", str(credentials), f"--client-protection={protection}", "-c", operation]
 
-        result, wire = asyncio.run(run_client(port, command, cwd=work, text=True))
+        result, wire = asyncio.run(run_client(port, command, encrypted=encrypted, cwd=work, text=True))
         assert result.returncode == 0, (operation, result.stdout, result.stderr)
         assert any(direction == "request" and line.startswith("SESSION_SETUP") and "token=NTLMSSP-3" in line
                    for direction, line in wire), wire
-        assert wire["request", f"{expected_command} signed=True"] > 0, wire
-        assert wire["response", f"{expected_command} signed=True status=0x00000000"] > 0, wire
+        if not encrypted:
+            assert wire["request", f"{expected_command} signed=True"] > 0, wire
+            assert wire["response", f"{expected_command} signed=True status=0x00000000"] > 0, wire
         return result.stdout, wire
 
     name, renamed = "roundtrip-long-name.bin", "roundtrip-renamed.bin"
@@ -112,7 +115,8 @@ def check_smbclient(port, binary, directory, work, credentials):
     call(f"get {name} payload-read.bin", "READ")
     assert (work / "payload-read.bin").read_bytes() == PAYLOAD
     info, wire = call(f"allinfo {name}", "QUERY_INFO")
-    assert wire["response", "QUERY_INFO signed=True status=0xc00000bb"] == 1, wire
+    if not encrypted:
+        assert wire["response", "QUERY_INFO signed=True status=0xc00000bb"] == 1, wire
     assert "attributes:" in info and "stream: [::$DATA], 2097152 bytes" in info, info
     listing, _ = call(f"ls {name}", "QUERY_DIRECTORY")
     assert name in listing and "2097152" in listing, listing
@@ -182,9 +186,8 @@ def main():
             with listen(host, scratch / f"{profile}.log") as port:
                 check_libsmb2(port, str(args.libsmb2_client.resolve()), share, password_file, profile == "encrypt")
                 print(f"PASS libsmb2 {profile}", flush=True)
-                if profile != "encrypt":
-                    check_smbclient(port, smbclient, share, work, credentials)
-                    print(f"PASS smbclient {profile}", flush=True)
+                check_smbclient(port, smbclient, share, work, credentials, profile == "encrypt")
+                print(f"PASS smbclient {profile}", flush=True)
                 assert not list(share.iterdir())
 
 
