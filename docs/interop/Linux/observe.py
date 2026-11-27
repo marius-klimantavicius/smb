@@ -53,6 +53,11 @@ def observe(frame, direction, counts, emit=None):
         description += f" signed={bool(flags & 8)}"
         if direction == "response":
             description += f" status=0x{status:08x}"
+        if emit and command == 14:
+            if direction == "request" and len(body) >= 3:
+                description += f" info_class=0x{body[2]:02x}"
+            message_id, = struct.unpack_from("<Q", frame, pos + 24)
+            description += f" message_id={message_id}"
         if command == 0 and direction == "request" and len(body) >= 36:
             offer_count, mode = struct.unpack_from("<HH", body, 2)
             if offer_count <= (len(body) - 36) // 2:

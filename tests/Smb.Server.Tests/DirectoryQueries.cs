@@ -100,6 +100,16 @@ internal static class DirectoryQueries
             uint unicodeFits = FileIdBothDirInfoMinSize + 2u * (uint)unicode.Length;
             await QueryAsync("Unicode record fits its encoded byte budget exactly", directory, unicode, [unicode],
                 QueryDirReopen, unicodeFits, FileIdBothDirectoryInformation);
+            const int fullRecordHeaderSize = 68;
+            uint fullBudget = fullRecordHeaderSize + 2u * (uint)unicode.Length;
+            await QueryAsync("undersized full directory window", directory, unicode, [],
+                QueryDirReopen, fullBudget - 1, FileFullDirectoryInformation, StatusBufferTooSmall);
+            await QueryAsync("Unicode full directory record fits exactly on retry", directory, "", [unicode],
+                budget: fullBudget, infoClass: FileFullDirectoryInformation);
+            await QueryAsync("aligned full directory records", directory, "*.txt", [first, second, added, unicode],
+                QueryDirReopen, infoClass: FileFullDirectoryInformation);
+            await QueryAsync("full directory scan is exhausted", directory, "", [],
+                infoClass: FileFullDirectoryInformation);
             await QueryAsync("reject unknown directory class", directory, "", [], infoClass: 255,
                 error: StatusInvalidInfoClass);
             await QueryAsync("negotiate fallback from unsupported extended directory class", directory, "", [],
@@ -186,6 +196,7 @@ internal static class DirectoryQueries
         int fixedSize = infoClass switch
         {
             FileNamesInformation => 12,
+            FileFullDirectoryInformation => 68,
             FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
             _ => FileDirInfoMinSize
         };
@@ -199,6 +210,7 @@ internal static class DirectoryQueries
             int next = i + 1 == names.Length ? 0 : length;
             Check(length >= unpadded && body.Length >= length && ReadUInt32LittleEndian(body) == next &&
                 (namesOnly || ReadUInt64LittleEndian(body[40..]) == 3) &&
+                (infoClass != FileFullDirectoryInformation || ReadUInt32LittleEndian(body[64..]) == 0) &&
                 ReadUInt32LittleEndian(body[(namesOnly ? 8 : 60)..]) == name.Length &&
                 body.Slice(fixedSize, name.Length).SequenceEqual(name) &&
                 !body.Slice(unpadded, length - unpadded).ContainsAnyExcept((byte)0), $"{step} record {i} for {names[i]}");

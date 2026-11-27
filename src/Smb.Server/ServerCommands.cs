@@ -654,10 +654,11 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidHandle);
 
         byte infoClass = request.FileInformationClass;
-        if (infoClass is not (FileDirectoryInformation or FileIdBothDirectoryInformation or FileNamesInformation))
+        if (infoClass is not (FileDirectoryInformation or FileFullDirectoryInformation or
+            FileIdBothDirectoryInformation or FileNamesInformation))
         {
             // These QUERY_DIRECTORY classes have layouts this server does not implement.
-            return Error(output, infoClass is 2 or 3 or 38 or 60 or 78 or 79 or 80 or 81
+            return Error(output, infoClass is 3 or 38 or 60 or 78 or 79 or 80 or 81
                 ? StatusNotSupported : StatusInvalidInfoClass);
         }
 
@@ -692,6 +693,7 @@ internal sealed partial class ServerConnection
         int fixedSize = infoClass switch
         {
             FileNamesInformation => FileNamesInfoMinSize,
+            FileFullDirectoryInformation => FileFullDirInfoMinSize,
             FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
             _ => FileDirInfoMinSize
         };
@@ -734,6 +736,8 @@ internal sealed partial class ServerConnection
                     };
                     if (infoClass == FileIdBothDirectoryInformation)
                         AppendFileIdBothDirInfo(record, entry);
+                    else if (infoClass == FileFullDirectoryInformation)
+                        AppendFileFullDirInfo(record, entry);
                     else
                         AppendFileDirInfo(record, entry);
                 }

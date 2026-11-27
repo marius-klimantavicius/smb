@@ -54,6 +54,9 @@ public static class FileSystemInformation
     public static int AppendFileDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) =>
         AppendDirectoryInformation(destination, information, FileDirInfoMinSize);
 
+    public static int AppendFileFullDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) =>
+        AppendDirectoryInformation(destination, information, FileFullDirInfoMinSize);
+
     public static int AppendFileIdBothDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) =>
         AppendDirectoryInformation(destination, information, FileIdBothDirInfoMinSize);
 

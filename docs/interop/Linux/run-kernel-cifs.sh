@@ -164,12 +164,14 @@ guest="$fixture/guest"
 mkdir -p "$guest"/{bin,dev,etc,mnt/smb,modules,proc,sys,tmp}
 install -m 755 "$here/kernel-cifs-init.sh" "$guest/init"
 install -m 755 "$(command -v busybox)" "$guest/bin/busybox"
-for applet in awk cat cmp cp dmesg grep hostname insmod ip ls mount mv poweroff rm rmmod sed sha256sum sleep stat sync timeout umount uname; do
+for applet in awk cat cmp cp dmesg grep hostname insmod ip mount mv poweroff rm rmmod sed sha256sum sleep stat sync timeout umount uname; do
     ln -s busybox "$guest/bin/$applet"
 done
 helper="$fixture/cifs-utils/sbin/mount.cifs"
 install -m 755 "$helper" "$guest/bin/mount.cifs"
-ldd "$helper" | awk '{for (i = 1; i <= NF; i++) if ($i ~ /^\//) print $i}' |
+# The GNU ls literal output check preserves the UTF-8 bytes even in the C locale.
+install -m 755 /usr/bin/ls "$guest/bin/ls"
+ldd "$helper" /usr/bin/ls | awk '/:$/ {next} {for (i = 1; i <= NF; i++) if ($i ~ /^\//) print $i}' | sort -u |
     while read -r library; do
         install -D -m 755 "$library" "$guest$library"
     done

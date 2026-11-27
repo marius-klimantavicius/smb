@@ -20,7 +20,7 @@ printf 'Guest CIFS module version '
 cat /sys/module/cifs/version
 sha256sum /payload.bin
 protection=$(cat /protection)
-mount_options=port=1445,vers=3.02,sec=ntlmsspi,cache=none,nosharesock,nodfs
+mount_options=port=1445,vers=3.02,sec=ntlmsspi,cache=none,nosharesock,nodfs,iocharset=utf8
 if [ "$protection" = encrypt ]; then
     mount_options=$mount_options,seal
 fi
@@ -44,9 +44,20 @@ file_probe() {
     mv /mnt/smb/probe.bin /mnt/smb/renamed.bin || { echo "rename failed"; return 1; }
     test ! -e /mnt/smb/probe.bin || { echo "original name still exists"; return 1; }
     echo "rename passed"
-    rm /mnt/smb/renamed.bin || { echo "remove failed"; return 1; }
-    listing=$(ls -A /mnt/smb) || { echo "listing after removal failed"; return 1; }
-    test -z "$listing" || { echo "share still contains: $listing"; return 1; }
+    unicode_name='雪.txt'
+    cp /dev/null "/mnt/smb/$unicode_name" || { echo "Unicode file creation failed"; return 1; }
+    printf '%s\n' renamed.bin "$unicode_name" >/expected-listing
+    populated_status=0
+    LC_ALL=C /bin/ls -1AN /mnt/smb >/populated-listing || populated_status=$?
+    echo "populated listing exit=$populated_status"
+    cat /populated-listing
+    rm /mnt/smb/renamed.bin "/mnt/smb/$unicode_name" || { echo "remove failed"; return 1; }
+    empty_status=0
+    LC_ALL=C /bin/ls -1AN /mnt/smb >/empty-listing || empty_status=$?
+    echo "empty listing exit=$empty_status"
+    cat /empty-listing
+    test "$populated_status" = 0 && cmp /expected-listing /populated-listing || return 1
+    test "$empty_status" = 0 && test ! -s /empty-listing || return 1
     echo "remove and empty listing passed"
 }
 

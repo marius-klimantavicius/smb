@@ -65,7 +65,8 @@ def check_file_service(name, address, case, attempts, protection, matched_securi
             f"{name}: no successful mount of the expected share")
 
     for marker in ("create/write passed", "flush passed", f"{PAYLOAD_HASH}  /readback.bin",
-                   "stat passed (size=2097152)", "rename passed", "remove and empty listing passed",
+                   "stat passed (size=2097152)", "rename passed", "populated listing exit=0",
+                   "empty listing exit=0", "remove and empty listing passed",
                    "unmount passed"):
         require(case.count(marker) == 1, f"{name}: missing or repeated guest stage {marker!r}")
     if protection == "encrypt":
@@ -80,6 +81,9 @@ def check_file_service(name, address, case, attempts, protection, matched_securi
             require(f"request: {cmd} signed=True" in good and
                     f"response: {cmd} signed=True status=0x00000000" in good,
                     f"{name}: missing successful signed {cmd}")
+        for status in ("0x00000000", "0x80000006"):
+            require(any(line.startswith(f"response: QUERY_DIRECTORY signed=True status={status} ")
+                        for line in good), f"{name}: missing signed directory status {status}")
     return "file workflow passed"
 
 
