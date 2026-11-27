@@ -177,8 +177,7 @@ internal static class ChangeNotifyBatches
 
     private static string Record(uint action, string name)
     {
-        // Go writes one little-endian unit per scalar, including U+1F600 as 00 F6.
-        byte[] bytes = name == "d-😀" ? [0x64, 0, 0x2d, 0, 0, 0xf6] : Encoding.Unicode.GetBytes(name);
+        byte[] bytes = Encoding.Unicode.GetBytes(name);
         byte[] record = new byte[12 + bytes.Length];
         WriteUInt32LittleEndian(record.AsSpan(4), action);
         WriteUInt32LittleEndian(record.AsSpan(8), (uint)bytes.Length);

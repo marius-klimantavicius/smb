@@ -22,15 +22,7 @@ public struct FileInfo
 public static class FileSystemInformation
 {
     public static string Utf16FromBytes(ReadOnlySpan<byte> bytes) =>
-        string.Create(bytes.Length / 2, bytes, static (destination, source) =>
-        {
-            // The reference decodes each 16-bit code unit independently.
-            for (var i = 0; i < destination.Length; i++)
-            {
-                var unit = (char)U16(source[(i * 2)..]);
-                destination[i] = char.IsSurrogate(unit) ? '\uFFFD' : unit;
-            }
-        });
+        Encoding.Unicode.GetString(bytes[..(bytes.Length & ~1)]);
 
     /// <summary>Decodes a byte-valued filename using Go's UTF-8 string iteration rules.</summary>
     public static string DecodeUtf8Name(ReadOnlySpan<byte> bytes)
@@ -57,20 +49,7 @@ public static class FileSystemInformation
         return name.ToString();
     }
 
-    public static byte[] Utf16ToBytes(string value)
-    {
-        var characters = value.AsSpan();
-        if (BitConverter.IsLittleEndian && !characters.ContainsAnyInRange('\uD800', '\uDFFF'))
-        {
-            var bytes = new byte[checked(value.Length * 2)];
-            MemoryMarshal.AsBytes(characters).CopyTo(bytes);
-            return bytes;
-        }
-
-        var result = new byte[EncodedLength(value)];
-        EncodeName(value, result);
-        return result;
-    }
+    public static byte[] Utf16ToBytes(string value) => Encoding.Unicode.GetBytes(value);
 
     public static int AppendFileDirInfo(ArrayBufferWriter<byte> destination, FileInfo information) =>
         AppendDirectoryInformation(destination, information, FileDirInfoMinSize);
@@ -87,7 +66,7 @@ public static class FileSystemInformation
     private static int AppendDirectoryInformation(ArrayBufferWriter<byte> destination, FileInfo information, int fixedSize)
     {
         var name = information.Name ?? string.Empty;
-        var nameLength = EncodedLength(name);
+        var nameLength = Encoding.Unicode.GetByteCount(name);
         var unpaddedSize = checked(fixedSize + nameLength);
         var size = Align8(unpaddedSize);
         var entryStart = destination.WrittenCount;
@@ -99,7 +78,7 @@ public static class FileSystemInformation
         destination.Advance(fixedSize);
         if (nameLength != 0)
         {
-            EncodeName(name, destination.GetSpan(nameLength));
+            Encoding.Unicode.GetBytes(name, destination.GetSpan(nameLength));
             destination.Advance(nameLength);
         }
 
@@ -119,24 +98,5 @@ public static class FileSystemInformation
             destination.Advance(padding);
         }
         return entryStart;
-    }
-
-    private static int EncodedLength(string value)
-    {
-        var count = 0;
-        foreach (var rune in value.EnumerateRunes())
-            count++;
-
-        return checked(count * 2);
-    }
-
-    private static void EncodeName(string value, Span<byte> destination)
-    {
-        foreach (var rune in value.EnumerateRunes())
-        {
-            // The reference truncates each Unicode scalar to a single 16-bit unit.
-            Put16(destination, unchecked((ushort)rune.Value));
-            destination = destination[2..];
-        }
     }
 }

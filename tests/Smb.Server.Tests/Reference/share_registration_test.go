@@ -309,14 +309,24 @@ func TestPortUnicodeDiskShareMount(t *testing.T) {
 						}
 						status = response.Code
 					}
-					if status != test.status {
-						t.Fatalf("mount %q: TREE_CONNECT 0x%08X, want 0x%08X", path, status, test.status)
+					wantStatus := test.status
+					if test.endpoint != "" {
+						wantStatus = wire.StatusBadNetworkName
+						if name == test.registered {
+							wantStatus = wire.StatusSuccess
+						}
+					}
+					if status != wantStatus {
+						t.Fatalf("mount %q: TREE_CONNECT 0x%08X, want 0x%08X", path, status, wantStatus)
 					}
 					if status == wire.StatusSuccess {
 						share = share.WithContext(ctx)
 						marker, err := share.ReadFile("marker")
 						if err != nil || string(marker) != strconv.Itoa(i) {
 							t.Fatalf("mount %q read marker %q: %v", path, marker, err)
+						}
+						if test.endpoint != "" && name == supplementary {
+							verifyUnicodeFiles(t, share)
 						}
 						if err := share.Umount(); err != nil {
 							t.Fatal(err)
@@ -326,6 +336,32 @@ func TestPortUnicodeDiskShareMount(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func verifyUnicodeFiles(t *testing.T, share *smb2.Share) {
+	t.Helper()
+	names := []string{"data-𐀀😀.txt", "data-��😀.txt"}
+	for i, name := range names {
+		if err := share.WriteFile(name, []byte{byte(i + 1)}, 0600); err != nil {
+			t.Fatalf("write %q: %v", name, err)
+		}
+	}
+	entries, err := share.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range names {
+		if !slices.ContainsFunc(entries, func(entry os.FileInfo) bool { return entry.Name() == name }) {
+			t.Fatalf("missing original name %q in directory listing %v", name, entries)
+		}
+		data, err := share.ReadFile(name)
+		if err != nil || !bytes.Equal(data, []byte{byte(i + 1)}) {
+			t.Fatalf("read %q: %x, %v", name, data, err)
+		}
+		if err := share.Remove(name); err != nil {
+			t.Fatalf("remove %q: %v", name, err)
+		}
 	}
 }
 

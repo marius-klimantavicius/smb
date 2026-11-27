@@ -42,7 +42,7 @@ func codecBacking(prefixLength, room int) []byte {
 func TestPortCodecBuffers(t *testing.T) {
 	stamp := time.Unix(1, 200)
 	handle := codecDirectory{entries: []vfs.FileInfo{
-		{Name: "水📄a", Size: 123, CreationTime: stamp, LastAccess: stamp, LastWrite: stamp, ChangeTime: stamp},
+		{Name: "水書a", Size: 123, CreationTime: stamp, LastAccess: stamp, LastWrite: stamp, ChangeTime: stamp},
 		{Name: "é", IsDir: true, CreationTime: stamp, LastAccess: stamp, LastWrite: stamp, ChangeTime: stamp},
 	}}
 	for _, tc := range []struct {
@@ -54,7 +54,7 @@ func TestPortCodecBuffers(t *testing.T) {
 		{"directory-grow", wire.FileDirectoryInformation, 3, 8 + 64 + 7, 4096, wire.StatusSuccess},
 		{"directory-id-both-grow", wire.FileIdBothDirectoryInformation, 3, 8 + 104 + 7, 4096, wire.StatusSuccess},
 		{"directory-compound", wire.FileIdBothDirectoryInformation, 136, 8 + 112 + 112 + 2, 4096, wire.StatusSuccess},
-		{"directory-empty-budget", wire.FileDirectoryInformation, 3, 7, 79, wire.StatusNoMoreFiles},
+		{"directory-empty-budget", wire.FileDirectoryInformation, 3, 7, 77, wire.StatusNoMoreFiles},
 	} {
 		backing := codecBacking(tc.prefix, tc.room)
 		c := conn{out: backing[:tc.prefix]}
@@ -81,7 +81,7 @@ func TestPortCodecBuffers(t *testing.T) {
 	} {
 		backing := codecBacking(wire.HeaderSize, len(first)+tc.room)
 		written := append(backing[:wire.HeaderSize], first...)
-		events := []notifyEvent{{fileActionModified, "水📄"}, {fileActionRemoved, "abc"}}
+		events := []notifyEvent{{fileActionModified, "水書"}, {fileActionRemoved, "abc"}}
 		out := append(written, buildChangeNotifyBody(events, uint32(tc.limit-len(first)))...)
 		fmt.Printf("codec-%s\t%x\t%x\n", tc.name, out, backing)
 	}

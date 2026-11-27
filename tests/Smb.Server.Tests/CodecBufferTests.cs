@@ -14,13 +14,13 @@ internal static class CodecBufferTests
         var stamp = DateTimeOffset.UnixEpoch.AddTicks(TimeSpan.TicksPerSecond + 2);
         FileInfo[] entries =
         [
-            new("水📄a", 123, false, 0, stamp, stamp, stamp, stamp),
+            new("水書a", 123, false, 0, stamp, stamp, stamp, stamp),
             new("é", 0, true, 0, stamp, stamp, stamp, stamp)
         ];
         VerifyDirectory("directory-grow", false, 3, 8 + 64 + 7);
         VerifyDirectory("directory-id-both-grow", true, 3, 8 + 104 + 7);
         VerifyDirectory("directory-compound", true, 136, 8 + 112 + 112 + 2);
-        VerifyDirectory("directory-empty-budget", false, 3, 7, 79, StatusNoMoreFiles);
+        VerifyDirectory("directory-empty-budget", false, 3, 7, 77, StatusNoMoreFiles);
 
         VerifyNotify("notify-exact-storage", 16, 45);
         VerifyNotify("notify-short-budget", 40, 29);
@@ -41,7 +41,7 @@ internal static class CodecBufferTests
             var writer = CreateBuffer(HeaderSize, 14 + room, out var backing);
             if (!ServerConnection.TryAppendNotificationEvent(writer, 1, "x", limit))
                 throw new InvalidOperationException($"{name} did not append its first record.");
-            if (ServerConnection.TryAppendNotificationEvent(writer, 3, "水📄", limit))
+            if (ServerConnection.TryAppendNotificationEvent(writer, 3, "水書", limit))
                 ServerConnection.TryAppendNotificationEvent(writer, 2, "abc", limit);
             Match(name, writer, backing);
         }

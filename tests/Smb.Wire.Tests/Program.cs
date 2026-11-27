@@ -207,7 +207,7 @@ Vector("directory", writer =>
     var second = AppendFileDirInfo(writer, new FileInfo { Name = "b.txt" });
     SetNextEntryOffset(writer, first, second);
 });
-Vector("id-both-directory", writer => AppendFileIdBothDirInfo(writer, new FileInfo
+UnicodeDirectoryVector("id-both-directory", FileIdBothDirInfoMinSize, "E5652C673DD842DE", writer => AppendFileIdBothDirInfo(writer, new FileInfo
 {
     Name = "日本🙂", CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6,
     ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10
@@ -216,17 +216,20 @@ VerifyDirectoryGrowth("dir", FileDirInfoMinSize, AppendFileDirInfo);
 VerifyDirectoryGrowth("id-both-dir", FileIdBothDirInfoMinSize, AppendFileIdBothDirInfo);
 var byteName = DecodeUtf8Name([0xe2, 0x82, (byte)'A', 0xe6, 0x97, 0xa5, 0xf0, 0x9f, 0x99, 0x82, 0xf0, 0x90, 0x80]);
 Equal("\uFFFD\uFFFDA日🙂\uFFFD\uFFFD\uFFFD", byteName);
-Equal(vectors["utf8-name"], Convert.ToHexString(Utf16ToBytes(byteName)));
-Vector("utf8-name-dir", writer => AppendFileDirInfo(writer, new FileInfo { Name = byteName }));
-Vector("utf8-name-id-both", writer => AppendFileIdBothDirInfo(writer, new FileInfo { Name = byteName }));
-Equal(vectors["utf16-non-bmp"], Convert.ToHexString(Utf16ToBytes("日本🙂")));
-Equal(vectors["utf16-rune-truncation"], Convert.ToHexString(Utf16ToBytes("\uD800A\uDFFF\0\U0001D800")));
-Equal(vectors["utf16-surrogates"], Convert.ToHexString(Encoding.UTF8.GetBytes(Utf16FromBytes([0x3D, 0xD8, 0x42, 0xDE, (byte)'Z']))));
+const string expectedByteName = "FDFFFDFF4100E5653DD842DEFDFFFDFFFDFF";
+Equal(expectedByteName, Convert.ToHexString(Utf16ToBytes(byteName)));
+UnicodeDirectoryVector("utf8-name-dir", FileDirInfoMinSize, expectedByteName,
+    writer => AppendFileDirInfo(writer, new FileInfo { Name = byteName }));
+UnicodeDirectoryVector("utf8-name-id-both", FileIdBothDirInfoMinSize, expectedByteName,
+    writer => AppendFileIdBothDirInfo(writer, new FileInfo { Name = byteName }));
+Equal("E5652C673DD842DE", Convert.ToHexString(Utf16ToBytes("日本🙂")));
+Equal("FDFF4100FDFF000036D800DC", Convert.ToHexString(Utf16ToBytes("\uD800A\uDFFF\0\U0001D800")));
+Equal("🙂", Utf16FromBytes([0x3D, 0xD8, 0x42, 0xDE, (byte)'Z']));
 var isolatedSurrogates = Utf16FromBytes([0x00, 0xD8, 0x00, 0x00, 0xFF, 0xDF, 0xE5, 0x65]);
 Equal("\uFFFD\0\uFFFD日", isolatedSurrogates);
 Equal(vectors["utf16-isolated-surrogates"], Convert.ToHexString(Encoding.UTF8.GetBytes(isolatedSurrogates)));
 Equal("", Utf16FromBytes([(byte)'Z']));
-foreach (var name in new[] { "", "a", "hello.txt", "日本語", "a\0日", "\\srv\\share" })
+foreach (var name in new[] { "", "a", "hello.txt", "日本語", "日本🙂", "𐀀", "a\0日", "\\srv\\share" })
     Equal(name, Utf16FromBytes(Utf16ToBytes(name)));
 
 foreach (var timestamp in new[]
@@ -273,7 +276,7 @@ foreach (var (time, expected) in new[]
 Equal(false, new FiletimeTimestamp(-62135596800, -1).TryToDateTimeOffset(out _));
 Equal(false, new FiletimeTimestamp(253402300800, 0).TryToDateTimeOffset(out _));
 VerifyFiletimeCalendar();
-Console.WriteLine($"Passed {vectors.Count} pinned Go vectors and SMB wire parse checks.");
+Console.WriteLine($"Passed SMB wire checks against the {vectors.Count}-vector Go fixture and UTF-16LE filename expectations.");
 
 void VerifyFiletimeCalendar()
 {
@@ -732,6 +735,21 @@ static void VerifyDialectViewGrowth()
     legacy.SetDialectStorage(default, 0);
     legacy.SetContextStorage(default, 0);
     Equal((0, 0), (legacy.DialectView.Length, legacy.Contexts.Count));
+}
+
+// Keep the fixed fields from the Go capture, with a full UTF-16LE name and its own padding.
+void UnicodeDirectoryVector(string key, int fixedSize, string nameHex, Action<ArrayBufferWriter<byte>> append)
+{
+    const int prefix = 3;
+    byte[] name = Convert.FromHexString(nameHex);
+    byte[] expected = new byte[prefix + ((fixedSize + name.Length + 7) & ~7)];
+    Bin(key).AsSpan(0, prefix + fixedSize).CopyTo(expected);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(expected.AsSpan(prefix + 60), (uint)name.Length);
+    name.CopyTo(expected, prefix + fixedSize);
+    var writer = new ArrayBufferWriter<byte>();
+    writer.Write(expected.AsSpan(0, prefix));
+    append(writer);
+    Equal(Convert.ToHexString(expected), Convert.ToHexString(writer.WrittenSpan), key);
 }
 
 void Vector(string name, Action<ArrayBufferWriter<byte>> append)

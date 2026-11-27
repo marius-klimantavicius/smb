@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics;
+using System.Text;
 using Smb.Wire;
 using static System.Buffers.Binary.BinaryPrimitives;
 using static Smb.Wire.WireConstants;
@@ -228,25 +229,13 @@ internal sealed partial class ServerConnection
         if (remaining < 0)
             return false;
 
-        int nameLength = name.Length * 2;
-        if (name.AsSpan().ContainsAnyInRange('\uD800', '\uDFFF'))
-        {
-            nameLength = 0;
-            foreach (var rune in name.EnumerateRunes())
-                nameLength += 2;
-        }
-        if (nameLength > remaining)
+        if (name.Length > remaining / sizeof(char))
             return false;
 
+        int nameLength = name.Length * sizeof(char);
         int recordLength = NotifyRecordSize + nameLength;
         Span<byte> eventBody = output.GetSpan(recordLength);
-        Span<byte> nameBody = eventBody[NotifyRecordSize..];
-        // The pinned encoder writes the low 16 bits of each Unicode scalar.
-        foreach (var rune in name.EnumerateRunes())
-        {
-            WriteUInt16LittleEndian(nameBody, unchecked((ushort)rune.Value));
-            nameBody = nameBody[2..];
-        }
+        Encoding.Unicode.GetBytes(name, eventBody[NotifyRecordSize..]);
 
         WriteUInt32LittleEndian(eventBody, 0);
         WriteUInt32LittleEndian(eventBody[4..], action);

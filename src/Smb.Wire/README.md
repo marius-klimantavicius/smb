@@ -31,7 +31,7 @@ The `Dialects` property returns an exact-length array. Parsing updates the overl
 
 Parsed context views keep their lengths while reparsing updates their shared entries. An array or `ArraySegment<NegotiateContext>` can supply the initial storage. A segment limits reuse to its count, and growth fills that storage before switching to a larger array. When you assign a writable list, parsing clears and refills that list, so all its aliases see the updated count. Other read-only collections are replaced with parser-owned storage.
 
-The reference emits only a single 16-bit unit per Unicode scalar and replaces isolated surrogate units individually during decode. FILETIME decoding performs unsigned subtraction, which yields timestamps beyond the .NET calendar before the Unix epoch. QUERY_INFO reads `AdditionalInfo` and `Flags` from the first eight file-ID bytes. LOCK starts its element array at body offset 48.
+Filename encoders and decoders use UTF-16LE. Supplementary characters occupy two code units, isolated surrogate units decode as U+FFFD, and a trailing odd byte is ignored. FILETIME decoding performs unsigned subtraction, which yields timestamps beyond the .NET calendar before the Unix epoch. QUERY_INFO reads `AdditionalInfo` and `Flags` from the first eight file-ID bytes. LOCK starts its element array at body offset 48.
 
 Run the C# verification with `dotnet run -c Release --project tests/Smb.Wire.Tests/Smb.Wire.Tests.csproj` from the repository root. To regenerate the vectors, save that repository's absolute path as `port_root`, change to the pinned Go checkout, and run the following commands.
 
@@ -40,4 +40,4 @@ GOTOOLCHAIN=go1.26.0 go test ./smb/wire
 GOTOOLCHAIN=go1.26.0 go run "$port_root/tests/Smb.Wire.Tests/generate-vectors.go" > "$port_root/tests/Smb.Wire.Tests/go-wire-vectors.txt"
 ```
 
-When a filesystem supplies filename bytes, pass them to `FileSystemInformation.DecodeUtf8Name` before setting `FileInfo.Name` or calling `Utf16ToBytes`. It preserves valid Unicode scalars and emits one replacement character for each invalid UTF-8 byte, including each byte in an incomplete trailing sequence. Both directory record encoders then use the pinned server's two-byte encoding for each resulting scalar.
+When a filesystem supplies filename bytes, pass them to `FileSystemInformation.DecodeUtf8Name` before setting `FileInfo.Name` or calling `Utf16ToBytes`. It preserves valid Unicode scalars and emits one replacement character for each invalid UTF-8 byte, including each byte in an incomplete trailing sequence. Directory records count the encoded UTF-16LE bytes, including four bytes per supplementary character.

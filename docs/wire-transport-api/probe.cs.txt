@@ -230,7 +230,8 @@ var both = new ArrayBufferWriter<byte>();
 FileSystemInformation.AppendFileIdBothDirInfo(both, second);
 Expect("directory", secondStart.ToString(), Hex(directory.WrittenSpan), Hex(both.WrittenSpan));
 var name = FileSystemInformation.Utf16ToBytes("照片🙂");
-Expect("name", Hex(name), FileSystemInformation.Utf16FromBytes(name));
+Equal("677147723dd842de", Hex(name), "UTF-16LE filename");
+Equal("照片🙂", FileSystemInformation.Utf16FromBytes(name), "filename round trip");
 
 ulong filetime = Filetime.TimeToFiletime(DateTimeOffset.UnixEpoch.AddMilliseconds(-500));
 var timestamp = Filetime.FiletimeToTime(filetime);
