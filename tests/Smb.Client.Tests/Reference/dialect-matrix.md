@@ -1,6 +1,6 @@
 # Phase 3 authenticated file workflow by dialect
 
-Of 98 runs, 56 completed through LOGOFF and eight more verified the file bytes and unmounted before LOGOFF failed. The remaining 34 stopped during session setup or tree connect. Samba completed all 36 of its runs.
+The managed host now completes all covered signed and encrypted file workflows with both clients. The pinned Go and Samba outcomes are retained from the historical matrix.
 
 ## Results
 
@@ -8,13 +8,13 @@ Each cell lists the **pinned Go client / packaged .NET client**. Both clients of
 
 | Dialect | Policy | Pinned Go server | Managed host | Samba 4.22.10 |
 | --- | --- | --- | --- | --- |
-| SMB 2.0.2 (`0x0202`) | Ordinary | Tree / Setup | Tree / Setup | Pass / Pass |
-| SMB 2.0.2 | Client requires signing | Tree / Setup | Tree / Setup | Pass / Pass |
-| SMB 2.0.2 | Server requires signing | — | Tree / Setup | Pass / Pass |
+| SMB 2.0.2 (`0x0202`) | Ordinary | Tree / Setup | Pass / Pass | Pass / Pass |
+| SMB 2.0.2 | Client requires signing | Tree / Setup | Pass / Pass | Pass / Pass |
+| SMB 2.0.2 | Server requires signing | — | Pass / Pass | Pass / Pass |
 | SMB 2.0.2 | Server requires encryption | — | — | — |
-| SMB 2.1 (`0x0210`) | Ordinary | Tree / Setup | Tree / Setup | Pass / Pass |
-| SMB 2.1 | Client requires signing | Tree / Setup | Tree / Setup | Pass / Pass |
-| SMB 2.1 | Server requires signing | — | Tree / Setup | Pass / Pass |
+| SMB 2.1 (`0x0210`) | Ordinary | Tree / Setup | Pass / Pass | Pass / Pass |
+| SMB 2.1 | Client requires signing | Tree / Setup | Pass / Pass | Pass / Pass |
+| SMB 2.1 | Server requires signing | — | Pass / Pass | Pass / Pass |
 | SMB 2.1 | Server requires encryption | — | — | — |
 | SMB 3.0 (`0x0300`) | Ordinary | Logoff / Logoff | Pass / Pass | Pass / Pass |
 | SMB 3.0 | Client requires signing | Logoff / Logoff | Pass / Pass | Pass / Pass |
@@ -24,10 +24,10 @@ Each cell lists the **pinned Go client / packaged .NET client**. Both clients of
 | SMB 3.0.2 | Client requires signing | Logoff / Logoff | Pass / Pass | Pass / Pass |
 | SMB 3.0.2 | Server requires signing | — | Pass / Pass | Pass / Pass |
 | SMB 3.0.2 | Server requires encryption | Pass / Pass | Pass / Pass | Pass / Pass |
-| SMB 3.1.1 (`0x0311`) | Ordinary | Tree / Setup | Tree / Setup | Pass / Pass |
-| SMB 3.1.1 | Client requires signing | Tree / Setup | Tree / Setup | Pass / Pass |
-| SMB 3.1.1 | Server requires signing | — | Tree / Setup | Pass / Pass |
-| SMB 3.1.1 | Server requires encryption | EOF / Setup | EOF / Setup | Pass / Pass |
+| SMB 3.1.1 (`0x0311`) | Ordinary | Tree / Setup | Pass / Pass | Pass / Pass |
+| SMB 3.1.1 | Client requires signing | Tree / Setup | Pass / Pass | Pass / Pass |
+| SMB 3.1.1 | Server requires signing | — | Pass / Pass | Pass / Pass |
+| SMB 3.1.1 | Server requires encryption | EOF / Setup | Pass / Pass | Pass / Pass |
 
 - **Pass** completes session setup, tree connect, create, write, seek to offset zero, read to EOF, close, delete, tree disconnect and logoff. The write count and exact readback both matched the 12 bytes of `Hello world!` (SHA-256 `c0535e4be2b79ffd93291305436bf889314e4a3faec05ecffcbb7df31ad9e51a`). The runner checked the on-disk share after every connection and found all 98 empty. The two probes follow the upstream example's sequence and check its deferred cleanup calls explicitly. [Example mapping](../../../docs/go-smb2-internal-accounting.md#standalone-example-on-authenticated-loopback)
 - **Logoff** completes every stage through the byte check, close, delete and tree disconnect. The pinned server returned a LOGOFF response with status `0x00000000` and the signed bit set. Both clients returned `invalid response error: unverified packet returned`.
@@ -38,6 +38,25 @@ Each cell lists the **pinned Go client / packaged .NET client**. Both clients of
 
 Unencrypted file workflows returned signed `STATUS_SUCCESS` for CREATE, WRITE, CLOSE, deletion and TREE_DISCONNECT. READ returned success for the data and `STATUS_END_OF_FILE` (`0xc0000011`) at EOF. The seek is a client API result. In required-encryption runs, the final SESSION_SETUP flags were `0x0004` and the successful file exchanges used SMB transforms in both directions. The pinned Go server's successful encrypted runs ended with a plaintext, unsigned LOGOFF success. The managed host and Samba completed LOGOFF in the encrypted exchange.
 
+## Managed session protection fix
+
+The 2026-11-27 live and offline verifiers passed all 98 cases at `f4e150d9735bd046b1c7c8c2f675bf0bc9e62618`. The managed host completed all 36 cases through byte-verified readback, cleanup, and LOGOFF. This includes 20 previously failing cases across SMB 2.0.2, 2.1, and 3.1.1. All 62 pinned host case records matched the archived `b30b43a` capture, including every handshake audit field. Across the three hosts, 76 cases completed through LOGOFF and eight more verified the bytes and cleaned up before the pinned Go host's LOGOFF signature rejection. The pinned Go host also accounted for seven final SESSION_SETUP signature rejections, six signed TREE_CONNECT denials, and one encrypted TREE_CONNECT EOF. All 98 shares ended empty.
+
+The 54 independent handshake audits verified HMAC-SHA256 on successful managed SMB 2.0.2 and 2.1 sessions and AES-CMAC with the transcript-derived key at SMB 3.1.1. Both directions of the first managed encrypted SMB 3.1.1 exchange authenticated with their directional AES-128-CCM keys. The server advertises SMB 3.1.1 encryption through the cipher context and sets the session encryption flag on successful authentication. Tests cover two interleaved session handshakes, rejection of an invalid signature, and disconnect on an invalid transform tag for CCM and GCM. [GSS-API authentication and key derivation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/5ed93f06-a1d2-4837-8954-fa8b833c2654) · [Server protection test](../../Smb.Server.Tests/SessionProtection.cs) · [Native Samba client replay](../../../docs/interop/Linux/managed-session-protection.md)
+
+The owned-connection capture SHA-256 was `889a653422dc2b69199124cc16ba564827a6d7abfe11394be0ab462d61898320`. A second run with the same pinned Samba packages preinstalled on the pinned Alpine base produced identical capture bytes.
+
+The first caller-owned stream run reproduced the pinned Samba server's unsigned interim READ under SMB 3.0.2 required signing. The client rejected the response and the disposable share contained `hello.txt`. An unchanged retry passed verification, with all 49 case records and 27 handshake audits matching the managed-client subset of the owned run. The retry capture SHA-256 was `6d7b62a1cda40253fb01d165152419888c830c9951d1fb26aa87ac5a817201ee`. [Earlier interim-reply results](#integrated-client-credit-verification)
+
+```sh
+capture=$(mktemp -d)
+runner=tests/Smb.Client.Tests/Reference/run-client-example.py
+python3 "$runner" --matrix "$capture/owned" --verify --handshake-audit --managed-revision f4e150d
+python3 "$runner" --matrix "$capture/supplied" --verify --handshake-audit --managed-revision f4e150d --supplied-stream
+python3 "$runner" --verify-capture "$capture/owned/dialect-matrix.json"
+python3 "$runner" --verify-capture "$capture/supplied/dialect-matrix.json"
+```
+
 ## Settings and verification
 
 Before each Samba policy run, the fixture waits for a successful SMB2 NEGOTIATE reply on its published TCP port. Podman can accept connections while the container is still installing Samba. The readiness exchange uses its own connection and is excluded from the 98 recorded cases.
@@ -45,26 +64,26 @@ Before each Samba policy run, the fixture waits for a successful SMB2 NEGOTIATE 
 All runs used Direct TCP over IPv4 loopback, NTLMv2 as the fixture user `WORKGROUP\alice`, and a fresh writable local-disk `share`. The Go and managed hosts used an SMB 3.1.1 ceiling. Samba allowed SMB2_02 through SMB3_11. Ordinary and encryption runs exchanged signing-enabled mode (`0x0001`). The client-signing runs set `RequireMessageSigning` and sent `0x0002`, and the server-signing runs used the client default and received `0x0003`. Only the required-encryption profile enabled session encryption on the servers. It used AES-128-CCM for every SMB 3 dialect, with cipher ID `0x0001` in all encrypted SMB 3.1.1 NEGOTIATE replies. Separate combined signing-and-encryption settings and other SMB 3.1.1 ciphers were outside this comparison.
 
 - Go client `hirochachacha/go-smb2 v1.1.0` at `82da9adcf15307deb147fbe4a0732d0e0b657e2c`, built with Go 1.22.2. Go server `sonroyaalmerol/go-smb-server v0.2.1-0.20260715123731-d07dc723a292` at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`, built with Go 1.26.0. The launcher uses the public server options for dialect and encryption. [Module ZIP hashes](../../../docs/upstream-baseline.md#source-integrity) · [Go launcher](dialect-server.go)
-- Managed host and packages built in Release from `3c0b36b0bf2105ae26c4c6359777a25697a87b70`, .NET SDK 10.0.114 and runtime 10.0.14. The consumer restored `Smb.Client` and its four dependencies from a fresh local NuGet feed. A second run at `47257f2` reproduced the table and is the verification baseline.
+- Managed host and packages built in Release from `3c0b36b0bf2105ae26c4c6359777a25697a87b70`, .NET SDK 10.0.114 and runtime 10.0.14. The consumer restored `Smb.Client` and its four dependencies from a fresh local NuGet feed. A second run at `47257f2` reproduced the historical matrix, including 20 managed-host failures corrected in the current table.
 - Samba `samba-server` and `samba-common-tools` at `4.22.10-r0` on `docker.io/library/alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2`, with Podman 3.4.2. The harness ran on Linux x86-64 and ext4 with Python 3.12.3.
 
 ```sh
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
-  --matrix /tmp/smb-dialect-matrix --verify --managed-revision 47257f2
+  --matrix /tmp/smb-dialect-matrix --verify --legacy-managed-baseline --managed-revision 47257f2
 ```
 
 The output directory must be new. A warm Go module cache can omit `Origin.Hash`. The runner checks the pinned ZIP SHA-256 in every run, builds from the verified ZIP, and checks the origin commit when Go reports one. [Source pins](../../../docs/upstream-baseline.md#source-integrity)
 
 Verification requires all 98 case identities and compares completed stages, the first client error, readback byte count and SHA-256, on-disk share residue, and observed SMB exchanges. The clients check the write count before completing the `write` stage. In the JSON, a `dial` failure with a signed final SESSION_SETUP success identifies **Setup**, and a `mount` failure identifies **Tree** or **EOF** depending on the exchange and client error. Completed encrypted logoff is checked through the client result and encrypted transform counts. A mismatch exits nonzero and reports the affected cases and fields, with the capture and server logs available for review. [Runner and baseline](run-client-example.py)
 
-Use `--verify-capture` to verify a saved capture offline.
+Use `--verify-capture` to verify a saved capture offline. Pass `--legacy-managed-baseline` when verifying a capture at an earlier managed revision.
 
 ```sh
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
-  --verify-capture /tmp/smb-dialect-matrix/dialect-matrix.json
+  --legacy-managed-baseline --verify-capture /tmp/smb-dialect-matrix/dialect-matrix.json
 ```
 
-For an exploratory run, use `--matrix` on its own. `--managed-revision` defaults to `HEAD` and selects a committed revision. The recorder exits successfully when it collects all cases. Run `--verify-capture` on its JSON to review per-case differences from the baseline, including changes that fix inherited failures.
+For an exploratory run, use `--matrix` on its own. `--managed-revision` defaults to `HEAD` and selects a committed revision. The recorder exits successfully when it collects all cases. Run `--verify-capture` on its JSON to review per-case differences from the current managed expectations and pinned host baselines.
 
 ## Session setup and tree connect at SMB 2.0.2, 2.1 and 3.1.1
 
@@ -97,9 +116,9 @@ The optional audit used Python 3.12.3 with `cryptography` 41.0.7 and OpenSSL 3.0
 
 ```sh
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
-  --matrix /tmp/smb-handshake-audit --verify --handshake-audit --managed-revision 5a3f19b
+  --matrix /tmp/smb-handshake-audit --verify --legacy-managed-baseline --handshake-audit --managed-revision 5a3f19b
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
-  --verify-capture /tmp/smb-handshake-audit/dialect-matrix.json
+  --legacy-managed-baseline --verify-capture /tmp/smb-handshake-audit/dialect-matrix.json
 ```
 
 ## Integrated client credit verification
@@ -134,9 +153,9 @@ The first supplemental replay missed the final LOGOFF exchange in the Samba serv
 
 ```sh
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
-  --matrix /tmp/smb-dialect-bc01904 --verify --handshake-audit --managed-revision bc01904
+  --matrix /tmp/smb-dialect-bc01904 --verify --legacy-managed-baseline --handshake-audit --managed-revision bc01904
 python3 tests/Smb.Client.Tests/Reference/run-client-example.py \
-  --verify-capture /tmp/smb-dialect-bc01904/dialect-matrix.json
+  --legacy-managed-baseline --verify-capture /tmp/smb-dialect-bc01904/dialect-matrix.json
 ```
 
 ## Failed-dial ownership and file output sizing at `5932a74`
@@ -153,8 +172,8 @@ Both clients printed `Hello world!` and left empty shares in all four default-of
 revision=5932a74fe7ab4c6d5a6c3fc61ea55fa596c7d92c
 capture=$(mktemp -d)
 runner=tests/Smb.Client.Tests/Reference/run-client-example.py
-python3 "$runner" --matrix "$capture/matrix" --verify --handshake-audit --managed-revision "$revision"
-python3 "$runner" --verify-capture "$capture/matrix/dialect-matrix.json"
+python3 "$runner" --matrix "$capture/matrix" --verify --legacy-managed-baseline --handshake-audit --managed-revision "$revision"
+python3 "$runner" --legacy-managed-baseline --verify-capture "$capture/matrix/dialect-matrix.json"
 python3 "$runner"
 dotnet run --project tests/Smb.Client.Tests -c Release
 dotnet run --project tests/Smb.Client.Consumer.Tests -c Release
@@ -170,10 +189,10 @@ Add `--supplied-stream` to replay the packaged .NET client against the same thre
 revision=5932a74fe7ab4c6d5a6c3fc61ea55fa596c7d92c
 capture=$(mktemp -d)
 runner=tests/Smb.Client.Tests/Reference/run-client-example.py
-python3 "$runner" --matrix "$capture/owned" --verify --handshake-audit --managed-revision "$revision"
-python3 "$runner" --matrix "$capture/supplied" --verify --handshake-audit --managed-revision "$revision" --supplied-stream
-python3 "$runner" --verify-capture "$capture/owned/dialect-matrix.json"
-python3 "$runner" --verify-capture "$capture/supplied/dialect-matrix.json"
+python3 "$runner" --matrix "$capture/owned" --verify --legacy-managed-baseline --handshake-audit --managed-revision "$revision"
+python3 "$runner" --matrix "$capture/supplied" --verify --legacy-managed-baseline --handshake-audit --managed-revision "$revision" --supplied-stream
+python3 "$runner" --legacy-managed-baseline --verify-capture "$capture/owned/dialect-matrix.json"
+python3 "$runner" --legacy-managed-baseline --verify-capture "$capture/supplied/dialect-matrix.json"
 ```
 
 With `jq`, compare the full managed records, including the handshake audit. Sorting the wire counters makes the comparison independent of the order in which the proxy recorded them.

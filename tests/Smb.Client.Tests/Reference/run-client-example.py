@@ -251,8 +251,8 @@ def verify_matrix(report, *, legacy_managed=False):
     outcomes = Counter(expected.values())
     print(f"All {len(expected)} cases match the {baseline}. "
           f"{outcomes['pass']} completed through logoff. Reproduced {outcomes['setup']} expected failures at "
-          f"session setup, {outcomes['tree']} signature errors and {outcomes['eof']} EOFs at tree connect, "
-          f"and {outcomes['logoff']} failures at logoff.")
+          f"session setup and {outcomes['logoff']} at logoff. "
+          f"Tree connect stopped with signature errors ({outcomes['tree']}) or EOF ({outcomes['eof']}).")
     if report.get("handshake_audit"):
         count = sum(dialect in AUDITED_DIALECTS for _, _, dialect, _ in expected)
         print(f"All {count} audited cases match the expected signature and encryption calculations.")
