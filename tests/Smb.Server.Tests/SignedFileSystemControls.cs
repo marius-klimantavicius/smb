@@ -74,7 +74,7 @@ internal static class SignedFileSystemControls
             var opened = await peer.CreateAsync("srvsvc", FileOpen);
             await peer.CloseAsync(new WireId(opened.Body[64..80]));
             if (dialect == DialectSMB302)
-                await CheckSrvsvcTransceiveAsync(peer);
+                await CheckSrvsvcTransceiveAsync(peer, pinnedGo);
             await peer.SendAsync(CmdTreeDisconnect, [4, 0, 0, 0]);
 
             await peer.TreeConnectAsync("share");
@@ -100,25 +100,40 @@ internal static class SignedFileSystemControls
         }
     }
 
-    private static async Task CheckSrvsvcTransceiveAsync(Peer peer)
+    private static async Task CheckSrvsvcTransceiveAsync(Peer peer, bool pinnedGo)
     {
         byte[] bind = Convert.FromHexString("05000b03100000004800000000000000b810b810000000000100000000000100" +
             "c84f324b7016d30112785a47bf6ee18803000000045d888aeb1cc9119fe808002b10486002000000");
         byte[] enumerate = Convert.FromHexString("05000003100000004c000000000000003400000000000f0000000200040000000000000004000000" +
             "41003dd8c4dc00000100000001000000040002000000000000000000ffffffff00000000");
-        var expected = Srvsvc.CreateHandler([("IPC$", "Remote IPC"), ("share", ""), ("pipes", "")]);
-        (uint Bind, uint Enumeration)[] limits = [(16, 16), (56, 236), (64, 256)];
+        byte[] ack = Convert.FromHexString(
+            (pinnedGo
+                ? "05000c03100000003800000000000000d016d016b653000000002800"
+                : "05000c03100000004400000000000000d016d016b65300000d005c504950455c7372767376630000") +
+            "0100000000000000045d888aeb1cc9119fe808002b10486002000000");
+        byte[] shares = Convert.FromHexString(
+            "0500020310000000ec00000000000000d400000000000000010000000100000000000200" +
+            (pinnedGo
+                ? "0000000000000000030000000400020003000000" +
+                  "08000200000000000c00020010000200000000001400020018000200000000001c000200"
+                : "030000000400020003000000" +
+                  "08000200030000800c00020010000200000000001400020018000200030000001c000200") +
+            "050000000000000005000000490050004300240000000000" +
+            "0b000000000000000b000000520065006d006f0074006500200049005000430000000000" +
+            "06000000000000000600000073006800610072006500000001000000000000000100000000000000" +
+            "06000000000000000600000070006900700065007300000001000000000000000100000000000000" +
+            (pinnedGo ? "03000000" : "030000000000000000000000"));
+        (uint Bind, uint Enumeration)[] limits =
+            [(16, 16), ((uint)ack.Length, (uint)shares.Length), ((uint)ack.Length + 8, 256)];
         uint callId = 1;
         foreach (var (bindLimit, enumerationLimit) in limits)
         {
             var pipe = await OpenFileAsync(peer, "srvsvc", 3);
-            WriteUInt32LittleEndian(bind.AsSpan(12), callId++);
-            byte[] ack = expected(bind)!;
-            Check(ack.Length == 56, "SRVSVC bind fixture reply length");
+            WriteUInt32LittleEndian(bind.AsSpan(12), callId);
+            WriteUInt32LittleEndian(ack.AsSpan(12), callId++);
             await CheckTransceiveAndEmptyReadAsync(peer, pipe, bind, bindLimit, ack, "SRVSVC bind");
-            WriteUInt32LittleEndian(enumerate.AsSpan(12), callId++);
-            byte[] shares = expected(enumerate)!;
-            Check(shares.Length == 236, "SRVSVC enumeration fixture reply length");
+            WriteUInt32LittleEndian(enumerate.AsSpan(12), callId);
+            WriteUInt32LittleEndian(shares.AsSpan(12), callId++);
             await CheckTransceiveAndEmptyReadAsync(peer, pipe, enumerate, enumerationLimit, shares, "SRVSVC enumeration");
             await peer.CloseAsync(pipe);
         }

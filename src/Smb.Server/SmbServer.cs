@@ -76,7 +76,7 @@ public sealed class SmbServer : IAsyncDisposable
             for (int i = 0; i < registrations.Length; i++)
                 names[i + 1] = (registrations[i].Name, string.Empty);
             var backend = new PipeBackend();
-            backend.Register("srvsvc", Srvsvc.CreateHandler(names));
+            backend.Register("srvsvc", Srvsvc.CreateHandler(names, registrations));
             shares.Add("IPC$", new DiskShare("IPC$", backend));
         }
 

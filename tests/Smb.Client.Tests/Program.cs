@@ -251,9 +251,14 @@ static async Task TestInteropAsync()
                 await TestSambaErrorsAsync(share, fileName, token);
                 await HelperTests.RunInteropAsync(session, share, shareName, token);
             }
-            else if (pinnedServer)
+            else if (profile == "pinned-go")
             {
                 await HelperTests.CheckShareNamesAsync(session, token);
+            }
+            else if (profile == "pinned-csharp")
+            {
+                await HelperTests.CheckShareNamesAsync(session, token, readOnlyShare is null ? ["IPC$", shareName] :
+                    ["IPC$", shareName, readOnlyShare]);
             }
         }
         finally

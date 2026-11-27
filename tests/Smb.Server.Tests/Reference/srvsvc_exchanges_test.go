@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"os"
 	"testing"
 
 	"github.com/sonroyaalmerol/go-smb-server/smb/vfs"
@@ -49,7 +50,18 @@ func TestPortSrvsvcExchanges(t *testing.T) {
 		"c84f324b7016d30112785a47bf6ee18803000000045d888aeb1cc9119fe808002b10486002000000"
 	const enum = "05000003100000004c000000000000003400000000000f0000000200040000000000000004000000" +
 		"41003dd8c4dc00000100000001000000040002000000000000000000ffffffff00000000"
-	oracle := vfs.SrvsvcHandler([][2]string{{"IPC$", "Remote IPC"}, {"share", ""}})
+	pinnedOracle := vfs.SrvsvcHandler([][2]string{{"IPC$", "Remote IPC"}, {"share", ""}})
+	oracle := func(input []byte) []byte {
+		if os.Getenv("SMB_FIXTURE_SERVER") != "managed" {
+			return pinnedOracle(input)
+		}
+		if input[2] == 11 {
+			const ack = "05000c03100000004400000000000000d016d016b65300000d005c504950455c7372767376630000" +
+				"0100000000000000045d888aeb1cc9119fe808002b10486002000000"
+			return rpc(ack, le.Uint32(input[12:]))
+		}
+		return managedSrvsvcEnumeration(pinnedOracle(input))
+	}
 	write := func(offset uint64, input []byte) {
 		t.Helper()
 		check(buildWrite(session, tree, id, offset, input), wire.WriteResponseAppend(nil, uint32(len(input))), wire.StatusSuccess)

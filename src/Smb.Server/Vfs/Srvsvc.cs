@@ -5,14 +5,23 @@ using System.Text;
 
 namespace Smb.Server.Vfs;
 
-/// <summary>The pinned server's SRVSVC binding and level-one share enumeration.</summary>
+/// <summary>SRVSVC binding and level-one share enumeration over a named pipe.</summary>
 public static class Srvsvc
 {
+    private const uint DiskShareType = 0;
+    private const uint IpcShareType = 3;
+    private const uint SpecialShare = 0x80000000;
+
     /// <summary>
     /// Creates a handler over the original share range. Arrays, array segments and immutable array
     /// builders retain the captured storage. Other lists provide their current accessible entries.
     /// </summary>
-    public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares)
+    public static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares) =>
+        CreateHandler(shares, null);
+
+    // The default server adds IPC$ before the entries described by registrations.
+    internal static PipeHandler CreateHandler(IReadOnlyList<(string Name, string Remark)>? shares,
+        IReadOnlyList<IShare>? registrations)
     {
         if (shares is null or ImmutableArray<(string, string)> { IsDefault: true })
             shares = [];
@@ -23,11 +32,11 @@ public static class Srvsvc
                 shares = segment;
         }
         int initialCount = shares.Count;
-        return request => Handle(request, shares, initialCount);
+        return request => Handle(request, shares, initialCount, registrations);
     }
 
     private static byte[] Handle(ReadOnlySpan<byte> request, IReadOnlyList<(string Name, string Remark)> shares,
-        int initialCount)
+        int initialCount, IReadOnlyList<IShare>? registrations)
     {
         if (request.Length < 16)
             return BuildFault(0);
@@ -37,23 +46,30 @@ public static class Srvsvc
         {
             0x0B => BuildBindAck(callId),
             0x00 when request.Length >= 24 && BinaryPrimitives.ReadUInt16LittleEndian(request[22..]) == 15
-                => BuildResponse(callId, BuildShareEnumeration(shares, Math.Min(initialCount, shares.Count))),
+                => BuildResponse(callId, BuildShareEnumeration(shares, Math.Min(initialCount, shares.Count), registrations)),
             _ => BuildFault(callId)
         };
     }
 
     private static byte[] BuildBindAck(uint callId)
     {
-        byte[] pdu = BuildPdu(56, 0x0C, callId);
+        ReadOnlySpan<byte> secondaryAddress = @"\PIPE\srvsvc"u8;
+        const int addressOffset = 26;
+        int addressLength = secondaryAddress.Length + 1;
+        int resultListOffset = (addressOffset + addressLength + 3) & ~3;
+        byte[] pdu = BuildPdu(resultListOffset + 28, 0x0C, callId);
         BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(16), 5840);
         BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(18), 5840);
         BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(20), 0x53B6);
-        BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(26), 40);
-        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(28), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(pdu.AsSpan(24), (ushort)addressLength);
+        secondaryAddress.CopyTo(pdu.AsSpan(addressOffset));
+
+        Span<byte> resultList = pdu.AsSpan(resultListOffset);
+        resultList[0] = 1;
         ReadOnlySpan<byte> transferSyntax =
             [0x04, 0x5D, 0x88, 0x8A, 0xEB, 0x1C, 0xC9, 0x11, 0x9F, 0xE8, 0x08, 0x00, 0x2B, 0x10, 0x48, 0x60];
-        transferSyntax.CopyTo(pdu.AsSpan(36));
-        BinaryPrimitives.WriteUInt32LittleEndian(pdu.AsSpan(52), 2);
+        transferSyntax.CopyTo(resultList[8..]);
+        BinaryPrimitives.WriteUInt32LittleEndian(resultList[24..], 2);
         return pdu;
     }
 
@@ -86,7 +102,8 @@ public static class Srvsvc
         return pdu;
     }
 
-    private static byte[] BuildShareEnumeration(IReadOnlyList<(string Name, string Remark)> shares, int count)
+    private static byte[] BuildShareEnumeration(IReadOnlyList<(string Name, string Remark)> shares, int count,
+        IReadOnlyList<IShare>? registrations)
     {
         using var ndr = new MemoryStream();
         using var writer = new BinaryWriter(ndr);
@@ -95,24 +112,42 @@ public static class Srvsvc
         writer.Write(1u);
         writer.Write(1u);
         WriteReference();
-        writer.Write(0u);
-        writer.Write(0u);
         writer.Write((uint)count);
-        WriteReference();
-        writer.Write((uint)count);
+        if (count == 0)
+        {
+            writer.Write(0u);
+        }
+        else
+        {
+            WriteReference();
+            writer.Write((uint)count);
+        }
+
+        // The fixed-size records precede the deferred NDR strings. Backfill each type while
+        // writing its strings so mutable lists are read only once per entry.
+        int recordsOffset = (int)ndr.Position;
         for (int i = 0; i < count; i++)
         {
             WriteReference();
-            writer.Write(0u);
+            writer.Write(DiskShareType);
             WriteReference();
         }
         for (int i = 0; i < count; i++)
         {
             var (name, remark) = shares[i];
+            uint shareType = DiskShareType;
+            if (registrations is null ? name == "IPC$" : i == 0)
+                shareType = IpcShareType | SpecialShare;
+            else if (registrations?[i - 1].Backend is PipeBackend)
+                shareType = IpcShareType;
+            if (shareType != DiskShareType)
+                BinaryPrimitives.WriteUInt32LittleEndian(ndr.GetBuffer().AsSpan(recordsOffset + i * 12 + 4), shareType);
             WriteString(name);
             WriteString(remark);
         }
-        writer.Write((uint)count);
+        writer.Write((uint)count); // TotalEntries
+        writer.Write(0u); // Null resume handle
+        writer.Write(0u); // NERR_Success
         return ndr.ToArray();
 
         void WriteReference()
@@ -123,17 +158,12 @@ public static class Srvsvc
 
         void WriteString(string? value)
         {
-            // An element in a zero-initialized Go share array contains two empty strings.
-            value ??= string.Empty;
-            uint units = 1;
-            foreach (var _ in value.EnumerateRunes())
-                units++;
+            byte[] bytes = Encoding.Unicode.GetBytes(value ?? string.Empty);
+            uint units = (uint)(bytes.Length / 2 + 1);
             writer.Write(units);
             writer.Write(0u);
             writer.Write(units);
-            // The upstream encoder narrows each rune directly, including supplementary characters.
-            foreach (var rune in value.EnumerateRunes())
-                writer.Write((ushort)rune.Value);
+            writer.Write(bytes);
             writer.Write((ushort)0);
             while ((ndr.Length & 3) != 0)
                 writer.Write((byte)0);

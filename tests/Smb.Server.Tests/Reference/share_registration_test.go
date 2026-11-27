@@ -248,6 +248,9 @@ func TestPortShareRegistrationOrder(t *testing.T) {
 			exchange(buildWrite(session, tree, id, 0, request), wire.StatusSuccess)
 			_, reply := exchange(buildRead(session, tree, id, 0, 4096), wire.StatusSuccess)
 			want := vfs.SrvsvcHandler(entries)(request)
+			if test.endpoint != "" {
+				want = managedSrvsvcEnumeration(want)
+			}
 			wantReply := wire.ReadResponseAppend(make([]byte, wire.HeaderSize), want)
 			if !bytes.Equal(reply[wire.HeaderSize:], wantReply[wire.HeaderSize:]) {
 				t.Fatalf("SRVSVC enumeration for %q = %x, want %x", entries, reply[wire.HeaderSize:], wantReply[wire.HeaderSize:])
@@ -256,6 +259,16 @@ func TestPortShareRegistrationOrder(t *testing.T) {
 			t.Logf("docs read %c, Docs read %c, SRVSVC enumerated %q", test.markers[0], test.markers[1], entries)
 		})
 	}
+}
+
+// These paired fixtures use non-empty BMP listings with the built-in IPC$ first.
+// Move the records into the declared container and append the two missing trailer fields.
+func managedSrvsvcEnumeration(pinned []byte) []byte {
+	reply := make([]byte, len(pinned))
+	copy(reply[:36], pinned[:36])
+	copy(reply[36:], pinned[44:])
+	binary.LittleEndian.PutUint32(reply[52:], 0x80000003)
+	return reply
 }
 
 func TestPortUnicodeDiskShareMount(t *testing.T) {

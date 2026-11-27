@@ -216,7 +216,7 @@ The standalone tree replay checks nine responses. Both hosts report disk type fo
 
 The named-pipe replay opens `srvsvc`, `\srvsvc` and `\PIPE\srvsvc` on the built-in IPC share. Go samples creation, write, access and change time in that order. The managed baseline sometimes returned an access time one or more FILETIME ticks earlier than its write time. The corrected CREATE, FILE_BASIC_INFORMATION query and CLOSE returned the same four times for the lifetime of each open. Equal timestamps are allowed at the clock's resolution. [Paired pipe fixture](tree_replies_test.go)
 
-The SRVSVC replay compares complete WRITE, READ and PIPE_TRANSCEIVE response bodies against the pinned Go encoders on both servers with a disposable disk share. The 56-byte bind acknowledgment arrived in reads of 13 and 43 bytes. Two writes at different offsets arrived while the bind reply was pending. The second write supplied the 184-byte level-one enumeration of `IPC$` and `share`, which arrived in reads of 71 and 113 bytes. Transceives returned their own RPC call IDs and left the queued request and unread response intact. The next read after both replies drained returned `STATUS_END_OF_FILE`. Both servers copied the request's 4,096-byte maximum output value into the IOCTL response flags. [Paired SRVSVC fixture](srvsvc_exchanges_test.go)
+The SRVSVC replay checks complete WRITE, READ and PIPE_TRANSCEIVE response bodies on both servers with a disposable disk share. The pinned 56-byte bind acknowledgment arrived in reads of 13 and 43 bytes. The managed 68-byte acknowledgment includes the pipe endpoint and arrived in reads of 13 and 55 bytes. Two writes at different offsets arrived while the bind reply was pending. The second write supplied the 184-byte level-one enumeration of `IPC$` and `share`, which arrived in reads of 71 and 113 bytes on both servers. The managed reply puts the share records in the declared container and sets the IPC share type. Transceives returned their own RPC call IDs and preserved the queued request and unread response. The next read after both replies drained returned `STATUS_END_OF_FILE`. Both servers copied the request's 4,096-byte maximum output value into the IOCTL response flags. [Paired SRVSVC fixture](srvsvc_exchanges_test.go)
 
 A registered pipe handler returned its callback count with each nonempty reply. Both servers invoked it once per transaction and returned its full five-byte response at `MaxOutputResponse` values 0, 4, 5, and 6. Each IOCTL response echoed the requested limit in its flags. An empty handler reply produced a 48-byte body with zero output offset and length. A request with no input still invoked the handler, and READ after every transaction returned `STATUS_END_OF_FILE`. [PIPE_TRANSCEIVE limit replay](backend_status_test.go)
 
@@ -277,10 +277,11 @@ When the 56-byte body precedes a related CLOSE, pinned Go returns `STATUS_NOT_SU
 
 With signed standalone SMB 3.0.2 requests on Linux loopback, managed `87a5dc4` and pinned Go `d07dc723` each returned `STATUS_SUCCESS` and the entire reply in the IOCTL output buffer, including when `MaxOutputResponse` was smaller than the reply. The NTLMv2 peer signs the pipe requests and verifies the IOCTL and READ response signatures, IDs and output bytes. Go advertised optional signing and the managed fixture required signing. [Signed fixture](../SignedFileSystemControls.cs)
 
-| Pipe operation | Requested output counts in bytes | Output count on both servers |
+| Pipe operation | Requested output counts in bytes | Output count in bytes |
 | --- | --- | ---: |
 | Echo | 2, 5, 8 | 5 |
-| Default `srvsvc` BIND | 16, 56, 64 | 56 |
+| Default `srvsvc` BIND on pinned Go | 16, 56, 64 | 56 |
+| Default `srvsvc` BIND on current managed server | 16, 68, 76 | 68 |
 | Default `srvsvc` share enumeration | 16, 236, 256 | 236 |
 
 The echo reply contained `31 00 FE 41 A5`. The SRVSVC bind acknowledgment and level-one enumeration each contained the requested RPC call ID. Both servers copied the requested count into the IOCTL response flags. An ordinary READ on the same idle handle after every transceive returned `STATUS_END_OF_FILE`. With two echo bytes still unread and a separate two-byte WRITE queued, a transceive with a two-byte output limit returned all five of its own bytes. Subsequent reads returned the two bytes from the earlier reply, the two bytes from the queued write, and then `STATUS_END_OF_FILE`.
