@@ -315,3 +315,14 @@ On 2026-11-26, a clean Git archive of `b30b43ad481961f201b9caa3db4833b61a9e8364`
 The Release distribution verifier exited 0. The locked build reported zero warnings and errors. All seven NuGet packages and all three fresh-feed consumers passed. The directory and single-file host layouts both passed `--help` and carried 22 byte-matched license and notice files each. Packing reported missing readmes for `Smb.Cryptography` and `Smb.Transport`. [Distribution verifier](../../../tests/packaging/verify.py)
 
 The fresh-package public wire and transport consumer exited 0 after resolving all 345 API mappings and checking the packet and stream examples from the 85-row Go oracle output. Go 1.26.0 generated the inventory and examples from server pin `d07dc723a2926177b4bc20c806d95cb2c3b1c70a`. The pinned Go wire suite passed. [Public API audit](../../wire-transport-api/README.md#regenerate)
+
+## Integrated native SMB service at `20ea2e5`
+
+On Linux x64, a clean archive of `20ea2e55c12e4d2e0f0f585cb45fc6085e874791` built with `dotnet build Smb.slnx -c Release -p:RestoreLockedMode=true`. All nine SMB Release executables passed on their first run. The software-only cryptography rerun passed with `DOTNET_EnableHWIntrinsic=0`. All three Kerberos executables also passed. The HTTP redirect fixture in `Kerberos.Tests` initially saw a premature end of response and passed on retry using the same binary.
+
+The Release packaging verifier exited zero for all seven packages, three fresh-feed consumers and two published host layouts. The full pinned server replay exited zero, including the locking, directory, credits, file metadata, and authentication checks. Its signed filesystem-information fixture verifies the managed server’s 255-character filename component limit and pinned Go’s value of six separately.
+
+```sh
+python3 tests/packaging/verify.py --configuration Release
+bash tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server
+```
