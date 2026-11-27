@@ -171,6 +171,8 @@ public static class WireConstants
     public const uint StatusLockConflict = 0xC0000054;
     public const uint StatusLockNotGranted = 0xC0000055;
     public const uint StatusRangeNotLocked = 0xC000007A;
+    public const uint StatusDiskFull = 0xC000007F;
+    public const uint StatusFileTooLarge = 0xC0000904;
     public const uint StatusBufferOverflow = 0x80000005;
     public const uint StatusInvalidLockRange = 0xC00001A1;
     public const uint StatusNoMoreFiles = 0x80000006;

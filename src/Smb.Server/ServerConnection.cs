@@ -457,7 +457,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
 
     private static uint ToStatus(Exception error)
     {
-        // The Go server checks each sentinel across the entire error chain in this order.
+        // Keep the Go sentinel precedence across the entire error chain.
         if (HasCause<Exception>(error, e => e is FileNotFoundException or DirectoryNotFoundException ||
             NativeFileStatus(e) == StatusObjectNameNotFound))
             return StatusObjectNameNotFound;
@@ -468,6 +468,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         // Go's Windows closed-file Stat wraps a Win32 error rather than os.ErrClosed.
         if (HasCause<ObjectDisposedException>(error, e => e is not LocalHandleClosedException { NativeErrorCode: not null }))
             return StatusInvalidHandle;
+        if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusDiskFull))
+            return StatusDiskFull;
+        if (HasCause<Exception>(error, e => NativeFileStatus(e) == StatusFileTooLarge))
+            return StatusFileTooLarge;
         return HasCause<EndOfStreamException>(error) ? StatusEndOfFile : StatusAccessDenied;
     }
 
@@ -489,6 +493,8 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 2 or 3 or 53 => StatusObjectNameNotFound, // file, path or network path not found
                 80 or 145 or 183 => StatusObjectNameCollision, // file exists, nonempty directory or already exists
                 5 => StatusAccessDenied,
+                39 or 112 => StatusDiskFull, // ERROR_HANDLE_DISK_FULL or ERROR_DISK_FULL
+                223 => StatusFileTooLarge, // ERROR_FILE_TOO_LARGE
                 _ => null
             };
 
@@ -499,6 +505,8 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
             39 when OperatingSystem.IsLinux() => StatusObjectNameCollision, // ENOTEMPTY
             66 when OperatingSystem.IsMacOS() => StatusObjectNameCollision, // ENOTEMPTY
             1 or 13 => StatusAccessDenied, // EPERM or EACCES
+            28 => StatusDiskFull, // ENOSPC
+            27 => StatusFileTooLarge, // EFBIG
             _ => null
         };
     }

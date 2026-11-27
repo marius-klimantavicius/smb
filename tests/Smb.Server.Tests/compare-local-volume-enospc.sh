@@ -49,6 +49,7 @@ dotnet build "$repo/tests/Smb.Server.Tests/Smb.Server.Tests.csproj" -c Release -
 
 if [[ $mode == --file-size-limit ]]; then
     limit=1024
+    retry_limit=1026
     test_args=(-test.v -test.timeout=20s '-test.run=^TestPortLocalFileSizeLimitWire$')
     mkdir "$stage/go-share" "$stage/managed-share"
     touch "$stage/go-share/data" "$stage/managed-share/data"
@@ -57,7 +58,7 @@ if [[ $mode == --file-size-limit ]]; then
     (
         export SMB_FILE_SIZE_LIMIT_ROOT="$stage/go-share" SMB_FIXTURE_ENDPOINT=
         trap '' XFSZ
-        exec prlimit --fsize="$limit:$limit" -- "$stage/server.test" "${test_args[@]}"
+        exec prlimit --fsize="$limit:$retry_limit" -- "$stage/server.test" "${test_args[@]}"
     ) | cat
 
     echo 'Managed SMB WRITE with a 1,024-byte process file-size limit'
@@ -83,8 +84,9 @@ if [[ $mode == --file-size-limit ]]; then
         exit 1
     fi
     # CoreCLR initializes before the limit applies to the SMB operations.
-    prlimit --pid "$host_pid" --fsize="$limit:$limit"
-    SMB_FILE_SIZE_LIMIT_ROOT="$stage/managed-share" SMB_FIXTURE_ENDPOINT="$endpoint" "$stage/server.test" "${test_args[@]}"
+    prlimit --pid "$host_pid" --fsize="$limit:$retry_limit"
+    SMB_FILE_SIZE_LIMIT_ROOT="$stage/managed-share" SMB_FILE_SIZE_LIMIT_PID="$host_pid" \
+        SMB_FIXTURE_ENDPOINT="$endpoint" "$stage/server.test" "${test_args[@]}"
     exit
 fi
 

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 
@@ -103,10 +105,14 @@ func TestPortLocalVolumeEnospcDirect(t *testing.T) {
 func TestPortLocalVolumeEnospcWire(t *testing.T) {
 	root, expected := enospcVolume(t)
 	write, read := localWriteFixture(t, root)
+	status := uint32(wire.StatusAccessDenied)
+	if os.Getenv("SMB_FIXTURE_ENDPOINT") != "" {
+		status = 0xc000007f // STATUS_DISK_FULL
+	}
 	write("seed", 0, expected[:enospcBlock], wire.StatusSuccess)
-	write("partial", enospcBlock, expected[enospcBlock:], wire.StatusAccessDenied)
+	write("partial", enospcBlock, expected[enospcBlock:], status)
 	read(expected[:2*enospcBlock])
-	write("zero progress", 2*enospcBlock, expected[2*enospcBlock:], wire.StatusAccessDenied)
+	write("zero progress", 2*enospcBlock, expected[2*enospcBlock:], status)
 	read(expected[:2*enospcBlock])
 	if err := os.Remove(filepath.Join(root, "filler")); err != nil {
 		t.Fatal(err)
@@ -125,20 +131,31 @@ func TestPortLocalFileSizeLimitWire(t *testing.T) {
 	seed := []byte("seed")
 	payload := []byte("abcde")
 	overflow := payload[prefix:]
-	retryOffset := limit - len(overflow)
 	expected := make([]byte, limit)
 	copy(expected, seed)
 	copy(expected[limit-prefix:], payload[:prefix])
 
 	write, read := localWriteFixture(t, root)
+	status := uint32(wire.StatusAccessDenied)
+	pid := strconv.Itoa(os.Getpid())
+	if os.Getenv("SMB_FIXTURE_ENDPOINT") != "" {
+		status = 0xc0000904 // STATUS_FILE_TOO_LARGE
+		pid = os.Getenv("SMB_FILE_SIZE_LIMIT_PID")
+		if pid == "" {
+			t.Fatal("missing file-size-limited server PID")
+		}
+	}
 	write("seed", 0, seed, wire.StatusSuccess)
-	write("partial", limit-prefix, payload, wire.StatusAccessDenied)
+	write("partial", limit-prefix, payload, status)
 	read(expected)
-	write("zero progress", limit, overflow, wire.StatusAccessDenied)
+	write("zero progress", limit, overflow, status)
 	read(expected)
-	write("within-limit retry", retryOffset, overflow, wire.StatusSuccess)
-	copy(expected[retryOffset:], overflow)
-	read(expected)
+	newLimit := strconv.Itoa(limit + len(overflow))
+	if output, err := exec.Command("prlimit", "--pid", pid, "--fsize="+newLimit+":").CombinedOutput(); err != nil {
+		t.Fatalf("raise file-size limit: %v: %s", err, output)
+	}
+	write("retry after raising limit", limit, overflow, wire.StatusSuccess)
+	read(append(expected, overflow...))
 }
 
 func localWriteFixture(t *testing.T, root string) (write func(phase string, offset int, data []byte, status uint32), read func(expected []byte)) {
@@ -156,11 +173,25 @@ func localWriteFixture(t *testing.T, root string) (write func(phase string, offs
 		messageID++
 		return reply[wire.HeaderSize:]
 	}
-	opened := exchange(buildCreate(session, tree, "data", wire.FileOpen), wire.StatusSuccess)
-	if len(opened) < 80 {
-		t.Fatalf("short CREATE response: %d bytes", len(opened))
+	open := func(name string, disposition uint32) [16]byte {
+		t.Helper()
+		opened := exchange(buildCreate(session, tree, name, disposition), wire.StatusSuccess)
+		if len(opened) < 80 {
+			t.Fatalf("short CREATE response: %d bytes", len(opened))
+		}
+		return [16]byte(opened[64:80])
 	}
-	id := [16]byte(opened[64:80])
+	// FILE_CREATE without write access returns a read-only local handle on Linux.
+	readOnly := open("read-only", wire.FileCreate)
+	errorBody := []byte{9, 0, 0, 0, 0, 0, 0, 0}
+	if got := exchange(buildWrite(session, tree, readOnly, 0, []byte("x")), wire.StatusAccessDenied); !bytes.Equal(got, errorBody) {
+		t.Fatalf("read-only WRITE body: %x, want %x", got, errorBody)
+	}
+	exchange(buildClose(session, tree, readOnly), wire.StatusSuccess)
+	if data, err := os.ReadFile(filepath.Join(root, "read-only")); err != nil || len(data) != 0 {
+		t.Fatalf("read-only file: got %d bytes, want 0, read error %v", len(data), err)
+	}
+	id := open("data", wire.FileOpen)
 	t.Cleanup(func() {
 		if !t.Failed() {
 			exchange(buildClose(session, tree, id), wire.StatusSuccess)
@@ -169,7 +200,7 @@ func localWriteFixture(t *testing.T, root string) (write func(phase string, offs
 	write = func(phase string, offset int, data []byte, status uint32) {
 		t.Helper()
 		got := exchange(buildWrite(session, tree, id, uint64(offset), data), status)
-		want := []byte{9, 0, 0, 0, 0, 0, 0, 0}
+		want := errorBody
 		if status == wire.StatusSuccess {
 			want = wire.WriteResponseAppend(nil, uint32(len(data)))
 		}

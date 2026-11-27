@@ -406,7 +406,11 @@ func TestPortBackendWriteAndFlush(t *testing.T) {
 	write(4, "EFG", wire.StatusSuccess, 3)
 	write(6, "g", wire.StatusEndOfFile, 0)
 	read("ABCDEFG.", 11)
-	write(5, "xy", wire.StatusAccessDenied, 0)
+	diskFullStatus := uint32(wire.StatusAccessDenied)
+	if os.Getenv("SMB_FIXTURE_SERVER") == "managed" {
+		diskFullStatus = 0xc000007f // STATUS_DISK_FULL
+	}
+	write(5, "xy", diskFullStatus, 0)
 	flush()
 	read("ABCDExG.", 13)
 	write(5, "F", wire.StatusSuccess, 1)
