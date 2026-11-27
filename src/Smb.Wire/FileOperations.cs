@@ -369,26 +369,26 @@ public sealed class LockRequest
 
     public void Parse(ReadOnlyMemory<byte> message)
     {
-        const int fixedSize = 48;
+        const int elementsOffset = 24;
         const int elementSize = 24;
-        if (message.Length < HeaderSize + fixedSize)
-            throw new WireFormatException($"wire: lock needs {HeaderSize + fixedSize} bytes");
+        const int structureSizeWithOneElement = elementsOffset + elementSize;
+        if (message.Length < HeaderSize + structureSizeWithOneElement)
+            throw new WireFormatException($"wire: lock needs {HeaderSize + structureSizeWithOneElement} bytes");
 
         var body = message.Span[HeaderSize..];
         var structureSize = U16(body[..2]);
-        if (structureSize != fixedSize)
-            throw new WireFormatException($"wire: lock StructureSize = {structureSize}, want {fixedSize}");
+        if (structureSize != structureSizeWithOneElement)
+            throw new WireFormatException($"wire: lock StructureSize = {structureSize}, want {structureSizeWithOneElement}");
 
         var count = U16(body[2..4]);
+        if (count == 0 || elementsOffset + count * elementSize > body.Length)
+            throw new WireFormatException($"wire: lock: invalid lock count {count}");
         FileId = new WireId(body[8..24]);
-        // The upstream codec starts its lock array at byte 48 of the body.
-        if (fixedSize + count * elementSize > body.Length)
-            throw new WireFormatException($"wire: lock: {count} locks exceed body");
 
         Locks = new LockElement[count];
         for (var i = 0; i < count; i++)
         {
-            var element = body[(fixedSize + i * elementSize)..];
+            var element = body[(elementsOffset + i * elementSize)..];
             Locks[i] = new LockElement
             {
                 Offset = U64(element[..8]),

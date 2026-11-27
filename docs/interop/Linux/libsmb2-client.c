@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -9,6 +10,8 @@
 
 #include <smb2/smb2.h>
 #include <smb2/libsmb2.h>
+#include <smb2/libsmb2-raw.h>
+#include <smb2/smb2-errors.h>
 
 static int transfer(struct smb2_context *smb, const char *path, int upload,
                     int flush, const char **stage)
@@ -92,6 +95,66 @@ static int stat_file(struct smb2_context *smb, const char *path, int by_handle,
     return result;
 }
 
+struct lock_result {
+    int done;
+    uint32_t status;
+};
+
+static void lock_complete(struct smb2_context *smb, int status, void *response, void *data)
+{
+    (void)smb;
+    (void)response;
+    struct lock_result *result = data;
+    result->status = (uint32_t)status;
+    result->done = 1;
+}
+
+static int lock_range(struct smb2_context *smb, struct smb2fh *file, uint32_t flags,
+                      uint32_t expected, struct lock_result *result, const char *step)
+{
+    struct smb2_lock_element range = { .length = 4, .flags = flags };
+    struct smb2_lock_request request = { .lock_count = 1, .locks = &range };
+    memcpy(request.file_id, *smb2_get_file_id(file), SMB2_FD_SIZE);
+    result->done = 0;
+    struct smb2_pdu *pdu = smb2_cmd_lock_async(smb, &request, lock_complete, result);
+    if (!pdu)
+        return -EIO;
+    smb2_queue_pdu(smb, pdu);
+    while (!result->done) {
+        struct pollfd socket = { .fd = smb2_get_fd(smb), .events = smb2_which_events(smb) };
+        int ready = poll(&socket, 1, 1000);
+        if (ready < 0 && errno == EINTR)
+            continue;
+        if (ready < 0 || smb2_service(smb, socket.revents) < 0)
+            return -EIO;
+    }
+    printf("%s status=0x%08" PRIx32 "\n", step, result->status);
+    return result->status == expected ? 0 : -EIO;
+}
+
+static int locks(struct smb2_context *smb, const char *path, struct lock_result *result)
+{
+    const uint32_t exclusive = 0x00000012; /* EXCLUSIVE_LOCK | FAIL_IMMEDIATELY */
+    const uint32_t unlock = 0x00000004;     /* UNLOCK */
+    struct smb2fh *owner = smb2_open(smb, path, O_RDWR);
+    struct smb2fh *contender = smb2_open(smb, path, O_RDWR);
+    if (!owner || !contender)
+        return -EIO;
+
+    char data[4];
+    if (lock_range(smb, owner, exclusive, SMB2_STATUS_SUCCESS, result, "owner acquires") ||
+        lock_range(smb, contender, exclusive, SMB2_STATUS_LOCK_NOT_GRANTED, result, "contender conflicts") ||
+        smb2_close(smb, owner) ||
+        lock_range(smb, contender, exclusive, SMB2_STATUS_SUCCESS, result, "contender acquires after CLOSE") ||
+        lock_range(smb, contender, unlock, SMB2_STATUS_SUCCESS, result, "contender unlocks") ||
+        smb2_pread(smb, contender, (uint8_t *)data, sizeof(data), 0) != sizeof(data) ||
+        memcmp(data, "lock", sizeof(data)) != 0 || smb2_close(smb, contender))
+        return -EIO;
+
+    printf("SMB 0x%04x readback matched after unlock\n", smb2_get_dialect(smb));
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int flush = argc == 3 && strcmp(argv[1], "put-flush") == 0;
@@ -101,8 +164,9 @@ int main(int argc, char **argv)
     int fstat = argc == 3 && strcmp(argv[1], "fstat") == 0;
     int unlink = argc == 3 && strcmp(argv[1], "unlink") == 0;
     int rename = argc == 4 && strcmp(argv[1], "rename") == 0;
-    if (!upload && !download && !stat && !fstat && !unlink && !rename) {
-        fprintf(stderr, "Usage: %s put|put-flush|get|stat|fstat|unlink SMB-URL\n"
+    int locking = argc == 3 && strcmp(argv[1], "locks") == 0;
+    if (!upload && !download && !stat && !fstat && !unlink && !rename && !locking) {
+        fprintf(stderr, "Usage: %s put|put-flush|get|stat|fstat|unlink|locks SMB-URL\n"
                         "       %s rename SMB-URL NEW-SHARE-PATH\n", argv[0], argv[0]);
         return 2;
     }
@@ -111,6 +175,7 @@ int main(int argc, char **argv)
     if (!smb)
         return 2;
     struct smb2_url *url = smb2_parse_url(smb, argv[2]);
+    struct lock_result lock_status;
     const char *stage = "parse URL";
     int result = -EINVAL;
     if (!url || !url->path)
@@ -118,14 +183,17 @@ int main(int argc, char **argv)
 
     if (url->domain)
         smb2_set_domain(smb, url->domain);
-    smb2_set_security_mode(smb, SMB2_NEGOTIATE_SIGNING_ENABLED);
+    smb2_set_security_mode(smb, SMB2_NEGOTIATE_SIGNING_ENABLED |
+                           (locking ? SMB2_NEGOTIATE_SIGNING_REQUIRED : 0));
     stage = "connect share";
     result = smb2_connect_share(smb, url->server, url->share, url->user);
     if (result != 0)
         goto done;
 
     stage = argv[1];
-    if (stat || fstat) {
+    if (locking) {
+        result = locks(smb, url->path, &lock_status);
+    } else if (stat || fstat) {
         result = stat_file(smb, url->path, fstat, &stage);
     } else if (rename) {
         result = smb2_rename(smb, url->path, argv[3]);

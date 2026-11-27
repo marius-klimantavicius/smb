@@ -164,8 +164,10 @@ public static class WireConstants
     public const uint StatusBadNetworkName = 0xC00000CC;
     public const uint StatusNetworkNameDeleted = 0xC00000C9;
     public const uint StatusLockConflict = 0xC0000054;
+    public const uint StatusLockNotGranted = 0xC0000055;
     public const uint StatusRangeNotLocked = 0xC000007A;
     public const uint StatusBufferOverflow = 0x80000005;
+    public const uint StatusInvalidLockRange = 0xC00001A1;
     public const uint StatusNoMoreFiles = 0x80000006;
     public const uint StatusUserSessionDeleted = 0xC0000203;
 

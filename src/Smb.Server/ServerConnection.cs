@@ -552,6 +552,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
             }
         }
         tree.Opens.Clear();
+        tree.Locks.Clear();
     }
 
     private sealed class Session(IAuthenticator authenticator, byte[]? preauthenticationHash) : IDisposable
@@ -592,15 +593,25 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         public ulong NextOpen { get; set; }
     }
 
-    private sealed class Open(IHandle handle, string path, bool deletePending)
+    private sealed class Open(IHandle handle, string path, bool deletePending, bool isDirectory)
     {
         public IHandle Handle { get; } = handle;
         public string Path { get; } = path;
+        public bool IsDirectory { get; } = isDirectory;
         public bool DeletePending { get; set; } = deletePending;
         public bool EnumerationDone { get; set; }
     }
 
     private readonly record struct ResponsePart(Header Header, int Offset, SmbSigner? Signer);
-    private readonly record struct LockRange(ulong Start, ulong End, bool Exclusive);
+    private readonly record struct LockRange(Open Owner, ulong Offset, ulong Length, bool Exclusive)
+    {
+        public bool Conflicts(Open requester, ulong offset, UInt128 end, bool exclusive, bool acquiringLock)
+        {
+            if (Offset >= end || offset >= (UInt128)Offset + Length)
+                return false;
+
+            return Exclusive ? Owner != requester || (exclusive && acquiringLock) : exclusive;
+        }
+    }
     private readonly record struct Oplock(WireId FileId, ulong SessionId, uint TreeId, bool Encrypted);
 }

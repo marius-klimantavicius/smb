@@ -92,6 +92,12 @@ data = data.replace(
     '_, _ = backend.Open(context.Background(), vfs.OpenOptions{Path: "new.txt", Disposition: vfs.DispositionCreate})',
     '_ = os.WriteFile(filepath.Join(os.Getenv("SMB_FIXTURE_ROOT"), "new.txt"), []byte("new"), 0600)',
 )
+# The upstream single-range test is unchanged on Go. The managed replay uses the
+# standard body layout and the fail-immediate contention status.
+data = data.replace('if rh.Status != wire.StatusLockConflict {', 'if rh.Status != 0xc0000055 {')
+data = data.replace('var body [48]byte\n\tbinary.LittleEndian.PutUint16(body[0:2], 48) // StructureSize',
+                    'var body [24]byte\n\tbinary.LittleEndian.PutUint16(body[0:2], 48) // StructureSize')
+data = data.replace('// One SMB2_LOCK_ELEMENT at body offset 48.', '// One SMB2_LOCK_ELEMENT at body offset 24.')
 overlay("e2e_test.go", data)
 if mode == "--locking-only":
     (fixture / "overlay.json").write_text(json.dumps({"Replace": replacements}))
@@ -178,10 +184,10 @@ go_test() {
 
 compare_locking() {
     echo "Running the locking workflow against the pinned Go server."
-    SMB_FIXTURE_OVERLAY="$fixture/go-locking.json" go_test TestPortLockingWorkflows
+    SMB_FIXTURE_SERVER=pinned SMB_FIXTURE_OVERLAY="$fixture/go-locking.json" go_test TestPortLockingWorkflows
     echo "Replaying the locking workflow against the managed server."
     start_host locking "$test_host" --serve-go-fixture "$fixture/locking"
-    SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortLockingWorkflows
+    SMB_FIXTURE_SERVER=managed SMB_FIXTURE_ENDPOINT="$endpoint" go_test TestPortLockingWorkflows
 }
 
 compare_share_registration_order() {

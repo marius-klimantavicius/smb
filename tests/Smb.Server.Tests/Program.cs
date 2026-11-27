@@ -339,36 +339,59 @@ static async Task Locks(bool serverRequiresSigning)
     Check(ReadUInt16LittleEndian(negotiate.Body[2..]) ==
         (serverRequiresSigning ? SigningEnabled | SigningRequired : SigningEnabled));
     await client.AuthenticateNtlmAsync("alice", "secret", "TEST", clientSecurityMode);
-    CheckSignature(await client.TreeConnectAsync("share"));
+    CheckSigned(await client.TreeConnectAsync("share"));
     const byte exclusive = 0x08;
     var first = await client.CreateAsync("lock.txt", FileOverwriteIf, requestedOplock: exclusive);
     Check(first.Body[2] == exclusive);
-    CheckSignature(first);
+    CheckSigned(first);
     var firstId = new WireId(first.Body[64..80]);
     var second = await client.CreateAsync("lock.txt", FileOpen, requestedOplock: exclusive);
     Check(second.Body[2] == 0);
-    CheckSignature(second);
+    CheckSigned(second);
     var secondId = new WireId(second.Body[64..80]);
+    Check(firstId != secondId);
     var broken = await client.ReceiveAsync();
     Check(broken.Header.Command == CmdOplockBreak && new WireId(broken.Body[8..24]) == firstId);
-    CheckSignature(broken);
+    CheckSigned(broken);
     byte[] acknowledgment = new byte[24];
     WriteUInt16LittleEndian(acknowledgment, 24);
     acknowledgment[2] = 1; // Accept a downgrade from exclusive to level II.
     ((ReadOnlySpan<byte>)firstId).CopyTo(acknowledgment.AsSpan(8));
-    CheckSignature(await client.SendAsync(CmdOplockBreak, acknowledgment));
-    await client.LockAsync(firstId, LockFlagExclusiveLock);
-    await client.LockAsync(secondId, LockFlagExclusiveLock | LockFlagFailImmediately, StatusLockConflict);
-    await client.LockAsync(firstId, LockFlagUnlock);
-    await client.LockAsync(secondId, LockFlagSharedLock);
-    await client.CloseAsync(firstId);
-    await client.CloseAsync(secondId);
-    CheckSignature(await client.SendAsync(CmdLogoff, [4, 0, 0, 0]));
+    var acknowledged = await client.SendAsync(CmdOplockBreak, acknowledgment);
+    CheckSigned(acknowledged);
 
-    void CheckSignature(Peer.Reply reply)
+    const uint exclusiveLock = LockFlagExclusiveLock | LockFlagFailImmediately;
+    const uint sharedLock = LockFlagSharedLock | LockFlagFailImmediately;
+    await client.WriteAsync(firstId, "test"u8.ToArray());
+    CheckSignedLock(await client.LockAsync(firstId, exclusiveLock));
+    CheckSignedLock(await client.LockAsync(secondId, exclusiveLock, StatusLockNotGranted));
+    CheckSigned(await client.ReadAsync(secondId, 4, expectedStatus: StatusLockConflict));
+    CheckSigned(await client.SendAsync(CmdWrite, Peer.WriteBody(secondId, [0]), expectedStatus: StatusLockConflict));
+    Check((await client.ReadAsync(firstId, 4)).Body[16..].SequenceEqual("test"u8));
+    await client.CloseAsync(firstId);
+    CheckSignedLock(await client.LockAsync(secondId, sharedLock));
+
+    var reopened = new WireId((await client.CreateAsync("lock.txt", FileOpen)).Body[64..80]);
+    Check((await client.ReadAsync(reopened, 4)).Body[16..].SequenceEqual("test"u8));
+    CheckSigned(await client.SendAsync(CmdWrite, Peer.WriteBody(reopened, [0]), expectedStatus: StatusLockConflict));
+    CheckSignedLock(await client.LockAsync(reopened, exclusiveLock, StatusLockNotGranted));
+    CheckSignedLock(await client.LockAsync(reopened, exclusiveLock, offset: 100, length: 4));
+    await client.CloseAsync(secondId);
+    CheckSignedLock(await client.LockAsync(reopened, exclusiveLock));
+    CheckSignedLock(await client.LockAsync(reopened, LockFlagUnlock));
+    await client.CloseAsync(reopened);
+    CheckSigned(await client.SendAsync(CmdLogoff, [4, 0, 0, 0]));
+
+    void CheckSigned(Peer.Reply reply) =>
+        Check(reply.Header.SessionId == client.SessionId && (reply.Header.Flags & FlagSigned) != 0 && client.Signer!.Verify(reply.Packet));
+
+    void CheckSignedLock(Peer.Reply reply)
     {
-        Check(reply.Header.SessionId == client.SessionId && (reply.Header.Flags & FlagSigned) != 0 &&
-            client.Signer!.Verify(reply.Packet));
+        CheckSigned(reply);
+        Check(reply.Header.Command == CmdLock);
+        Check(reply.Body.SequenceEqual(reply.Header.Status == StatusSuccess
+            ? new byte[] { 4, 0, 0, 0 }
+            : new byte[] { 9, 0, 0, 0, 0, 0, 0, 0 }));
     }
 }
 

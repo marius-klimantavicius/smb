@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/binary"
+	"os"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 )
 
 func TestPortLockingWorkflows(t *testing.T) {
+	managed := os.Getenv("SMB_FIXTURE_SERVER") == "managed"
 	backend, err := vfs.NewLocalBackend(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -139,50 +141,82 @@ func TestPortLockingWorkflows(t *testing.T) {
 	t.Logf("repeated opens and oplock downgrade: notice=%x ack=%x acknowledgement flags=0x%x",
 		noticeBody, body, ackHeader.Flags)
 
-	// The standard packet places the first element immediately after FileId.
-	lock("standard LOCK layout", first, 24, wire.StatusInvalidParameter, element{0, 10, exclusive})
-	lock("standard multi-element LOCK layout", first, 24, wire.StatusInvalidParameter,
-		element{0, 10, exclusive}, element{10, 10, exclusive})
-	t.Log("standard single- and multi-element LOCK returned STATUS_INVALID_PARAMETER")
-
-	// The upstream codec and original conflict test use a 24-byte gap before the elements.
+	const standard = 24
 	const pinned = 48
-	lock("first shared", first, pinned, wire.StatusSuccess, element{0, 10, shared})
-	lock("overlapping shared", second, pinned, wire.StatusSuccess, element{5, 10, shared})
-	lock("exclusive across both", second, pinned, wire.StatusLockConflict, element{4, 8, exclusive})
-	lock("exclusive at adjacent boundary", first, pinned, wire.StatusSuccess, element{15, 5, exclusive})
-	lock("shared against exclusive", second, pinned, wire.StatusLockConflict, element{19, 2, shared})
-	lock("release first shared", first, pinned, wire.StatusSuccess, element{0, 10, unlock})
-	lock("other shared survives", first, pinned, wire.StatusLockConflict, element{5, 10, exclusive})
-	lock("release second shared", second, pinned, wire.StatusSuccess, element{5, 10, unlock})
-	lock("ordered multi-lock", second, pinned, wire.StatusSuccess, element{30, 5, exclusive}, element{35, 5, exclusive})
-	lock("ordered multi-unlock", second, pinned, wire.StatusSuccess, element{35, 5, unlock}, element{30, 5, unlock})
-	lock("verify both unlocks", first, pinned, wire.StatusSuccess, element{30, 10, exclusive})
-	lock("conflict after first element", second, pinned, wire.StatusLockConflict,
+	const statusLockNotGranted uint32 = 0xc0000055
+	firstElement := standard
+	conflict := statusLockNotGranted
+	if !managed {
+		// Preserve the pinned Go codec's layout and status in the historical replay.
+		lock("standard LOCK layout", first, standard, wire.StatusInvalidParameter, element{0, 10, exclusive})
+		lock("standard multi-element LOCK layout", first, standard, wire.StatusInvalidParameter,
+			element{0, 10, exclusive}, element{10, 10, exclusive})
+		t.Log("pinned Go rejects standard single- and multi-element LOCK bodies")
+		firstElement, conflict = pinned, wire.StatusLockConflict
+	}
+
+	lock("first shared", first, firstElement, wire.StatusSuccess, element{0, 10, shared})
+	lock("overlapping shared", second, firstElement, wire.StatusSuccess, element{5, 10, shared})
+	lock("exclusive across both", second, firstElement, conflict, element{4, 8, exclusive})
+	lock("exclusive at adjacent boundary", first, firstElement, wire.StatusSuccess, element{15, 5, exclusive})
+	lock("shared against exclusive", second, firstElement, conflict, element{19, 2, shared})
+	lock("release first shared", first, firstElement, wire.StatusSuccess, element{0, 10, unlock})
+	lock("other shared survives", first, firstElement, conflict, element{5, 10, exclusive})
+	lock("release second shared", second, firstElement, wire.StatusSuccess, element{5, 10, unlock})
+	lock("ordered multi-lock", second, firstElement, wire.StatusSuccess, element{30, 5, exclusive}, element{35, 5, exclusive})
+	lock("ordered multi-unlock", second, firstElement, wire.StatusSuccess, element{35, 5, unlock}, element{30, 5, unlock})
+	lock("verify both unlocks", first, firstElement, wire.StatusSuccess, element{30, 10, exclusive})
+	lock("conflict after first element", second, firstElement, conflict,
 		element{40, 5, exclusive}, element{30, 10, exclusive}, element{45, 5, exclusive})
-	lock("first element stayed acquired", first, pinned, wire.StatusLockConflict, element{40, 5, exclusive})
-	lock("last element was not processed", first, pinned, wire.StatusSuccess, element{45, 5, exclusive})
-	t.Log("range matrix: shared overlap, exclusive conflicts, adjacency, ordered lock/unlock and partial application matched")
+	if managed {
+		lock("first acquisition rolled back", first, standard, wire.StatusSuccess, element{40, 5, exclusive})
+		lock("acquire a range for multi-unlock", second, standard, wire.StatusSuccess, element{50, 5, exclusive})
+		lock("failed multi-unlock", second, standard, wire.StatusRangeNotLocked,
+			element{50, 5, unlock}, element{30, 10, unlock})
+		lock("failed unlock preserved the first range", first, standard, conflict, element{50, 5, exclusive})
+		t.Log("managed accepts standard LOCK bodies and rolls back failed lock and unlock batches")
+	} else {
+		lock("first element stayed acquired", first, pinned, conflict, element{40, 5, exclusive})
+		t.Log("pinned Go keeps earlier acquisitions after a later conflict")
+	}
+	lock("last element was not processed", first, firstElement, wire.StatusSuccess, element{45, 5, exclusive})
 
 	closeFile("close owner of exclusive range", first)
-	lock("lock after owner close", second, pinned, wire.StatusLockConflict, element{15, 5, exclusive})
+	afterClose := conflict
+	if managed {
+		afterClose = wire.StatusSuccess
+	}
+	lock("lock after owner close", second, firstElement, afterClose, element{15, 5, exclusive})
+	if managed {
+		third := open("open while the other owner remains", path, wire.FileOpen, 0, 0)
+		lock("other owner's lock survives CLOSE", third, standard, conflict, element{50, 5, exclusive})
+		closeFile("close temporary open", third)
+	}
 	closeFile("close remaining open", second)
 	reopened := open("reopen after both close", path, wire.FileOpen, exclusiveOplock, exclusiveOplock)
 	if reopened == first || reopened == second {
 		t.Fatal("reopen reused a FileId")
 	}
-	lock("lock after reopening", reopened, pinned, wire.StatusLockConflict, element{15, 5, exclusive})
-	lock("explicit unlock on reopened file", reopened, pinned, wire.StatusSuccess, element{15, 5, unlock})
-	lock("exclusive after explicit unlock", reopened, pinned, wire.StatusSuccess, element{15, 5, exclusive})
+	lock("lock after reopening", reopened, firstElement, afterClose, element{15, 5, exclusive})
+	lock("explicit unlock on reopened file", reopened, firstElement, wire.StatusSuccess, element{15, 5, unlock})
+	lock("exclusive after explicit unlock", reopened, firstElement, wire.StatusSuccess, element{15, 5, exclusive})
 	closeFile("close current oplock holder", reopened)
 	regranted := open("request oplock after previous holder closes", path, wire.FileOpen, exclusiveOplock, exclusiveOplock)
 	closeFile("close new oplock holder", regranted)
-	t.Log("CLOSE permits a new oplock grant; byte-range locks survive CLOSE and reopening in the same tree")
+	if managed {
+		t.Log("managed CLOSE releases the closing owner's byte-range locks and permits a new oplock grant")
+	} else {
+		t.Log("pinned Go retains byte-range locks after CLOSE and reopen in the same tree")
+	}
 
 	// A new tree has independent range state for the same file.
+	original := open("keep a range owned in the original tree", path, wire.FileOpen, 0, 0)
+	if managed {
+		lock("lock in the original tree", original, standard, wire.StatusSuccess, element{15, 5, exclusive})
+	}
 	tree = connectTree()
 	isolated := open("open in a new tree", path, wire.FileOpen, 0, 0)
-	lock("same range in new tree", isolated, pinned, wire.StatusSuccess, element{15, 5, exclusive})
+	lock("same range in new tree", isolated, firstElement, wire.StatusSuccess, element{15, 5, exclusive})
 	closeFile("close in a new tree", isolated)
 	t.Log("a separate tree acquired the same range")
 
@@ -198,7 +232,7 @@ func TestPortLockingWorkflows(t *testing.T) {
 		t.Fatalf("second session assigned TreeId %d, want %d", tree, firstTree)
 	}
 	independent := open("open in a separate session", path, wire.FileOpen, 0, 0)
-	lock("same range on the corresponding tree in a separate session", independent, pinned,
+	lock("same range on the corresponding tree in a separate session", independent, firstElement,
 		wire.StatusSuccess, element{15, 5, exclusive})
 	closeFile("close in a separate session", independent)
 	t.Log("a separate session acquired the same range on its matching TreeId")
