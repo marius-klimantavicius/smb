@@ -57,6 +57,37 @@ python3 "$runner" --verify-capture "$capture/owned/dialect-matrix.json"
 python3 "$runner" --verify-capture "$capture/supplied/dialect-matrix.json"
 ```
 
+## Integrated Linux verification at `20ea2e5`
+
+On 2026-11-27, live and offline verification passed at `20ea2e55c12e4d2e0f0f585cb45fc6085e874791` on Linux x86-64 (`6.8.0-138-generic`), with .NET SDK `10.0.114`, runtime `10.0.14`, and the pinned Go peers and Samba `4.22.10-r0` described below.
+
+| Transport | Verified cases | Handshake audits | Verified readbacks | Completed logoffs | Managed-host completions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Client-owned connection | 98 | 54 | 84 | 76 | 36 of 36 |
+| Caller-owned `NetworkStream` | 49 | 27 | 42 | 38 | 18 of 18 |
+
+Every managed-host case verified the 12-byte payload, deleted the file, disconnected the tree, and logged off. All 147 disposable shares in the passing captures ended empty. All 49 caller-owned case records, including the 27 full audit records, matched the packaged-client subset of the owned capture. Both captures also matched the corresponding `f4e150d` case records after sorting the wire counters.
+
+The first owned run matched 97 of 98 cases in both verifiers. In the packaged client’s SMB 2.0.2 case with client-required signing, Samba sent an unsigned interim `STATUS_PENDING` (`0x00000103`) on READ followed by a signed success. The client rejected the interim reply with `signing required`, leaving `hello.txt` in the disposable Samba share. All 36 managed-host cases completed on that attempt. The owned retry passed with the original signature checks and fixture settings. [Earlier Samba interim replies](#integrated-client-credit-verification)
+
+Both Linux storage replays also passed from the same checkout. The managed host returned `STATUS_DISK_FULL` (`0xc000007f`) for `ENOSPC` and `STATUS_FILE_TOO_LARGE` (`0xc0000904`) for `EFBIG`. The replays verified the stored bytes after failed writes and successful retries on the original FileIds. [Storage fixtures](../../Smb.Server.Tests/Reference/README.md#local-volume-enospc)
+
+Run from a checkout of `20ea2e5` using the standard fixtures.
+
+```sh
+capture=$(mktemp -d)
+runner=tests/Smb.Client.Tests/Reference/run-client-example.py
+revision=20ea2e55c12e4d2e0f0f585cb45fc6085e874791
+python3 "$runner" --matrix "$capture/owned" --verify --handshake-audit --managed-revision "$revision"
+python3 "$runner" --matrix "$capture/supplied" --verify --handshake-audit --managed-revision "$revision" --supplied-stream
+python3 "$runner" --verify-capture "$capture/owned/dialect-matrix.json"
+python3 "$runner" --verify-capture "$capture/supplied/dialect-matrix.json"
+bash tests/Smb.Server.Tests/compare-local-volume-enospc.sh
+bash tests/Smb.Server.Tests/compare-local-volume-enospc.sh --file-size-limit
+```
+
+The passing JSON capture SHA-256 values were `3afc77267f2997c5052c87283d7c81691a9b79cdaac6924bcd0b1021a703527b` (owned) and `d84cd9376c60619bcba6972c00b7d123d70ac9988fc90f9b41a2c957cd1b51d3` (caller-owned).
+
 ## Settings and verification
 
 Before each Samba policy run, the fixture waits for a successful SMB2 NEGOTIATE reply on its published TCP port. Podman can accept connections while the container is still installing Samba. The readiness exchange uses its own connection and is excluded from the 98 recorded cases.
