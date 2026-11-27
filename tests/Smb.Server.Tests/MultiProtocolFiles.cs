@@ -133,9 +133,14 @@ internal static class MultiProtocolFiles
         CheckSigned(peer, metadata, "query info");
 
         var read = await peer.ReadAsync(file, (uint)payload.Length);
-        Check(read.Body[16..].SequenceEqual(payload) && File.ReadAllBytes(backingFile).AsSpan().SequenceEqual(payload),
-            "reopened and backing file bytes");
+        Check(read.Body[16..].SequenceEqual(payload), "reopened file bytes");
         CheckSigned(peer, read, "read");
+        using (var backing = new FileStream(backingFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            var actual = new byte[payload.Length];
+            backing.ReadExactly(actual);
+            Check(actual.AsSpan().SequenceEqual(payload) && backing.ReadByte() == -1, "backing file bytes");
+        }
         CheckSigned(peer, await peer.SetInfoAsync(file, FileDispositionInformation, [1]), "delete disposition");
         CheckSigned(peer, await peer.CloseAsync(file), "close and remove");
         Check(!File.Exists(backingFile), "backing file removed");
