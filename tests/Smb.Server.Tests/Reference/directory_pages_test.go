@@ -181,9 +181,12 @@ func TestPortDirectoryPages(t *testing.T) {
 		if len(data) != size || managed && size > int(tc.budget) {
 			t.Fatalf("%s: payload size %d, field %d", tc.name, len(data), size)
 		}
-		fixed := wire.FileDirInfoMinSize
+		fixed, nameLengthOffset := wire.FileDirInfoMinSize, 60
 		if tc.class == idBoth {
 			fixed = wire.FileIdBothDirInfoMinSize
+		}
+		if managed && tc.class == 0x0c {
+			fixed, nameLengthOffset = 12, 8
 		}
 		for index, want := range tc.expected {
 			wireName := wire.UTF16ToBytes(want)
@@ -191,7 +194,7 @@ func TestPortDirectoryPages(t *testing.T) {
 			if managed && index+1 == len(tc.expected) && span > len(data) {
 				span = fixed + len(wireName)
 			}
-			if span < fixed+len(wireName) || len(data) < span || int(endian.Uint32(data[60:])) != len(wireName) || !bytes.Equal(data[fixed:fixed+len(wireName)], wireName) {
+			if span < fixed+len(wireName) || len(data) < span || int(endian.Uint32(data[nameLengthOffset:])) != len(wireName) || !bytes.Equal(data[fixed:fixed+len(wireName)], wireName) {
 				t.Fatalf("%s: entry %d differs from %q", tc.name, index, want)
 			}
 			next := 0

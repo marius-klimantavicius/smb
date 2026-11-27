@@ -78,6 +78,9 @@ func TestPortCompoundCredits(t *testing.T) {
 				want.Flags |= wire.FlagRelatedOps
 			}
 			want.CreditCharge, want.Credit = p.charge, p.charge
+			if !native {
+				want.Credit = p.ask
+			}
 			want.MessageId = endian.Uint64(p.request[24:])
 			want.TreeId, want.SessionId = endian.Uint32(p.request[36:]), endian.Uint64(p.request[40:])
 			want.Status = p.status

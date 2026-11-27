@@ -345,15 +345,15 @@ On Linux x64, eight fresh loopback listeners per implementation compared the pub
 | 0xffff | 4,294,967,295 | 3.1.1 | 65,535 |
 | 0x0201 | 1 | STATUS_NOT_SUPPORTED | 0 |
 
-The zero-credit ceiling is a separate source-level difference. When the initial balance of one exceeds the configured ceiling, Go subtracts using unsigned arithmetic. The managed implementation clamps the grant to zero. The table covers positive ceilings.
+The table records the original positive-ceiling comparison. The current managed implementation honors the requested credits up to the configured ceiling and grants at least one on NEGOTIATE. The managed matrix varies both the ceiling and the requested amount. The Go replay retains the table's original expectations.
 
 Run `tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server` for the Go cases and `dotnet run --project tests/Smb.Server.Tests -c Release` for the managed cases. [Go fixture](negotiation_limits_test.go) · [Managed fixture](../Program.cs) · [Pinned Go constructor and credit accounting](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go)
 
 ## Compound credit grants
 
-With the default credit ceiling, Go `d07dc723` and C# `48a06ff` replenished the credit charge separately for every command, including a skipped CLOSE. The SMB 3.0.2 guest fixture compares all eight response headers across three compounds and a subsequent ECHO. [Fixture](compound_credits_test.go)
+With the default credit ceiling, Go `d07dc723` replenishes the charge separately for every command, including a skipped CLOSE. The managed server can grow the balance when the client requests additional credits. The SMB 3.0.2 guest fixture compares all eight response headers across three compounds and a subsequent ECHO. [Fixture](compound_credits_test.go)
 
-| Commands | Credits requested | Charge and grant per command | NextCommand offsets |
+| Commands | Requested and managed grant | Credit charge and Go grant | NextCommand offsets |
 | --- | --- | --- | --- |
 | ECHO, ECHO | 8, 17 | 1, 1 | 72, 0 |
 | CREATE, WRITE, CLOSE | 7, 1, 5 | 1, 3, 1 | 160, 80, 0 |

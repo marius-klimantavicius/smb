@@ -148,16 +148,16 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PARTIAL_PAC") == "1
 static async Task NegotiationLimits()
 {
     ushort[] offers = [DialectSMB311, DialectSMB21, DialectSMB302, DialectSMB202, DialectSMB30];
-    (ushort Ceiling, uint Credits, ushort? Selected, ushort Grant)[] cases =
+    (ushort Ceiling, uint Credits, ushort Request, ushort? Selected, ushort Grant)[] cases =
     [
-        (DialectSMB202, 1, DialectSMB202, 0),
-        (DialectSMB21, 24, DialectSMB21, 23),
-        (DialectSMB30, 8192, DialectSMB30, 8191),
-        (DialectSMB302, 65535, DialectSMB302, 65534),
-        (0x0303, 65536, DialectSMB302, 65535),
-        (DialectSMB311, 65537, DialectSMB311, 65535),
-        (ushort.MaxValue, uint.MaxValue, DialectSMB311, 65535),
-        (0x0201, 1, null, 0)
+        (DialectSMB202, 1, 0, DialectSMB202, 1),
+        (DialectSMB21, 24, 33, DialectSMB21, 24),
+        (DialectSMB30, 8192, 4096, DialectSMB30, 4096),
+        (DialectSMB302, 65535, 65535, DialectSMB302, 65535),
+        (0x0303, 65536, 65535, DialectSMB302, 65535),
+        (DialectSMB311, 65537, 65535, DialectSMB311, 65535),
+        (ushort.MaxValue, uint.MaxValue, 65535, DialectSMB311, 65535),
+        (0x0201, 1, 0, null, 1)
     ];
     foreach (var test in cases)
     {
@@ -174,8 +174,12 @@ static async Task NegotiationLimits()
         try
         {
             await using var peer = await Peer.ConnectAsync(server);
-            var reply = await peer.NegotiateAsync(offers, SigningEnabled, default, 0,
-                test.Selected.HasValue ? StatusSuccess : StatusNotSupported);
+            byte[] negotiate = peer.Build(CmdNegotiate, Peer.NegotiateBody(offers, SigningEnabled, default, 0));
+            WriteUInt16LittleEndian(negotiate.AsSpan(14), test.Request);
+            await peer.WritePacketAsync(negotiate);
+            var reply = await peer.ReceiveAsync();
+            Check(reply.Header.Command == CmdNegotiate &&
+                reply.Header.Status == (test.Selected.HasValue ? StatusSuccess : StatusNotSupported));
             Check(reply.Header.Credit == test.Grant);
             if (test.Selected is ushort selected)
                 Check(ReadUInt16LittleEndian(reply.Body[4..]) == selected);
@@ -206,7 +210,7 @@ static async Task Authentication()
     {
         await using var client = await Peer.ConnectAsync(server);
         var first = await client.NegotiateAsync(DialectSMB202, DialectSMB302, DialectSMB311);
-        Check(ReadUInt16LittleEndian(first.Body[4..]) == DialectSMB302 && first.Header.Credit == 23);
+        Check(ReadUInt16LittleEndian(first.Body[4..]) == DialectSMB302 && first.Header.Credit == 1);
         Check(ReadUInt16LittleEndian(first.Body[2..]) == (SigningEnabled | SigningRequired));
         Check(ReadUInt32LittleEndian(first.Body[28..]) == 65_536);
         Check(ReadUInt32LittleEndian(first.Body[32..]) == 1u << 20);
@@ -222,6 +226,17 @@ static async Task Authentication()
         Check(client.Signer.Verify(completed.Packet));
         var mounted = await client.TreeConnectAsync("share");
         Check(mounted.Header.TreeId == 0 && client.Signer.Verify(mounted.Packet));
+        foreach (ushort expectedGrant in new ushort[] { 24, 1 })
+        {
+            byte[] request = client.Build(CmdEcho, [4, 0, 0, 0]);
+            WriteUInt16LittleEndian(request.AsSpan(6), 1);
+            WriteUInt16LittleEndian(request.AsSpan(14), 33);
+            client.Signer.SignClient(request);
+            await client.WritePacketAsync(request);
+            var reply = await client.ReceiveAsync();
+            Check(reply.Header.Status == StatusSuccess && reply.Header.Credit == expectedGrant &&
+                client.Signer.Verify(reply.Packet));
+        }
         await CheckSkippedCloseAsync(client);
         var echo = await client.SendAsync(CmdEcho, [4, 0, 0, 0], signed: false, expectedStatus: StatusAccessDenied);
         Check(echo.Header.SessionId == client.SessionId);

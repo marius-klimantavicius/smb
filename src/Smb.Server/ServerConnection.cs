@@ -289,9 +289,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 header.Signature = default;
                 header.Append(output);
 
-                creditBalance -= Math.Min(creditBalance, header.CreditCharge);
-                uint grant = options.MaximumCredits > creditBalance ? options.MaximumCredits - creditBalance : 0;
-                creditBalance += grant;
+                ushort grant = GrantCredits(header);
                 if (status is StatusSuccess or StatusMoreProcessingRequired)
                 {
                     if (header.Command == CmdSessionSetup)
@@ -320,7 +318,7 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 if (output.WrittenCount > MaximumFrameSize)
                     throw new InvalidDataException("The SMB reply exceeds the Direct-TCP frame limit.");
                 header.Status = status;
-                header.Credit = (ushort)Math.Min(grant, ushort.MaxValue);
+                header.Credit = grant;
                 previousSessionId = header.SessionId;
                 previousTreeId = header.TreeId;
                 // The skipped reply echoes the wire IDs. Its protection still uses the resolved session.
@@ -434,6 +432,20 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         CmdQueryInfo => HeaderSize + 24,
         _ => -1
     };
+
+    private ushort GrantCredits(Header request)
+    {
+        uint charge = Math.Max(1u, request.CreditCharge);
+        creditBalance -= Math.Min(creditBalance, charge);
+        uint requested = request.Credit;
+        // Windows initially requests zero and asks for more credits before sending compounds.
+        if (request.Command == CmdNegotiate || creditBalance == 0)
+            requested = Math.Max(1u, requested);
+        uint ceiling = Math.Max(1u, options.MaximumCredits);
+        uint grant = Math.Min(ceiling - creditBalance, requested);
+        creditBalance += grant;
+        return (ushort)grant;
+    }
 
     private static uint Error(ArrayBufferWriter<byte> output, uint status)
     {

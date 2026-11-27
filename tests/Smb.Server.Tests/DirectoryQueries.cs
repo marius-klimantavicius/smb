@@ -100,6 +100,15 @@ internal static class DirectoryQueries
             uint unicodeFits = FileIdBothDirInfoMinSize + 2u * (uint)unicode.Length;
             await QueryAsync("Unicode record fits its encoded byte budget exactly", directory, unicode, [unicode],
                 QueryDirReopen, unicodeFits, FileIdBothDirectoryInformation);
+            await QueryAsync("reject unknown directory class", directory, "", [], infoClass: 255,
+                error: StatusInvalidInfoClass);
+            await QueryAsync("negotiate fallback from unsupported extended directory class", directory, "", [],
+                infoClass: 81, error: StatusNotSupported);
+            uint namesBudget = 12 + 2u * (uint)unicode.Length;
+            await QueryAsync("names-only record fits its encoded byte budget exactly", directory, unicode, [unicode],
+                QueryDirReopen | QueryDirReturnSingle, namesBudget, FileNamesInformation);
+            await QueryAsync("aligned names-only records", directory, "*.txt", [first, second, added, unicode],
+                QueryDirReopen, infoClass: FileNamesInformation);
 
             byte[] compound = Peer.Compound(peer.Build(CmdEcho, [4, 0, 0, 0], FlagSigned),
                 peer.Build(CmdQueryDirectory, Peer.DirectoryBody(directory, "b.*", QueryDirReopen, 4096,
@@ -173,7 +182,13 @@ internal static class DirectoryQueries
             $"{step} output buffer header");
         body = body[8..];
         Check(pinned || body.Length <= budget, $"{step} output limit");
-        int fixedSize = infoClass == FileIdBothDirectoryInformation ? FileIdBothDirInfoMinSize : FileDirInfoMinSize;
+        bool namesOnly = infoClass == FileNamesInformation;
+        int fixedSize = infoClass switch
+        {
+            FileNamesInformation => 12,
+            FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
+            _ => FileDirInfoMinSize
+        };
         for (int i = 0; i < names.Length; i++)
         {
             byte[] name = Utf16ToBytes(names[i]);
@@ -183,7 +198,8 @@ internal static class DirectoryQueries
                 length = unpadded;
             int next = i + 1 == names.Length ? 0 : length;
             Check(length >= unpadded && body.Length >= length && ReadUInt32LittleEndian(body) == next &&
-                ReadUInt64LittleEndian(body[40..]) == 3 && ReadUInt32LittleEndian(body[60..]) == name.Length &&
+                (namesOnly || ReadUInt64LittleEndian(body[40..]) == 3) &&
+                ReadUInt32LittleEndian(body[(namesOnly ? 8 : 60)..]) == name.Length &&
                 body.Slice(fixedSize, name.Length).SequenceEqual(name) &&
                 !body.Slice(unpadded, length - unpadded).ContainsAnyExcept((byte)0), $"{step} record {i} for {names[i]}");
             body = body[length..];

@@ -72,6 +72,7 @@ public static class WireConstants
     public const byte ShareTypePrint = 0x03;
 
     public const int FileDirectoryInformation = 0x01;
+    public const int FileNamesInformation = 0x0c;
     public const int FileIdBothDirectoryInformation = 0x25;
 
     public const uint FileSupersede = 0x00000000;
@@ -145,6 +146,7 @@ public static class WireConstants
     public const uint StatusInvalidHandle = 0xC0000008;
     public const uint StatusNotImplemented = 0xC0000002;
     public const uint StatusInfoLengthMismatch = 0xC0000004;
+    public const uint StatusInvalidInfoClass = 0xC0000003;
     public const uint StatusInvalidParameter = 0xC000000D;
     public const uint StatusFsDriverRequired = 0xC000019C;
     public const uint StatusNoSuchFile = 0xC000000F;

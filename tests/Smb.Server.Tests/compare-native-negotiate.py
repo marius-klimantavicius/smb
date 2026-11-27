@@ -75,12 +75,12 @@ def read_reply(port, request):
         return response
 
 
-def check_reply(label, response, dialect, security):
+def check_reply(label, response, dialect, security, expected_credits):
     protocol, header_size, _, status, command, credits, flags = struct.unpack_from("<4sHHIHHI", response)
     message_id, = struct.unpack_from("<Q", response, 24)
     body_size, server_security, selected = struct.unpack_from("<HHH", response, 64)
-    if (protocol, header_size, status, command, flags, message_id, body_size, server_security, selected) != (
-        SMB2, 64, 0, 0, 1, 0, 65, security, dialect
+    if (protocol, header_size, status, command, credits, flags, message_id, body_size, server_security, selected) != (
+        SMB2, 64, 0, 0, expected_credits, 1, 0, 65, security, dialect
     ):
         raise RuntimeError(f"{label}: unexpected NEGOTIATE response: {response.hex()}")
     capabilities, transact, read, write = struct.unpack_from("<IIII", response, 88)
@@ -90,7 +90,7 @@ def check_reply(label, response, dialect, security):
           f"io_limits={transact}/{read}/{write} token_length={token_length}")
 
 
-def probe(label, command, dialect, security, work, share):
+def probe(label, command, dialect, security, expected_credits, work, share):
     log = work / "fixture.log"
     with log.open("wb") as output:
         server = subprocess.Popen([*command, "--addr", "127.0.0.1:0", "--dir", share],
@@ -111,7 +111,7 @@ def probe(label, command, dialect, security, work, share):
             print(label)
             for profile, offers, request_security in PROFILES:
                 response = read_reply(port, negotiate_request(offers, request_security))
-                check_reply(profile, response, dialect, security)
+                check_reply(profile, response, dialect, security, expected_credits)
                 replies.append(response)
             return replies
         finally:
@@ -138,14 +138,16 @@ def main():
         default_go, limited_go = build_go(work)
         for dialect, go, managed in ((0x0302, default_go, host),
                                      (0x0210, limited_go, [*host, "--dialect", "0210"])):
-            go_replies = probe(f"Go maximum=0x{dialect:04x}", go, dialect, 1, work, share)
+            go_replies = probe(f"Go maximum=0x{dialect:04x}", go, dialect, 1, 8191, work, share)
             signing_required = [*host, "--dialect", f"{dialect:04x}", "--require-signing"]
             for security, args in ((1, managed), (3, signing_required)):
                 replies = probe(f"C# maximum=0x{dialect:04x} require_signing={security == 3}",
-                                args, dialect, security, work, share)
+                                args, dialect, security, 32, work, share)
                 for (profile, _, _), expected, actual in zip(PROFILES, go_replies, replies, strict=True):
-                    # Account for the required-signing setting on the managed fixture.
-                    expected = expected[:66] + struct.pack("<H", security) + expected[68:]
+                    # Both fixtures' credit grants were checked above. Normalize the managed settings here.
+                    expected = bytearray(expected)
+                    struct.pack_into("<H", expected, 14, 32)
+                    struct.pack_into("<H", expected, 66, security)
                     if without_server_guid(expected) != without_server_guid(actual):
                         raise RuntimeError(f"{profile}: response bytes differ at maximum=0x{dialect:04x}, "
                                            f"security=0x{security:04x}\nGo: {expected.hex()}\nC#: {actual.hex()}")

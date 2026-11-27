@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using Smb.Authentication;
 using Smb.Cryptography;
 using Smb.Server.Vfs;
@@ -649,6 +650,14 @@ internal sealed partial class ServerConnection
         if (!tree.Opens.TryGetValue(request.FileId, out var open))
             return Error(output, StatusInvalidHandle);
 
+        byte infoClass = request.FileInformationClass;
+        if (infoClass is not (FileDirectoryInformation or FileIdBothDirectoryInformation or FileNamesInformation))
+        {
+            // These QUERY_DIRECTORY classes have layouts this server does not implement.
+            return Error(output, infoClass is 2 or 3 or 38 or 60 or 78 or 79 or 80 or 81
+                ? StatusNotSupported : StatusInvalidInfoClass);
+        }
+
         if (open.DirectoryScan is null || (request.Flags & (QueryDirRestartScans | QueryDirReopen)) != 0)
         {
             string pattern = Utf16FromBytes(request.FileName.Span);
@@ -659,22 +668,30 @@ internal sealed partial class ServerConnection
         }
 
         DirectoryScan scan = open.DirectoryScan;
-        uint status = AppendDirectoryPage(output, scan, request.FileInformationClass == FileIdBothDirectoryInformation,
-            request.OutputBufferLength, (request.Flags & QueryDirReturnSingle) != 0);
+        uint status = AppendDirectoryPage(output, scan, infoClass, request.OutputBufferLength,
+            (request.Flags & QueryDirReturnSingle) != 0);
         // Keep the existing retry behavior for a search that found no entries or failed before producing any.
         if (!scan.HasReturnedEntries && status is not (StatusSuccess or StatusBufferTooSmall))
             open.ClearDirectoryScan();
         return status;
     }
 
+    private const int FileNamesInfoMinSize = 12;
+
     internal static uint AppendDirectoryPage(ArrayBufferWriter<byte> output, DirectoryScan scan,
-        bool idBoth, uint outputBufferLength, bool singleEntry = false)
+        byte infoClass, uint outputBufferLength, bool singleEntry = false)
     {
         const int responseHeaderSize = 8;
         int bodyStart = output.WrittenCount;
         int entriesStart = bodyStart + responseHeaderSize;
         int budget = (int)Math.Min(outputBufferLength, (long)MaximumFrameSize - entriesStart);
-        int fixedSize = idBoth ? FileIdBothDirInfoMinSize : FileDirInfoMinSize;
+        bool namesOnly = infoClass == FileNamesInformation;
+        int fixedSize = infoClass switch
+        {
+            FileNamesInformation => FileNamesInfoMinSize,
+            FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
+            _ => FileDirInfoMinSize
+        };
         int previous = -1;
         uint emptyStatus = StatusNoMoreFiles;
         ArrayBufferWriter<byte>? record = null;
@@ -695,24 +712,29 @@ internal sealed partial class ServerConnection
                     emptyStatus = StatusBufferTooSmall;
                     break;
                 }
-                var entry = new Wire.FileInfo
-                {
-                    Name = info.Name,
-                    EndOfFile = (ulong)info.Size,
-                    AllocationSize = (ulong)info.Size,
-                    FileAttributes = Attributes(info),
-                    CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
-                    LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
-                    LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
-                    ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
-                };
                 record ??= new ArrayBufferWriter<byte>(256);
                 record.ResetWrittenCount();
-                if (idBoth)
-                    AppendFileIdBothDirInfo(record, entry);
+                if (namesOnly)
+                    AppendFileNamesInfo(record, info.Name);
                 else
-                    AppendFileDirInfo(record, entry);
-                int unpadded = fixedSize + (int)ReadUInt32LittleEndian(record.WrittenSpan[60..]);
+                {
+                    var entry = new Wire.FileInfo
+                    {
+                        Name = info.Name,
+                        EndOfFile = (ulong)info.Size,
+                        AllocationSize = (ulong)info.Size,
+                        FileAttributes = Attributes(info),
+                        CreationTime = AsFiletime(info.CreationTimestamp, info.CreationTime),
+                        LastAccessTime = AsFiletime(info.LastAccessTimestamp, info.LastAccess),
+                        LastWriteTime = AsFiletime(info.LastWriteTimestamp, info.LastWrite),
+                        ChangeTime = AsFiletime(info.ChangeTimestamp, info.ChangeTime)
+                    };
+                    if (infoClass == FileIdBothDirectoryInformation)
+                        AppendFileIdBothDirInfo(record, entry);
+                    else
+                        AppendFileDirInfo(record, entry);
+                }
+                int unpadded = fixedSize + (int)ReadUInt32LittleEndian(record.WrittenSpan[(namesOnly ? 8 : 60)..]);
                 if (unpadded > budget)
                 {
                     emptyStatus = StatusBufferTooSmall;
@@ -748,6 +770,17 @@ internal sealed partial class ServerConnection
         WriteUInt16LittleEndian(body[2..], HeaderSize + responseHeaderSize);
         WriteUInt32LittleEndian(body[4..], (uint)(output.WrittenCount - entriesStart));
         return StatusSuccess;
+    }
+
+    private static void AppendFileNamesInfo(ArrayBufferWriter<byte> output, string name)
+    {
+        int nameLength = Encoding.Unicode.GetByteCount(name);
+        int size = (FileNamesInfoMinSize + nameLength + 7) & ~7;
+        Span<byte> entry = output.GetSpan(size)[..size];
+        entry.Clear();
+        WriteUInt32LittleEndian(entry[8..], (uint)nameLength);
+        Encoding.Unicode.GetBytes(name, entry[FileNamesInfoMinSize..]);
+        output.Advance(size);
     }
 
     private uint QueryInfo(ReadOnlyMemory<byte> message, Tree tree, ArrayBufferWriter<byte> output,

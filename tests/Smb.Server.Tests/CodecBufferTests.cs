@@ -26,7 +26,8 @@ internal static class CodecBufferTests
         {
             var writer = CreateBuffer(prefixLength, room, out _);
             using var scan = new ServerConnection.DirectoryScan("*", entries);
-            uint status = ServerConnection.AppendDirectoryPage(writer, scan, idBoth, 4096);
+            byte infoClass = (byte)(idBoth ? FileIdBothDirectoryInformation : FileDirectoryInformation);
+            uint status = ServerConnection.AppendDirectoryPage(writer, scan, infoClass, 4096);
             if (status != StatusSuccess)
                 throw new InvalidOperationException($"{name} returned status {status:X8}.");
             byte[] expected = Convert.FromHexString(vectors[$"codec-{name}"][0]);
