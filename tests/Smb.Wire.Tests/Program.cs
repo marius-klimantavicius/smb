@@ -157,11 +157,13 @@ Equal("dir/file.txt", Utf16FromBytes(queryDirectory.FileName.Span));
 
 var queryInfoPacket = Packet(41, 41, []);
 ((ReadOnlySpan<byte>)id).CopyTo(queryInfoPacket.AsSpan(HeaderSize + 24));
+U32(queryInfoPacket, HeaderSize + 16, 0x00000005);
+U32(queryInfoPacket, HeaderSize + 20, 0x00000002);
 var queryInfo = new QueryInfoRequest();
 queryInfo.Parse(queryInfoPacket);
 queryInfo.Parse(queryInfoPacket.AsMemory(..^1));
 Throws<WireFormatException>(() => queryInfo.Parse(queryInfoPacket.AsMemory(..^2)));
-Equal((0x03020100u, 0x07060504u, (byte)15), (queryInfo.AdditionalInfo, queryInfo.Flags, queryInfo.FileId[15]));
+Equal((5u, 2u, (byte)15), (queryInfo.AdditionalInfo, queryInfo.Flags, queryInfo.FileId[15]));
 var setInfoPacket = Packet(33, 33, data);
 U32(setInfoPacket, HeaderSize + 4, (uint)data.Length);
 U16(setInfoPacket, HeaderSize + 8, HeaderSize + 33);
@@ -356,7 +358,8 @@ void VerifyFileRequests()
     var queried = new QueryInfoRequest();
     queried.Parse(query);
     query.Span[HeaderSize + 24] = 0xFF;
-    Equal(vectors["query-info-input-fields"],
+    // This capture has zero AdditionalInformation and Flags at offsets 16 and 20.
+    Equal("01:0F:00001000:00000000:00000000:000102030405060708090A0B0C0D0E0F",
         $"{queried.InfoType:X2}:{queried.FileInfoClass:X2}:{queried.OutputBufferLength:X8}:" +
         $"{queried.AdditionalInfo:X8}:{queried.Flags:X8}:{Hex(queried.FileId)}");
 

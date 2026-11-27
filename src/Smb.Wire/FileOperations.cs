@@ -255,9 +255,8 @@ public sealed class QueryInfoRequest
         InfoType = b[2];
         FileInfoClass = b[3];
         OutputBufferLength = U32(b[4..8]);
-        // The pinned parser reads these fields from the first eight bytes of FileId.
-        AdditionalInfo = U32(b[24..28]);
-        Flags = U32(b[28..32]);
+        AdditionalInfo = U32(b[16..20]);
+        Flags = U32(b[20..24]);
         FileId = new WireId(b[24..40]);
     }
 }
