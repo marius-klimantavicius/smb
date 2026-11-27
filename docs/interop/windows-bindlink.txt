@@ -113,3 +113,41 @@ Full pinned replay stopped in the managed locking fixture on an existing oplock 
 
 Teardown
 Both Windows overlays shut down and were removed with private firmware. Temporary Samba and managed hosts stopped. SSH and SMB forwarding ports closed, share folders empty, and base disk and firmware size/mtime/ctime unchanged.
+
+Combined main recheck, server revision 20ea2e55c12e4d2e0f0f585cb45fc6085e874791
+.NET SDK 10.0.114; locked Linux Release solution build: 0 warnings, 0 errors
+build=26100.32230 edition=Windows Server 2025 Standard Evaluation installation=Server Core
+dialect=3.0.2 signed=True encrypted=False credential=WORKGROUP\alice
+CreateBindLink=0x00000000
+host virtual_write verified=True bytes=4096 sha256=6fe3b5331d93304b81d4b38edb40abd560ae241e63e692acb4eeb6f83d98662c
+host backing_write verified=True bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+RemoveBindLink=0x00000000
+restored_local bytes=29 sha256=ba093f59317cebb6efd0286b453c2bc191cf3e57b2c521842848ea8c915c38c8
+backing_after_removal bytes=4096 sha256=7f6f9494394cc09f15e746b34684624638f548fea7967be6e292db207812917c
+local_fixtures_removed=True
+mapping_removed=True
+workflow=Smb PASS
+ssh_exit=0 host_checks=2/2
+host_fixture_removed=True
+Both Windows paths matched each write after reopening. The probe also checked the restored file attributes and last-write time.
+Direct TCP observer: signed requests and replies, each response STATUS_SUCCESS
+  message 53: WRITE
+  message 54: FLUSH
+  message 94: WRITE
+  message 95: FLUSH
+guest=Microsoft Windows Server 2022 Datacenter Evaluation 20348.587 Server Core 64-bit
+guest=Microsoft Windows Server 2025 Standard Evaluation 26100.32230 Server Core 64-bit
+Windows Release suite exits (2022, 2025)
+  Smb.Authentication.Tests: 0, 0
+  Smb.Client.Consumer.Tests: 0, 0
+  Smb.Client.Tests: 0, 0
+  Smb.Cryptography.Tests: 0, 0
+  Smb.Host.Tests: 0, 0
+  Smb.Server.Tests initial: -532462766, -532462766 (sharing violation at MultiProtocolFiles.cs:136)
+  Smb.Server.Tests with fixture correction fff0ac015c08e46b2dcae72669e2b4ea51ea2cc0: 0, 0
+  Smb.Server.Vfs.Tests: 0, 0
+  Smb.Transport.Tests: 0, 0
+  Smb.Wire.Tests: 0, 0
+  Smb.Cryptography.Tests software: 0, 0
+Software crypto used DOTNET_EnableHWIntrinsic=0. Corrected server suite also passed Linux Release.
+guests_shut_down=True overlays_removed=True firmware_copy_removed=True private_ports_closed=True share_empty=True base_disk_and_firmware_stat_identical=True
