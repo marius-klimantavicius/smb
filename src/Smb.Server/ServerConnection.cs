@@ -24,13 +24,19 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
     private const int MultiProtocolDialectOffset = Smb1HeaderSize + 3;
     private readonly Dictionary<ulong, Session> sessions = [];
     private readonly Queue<ReadOnlyMemory<byte>> deferred = [];
-    private readonly byte[] preauthentication = SmbPreauthentication.CreateServerHash();
+    private byte[]? negotiateHash;
     private readonly List<ResponsePart> parts = [];
     private readonly List<Session> retired = [];
     private ArrayBufferWriter<byte> output = new();
     private ulong nextSession;
     private uint creditBalance = 1;
     private ushort negotiateDialect;
+    private uint negotiateCapabilities;
+    private SmbCipherAlgorithm? negotiateCipher;
+    private ReadOnlyMemory<ushort> clientDialects;
+    private WireId clientGuid;
+    private uint clientCapabilities;
+    private ushort clientSecurityMode;
 
     internal async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -212,6 +218,9 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                     throw new InvalidDataException("Expected the SMB2 NEGOTIATE following the multi-protocol response.");
                 if (next != 0 && (next < HeaderSize || (next & 7) != 0 || next > message.Length - offset - HeaderSize))
                     break;
+                if ((offset != 0 || next != 0) && (header.Command == CmdNegotiate ||
+                    (header.Command == CmdSessionSetup && negotiateDialect == DialectSMB311)))
+                    throw new InvalidDataException("SMB negotiate and SMB 3.1.1 session setup must be standalone.");
                 var command = next == 0 ? message[offset..] : message.Slice(offset, (int)next);
                 bool related = offset != 0 && (header.Flags & FlagRelatedOps) != 0;
                 bool skippedRelated = related && status is not (StatusSuccess or StatusMoreProcessingRequired);
@@ -233,11 +242,9 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 }
                 if (((header.Flags & FlagSigned) != 0 &&
                      (session?.Signer is not { } signer || !VerifySignature(command.Span, signer))) ||
-                    (session?.RequireSigning == true && !encrypting && (header.Flags & FlagSigned) == 0))
+                    (session is { Identity: not null, RequireSigning: true } && !encrypting && (header.Flags & FlagSigned) == 0))
                     status = StatusAccessDenied;
 
-                if (header.Command is CmdNegotiate or CmdSessionSetup)
-                    SmbPreauthentication.Update(preauthentication, command.Span);
                 // These fixed-field Go parsers count one unused buffer byte in their minimum.
                 // A nonfinal command has that byte in the frame. Signing still covers the command alone.
                 if (next != 0 && (header.Command, command.Length) switch
@@ -313,12 +320,6 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                 parts.Add(new ResponsePart(header, start, responseSigner));
                 if (parts.Count == 1 && encrypting && header.Command is not (CmdNegotiate or CmdSessionSetup))
                     encryptWith = session;
-                if (header.Command is CmdNegotiate or CmdSessionSetup)
-                {
-                    header.EncodeAt(MemoryMarshal.AsMemory(output.WrittenMemory).Span[start..]);
-                    SmbPreauthentication.Update(preauthentication, output.WrittenSpan[start..]);
-                }
-
                 if (next == 0)
                     break;
                 offset += (int)next;
@@ -350,6 +351,11 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
                         throw;
                     }
                 }
+                if (part.Header.Command == CmdNegotiate && part.Header.Status == StatusSuccess && negotiateHash is { } hash)
+                    SmbPreauthentication.Update(hash, bytes);
+                else if (part.Header.Command == CmdSessionSetup && part.Header.Status == StatusMoreProcessingRequired &&
+                    sessions.GetValueOrDefault(part.Header.SessionId)?.PreauthenticationHash is { } sessionHash)
+                    SmbPreauthentication.Update(sessionHash, bytes);
             }
 
             if (encryptWith?.Encryption is { } encryption)
@@ -548,9 +554,10 @@ internal sealed partial class ServerConnection(SmbServer server, SmbServerOption
         tree.Opens.Clear();
     }
 
-    private sealed class Session(IAuthenticator authenticator) : IDisposable
+    private sealed class Session(IAuthenticator authenticator, byte[]? preauthenticationHash) : IDisposable
     {
         public IAuthenticator Authenticator { get; } = authenticator;
+        public byte[]? PreauthenticationHash { get; } = preauthenticationHash;
         public Identity? Identity { get; set; }
         public Dictionary<uint, Tree> Trees { get; } = [];
         public uint NextTree { get; set; }

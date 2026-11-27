@@ -124,11 +124,12 @@ static void TestKeyDerivation()
     Equal("44f5b17911eb1dbe9d6b07732ac92fba", SmbKeyDerivation.DeriveSmb311ClientDecryptionKey(sessionKey, hash), "3.1.1 client in");
 
     hash = SmbPreauthentication.CreateServerHash();
+    Check(hash.Length == SmbPreauthentication.HashSize && hash.All(value => value == 0), "server initial hash");
     SmbPreauthentication.Update(hash, "negotiate"u8);
     SmbPreauthentication.Update(hash, "session setup"u8);
     Equal(
-        "2ca52be248750a2897ccc79157a756b0f0f04a2c2c481f29cc7e3fa032de88528" +
-        "623e5f5d78996fdc3b9f5b04c8383798af4b91ba0357c5c69b03709f214b512", hash, "server transcript hash");
+        "b24415cf17120b721ee3e8ddecec4b8fe7e1d3f611874b632424342a211611f48" +
+        "3d7e3ca649612ddd8637824a3567883d7497ae60eff762ce9f7140ef736483f", hash, "server transcript hash");
     Throws<ArgumentException>(() => SmbPreauthentication.Update(new byte[63], []));
 }
 

@@ -89,7 +89,7 @@ def baseline_cases():
                 yield (host, client, dialect, policy), outcome
 
 
-def expected_wire(host, client, dialect, policy, outcome):
+def expected_wire(host, client, dialect, policy, outcome, *, legacy_managed=False):
     encrypted = policy == "encryption"
     client_mode = "0002" if policy == "client-signing" else "0001"
     server_mode = "0003" if policy == "server-signing" else "0001"
@@ -97,8 +97,8 @@ def expected_wire(host, client, dialect, policy, outcome):
     capabilities = 0x04
     if host == "samba":
         capabilities = 0x01 if dialect == "0202" else 0x07
-    # Samba uses the negotiate cipher context for SMB 3.1.1 encryption.
-    if encrypted and (dialect != "0311" or host != "samba"):
+    # The pinned Go host also sets the legacy encryption capability at SMB 3.1.1.
+    if encrypted and (dialect != "0311" or host == "go" or (host == "managed" and legacy_managed)):
         capabilities |= 0x40
     cipher = " cipher=0x0001" if encrypted and dialect == "0311" else ""
     challenge_flags = "e28a8215" if host == "samba" else "62888235"
@@ -155,9 +155,12 @@ def wire_counts(entries):
     return counts
 
 
-def expected_handshake_protection(host, dialect, policy, outcome):
+def expected_handshake_protection(host, dialect, policy, outcome, *, legacy_managed=False):
     dialect_signature = ["SMB 3.1.1 AES-CMAC" if dialect == "0311" else "HMAC-SHA256"]
-    server_signature = dialect_signature if host == "samba" else ["SMB 3.0 AES-CMAC"]
+    if host == "go" or (host == "managed" and legacy_managed):
+        server_signature = ["SMB 3.0 AES-CMAC"]
+    else:
+        server_signature = dialect_signature
     protection = {"final_setup_signatures": server_signature}
     if policy == "encryption" and outcome in ("eof", "pass"):
         protection["tree_request_ccm_keys"] = ["SMB 3.1.1"]
@@ -168,14 +171,16 @@ def expected_handshake_protection(host, dialect, policy, outcome):
     return protection
 
 
-def verify_matrix(report):
+def verify_matrix(report, *, legacy_managed=False):
     if not isinstance(report, dict) or not isinstance(report.get("cases"), list):
         raise ValueError("expected a matrix report with a cases list")
     transport = report.get("managed_transport", "owned")
     if transport not in ("owned", "supplied-stream"):
         raise ValueError(f"unknown managed transport {transport!r}")
-    expected = {identity: outcome for identity, outcome in baseline_cases()
+    expected = {identity: "pass" if identity[0] == "managed" and not legacy_managed else outcome
+                for identity, outcome in baseline_cases()
                 if transport == "owned" or identity[1] == "managed"}
+    baseline = f"{BASELINE_REVISION} baseline" if legacy_managed else "managed expectations and pinned host baselines"
     differences = []
 
     def compare(label, wanted, observed):
@@ -217,7 +222,7 @@ def verify_matrix(report):
         except ValueError as error:
             differences.append(f"{label} wire: {error}")
             continue
-        wanted_wire = expected_wire(*identity, outcome)
+        wanted_wire = expected_wire(*identity, outcome, legacy_managed=legacy_managed)
         for direction, description in sorted(wanted_wire.keys() | observed_wire.keys()):
             key = direction, description
             compare(f"{label} wire {direction} {description}", wanted_wire[key], observed_wire[key])
@@ -229,21 +234,22 @@ def verify_matrix(report):
             if "error" in audit:
                 differences.append(f"{label} handshake audit: {audit['error']}")
                 continue
-            wanted = expected_handshake_protection(case["host"], case["dialect"], case["policy"], outcome)
+            wanted = expected_handshake_protection(case["host"], case["dialect"], case["policy"], outcome,
+                                                    legacy_managed=legacy_managed)
             observed = {key: value for key, value in audit.items() if key.endswith(("_signatures", "_ccm_keys"))}
             compare(f"{label} handshake protection", wanted, observed)
 
     for identity in sorted(expected.keys() - seen):
         differences.append(f"{'/'.join(identity)}: missing case")
     if differences:
-        print(f"Matrix differs from the {BASELINE_REVISION} baseline ({len(differences)} differences).",
+        print(f"Matrix differs from the {baseline} ({len(differences)} differences).",
               file=sys.stderr)
         for difference in differences:
             print(f"  {difference}", file=sys.stderr)
         return 1
 
     outcomes = Counter(expected.values())
-    print(f"All {len(expected)} cases match the {BASELINE_REVISION} baseline. "
+    print(f"All {len(expected)} cases match the {baseline}. "
           f"{outcomes['pass']} completed through logoff. Reproduced {outcomes['setup']} expected failures at "
           f"session setup, {outcomes['tree']} signature errors and {outcomes['eof']} EOFs at tree connect, "
           f"and {outcomes['logoff']} failures at logoff.")
@@ -731,6 +737,8 @@ def main():
     matrix.add_argument("--matrix", type=Path, help="write the per-dialect results and server logs to a new directory")
     matrix.add_argument("--verify-capture", type=Path, metavar="JSON", help="verify a saved dialect matrix")
     parser.add_argument("--verify", action="store_true", help="verify the new capture from --matrix")
+    parser.add_argument("--legacy-managed-baseline", action="store_true",
+                        help=f"use the historical {BASELINE_REVISION} managed expectations when verifying")
     parser.add_argument("--handshake-audit", action="store_true",
                         help="audit signatures and the first encrypted exchanges at SMB 2.0.2, 2.1 and 3.1.1")
     parser.add_argument("--supplied-stream", action="store_true",
@@ -739,13 +747,15 @@ def main():
     args = parser.parse_args()
     if args.verify and not args.matrix:
         parser.error("--verify requires --matrix")
+    if args.legacy_managed_baseline and not (args.verify or args.verify_capture):
+        parser.error("--legacy-managed-baseline requires --verify or --verify-capture")
     if args.handshake_audit and not args.matrix:
         parser.error("--handshake-audit requires --matrix")
     if args.supplied_stream and not args.matrix:
         parser.error("--supplied-stream requires --matrix")
     if args.verify_capture:
         try:
-            return verify_matrix(json.loads(args.verify_capture.read_text()))
+            return verify_matrix(json.loads(args.verify_capture.read_text()), legacy_managed=args.legacy_managed_baseline)
         except (OSError, ValueError) as error:
             print(f"{args.verify_capture}: {error}", file=sys.stderr)
             return 1
@@ -799,7 +809,7 @@ def main():
             report = run_matrix(scratch, args.matrix, clients, hosts, revision,
                                 audit_handshake=args.handshake_audit, supplied_stream=args.supplied_stream)
             if args.verify:
-                return verify_matrix(report)
+                return verify_matrix(report, legacy_managed=args.legacy_managed_baseline)
         elif args.multi_share:
             run_multi_share(scratch, clients, hosts)
         elif args.custom_auth:

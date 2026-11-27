@@ -43,7 +43,7 @@ if (args is ["--check-go-file-compounds", var endpoint, var root])
 
 if (args is ["--check-go-signed-fsctl", var fsctlEndpoint, var fsctlRoot])
 {
-    await SignedFileSystemControls.CompareAsync(IPEndPoint.Parse(fsctlEndpoint), fsctlRoot, SigningEnabled);
+    await SignedFileSystemControls.CompareAsync(IPEndPoint.Parse(fsctlEndpoint), fsctlRoot, SigningEnabled, pinnedGo: true);
     return;
 }
 
@@ -94,6 +94,7 @@ if (fixtureShares is not null)
     ("Directory and notification codecs in caller-owned buffers", () => { CodecBufferTests.Run(); return Task.CompletedTask; }),
     ("TCP listen addresses and listener restart", ListenAddresses.RunAsync),
     ("Configured dialect and initial credit grant", NegotiationLimits),
+    ("SMB 3.1.1 session transcripts and authenticated transforms", SessionProtection.RunAsync),
     ("Multi-protocol negotiation and signed Windows-style file operations", MultiProtocolFiles.RunAsync),
     ("Default and explicit logging, output streams and source levels", Logging.RunAsync),
     ("Authentication continuation, signing and session isolation", Authentication),
@@ -111,7 +112,7 @@ if (fixtureShares is not null)
     ("Change notification batches, filters and output cutoffs", ChangeNotifyBatches.RunAsync),
     ("NTLMv2 directory changes and completion filters", LocalChangeNotifications.RunAsync),
     ("Share name getter order and exact IPC registration", ShareNameGetters),
-    ("IPC, SRVSVC and FSCTL validation", Pipes),
+    ("IPC, SRVSVC and pipe controls", Pipes),
     ("Signed SMB 3.0 and 3.0.2 filesystem controls", SignedFileSystemControls.RunAsync),
     ("Handle cleanup on disconnect and shutdown", Cleanup),
     ("Listener-only shutdown preserves open sessions", ListenerShutdown),
@@ -205,12 +206,16 @@ static async Task Authentication()
         Check(client.Signer.Verify(completed.Packet));
         var mounted = await client.TreeConnectAsync("share");
         Check(mounted.Header.TreeId == 0 && client.Signer.Verify(mounted.Packet));
-        var validation = await client.IoctlAsync(FSCTLValidateNegotiateInfo);
-        Check(ReadUInt16LittleEndian(validation.Body[68..]) == ReadUInt16LittleEndian(first.Body[2..]));
-        Check(client.Signer.Verify(validation.Packet));
         await CheckSkippedCloseAsync(client);
         var echo = await client.SendAsync(CmdEcho, [4, 0, 0, 0], signed: false, expectedStatus: StatusAccessDenied);
         Check(echo.Header.SessionId == client.SessionId);
+        byte[] invalidSignature = client.Build(CmdEcho, [4, 0, 0, 0]);
+        client.Signer.SignClient(invalidSignature);
+        invalidSignature[48] ^= 1;
+        await client.WritePacketAsync(invalidSignature);
+        var rejected = await client.ReceiveAsync();
+        Check(rejected.Header.Status == StatusAccessDenied && client.Signer.Verify(rejected.Packet));
+        Check(client.Signer.Verify((await client.SendAsync(CmdEcho, [4, 0, 0, 0])).Packet));
 
         await using var other = await Peer.ConnectAsync(server);
         await other.NegotiateAsync(DialectSMB302);
@@ -590,8 +595,6 @@ static async Task Pipes()
     await client.TreeConnectAsync("share");
     await client.TreeConnectAsync("other", StatusBadNetworkName);
     await client.TreeConnectAsync("IPC$");
-    var validation = await client.IoctlAsync(FSCTLValidateNegotiateInfo);
-    Check(ReadUInt16LittleEndian(validation.Body[70..]) == DialectSMB302);
     Check((await client.IoctlAsync(FSCTLQueryNetworkInterfaceInfo)).Body.Length == 48);
     await client.IoctlAsync(FSCTLPipeWait);
     await client.IoctlAsync(FSCTLSrvCopychunk, expectedStatus: StatusInvalidHandle);

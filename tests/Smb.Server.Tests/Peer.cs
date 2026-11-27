@@ -70,9 +70,18 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
     }
 
     public Task<Reply> NegotiateAsync(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities,
-        uint expectedStatus = StatusSuccess)
+        uint expectedStatus = StatusSuccess) =>
+        SendAsync(CmdNegotiate, NegotiateBody(dialects, securityMode, clientGuid, capabilities),
+            expectedStatus: expectedStatus);
+
+    public static byte[] NegotiateBody(ushort[] dialects, ushort securityMode, WireId clientGuid, uint capabilities,
+        SmbCipherAlgorithm? cipher = null)
     {
-        byte[] body = new byte[36 + 2 * dialects.Length];
+        int offersEnd = 36 + 2 * dialects.Length;
+        int preauthOffset = (offersEnd + 7) & ~7;
+        int cipherOffset = preauthOffset + 16;
+        bool smb311 = dialects.Contains(DialectSMB311);
+        byte[] body = new byte[smb311 ? (cipher is null ? preauthOffset + 14 : cipherOffset + 12) : offersEnd];
         WriteUInt16LittleEndian(body, 36);
         WriteUInt16LittleEndian(body.AsSpan(2), (ushort)dialects.Length);
         WriteUInt16LittleEndian(body.AsSpan(4), securityMode);
@@ -80,19 +89,40 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         ((ReadOnlySpan<byte>)clientGuid).CopyTo(body.AsSpan(12));
         for (int index = 0; index < dialects.Length; index++)
             WriteUInt16LittleEndian(body.AsSpan(36 + 2 * index), dialects[index]);
-        return SendAsync(CmdNegotiate, body, expectedStatus: expectedStatus);
+        if (smb311)
+        {
+            WriteUInt32LittleEndian(body.AsSpan(28), (uint)(HeaderSize + preauthOffset));
+            WriteUInt16LittleEndian(body.AsSpan(32), (ushort)(cipher is null ? 1 : 2));
+            WriteUInt16LittleEndian(body.AsSpan(preauthOffset), CtxPreauthIntegrity);
+            WriteUInt16LittleEndian(body.AsSpan(preauthOffset + 2), 6);
+            WriteUInt16LittleEndian(body.AsSpan(preauthOffset + 8), 1);
+            WriteUInt16LittleEndian(body.AsSpan(preauthOffset + 12), 1); // SHA-512
+            if (cipher is { } algorithm)
+            {
+                WriteUInt16LittleEndian(body.AsSpan(cipherOffset), CtxEncryption);
+                WriteUInt16LittleEndian(body.AsSpan(cipherOffset + 2), 4);
+                WriteUInt16LittleEndian(body.AsSpan(cipherOffset + 8), 1);
+                WriteUInt16LittleEndian(body.AsSpan(cipherOffset + 10), (ushort)algorithm);
+            }
+        }
+        return body;
     }
 
     public async Task<Reply> SetupAsync(byte[] token, uint expectedStatus)
+    {
+        var reply = await SendAsync(CmdSessionSetup, SetupBody(token), signed: false, expectedStatus: expectedStatus);
+        SessionId = reply.Header.SessionId;
+        return reply;
+    }
+
+    public static byte[] SetupBody(ReadOnlySpan<byte> token)
     {
         byte[] body = new byte[24 + token.Length];
         WriteUInt16LittleEndian(body, 25);
         WriteUInt16LittleEndian(body.AsSpan(12), HeaderSize + 24);
         WriteUInt16LittleEndian(body.AsSpan(14), (ushort)token.Length);
-        token.CopyTo(body, 24);
-        var reply = await SendAsync(CmdSessionSetup, body, signed: false, expectedStatus: expectedStatus);
-        SessionId = reply.Header.SessionId;
-        return reply;
+        token.CopyTo(body.AsSpan(24));
+        return body;
     }
 
     public async Task AuthenticateNtlmAsync(string user, string password, string domain)
@@ -319,11 +349,16 @@ internal sealed class Peer(DirectTcpConnection transport, TimeSpan? lifetime = n
         await transport.WriteMessageAsync(packet, timeout.Token);
     }
 
-    public async Task<Reply> ReceiveAsync()
+    public async Task<byte[]> ReceivePacketAsync()
     {
         using var frame = await transport.ReadMessageAsync(timeout.Token)
             ?? throw new EndOfStreamException("The server closed the connection.");
-        var packet = frame.Payload.ToArray();
+        return frame.Payload.ToArray();
+    }
+
+    public async Task<Reply> ReceiveAsync()
+    {
+        var packet = await ReceivePacketAsync();
         var header = new Header();
         header.Parse(packet);
         if (!header.IsResponse)

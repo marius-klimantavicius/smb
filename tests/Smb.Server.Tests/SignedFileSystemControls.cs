@@ -37,7 +37,7 @@ internal static class SignedFileSystemControls
         }
     }
 
-    public static async Task CompareAsync(EndPoint endpoint, string root, ushort securityMode)
+    public static async Task CompareAsync(EndPoint endpoint, string root, ushort securityMode, bool pinnedGo = false)
     {
         const string fileName = "copy-source.txt";
         const string targetName = "copy-target.txt";
@@ -63,9 +63,8 @@ internal static class SignedFileSystemControls
             WriteUInt32LittleEndian(expected, CapLargeMTU);
             negotiate.Body.Slice(8, 16).CopyTo(expected.AsSpan(4));
             WriteUInt16LittleEndian(expected.AsSpan(20), securityMode);
-            // The pinned server reports its configured maximum even for a 3.0 session.
-            WriteUInt16LittleEndian(expected.AsSpan(22), DialectSMB302);
-            await CheckControlAsync(peer, FSCTLValidateNegotiateInfo, validate, 24, expected);
+            WriteUInt16LittleEndian(expected.AsSpan(22), pinnedGo ? DialectSMB302 : dialect);
+            await CheckControlAsync(peer, FSCTLValidateNegotiateInfo, validate, 24, expected, legacyFields: pinnedGo);
             await CheckControlAsync(peer, FSCTLQueryNetworkInterfaceInfo, [], 4096, []);
             byte[] name = Encoding.Unicode.GetBytes("srvsvc");
             byte[] wait = new byte[14 + name.Length];
@@ -186,7 +185,7 @@ internal static class SignedFileSystemControls
     }
 
     private static async Task CheckControlAsync(Peer peer, uint code, byte[] input, uint limit, byte[] output,
-        WireId? id = null)
+        WireId? id = null, bool legacyFields = true)
     {
         WireId fileId = id ?? NoFile;
         var reply = await peer.IoctlAsync(code, fileId, input, maximumOutput: limit);
@@ -201,8 +200,10 @@ internal static class SignedFileSystemControls
             WriteUInt32LittleEndian(expected.AsSpan(36), (uint)output.Length);
             output.CopyTo(expected, 48);
         }
-        // The reference echoes the request's MaxOutputResponse field in its response flags.
-        WriteUInt32LittleEndian(expected.AsSpan(40), limit);
+        if (legacyFields)
+            WriteUInt32LittleEndian(expected.AsSpan(40), limit);
+        else
+            WriteUInt32LittleEndian(expected.AsSpan(24), HeaderSize + 48);
         Check(reply.Body.SequenceEqual(expected), $"IOCTL 0x{code:X8} response body at output limit {limit}");
     }
 

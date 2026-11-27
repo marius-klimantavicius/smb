@@ -123,6 +123,7 @@ internal sealed partial class ServerConnection
         else
             return false;
 
+        negotiateCapabilities = negotiateDialect == DialectWildcard ? CapLargeMTU : 0;
         output.ResetWrittenCount();
         var header = Header.Create(CmdNegotiate);
         header.Flags = FlagServerToRedir;
@@ -134,7 +135,7 @@ internal sealed partial class ServerConnection
             SecurityMode = NegotiateSecurityMode,
             DialectRevision = negotiateDialect,
             ServerGuid = server.ServerGuid,
-            Capabilities = negotiateDialect == DialectWildcard ? CapLargeMTU : 0,
+            Capabilities = negotiateCapabilities,
             MaxTransactSize = MaximumTransactSize,
             MaxReadSize = negotiateDialect == DialectWildcard ? MaximumReadSize : MaximumTransactSize,
             MaxWriteSize = negotiateDialect == DialectWildcard ? MaximumWriteSize : MaximumTransactSize,
@@ -149,6 +150,8 @@ internal sealed partial class ServerConnection
             return Error(output, StatusInvalidParameter);
         var request = new NegotiateRequest();
         var offers = request.ParseWithDialectView(message[HeaderSize..]);
+        if (offers.IsEmpty)
+            return Error(output, StatusInvalidParameter);
         ushort dialect = 0;
         foreach (ushort offer in offers.Span)
         {
@@ -156,28 +159,112 @@ internal sealed partial class ServerConnection
                 offer is DialectSMB202 or DialectSMB21 or DialectSMB30 or DialectSMB302 or DialectSMB311)
                 dialect = offer;
         }
-        if (dialect == 0 || (options.RequireEncryption && dialect < DialectSMB30))
+        if (dialect == 0)
             return Error(output, StatusNotSupported);
-        negotiateDialect = dialect;
 
         var contexts = new List<NegotiateContext>();
-        if (options.RequireEncryption)
-            contexts.Add(new NegotiateContext(CtxEncryption, new byte[] { 1, 0, 1, 0 }));
+        SmbCipherAlgorithm? cipher = null;
         if (dialect == DialectSMB311)
+        {
+            const uint noPreauthHashOverlap = 0xC05D0000;
+            bool offeredPreauth = false, offeredEncryption = false, offeredSigning = false;
+            foreach (var context in request.Contexts)
+            {
+                var data = context.Data.Span;
+                switch (context.Type)
+                {
+                    case CtxPreauthIntegrity:
+                        if (offeredPreauth || data.Length < 6)
+                            return Error(output, StatusInvalidParameter);
+                        offeredPreauth = true;
+                        int hashCount = ReadUInt16LittleEndian(data);
+                        int saltLength = ReadUInt16LittleEndian(data[2..]);
+                        if (hashCount == 0 || data.Length < 4 + 2 * hashCount + saltLength)
+                            return Error(output, StatusInvalidParameter);
+                        if (!OffersAlgorithm(data.Slice(4, 2 * hashCount), 1)) // SHA-512
+                            return Error(output, noPreauthHashOverlap);
+                        break;
+                    case CtxEncryption:
+                        if (offeredEncryption)
+                            return Error(output, StatusInvalidParameter);
+                        offeredEncryption = true;
+                        var ciphers = NegotiateAlgorithms(data);
+                        if (options.RequireEncryption)
+                        {
+                            if (OffersAlgorithm(ciphers, (ushort)SmbCipherAlgorithm.Aes128Ccm))
+                                cipher = SmbCipherAlgorithm.Aes128Ccm;
+                            else if (AesGcm.IsSupported && OffersAlgorithm(ciphers, (ushort)SmbCipherAlgorithm.Aes128Gcm))
+                                cipher = SmbCipherAlgorithm.Aes128Gcm;
+                        }
+                        break;
+                    case CtxSigning:
+                        if (offeredSigning)
+                            return Error(output, StatusInvalidParameter);
+                        _ = NegotiateAlgorithms(data);
+                        offeredSigning = true;
+                        break;
+                }
+            }
+            if (!offeredPreauth)
+                return Error(output, StatusInvalidParameter);
             contexts.Add(new NegotiateContext(CtxPreauthIntegrity, new byte[] { 1, 0, 0, 0, 1, 0 }));
+            if (cipher is { } selected)
+                contexts.Add(new NegotiateContext(CtxEncryption, new byte[] { 1, 0, (byte)selected, 0 }));
+            if (offeredSigning)
+                contexts.Add(new NegotiateContext(CtxSigning, new byte[] { 1, 0, 1, 0 })); // AES-CMAC
+        }
+        else if (options.RequireEncryption && dialect >= DialectSMB30 && (request.Capabilities & CapEncryption) != 0)
+        {
+            cipher = SmbCipherAlgorithm.Aes128Ccm;
+        }
+        if (options.RequireEncryption && cipher is null)
+            return Error(output, StatusNotSupported);
+
+        negotiateDialect = dialect;
+        negotiateCipher = cipher;
+        negotiateCapabilities = CapLargeMTU;
+        if (dialect != DialectSMB311 && cipher is not null)
+            negotiateCapabilities |= CapEncryption;
+        clientDialects = offers;
+        clientGuid = request.ClientGuid;
+        clientCapabilities = request.Capabilities;
+        clientSecurityMode = request.SecurityMode;
+        if (dialect == DialectSMB311)
+        {
+            negotiateHash = SmbPreauthentication.CreateServerHash();
+            SmbPreauthentication.Update(negotiateHash, message.Span);
+        }
 
         new NegotiateResponse
         {
             SecurityMode = NegotiateSecurityMode,
             DialectRevision = dialect,
             ServerGuid = server.ServerGuid,
-            Capabilities = CapLargeMTU | (options.RequireEncryption ? CapEncryption : 0),
+            Capabilities = negotiateCapabilities,
             MaxTransactSize = MaximumTransactSize,
             MaxReadSize = MaximumReadSize,
             MaxWriteSize = MaximumWriteSize,
             Contexts = contexts
         }.Append(output);
         return StatusSuccess;
+    }
+
+    private static ReadOnlySpan<byte> NegotiateAlgorithms(ReadOnlySpan<byte> data)
+    {
+        int count = data.Length >= 2 ? ReadUInt16LittleEndian(data) : 0;
+        if (count == 0 || data.Length < 2 + 2 * count)
+            throw new WireFormatException("Invalid SMB negotiate algorithm list.");
+        return data.Slice(2, 2 * count);
+    }
+
+    private static bool OffersAlgorithm(ReadOnlySpan<byte> algorithms, ushort algorithm)
+    {
+        for (int offset = 0; offset < algorithms.Length; offset += 2)
+        {
+            if (ReadUInt16LittleEndian(algorithms[offset..]) == algorithm)
+                return true;
+        }
+        return false;
     }
 
     private async ValueTask<uint> SessionSetupAsync(ReadOnlyMemory<byte> message, Header header,
@@ -195,12 +282,14 @@ internal sealed partial class ServerConnection
 
         if ((request.Flags & 1) != 0)
             return Error(output, StatusNotSupported);
+        if (negotiateDialect is 0 or DialectWildcard)
+            return Error(output, StatusInvalidParameter);
 
         if (!sessions.TryGetValue(header.SessionId, out var session))
         {
             if (sessions.Count >= 1024)
                 return Error(output, StatusInsufficientResources);
-            session = new Session(options.Authentication());
+            session = new Session(options.Authentication(), negotiateHash?.ToArray());
             header.SessionId = ++nextSession;
             sessions.Add(header.SessionId, session);
         }
@@ -209,6 +298,9 @@ internal sealed partial class ServerConnection
             return Error(output, StatusAccessDenied);
         }
 
+        session.RequireSigning |= ((clientSecurityMode | request.SecurityMode) & SigningRequired) != 0;
+        if (session.PreauthenticationHash is { } hash)
+            SmbPreauthentication.Update(hash, message.Span);
         AcceptResult result;
         try
         {
@@ -230,52 +322,69 @@ internal sealed partial class ServerConnection
 
         if (result.Identity is not null)
         {
-            if ((options.RequireEncryption || options.RequireSigning) && result.SessionKey is not { Length: > 0 })
+            bool requireSigning = session.RequireSigning || options.RequireSigning;
+            if ((options.RequireEncryption || requireSigning) && result.SessionKey is not { Length: > 0 })
             {
                 sessions.Remove(header.SessionId);
                 session.Dispose();
                 return Error(output, StatusAccessDenied);
             }
 
-            session.Identity = result.Identity;
             if (result.SessionKey is { Length: > 0 } key)
-            {
-                byte[] signing = SmbKeyDerivation.DeriveSigningKey(key);
-                byte[] encryption = SmbKeyDerivation.DeriveServerEncryptionKey(key);
-                byte[] decryption = SmbKeyDerivation.DeriveServerDecryptionKey(key);
-                try
-                {
-                    session.Signer = new SmbSigner(signing);
-                    try
-                    {
-                        session.Encryption = new SmbTransformCipher(encryption);
-                    }
-                    catch (Exception error) when (error is CryptographicException or ArgumentException or PlatformNotSupportedException)
-                    {
-                        server.Trace(TraceEventType.Verbose, 9, "seal: new ccm", error: error);
-                        throw;
-                    }
-                    session.Decryption = new SmbTransformCipher(decryption);
-                }
-                finally
-                {
-                    CryptographicOperations.ZeroMemory(signing);
-                    CryptographicOperations.ZeroMemory(encryption);
-                    CryptographicOperations.ZeroMemory(decryption);
-                }
-            }
-            session.RequireEncryption = options.RequireEncryption;
-            session.RequireSigning = options.RequireSigning;
+                InstallSessionKeys(session, key);
+            session.Identity = result.Identity;
+            session.RequireEncryption = negotiateCipher is not null;
+            session.RequireSigning = requireSigning;
         }
 
         int responseStart = output.WrittenCount;
         new SessionSetupResponse
         {
-            SessionFlags = options.RequireEncryption ? SessionFlagEncryptData : (ushort)0,
+            SessionFlags = session.RequireEncryption ? SessionFlagEncryptData : (ushort)0,
             SecurityBuffer = result.OutputToken
         }.Append(output);
         WriteUInt16LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(responseStart + 4)..], HeaderSize + 8);
         return session.Identity is null ? StatusMoreProcessingRequired : StatusSuccess;
+    }
+
+    private void InstallSessionKeys(Session session, ReadOnlySpan<byte> key)
+    {
+        if (negotiateDialect is DialectSMB202 or DialectSMB21)
+        {
+            session.Signer = new SmbSigner(key, SmbSigningAlgorithm.HmacSha256);
+            return;
+        }
+
+        byte[]? transcript = session.PreauthenticationHash;
+        byte[] signing = transcript is null ? SmbKeyDerivation.DeriveSigningKey(key)
+            : SmbKeyDerivation.DeriveSmb311SigningKey(key, transcript);
+        try
+        {
+            session.Signer = new SmbSigner(signing);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(signing);
+        }
+
+        if (negotiateCipher is not { } cipher)
+            return;
+
+        // The server sends with the same key the client uses to receive, and vice versa.
+        byte[] encryption = transcript is null ? SmbKeyDerivation.DeriveServerEncryptionKey(key)
+            : SmbKeyDerivation.DeriveSmb311ClientDecryptionKey(key, transcript);
+        byte[] decryption = transcript is null ? SmbKeyDerivation.DeriveServerDecryptionKey(key)
+            : SmbKeyDerivation.DeriveSmb311ClientEncryptionKey(key, transcript);
+        try
+        {
+            session.Encryption = new SmbTransformCipher(encryption, cipher);
+            session.Decryption = new SmbTransformCipher(decryption, cipher);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(encryption);
+            CryptographicOperations.ZeroMemory(decryption);
+        }
     }
 
     private uint ConnectTree(ReadOnlyMemory<byte> message, Header header, Session session, ArrayBufferWriter<byte> output)
@@ -862,14 +971,10 @@ internal sealed partial class ServerConnection
             case FSCTLDfsGetReferralsEx:
                 return Error(output, StatusFsDriverRequired);
             case FSCTLValidateNegotiateInfo:
-                byte[] validation = new byte[24];
-                WriteUInt32LittleEndian(validation, CapLargeMTU);
-                var guid = server.ServerGuid;
-                ((ReadOnlySpan<byte>)guid).CopyTo(validation.AsSpan(4));
-                WriteUInt16LittleEndian(validation.AsSpan(20), NegotiateSecurityMode);
-                WriteUInt16LittleEndian(validation.AsSpan(22), options.MaximumDialect);
-                result = validation;
-                break;
+                // The shared IOCTL decoder exposes the pinned Go field offsets for these two values.
+                uint maxOutput = ReadUInt32LittleEndian(message.Span[(HeaderSize + 44)..]);
+                uint flags = ReadUInt32LittleEndian(message.Span[(HeaderSize + 48)..]);
+                return ValidateNegotiateInfo(request, maxOutput, flags, output);
             case FSCTLQueryNetworkInterfaceInfo:
             case FSCTLPipeWait:
                 break;
@@ -890,6 +995,39 @@ internal sealed partial class ServerConnection
         }
 
         IoctlResponseAppend(output, request.CtlCode, request.FileId, [], result, request.Flags);
+        return StatusSuccess;
+    }
+
+    private uint ValidateNegotiateInfo(IoctlRequest request, uint maxOutput, uint flags, ArrayBufferWriter<byte> output)
+    {
+        const int validationSize = 24;
+        if (flags != 1) // SMB2_0_IOCTL_IS_FSCTL
+            return Error(output, StatusNotSupported);
+        var fileId = request.FileId;
+        if (((ReadOnlySpan<byte>)fileId).IndexOfAnyExcept((byte)0xff) >= 0)
+            return Error(output, StatusInvalidParameter);
+
+        var input = request.Input.Span;
+        if (negotiateDialect == DialectSMB311 || maxOutput < validationSize ||
+            clientDialects.IsEmpty || input.Length != validationSize + 2 * clientDialects.Length ||
+            ReadUInt32LittleEndian(input) != clientCapabilities || !input[4..20].SequenceEqual((ReadOnlySpan<byte>)clientGuid) ||
+            ReadUInt16LittleEndian(input[20..]) != clientSecurityMode || ReadUInt16LittleEndian(input[22..]) != clientDialects.Length)
+            throw new InvalidDataException("SMB negotiate validation does not match this connection.");
+        for (int i = 0; i < clientDialects.Length; ++i)
+        {
+            if (ReadUInt16LittleEndian(input[(validationSize + 2 * i)..]) != clientDialects.Span[i])
+                throw new InvalidDataException("SMB negotiate validation does not match this connection.");
+        }
+
+        Span<byte> validation = stackalloc byte[validationSize];
+        WriteUInt32LittleEndian(validation, negotiateCapabilities);
+        var guid = server.ServerGuid;
+        ((ReadOnlySpan<byte>)guid).CopyTo(validation[4..]);
+        WriteUInt16LittleEndian(validation[20..], NegotiateSecurityMode);
+        WriteUInt16LittleEndian(validation[22..], negotiateDialect);
+        int start = output.WrittenCount;
+        IoctlResponseAppend(output, request.CtlCode, request.FileId, [], validation, 0);
+        WriteUInt32LittleEndian(MemoryMarshal.AsMemory(output.WrittenMemory).Span[(start + 24)..], HeaderSize + 48);
         return StatusSuccess;
     }
 

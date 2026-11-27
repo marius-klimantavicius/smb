@@ -8,7 +8,7 @@ public static class SmbPreauthentication
 
     public static byte[] CreateClientHash() => new byte[HashSize];
 
-    public static byte[] CreateServerHash() => SHA512.HashData(ReadOnlySpan<byte>.Empty);
+    public static byte[] CreateServerHash() => new byte[HashSize];
 
     /// <summary>Replaces the SHA-512 preauthentication hash with the hash of its current value and the next SMB message.</summary>
     public static void Update(Span<byte> hash, ReadOnlySpan<byte> message)
