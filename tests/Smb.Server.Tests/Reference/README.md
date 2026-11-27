@@ -108,7 +108,9 @@ Copy `set_info_timestamps_test.go` into `smb/server` in the same pinned Go check
 GOTOOLCHAIN=go1.26.0 go test -count=1 -run '^TestPortSetInfoTimestamps$' -v ./smb/server
 ```
 
-The `PORT_TIMESTAMP` rows contain the case name, input FILETIME, callback Unix seconds and nanoseconds, disk Unix seconds and nanoseconds, and the FILETIME sent back by QUERY_INFO. The Linux fixture was recorded on ext4, which clamped January 1900 to Unix second −2147483648. The Windows fixture produced identical results on Server 2022 and Server 2025. The VFS tests verify the Linux nanosecond values on a filesystem with matching precision. The SMB tests compare the wire values at the local test filesystem's precision and range.
+The historical `PORT_TIMESTAMP` rows contain the case name, input FILETIME, callback Unix seconds and nanoseconds, disk Unix seconds and nanoseconds, and the FILETIME sent back by QUERY_INFO. They record the pinned Go server's unsigned epoch subtraction and Unix nanosecond rollover. The Linux fixture was recorded on ext4, which clamped January 1900 to Unix second −2147483648. The Windows fixture produced identical results on Server 2022 and Server 2025.
+
+The current managed regression requires SMB signing and writes `1965-01-02T03:04:05.1234567Z` to a regular file through SET_INFO. It checks the exact callback and signed reply, reads mtime independently through the local filesystem, and checks QUERY_INFO. The test uses a second local file to measure storage limits for 1900 and 2500. [Managed regression](../SetInfoTimestamps.cs)
 
 ## SET_INFO end of file
 

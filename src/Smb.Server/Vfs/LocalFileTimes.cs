@@ -7,8 +7,6 @@ namespace Smb.Server.Vfs;
 
 internal static class LocalFileTimes
 {
-    private const long NanosecondsPerSecond = 1_000_000_000;
-
     public static void Set(string path, SafeFileHandle? handle, bool directory, SetInfoRequest request)
     {
         // Go defaults both times to descriptor mtime, or to the current time after Close.
@@ -51,23 +49,17 @@ internal static class LocalFileTimes
         if (timestamp.IsZero)
             return null;
 
-        // Go's os.Chtimes converts through the signed 64-bit result of time.UnixNano.
-        long nanos = unchecked(timestamp.UnixSeconds * NanosecondsPerSecond + timestamp.Nanoseconds);
         if (OperatingSystem.IsWindows())
         {
-            // Go's Windows timespec keeps the signed remainder, and -1 is UTIME_OMIT.
-            if (nanos % NanosecondsPerSecond == -1)
+            // Preserve the Windows omit marker and its signed rounding at 100 ns.
+            bool beforeEpoch = timestamp.UnixSeconds < 0;
+            if (beforeEpoch && timestamp.Nanoseconds == 999_999_999)
                 return null;
-            nanos = nanos / 100 * 100;
+            int nanos = (timestamp.Nanoseconds + (beforeEpoch ? 99 : 0)) / 100 * 100;
+            return timestamp with { Nanoseconds = nanos };
         }
 
-        (long seconds, long remainder) = Math.DivRem(nanos, NanosecondsPerSecond);
-        if (remainder < 0)
-        {
-            seconds--;
-            remainder += NanosecondsPerSecond;
-        }
-        return new FiletimeTimestamp(seconds, (int)remainder);
+        return timestamp;
     }
 
     internal static FiletimeTimestamp FromDateTimeOffset(DateTimeOffset time) =>

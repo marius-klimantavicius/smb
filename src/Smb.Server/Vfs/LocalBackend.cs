@@ -1083,8 +1083,11 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite) =>
         Describe(name, length, directory, lastWrite, LocalFileTimes.FromDateTimeOffset(lastWrite));
 
-    private static FileInfo Describe(string name, long length, bool directory, FiletimeTimestamp lastWrite) =>
-        Describe(name, length, directory, lastWrite.ToDateTimeOffset(), lastWrite);
+    private static FileInfo Describe(string name, long length, bool directory, FiletimeTimestamp lastWrite)
+    {
+        lastWrite.TryToDateTimeOffset(out var projected);
+        return Describe(name, length, directory, projected, lastWrite);
+    }
 
     private static FileInfo Describe(string name, long length, bool directory, DateTimeOffset lastWrite,
         FiletimeTimestamp exactLastWrite)

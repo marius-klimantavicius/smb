@@ -233,12 +233,14 @@ var name = FileSystemInformation.Utf16ToBytes("照片🙂");
 Equal("677147723dd842de", Hex(name), "UTF-16LE filename");
 Equal("照片🙂", FileSystemInformation.Utf16FromBytes(name), "filename round trip");
 
-ulong filetime = Filetime.TimeToFiletime(DateTimeOffset.UnixEpoch.AddMilliseconds(-500));
-var timestamp = Filetime.FiletimeToTime(filetime);
+var preEpoch = DateTimeOffset.UnixEpoch.AddMilliseconds(-500);
+ulong filetime = Filetime.TimeToFiletime(preEpoch);
+var timestamp = Filetime.RawFiletimeToTime(filetime);
 Expect("filetime", filetime.ToString(), timestamp.UnixSeconds.ToString(), timestamp.Nanoseconds.ToString(),
-    Filetime.FiletimeToTime(0).IsZero.ToString().ToLowerInvariant());
-Equal(false, timestamp.TryToDateTimeOffset(out _), "decoded pre-epoch timestamp is outside the calendar");
-Equal(filetime, Filetime.TimeToFiletime(timestamp), "round-trip full-range timestamp");
+    Filetime.RawFiletimeToTime(0).IsZero.ToString().ToLowerInvariant());
+Equal(false, timestamp.TryToDateTimeOffset(out _), "raw pre-epoch timestamp is outside the calendar");
+Equal(filetime, Filetime.TimeToRawFiletime(timestamp), "round-trip historical timestamp");
+Equal(preEpoch, Filetime.FiletimeToTime(filetime).ToDateTimeOffset(), "round-trip pre-epoch date");
 
 var status = new NtStatusException(StatusAccessDenied);
 Equal(StatusAccessDenied, status.Status, "status code");

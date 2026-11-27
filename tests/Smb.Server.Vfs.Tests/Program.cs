@@ -680,26 +680,10 @@ static void TimestampPrecision()
     if (OperatingSystem.IsLinux() && Environment.Is64BitProcess)
     {
         using var diskHandle = File.OpenHandle(path, share: FileShare.ReadWrite | FileShare.Delete);
-        string vectors = Path.Combine(AppContext.BaseDirectory, "Reference", "set-info-timestamps.txt");
-        foreach (string line in File.ReadLines(vectors))
-        {
-            string[] values = line.Split(' ');
-            int diskNanoseconds = int.Parse(values[5]);
-            if (diskNanoseconds % 100 == 0)
-                continue;
-
-            var expected = new FiletimeTimestamp(long.Parse(values[4]), diskNanoseconds);
-            setter.SetInfo(new() { LastWriteTimestamp = Filetime.FiletimeToTime(ulong.Parse(values[1])) });
-            Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
-
-            setter.SetInfo(new() { LastAccessTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(time)) });
-            Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
-            Check(File.GetLastAccessTimeUtc(path) == time.UtcDateTime);
-
-            setter.SetInfo(new() { CreationTimestamp = Filetime.FiletimeToTime(1) });
-            Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
-            Check(File.GetLastAccessTimeUtc(path) == expected.ToDateTimeOffset().UtcDateTime);
-        }
+        var expected = new FiletimeTimestamp(-102, 889_999_980);
+        setter.SetInfo(new() { LastWriteTimestamp = expected });
+        Check(LocalFileTimes.ReadModifiedTime(diskHandle) == expected);
+        CheckPartialUpdates(diskHandle, expected);
     }
     handle.Close();
 

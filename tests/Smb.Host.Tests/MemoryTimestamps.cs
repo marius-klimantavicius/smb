@@ -32,26 +32,32 @@ internal static class MemoryTimestamps
         Verify(created.EqualsExact(created.ToLocalTime()), "local offset on creation");
         ulong expectedFiletime = 0;
         FiletimeTimestamp expectedTimestamp = default;
-        string vectors = Path.Combine(AppContext.BaseDirectory, "Reference", "set-info-timestamps.txt");
-        foreach (string line in File.ReadLines(vectors))
+        foreach (var (filetime, timestamp) in new (ulong, FiletimeTimestamp?)[]
         {
-            string[] fields = line.Split(' ');
-            ulong filetime = ulong.Parse(fields[1]);
-            if (filetime != 0)
+            (133_486_382_451_234_567, new(1_704_164_645, 123_456_700)),
+            (0, null),
+            (ulong.MaxValue, null),
+            (94_354_848_000_000_000, new(-2_208_988_800, 0)),
+            (116_444_735_999_999_999, new(-1, 999_999_900)),
+            (1, new(-11_644_473_600, 100)),
+            (2_650_467_744_000_000_000, new(253_402_300_800, 0))
+        })
+        {
+            if (timestamp is { } exact)
             {
                 expectedFiletime = filetime;
-                expectedTimestamp = new(long.Parse(fields[2]), int.Parse(fields[3]));
+                expectedTimestamp = exact;
             }
 
             var basic = new ArrayBufferWriter<byte>();
             new FileBasicInformation { LastWriteTime = filetime }.Append(basic);
             await client.SetInfoAsync(id, FileBasicInfoClass, basic.WrittenSpan.ToArray());
             var metadata = handle.Stat();
-            Verify(metadata.LastWriteTimestamp == expectedTimestamp, $"{fields[0]} stored timestamp");
+            Verify(metadata.LastWriteTimestamp == expectedTimestamp, $"{filetime} stored timestamp");
             expectedTimestamp.TryToDateTimeOffset(out var projected);
             Verify(metadata.CreationTime.EqualsExact(projected) && metadata.LastAccess.EqualsExact(projected)
                 && metadata.LastWrite.EqualsExact(projected) && metadata.ChangeTime.EqualsExact(projected),
-                $"{fields[0]} managed timestamp projections");
+                $"{filetime} managed timestamp projections");
             VerifyTimes((await client.QueryInfoAsync(id, InfoFile, FileBasicInfoClass, 40)).Body[8..], expectedFiletime);
         }
 
@@ -65,6 +71,12 @@ internal static class MemoryTimestamps
         var reopenedId = new WireId(reopened.Body[64..80]);
         var directoryId = new WireId((await client.CreateAsync("", FileOpen)).Body[64..80]);
         VerifyTimes((await client.DirectoryAsync(directoryId, name)).Body[16..], expectedFiletime);
+
+        foreach (var impossible in new[] { new FiletimeTimestamp(-11_644_473_601, 0), Filetime.FiletimeToTime(1UL << 63) })
+        {
+            ((ISetInfoer)handle).SetInfo(new() { LastWriteTimestamp = impossible });
+            VerifyTimes((await client.QueryInfoAsync(reopenedId, InfoFile, FileBasicInfoClass, 40)).Body[8..], 0);
+        }
 
         var legacy = new DateTimeOffset(1969, 1, 2, 3, 4, 5, TimeSpan.FromHours(2));
         ((ISetInfoer)handle).SetInfo(new SetInfoRequest { LastWriteTime = legacy });

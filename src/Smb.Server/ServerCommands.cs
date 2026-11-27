@@ -959,6 +959,10 @@ internal sealed partial class ServerConnection
             case FileBasicInfoClass:
                 var basic = new FileBasicInformation();
                 basic.Parse(buffer);
+                if (IsInvalidSetInfoTime(basic.CreationTime) || IsInvalidSetInfoTime(basic.LastAccessTime) ||
+                    IsInvalidSetInfoTime(basic.LastWriteTime) || IsInvalidSetInfoTime(basic.ChangeTime))
+                    return Error(output, StatusInvalidParameter);
+
                 if (setInfo is not null)
                 {
                     update = new Vfs.SetInfoRequest
@@ -1158,10 +1162,15 @@ internal sealed partial class ServerConnection
         return StatusSuccess;
     }
 
-    private static FiletimeTimestamp? AsTime(ulong value) => value == 0 ? null : FiletimeToTime(value);
+    private static bool IsInvalidSetInfoTime(ulong value) => unchecked((long)value) < -2;
+
+    // Zero and the two signed control values carry no explicit timestamp for this update.
+    private static FiletimeTimestamp? AsTime(ulong value) =>
+        value is 0 or ulong.MaxValue or (ulong.MaxValue - 1) ? null : FiletimeToTime(value);
 
     private static ulong AsFiletime(FiletimeTimestamp? exact, DateTimeOffset time) =>
-        exact is { } timestamp ? TimeToFiletime(timestamp) : TimeToFiletime(time);
+        TryTimeToFiletime(exact ?? LocalFileTimes.FromDateTimeOffset(time), out ulong filetime) && filetime <= long.MaxValue
+            ? filetime : 0;
 
     private static uint Attributes(BackendFileInfo info) => info.IsDir ? 0x10u : 0x20u;
 }

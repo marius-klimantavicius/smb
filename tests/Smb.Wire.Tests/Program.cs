@@ -249,33 +249,59 @@ foreach (var name in new[] { "", "a", "hello.txt", "日本語", "日本🙂", "�
 
 foreach (var timestamp in new[]
 {
+    DateTimeOffset.FromFileTime(1).ToUniversalTime(),
+    new DateTimeOffset(1965, 1, 2, 3, 4, 5, TimeSpan.FromHours(2)).AddTicks(1_234_567),
+    DateTimeOffset.UnixEpoch.AddTicks(-1),
+    DateTimeOffset.UnixEpoch,
+    DateTimeOffset.UnixEpoch.AddTicks(1),
     new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero),
     new DateTimeOffset(2035, 6, 7, 8, 9, 10, TimeSpan.Zero).AddTicks(5),
-    DateTimeOffset.UnixEpoch
+    DateTimeOffset.MaxValue
 })
 {
-    var decoded = Filetime.FiletimeToTime(Filetime.TimeToFiletime(timestamp));
+    ulong expected = (ulong)timestamp.ToFileTime();
+    Equal(expected, Filetime.TimeToFiletime(timestamp));
+    var decoded = Filetime.FiletimeToTime(expected);
+    Equal(timestamp.ToUnixTimeSeconds(), decoded.UnixSeconds);
+    Equal((int)(timestamp.UtcTicks % TimeSpan.TicksPerSecond) * 100, decoded.Nanoseconds);
+    Equal(expected, Filetime.TimeToFiletime(decoded));
     Equal(timestamp, decoded.ToDateTimeOffset());
     Equal(true, decoded.TryToDateTimeOffset(out var projected));
     Equal(timestamp, projected);
 }
 Equal(0UL, Filetime.TimeToFiletime(DateTimeOffset.MinValue));
+Equal(0UL, Filetime.TimeToFiletime(DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(2))));
+Equal(0UL, Filetime.TimeToFiletime(DateTimeOffset.FromFileTime(0)));
 var zeroTime = Filetime.FiletimeToTime(0);
 Equal(true, zeroTime.IsZero);
 Equal(true, zeroTime.TryToDateTimeOffset(out var projectedZero));
 Equal(default, projectedZero);
-var wrapped = Filetime.FiletimeToTime(1);
+Equal(0UL, Filetime.TimeToFiletime(zeroTime));
+var maximum = Filetime.FiletimeToTime(ulong.MaxValue);
+Equal(new FiletimeTimestamp(1_833_029_933_770, 955_161_500), maximum);
+Equal(ulong.MaxValue, Filetime.TimeToFiletime(maximum));
+Equal(false, maximum.TryToDateTimeOffset(out _));
+Equal(false, Filetime.FiletimeToTime((ulong)DateTimeOffset.MaxValue.ToFileTime() + 1).TryToDateTimeOffset(out _));
+Equal(false, Filetime.TryTimeToFiletime(maximum with { Nanoseconds = maximum.Nanoseconds + 100 }, out _));
+Equal(false, Filetime.TryTimeToFiletime(new(-11_644_473_600, -1), out var rejectedFiletime));
+Equal(0UL, rejectedFiletime);
+Equal(false, Filetime.TryTimeToFiletime(new(long.MaxValue, int.MaxValue), out _));
+Equal(false, new FiletimeTimestamp(long.MinValue, int.MinValue).TryToDateTimeOffset(out _));
+ExpectFiletimeRangeError(() => Filetime.TimeToFiletime(DateTimeOffset.FromFileTime(0).AddTicks(-1)));
+ExpectFiletimeRangeError(() => Filetime.TimeToFiletime(new FiletimeTimestamp(-11_644_473_600, -100)));
+
+// The pinned Go vectors document the historical unsigned conversion and wrapping.
+var wrapped = Filetime.RawFiletimeToTime(1);
 Equal(vectors["filetime-wrap"], $"{wrapped.UnixSeconds}:{wrapped.Nanoseconds}");
 Equal(false, wrapped.TryToDateTimeOffset(out _));
-Equal(1UL, Filetime.TimeToFiletime(wrapped));
-Equal(ulong.MaxValue, Filetime.TimeToFiletime(Filetime.FiletimeToTime(ulong.MaxValue)));
+Equal(1UL, Filetime.TimeToRawFiletime(wrapped));
 Equal(vectors["filetime-nanos"], Filetime.TimeToFiletime(new FiletimeTimestamp(1, 567)).ToString());
 const string partsPrefix = "filetime-parts-";
 foreach (var (name, expected) in vectors.Where(pair => pair.Key.StartsWith(partsPrefix, StringComparison.Ordinal)))
 {
     string[] parts = name[partsPrefix.Length..].Split(',');
     var time = new FiletimeTimestamp(long.Parse(parts[0]), int.Parse(parts[1]));
-    Equal(ulong.Parse(expected), Filetime.TimeToFiletime(time), name);
+    Equal(ulong.Parse(expected), Filetime.TimeToRawFiletime(time), name);
 }
 foreach (var (time, expected) in new[]
 {
@@ -290,10 +316,17 @@ foreach (var (time, expected) in new[]
 }
 Equal(false, new FiletimeTimestamp(-62135596800, -1).TryToDateTimeOffset(out _));
 Equal(false, new FiletimeTimestamp(253402300800, 0).TryToDateTimeOffset(out _));
-VerifyFiletimeCalendar();
+VerifyRawFiletimeCalendar();
 Console.WriteLine($"Passed SMB wire checks against the {vectors.Count}-vector Go fixture and UTF-16LE filename expectations.");
 
-void VerifyFiletimeCalendar()
+static void ExpectFiletimeRangeError(Func<ulong> encode)
+{
+    try { _ = encode(); }
+    catch (ArgumentOutOfRangeException) { return; }
+    throw new Exception("Expected an out-of-range FILETIME encoding.");
+}
+
+void VerifyRawFiletimeCalendar()
 {
     var calendarVectors = vectors.Where(pair => pair.Key.StartsWith("filetime-calendar-", StringComparison.Ordinal)).ToArray();
     Equal(9, calendarVectors.Length, "FILETIME calendar fixture count");
@@ -303,17 +336,19 @@ void VerifyFiletimeCalendar()
         var input = ReadTimestamp(fields[0]);
         var filetime = ulong.Parse(fields[4], CultureInfo.InvariantCulture);
         Equal(input, input.Normalize(), name);
-        Equal(filetime, Filetime.TimeToFiletime(input), name);
+        Equal(filetime, Filetime.TimeToRawFiletime(input), name);
         var date = VerifyProjection(input, fields[2], name);
         if (date is { } utc)
         {
             var offset = TimeSpan.FromSeconds(int.Parse(fields[1], CultureInfo.InvariantCulture));
-            Equal(ulong.Parse(fields[3], CultureInfo.InvariantCulture), Filetime.TimeToFiletime(utc.ToOffset(offset)), name);
+            var local = utc.ToOffset(offset);
+            var dateParts = new FiletimeTimestamp(local.ToUnixTimeSeconds(), (int)(local.UtcTicks % TimeSpan.TicksPerSecond) * 100);
+            Equal(ulong.Parse(fields[3], CultureInfo.InvariantCulture), Filetime.TimeToRawFiletime(dateParts), name);
         }
 
-        var decoded = Filetime.FiletimeToTime(filetime);
+        var decoded = Filetime.RawFiletimeToTime(filetime);
         Equal(ReadTimestamp(fields[5]), decoded, name);
-        Equal(filetime, Filetime.TimeToFiletime(decoded), name);
+        Equal(filetime, Filetime.TimeToRawFiletime(decoded), name);
         VerifyProjection(decoded, fields[6], name);
     }
 

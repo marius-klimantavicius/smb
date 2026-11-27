@@ -1,46 +1,53 @@
 namespace Smb.Wire;
 
-// The Unix representation also covers the dates outside DateTimeOffset's range
-// produced by the reference's unsigned FILETIME subtraction.
+// The Unix representation also covers FILETIME dates outside DateTimeOffset's range.
 public readonly record struct FiletimeTimestamp(long UnixSeconds, int Nanoseconds, bool IsZero = false)
 {
     private const int NanosecondsPerSecond = 1_000_000_000;
-    private const long GoZeroUnixSeconds = -62_135_596_800;
+    internal const long GoZeroUnixSeconds = -62_135_596_800;
 
-    /// <summary>Normalizes the Unix time parts as Go's time.Unix does and recognizes its zero time.</summary>
+    /// <summary>Normalizes the Unix time parts and recognizes Go's zero time.</summary>
     public FiletimeTimestamp Normalize()
     {
-        long seconds = UnixSeconds;
+        var (seconds, nanos, zero) = NormalizeParts();
+        return new(checked((long)seconds), nanos, zero);
+    }
+
+    internal (Int128 Seconds, int Nanoseconds, bool IsZero) NormalizeParts()
+    {
+        Int128 seconds = UnixSeconds;
         int nanos = Nanoseconds;
         if ((uint)nanos >= NanosecondsPerSecond)
         {
             int extraSeconds = Math.DivRem(nanos, NanosecondsPerSecond, out nanos);
-            seconds = unchecked(seconds + extraSeconds);
+            seconds += extraSeconds;
             if (nanos < 0)
             {
-                seconds = unchecked(seconds - 1);
+                seconds--;
                 nanos += NanosecondsPerSecond;
             }
         }
         return IsZero || (seconds == GoZeroUnixSeconds && nanos == 0)
-            ? new(GoZeroUnixSeconds, 0, IsZero: true)
-            : new(seconds, nanos);
+            ? (GoZeroUnixSeconds, 0, true)
+            : (seconds, nanos, false);
     }
 
     public DateTimeOffset ToDateTimeOffset()
     {
-        var time = Normalize();
-        return time.IsZero ? default : DateTimeOffset.FromUnixTimeSeconds(time.UnixSeconds).AddTicks(time.Nanoseconds / 100);
+        if (TryToDateTimeOffset(out var time))
+            return time;
+
+        throw new ArgumentOutOfRangeException(nameof(UnixSeconds), "Timestamp is outside the DateTimeOffset range.");
     }
 
     public bool TryToDateTimeOffset(out DateTimeOffset value)
     {
         value = default;
-        var time = Normalize();
+        var time = NormalizeParts();
         if (time.IsZero)
             return true;
 
-        var ticks = (Int128)time.UnixSeconds * TimeSpan.TicksPerSecond + time.Nanoseconds / 100 + DateTimeOffset.UnixEpoch.Ticks;
+        var ticks = time.Seconds * TimeSpan.TicksPerSecond + time.Nanoseconds / 100 + DateTimeOffset.UnixEpoch.Ticks;
         if (ticks < 0 || ticks > DateTimeOffset.MaxValue.Ticks)
             return false;
 
@@ -51,7 +58,7 @@ public readonly record struct FiletimeTimestamp(long UnixSeconds, int Nanosecond
 
 public static class Filetime
 {
-    private const ulong TicksPerSecond = 10_000_000;
+    private const ulong TicksPerSecond = TimeSpan.TicksPerSecond;
     private const ulong UnixEpoch = 116_444_736_000_000_000;
 
     public static ulong TimeToFiletime(DateTimeOffset value)
@@ -59,19 +66,55 @@ public static class Filetime
         if (value == default)
             return 0;
 
-        return unchecked((ulong)(value.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks) + UnixEpoch);
+        return (ulong)value.ToFileTime();
     }
 
     public static ulong TimeToFiletime(FiletimeTimestamp value)
     {
-        var time = value.Normalize();
-        return time.IsZero ? 0 : unchecked(UnixEpoch + (ulong)time.UnixSeconds * TicksPerSecond + (uint)time.Nanoseconds / 100);
+        if (TryTimeToFiletime(value, out ulong filetime))
+            return filetime;
+
+        throw new ArgumentOutOfRangeException(nameof(value), "Timestamp is outside the FILETIME range.");
+    }
+
+    public static bool TryTimeToFiletime(FiletimeTimestamp value, out ulong filetime)
+    {
+        filetime = 0;
+        var time = value.NormalizeParts();
+        if (time.IsZero)
+            return true;
+
+        Int128 ticks = time.Seconds * TicksPerSecond + time.Nanoseconds / 100 + UnixEpoch;
+        if (ticks < 0 || ticks > ulong.MaxValue)
+            return false;
+
+        filetime = (ulong)ticks;
+        return true;
     }
 
     public static FiletimeTimestamp FiletimeToTime(ulong filetime)
     {
         if (filetime == 0)
-            return new FiletimeTimestamp(-62_135_596_800, 0, IsZero: true);
+            return new(FiletimeTimestamp.GoZeroUnixSeconds, 0, IsZero: true);
+
+        // The epoch offset is a whole number of seconds. The quotient fits in Int64
+        // across the full UInt64 FILETIME range and the remainder stays nonnegative.
+        long seconds = (long)(filetime / TicksPerSecond) - (long)(UnixEpoch / TicksPerSecond);
+        return new(seconds, (int)(filetime % TicksPerSecond) * 100);
+    }
+
+    /// <summary>Encodes a timestamp with the pinned Go implementation's wraparound arithmetic.</summary>
+    public static ulong TimeToRawFiletime(FiletimeTimestamp value)
+    {
+        var time = value.NormalizeParts();
+        return time.IsZero ? 0 : unchecked(UnixEpoch + (ulong)time.Seconds * TicksPerSecond + (uint)time.Nanoseconds / 100);
+    }
+
+    /// <summary>Decodes a timestamp with the pinned Go implementation's unsigned epoch subtraction.</summary>
+    public static FiletimeTimestamp RawFiletimeToTime(ulong filetime)
+    {
+        if (filetime == 0)
+            return FiletimeToTime(0);
 
         var ticks = unchecked(filetime - UnixEpoch);
         return new FiletimeTimestamp((long)(ticks / TicksPerSecond), (int)(ticks % TicksPerSecond) * 100);

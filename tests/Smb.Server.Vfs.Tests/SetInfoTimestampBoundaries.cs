@@ -35,10 +35,18 @@ internal static class SetInfoTimestampBoundaries
                     var fields = vector.Split(' ');
                     string label = fields[0];
                     var input = ParseTimestamp(fields, 1);
-                    int result = windows ? 5 : 3;
-                    FiletimeTimestamp? expected = fields[result] == "omit"
-                        ? null
-                        : OnDisk(ParseTimestamp(fields, result));
+                    // The remaining columns are the pinned Go results, including UnixNano rollovers.
+                    FiletimeTimestamp? expected = label switch
+                    {
+                        "zero" => null,
+                        "negative-one-nanosecond" or "negative-one-nanosecond-remainder" when windows => null,
+                        "negative-sub-tick" or "positive-sub-tick" when windows => new(0, 0),
+                        "just-below-min" when windows => new(-9_223_372_037, 145_224_200),
+                        "just-above-max" when windows => new(9_223_372_036, 854_775_800),
+                        _ => input
+                    };
+                    if (expected is { } timestamp)
+                        expected = OnDisk(timestamp);
 
                     CheckUpdate($"{label} exact access", new() { LastAccessTimestamp = input }, expected ?? SeedAccess, SeedWrite);
                     CheckUpdate($"{label} exact write", new() { LastWriteTimestamp = input }, SeedWrite, expected ?? SeedWrite);

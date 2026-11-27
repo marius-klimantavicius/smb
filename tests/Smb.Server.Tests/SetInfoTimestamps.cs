@@ -21,69 +21,89 @@ internal static class SetInfoTimestamps
         File.WriteAllBytes(path, []);
         File.WriteAllBytes(expectedPath, []);
         var backend = new RecordingBackend(new LocalBackend(scratch.Path));
+        var accounts = new MemoryCredentials();
+        accounts.Add("TEST", "alice", "secret");
         await using var server = new SmbServer(new SmbServerOptions
         {
             EndPoint = new(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
-            Authentication = GuestAuthentication.CreateFactory()
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
+            RequireSigning = true
         });
         _ = server.ListenAndServeAsync();
-        await using var client = await Peer.ConnectGuestAsync(server);
+        await using var client = await Peer.ConnectAsync(server);
+        await client.NegotiateAsync([DialectSMB302], SigningEnabled | SigningRequired, default, CapLargeMTU);
+        await client.AuthenticateNtlmAsync("alice", "secret", "TEST", SigningEnabled | SigningRequired);
         await client.TreeConnectAsync("share");
         var id = new WireId((await client.CreateAsync(name, FileOpen)).Body[64..80]);
 
-        string fixture = OperatingSystem.IsWindows() ? "set-info-timestamps-windows.txt" : "set-info-timestamps.txt";
-        string vectors = Path.Combine(AppContext.BaseDirectory, "Reference", fixture);
-        foreach (string line in File.ReadLines(vectors))
+        var preEpoch = new DateTime(1965, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(1_234_567);
+        foreach (DateTime timestamp in new[]
         {
-            var values = line.Split(' ');
-            string label = values[0];
-            ulong filetime = ulong.Parse(values[1]);
-            FiletimeTimestamp? callbackTime = filetime == 0 ? null : new(long.Parse(values[2]), int.Parse(values[3]));
-            var diskTime = new FiletimeTimestamp(long.Parse(values[4]), int.Parse(values[5]));
-            ulong diskFiletime = ulong.Parse(values[6]);
-
-            var basic = new ArrayBufferWriter<byte>();
-            new FileBasicInformation
+            new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddTicks(1_234_567),
+            preEpoch,
+            DateTime.UnixEpoch.AddTicks(-1),
+            DateTime.UnixEpoch,
+            new DateTime(1900, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            new DateTime(2500, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks(1_234_567)
+        })
+        {
+            string label = $"{timestamp:O}";
+            ulong filetime = (ulong)timestamp.ToFileTimeUtc();
+            var callbackTime = new FiletimeTimestamp(new DateTimeOffset(timestamp).ToUnixTimeSeconds(),
+                (int)(timestamp.Ticks % TimeSpan.TicksPerSecond) * 100);
+            var request = await SetBasicInfoAsync(new()
             {
                 CreationTime = filetime, LastAccessTime = filetime, LastWriteTime = filetime, ChangeTime = filetime
-            }.Append(basic);
-            await client.SetInfoAsync(id, FileBasicInfoClass, basic.WrittenSpan.ToArray());
-            Verify(backend.Updates.Reader.TryRead(out var request), label, "callback ran");
-            Verify(request!.CreationTimestamp == callbackTime && request.LastAccessTimestamp == callbackTime &&
+            }, label);
+            Verify(request.CreationTimestamp == callbackTime && request.LastAccessTimestamp == callbackTime &&
                 request.LastWriteTimestamp == callbackTime && request.ChangeTimestamp == callbackTime, label, "exact callback values");
+            Verify(request.CreationTime == timestamp && request.LastAccessTime == timestamp &&
+                request.LastWriteTime == timestamp && request.ChangeTime == timestamp, label, "DateTimeOffset callback values");
 
-            DateTimeOffset? dateTime = label == "normal"
-                ? new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567)
-                : null;
-            Verify(request.CreationTime == dateTime && request.LastAccessTime == dateTime &&
-                request.LastWriteTime == dateTime && request.ChangeTime == dateTime, label, "DateTimeOffset callback values");
-            if (callbackTime is { } exact)
-                Verify(Filetime.TimeToFiletime(exact) == filetime, label, "exact FILETIME round trip");
-
-            // Use the current filesystem's range and precision. Ext4 clamps January 1900 to 1901.
-            DateTimeOffset expected = label == "1900" ? new(1900, 1, 1, 0, 0, 0, TimeSpan.Zero) : diskTime.ToDateTimeOffset();
-            File.SetLastWriteTimeUtc(expectedPath, expected.UtcDateTime);
-            DateTimeOffset stored = File.GetLastWriteTimeUtc(expectedPath);
-            ulong expectedFiletime = stored == diskTime.ToDateTimeOffset() ? diskFiletime : Filetime.TimeToFiletime(stored);
-
+            // Calibrate the filesystem's range for the boundary dates with an independent file.
+            File.SetLastWriteTimeUtc(expectedPath, timestamp);
+            DateTime expected = timestamp == preEpoch ? preEpoch : File.GetLastWriteTimeUtc(expectedPath);
+            DateTime actual = File.GetLastWriteTimeUtc(path);
+            Verify(actual == expected, label, $"local mtime expected {expected:O}, got {actual:O}");
+            ulong expectedFiletime = (ulong)expected.ToFileTimeUtc();
             var response = new FileBasicInformation();
             response.Parse((await client.QueryInfoAsync(id, InfoFile, FileBasicInfoClass, 40)).Body[8..]);
             Verify(response.CreationTime == expectedFiletime && response.LastAccessTime == expectedFiletime &&
                 response.LastWriteTime == expectedFiletime, label, "disk QUERY_INFO timestamp values");
         }
 
-        var mixed = new ArrayBufferWriter<byte>();
-        new FileBasicInformation { CreationTime = 94354848000000000, LastWriteTime = 1, ChangeTime = ulong.MaxValue }.Append(mixed);
-        await client.SetInfoAsync(id, FileBasicInfoClass, mixed.WrittenSpan.ToArray());
-        Verify(backend.Updates.Reader.TryRead(out var update), "mixed", "callback ran");
-        Verify(update!.CreationTimestamp == Filetime.FiletimeToTime(94354848000000000) &&
-            update.LastAccessTimestamp is null && update.LastWriteTimestamp == Filetime.FiletimeToTime(1) &&
-            update.ChangeTimestamp == Filetime.FiletimeToTime(ulong.MaxValue), "mixed", "independent timestamp fields");
-        var revised = update with { LastWriteTime = DateTimeOffset.UnixEpoch };
-        Verify(revised.LastWriteTimestamp is null && revised.LastWriteTime == DateTimeOffset.UnixEpoch,
+        DateTime previous = File.GetLastWriteTimeUtc(path);
+        var omitted = await SetBasicInfoAsync(new() { LastAccessTime = ulong.MaxValue, ChangeTime = ulong.MaxValue - 1 }, "omit");
+        Verify(omitted.CreationTimestamp is null && omitted.LastAccessTimestamp is null &&
+            omitted.LastWriteTimestamp is null && omitted.ChangeTimestamp is null && File.GetLastWriteTimeUtc(path) == previous,
+            "omit", "omitted fields preserve mtime");
+
+        var mixed = await SetBasicInfoAsync(new() { CreationTime = 1, ChangeTime = long.MaxValue }, "mixed");
+        Verify(mixed.CreationTimestamp == new FiletimeTimestamp(-11_644_473_600, 100) &&
+            mixed.CreationTime == DateTimeOffset.FromFileTime(1) && mixed.LastAccessTimestamp is null &&
+            mixed.LastWriteTimestamp is null && mixed.ChangeTimestamp.HasValue && mixed.ChangeTime is null,
+            "mixed", "independent timestamp fields and out-of-calendar projection");
+        var revised = mixed with { CreationTime = DateTimeOffset.UnixEpoch };
+        Verify(revised.CreationTimestamp is null && revised.CreationTime == DateTimeOffset.UnixEpoch,
             "mixed", "DateTimeOffset replacement clears exact timestamp");
+
+        var invalid = new ArrayBufferWriter<byte>();
+        new FileBasicInformation { LastWriteTime = 1UL << 63 }.Append(invalid);
+        await client.SetInfoAsync(id, FileBasicInfoClass, invalid.WrittenSpan.ToArray(), expectedStatus: StatusInvalidParameter);
+        Verify(!backend.Updates.Reader.TryRead(out _) && File.GetLastWriteTimeUtc(path) == previous,
+            "invalid", "negative timestamp does not reach the backend");
         await client.CloseAsync(id);
+
+        async Task<SetInfoRequest> SetBasicInfoAsync(FileBasicInformation information, string label)
+        {
+            var basic = new ArrayBufferWriter<byte>();
+            information.Append(basic);
+            var reply = await client.SetInfoAsync(id, FileBasicInfoClass, basic.WrittenSpan.ToArray());
+            Verify((reply.Header.Flags & FlagSigned) != 0 && client.Signer!.Verify(reply.Packet), label, "signed SET_INFO response");
+            Verify(backend.Updates.Reader.TryRead(out var request), label, "callback ran");
+            return request!;
+        }
     }
 
     private static void Verify(bool condition, string label, string description)
