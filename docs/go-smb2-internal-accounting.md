@@ -46,7 +46,7 @@ The BIND_ACK row is covered by the [Go probe](../tests/Smb.Client.Tests/Referenc
 
 ## Client CMAC and CCM behavior
 
-For Triple DES, go-smb2 reports `Size()` as 8 and `BlockSize()` as 16. Managed `Cmac` reports the same values through `TagSize` and `BlockSize` and uses 8-byte cipher blocks for the computation. Both produce the same tag bytes. [Go probe](../tests/Smb.Client.Tests/Reference/probe-go-internal-codecs.go) · [Managed cryptography assertions](../tests/Smb.Cryptography.Tests/Program.cs)
+For Triple DES, go-smb2 reports `Size()` as 8 and `BlockSize()` as 16. Managed `Cmac` reports the same values through `TagSize` and `BlockSize` and uses 8-byte cipher blocks for the computation. Both produce the same tag bytes. [Go probe](../tests/Smb.Client.Tests/Reference/probe-go-internal-codecs.go) · [Managed cryptography assertions](../tests/Smb.Cryptography.Tests/CryptographyTests.cs)
 
 For the probe's empty CCM payload with a 13-byte nonce and a 4-byte tag, `Seal` and `Encrypt` produce `8bdc3502`. Go client `Open` panics on a tag-only ciphertext. Managed `Ccm.Decrypt` and `SmbTransformCipher.OpenClient` verify the tag and report the length error with `CryptographicException` if it authenticates. A bad tag raises `AuthenticationTagMismatchException`. The pinned Go server and managed `SmbTransformCipher.Open` authenticate and return an empty payload. [CCM reproduction](../tests/Smb.Cryptography.Tests/Reference/README.md#go-client-primitives) · [Go server fixture](../tests/Smb.Cryptography.Tests/Reference/server/port_oracle_test.go)
 

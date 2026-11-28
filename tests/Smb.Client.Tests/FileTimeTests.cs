@@ -4,7 +4,7 @@ using Smb.Client;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
     private const string TimestampFile = "remote.bin";
     private static string TimestampVectors => Path.Combine(AppContext.BaseDirectory, "Reference", "file-times.tsv");

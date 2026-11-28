@@ -1,10 +1,12 @@
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class TicketValidityTests
+public static class TicketValidityTests
 {
-    internal static void Run(Ticket ticket)
+    [Fact]
+    public static void MatchesTicketValidityFixtures()
     {
+        var ticket = Ticket.Decode(KerberosTestFixtures.Hex("ticket"));
         var now = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1234560);
         var clock = new FixedClock(now);
         var client = new PrincipalName(PrincipalNameType.Principal, "fixture");

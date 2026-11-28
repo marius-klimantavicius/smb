@@ -2,7 +2,7 @@ using Smb.Client;
 using Smb.Wire;
 using static Smb.Wire.WireConstants;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
     private const uint DiskFull = 0xC000007F;
     private const uint InvalidHandle = 0xC0000008;

@@ -12,14 +12,20 @@ This repository ports the pinned Go SMB server, SMB client, and Kerberos librari
 
 ## Build and run
 
-Install the .NET 10 SDK, then build the solution. The offline tests are executable projects and return a nonzero exit code on failure.
+With the .NET 10 SDK installed, run the xUnit suites from the repository root. The tests are also discoverable in Visual Studio Test Explorer and Rider.
 
 ```sh
-dotnet build Smb.slnx -c Release
-for project in tests/*.Tests/*.csproj; do
-    dotnet run --project "$project" -c Release --no-build || exit 1
-done
+dotnet test Smb.slnx -c Release
 ```
+
+To list or filter cases in a single project, use the standard test runner options.
+
+```sh
+dotnet test tests/Smb.Client.Tests --list-tests
+dotnet test tests/Smb.Client.Tests --filter 'FullyQualifiedName~PacketCodecTests'
+```
+
+The default run uses local fixtures. Live interoperability tests require the environments documented with their suites.
 
 For a loopback file server, create a directory, set `SMB_PASSWORD` to the test account's password, and run the host.
 

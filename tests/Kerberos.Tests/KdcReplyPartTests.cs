@@ -1,10 +1,12 @@
 using System.Formats.Asn1;
 using Smb.Kerberos;
 
-internal static class KdcReplyPartTests
+public static class KdcReplyPartTests
 {
-    internal static void Run(byte[] tag26)
+    [Fact]
+    public static void AcceptsBothApplicationTags()
     {
+        var tag26 = KerberosTestFixtures.Hex("encrypted-reply-part");
         // The pinned Go marshaler changes only the outer tag of this fixture.
         byte[] tag25 = [0x79, .. tag26.AsSpan(1)];
         var decoded25 = KdcReplyPart.Decode(tag25);

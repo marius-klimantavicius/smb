@@ -2,15 +2,17 @@ using System.Numerics;
 using Smb.Kerberos;
 using AttributeType = Smb.Kerberos.GoCredentialAttributeType;
 
-internal static class CredentialGobMetadataTests
+public static class CredentialGobMetadataTests
 {
     private const string RatingName = "fixture/v1.Rating";
     private const string EventName = "fixture/v1.Event";
     private const string NotesName = "[]interface {}";
     private const string ConfirmedName = "map[int16]string";
 
-    internal static void Run(byte[] fixture)
+    [Fact]
+    public static void PreservesGobCredentialMetadata()
     {
+        var fixture = KerberosTestFixtures.Hex("credential-metadata-gob");
         var fromGo = KerberosCredentials.DecodeGoGob(fixture);
         Check(fromGo);
         var roundtrip = fromGo.EncodeGoGob();

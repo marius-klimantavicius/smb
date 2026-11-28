@@ -3,9 +3,10 @@ using System.Globalization;
 using System.Text.Json;
 using Smb.Kerberos;
 
-internal static class KerberosFlagTests
+public static class KerberosFlagTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedFlagOperations()
     {
         var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "kerberos-flags.txt");
         foreach (var line in File.ReadLines(fixture))

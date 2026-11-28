@@ -7,12 +7,16 @@ using Smb.Wire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
-internal static class PacketCodecTests
+public sealed class PacketCodecTests
 {
     private static readonly WireId FileId = new WireId([9, 8, 7, 6, 0, 0, 0, 0, 5, 4, 3, 2, 0, 0, 0, 0]);
+
     private static readonly WireId Guid = new WireId([1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0]);
+
     private static readonly ClientFiletime Time = ClientFiletime.FromNanoseconds(-1234567800);
+
     private static readonly byte[] Token = [1, 2, 3];
+
     private static readonly ReadOnlyMemory<byte>[] CreateContexts =
         [new byte[] { 0, 0, 0, 0, 11 }, new byte[] { 0, 0, 0, 0, 22, 33 }];
 
@@ -21,22 +25,8 @@ internal static class PacketCodecTests
         .Select(line => line.Split('\t', 2))
         .ToDictionary(static pair => pair[0], static pair => pair[1], StringComparer.Ordinal);
 
-    internal static void Run()
-    {
-        TestConstants();
-        TestNegotiate();
-        TestRequests();
-        TestRequestHeader();
-        TestResponses();
-        TestCreateBuffers();
-        TestErrors();
-        TestMetadata();
-        TestCopy();
-    }
-
-    internal static ReadOnlyMemory<byte> Body(string name) => Vector(name).AsMemory(HeaderSize);
-
-    private static void TestConstants()
+    [Fact]
+    public static void TestConstants()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "client-constants.tsv");
         var constants = typeof(ClientWireConstants).GetFields(BindingFlags.Static | BindingFlags.NonPublic);
@@ -57,7 +47,8 @@ internal static class PacketCodecTests
         Equal(byName.Count, count, "client wire constant count");
     }
 
-    private static void TestNegotiate()
+    [Fact]
+    public static void TestNegotiate()
     {
         var hash = ClientNegotiateWire.EncodeHashContext([1], [2, 3, 4]);
         var cipher = ClientNegotiateWire.EncodeCipherContext([2, 1]);
@@ -102,7 +93,8 @@ internal static class PacketCodecTests
             throw new InvalidOperationException("Incorrect encryption context cipher order.");
     }
 
-    private static void TestRequests()
+    [Fact]
+    public static void TestRequests()
     {
         const ulong session = 0x1020304050607080;
         const uint flag = 0x99887766;
@@ -197,7 +189,8 @@ internal static class PacketCodecTests
             "decoded set info request");
     }
 
-    private static void TestResponses()
+    [Fact]
+    public static void TestResponses()
     {
         var metadata = new ClientFileMetadata(Time, Time, Time, Time, 64, 17, 0x80);
         MatchPacket("session-response", CmdSessionSetup, ClientResponseWire.EncodeSessionSetup(5, Token));
@@ -264,7 +257,8 @@ internal static class PacketCodecTests
             "query directory response").Span), "directory response output buffer");
     }
 
-    private static void TestErrors()
+    [Fact]
+    public static void TestErrors()
     {
         var small = ClientErrorWire.EncodeRequiredBufferLength(0x99887766);
         Match("small-buffer", small);
@@ -294,7 +288,8 @@ internal static class PacketCodecTests
         Equal(0U, error.ByteCount, "pinned error response length field");
     }
 
-    private static void TestCreateBuffers()
+    [Fact]
+    public static void TestCreateBuffers()
     {
         const int bodyStart = 3 + HeaderSize;
         var requests = Convert.FromHexString(
@@ -329,16 +324,8 @@ internal static class PacketCodecTests
         Match("create-empty-response-prefilled", backing);
     }
 
-    private static byte[] PrefilledCreateBuffer(int packetSize)
-    {
-        var backing = new byte[3 + packetSize + 2];
-        backing.AsSpan().Fill(0xA5);
-        ((ReadOnlySpan<byte>)[0xA0, 0xB1, 0xC2]).CopyTo(backing);
-        Header.Create(CmdCreate).EncodeAt(backing.AsSpan(3));
-        return backing;
-    }
-
-    private static void TestRequestHeader()
+    [Fact]
+    public static void TestRequestHeader()
     {
         // Async LOGOFF with both alternatives populated, from probe-go-internal-codecs.go.
         var request = new ClientRequestHeader(CmdLogoff, flags: FlagAsyncCommand, channelSequence: 0x1234,
@@ -364,7 +351,8 @@ internal static class PacketCodecTests
         Equal("0807060504030201", Convert.ToHexString(packet.AsSpan(32, 8)), "shared header async ID");
     }
 
-    private static void TestMetadata()
+    [Fact]
+    public static void TestMetadata()
     {
         var filetime = new byte[8];
         Put64(filetime, Time.Value);
@@ -411,7 +399,8 @@ internal static class PacketCodecTests
         Equal(Vectors["file-all-values"], allFields, "all file information");
     }
 
-    private static void TestCopy()
+    [Fact]
+    public static void TestCopy()
     {
         var resume = ClientCopyWire.DecodeResumeKey(Vector("resume-key"));
         Equal(24, resume.Key.Length, "copy resume key size");
@@ -434,6 +423,18 @@ internal static class PacketCodecTests
         Equal(64L, directory.Metadata.AllocationSize, "directory allocation size");
         Equal(17L, directory.Metadata.EndOfFile, "directory size");
     }
+
+    internal static ReadOnlyMemory<byte> Body(string name) => Vector(name).AsMemory(HeaderSize);
+
+    private static byte[] PrefilledCreateBuffer(int packetSize)
+    {
+        var backing = new byte[3 + packetSize + 2];
+        backing.AsSpan().Fill(0xA5);
+        ((ReadOnlySpan<byte>)[0xA0, 0xB1, 0xC2]).CopyTo(backing);
+        Header.Create(CmdCreate).EncodeAt(backing.AsSpan(3));
+        return backing;
+    }
+
     private static byte[] Vector(string name) => Convert.FromHexString(Vectors[name]);
 
     private static void MatchShared(string name, ushort command, Action<ArrayBufferWriter<byte>> append)

@@ -1,8 +1,9 @@
 using Smb.Kerberos;
 
-internal static class PreauthenticationTimestampTests
+public static class PreauthenticationTimestampTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedTimestampFixtures()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "preauthentication-timestamp.txt");
         var fixtures = File.ReadLines(path).Select(line => line.Split('\t'))

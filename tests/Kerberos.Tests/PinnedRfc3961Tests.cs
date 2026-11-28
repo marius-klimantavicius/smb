@@ -1,8 +1,9 @@
 using Smb.Kerberos;
 
-internal static partial class PinnedCryptoTests
+public static partial class PinnedCryptoTests
 {
-    private static void Des3DeriveRandomAndKey()
+    [Fact]
+    public static void Des3DeriveRandomAndKey()
     {
         const EncryptionType type = EncryptionType.Des3CbcSha1;
         IEncryptionType profile = KerberosCryptography.GetProfile(type);
@@ -40,7 +41,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void Des3WeakKeys()
+    [Fact]
+    public static void Des3WeakKeys()
     {
         (string Key, byte LastByte)[] tests =
         [
@@ -80,7 +82,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void Rfc3961StandaloneIntegrity()
+    [Fact]
+    public static void Rfc3961StandaloneIntegrity()
     {
         const string name = "RFC 3961 standalone integrity";
         IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Des3CbcSha1);
@@ -98,7 +101,8 @@ internal static partial class PinnedCryptoTests
             KerberosCryptography.VerifyRfc3961Integrity(profile, key, tag.AsSpan(1), "test"u8, 1));
     }
 
-    private static void NFold()
+    [Fact]
+    public static void NFold()
     {
         (int OutputBits, byte[] Input, string Folded)[] tests =
         [

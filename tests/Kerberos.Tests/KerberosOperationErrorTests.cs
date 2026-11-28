@@ -1,9 +1,10 @@
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class KerberosOperationErrorTests
+public static class KerberosOperationErrorTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedOperationErrors()
     {
         var fixture = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "operation-errors.txt"))
             .Select(line => line.Split('\t', 2)).ToDictionary(row => row[0], row => row[1]);

@@ -4,7 +4,7 @@ using CredentialCache = Smb.Kerberos.CredentialCache;
 using static Smb.Kerberos.KerberosIana.FlagIndex;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
-internal static class TgsReferralTests
+public static class TgsReferralTests
 {
     private const string ReferralRealm = "REFERRAL.TEST";
     private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.Principal, "HTTP/referral.fixture");
@@ -12,8 +12,10 @@ internal static class TgsReferralTests
     private static readonly EncryptionKey ReferralKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "0123456789abcdef"u8.ToArray());
     private static readonly EncryptionKey ServiceKey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, "fedcba9876543210"u8.ToArray());
 
-    internal static async Task RunAsync(CredentialCache cache)
+    [Fact]
+    public static async Task FollowsCrossRealmReferralsAsync()
     {
+        var cache = KerberosTestFixtures.Cache();
         var home = cache.DefaultPrincipal.Realm;
         var tgt = cache.GetEntry(new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{home}"))!;
         var config = KerberosConfiguration.Parse("""

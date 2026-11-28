@@ -3,9 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using Smb.Kerberos;
 
-internal static partial class PinnedCryptoTests
+public static partial class PinnedCryptoTests
 {
-    private static void AesCtsNextIvVectors()
+    [Fact]
+    public static void AesCtsNextIvVectors()
     {
         IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha1);
         var key = "chicken teriyaki"u8;
@@ -30,7 +31,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void ExternalEncryptionType()
+    [Fact]
+    public static void ExternalEncryptionType()
     {
         const string name = "caller-defined encryption type";
         const uint usage = 42;
@@ -86,7 +88,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void CommonChecksumVectors()
+    [Fact]
+    public static void CommonChecksumVectors()
     {
         IEncryptionType custom = new CommonChecksumTestProfile();
         foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "profile-checksums.txt")))

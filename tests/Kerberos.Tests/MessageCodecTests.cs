@@ -1,17 +1,10 @@
 using System.Formats.Asn1;
 using Smb.Kerberos;
 
-internal static class MessageCodecTests
+public static class MessageCodecTests
 {
-    internal static void Run()
-    {
-        CheckApplicationReplyError();
-        CheckProtectedBodies();
-        CheckTransitedEncoding();
-        CheckTicketPartStructure();
-    }
-
-    private static void CheckApplicationReplyError()
+    [Fact]
+    public static void DecodesApplicationReplyErrors()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "krb-errors.txt");
         foreach (var line in File.ReadLines(path))
@@ -35,7 +28,8 @@ internal static class MessageCodecTests
         }
     }
 
-    private static void CheckProtectedBodies()
+    [Fact]
+    public static void RoundTripsProtectedMessageBodies()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "protected-message-bodies.txt");
         var fixtures = File.ReadLines(path).Where(line => !line.StartsWith('#'))
@@ -76,7 +70,8 @@ internal static class MessageCodecTests
         Equal(fixtures["omitted"][2].ToUpperInvariant(), Convert.ToHexString(safe.Encode()));
     }
 
-    private static void CheckTransitedEncoding()
+    [Fact]
+    public static void MatchesTransitedEncodingFixtures()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "transited-encoding.txt");
         var fixtures = File.ReadLines(path).Select(line => line.Split('\t', 2))
@@ -103,7 +98,8 @@ internal static class MessageCodecTests
         }
     }
 
-    private static void CheckTicketPartStructure()
+    [Fact]
+    public static void MatchesEncryptedTicketStructure()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "standalone-protocol-codecs.txt");
         var fixture = File.ReadLines(path).Single(line => line.StartsWith("ticket-part\tpopulated\t", StringComparison.Ordinal));

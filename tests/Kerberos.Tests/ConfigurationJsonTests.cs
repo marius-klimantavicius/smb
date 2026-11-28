@@ -3,9 +3,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Smb.Kerberos;
 
-internal static class ConfigurationJsonTests
+public static class ConfigurationJsonTests
 {
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task MatchesPinnedConfigurationJsonAsync()
     {
         var defaults = new KerberosConfiguration();
         AssertJson("default parsing", defaults.ToJson(), KerberosConfiguration.Parse("").ToJson());

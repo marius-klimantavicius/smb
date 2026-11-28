@@ -1,8 +1,9 @@
 using Smb.Kerberos;
 
-internal static class KerberosErrorMessageTests
+public static class KerberosErrorMessageTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedErrorMessages()
     {
         var fixtures = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "krb-errors.txt"))
             .Select(line => line.Split('\t', 3)).ToDictionary(row => row[0]);

@@ -1,8 +1,9 @@
 using Smb.Kerberos;
 
-internal static class UpstreamConfigurationTests
+public static class UpstreamConfigurationTests
 {
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task MatchesUpstreamConfigurationFixturesAsync()
     {
         CheckLoad("configuration-upstream.conf", fromFile: true, realmCount: 3);
         CheckLoad("configuration-upstream-v4.conf", fromFile: true, realmCount: 2,

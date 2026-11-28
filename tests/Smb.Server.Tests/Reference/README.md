@@ -141,7 +141,7 @@ Both workflows verify overlapping shared locks, exclusive contention, adjacent r
 
 The managed regression opens the same disk file over two separate signed NTLMv2 connections and an additional tree. It verifies acquisition, READ and WRITE contention, rejects a FileId from the other connection, exercises disjoint ranges and a separate file, and confirms release on CLOSE, TREE_DISCONNECT and transport EOF. [Signed two-client fixture](../SharedByteRanges.cs) · [MS-SMB2 LOCK layout](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/6178b960-48b6-4999-b589-669f88e9017d) · [Lock processing](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/670c7eda-e683-4923-9477-414303959613) · [Unlock processing](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-smb2/79eb3c91-563b-4d48-a51c-0974f9d144f8) · [MS-FSA CLOSE](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/d142c93a-72bc-4b05-9d96-8e00371c3308)
 
-In the guest replay, Go signs CREATE responses using a key derived from the empty input. Managed guest responses are unsigned. The managed NTLMv2 tests verify signed LOCK responses and check rejection statuses for oplock acknowledgments. [Pinned session setup](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/dispatch.go#L157-L197) · [Managed signing control](../Program.cs) · [libsmb2 signed workflow](../../../docs/interop/Linux/signed-byte-range-locks.md)
+In the guest replay, Go signs CREATE responses using a key derived from the empty input. Managed guest responses are unsigned. The managed NTLMv2 tests verify signed LOCK responses and check rejection statuses for oplock acknowledgments. [Pinned session setup](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/dispatch.go#L157-L197) · [Managed signing control](../ServerTests.cs) · [libsmb2 signed workflow](../../../docs/interop/Linux/signed-byte-range-locks.md)
 
 ## Directory change notifications
 
@@ -194,7 +194,7 @@ The fixture checks all six dispositions with `FILE_DIRECTORY_FILE` set. The tabl
 | SUPERSEDE, OVERWRITE_IF | Access denied | Access denied | Success, overwritten, truncated to zero |
 | OVERWRITE | Access denied | Access denied | Success, opened, truncated to zero |
 
-The fixture checks the CREATE action, attributes, allocation size and EOF against the resulting entry. Successful directory handles enumerate the child or return `STATUS_NO_MORE_FILES` for a new empty directory. Successful regular-file handles read `seed` or report EOF after truncation. WRITE returns `STATUS_ACCESS_DENIED` on each regular-file handle. A separate Linux managed VFS check uses two `LocalBackend` instances against the same directory and requires one successful exclusive open and one collision. [Managed VFS test](../../Smb.Server.Vfs.Tests/Program.cs)
+The fixture checks the CREATE action, attributes, allocation size and EOF against the resulting entry. Successful directory handles enumerate the child or return `STATUS_NO_MORE_FILES` for a new empty directory. Successful regular-file handles read `seed` or report EOF after truncation. WRITE returns `STATUS_ACCESS_DENIED` on each regular-file handle. A separate Linux managed VFS check uses two `LocalBackend` instances against the same directory and requires one successful exclusive open and one collision. [Managed VFS test](../../Smb.Server.Vfs.Tests/VfsTests.cs)
 
 Samba `smbclient` 4.22.10 authenticated with signing required over loopback SMB 3.0.2. The first `mkdir listing` succeeded and created the backing directory. Repeating it returned `NT_STATUS_OBJECT_NAME_COLLISION`. After seeding `listing/marker.txt` on disk, `cd listing; ls` returned that file and its correct size. The separately documented Linux wire-path behavior still applies to `put` with backslashes in its path. [Pinned Linux path observations](../../../docs/upstream-baseline.md#samba-fixture-and-observations)
 
@@ -254,7 +254,7 @@ bash tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server -
 
 ### Share name getter order and exact IPC registration
 
-The managed constructor at `87a5dc4` and Go `d07dc723` passed both loopback cases on Linux x64. Each case registered three shares backed by separate temporary directories with distinct marker files. The two outer getters returned `lookup-a` and `lookup-b` on their first reads, then `listed-a` and `listed-b` on later reads. Both servers mounted the first names and returned `STATUS_BAD_NETWORK_NAME` for the second names. Serving these requests left the getter count unchanged. [Managed fixture](../Program.cs) · [Go fixture](share_registration_test.go)
+The managed constructor at `87a5dc4` and Go `d07dc723` passed both loopback cases on Linux x64. Each case registered three shares backed by separate temporary directories with distinct marker files. The two outer getters returned `lookup-a` and `lookup-b` on their first reads, then `listed-a` and `listed-b` on later reads. Both servers mounted the first names and returned `STATUS_BAD_NETWORK_NAME` for the second names. Serving these requests left the getter count unchanged. [Managed fixture](../ServerTests.cs) · [Go fixture](share_registration_test.go)
 
 | Middle registration | Getter invocation order | Observed `IPC$` behavior |
 | --- | --- | --- |
@@ -349,7 +349,7 @@ On Linux x64, eight fresh loopback listeners per implementation compared the pub
 
 The table records the original positive-ceiling comparison. The current managed implementation honors the requested credits up to the configured ceiling and grants at least one on NEGOTIATE. The managed matrix varies both the ceiling and the requested amount. The Go replay retains the table's original expectations.
 
-Run `tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server` for the Go cases and `dotnet run --project tests/Smb.Server.Tests -c Release` for the managed cases. [Go fixture](negotiation_limits_test.go) · [Managed fixture](../Program.cs) · [Pinned Go constructor and credit accounting](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go)
+Run `tests/Smb.Server.Tests/compare-pinned-go.sh /path/to/pinned/go-smb-server` for the Go cases and `dotnet run --project tests/Smb.Server.Tests -c Release` for the managed cases. [Go fixture](negotiation_limits_test.go) · [Managed fixture](../ServerTests.cs) · [Pinned Go constructor and credit accounting](https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/server.go)
 
 ## Compound credit grants
 

@@ -13,83 +13,211 @@ using Smb.Wire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
-    internal static async Task RunAsync()
-    {
-        await RunScenarioAsync(token => TestCancelReadAsync(statusPending: false, token),
-            $"{nameof(TestCancelReadAsync)} without STATUS_PENDING");
-        await RunScenarioAsync(token => TestCancelReadAsync(statusPending: true, token),
-            $"{nameof(TestCancelReadAsync)} with STATUS_PENDING");
-        await RunScenarioAsync(TestSessionLogoffRetryAsync);
-        await RunScenarioAsync(TestLogoffCloseErrorAsync);
-        await RunScenarioAsync(TestShareReadFileReferenceAsync);
-        await RunScenarioAsync(TestWholeFileCloseContextAsync);
-        TestShareReadFileCapacity();
-        await RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);
-        await RunScenarioAsync(TestShareCleanupAsync);
-        await RunScenarioAsync(TestCancelDuringFlushAsync);
-        await RunScenarioAsync(TestShareEnumerationAsync);
-        await RunScenarioAsync(TestMountPathsAsync);
-        TestDfsReferralWire();
-        await RunScenarioAsync(TestDfsNamespaceAsync);
-        await RunScenarioAsync(TestUncDiscoveryAsync);
-        await RunScenarioAsync(TestExplicitUnmountAsync);
-        await RunScenarioAsync(TestShareOperationsAfterUnmountAsync);
-        await RunScenarioAsync(TestUnmountCancellationAndDisposalAsync);
-        await RunScenarioAsync(token => TestGrantedTransactWindowAsync(token, useNegotiatedFileOutputSizes: false),
-            nameof(TestGrantedTransactWindowAsync));
-        await RunScenarioAsync(token => TestGrantedTransactWindowAsync(token, useNegotiatedFileOutputSizes: true),
-            $"{nameof(TestGrantedTransactWindowAsync)} with negotiated output sizes");
-        await RunScenarioAsync(TestNegotiatedFileOutputBufferBoundsAsync);
-        await RunScenarioAsync(TestReadLinkResultAsync);
-        await RunScenarioAsync(TestWriteFileRetriesAsync);
-        await RunScenarioAsync(TestCanceledSequentialIoAsync);
-        await RunScenarioAsync(TestTransportEofAsync);
-        await RunScenarioAsync(TestWritePositionAsync);
-        await RunScenarioAsync(TestWriteStringRetriesAsync);
-        await RunScenarioAsync(TestFileIoResultsAsync);
-        await RunScenarioAsync(TestFileIoResultCancellationAndTransportAsync);
-        await RunScenarioAsync(TestFileReadAtTransportEndAsync);
-        await RunScenarioAsync(TestCopyResultsAsync);
-        await RunScenarioAsync(TestCrossConnectionCopyAsync);
-        await RunScenarioAsync(TestServerCopyDuringSeekAsync);
-        await RunScenarioAsync(TestSameHandleCopyAsync);
-        await RunScenarioAsync(TestDirectoryAdapterCopyDispatchAsync);
-        await RunScenarioAsync(TestCopyContextAsync);
-        await RunScenarioAsync(TestNegativeOffsetIoAsync);
-        await RunScenarioAsync(TestOffsetBoundaryIoAsync);
-        await RunScenarioAsync(TestOffsetBoundaryServerCopyAsync);
-        await RunScenarioAsync(TestSeekAndSyncAsync);
-        await RunScenarioAsync(TestFileCloseAsync);
-        await RunScenarioAsync(TestFileCloseDuringReadAsync);
-        await RunScenarioAsync(TestCloseBetweenIoChunksAsync);
-        await RunScenarioAsync(TestAbandonedFilesAsync);
-        await RunScenarioAsync(TestFileMetadataAfterCloseAsync);
-        await RunScenarioAsync(TestMetadataAndCopyWaitingForCreditAsync);
-        await RunScenarioAsync(TestDialTransportOwnershipAsync);
-        await RunScenarioAsync(TestDeadlinesAsync);
-        await RunScenarioAsync(TestCanceledClientOperationsAsync);
-        await RunScenarioAsync(TestFileTimesAsync);
-        await RunScenarioAsync(TestFileSystemInfoAsync);
-        await RunScenarioAsync(TestCreateSymbolicLinkAsync);
-        await RunScenarioAsync(TestPathOperationCancellationAsync);
-        await RunScenarioAsync(TestDirectoryEndAndGlobCancellationAsync);
-        await RunScenarioAsync(TestDirectoryBufferAsync);
-        await RunScenarioAsync(TestCloseBetweenDirectoryPagesAsync);
-        await RunScenarioAsync(TestDirFsGlobAsync);
-        await RunScenarioAsync(TestCreateDirectoryAllCancellationAsync);
-        await RunScenarioAsync(TestCreateDirectoryAllRecheckAsync);
-        await RunScenarioAsync(TestCreateDirectoryAllExistingFileAsync);
-        await RunScenarioAsync(TestMkdirCloseCancellationAsync);
-        await RunScenarioAsync(TestMetadataCloseContextAsync);
-        await RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
-        await RunScenarioAsync(TestFileErrorPredicatesAsync);
-        await RunScenarioAsync(TestRemoveAllTransportErrorAsync);
-        await RunScenarioAsync(TestRemoveAllCancellationAsync);
-        await RunScenarioAsync(TestRemoveChmodRetryAsync);
-        await RunScenarioAsync(TestRenameAndRemoveWireAsync);
-    }
+    [Fact]
+    public static Task SessionLogoffRetryAsync() => RunScenarioAsync(TestSessionLogoffRetryAsync);
+
+    [Fact]
+    public static Task LogoffCloseErrorAsync() => RunScenarioAsync(TestLogoffCloseErrorAsync);
+
+    [Fact]
+    public static Task ShareReadFileReferenceAsync() => RunScenarioAsync(TestShareReadFileReferenceAsync);
+
+    [Fact]
+    public static Task WholeFileCloseContextAsync() => RunScenarioAsync(TestWholeFileCloseContextAsync);
+
+    [Fact]
+    public static void ShareReadFileCapacity() => TestShareReadFileCapacity();
+
+    [Fact]
+    public static Task ShareReadFileLargeSizeHintAsync() => RunScenarioAsync(TestShareReadFileLargeSizeHintAsync);
+
+    [Fact]
+    public static Task ShareCleanupAsync() => RunScenarioAsync(TestShareCleanupAsync);
+
+    [Fact]
+    public static Task CancelDuringFlushAsync() => RunScenarioAsync(TestCancelDuringFlushAsync);
+
+    [Fact]
+    public static Task ShareEnumerationAsync() => RunScenarioAsync(TestShareEnumerationAsync);
+
+    [Fact]
+    public static Task MountPathsAsync() => RunScenarioAsync(TestMountPathsAsync);
+
+    [Fact]
+    public static void DfsReferralWire() => TestDfsReferralWire();
+
+    [Fact]
+    public static Task DfsNamespaceAsync() => RunScenarioAsync(TestDfsNamespaceAsync);
+
+    [Fact]
+    public static Task UncDiscoveryAsync() => RunScenarioAsync(TestUncDiscoveryAsync);
+
+    [Fact]
+    public static Task ExplicitUnmountAsync() => RunScenarioAsync(TestExplicitUnmountAsync);
+
+    [Fact]
+    public static Task ShareOperationsAfterUnmountAsync() => RunScenarioAsync(TestShareOperationsAfterUnmountAsync);
+
+    [Fact]
+    public static Task UnmountCancellationAndDisposalAsync() => RunScenarioAsync(TestUnmountCancellationAndDisposalAsync);
+
+    [Fact]
+    public static Task NegotiatedFileOutputBufferBoundsAsync() => RunScenarioAsync(TestNegotiatedFileOutputBufferBoundsAsync);
+
+    [Fact]
+    public static Task ReadLinkResultAsync() => RunScenarioAsync(TestReadLinkResultAsync);
+
+    [Fact]
+    public static Task WriteFileRetriesAsync() => RunScenarioAsync(TestWriteFileRetriesAsync);
+
+    [Fact]
+    public static Task CanceledSequentialIoAsync() => RunScenarioAsync(TestCanceledSequentialIoAsync);
+
+    [Fact]
+    public static Task TransportEofAsync() => RunScenarioAsync(TestTransportEofAsync);
+
+    [Fact]
+    public static Task WritePositionAsync() => RunScenarioAsync(TestWritePositionAsync);
+
+    [Fact]
+    public static Task WriteStringRetriesAsync() => RunScenarioAsync(TestWriteStringRetriesAsync);
+
+    [Fact]
+    public static Task FileIoResultsAsync() => RunScenarioAsync(TestFileIoResultsAsync);
+
+    [Fact]
+    public static Task FileIoResultCancellationAndTransportAsync() => RunScenarioAsync(TestFileIoResultCancellationAndTransportAsync);
+
+    [Fact]
+    public static Task FileReadAtTransportEndAsync() => RunScenarioAsync(TestFileReadAtTransportEndAsync);
+
+    [Fact]
+    public static Task CopyResultsAsync() => RunScenarioAsync(TestCopyResultsAsync);
+
+    [Fact]
+    public static Task CrossConnectionCopyAsync() => RunScenarioAsync(TestCrossConnectionCopyAsync);
+
+    [Fact]
+    public static Task ServerCopyDuringSeekAsync() => RunScenarioAsync(TestServerCopyDuringSeekAsync);
+
+    [Fact]
+    public static Task SameHandleCopyAsync() => RunScenarioAsync(TestSameHandleCopyAsync);
+
+    [Fact]
+    public static Task DirectoryAdapterCopyDispatchAsync() => RunScenarioAsync(TestDirectoryAdapterCopyDispatchAsync);
+
+    [Fact]
+    public static Task CopyContextAsync() => RunScenarioAsync(TestCopyContextAsync);
+
+    [Fact]
+    public static Task NegativeOffsetIoAsync() => RunScenarioAsync(TestNegativeOffsetIoAsync);
+
+    [Fact]
+    public static Task OffsetBoundaryIoAsync() => RunScenarioAsync(TestOffsetBoundaryIoAsync);
+
+    [Fact]
+    public static Task OffsetBoundaryServerCopyAsync() => RunScenarioAsync(TestOffsetBoundaryServerCopyAsync);
+
+    [Fact]
+    public static Task SeekAndSyncAsync() => RunScenarioAsync(TestSeekAndSyncAsync);
+
+    [Fact]
+    public static Task FileCloseAsync() => RunScenarioAsync(TestFileCloseAsync);
+
+    [Fact]
+    public static Task FileCloseDuringReadAsync() => RunScenarioAsync(TestFileCloseDuringReadAsync);
+
+    [Fact]
+    public static Task CloseBetweenIoChunksAsync() => RunScenarioAsync(TestCloseBetweenIoChunksAsync);
+
+    [Fact]
+    public static Task AbandonedFilesAsync() => RunScenarioAsync(TestAbandonedFilesAsync);
+
+    [Fact]
+    public static Task FileMetadataAfterCloseAsync() => RunScenarioAsync(TestFileMetadataAfterCloseAsync);
+
+    [Fact]
+    public static Task MetadataAndCopyWaitingForCreditAsync() => RunScenarioAsync(TestMetadataAndCopyWaitingForCreditAsync);
+
+    [Fact]
+    public static Task DialTransportOwnershipAsync() => RunScenarioAsync(TestDialTransportOwnershipAsync);
+
+    [Fact]
+    public static Task DeadlinesAsync() => RunScenarioAsync(TestDeadlinesAsync);
+
+    [Fact]
+    public static Task CanceledClientOperationsAsync() => RunScenarioAsync(TestCanceledClientOperationsAsync);
+
+    [Fact]
+    public static Task FileTimesAsync() => RunScenarioAsync(TestFileTimesAsync);
+
+    [Fact]
+    public static Task FileSystemInfoAsync() => RunScenarioAsync(TestFileSystemInfoAsync);
+
+    [Fact]
+    public static Task CreateSymbolicLinkAsync() => RunScenarioAsync(TestCreateSymbolicLinkAsync);
+
+    [Fact]
+    public static Task PathOperationCancellationAsync() => RunScenarioAsync(TestPathOperationCancellationAsync);
+
+    [Fact]
+    public static Task DirectoryEndAndGlobCancellationAsync() => RunScenarioAsync(TestDirectoryEndAndGlobCancellationAsync);
+
+    [Fact]
+    public static Task DirectoryBufferAsync() => RunScenarioAsync(TestDirectoryBufferAsync);
+
+    [Fact]
+    public static Task CloseBetweenDirectoryPagesAsync() => RunScenarioAsync(TestCloseBetweenDirectoryPagesAsync);
+
+    [Fact]
+    public static Task DirFsGlobAsync() => RunScenarioAsync(TestDirFsGlobAsync);
+
+    [Fact]
+    public static Task CreateDirectoryAllCancellationAsync() => RunScenarioAsync(TestCreateDirectoryAllCancellationAsync);
+
+    [Fact]
+    public static Task CreateDirectoryAllRecheckAsync() => RunScenarioAsync(TestCreateDirectoryAllRecheckAsync);
+
+    [Fact]
+    public static Task CreateDirectoryAllExistingFileAsync() => RunScenarioAsync(TestCreateDirectoryAllExistingFileAsync);
+
+    [Fact]
+    public static Task MkdirCloseCancellationAsync() => RunScenarioAsync(TestMkdirCloseCancellationAsync);
+
+    [Fact]
+    public static Task MetadataCloseContextAsync() => RunScenarioAsync(TestMetadataCloseContextAsync);
+
+    [Fact]
+    public static Task RemoveAllAtEndOfDirectoryAsync() => RunScenarioAsync(TestRemoveAllAtEndOfDirectoryAsync);
+
+    [Fact]
+    public static Task FileErrorPredicatesAsync() => RunScenarioAsync(TestFileErrorPredicatesAsync);
+
+    [Fact]
+    public static Task RemoveAllTransportErrorAsync() => RunScenarioAsync(TestRemoveAllTransportErrorAsync);
+
+    [Fact]
+    public static Task RemoveAllCancellationAsync() => RunScenarioAsync(TestRemoveAllCancellationAsync);
+
+    [Fact]
+    public static Task RemoveChmodRetryAsync() => RunScenarioAsync(TestRemoveChmodRetryAsync);
+
+    [Fact]
+    public static Task RenameAndRemoveWireAsync() => RunScenarioAsync(TestRenameAndRemoveWireAsync);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static Task CancelReadAsync(bool statusPending) =>
+        RunScenarioAsync(token => TestCancelReadAsync(statusPending, token));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public static Task GrantedTransactWindowAsync(bool useNegotiatedFileOutputSizes) =>
+        RunScenarioAsync(token => TestGrantedTransactWindowAsync(token, useNegotiatedFileOutputSizes));
 
     private static async Task RunScenarioAsync(Func<CancellationToken, Task> scenario,
         [CallerArgumentExpression(nameof(scenario))] string name = "")

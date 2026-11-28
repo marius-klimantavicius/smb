@@ -3,7 +3,7 @@ using System.Text.Json;
 using Smb.Kerberos;
 using CredentialCache = Smb.Kerberos.CredentialCache;
 
-internal static class CredentialCacheIdentityTests
+public static class CredentialCacheIdentityTests
 {
     // The Go snapshots of ccache.hex were generated in UTC. Its four FILE times decode in the local zone.
     internal static string LocalizeCacheFixtureTimes(string expected)
@@ -20,7 +20,8 @@ internal static class CredentialCacheIdentityTests
         return expected;
     }
 
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedFileCacheIdentity()
     {
         var fixture = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "ccache-identity.txt"));
         var cache = CredentialCache.Decode(Convert.FromHexString(fixture[0]));

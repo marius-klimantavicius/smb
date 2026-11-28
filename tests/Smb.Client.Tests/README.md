@@ -5,7 +5,7 @@ The internal package accounting includes a NuGet-only consumer that runs the pin
 Run the offline checks with the .NET 10 SDK.
 
 ```sh
-dotnet run --project tests/Smb.Client.Tests
+dotnet test tests/Smb.Client.Tests
 ```
 
 The loopback checks exercise cancellation with one credit, including requests that receive an interim credit grant. They verify remote handle cleanup after cancellation, QUERY_DIRECTORY paging as grants change, and QUERY_INFO and IOCTL output windows with small grants. The clean EOF case distinguishes an SMB end-of-file response from closure of the transport.
@@ -16,7 +16,7 @@ Run `python3 tests/Smb.Client.Tests/Reference/run-error-messages.py` to compare 
 
 ## Path helpers
 
-The public byte separator predicate matches go-smb2 v1.1.0 on all 256 inputs. A separate NuGet consumer also inferred the delegate type for the existing character predicate. The path comparison covered all three-part combinations of 17 components with normalization enabled and disabled (9,826 rows). The components included the empty string, dots, both slash styles, a drive prefix, a range, wildcards, Unicode, a newline and a null character. Go and C# agreed on base, directory, normalized path and pattern, split components, simplified pattern, validation, and the result or error of matching against `name`. [Managed path checks](Program.cs) · [Matcher boundary checks](HelperTests.cs)
+The public byte separator predicate matches go-smb2 v1.1.0 on all 256 inputs. A separate NuGet consumer also inferred the delegate type for the existing character predicate. The path comparison covered all three-part combinations of 17 components with normalization enabled and disabled (9,826 rows). The components included the empty string, dots, both slash styles, a drive prefix, a range, wildcards, Unicode, a newline and a null character. Go and C# agreed on base, directory, normalized path and pattern, split components, simplified pattern, validation, and the result or error of matching against `name`. [Managed path checks](ClientTests.cs) · [Matcher boundary checks](HelperTests.cs)
 
 Four short text matches on Linux x64 with optimized .NET 10 Release code allocated zero bytes per call, down from 64–168 bytes at `afec665`. Across five paired runs on one CPU, the normalized pattern `./dir/?.csv` went from 60 to 47 ns per call. The Greek character-class case went from 68 to 72 ns. A 641-character pattern continued to allocate 1,344 bytes per call. The matcher uses a bounded stack buffer for each input of up to 128 UTF-16 code units. [Matcher](../../src/Smb.Client/SmbPath.Match.cs)
 
@@ -61,7 +61,7 @@ GOTOOLCHAIN=go1.26.0 go test -race -count=20 ./cmd/dial-ownership
 
 ## Dialer reconfiguration
 
-Both clients reused one dialer across four independently authenticated connections. The first configuration offered SMB 2.1, required signing, and used the default credit balance of 128. The second offered SMB 2.0.2, enabled signing, used a credit balance of seven, and authenticated a different account. The supplied GUID's 16 bytes were identical on two connections. The two dials with an empty GUID setting sent distinct generated GUIDs and left that setting empty. The scripted peers verified signed LOGOFF requests and returned signed replies. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs)
+Both clients reused one dialer across four independently authenticated connections. The first configuration offered SMB 2.1, required signing, and used the default credit balance of 128. The second offered SMB 2.0.2, enabled signing, used a credit balance of seven, and authenticated a different account. The supplied GUID's 16 bytes were identical on two connections. The two dials with an empty GUID setting sent distinct generated GUIDs and left that setting empty. The scripted peers verified signed LOGOFF requests and returned signed replies. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/ClientConsumerTests.cs)
 
 The managed consumer edits the settings while a NEGOTIATE reply is outstanding, verifies the active dial uses its original settings, and checks rejection of a corrupted SESSION_SETUP signature.
 
@@ -116,11 +116,11 @@ GOTOOLCHAIN=go1.22.2 GOWORK=off go test -mod=readonly ./cmd/dialer-reconfigurati
 
 TREE_CONNECT, TREE_DISCONNECT, LOGOFF, and file CLOSE send a credit charge of one and advance the message ID by one without borrowing from the available balance. Their replies still add credits up to the configured maximum and carry any request shortfall into the next credit request. CREATE, READ, WRITE, and other file operations that borrow a credit can wait for a grant. A multi-credit operation uses the available loan to size its request, and the managed client caps I/O at the negotiated limits and 1 MiB. [Pinned tree operations](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/tree_conn.go#L21-L77) · [Pinned LOGOFF](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/session.go#L270-L284) · [Pinned CLOSE](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/client.go#L1050-L1077) · [Loan and grant accounting](https://github.com/hirochachacha/go-smb2/blob/82da9adcf15307deb147fbe4a0732d0e0b657e2c/credit.go#L28-L76)
 
-The signed SMB 2.1 fixture caps the balance at one. The first TREE_CONNECT grants zero, so CREATE must use the existing credit. CREATE then grants zero and exhausts the balance. A subsequent CREATE waits and can be canceled without sending a frame or taking a message ID. CLOSE, TREE_DISCONNECT, and the next TREE_CONNECT all proceed with the empty balance. The second TREE_CONNECT grants one credit, which allows another CREATE. The balance is empty again for the second CLOSE, TREE_DISCONNECT, and LOGOFF. Both clients send message IDs 3 through 11, each with a charge of one. Their credit requests are `1, 2, 3, 4, 5, 5, 6, 7, 8`. On the managed `d48e5bd` base, the first CREATE stalled waiting for a grant. [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs) · [Go fixture](Reference/dialer-reconfiguration_test.go)
+The signed SMB 2.1 fixture caps the balance at one. The first TREE_CONNECT grants zero, so CREATE must use the existing credit. CREATE then grants zero and exhausts the balance. A subsequent CREATE waits and can be canceled without sending a frame or taking a message ID. CLOSE, TREE_DISCONNECT, and the next TREE_CONNECT all proceed with the empty balance. The second TREE_CONNECT grants one credit, which allows another CREATE. The balance is empty again for the second CLOSE, TREE_DISCONNECT, and LOGOFF. Both clients send message IDs 3 through 11, each with a charge of one. Their credit requests are `1, 2, 3, 4, 5, 5, 6, 7, 8`. On the managed `d48e5bd` base, the first CREATE stalled waiting for a grant. [Managed consumer](../Smb.Client.Consumer.Tests/ClientConsumerTests.cs) · [Go fixture](Reference/dialer-reconfiguration_test.go)
 
 ### Credits for pending replies and file errors
 
-Two signed SMB 2.1 traces use a maximum local balance of two and advertise large MTU support. Both begin with TREE_CONNECT requesting one credit and receiving zero, followed by CREATE requesting two and receiving two. The peers check signatures, message IDs, credit requests, charges, file handles and I/O lengths through the public APIs. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/Program.cs)
+Two signed SMB 2.1 traces use a maximum local balance of two and advertise large MTU support. Both begin with TREE_CONNECT requesting one credit and receiving zero, followed by CREATE requesting two and receiving two. The peers check signatures, message IDs, credit requests, charges, file handles and I/O lengths through the public APIs. [Go fixture](Reference/dialer-reconfiguration_test.go) · [Managed consumer](../Smb.Client.Consumer.Tests/ClientConsumerTests.cs)
 
 | Trace | Operation | Message ID | Charge | Request | Reply grants |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -177,7 +177,7 @@ Samba 4.22.10 can create and read reparse data for symbolic links. The Samba pro
 
 ## Standalone client scenario coverage
 
-Samba 4.22.10 ran all 35 named Go cases successfully at the default balance. The managed Samba profile passed from SMB 2.0.2 through 3.1.1. The managed client also passed its SMB 3.0 profiles against the pinned Go server and the managed disk host. [Managed interop entry point](Program.cs) · [Go suite inventory](Reference/reference-suite.json)
+Samba 4.22.10 ran all 35 named Go cases successfully at the default balance. The managed Samba profile passed from SMB 2.0.2 through 3.1.1. The managed client also passed its SMB 3.0 profiles against the pinned Go server and the managed disk host. [Managed interop entry point](ClientTests.cs) · [Go suite inventory](Reference/reference-suite.json)
 
 The authenticated example workflow compares the pinned Go and packaged .NET clients against both hosts and Samba across five dialects. It records the first failed stage, byte validation, cleanup, and applicable signing and encryption policies for each pairing. [Per-dialect comparison and runner](Reference/dialect-matrix.md)
 
@@ -206,7 +206,7 @@ To reproduce the comparison on Linux, run the command below from the repository 
 python3 tests/Smb.Client.Tests/Reference/run-glob-reference.py kernel-cifs-samba:4.19.5
 ```
 
-The eight offline root cases map to `SmbPath` and mount parsing (`TestBase`, `TestDir`, `TestValidateMountPath`, `TestSimplifyPattern`, `TestMatch`), the partial-stream copy fixtures (`TestCopyBufferPartialRead`), and the separately maintained crypto suites (`TestSign`, `TestKDF`). The remaining 13 named cases run in the Go internal crypto, NTLM and SPNEGO packages. [Managed path and packet checks](Program.cs) · [Glob and RPC checks](HelperTests.cs) · [Copy checks](CopyResultTests.cs) · [Cancellation checks](DeadlineTests.cs)
+The eight offline root cases map to `SmbPath` and mount parsing (`TestBase`, `TestDir`, `TestValidateMountPath`, `TestSimplifyPattern`, `TestMatch`), the partial-stream copy fixtures (`TestCopyBufferPartialRead`), and the separately maintained crypto suites (`TestSign`, `TestKDF`). The remaining 13 named cases run in the Go internal crypto, NTLM and SPNEGO packages. [Managed path and packet checks](ClientTests.cs) · [Glob and RPC checks](HelperTests.cs) · [Copy checks](CopyResultTests.cs) · [Cancellation checks](DeadlineTests.cs)
 
 ### Nil and empty glob results
 
@@ -357,7 +357,7 @@ GOTOOLCHAIN=go1.26.0 go run ./cmd/client-constants csharp > "$port_root/src/Smb.
 
 `Reference/read-file.tsv` records READ offsets, lengths, and credit charges from `Share.ReadFile` running against a scripted SMB 2.1 peer. Both peers verify synthetic NTLM credentials and check that the client opens the existing file for reading. The managed loopback test replays the peer replies and compares requests, return values, and the hash of returned bytes, including partial data on errors.
 
-The public result comparison exercises five outcomes through each of `Share.ReadFile` and rooted `DirFS.ReadFile`. It checks a failed open, empty EOF, immediate read denial, denial partway through the first logical window, and denial in a later window followed by a failed CLOSE. Only the last case returns a three-byte prefix. The [managed consumer](../Smb.Client.Consumer.Tests/Program.cs) checks the corresponding data, operation, normalized path, status and wire requests, and exercises canceled share and per-call tokens. Run it with `dotnet run --project tests/Smb.Client.Consumer.Tests -c Release`. The [packaging verifier](../packaging/verify.py) also reads a four-byte file through the packaged share and checks the missing-file result through DirFS after deletion.
+The public result comparison exercises five outcomes through each of `Share.ReadFile` and rooted `DirFS.ReadFile`. It checks a failed open, empty EOF, immediate read denial, denial partway through the first logical window, and denial in a later window followed by a failed CLOSE. Only the last case returns a three-byte prefix. The [managed consumer](../Smb.Client.Consumer.Tests/ClientConsumerTests.cs) checks the corresponding data, operation, normalized path, status and wire requests, and exercises canceled share and per-call tokens. Run it with `dotnet run --project tests/Smb.Client.Consumer.Tests -c Release`. The [packaging verifier](../packaging/verify.py) also reads a four-byte file through the packaged share and checks the missing-file result through DirFS after deletion.
 
 Run the Go comparisons from a disposable copy of the pinned go-smb2 v1.1.0 module.
 

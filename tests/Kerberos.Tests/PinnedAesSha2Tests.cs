@@ -1,8 +1,9 @@
 using Smb.Kerberos;
 
-internal static partial class PinnedCryptoTests
+public static partial class PinnedCryptoTests
 {
-    private static void AesSha2Vectors()
+    [Fact]
+    public static void AesSha2Vectors()
     {
         CheckAesSha2(EncryptionType.Aes128CtsHmacSha256,
             baseKey: "3705d96080c17728a0e800eab6e0d23c",
@@ -41,6 +42,44 @@ internal static partial class PinnedCryptoTests
             ("000102030405060708090a0b0c0d0e0f1011121314", "763e65367e864f02f55153c7e3b58af1",
                 "40013e2df58e8751957d2878bcd2d6fe101ccfd556cb1eae79db3c3ee86429f2b2a602ac86", "fef6ecb647d6295fae077a1feb517508d2c16b4192e01f62"),
         ]);
+    }
+
+    [Fact]
+    public static void Rfc8009StandaloneInputs()
+    {
+        const string name = "RFC 8009 standalone inputs";
+        IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha256);
+        var baseKey = Convert.FromHexString("3705d96080c17728a0e800eab6e0d23c");
+        Bytes(name, "65-bit KDF", "f6ec194eaf8e9725", KerberosCryptography.Sha2KdfBits(
+            profile, baseKey, "prf"u8, "test"u8, 65));
+        Bytes(name, "zero-bit KDF", [], KerberosCryptography.Sha2KdfBits(profile, baseKey, [], [], 0));
+        Bytes(name, "pinned DeriveRandom length", "86bfb3b9", profile.DeriveRandom(baseKey, "test"u8));
+
+        var key = "fixture"u8;
+        ReadOnlySpan<byte> body = [1, 2, 3];
+        Bytes(name, "caller IV", "19cf1c1c34fa1c7eeeae4ea14a56b6e4",
+            KerberosCryptography.GetIntegrityHash(profile, key, [4, 5], body, 0));
+        var tag = Convert.FromHexString("31c5e6eab8a443d02baf28c7796b0e7d");
+        Equal(name, "short body and key", true,
+            KerberosCryptography.VerifyRfc8009Integrity(profile, key, [.. body, .. tag], 0));
+        Equal(name, "tampered body", false,
+            KerberosCryptography.VerifyRfc8009Integrity(profile, key, [2, 2, 3, .. tag], 0));
+        tag = Convert.FromHexString("c8ec549a5395580f2cf0666b92f51585");
+        Equal(name, "empty body", true, KerberosCryptography.VerifyRfc8009Integrity(profile, key, tag, 0));
+        Equal(name, "truncated tag", false,
+            KerberosCryptography.VerifyRfc8009Integrity(profile, key, tag.AsSpan(1), 0));
+
+        Equal(name, "parse high bit", true,
+            KerberosCryptography.TryParseSha2IterationParameters("80000000", out var iterations));
+        Equal(name, "high-bit value", 0x80000000u, iterations);
+        Equal(name, "parse zero", true, KerberosCryptography.TryParseSha2IterationParameters("00000000", out iterations));
+        Equal(name, "zero value", 0u, iterations);
+        foreach (var malformed in new[] { "", "0000000", "0000000000", "0000000x" })
+        {
+            Equal(name, "parse malformed", false,
+                KerberosCryptography.TryParseSha2IterationParameters(malformed, out iterations));
+            Equal(name, "fallback value", 32768u, iterations);
+        }
     }
 
     private static void CheckAesSha2(EncryptionType type, string baseKey, string checksumKey, string encryptionKey,
@@ -102,43 +141,6 @@ internal static partial class PinnedCryptoTests
             var (_, actual) = KerberosCryptography.EncryptMessage(profile, message, key.Value, usage, confounder);
             Bytes(row, "integrity HMAC", test.Mac, actual.AsSpan(encrypted.Length));
             Bytes(row, "ciphertext", ciphertext, actual);
-        }
-    }
-
-    private static void Rfc8009StandaloneInputs()
-    {
-        const string name = "RFC 8009 standalone inputs";
-        IEncryptionType profile = KerberosCryptography.GetProfile(EncryptionType.Aes128CtsHmacSha256);
-        var baseKey = Convert.FromHexString("3705d96080c17728a0e800eab6e0d23c");
-        Bytes(name, "65-bit KDF", "f6ec194eaf8e9725", KerberosCryptography.Sha2KdfBits(
-            profile, baseKey, "prf"u8, "test"u8, 65));
-        Bytes(name, "zero-bit KDF", [], KerberosCryptography.Sha2KdfBits(profile, baseKey, [], [], 0));
-        Bytes(name, "pinned DeriveRandom length", "86bfb3b9", profile.DeriveRandom(baseKey, "test"u8));
-
-        var key = "fixture"u8;
-        ReadOnlySpan<byte> body = [1, 2, 3];
-        Bytes(name, "caller IV", "19cf1c1c34fa1c7eeeae4ea14a56b6e4",
-            KerberosCryptography.GetIntegrityHash(profile, key, [4, 5], body, 0));
-        var tag = Convert.FromHexString("31c5e6eab8a443d02baf28c7796b0e7d");
-        Equal(name, "short body and key", true,
-            KerberosCryptography.VerifyRfc8009Integrity(profile, key, [.. body, .. tag], 0));
-        Equal(name, "tampered body", false,
-            KerberosCryptography.VerifyRfc8009Integrity(profile, key, [2, 2, 3, .. tag], 0));
-        tag = Convert.FromHexString("c8ec549a5395580f2cf0666b92f51585");
-        Equal(name, "empty body", true, KerberosCryptography.VerifyRfc8009Integrity(profile, key, tag, 0));
-        Equal(name, "truncated tag", false,
-            KerberosCryptography.VerifyRfc8009Integrity(profile, key, tag.AsSpan(1), 0));
-
-        Equal(name, "parse high bit", true,
-            KerberosCryptography.TryParseSha2IterationParameters("80000000", out var iterations));
-        Equal(name, "high-bit value", 0x80000000u, iterations);
-        Equal(name, "parse zero", true, KerberosCryptography.TryParseSha2IterationParameters("00000000", out iterations));
-        Equal(name, "zero value", 0u, iterations);
-        foreach (var malformed in new[] { "", "0000000", "0000000000", "0000000x" })
-        {
-            Equal(name, "parse malformed", false,
-                KerberosCryptography.TryParseSha2IterationParameters(malformed, out iterations));
-            Equal(name, "fallback value", 32768u, iterations);
         }
     }
 }

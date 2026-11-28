@@ -4,14 +4,15 @@ using System.Net.Sockets;
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
 
-internal static class PasswordChangeRejectionTests
+public static class PasswordChangeRejectionTests
 {
     private const string Realm = "KPASSWD.TEST";
     private const string Username = "alice";
     private const string Password = "synthetic-original-password";
     private const EncryptionType Enctype = EncryptionType.Aes128CtsHmacSha1;
 
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task RejectsInvalidPasswordChangeRepliesAsync()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var server = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));

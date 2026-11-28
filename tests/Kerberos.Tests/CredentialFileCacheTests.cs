@@ -2,15 +2,18 @@ using System.Runtime.CompilerServices;
 using Smb.Kerberos;
 using CredentialCache = Smb.Kerberos.CredentialCache;
 
-internal static class CredentialFileCacheTests
+public static class CredentialFileCacheTests
 {
     private const string Realm = "TEST.GOKRB5";
     private const string User = "testuser1";
     private static readonly PrincipalName Tgt = new PrincipalName(PrincipalNameType.ServiceInstance, ["krbtgt", Realm]);
     private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.Principal, ["HTTP", "host.test.gokrb5"]);
 
-    internal static void Run(CredentialCache cache, byte[] zeroGob)
+    [Fact]
+    public static void DecodesFileCacheAndZeroIdentityFixtures()
     {
+        var cache = KerberosTestFixtures.Cache();
+        var zeroGob = KerberosTestFixtures.Hex("credential-zero-gob");
         Check(cache.Version == 4 && cache.Header.Count == 1);
         Check(cache.Header[0].Type == 1 && cache.Header[0].Value.AsSpan().SequenceEqual(
             new byte[] { 0, 0, 0, 6, 0, 0, 0, 0 }));

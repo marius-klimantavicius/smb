@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class PacReferenceTests
+public static class PacReferenceTests
 {
     private const string TestDomain = "S-1-5-21-3167651404-3865080224-2280184895";
     private const string MicrosoftDomain = "S-1-5-21-397955417-626881126-188441444";
@@ -10,16 +10,20 @@ internal static class PacReferenceTests
     private const string ResourceDomain = "S-1-5-21-3062750306-1230139592-1973306805";
     private const uint ResourceGroup = 536870919;
 
-    internal static void Run(Func<string, byte[]> fixture, EncryptionKey serviceKey)
+    [Fact]
+    public static void MatchesPinnedPacFixtures()
     {
+        var keytab = Keytab.Decode(KerberosTestFixtures.Hex("pac-keytab"));
+        var (serviceKey, _) = keytab.GetEncryptionKey(PrincipalName.Parse("sysHTTP").Name, "TEST.GOKRB5", 2,
+            EncryptionType.Aes256CtsHmacSha1);
         CheckDataFixtures();
         CheckDecodeBounds();
         CheckCredentialsInfo();
-        var encoded = fixture("pac");
+        var encoded = KerberosTestFixtures.Hex("pac");
         var pac = DecodeSnapshot("pac", encoded);
         CheckBufferDirectory(pac, encoded);
 
-        var expectedChecksumInput = fixture("pac-checksum-input");
+        var expectedChecksumInput = KerberosTestFixtures.Hex("pac-checksum-input");
         var (verified, checksumInput) = pac.VerifyWithChecksumInput(serviceKey);
         Equal(true, checksumInput.Span.SequenceEqual(expectedChecksumInput));
         var (_, repeatedInput) = pac.VerifyWithChecksumInput(serviceKey);
@@ -27,7 +31,7 @@ internal static class PacReferenceTests
         Equal(false, checksumInput.Equals(repeatedInput));
         Equal<PacCredentialsInfo?>(null, pac.CredentialsInfo);
         CheckData("pac after verification", pac, encoded);
-        var authorization = AuthorizationData.Decode(fixture("pac-authorization-data"));
+        var authorization = AuthorizationData.Decode(KerberosTestFixtures.Hex("pac-authorization-data"));
         var wrapper = authorization.Single();
         Equal(KerberosIana.AuthorizationDataType.ADIfRelevant, wrapper.Type);
         var embedded = AuthorizationData.Decode(wrapper.Data).Single();
@@ -46,12 +50,12 @@ internal static class PacReferenceTests
             throw new InvalidOperationException("PAC lookup returned unexpected logon information.");
 
         CheckClientMetadata(pac, verified);
-        CheckValidationInfo(fixture, pac.Buffers.Single(buffer => buffer.Type == 1).Data.Span, verified);
+        CheckValidationInfo(pac.Buffers.Single(buffer => buffer.Type == 1).Data.Span, verified);
         CheckReservedMetadata(pac, verified.Logon);
         CheckUserFlagIndices(verified.Logon.UserFlags);
         CheckSignatures(pac);
         CheckVerificationFailures(encoded, serviceKey);
-        CheckClaims(fixture);
+        CheckClaims();
     }
 
     private static void CheckDataFixtures()
@@ -228,9 +232,9 @@ internal static class PacReferenceTests
             KerberosPac.DecodeUpnDnsInfo(oddUpn));
     }
 
-    private static void CheckValidationInfo(Func<string, byte[]> fixture, ReadOnlySpan<byte> testLogon, VerifiedKerberosPac verified)
+    private static void CheckValidationInfo(ReadOnlySpan<byte> testLogon, VerifiedKerberosPac verified)
     {
-        var microsoftLogon = fixture("pac-logon-ms");
+        var microsoftLogon = KerberosTestFixtures.Hex("pac-logon-ms");
         CheckFixtureSessionKey(microsoftLogon, "Microsoft");
         var microsoft = KerberosPac.DecodeLogonInfo(microsoftLogon);
         AssertLogon(microsoft, new PacLogonInfo(
@@ -252,7 +256,7 @@ internal static class PacReferenceTests
             .Select(rid => $"{TestDomain}-{rid}")))
             throw new InvalidOperationException("Unexpected verified PAC group SIDs.");
 
-        var trustLogon = fixture("pac-logon-trust");
+        var trustLogon = KerberosTestFixtures.Hex("pac-logon-trust");
         CheckFixtureSessionKey(trustLogon, "domain trust");
         var trust = KerberosPac.DecodeLogonInfo(trustLogon);
         AssertLogon(trust, new PacLogonInfo(
@@ -391,7 +395,7 @@ internal static class PacReferenceTests
         }
     }
 
-    private static void CheckClaims(Func<string, byte[]> fixture)
+    private static void CheckClaims()
     {
         var str = new PacClaim("ad://ext/sAMAccountName:88d5d9085ea5c0c0", PacClaimType.String, ["testuser1"]);
         var integer = new PacClaim("ad://ext/msDS-SupportedE:88d5dea8f1af5f19", PacClaimType.Int64, [28L]);
@@ -405,7 +409,7 @@ internal static class PacReferenceTests
 
         void Check(string name, params PacClaim[] expected)
         {
-            var claims = KerberosPac.DecodeClaims(fixture(name));
+            var claims = KerberosPac.DecodeClaims(KerberosTestFixtures.Hex(name));
             Equal(PacClaimsCompression.None, claims.Compression);
             var ad = claims.Sources.Single();
             Equal((ushort)1, ad.Type);

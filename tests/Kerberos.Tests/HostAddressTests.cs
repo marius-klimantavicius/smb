@@ -3,9 +3,10 @@ using System.Net;
 using System.Text.Json;
 using Smb.Kerberos;
 
-internal static class HostAddressTests
+public static class HostAddressTests
 {
-    public static void Run()
+    [Fact]
+    public static void MatchesPinnedHostAddresses()
     {
         var expected = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "host-addresses.txt")))

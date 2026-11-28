@@ -4,11 +4,12 @@ using System.Text;
 using System.Text.Json;
 using Smb.Kerberos;
 
-internal static class ConfigurationInputTests
+public static class ConfigurationInputTests
 {
     private const string LegacyWarning = "v4 configurations are not supported";
 
-    internal static void Run()
+    [Fact]
+    public static void ParsesConfigurationInputs()
     {
         CheckKeyCasing();
         var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-sections.conf"))

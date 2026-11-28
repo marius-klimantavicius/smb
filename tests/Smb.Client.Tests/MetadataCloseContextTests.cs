@@ -2,7 +2,7 @@ using Smb.Client;
 using Smb.Wire;
 using static Smb.Wire.WireConstants;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
     private static async Task TestMetadataCloseContextAsync(CancellationToken guard)
     {

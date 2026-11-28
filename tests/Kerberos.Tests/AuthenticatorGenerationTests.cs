@@ -2,11 +2,12 @@ using System.Globalization;
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
 
-internal static class AuthenticatorGenerationTests
+public static class AuthenticatorGenerationTests
 {
     private const long MaxSequence = 0x3fffffff;
 
-    internal static void Run()
+    [Fact]
+    public static void ConstructsAndEncodesAuthenticators()
     {
         var time = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var principal = new PrincipalName(PrincipalNameType.Principal, "synthetic/user");

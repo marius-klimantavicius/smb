@@ -1,9 +1,10 @@
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class KeytabJsonTests
+public static class KeytabJsonTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedKeytabJson()
     {
         var keytab = new Keytab();
         AssertJson("empty", keytab.ToJson());

@@ -10,7 +10,7 @@ contender unlocks status=0x00000000
 SMB 0x0302 readback matched after unlock
 ```
 
-The loopback observer recorded security mode `0x0003` in each NEGOTIATE direction, NTLMSSP messages 1 through 3, and signed SESSION_SETUP success. The four LOCK requests were signed, as were the three success replies and the `STATUS_LOCK_NOT_GRANTED` reply. Both CLOSE exchanges and the final READ also carried signatures. The managed test suite separately verifies the LOCK reply signatures and bodies using its NTLMv2 session key. [Wire observer](observe.py) · [Managed NTLMv2 fixture](../../../tests/Smb.Server.Tests/Program.cs)
+The loopback observer recorded security mode `0x0003` in each NEGOTIATE direction, NTLMSSP messages 1 through 3, and signed SESSION_SETUP success. The four LOCK requests were signed, as were the three success replies and the `STATUS_LOCK_NOT_GRANTED` reply. Both CLOSE exchanges and the final READ also carried signatures. The managed test suite separately verifies the LOCK reply signatures and bodies using its NTLMv2 session key. [Wire observer](observe.py) · [Managed NTLMv2 fixture](../../../tests/Smb.Server.Tests/ServerTests.cs#L680)
 
 The .NET SDK 10.0.114 Release solution build completed with zero warnings and errors. All 12 default managed test executables and the full server replay against Go 1.26.0 at `d07dc723a2926177b4bc20c806d95cb2c3b1c70a` passed. The replay checks standard multi-element acquisition and unlock, batch rollback, release on CLOSE, and separate-tree and session behavior using disposable shares. [Pinned and managed expectations](../../../tests/Smb.Server.Tests/Reference/README.md#locking-and-oplocks)
 

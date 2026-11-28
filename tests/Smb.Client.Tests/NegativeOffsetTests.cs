@@ -1,6 +1,6 @@
 using Smb.Client;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
     private static async Task TestNegativeOffsetIoAsync(CancellationToken token)
     {

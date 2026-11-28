@@ -33,7 +33,7 @@ source = pathlib.Path(sys.argv[1]).read_text()
 keytab = re.search(r'\bKEYTAB_TESTUSER1_TEST_GOKRB5\s*=\s*"([0-9a-fA-F]+)"', source)[1]
 pathlib.Path(sys.argv[2]).write_bytes(bytes.fromhex(keytab))
 PY
-dotnet build tests/Kerberos.Tests --configuration Release --output "$work/managed" -p:UseAppHost=false
+dotnet build tests/Kerberos.Tests --configuration Release --output "$work/managed"
 
 docker network create --internal "$network" >/dev/null
 docker run -d --name "$kdc" --network "$network" \
@@ -67,7 +67,8 @@ grep -q '^DNS A kdc\.test\.gokrb5\.' /tmp/dns.log
 cat /tmp/dns.log
 : > /tmp/dns.log
 echo "Managed client"
-KERBEROS_TEST_CLIENT_DNS_KEYTAB=/fixture/client.keytab dotnet /fixture/managed/Kerberos.Tests.dll
+KERBEROS_TEST_CLIENT_DNS_KEYTAB=/fixture/client.keytab dotnet /fixture/managed/Kerberos.Tests.dll \
+    -method KerberosLiveTests.DiscoversKdcUsingSystemDnsAsync -failSkips
 grep -q '^DNS SRV _kerberos\._udp\.test\.gokrb5\.' /tmp/dns.log
 grep -q '^DNS A kdc\.test\.gokrb5\.' /tmp/dns.log
 SH

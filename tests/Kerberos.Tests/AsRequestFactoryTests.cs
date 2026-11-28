@@ -1,14 +1,15 @@
 using System.Net;
 using Smb.Kerberos;
 
-internal static class AsRequestFactoryTests
+public static class AsRequestFactoryTests
 {
     private const string Realm = "AUDIT.TEST";
     private static readonly PrincipalName Client = new PrincipalName(PrincipalNameType.Principal, "alice/admin");
     private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
     private static readonly TimeProvider Clock = new FixedClock(new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero));
 
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedAsRequestFactories()
     {
         var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "as-request-factories.txt");
         var reference = File.ReadLines(fixture).Select(line => line.Split('\t', 2))

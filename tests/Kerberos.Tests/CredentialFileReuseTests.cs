@@ -3,16 +3,12 @@ using System.Runtime.CompilerServices;
 using Smb.Kerberos;
 using CredentialCache = Smb.Kerberos.CredentialCache;
 
-internal static class CredentialFileReuseTests
+public static class CredentialFileReuseTests
 {
-    internal static void Run(byte[] keytabFixture, byte[] cacheFixture)
+    [Fact]
+    public static void ReusesKeytabAcrossFileEdits()
     {
-        CheckKeytab(keytabFixture);
-        CheckCache(cacheFixture);
-    }
-
-    private static void CheckKeytab(byte[] fixture)
-    {
+        var fixture = KerberosTestFixtures.Hex("keytab-upstream-user");
         var keytab = Keytab.Decode(fixture);
         var entries = keytab.Entries;
         var first = entries[0];
@@ -77,6 +73,58 @@ internal static class CredentialFileReuseTests
         });
         var edited = Keytab.Decode(mixed.Encode()).Entries.Single();
         Check(view.Count == 1 && edited.QualifiedPrincipalName == "edited//名/@" && edited.PrincipalComponentCount == 4);
+    }
+
+    [Fact]
+    public static void ReusesCredentialCacheAcrossFileEdits()
+    {
+        var fixture = KerberosTestFixtures.Hex("ccache");
+        var cache = new CredentialCache();
+        Check(cache.Version == 0 && cache.Entries.Count == 0 && cache.Header.Count == 0 && cache.Path == "");
+        cache.Unmarshal(fixture);
+        cache.Path = "fixture-path";
+        var entries = cache.Entries;
+        var first = entries[0];
+        var principal = cache.DefaultPrincipal;
+        var header = cache.Header;
+        var filtered = cache.GetEntries();
+        Check(entries.Count == 3);
+
+        var input = fixture.ToArray();
+        input[15] ^= 1;
+        cache.Unmarshal(input);
+        Check(cache.Version == 4 && entries.Count == 6 && cache.GetEntries().Count() == 4);
+        Check(filtered.Count() == 2 && ReferenceEquals(first, filtered.First()));
+        Check(ReferenceEquals(first, cache.GetEntry(first.Service.Principal)));
+        Check(cache.DefaultPrincipal.Principal.Matches(principal.Principal));
+        Check(!ReferenceEquals(header, cache.Header) && header[0].Value[7] != cache.Header[0].Value[7]);
+        var repeated = entries[3];
+        Array.Clear(input);
+        Check(repeated.SessionKey.Value.AsSpan().SequenceEqual(first.SessionKey.Value));
+        Check(repeated.Ticket.AsSpan().SequenceEqual(first.Ticket));
+        Check(!ReferenceEquals(first.Ticket, repeated.Ticket));
+        repeated.Ticket[0] ^= 1;
+        Check(repeated.Ticket[0] != first.Ticket[0]);
+        Check(cache.Header[0].Value[7] == 1);
+
+        header = cache.Header;
+        cache.Unmarshal(new byte[] { 5, 3, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, (byte)'R',
+            0, 0, 0, 1, (byte)'u' });
+        Check(cache.Version == 3 && cache.DefaultPrincipal.Realm == "R" && cache.GetClientCredentials().Username == "u");
+        Check(cache.Path == "fixture-path" && ReferenceEquals(header, cache.Header) && entries.Count == 6);
+
+        var invalidHeader = fixture.ToArray();
+        invalidHeader[5] = 2;
+        ExpectFormatError(() => cache.Unmarshal(invalidHeader));
+        Check(cache.Version == 4 && ReferenceEquals(header, cache.Header) && cache.DefaultPrincipal.Realm == "R");
+        Check(entries.Count == 6);
+
+        byte[] truncated = [.. fixture, 0];
+        ExpectFormatError(() => cache.Unmarshal(truncated));
+        Check(cache.Version == 4 && cache.DefaultPrincipal.Principal.Matches(principal.Principal));
+        Check(cache.Path == "fixture-path" && entries.Count == 9 && cache.Header[0].Value[7] == 0);
+        var fresh = CredentialCache.Decode(fixture);
+        Check(fresh.Entries.Count == 3 && fresh.Path == "");
     }
 
     private static IEnumerable<int> ReadRecordCounts(byte[] keytab)
@@ -145,56 +193,6 @@ internal static class CredentialFileReuseTests
         {
             Check(untouched.Writes == 0);
         }
-    }
-
-    private static void CheckCache(byte[] fixture)
-    {
-        var cache = new CredentialCache();
-        Check(cache.Version == 0 && cache.Entries.Count == 0 && cache.Header.Count == 0 && cache.Path == "");
-        cache.Unmarshal(fixture);
-        cache.Path = "fixture-path";
-        var entries = cache.Entries;
-        var first = entries[0];
-        var principal = cache.DefaultPrincipal;
-        var header = cache.Header;
-        var filtered = cache.GetEntries();
-        Check(entries.Count == 3);
-
-        var input = fixture.ToArray();
-        input[15] ^= 1;
-        cache.Unmarshal(input);
-        Check(cache.Version == 4 && entries.Count == 6 && cache.GetEntries().Count() == 4);
-        Check(filtered.Count() == 2 && ReferenceEquals(first, filtered.First()));
-        Check(ReferenceEquals(first, cache.GetEntry(first.Service.Principal)));
-        Check(cache.DefaultPrincipal.Principal.Matches(principal.Principal));
-        Check(!ReferenceEquals(header, cache.Header) && header[0].Value[7] != cache.Header[0].Value[7]);
-        var repeated = entries[3];
-        Array.Clear(input);
-        Check(repeated.SessionKey.Value.AsSpan().SequenceEqual(first.SessionKey.Value));
-        Check(repeated.Ticket.AsSpan().SequenceEqual(first.Ticket));
-        Check(!ReferenceEquals(first.Ticket, repeated.Ticket));
-        repeated.Ticket[0] ^= 1;
-        Check(repeated.Ticket[0] != first.Ticket[0]);
-        Check(cache.Header[0].Value[7] == 1);
-
-        header = cache.Header;
-        cache.Unmarshal(new byte[] { 5, 3, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, (byte)'R',
-            0, 0, 0, 1, (byte)'u' });
-        Check(cache.Version == 3 && cache.DefaultPrincipal.Realm == "R" && cache.GetClientCredentials().Username == "u");
-        Check(cache.Path == "fixture-path" && ReferenceEquals(header, cache.Header) && entries.Count == 6);
-
-        var invalidHeader = fixture.ToArray();
-        invalidHeader[5] = 2;
-        ExpectFormatError(() => cache.Unmarshal(invalidHeader));
-        Check(cache.Version == 4 && ReferenceEquals(header, cache.Header) && cache.DefaultPrincipal.Realm == "R");
-        Check(entries.Count == 6);
-
-        byte[] truncated = [.. fixture, 0];
-        ExpectFormatError(() => cache.Unmarshal(truncated));
-        Check(cache.Version == 4 && cache.DefaultPrincipal.Principal.Matches(principal.Principal));
-        Check(cache.Path == "fixture-path" && entries.Count == 9 && cache.Header[0].Value[7] == 0);
-        var fresh = CredentialCache.Decode(fixture);
-        Check(fresh.Entries.Count == 3 && fresh.Path == "");
     }
 
     private static void ExpectFormatError(Action action)

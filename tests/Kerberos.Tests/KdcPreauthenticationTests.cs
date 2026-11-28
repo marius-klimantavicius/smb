@@ -3,15 +3,14 @@ using System.Text;
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
-internal static class KdcPreauthenticationTests
+public static class KdcPreauthenticationTests
 {
     private const string Realm = "PA.TEST";
 
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task MatchesPinnedPreauthenticationExchangeAsync()
     {
         var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
-        VerifyEncryptionTypeInfo(reference);
-        await AsExchangeSaltTests.RunAsync(reference);
         var fixtures = File.ReadLines(Path.Combine(reference, "kdc-preauthentication.txt"))
             .Select(line => line.Split(' ', 3))
             .ToDictionary(fields => (Model: fields[0], Presence: fields[1]), fields => Convert.FromHexString(fields[2]));
@@ -89,8 +88,10 @@ internal static class KdcPreauthenticationTests
             throw new InvalidOperationException("Expected the TGS exchange to include an AP-REQ using the cached ticket.");
     }
 
-    private static void VerifyEncryptionTypeInfo(string reference)
+    [Fact]
+    public static void MatchesPinnedEncryptionTypeInfo()
     {
+        var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         var fixtures = File.ReadLines(Path.Combine(reference, "etype-info.txt"))
             .Select(line => line.Split(' ', 2))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));

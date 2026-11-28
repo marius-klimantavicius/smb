@@ -1,11 +1,12 @@
 using System.Text.Json;
 using Smb.Kerberos;
 
-internal static class ConfigurationEndpointOrderTests
+public static class ConfigurationEndpointOrderTests
 {
     private const int LookupCount = 64;
 
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task PreservesPinnedEndpointOrderAsync()
     {
         var config = CheckRepeatedDeclarations();
         await CheckOrderAsync(config, null, 1, password: false,

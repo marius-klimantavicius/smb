@@ -2,10 +2,12 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Smb.Kerberos;
 
-internal static class PasswordChangeRequestTests
+public static class PasswordChangeRequestTests
 {
-    internal static void Run(byte[] upstream)
+    [Fact]
+    public static void MatchesPinnedPasswordChangeRequest()
     {
+        var upstream = KerberosTestFixtures.Hex("kpasswd-request");
         var fixture = PasswordChangeRequest.Decode(upstream);
         Require(fixture.TryEncode(out var encoded, out var error) && error == PasswordChangeRequestEncodeError.None &&
             encoded.AsSpan().SequenceEqual(upstream) && fixture.Encode().AsSpan().SequenceEqual(upstream), "Go request round trip");

@@ -5,14 +5,15 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Smb.Kerberos;
-using CredentialCache = Smb.Kerberos.CredentialCache;
 
-internal static class KerberosServiceTests
+public static class KerberosServiceTests
 {
     private static readonly TimeSpan Skew = TimeSpan.FromSeconds(1);
 
-    internal static async Task RunAuthenticatorFixtureAsync(CredentialCache cache)
+    [Fact]
+    public static async Task CreatesAuthenticatorFromFileCacheAsync()
     {
+        var cache = KerberosTestFixtures.Cache();
         const string service = "HTTP/host.test.gokrb5";
         const string realm = "TEST.GOKRB5";
         var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false } };
@@ -55,8 +56,11 @@ internal static class KerberosServiceTests
     }
 
     // These cover the verifier's decisions over decoded metadata without calling Verify.
-    internal static void RunDecisions(Ticket ticket, KerberosAuthenticator authenticator)
+    [Fact]
+    public static void ChecksClientPrincipalAndTicketLifetime()
     {
+        var ticket = Ticket.Decode(KerberosTestFixtures.Hex("ticket"));
+        var authenticator = KerberosAuthenticator.Decode(KerberosTestFixtures.Hex("authenticator"));
         var client = authenticator.Client;
         KerberosService.ValidateClientPrincipal(client, client with { Type = PrincipalNameType.Unknown });
         ExpectError(KerberosErrorCode.BadMatch, () => KerberosService.ValidateClientPrincipal(client,
@@ -71,8 +75,11 @@ internal static class KerberosServiceTests
             ticket.ValidateLifetime(start, end, flags.With(KerberosIana.FlagIndex.Invalid), Skew, now));
     }
 
-    internal static void RunBadMatch(Keytab keytab, byte[] fixture)
+    [Fact]
+    public static void RejectsMismatchedServiceRequest()
     {
+        var keytab = Keytab.Decode(KerberosTestFixtures.Hex("service-keytab"));
+        var fixture = KerberosTestFixtures.Hex("service-badmatch-ap-req");
         var capturedAt = DateTimeOffset.Parse("2026-11-25T15:13:55.5774278Z", CultureInfo.InvariantCulture);
         var service = new KerberosService(keytab, new KerberosServiceOptions
         {

@@ -2,10 +2,12 @@ using System.Formats.Asn1;
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class TicketSequenceTests
+public static class TicketSequenceTests
 {
-    internal static void Run(Ticket fixture)
+    [Fact]
+    public static void MatchesPinnedTicketSequenceFixtures()
     {
+        var fixture = Ticket.Decode(KerberosTestFixtures.Hex("ticket"));
         var reference = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "ticket-sequence.txt"))
             .Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => fields[1..]);

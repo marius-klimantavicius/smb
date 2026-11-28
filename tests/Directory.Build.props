@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <!-- Protocol fixtures exercise explicit cancellation, deadlines and default tokens. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.4.0" PrivateAssets="all" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" PrivateAssets="all" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <!-- These suites share credentials or change process-wide time zones, logging or resource limits. -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Kerberos.Tests' Or '$(MSBuildProjectName)' == 'Smb.Client.Tests' Or '$(MSBuildProjectName)' == 'Smb.Server.Tests' Or '$(MSBuildProjectName)' == 'Smb.Server.Vfs.Tests'">
+    <AssemblyAttribute Include="Xunit.CollectionBehaviorAttribute">
+      <DisableTestParallelization>true</DisableTestParallelization>
+      <DisableTestParallelization_TypeName>System.Boolean</DisableTestParallelization_TypeName>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

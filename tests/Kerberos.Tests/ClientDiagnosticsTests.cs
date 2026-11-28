@@ -6,13 +6,14 @@ using System.Text.Json;
 using Smb.Kerberos;
 using CredentialCache = Smb.Kerberos.CredentialCache;
 
-internal static class ClientDiagnosticsTests
+public static class ClientDiagnosticsTests
 {
     private const string Realm = "SMB.TEST";
     private const string Password = "synthetic-diagnostics-password";
     private const string Username = "fixture/É<&>😀";
 
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task MatchesPinnedClientDiagnosticsAsync()
     {
         var configuration = KerberosConfiguration.Load(Reference("client-diagnostics.conf"));
         await using var passwordClient = KerberosClient.WithPassword(Username, Realm, Password, configuration,

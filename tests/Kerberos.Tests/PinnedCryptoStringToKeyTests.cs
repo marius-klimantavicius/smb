@@ -2,9 +2,10 @@ using System.Globalization;
 using System.Text;
 using Smb.Kerberos;
 
-internal static partial class PinnedCryptoTests
+public static partial class PinnedCryptoTests
 {
-    private static void AesSha1StringToKey()
+    [Fact]
+    public static void AesSha1StringToKey()
     {
         const string athenaSalt = "ATHENA.MIT.EDUraeburn";
         // The fourth salt consists of the literal bytes 12 34 56 78 78 56 34 12.
@@ -61,7 +62,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void AesSha2StringToKey()
+    [Fact]
+    public static void AesSha2StringToKey()
     {
         byte[] salt = [.. Convert.FromHexString("10df9dd783e5bc8acea1730e74355f61"), .. "ATHENA.MIT.EDUraeburn"u8];
         const string saltHex = "10df9dd783e5bc8acea1730e74355f61415448454e412e4d49542e4544557261656275726e";
@@ -87,7 +89,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void Des3StringToKey()
+    [Fact]
+    public static void Des3StringToKey()
     {
         const EncryptionType type = EncryptionType.Des3CbcSha1;
         (string Salt, string Phrase, string Key)[] tests =
@@ -108,7 +111,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void ProfileSaltBytes()
+    [Fact]
+    public static void ProfileSaltBytes()
     {
         const string password = "pássword-value";
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "profile-salts.txt");

@@ -1,12 +1,13 @@
 using System.Formats.Asn1;
 using Smb.Kerberos;
 
-internal static class SpnegoNegotiationTests
+public static class SpnegoNegotiationTests
 {
-    internal static void Run(Func<string, byte[]> fixture)
+    [Fact]
+    public static void MatchesSpnegoNegotiationFixtures()
     {
-        var bare = fixture("spnego-neg-token-init");
-        var framed = fixture("spnego-initial");
+        var bare = KerberosTestFixtures.Hex("spnego-neg-token-init");
+        var framed = KerberosTestFixtures.Hex("spnego-initial");
         var (initial, response) = Spnego.DecodeNegotiationToken(bare);
         if (initial is null || response is not null)
             throw new InvalidOperationException("Expected a bare SPNEGO initial token.");
@@ -31,9 +32,9 @@ internal static class SpnegoNegotiationTests
             throw new InvalidOperationException("SPNEGO accepted an absent or truncated token.");
         }
 
-        CheckApplicationToken(fixture("gss-ap-req"), "HTTP/host.test.gokrb5", "TEST.GOKRB5",
+        CheckApplicationToken(KerberosTestFixtures.Hex("gss-ap-req"), "HTTP/host.test.gokrb5", "TEST.GOKRB5",
             EncryptionType.Aes256CtsHmacSha1);
-        CheckInterfaceDecoding(fixture);
+        CheckInterfaceDecoding();
     }
 
     internal static ApplicationRequest CheckApplicationToken(byte[] encoded, string service, string realm, EncryptionType type)
@@ -51,18 +52,18 @@ internal static class SpnegoNegotiationTests
         return request;
     }
 
-    private static void CheckInterfaceDecoding(Func<string, byte[]> fixture)
+    private static void CheckInterfaceDecoding()
     {
         var initial = new SpnegoInitialToken([Spnego.KerberosOid], null);
         var response = new SpnegoResponseToken(SpnegoState.AcceptIncomplete, Spnego.KerberosOid);
         IGssContextToken negotiation = new SpnegoToken(response);
-        if (negotiation.Decode(fixture("spnego-initial")) is not SpnegoToken { Initial: not null, Response: null } ||
+        if (negotiation.Decode(KerberosTestFixtures.Hex("spnego-initial")) is not SpnegoToken { Initial: not null, Response: null } ||
             negotiation is not SpnegoToken { Response: not null, Initial: null })
             throw new InvalidOperationException("SPNEGO interface decoding did not return a new initial token.");
 
         var responseWire = response.Encode();
-        var bareInitial = fixture("spnego-neg-token-init");
-        var framedInitial = fixture("spnego-initial");
+        var bareInitial = KerberosTestFixtures.Hex("spnego-neg-token-init");
+        var framedInitial = KerberosTestFixtures.Hex("spnego-initial");
         CheckDecode<SpnegoToken>(negotiation, responseWire, responseWire);
         CheckDecode<SpnegoInitialToken>(initial, framedInitial, framedInitial);
         if (((IGssContextToken)initial).Decode(bareInitial) is not SpnegoInitialToken decodedInitial ||
@@ -70,19 +71,19 @@ internal static class SpnegoNegotiationTests
             throw new InvalidOperationException("SPNEGO interface decoding changed the bare initial token.");
         CheckDecode<SpnegoResponseToken>(response, responseWire, responseWire);
 
-        var kerberos = new KerberosMechanismToken(ApplicationRequest.Decode(fixture("ap-req")));
-        var reply = new KerberosMechanismToken(ApplicationReply.Decode(fixture("ap-rep")));
-        var error = new KerberosMechanismToken(KerberosErrorMessage.Decode(fixture("krb-error")));
-        CheckDecode<KerberosMechanismToken>(kerberos, fixture("gss-ap-req"), fixture("gss-ap-req"));
+        var kerberos = new KerberosMechanismToken(ApplicationRequest.Decode(KerberosTestFixtures.Hex("ap-req")));
+        var reply = new KerberosMechanismToken(ApplicationReply.Decode(KerberosTestFixtures.Hex("ap-rep")));
+        var error = new KerberosMechanismToken(KerberosErrorMessage.Decode(KerberosTestFixtures.Hex("krb-error")));
+        CheckDecode<KerberosMechanismToken>(kerberos, KerberosTestFixtures.Hex("gss-ap-req"), KerberosTestFixtures.Hex("gss-ap-req"));
         if (CheckDecode<KerberosMechanismToken>(kerberos, reply.Encode(), reply.Encode()).Verify().Status != GssStatus.Failure ||
             CheckDecode<KerberosMechanismToken>(kerberos, error.Encode(), error.Encode()).Verify() is not
                 { Status: GssStatus.Unavailable, ProtocolError: not null })
             throw new InvalidOperationException("Unexpected status for a decoded Kerberos AP-REP or KRB-ERROR.");
 
         CheckDecodeFailure(initial, responseWire);
-        CheckDecodeFailure(response, fixture("spnego-initial"));
-        CheckDecodeFailure(negotiation, fixture("gss-ap-req"));
-        CheckDecodeFailure(kerberos, fixture("spnego-initial"));
+        CheckDecodeFailure(response, KerberosTestFixtures.Hex("spnego-initial"));
+        CheckDecodeFailure(negotiation, KerberosTestFixtures.Hex("gss-ap-req"));
+        CheckDecodeFailure(kerberos, KerberosTestFixtures.Hex("spnego-initial"));
         CheckDecodeFailure(kerberos, new byte[] { 0x60, 0x01 });
     }
 

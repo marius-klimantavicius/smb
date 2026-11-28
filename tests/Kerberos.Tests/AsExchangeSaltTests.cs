@@ -6,15 +6,17 @@ using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
 using static Smb.Kerberos.KerberosIana.PreauthenticationType;
 
-internal static class AsExchangeSaltTests
+public static class AsExchangeSaltTests
 {
     private const string Realm = "PA.TEST";
     private const string Username = "alice";
     private const string Password = "fixture-pässword";
     private static readonly DateTimeOffset Now = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
 
-    internal static async Task RunAsync(string reference)
+    [Fact]
+    public static async Task MatchesPasswordSaltsAndFallbacksAsync()
     {
+        var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         foreach (var line in File.ReadLines(Path.Combine(reference, "as-exchange-salts.txt")))
         {
             var fields = line.Split(' ');

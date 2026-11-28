@@ -3,7 +3,7 @@ using Smb.Wire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
     private const int CopyReadSize = 4;
     private static readonly byte[] CopyData = "this is a partial read test data"u8.ToArray();

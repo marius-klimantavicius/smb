@@ -1,14 +1,15 @@
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class RequestLifetimeTests
+public static class RequestLifetimeTests
 {
     private const string Realm = "AUDIT.TEST";
     private static readonly PrincipalName Client = new PrincipalName(PrincipalNameType.Principal, "alice");
     private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
     private static readonly DateTimeOffset Midnight = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedLifetimeCalculations()
     {
         var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-request-lifetimes.txt");
         foreach (var row in File.ReadLines(fixture))

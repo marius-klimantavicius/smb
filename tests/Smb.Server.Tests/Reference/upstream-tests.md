@@ -81,11 +81,11 @@ The cryptographic and authentication assertions run locally in .NET. [Crypto fix
 | --- | --- |
 | [`TestNTLMv2Handshake`][ntlm-good] | **Managed and vector.** Go starts its acceptor at the authenticate leg and checks username and a 16-byte session key. The managed test uses the public acceptor across both legs, checks username and domain, and compares the session-key bytes. It also checks raw NTLM key agreement. The injected Go `TestPortAuthServerOracle` uses the upstream test's client helper and supplies challenge/completion vectors. [Managed NTLM exchange][managed-ntlm] [Go vector producer][ntlm-oracle] |
 | [`TestNTLMv2WrongPassword`][ntlm-bad] | **Managed.** Go expects an error from the authenticate leg with the wrong password. The managed exchange asserts `LogonFailedException`. [Managed wrong-password check][managed-ntlm-bad] |
-| [`TestNTOWFv2KnownVector`][ntlm-key] | **Managed and vector.** The managed test checks 16-byte length, repeatability and password sensitivity with the exact upstream inputs. A separate synthetic tuple checks the exact Go-derived response key. [Managed derivation assertions](../../Smb.Authentication.Tests/Program.cs#L119) [Go vector producer][ntlm-oracle] |
-| [`TestCMACSubkeys`][cmac-subkeys] | **Vector.** The managed test recovers the effective K1 and K2 from public `AesCmac.HashData` tags for a zero block and an empty message. It independently compares both subkeys to the published values for the RFC key. [Managed subkey checks](../../Smb.Cryptography.Tests/Program.cs#L302) [RFC 4493 §4](https://www.rfc-editor.org/rfc/rfc4493.html#section-4) |
+| [`TestNTOWFv2KnownVector`][ntlm-key] | **Managed and vector.** The managed test checks 16-byte length, repeatability and password sensitivity with the exact upstream inputs. A separate synthetic tuple checks the exact Go-derived response key. [Managed derivation assertions](../../Smb.Authentication.Tests/AuthenticationTests.cs#L40) [Go vector producer][ntlm-oracle] |
+| [`TestCMACSubkeys`][cmac-subkeys] | **Vector.** The managed test recovers the effective K1 and K2 from public `AesCmac.HashData` tags for a zero block and an empty message. It independently compares both subkeys to the published values for the RFC key. [Managed subkey checks](../../Smb.Cryptography.Tests/CryptographyTests.cs#L275) [RFC 4493 §4](https://www.rfc-editor.org/rfc/rfc4493.html#section-4) |
 | [`TestCMACEmptyMessage`][cmac-empty] and [`TestCMACOneBlock`][cmac-block] | **Vector.** Both exact RFC 4493 tags are checked against `AesCmac.HashData` with the same key and messages. [Managed CMAC tests][managed-cmac] |
 | [`TestSignVerifyRoundTrip`][cmac-sign] | **Managed and vector.** Go requires a nonzero signature, rejects changed data and accepts the restored signed bytes. Managed `TestSignatures` verifies a pinned Go-client signed packet, rejects changed data, and signs and verifies its own packet. It also checks emitted signature bytes against CMAC over the same data for multiple lengths. [Managed signature checks][managed-sign] |
-| [`TestCCMRFC3610Vector1`][ccm-rfc] | **Managed and vector.** The managed test uses the exact Packet Vector #1 key, nonce, associated data and plaintext. It checks the published ciphertext and eight-byte tag, then decrypts in place on both the preferred provider and the forced fallback. [Managed CCM vector](../../Smb.Cryptography.Tests/Program.cs#L322) [RFC 3610 §8](https://www.rfc-editor.org/rfc/rfc3610.html#section-8) |
+| [`TestCCMRFC3610Vector1`][ccm-rfc] | **Managed and vector.** The managed test uses the exact Packet Vector #1 key, nonce, associated data and plaintext. It checks the published ciphertext and eight-byte tag, then decrypts in place on both the preferred provider and the forced fallback. [Managed CCM vector](../../Smb.Cryptography.Tests/CryptographyTests.cs#L296) [RFC 3610 §8](https://www.rfc-editor.org/rfc/rfc3610.html#section-8) |
 | [`TestCCMTamperFails`][ccm-tag] | **Managed.** The managed CCM fallback test checks `AuthenticationTagMismatchException` and destination clearing after a tag mismatch. The server transform assertion also requires rejection and checks that unauthenticated plaintext was withheld. [Managed CCM tag assertion][managed-ccm-tag] [Managed transform tag assertion][managed-transform-tag] |
 | [`TestSealOpenRoundTrip`][ccm-roundtrip] | **Managed and vector.** `TestTransforms` uses the same payload and checks a Go server CCM transform byte for byte with a different key, session ID and fixed nonce. Managed server `Open` recovers the payload in place and separate cases round-trip empty and bulk messages using generated nonces. [Managed transform checks][managed-transform] [Go server transform oracle][transform-oracle] |
 
@@ -119,19 +119,19 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 [plan]: ../../../PORTING-PLAN.md#phases-and-exit-gates
 [upstream]: https://github.com/sonroyaalmerol/go-smb-server/tree/d07dc723a2926177b4bc20c806d95cb2c3b1c70a
 [raw-overlay]: ../compare-pinned-go.sh#L60
-[managed-fixture]: ../Program.cs#L18
+[managed-fixture]: ../Program.cs
 [integration-tag]: https://github.com/sonroyaalmerol/go-smb-server/blob/d07dc723a2926177b4bc20c806d95cb2c3b1c70a/smb/server/integration_test.go#L1
 [kerb-overlay]: ../compare-pinned-go.sh#L88
 [runner]: ../compare-pinned-go.sh#L150
 [runner-memory]: ../compare-pinned-go.sh#L167
 [runner-hosts]: ../compare-pinned-go.sh#L173
-[managed-auth]: ../Program.cs#L64
-[managed-files]: ../Program.cs#L119
-[managed-dir]: ../Program.cs#L148
+[managed-auth]: ../ServerTests.cs#L132
+[managed-files]: ../ServerTests.cs#L207
+[managed-dir]: ../ServerTests.cs#L207
 [managed-lock]: ../SharedByteRanges.cs
-[managed-notify]: ../Program.cs#L250
-[managed-cleanup]: ../Program.cs#L300
-[managed-shutdown]: ../Program.cs#L323
+[managed-notify]: ../ServerTests.cs#L414
+[managed-cleanup]: ../ServerTests.cs#L581
+[managed-shutdown]: ../ServerTests.cs#L616
 [managed-listen]: ../ListenAddresses.cs#L78
 [lifecycle]: ../LifecycleMeasurements.cs#L82
 [adapter-pac]: ../KerberosAdapterTests.cs#L149
@@ -204,35 +204,35 @@ All 11 archived benchmarks executed with `GOTOOLCHAIN=go1.26.0 go test -count=1 
 [server-logon]: ../../../src/Smb.Server/ServerCommands.cs#L166
 [managed-mem]: ../../../src/Smb.Host/MemoryBackend.cs#L24
 [managed-cmac-code]: ../../../src/Smb.Cryptography/Cmac.cs#L42
-[managed-disk]: ../../Smb.Server.Vfs.Tests/Program.cs#L34
-[managed-spnego]: ../../Kerberos.Tests/Program.cs#L224
+[managed-disk]: ../../Smb.Server.Vfs.Tests/VfsTests.cs#L39
+[managed-spnego]: ../../Kerberos.Tests/KerberosFixtureTests.cs#L139
 [managed-kerb-reject]: ../KerberosAdapterTests.cs#L209
-[managed-kerb-live]: ../../Kerberos.Tests/Program.cs#L405
-[managed-ntlm]: ../../Smb.Authentication.Tests/Program.cs#L23
-[managed-ntlm-bad]: ../../Smb.Authentication.Tests/Program.cs#L68
+[managed-kerb-live]: ../../Kerberos.Tests/KerberosLiveTests.cs#L28
+[managed-ntlm]: ../../Smb.Authentication.Tests/AuthenticationTests.cs#L31
+[managed-ntlm-bad]: ../../Smb.Authentication.Tests/AuthenticationTests.cs#L143
 [ntlm-oracle]: ../../Smb.Authentication.Tests/Reference/server/port_auth_oracle_test.go#L11
 [auth-refs]: ../../Smb.Authentication.Tests/Reference/README.md
-[managed-cmac]: ../../Smb.Cryptography.Tests/Program.cs#L11
-[managed-sign]: ../../Smb.Cryptography.Tests/Program.cs#L59
-[managed-kdf]: ../../Smb.Cryptography.Tests/Program.cs#L104
-[managed-transform]: ../../Smb.Cryptography.Tests/Program.cs#L132
-[managed-transform-tag]: ../../Smb.Cryptography.Tests/Program.cs#L185
-[managed-ccm]: ../../Smb.Cryptography.Tests/Program.cs#L197
-[managed-ccm-tag]: ../../Smb.Cryptography.Tests/Program.cs#L250
+[managed-cmac]: ../../Smb.Cryptography.Tests/CryptographyTests.cs#L7
+[managed-sign]: ../../Smb.Cryptography.Tests/CryptographyTests.cs#L57
+[managed-kdf]: ../../Smb.Cryptography.Tests/CryptographyTests.cs#L103
+[managed-transform]: ../../Smb.Cryptography.Tests/CryptographyTests.cs#L133
+[managed-transform-tag]: ../../Smb.Cryptography.Tests/CryptographyTests.cs#L133
+[managed-ccm]: ../../Smb.Cryptography.Tests/CryptographyTests.cs#L209
+[managed-ccm-tag]: ../../Smb.Cryptography.Tests/CryptographyTests.cs#L209
 [transform-oracle]: ../../Smb.Cryptography.Tests/Reference/server/port_oracle_test.go#L10
 [crypto-refs]: ../../Smb.Cryptography.Tests/Reference/README.md
 [wire-generator]: ../../Smb.Wire.Tests/generate-vectors.go#L12
 [wire-gen-dir]: ../../Smb.Wire.Tests/generate-vectors.go#L60
 [wire-vectors]: ../../Smb.Wire.Tests/go-wire-vectors.txt
-[wire-vector-check]: ../../Smb.Wire.Tests/Program.cs#L243
-[managed-header]: ../../Smb.Wire.Tests/Program.cs#L17
-[managed-neg-request]: ../../Smb.Wire.Tests/Program.cs#L53
-[managed-neg-response]: ../../Smb.Wire.Tests/Program.cs#L42
-[managed-wire-read]: ../../Smb.Wire.Tests/Program.cs#L108
-[managed-create]: ../../Smb.Wire.Tests/Program.cs#L124
-[managed-wire-dir]: ../../Smb.Wire.Tests/Program.cs#L202
-[managed-utf16]: ../../Smb.Wire.Tests/Program.cs#L213
-[managed-filetime]: ../../Smb.Wire.Tests/Program.cs#L218
+[wire-vector-check]: ../../Smb.Wire.Tests/WireTests.cs
+[managed-header]: ../../Smb.Wire.Tests/WireTests.cs#L30
+[managed-neg-request]: ../../Smb.Wire.Tests/WireTests.cs#L103
+[managed-neg-response]: ../../Smb.Wire.Tests/WireTests.cs#L76
+[managed-wire-read]: ../../Smb.Wire.Tests/WireTests.cs#L443
+[managed-create]: ../../Smb.Wire.Tests/WireTests.cs#L540
+[managed-wire-dir]: ../../Smb.Wire.Tests/WireTests.cs#L741
+[managed-utf16]: ../../Smb.Wire.Tests/WireTests.cs#L783
+[managed-filetime]: ../../Smb.Wire.Tests/WireTests.cs#L809
 [performance]: ../../performance/README.md
 [perf-budgets]: ../../performance/README.md#buffer-copies-and-budgets
 [live-kdc]: ../../../docs/upstream-baseline.md#kdc-and-server-tests

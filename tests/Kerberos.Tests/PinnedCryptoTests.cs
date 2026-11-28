@@ -2,29 +2,10 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Smb.Kerberos;
 
-internal static partial class PinnedCryptoTests
+public static partial class PinnedCryptoTests
 {
-    internal static void Run()
-    {
-        ProfileSizes();
-        ProfileHashes();
-        AesSha1StringToKey();
-        AesSha2StringToKey();
-        Des3StringToKey();
-        ProfileSaltBytes();
-        Des3DeriveRandomAndKey();
-        Des3WeakKeys();
-        Rfc3961StandaloneIntegrity();
-        NFold();
-        Rc4StringToKey();
-        AesSha2Vectors();
-        CommonChecksumVectors();
-        Rfc8009StandaloneInputs();
-        AesCtsNextIvVectors();
-        ExternalEncryptionType();
-    }
-
-    private static void ProfileSizes()
+    [Fact]
+    public static void ProfileSizes()
     {
         (EncryptionType Type, int EncryptionId, int ChecksumId, int Key, int ReportedKey, int SeedBits,
             int Confounder, int IntegrityBits, int CipherBits, int MessageBlock, HashAlgorithmName Hash, string Parameters)[] tests =
@@ -63,7 +44,8 @@ internal static partial class PinnedCryptoTests
             KerberosCryptography.FormatIterationParameters(uint.MaxValue));
     }
 
-    private static void ProfileHashes()
+    [Fact]
+    public static void ProfileHashes()
     {
         var input = Enumerable.Range(0, 257).Select(static value => (byte)value).ToArray();
         byte[] alternate = [0xff, 0x00, 0x80, 0x42, 0x0a];
@@ -96,7 +78,8 @@ internal static partial class PinnedCryptoTests
         }
     }
 
-    private static void Rc4StringToKey()
+    [Fact]
+    public static void Rc4StringToKey()
     {
         const string name = "RFC 4757 string-to-key (foo)";
         var key = KerberosCryptography.StringToKey(EncryptionType.Rc4Hmac, "foo", string.Empty);

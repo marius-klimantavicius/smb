@@ -2,12 +2,13 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Smb.Kerberos;
 
-internal static class Asn1MessageFixtureTests
+public static class Asn1MessageFixtureTests
 {
     private const string Realm = "ATHENA.MIT.EDU";
     private static readonly DateTimeOffset SampleTime = new DateTimeOffset(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
 
-    internal static void Run(Func<string, byte[]> existingFixture)
+    [Fact]
+    public static void MatchesPinnedAsn1MessageFixtures()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "asn1-message-fixtures.txt");
         var reference = File.ReadLines(path).Where(line => !line.StartsWith('#'))
@@ -23,11 +24,11 @@ internal static class Asn1MessageFixtureTests
         {
             if (!reference.TryGetValue(name, out var fields))
             {
-                var existing = existingFixture(name);
+                var existing = KerberosTestFixtures.Hex(name);
                 return new Fixture(name, existing, existing);
             }
 
-            var input = fields[1] == "-" ? existingFixture(name) : Convert.FromHexString(fields[1]);
+            var input = fields[1] == "-" ? KerberosTestFixtures.Hex(name) : Convert.FromHexString(fields[1]);
             return new Fixture(name, input, fields.Length == 3 ? Convert.FromHexString(fields[2]) : input);
         }
 
@@ -201,7 +202,7 @@ internal static class Asn1MessageFixtureTests
             fixture.Equal(0u, reply.EncryptedPart.KeyVersion, "reply key version");
             fixture.Bytes(fixture.Input, reply.Encode(), "DER");
 
-            var keytab = Keytab.Decode(existingFixture("as-reply-testuser1-keytab"));
+            var keytab = Keytab.Decode(KerberosTestFixtures.Hex("as-reply-testuser1-keytab"));
             var configuration = new KerberosConfiguration
             {
                 Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero },
@@ -229,7 +230,7 @@ internal static class Asn1MessageFixtureTests
             }
             finally { CryptographicOperations.ZeroMemory(keytabPart.Key.Value); }
 
-            var cache = CredentialCache.Decode(existingFixture("ccache"));
+            var cache = CredentialCache.Decode(KerberosTestFixtures.Hex("ccache"));
             using var cacheClient = KerberosClient.FromCredentialCache(cache, configuration, options);
             var cachedSession = cacheClient.GetSessionTimes(realm)
                 ?? throw new InvalidOperationException("The FILE cache fixture lacks a TGT session.");

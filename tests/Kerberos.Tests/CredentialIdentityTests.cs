@@ -2,9 +2,10 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Smb.Kerberos;
 
-internal static class CredentialIdentityTests
+public static class CredentialIdentityTests
 {
-    internal static void Run()
+    [Fact]
+    public static void UpdatesCredentialIdentity()
     {
         var authTime = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var expiry = authTime.AddHours(1);

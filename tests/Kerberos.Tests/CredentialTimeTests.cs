@@ -2,9 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Smb.Kerberos;
 
-internal static class CredentialTimeTests
+public static class CredentialTimeTests
 {
-    internal static void Run()
+    [Fact]
+    public static void PreservesCredentialTimes()
     {
         (DateTimeOffset Auth, DateTimeOffset Expiry)[] projections =
         [

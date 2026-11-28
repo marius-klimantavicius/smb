@@ -4,9 +4,10 @@ using System.Net;
 using System.Net.Sockets;
 using Smb.Kerberos;
 
-internal static class KdcTransportTests
+public static class KdcTransportTests
 {
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task ExchangesMessagesOverTcpAndUdpAsync()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var listener = new TcpListener(IPAddress.Loopback, 0);

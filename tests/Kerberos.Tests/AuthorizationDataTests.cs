@@ -1,9 +1,10 @@
 using System.Formats.Asn1;
 using Smb.Kerberos;
 
-internal static class AuthorizationDataTests
+public static class AuthorizationDataTests
 {
-    public static void Run()
+    [Fact]
+    public static void MatchesAuthorizationDataFixtures()
     {
         var fixtures = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "authorization-data.txt"))
             .Select(line => line.Split('\t'))

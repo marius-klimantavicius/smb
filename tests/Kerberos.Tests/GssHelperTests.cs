@@ -2,9 +2,10 @@ using System.Formats.Asn1;
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class GssHelperTests
+public static class GssHelperTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesGssHelperFixtures()
     {
         GssOidName[] names =
         [

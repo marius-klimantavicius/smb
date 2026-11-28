@@ -1,22 +1,23 @@
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana;
 
-internal static class UpstreamProtocolTypeTests
+public static class UpstreamProtocolTypeTests
 {
     private const string Realm = "ATHENA.MIT.EDU";
     private static readonly DateTimeOffset Time = new DateTimeOffset(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
 
-    internal static void Run(Func<string, byte[]> fixture)
+    [Fact]
+    public static void MatchesUpstreamProtocolTypeFixtures()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "types-upstream.txt");
         var vectors = File.ReadLines(path).Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
-        CheckAuthenticators(fixture("authenticator"), vectors);
+        CheckAuthenticators(KerberosTestFixtures.Hex("authenticator"), vectors);
         CheckAuthorizationData(vectors);
         CheckEncryptedData(vectors["enc_data"], 5);
-        CheckEncryptedData(fixture("enc-data-large-kvno"), -16_777_216);
-        CheckEncryptedData(fixture("enc-data-signed-kvno"), -1);
+        CheckEncryptedData(KerberosTestFixtures.Hex("enc-data-large-kvno"), -16_777_216);
+        CheckEncryptedData(KerberosTestFixtures.Hex("enc-data-signed-kvno"), -1);
         CheckKey(EncryptionKey.Decode(vectors["keyblock"]));
         CheckHostAddresses();
         CheckFlags();
@@ -24,7 +25,7 @@ internal static class UpstreamProtocolTypeTests
         CheckEncryptionTypeInfo(vectors);
         CheckPrincipalNames();
 
-        var typedData = KerberosTypedData.DecodeSequence(fixture("typed-data"));
+        var typedData = KerberosTypedData.DecodeSequence(KerberosTestFixtures.Hex("typed-data"));
         Equal(2, typedData.Count, "typed data count");
         foreach (var entry in typedData)
         {

@@ -42,4 +42,4 @@ cmp payload.bin payload-read.bin
 cmp payload.bin "$backing_share/roundtrip-long-name.bin"
 ```
 
-For the managed live check, set `KERBEROS_TEST_REALM`, `KERBEROS_TEST_KDC`, `KERBEROS_TEST_USERNAME`, `KERBEROS_TEST_PASSWORD`, `KERBEROS_TEST_SERVICE`, and `KERBEROS_TEST_SERVICE_KEYTAB` to the disposable fixture values. Run `dotnet run --project tests/Smb.Server.Tests -c Release -- --check-kerberos-mutual`.
+For the managed live check, set `KERBEROS_TEST_REALM`, `KERBEROS_TEST_KDC`, `KERBEROS_TEST_USERNAME`, `KERBEROS_TEST_PASSWORD`, `KERBEROS_TEST_SERVICE`, and `KERBEROS_TEST_SERVICE_KEYTAB` to the disposable fixture values. Run `dotnet test tests/Smb.Server.Tests -c Release --filter FullyQualifiedName=ServerTests.MutualAuthentication`.

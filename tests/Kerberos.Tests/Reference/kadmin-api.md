@@ -72,9 +72,9 @@ GOWORK=off GOTOOLCHAIN=go1.22.2 go -C /path/to/gokrb5/v8 run -mod=readonly \
 [client-cs]: ../../../src/Kerberos/KerberosClient.cs#L543-L585
 [exception-cs]: ../../../src/Kerberos/KerberosPasswordChangeException.cs
 [rejection-test-cs]: ../PasswordChangeRejectionTests.cs
-[data-test-cs]: ../Program.cs#L75-L76
+[data-test-cs]: ../MessageRoundTripTests.cs#L108
 [request-test-cs]: ../PasswordChangeRequestTests.cs
 [reply-test-cs]: ../PasswordChangeReplyTests.cs
 [reply-oracle]: kpasswd_replies_oracle.go
 [reply-fixtures]: kpasswd-replies.txt
-[live-test]: ../Program.cs#L488-L507
+[live-test]: ../KerberosLiveTests.cs#L209

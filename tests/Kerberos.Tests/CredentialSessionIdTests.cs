@@ -2,9 +2,10 @@ using System.Text;
 using System.Text.Json;
 using Smb.Kerberos;
 
-internal static class CredentialSessionIdTests
+public static class CredentialSessionIdTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedSessionIdEncodings()
     {
         var rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "credential-session-ids.txt"));
         Guid[] expectedGuids = [Guid.Empty, Guid.Empty, new Guid("aabbccdd-0000-4000-8000-112233445566"), Guid.Empty];

@@ -2,10 +2,12 @@ using System.Buffers.Binary;
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class PasswordChangeReplyTests
+public static class PasswordChangeReplyTests
 {
-    internal static void Run(byte[] upstream)
+    [Fact]
+    public static void MatchesPinnedPasswordChangeReplies()
     {
+        var upstream = KerberosTestFixtures.Hex("kpasswd-reply");
         var reply = PasswordChangeReply.Decode(upstream);
         Equal((236, 1, 140), (reply.MessageLength, reply.Version, reply.APREPLength));
         Equal((5, EncryptionType.Aes256CtsHmacSha1), (reply.Application!.Version, reply.Application.EncryptedPart.Type));

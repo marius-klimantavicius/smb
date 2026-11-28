@@ -53,7 +53,7 @@ The separate paired disk fixture passed four measured batches per managed revisi
 
 ## Linux functional checks
 
-All nine SMB Release executables passed at `dbba70b`. The managed client also passed ordinary signed file creation, write and byte-verified readback, metadata, cleanup, tree disconnect and logoff with Samba 4.19.5-Ubuntu on all five dialects from 2.0.2 through 3.1.1. The isolated NTLM fixture required signing. Its share was empty after the run. The pinned Go client `82da9adcf15307deb147fbe4a0732d0e0b657e2c` passed all five DirFS dispatch subtests with Go 1.26.0 using the candidate's scripted peer fixture. [Managed signed suite](../../tests/Smb.Client.Tests/Program.cs) · [Pinned Go dispatch fixture](../../tests/Smb.Client.Tests/Reference/dirfs-copy_test.go)
+All nine SMB Release executables passed at `dbba70b`. The managed client also passed ordinary signed file creation, write and byte-verified readback, metadata, cleanup, tree disconnect and logoff with Samba 4.19.5-Ubuntu on all five dialects from 2.0.2 through 3.1.1. The isolated NTLM fixture required signing. Its share was empty after the run. The pinned Go client `82da9adcf15307deb147fbe4a0732d0e0b657e2c` passed all five DirFS dispatch subtests with Go 1.26.0 using the candidate's scripted peer fixture. [Managed signed suite](../../tests/Smb.Client.Tests/ClientTests.cs) · [Pinned Go dispatch fixture](../../tests/Smb.Client.Tests/Reference/dirfs-copy_test.go)
 
 ## Linux signed transfer timing
 

@@ -3,7 +3,7 @@ using Smb.Wire;
 using static Smb.Client.ClientWire;
 using static Smb.Wire.WireConstants;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
     private const long BoundaryStart = long.MaxValue - 1;
     private const ulong FirstUnsignedOffset = 1UL << 63;

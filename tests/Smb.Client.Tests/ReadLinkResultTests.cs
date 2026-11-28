@@ -1,7 +1,7 @@
 using Smb.Client;
 using static Smb.Wire.WireConstants;
 
-internal static partial class ResponseBufferTests
+public sealed partial class ResponseBufferTests
 {
     private static async Task TestReadLinkResultAsync(CancellationToken guard)
     {

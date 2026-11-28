@@ -2,9 +2,10 @@ using System.Text;
 using Smb.Kerberos;
 using CredentialCache = Smb.Kerberos.CredentialCache;
 
-internal static class CredentialJsonTests
+public static class CredentialJsonTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedIdentityJson()
     {
         var cacheHex = File.ReadLines(Reference("ccache-identity.txt")).First();
         var identity = CredentialCache.Decode(Convert.FromHexString(cacheHex)).GetClientCredentials();

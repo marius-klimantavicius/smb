@@ -2,14 +2,15 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Smb.Kerberos;
 
-internal static class ConfigurationEnctypeTests
+public static class ConfigurationEnctypeTests
 {
     private const string Realm = "AUDIT.TEST";
     private static readonly PrincipalName Client = new PrincipalName(PrincipalNameType.Principal, "alice");
     private static readonly PrincipalName Service = new PrincipalName(PrincipalNameType.ServiceHost, "HTTP/host.audit.test");
     private static readonly TimeProvider Clock = new FixedClock(new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero));
 
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task AppliesConfiguredEncryptionTypesAsync()
     {
         var defaults = new KerberosConfiguration();
         var parsed = KerberosConfiguration.Parse("""

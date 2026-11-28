@@ -1,6 +1,6 @@
 using Smb.Kerberos;
 
-internal static class ClientConfigurationTests
+public static class ClientConfigurationTests
 {
     private const string Realm = "TEST.GOKRB5";
     private const string Username = "fixture";
@@ -8,7 +8,8 @@ internal static class ClientConfigurationTests
     private const string MissingCredentials = "client has neither a keytab nor a password set and no session";
     private const string MissingKdcs = "client krb5 config does not have any defined KDCs for the default realm";
 
-    internal static async Task RunAsync()
+    [Fact]
+    public static async Task AppliesClientConfigurationAsync()
     {
         CheckSettingsJson();
         ClientInteropTests.Passed("TestAssumePreauthentication", "true and false client options and exact settings JSON");

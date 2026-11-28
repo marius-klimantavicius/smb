@@ -3,9 +3,10 @@ using Smb.Kerberos;
 using static Smb.Kerberos.KerberosErrorCode;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
 
-internal static class TgsReplyVerificationTests
+public static class TgsReplyVerificationTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesPinnedReplyVerificationDecisions()
     {
         const string realm = "FIXTURE.TEST";
         const string otherRealm = "OTHER.TEST";

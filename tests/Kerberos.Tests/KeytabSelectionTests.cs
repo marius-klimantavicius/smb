@@ -1,8 +1,9 @@
 using Smb.Kerberos;
 
-internal static class KeytabSelectionTests
+public static class KeytabSelectionTests
 {
-    internal static void Run()
+    [Fact]
+    public static void SelectsMatchingKeytabEntry()
     {
         const string service = "HTTP/node";
         const string realm = "TEST.GOKRB5";

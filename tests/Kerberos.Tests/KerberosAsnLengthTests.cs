@@ -2,9 +2,10 @@ using System.Formats.Asn1;
 using System.Globalization;
 using Smb.Kerberos;
 
-internal static class KerberosAsnLengthTests
+public static class KerberosAsnLengthTests
 {
-    internal static void Run()
+    [Fact]
+    public static void MatchesGoLengthFixtures()
     {
         var is32Bit = IntPtr.Size == sizeof(int);
         var fixture = is32Bit ? "asn1-lengths-32.txt" : "asn1-lengths.txt";

@@ -1,7 +1,7 @@
 using System.Text;
 using Smb.Kerberos;
 
-internal static class ServiceCacheMetadataTests
+public static class ServiceCacheMetadataTests
 {
     private const string Realm = "TEST.GOKRB5";
     private const string ForeignRealm = "OTHER.FIXTURE";
@@ -11,17 +11,8 @@ internal static class ServiceCacheMetadataTests
     private const string Username = "fixture-user";
     private const string Password = "synthetic-cache-password";
 
-    internal static async Task RunAsync()
-    {
-        CheckStandaloneJson();
-        CheckFileImport();
-        await Task.Run(CheckClientLifecycleAsync).WaitAsync(TimeSpan.FromSeconds(10));
-        await CheckTgtRenewalLogsAsync();
-        await CheckExchangePreauthenticationAsync();
-        await CheckPinnedEntriesAsync();
-    }
-
-    private static async Task CheckTgtRenewalLogsAsync()
+    [Fact]
+    public static async Task ReportsTgtRenewalAndFailureAsync()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var clock = new ClientLifecycleTests.ManualClock(new DateTimeOffset(2026, 11, 25, 9, 8, 7, TimeSpan.Zero));
@@ -61,7 +52,8 @@ internal static class ServiceCacheMetadataTests
             throw new InvalidOperationException($"Unexpected TGT refresh log lines.\n{string.Concat(messages)}");
     }
 
-    private static async Task CheckExchangePreauthenticationAsync()
+    [Fact]
+    public static async Task PreservesExchangePreauthenticationAsync()
     {
         foreach (var line in File.ReadLines(Reference("kdc-preauthentication.txt")))
         {
@@ -101,7 +93,8 @@ internal static class ServiceCacheMetadataTests
         }
     }
 
-    private static void CheckStandaloneJson()
+    [Fact]
+    public static void MatchesStandaloneServiceCacheJson()
     {
         AssertFixture("empty", new KerberosServiceCacheMetadata().ToJson());
 
@@ -126,7 +119,8 @@ internal static class ServiceCacheMetadataTests
         AssertFixture("empty", metadata.ToJson());
     }
 
-    private static void CheckFileImport()
+    [Fact]
+    public static void ImportsFileServiceCache()
     {
         var fileBytes = Convert.FromHexString(File.ReadAllText(Reference("ccache.hex")).Trim());
         var cache = CredentialCache.Decode(fileBytes);
@@ -148,6 +142,62 @@ internal static class ServiceCacheMetadataTests
         AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
         if (client.TryGetCachedTicket(service, out _) || client.GetSessionTimes(client.Realm) is null)
             throw new InvalidOperationException("Removing imported service cache entries changed the wrong cache.");
+    }
+
+    [Fact]
+    public static Task UpdatesServiceCacheDuringClientLifecycleAsync()
+        => Task.Run(CheckClientLifecycleAsync).WaitAsync(TimeSpan.FromSeconds(10));
+
+    [Fact]
+    public static async Task MatchesPinnedServiceCacheEntriesAsync()
+    {
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddSeconds(19.5));
+        var transport = new FixtureKdc(clock, usePinnedEntries: true);
+        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(),
+            new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
+        await AcquireAsync(0, 3);
+        AssertFixture("pinned", client.GetServiceCacheMetadata().ToJson());
+        ClientInteropTests.Passed("TestCache_JSON", "exact upstream three-entry JSON");
+
+        await AcquireAsync(3, 7);
+        await VerifyEntriesAsync(evensRemoved: false);
+        await RemoveAsync(Enumerable.Range(0, 10).Where(i => i % 2 == 0));
+        await VerifyEntriesAsync(evensRemoved: true);
+        await RemoveAsync(Enumerable.Range(0, 10).Where(i => i % 2 != 0));
+        if (Enumerable.Range(0, 10).Any(i => client.TryGetCachedTicket(PinnedService(i), out _)) ||
+            client.TryGetCachedTicket(PinnedService(11), out _) || transport.ServiceRequests != 10)
+            throw new InvalidOperationException("The client cache still contained a ticket after removing all entries.");
+        AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
+        ClientInteropTests.Passed("TestCache_addEntry_getEntry_remove_clear", "ten concurrent entries, exact fields, even removal and empty result");
+
+        Task AcquireAsync(int start, int count) => Task.WhenAll(Enumerable.Range(start, count).Select(i => Task.Run(async () =>
+        {
+            var ticket = await client.GetServiceTicketAsync(PinnedService(i));
+            AssertEntry(i, ticket);
+        })));
+
+        Task VerifyEntriesAsync(bool evensRemoved) => Task.WhenAll(Enumerable.Range(0, 10).Select(i => Task.Run(() =>
+        {
+            var found = client.TryGetCachedTicket(PinnedService(i), out var ticket);
+            if (found != (!evensRemoved || i % 2 != 0))
+                throw new InvalidOperationException($"Unexpected cache membership for {PinnedService(i)}.");
+            if (ticket is not null)
+                AssertEntry(i, ticket);
+        })));
+
+        Task RemoveAsync(IEnumerable<int> entries)
+            => Task.WhenAll(entries.Select(i => Task.Run(() => client.RemoveCachedTicket(PinnedService(i)))));
+
+        static void AssertEntry(int i, KerberosServiceTicket ticket)
+        {
+            var auth = DateTimeOffset.UnixEpoch.AddSeconds(i);
+            if (ticket.Ticket.Service.ToString() != PinnedService(i) ||
+                !ticket.Ticket.Service.Components.SequenceEqual([i.ToString(System.Globalization.CultureInfo.InvariantCulture), "test.cache"]) ||
+                ticket.AuthTime != auth || ticket.StartTime != auth.AddSeconds(10) || ticket.EndTime != auth.AddSeconds(20) ||
+                ticket.RenewUntil != auth.AddSeconds(30) || (int)ticket.SessionKey.Type != 1 ||
+                ticket.SessionKey.Value is not [var value] || value != i)
+                throw new InvalidOperationException($"The cached ticket fields differ for {PinnedService(i)}.");
+        }
     }
 
     private static async Task CheckClientLifecycleAsync()
@@ -252,57 +302,6 @@ internal static class ServiceCacheMetadataTests
         ];
         if (!messages.SequenceEqual(expected) || metadataReads != expected.Length - 1 || !destroyed)
             throw new InvalidOperationException($"Unexpected client lifecycle log lines.\n{string.Concat(messages)}");
-    }
-
-    private static async Task CheckPinnedEntriesAsync()
-    {
-        var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddSeconds(19.5));
-        var transport = new FixtureKdc(clock, usePinnedEntries: true);
-        await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(),
-            new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
-        await AcquireAsync(0, 3);
-        AssertFixture("pinned", client.GetServiceCacheMetadata().ToJson());
-        ClientInteropTests.Passed("TestCache_JSON", "exact upstream three-entry JSON");
-
-        await AcquireAsync(3, 7);
-        await VerifyEntriesAsync(evensRemoved: false);
-        await RemoveAsync(Enumerable.Range(0, 10).Where(i => i % 2 == 0));
-        await VerifyEntriesAsync(evensRemoved: true);
-        await RemoveAsync(Enumerable.Range(0, 10).Where(i => i % 2 != 0));
-        if (Enumerable.Range(0, 10).Any(i => client.TryGetCachedTicket(PinnedService(i), out _)) ||
-            client.TryGetCachedTicket(PinnedService(11), out _) || transport.ServiceRequests != 10)
-            throw new InvalidOperationException("The client cache still contained a ticket after removing all entries.");
-        AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
-        ClientInteropTests.Passed("TestCache_addEntry_getEntry_remove_clear", "ten concurrent entries, exact fields, even removal and empty result");
-
-        Task AcquireAsync(int start, int count) => Task.WhenAll(Enumerable.Range(start, count).Select(i => Task.Run(async () =>
-        {
-            var ticket = await client.GetServiceTicketAsync(PinnedService(i));
-            AssertEntry(i, ticket);
-        })));
-
-        Task VerifyEntriesAsync(bool evensRemoved) => Task.WhenAll(Enumerable.Range(0, 10).Select(i => Task.Run(() =>
-        {
-            var found = client.TryGetCachedTicket(PinnedService(i), out var ticket);
-            if (found != (!evensRemoved || i % 2 != 0))
-                throw new InvalidOperationException($"Unexpected cache membership for {PinnedService(i)}.");
-            if (ticket is not null)
-                AssertEntry(i, ticket);
-        })));
-
-        Task RemoveAsync(IEnumerable<int> entries)
-            => Task.WhenAll(entries.Select(i => Task.Run(() => client.RemoveCachedTicket(PinnedService(i)))));
-
-        static void AssertEntry(int i, KerberosServiceTicket ticket)
-        {
-            var auth = DateTimeOffset.UnixEpoch.AddSeconds(i);
-            if (ticket.Ticket.Service.ToString() != PinnedService(i) ||
-                !ticket.Ticket.Service.Components.SequenceEqual([i.ToString(System.Globalization.CultureInfo.InvariantCulture), "test.cache"]) ||
-                ticket.AuthTime != auth || ticket.StartTime != auth.AddSeconds(10) || ticket.EndTime != auth.AddSeconds(20) ||
-                ticket.RenewUntil != auth.AddSeconds(30) || (int)ticket.SessionKey.Type != 1 ||
-                ticket.SessionKey.Value is not [var value] || value != i)
-                throw new InvalidOperationException($"The cached ticket fields differ for {PinnedService(i)}.");
-        }
     }
 
     private static string PinnedService(int index) => FormattableString.Invariant($"{index}/test.cache");

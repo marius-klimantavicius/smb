@@ -584,8 +584,11 @@ def verify(scratch, configuration):
     feed = scratch / "feed"
     feed.mkdir()
     env = {**os.environ, "NUGET_PACKAGES": str(scratch / "package-cache")}
-    dotnet(ROOT, "restore", "Smb.slnx", "--locked-mode", "--source", feed, f"-p:Configuration={configuration}", env=env)
-    dotnet(ROOT, "build", "Smb.slnx", "-c", configuration, "--no-restore", env=env)
+    # The host and client project references cover every packaged library.
+    for name in ("Smb.Host", "Smb.Client"):
+        project = ROOT / "src" / name / f"{name}.csproj"
+        dotnet(ROOT, "restore", project, "--locked-mode", "--source", feed, f"-p:Configuration={configuration}", env=env)
+        dotnet(ROOT, "build", project, "-c", configuration, "--no-restore", env=env)
     verify_host(scratch, feed, env, configuration)
     versions = {}
     for name in sorted(DEPENDENCIES):

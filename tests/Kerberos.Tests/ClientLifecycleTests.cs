@@ -3,8 +3,35 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Smb.Kerberos;
 
-internal static class ClientLifecycleTests
+public static class ClientLifecycleTests
 {
+    [Fact]
+    public static async Task CancelsInFlightClientRequestsAsync()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var transport = new BlockingTransport();
+        var configuration = new KerberosConfiguration();
+        await using var client = KerberosClient.WithPassword("fixture", "TEST", "unusable", configuration,
+            new KerberosClientOptions { Transport = transport });
+        var login = client.LoginAsync();
+        await transport.Entered.Task.WaitAsync(deadline.Token);
+        await client.DisposeAsync().AsTask().WaitAsync(deadline.Token);
+
+        try
+        {
+            await login;
+            throw new InvalidOperationException("Client disposal did not cancel AS-REQ.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        if (!transport.Cancelled)
+            throw new InvalidOperationException("Cancellation did not reach the KDC transport.");
+        if (client.TryValidateConfiguration(out var error) || error is null)
+            throw new InvalidOperationException("The disposed client still reported a configured identity.");
+    }
+
     internal static async Task CrossRealmAsync(string homeKdc, string resourceKdc, string keytab, string serviceKeytab)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -140,32 +167,6 @@ internal static class ClientLifecycleTests
                 times is not { Realm: realm } || times.EndTime <= DateTimeOffset.UtcNow || times.RenewUntil is null)
                 throw new InvalidOperationException("A concurrent TGT lookup returned an invalid session.");
         }
-    }
-
-    internal static async Task CancellationAsync()
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var transport = new BlockingTransport();
-        var configuration = new KerberosConfiguration();
-        await using var client = KerberosClient.WithPassword("fixture", "TEST", "unusable", configuration,
-            new KerberosClientOptions { Transport = transport });
-        var login = client.LoginAsync();
-        await transport.Entered.Task.WaitAsync(deadline.Token);
-        await client.DisposeAsync().AsTask().WaitAsync(deadline.Token);
-
-        try
-        {
-            await login;
-            throw new InvalidOperationException("Client disposal did not cancel AS-REQ.");
-        }
-        catch (OperationCanceledException)
-        {
-        }
-
-        if (!transport.Cancelled)
-            throw new InvalidOperationException("Cancellation did not reach the KDC transport.");
-        if (client.TryValidateConfiguration(out var error) || error is null)
-            throw new InvalidOperationException("The disposed client still reported a configured identity.");
     }
 
     internal static async Task CompareLiveLogsAsync(string username, string realm, string password, string spn,

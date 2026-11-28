@@ -2,15 +2,19 @@ using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using Smb.Kerberos;
 
-internal static class KeytabFormatTests
+public static class KeytabFormatTests
 {
     private const string Realm = "TEST.GOKRB5";
     private const string User = "testuser1";
     private static readonly EncryptionType[] KtutilTypes =
         [EncryptionType.Aes256CtsHmacSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Rc4Hmac];
 
-    internal static void Run(byte[] upstream, byte[] user, byte[] service)
+    [Fact]
+    public static void MatchesPinnedKeytabFileFormats()
     {
+        var upstream = KerberosTestFixtures.Hex("keytab-upstream-user");
+        var user = KerberosTestFixtures.Hex("keytab-ktutil-user");
+        var service = KerberosTestFixtures.Hex("keytab-ktutil-service");
         var decoded = Keytab.Decode(upstream);
         Check(decoded.Version == 2 && decoded.Entries.Count == 12);
         var first = decoded.Entries[0];

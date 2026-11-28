@@ -1,12 +1,13 @@
 using System.Formats.Asn1;
 using Smb.Kerberos;
 
-internal static class KerberosCredentialPartMetadataTests
+public static class KerberosCredentialPartMetadataTests
 {
     private const string Realm = "ATHENA.MIT.EDU";
     private static readonly DateTimeOffset SampleTime = new DateTimeOffset(1994, 6, 10, 6, 3, 17, TimeSpan.Zero);
 
-    internal static void Run()
+    [Fact]
+    public static void DecodesKrbCredMetadata()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Reference", "krb-cred-metadata.txt");
         var fixtures = File.ReadLines(path).Where(line => !line.StartsWith('#'))

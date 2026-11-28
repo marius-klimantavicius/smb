@@ -2,20 +2,14 @@ using System.Security.Cryptography;
 using System.Text;
 using Smb.Kerberos;
 
-internal static class ConfigurationEditTests
+public static class ConfigurationEditTests
 {
     private const string Host = "host.example.test.";
     private const string EditedRealm = "EDITED.TEST";
     private const string EditedKdc = "edited.test:1088";
 
-    internal static async Task RunAsync()
-    {
-        await CheckParsedConfigurationAsync();
-        await CheckReplacementsAsync();
-        CheckConcurrentEditsAndReads();
-    }
-
-    private static async Task CheckParsedConfigurationAsync()
+    [Fact]
+    public static async Task PreservesParsedConfigurationWhenEditingAsync()
     {
         var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         var config = KerberosConfiguration.Load(Path.Combine(reference, "configuration-sections.conf"));
@@ -62,7 +56,8 @@ internal static class ConfigurationEditTests
             throw new InvalidOperationException("An edit changed a previously captured configuration value.");
     }
 
-    private static async Task CheckReplacementsAsync()
+    [Fact]
+    public static async Task ReplacesConfigurationEntriesAsync()
     {
         const string current = "CURRENT.TEST";
         const string backup = "BACKUP.TEST";
@@ -143,6 +138,44 @@ internal static class ConfigurationEditTests
         }
     }
 
+    [Fact]
+    public static async Task PublishesConsistentConfigurationDuringConcurrentEditsAsync()
+    {
+        var first = new KerberosRealmConfiguration(EditedRealm) { Kdcs = ["first.test:88", "second.test:1088"] };
+        var second = first with { Kdcs = ["third.test:2088", "fourth.test:3088"] };
+        var config = new KerberosConfiguration
+        {
+            Defaults = new KerberosLibraryDefaults { DefaultRealm = EditedRealm },
+            Realms = [first],
+        };
+        config.SetDomainRealms(null);
+        var firstEndpoints = first.Kdcs.Order(StringComparer.Ordinal).ToArray();
+        var secondEndpoints = second.Kdcs.Order(StringComparer.Ordinal).ToArray();
+        var originalHosts = first.Kdcs;
+        var replacementHosts = second.Kdcs;
+
+        const int attempts = 64;
+        Parallel.For(0, attempts, index =>
+        {
+            config.SetDomainRealm($"host{index}.test", EditedRealm);
+            if (index % 2 == 0)
+                config.SetRealms([first]);
+            else
+                config.ReplaceRealm(0, second);
+            var endpoints = config.GetKdcEndpointsAsync(null, tcp: true).GetAwaiter().GetResult();
+            var observed = endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal).ToArray();
+            if (!observed.SequenceEqual(firstEndpoints) && !observed.SequenceEqual(secondEndpoints))
+                throw new InvalidOperationException("A concurrent KDC lookup observed an incomplete realm replacement.");
+        });
+
+        config.ReplaceRealm(0, second);
+        var latest = await config.GetKdcEndpointsAsync(null, tcp: true);
+        if (!latest.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal).SequenceEqual(secondEndpoints) ||
+            !originalHosts.SequenceEqual(new[] { "first.test:88", "second.test:1088" }) ||
+            !replacementHosts.SequenceEqual(new[] { "third.test:2088", "fourth.test:3088" }) || config.DomainRealms.Count != attempts)
+            throw new InvalidOperationException("Concurrent edits changed a captured endpoint list or lost a published edit.");
+    }
+
     private static void CheckEmptyCollections(KerberosConfiguration config, KerberosConfiguration populated, string stage, string expectedJson)
     {
         IReadOnlyList<KerberosRealmConfiguration>? realms = stage.StartsWith("nil realms", StringComparison.Ordinal) ? null : [];
@@ -195,42 +228,5 @@ internal static class ConfigurationEditTests
             """;
         if (!report.EndsWith($"UDP KDCs: {hosts}\nTCP KDCs: {hosts}\n", StringComparison.Ordinal))
             throw new InvalidOperationException("Existing client diagnostics did not use the current default KDC.");
-    }
-
-    private static void CheckConcurrentEditsAndReads()
-    {
-        var first = new KerberosRealmConfiguration(EditedRealm) { Kdcs = ["first.test:88", "second.test:1088"] };
-        var second = first with { Kdcs = ["third.test:2088", "fourth.test:3088"] };
-        var config = new KerberosConfiguration
-        {
-            Defaults = new KerberosLibraryDefaults { DefaultRealm = EditedRealm },
-            Realms = [first],
-        };
-        config.SetDomainRealms(null);
-        var firstEndpoints = first.Kdcs.Order(StringComparer.Ordinal).ToArray();
-        var secondEndpoints = second.Kdcs.Order(StringComparer.Ordinal).ToArray();
-        var originalHosts = first.Kdcs;
-        var replacementHosts = second.Kdcs;
-
-        const int attempts = 64;
-        Parallel.For(0, attempts, index =>
-        {
-            config.SetDomainRealm($"host{index}.test", EditedRealm);
-            if (index % 2 == 0)
-                config.SetRealms([first]);
-            else
-                config.ReplaceRealm(0, second);
-            var endpoints = config.GetKdcEndpointsAsync(null, tcp: true).GetAwaiter().GetResult();
-            var observed = endpoints.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal).ToArray();
-            if (!observed.SequenceEqual(firstEndpoints) && !observed.SequenceEqual(secondEndpoints))
-                throw new InvalidOperationException("A concurrent KDC lookup observed an incomplete realm replacement.");
-        });
-
-        config.ReplaceRealm(0, second);
-        var latest = config.GetKdcEndpointsAsync(null, tcp: true).GetAwaiter().GetResult();
-        if (!latest.Select(endpoint => endpoint.ToString()).Order(StringComparer.Ordinal).SequenceEqual(secondEndpoints) ||
-            !originalHosts.SequenceEqual(new[] { "first.test:88", "second.test:1088" }) ||
-            !replacementHosts.SequenceEqual(new[] { "third.test:2088", "fourth.test:3088" }) || config.DomainRealms.Count != attempts)
-            throw new InvalidOperationException("Concurrent edits changed a captured endpoint list or lost a published edit.");
     }
 }

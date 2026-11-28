@@ -1,12 +1,14 @@
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.FlagIndex;
 
-internal static class KdcRenewalTests
+public static class KdcRenewalTests
 {
     private const string ReferralRealm = "REFERRAL.TEST";
 
-    internal static async Task RunAsync(CredentialCache cache)
+    [Fact]
+    public static async Task RenewsAndRefreshesCachedCredentialsAsync()
     {
+        var cache = KerberosTestFixtures.Cache();
         var reference = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "kdc-renewal.txt"))
             .Select(line => line.Split(' ', 2))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));

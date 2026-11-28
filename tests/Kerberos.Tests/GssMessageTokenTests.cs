@@ -1,7 +1,7 @@
 using Smb.Kerberos;
 using static Smb.Kerberos.KerberosIana.KeyUsage;
 
-internal static class GssMessageTokenTests
+public static class GssMessageTokenTests
 {
     // Public gokrb5 v8.4.4 GSS-API challenge and reply fixture values.
     private const ulong AcceptorSequence = 0x575E85D6;
@@ -11,7 +11,8 @@ internal static class GssMessageTokenTests
     private static readonly byte[] MicPayload = [0xDE, 0xAD, 0xBE, 0xEF];
     private static readonly byte[] WrapPayload = [0x01, 0x01, 0x00, 0x00];
 
-    internal static void Run()
+    [Fact]
+    public static void MatchesGssMessageTokenFixtures()
     {
         Equal(16, GssWrapToken.HeaderLength, "GSS message token header length");
         CheckMicReference("acceptor", new GssMicToken(GssTokenFlags.SentByAcceptor, AcceptorSequence,

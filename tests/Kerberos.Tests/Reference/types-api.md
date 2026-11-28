@@ -4,7 +4,7 @@ The Go AST inventory at pin `47cd2e7744531465a983bf457bac38e6ad8f4684` covers ei
 
 ## Export mapping and current coverage
 
-Managed records expose their properties through constructors and init accessors. `with` and constructor arguments serve the Go assignment patterns. Defined slice types map to lists. Use the explicit `Matches` and list comparison methods for protocol equality. Existing coverage includes [host addresses](../HostAddressTests.cs), [flags](../KerberosFlagTests.cs), [authenticator generation](../AuthenticatorGenerationTests.cs), [KDC preauthentication](../KdcPreauthenticationTests.cs), and [standalone model round trips](../Program.cs).
+Managed records expose their properties through constructors and init accessors. `with` and constructor arguments serve the Go assignment patterns. Defined slice types map to lists. Use the explicit `Matches` and list comparison methods for protocol equality. Existing coverage includes [host addresses](../HostAddressTests.cs), [flags](../KerberosFlagTests.cs), [authenticator generation](../AuthenticatorGenerationTests.cs), [KDC preauthentication](../KdcPreauthenticationTests.cs), and [standalone model round trips](../MessageRoundTripTests.cs).
 
 | Go exports | Standalone managed mapping and checks |
 | --- | --- |
