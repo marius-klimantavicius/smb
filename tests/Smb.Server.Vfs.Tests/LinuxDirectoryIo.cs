@@ -46,7 +46,7 @@ internal static class LinuxDirectoryIo
                         (_, _, true) => error is LocalHandleClosedException { NativeErrorCode: null } disposed &&
                             disposed.Operation == operation && disposed.Path == path,
                         _ => error is IOException && error.HResult == errno &&
-                            error.Message.StartsWith($"{operation} {path}: ", StringComparison.Ordinal)
+                            error.Message.StartsWith($"{operation} {path}: ", StringComparison.Ordinal),
                     };
                     if (!matches)
                         throw new InvalidOperationException(

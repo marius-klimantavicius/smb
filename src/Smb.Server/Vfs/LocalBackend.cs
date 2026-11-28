@@ -96,7 +96,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 CreateDisposition.Create => FileMode.CreateNew,
                 CreateDisposition.Supersede or CreateDisposition.Overwrite or CreateDisposition.OverwriteIf => FileMode.Create,
                 _ when append => FileMode.OpenOrCreate,
-                _ => FileMode.Open
+                _ => FileMode.Open,
             };
             var readOnly = options.CreateDir ||
                 (!options.WriteDataRequested && disposition is CreateDisposition.Create or CreateDisposition.Supersede);
@@ -107,7 +107,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
                 Mode = mode,
                 Access = readOnly && mode == FileMode.Open ? FileAccess.Read : FileAccess.ReadWrite,
                 Share = HandleSharing,
-                BufferSize = 0
+                BufferSize = 0,
             };
             if (!OperatingSystem.IsWindows() && mode != FileMode.Open)
                 streamOptions.UnixCreateMode = FilePermissions;
@@ -680,7 +680,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             CreationTimestamp = exactLastWrite,
             LastAccessTimestamp = exactLastWrite,
-            LastWriteTimestamp = exactLastWrite
+            LastWriteTimestamp = exactLastWrite,
         };
     }
 

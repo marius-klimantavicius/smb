@@ -146,7 +146,7 @@ internal static class ExchangeMetadataTests
                 renewOffset = Offset(part.RenewUntil, renew),
                 addresses = part.Addresses.Select(address => new { type = address.Type, bytes = Convert.ToHexStringLower(address.Address) }),
                 hasPreauthentication = part.HasPreauthentication,
-                preauthenticationTypes = part.Preauthentication.Select(item => item.Type)
+                preauthenticationTypes = part.Preauthentication.Select(item => item.Type),
             })!;
             if (!JsonNode.DeepEquals(expected[scenario], actual))
                 throw new InvalidOperationException($"The {scenario} metadata differed from pinned Go. Expected {expected[scenario]} but observed {actual}.");

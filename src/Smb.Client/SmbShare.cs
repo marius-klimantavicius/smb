@@ -20,7 +20,7 @@ public enum SmbOpenFlags
     Exclusive = 0x80,
     Truncate = 0x200,
     Append = 0x400,
-    Sync = 0x101000
+    Sync = 0x101000,
 }
 
 public sealed partial class SmbShare : IAsyncDisposable
@@ -79,7 +79,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             FileAccess.Read => SmbOpenFlags.ReadOnly,
             FileAccess.Write => SmbOpenFlags.WriteOnly,
             FileAccess.ReadWrite => SmbOpenFlags.ReadWrite,
-            _ => throw new ArgumentOutOfRangeException(nameof(access))
+            _ => throw new ArgumentOutOfRangeException(nameof(access)),
         };
         SmbOpenFlags modeFlags = mode switch
         {
@@ -89,7 +89,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             FileMode.OpenOrCreate => SmbOpenFlags.Create,
             FileMode.Append => SmbOpenFlags.Create | SmbOpenFlags.Append,
             FileMode.Truncate => SmbOpenFlags.Truncate,
-            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+            _ => throw new ArgumentOutOfRangeException(nameof(mode)),
         };
         return OpenFileAsync(name, accessFlags | modeFlags, permissions, cancellationToken);
     }
@@ -392,7 +392,7 @@ public sealed partial class SmbShare : IAsyncDisposable
         // Go narrows to its native int before applying the minimum, including for negative metadata sizes.
         var withEofProbe = unchecked(size + 1);
         var capacity = withEofProbe > nint.MaxValue ? nint.MaxValue : unchecked((nint)withEofProbe);
-        return Math.Max((long)capacity, 512L);
+        return Math.Max(capacity, 512L);
     }
 
     internal int MaximumPayload(uint size) => _tree.Connection.MaximumPayload(size);
@@ -453,7 +453,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             SmbOpenFlags.ReadOnly => GenericRead,
             SmbOpenFlags.WriteOnly => GenericWrite,
             SmbOpenFlags.ReadWrite => GenericRead | GenericWrite,
-            _ => 0
+            _ => 0,
         };
         var create = (flags & SmbOpenFlags.Create) != 0;
         var append = (flags & SmbOpenFlags.Append) != 0;
@@ -469,7 +469,7 @@ public sealed partial class SmbShare : IAsyncDisposable
             (true, _, true) => FileOverwriteIf,
             (true, _, _) => FileOpenIf,
             (_, _, true) => FileOverwrite,
-            _ => FileOpen
+            _ => FileOpen,
         };
         var attributes = (permissions & UnixFileMode.UserWrite) == 0 ? (uint)FileAttributes.ReadOnly : AttributeNormal;
 

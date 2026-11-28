@@ -6,7 +6,7 @@ namespace Smb.Cryptography;
 public enum SmbCipherAlgorithm
 {
     Aes128Ccm = 0x0001,
-    Aes128Gcm = 0x0002
+    Aes128Gcm = 0x0002,
 }
 
 public sealed class SmbTransformCipher : IDisposable

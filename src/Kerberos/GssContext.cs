@@ -7,7 +7,7 @@ public enum GssMechanismName
     Kerberos,
     MicrosoftLegacyKerberos,
     Spnego,
-    Iakerb
+    Iakerb,
 }
 
 /// <summary>A case-sensitive GSS-API mechanism name.</summary>
@@ -31,7 +31,7 @@ public readonly record struct GssOidName
         OIDMSLegacyKRB5 => Spnego.MicrosoftKerberosOid,
         OIDSPNEGO => Spnego.SpnegoOid,
         OIDGSSIAKerb => Spnego.IakerbOid,
-        _ => string.Empty
+        _ => string.Empty,
     };
 
     public override string ToString() => Value;
@@ -45,7 +45,7 @@ public static class GssMechanismIdentifiers
         GssMechanismName.MicrosoftLegacyKerberos => Spnego.MicrosoftKerberosOid,
         GssMechanismName.Spnego => Spnego.SpnegoOid,
         GssMechanismName.Iakerb => Spnego.IakerbOid,
-        _ => throw new ArgumentOutOfRangeException(nameof(mechanism))
+        _ => throw new ArgumentOutOfRangeException(nameof(mechanism)),
     };
 
     public static GssMechanismName? FromOid(string? oid) => oid switch
@@ -54,7 +54,7 @@ public static class GssMechanismIdentifiers
         Spnego.MicrosoftKerberosOid => GssMechanismName.MicrosoftLegacyKerberos,
         Spnego.SpnegoOid => GssMechanismName.Spnego,
         Spnego.IakerbOid => GssMechanismName.Iakerb,
-        _ => null
+        _ => null,
     };
 }
 
@@ -171,7 +171,7 @@ public static class GssStatusExtensions
             GssStatus.OldToken => "timed-out per-message token detected",
             GssStatus.UnsequencedToken => "reordered (early) per-message token detected",
             GssStatus.GapToken => "skipped predecessor token(s) detected",
-            _ => "unknown GSS-API error status"
+            _ => "unknown GSS-API error status",
         };
         return string.IsNullOrEmpty(message) ? description : $"{description}: {message}";
     }

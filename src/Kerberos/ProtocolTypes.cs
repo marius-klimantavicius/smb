@@ -17,7 +17,7 @@ public enum EncryptionType
     Aes128CtsHmacSha256 = 19,
     Aes256CtsHmacSha384 = 20,
     Rc4Hmac = 23,
-    Rc4HmacExport = 24
+    Rc4HmacExport = 24,
 }
 
 public enum PrincipalNameType
@@ -31,7 +31,7 @@ public enum PrincipalNameType
     X500 = 6,
     Smtp = 7,
     Enterprise = 10,
-    WellKnown = 11
+    WellKnown = 11,
 }
 
 public enum KerberosErrorCode
@@ -54,7 +54,7 @@ public enum KerberosErrorCode
     NoKey = 45,
     ResponseTooBig = 52,
     Generic = 60,
-    WrongRealm = 68
+    WrongRealm = 68,
 }
 
 public sealed class KerberosException : Exception
@@ -317,7 +317,7 @@ public sealed record HostAddress
     public IPAddress ToIpAddress() => (Type, Address.Length) switch
     {
         (2, 4) or (24, 16) => new IPAddress(Address),
-        _ => throw new FormatException("The Kerberos host address is not a valid IPv4 or IPv6 address.")
+        _ => throw new FormatException("The Kerberos host address is not a valid IPv4 or IPv6 address."),
     };
 
     /// <summary>Decodes the leading legacy ASN.1 OCTET STRING as UTF-8 text.</summary>

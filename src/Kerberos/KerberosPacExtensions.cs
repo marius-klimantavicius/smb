@@ -245,7 +245,7 @@ public sealed partial class KerberosPac
         {
             PacClaimType.Int64 or PacClaimType.UInt64 => 8,
             PacClaimType.Boolean => 1,
-            _ => throw new FormatException($"Unsupported PAC claim type {(ushort)type}.")
+            _ => throw new FormatException($"Unsupported PAC claim type {(ushort)type}."),
         };
         var count = ndr.ReadArrayCount(length, itemSize);
         var values = new object[count];
@@ -255,7 +255,7 @@ public sealed partial class KerberosPac
             {
                 PacClaimType.Boolean => ndr.Byte() != 0,
                 PacClaimType.Int64 => unchecked((long)ndr.ULong()),
-                _ => ndr.ULong()
+                _ => ndr.ULong(),
             };
         }
         return Array.AsReadOnly(values);

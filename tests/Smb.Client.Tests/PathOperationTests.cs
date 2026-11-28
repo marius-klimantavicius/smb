@@ -26,14 +26,14 @@ internal static partial class ResponseBufferTests
                     "chtimes" => view.SetTimesAsync(input, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, request),
                     "chmod" => view.ChmodAsync(input, UnixFileMode.UserRead, request),
                     "statfs" => view.StatFileSystemAsync(input, request),
-                    _ => throw new InvalidOperationException(operation)
+                    _ => throw new InvalidOperationException(operation),
                 };
                 await peer.RespondCreateAsync(guard, expectedPath: path);
                 var io = await peer.ReceiveAsync(operation switch
                 {
                     "readlink" or "symlink" => CmdIoctl,
                     "chmod" or "statfs" => CmdQueryInfo,
-                    _ => CmdSetInfo
+                    _ => CmdSetInfo,
                 }, guard);
                 cancellation.Cancel();
 

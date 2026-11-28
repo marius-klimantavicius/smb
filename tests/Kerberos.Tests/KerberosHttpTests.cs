@@ -132,7 +132,7 @@ internal static class KerberosHttpTests
         var clock = new TestClock(issued.AddMinutes(1));
         var sessions = new KerberosCookieSessions(CookieName, new KerberosCookieOptions
         {
-            TimeProvider = clock, MaxAge = TimeSpan.FromHours(2)
+            TimeProvider = clock, MaxAge = TimeSpan.FromHours(2),
         }, FixtureSigningKey, FixtureEncryptionKey);
         var service = new KerberosService(ServiceKeytab(), new KerberosServiceOptions { TimeProvider = clock });
         const string firstKey = "app/cart";
@@ -334,7 +334,7 @@ internal static class KerberosHttpTests
 
         using var local = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, "/local-rewrite"))
         {
-            Content = new StringContent("sample upload")
+            Content = new StringContent("sample upload"),
         };
         local.Headers.Authorization = new AuthenticationHeaderValue("Negotiate", "ignored");
         local.Headers.ProxyAuthorization = new AuthenticationHeaderValue("Basic", "ignored");
@@ -362,7 +362,7 @@ internal static class KerberosHttpTests
                 Equal(null, next.Content);
                 next.RequestUri = new Uri("http://two.example/other-target");
                 return true;
-            }
+            },
         };
         using var post = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, "/local-rewrite"))
             { Content = new StringContent("sample upload") };
@@ -445,7 +445,7 @@ internal static class KerberosHttpTests
                 ("HEAD", "-") => client.HeadAsync(address, token),
                 ("POST", "text") => client.PostAsync(address, new StringContent("sample upload", null, new MediaTypeHeaderValue("text/plain")), token),
                 ("POST", "tagged") => SendTaggedAsync(client, taggedRequest, token),
-                _ => throw new InvalidOperationException($"Unexpected redirect fixture {fixture}.")
+                _ => throw new InvalidOperationException($"Unexpected redirect fixture {fixture}."),
             };
 
             var actual = new List<string>();
@@ -532,7 +532,7 @@ internal static class KerberosHttpTests
                     new KeyValuePair<string, string>("a", "after empty"),
                 ],
                 "empty" => [],
-                _ => throw new InvalidOperationException($"Unexpected form fixture {expected[0]}.")
+                _ => throw new InvalidOperationException($"Unexpected form fixture {expected[0]}."),
             };
 
             var send = client.PostFormAsync(address, fields, deadline.Token);
@@ -809,7 +809,7 @@ internal static class KerberosHttpTests
         {
             AllowAutoRedirect = false,
             UseCookies = false,
-            UseProxy = false
+            UseProxy = false,
         })
         {
             _address = address;
@@ -852,7 +852,7 @@ internal static class KerberosHttpTests
                 "/redirect" => "/",
                 "/loop" => "/loop",
                 "/" => null,
-                _ => throw new InvalidOperationException("Unexpected redirect path.")
+                _ => throw new InvalidOperationException("Unexpected redirect path."),
             };
             if (target is null)
                 return new HttpResponseMessage(HttpStatusCode.OK);

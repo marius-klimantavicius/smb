@@ -51,7 +51,7 @@ internal static partial class ResponseBufferTests
         var dialer = new Dialer
         {
             Initiator = initiator,
-            Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }
+            Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 },
         };
         var connecting = dialer.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, token);
         await using var originPeer = new DirectTcpConnection(await listener.AcceptSocketAsync(token), DirectTcpRole.Server);
@@ -154,7 +154,7 @@ internal static partial class ResponseBufferTests
         {
             Initiator = initiator,
             Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 },
-            DnsResolvers = [("127.0.0.1", ((IPEndPoint)dns.Client.LocalEndPoint!).Port)]
+            DnsResolvers = [("127.0.0.1", ((IPEndPoint)dns.Client.LocalEndPoint!).Port)],
         };
 
         const string unc = @"\\domain.test\apps\share";

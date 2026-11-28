@@ -21,7 +21,7 @@ internal static class DnsDiscoveryTests
         {
             Defaults = config.Defaults with { DnsLookupKdc = true },
             Realms = [],
-            DnsResolvers = resolvers
+            DnsResolvers = resolvers,
         };
 
         string[] hosts = ["kdc.test.gokrb5", "kdc1a.test.gokrb5", "kdc2a.test.gokrb5", "kdc1b.test.gokrb5", "kdc2b.test.gokrb5"];
@@ -49,7 +49,7 @@ internal static class DnsDiscoveryTests
         KerberosConfiguration config = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { DefaultRealm = "SMB.TEST", DnsLookupKdc = true },
-            DnsResolvers = [new KerberosEndpoint(endpoint.Address.ToString(), endpoint.Port)]
+            DnsResolvers = [new KerberosEndpoint(endpoint.Address.ToString(), endpoint.Port)],
         };
 
         var responder = RespondToKdcQueryAsync(udp, listener, deadline.Token);
@@ -149,8 +149,8 @@ internal static class DnsDiscoveryTests
             [
                 new KerberosRealmConfiguration("DNS.TEST.") { Kdcs = ["ignored.test:kerberos"], PasswordServers = ["ignored.test:kpasswd"] },
                 new KerberosRealmConfiguration("DNS.TEST."),
-                new KerberosRealmConfiguration("CONFIGURED.TEST") { Kdcs = ["Configured.Test.:kerberos"] }
-            ]
+                new KerberosRealmConfiguration("CONFIGURED.TEST") { Kdcs = ["Configured.Test.:kerberos"] },
+            ],
         };
 
         var configured = await configuration.GetKdcHostsAsync("CONFIGURED.TEST", tcp: false, deadline.Token);

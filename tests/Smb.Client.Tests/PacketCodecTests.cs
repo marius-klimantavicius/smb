@@ -128,7 +128,7 @@ internal static class PacketCodecTests
             NameLength = 2,
             CreateContextsOffset = 128,
             CreateContextsLength = 20,
-            Contexts = opened.Contexts
+            Contexts = opened.Contexts,
         }, opened, "decoded create request");
         Equal(5U, U32(opened.Contexts.Span), "create request padded context next field");
 
@@ -148,7 +148,7 @@ internal static class PacketCodecTests
         var header = new Header();
         header.Parse(Vector("cancel-request"));
         Equal(session, header.AsyncId, "cancel async ID");
-        Equal((ulong)flag, header.MessageId, "cancel message ID");
+        Equal(flag, header.MessageId, "cancel message ID");
 
         var read = new ClientReadRequest(0xA1, 2, 5, 6, FileId, 3, 4, 5, 0, 0);
         MatchPacket("read-request", CmdRead, ClientRequestWire.EncodeRead(read, default));
@@ -170,7 +170,7 @@ internal static class PacketCodecTests
             ChannelInfoOffset = 112,
             ChannelInfoLength = 2,
             ChannelInformation = written.ChannelInformation,
-            Data = written.Data
+            Data = written.Data,
         }, written, "decoded write request");
         Equal("EE13", Convert.ToHexString(written.ChannelInformation.Span), "write channel bytes");
 
@@ -237,7 +237,7 @@ internal static class PacketCodecTests
             ChangeTime = Time.Value,
             AllocationSize = 64,
             EndOfFile = 17,
-            FileAttributes = 0x80
+            FileAttributes = 0x80,
         }.Append);
         Equal(new ClientCloseResponse(6, metadata),
             ClientResponseWire.DecodeClose(Body("close-response").Span), "close response fields");

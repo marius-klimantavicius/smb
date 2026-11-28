@@ -73,7 +73,7 @@ internal static class CredentialFileReuseTests
         {
             Realm = "",
             Principal = new PrincipalName(PrincipalNameType.Principal, "edited//名/"),
-            PrincipalComponentCount = 4
+            PrincipalComponentCount = 4,
         });
         var edited = Keytab.Decode(mixed.Encode()).Entries.Single();
         Check(view.Count == 1 && edited.QualifiedPrincipalName == "edited//名/@" && edited.PrincipalComponentCount == 4);

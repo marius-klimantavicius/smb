@@ -32,8 +32,8 @@ internal static class ConfigurationEnctypeTests
                 DefaultInitialTicketEncryptionTypes = ["aes128-cts"],
                 DefaultInitialTicketEncryptionTypeIds = defaults.Defaults.DefaultInitialTicketEncryptionTypeIds,
                 DefaultServiceTicketEncryptionTypeIds = [EncryptionType.Aes128CtsHmacSha1, EncryptionType.Aes256CtsHmacSha1],
-                PermittedEncryptionTypeIds = []
-            }
+                PermittedEncryptionTypeIds = [],
+            },
         };
         var editedParsedNames = parsed with
         {
@@ -44,8 +44,8 @@ internal static class ConfigurationEnctypeTests
                 PermittedEncryptionTypes = ["unknown"],
                 DefaultInitialTicketEncryptionTypeIds = parsed.Defaults.DefaultInitialTicketEncryptionTypeIds,
                 DefaultServiceTicketEncryptionTypeIds = parsed.Defaults.DefaultServiceTicketEncryptionTypeIds,
-                PermittedEncryptionTypeIds = parsed.Defaults.PermittedEncryptionTypeIds
-            }
+                PermittedEncryptionTypeIds = parsed.Defaults.PermittedEncryptionTypeIds,
+            },
         };
         var aes128 = EncryptionType.Aes128CtsHmacSha1;
         var aes256 = EncryptionType.Aes256CtsHmacSha1;
@@ -56,8 +56,8 @@ internal static class ConfigurationEnctypeTests
             {
                 DefaultInitialTicketEncryptionTypeIds = initialIds,
                 DefaultServiceTicketEncryptionTypeIds = [],
-                PermittedEncryptionTypeIds = [0, (EncryptionType)int.MinValue, (EncryptionType)int.MaxValue, EncryptionType.Rc4Hmac, EncryptionType.Rc4Hmac]
-            }
+                PermittedEncryptionTypeIds = [0, (EncryptionType)int.MinValue, (EncryptionType)int.MaxValue, EncryptionType.Rc4Hmac, EncryptionType.Rc4Hmac],
+            },
         };
         initialIds[0] = aes256;
         var emptyInitial = defaults with
@@ -66,14 +66,14 @@ internal static class ConfigurationEnctypeTests
             {
                 DefaultInitialTicketEncryptionTypeIds = [],
                 DefaultServiceTicketEncryptionTypeIds = [(EncryptionType)25, (EncryptionType)(-9), aes256, aes128, aes256],
-                PermittedEncryptionTypeIds = null
-            }
+                PermittedEncryptionTypeIds = null,
+            },
         };
 
         var configurations = new Dictionary<string, KerberosConfiguration>
         {
             ["default"] = defaults, ["parsed"] = parsed, ["parsed-no-ids"] = parsedNoIds, ["edited-default"] = editedDefault,
-            ["edited-parsed-names"] = editedParsedNames, ["edited-parsed-ids"] = editedParsedIds, ["empty-initial"] = emptyInitial
+            ["edited-parsed-names"] = editedParsedNames, ["edited-parsed-ids"] = editedParsedIds, ["empty-initial"] = emptyInitial,
         };
         var fixture = Path.Combine(AppContext.BaseDirectory, "Reference", "configuration-enctypes.txt");
         foreach (var row in File.ReadLines(fixture))
@@ -101,7 +101,7 @@ internal static class ConfigurationEnctypeTests
         {
             DefaultInitialTicketEncryptionTypes = ["aes256-cts"],
             DefaultServiceTicketEncryptionTypes = ["aes128-cts", "aes256-cts"],
-            PermittedEncryptionTypes = []
+            PermittedEncryptionTypes = [],
         };
         if (!nameOnly.GetInitialTicketTypes().SequenceEqual([aes256]) ||
             !nameOnly.GetServiceTicketTypes().SequenceEqual([aes128, aes256]) || nameOnly.GetPermittedTypes().Count != 0)
@@ -118,7 +118,7 @@ internal static class ConfigurationEnctypeTests
 
         var unknownOnly = new KerberosConfiguration
         {
-            Defaults = new KerberosLibraryDefaults { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] }
+            Defaults = new KerberosLibraryDefaults { DefaultInitialTicketEncryptionTypeIds = [(EncryptionType)25], DefaultServiceTicketEncryptionTypeIds = [] },
         };
         await ExpectUnsupportedAsync(() => managedInitial.AsExchangeAsync(KdcRequest.CreateAsRequest(Realm, unknownOnly, Client, Service, Clock)));
         await ExpectUnsupportedAsync(() => managedService.TgsExchangeAsync(KdcRequest.CreateTgsRequestTemplate(Realm, unknownOnly, Client, Service, clock: Clock)));

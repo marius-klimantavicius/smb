@@ -27,7 +27,7 @@ internal static partial class ResponseBufferTests
         await CheckCopyAsync(() => destination.ReadFromWithResultAsync(source, token));
         await CheckCopyAsync(() => source.WriteToAsync(destination, token));
         await CheckCopyAsync(() => destination.ReadFromAsync(source, token));
-        await CheckCopyAsync(() => ((Stream)source).CopyToAsync(destination, 4096, token), streamCopy: true);
+        await CheckCopyAsync(() => source.CopyToAsync(destination, 4096, token), streamCopy: true);
         await CheckCopyAsync(() => source.WriteToWithResultAsync(destination, token), sourceStart: 0, targetStart: wideTargetStart);
         await CheckCopyAsync(() => destination.ReadFromWithResultAsync(source, token), sourceStart: 0, targetStart: wideTargetStart);
 

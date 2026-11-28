@@ -11,7 +11,7 @@ internal static partial class ResponseBufferTests
             ("top/leaf", false, [], @"top\leaf"),
             ("top/leaf", true, [], "top"),
             ("leaf", true, [StatusObjectNameNotFound], "leaf"),
-            ("leaf", true, [StatusObjectNameNotFound, StatusObjectNameCollision], "leaf")
+            ("leaf", true, [StatusObjectNameNotFound, StatusObjectNameCollision], "leaf"),
         ];
         foreach (var (path, recursive, errors, errorPath) in cases)
         {

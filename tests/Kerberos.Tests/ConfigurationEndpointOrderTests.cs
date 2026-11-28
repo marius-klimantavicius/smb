@@ -39,7 +39,7 @@ internal static class ConfigurationEndpointOrderTests
         (string Name, KerberosConfiguration Parsed)[] results =
         [
             ("Load", config), ("Parse(string)", fromString),
-            ("Parse(TextReader)", fromReader), ("ParseTokens", fromTokens)
+            ("Parse(TextReader)", fromReader), ("ParseTokens", fromTokens),
         ];
         foreach (var (name, parsed) in results)
         {
@@ -137,7 +137,7 @@ internal static class ConfigurationEndpointOrderTests
 
         var adminOnly = config with
         {
-            Realms = [realm with { PasswordServers = [], AdminServers = ["programmatic-admin.test:749", "[2001:db8::30]:750"] }]
+            Realms = [realm with { PasswordServers = [], AdminServers = ["programmatic-admin.test:749", "[2001:db8::30]:750"] }],
         };
         var before = adminOnly.ToJson();
         var endpoints = await adminOnly.GetPasswordEndpointsAsync(realm.Name, tcp: true);

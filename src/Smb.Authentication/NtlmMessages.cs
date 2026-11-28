@@ -36,7 +36,7 @@ public enum NtlmMessageType : uint
 {
     Negotiate = 1,
     Challenge = 2,
-    Authenticate = 3
+    Authenticate = 3,
 }
 
 public enum NtlmAvId : ushort
@@ -51,7 +51,7 @@ public enum NtlmAvId : ushort
     Timestamp = 7,
     SingleHost = 8,
     TargetName = 9,
-    ChannelBindings = 10
+    ChannelBindings = 10,
 }
 
 internal static class NtlmMessages

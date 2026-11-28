@@ -298,7 +298,7 @@ static KerberosConfiguration ConfigureClient(string path, string realm, string? 
         ?? new KerberosRealmConfiguration(realm);
     return configuration with
     {
-        Realms = [selected with { Kdcs = [endpoint] }, .. configuration.Realms.Where(value => value.Name != realm)]
+        Realms = [selected with { Kdcs = [endpoint] }, .. configuration.Realms.Where(value => value.Name != realm)],
     };
 }
 
@@ -325,5 +325,5 @@ enum ResponseOutput
 {
     StatusAndBody,
     BodyOnly,
-    Labelled
+    Labelled,
 }

@@ -15,7 +15,7 @@ var vectors = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "go-wire-
 var data = new byte[] { 0xDE, 0xAD, 0xBE };
 var output = new byte[] { 1, 2 };
 var id = new WireId([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-Equal(id, new WireId((ReadOnlySpan<byte>)id));
+Equal(id, new WireId(id));
 var header = Header.Create(CmdNegotiate);
 header.CreditCharge = 2;
 header.Credit = 7;
@@ -47,7 +47,7 @@ var negotiate = new NegotiateResponse
 {
     SecurityMode = SigningEnabled, DialectRevision = DialectSMB302, ServerGuid = id,
     Capabilities = CapLargeMTU, MaxTransactSize = 65536, MaxReadSize = 1048576,
-    MaxWriteSize = 1048576, SystemTime = 1, ServerStartTime = 2, SecurityBuffer = data
+    MaxWriteSize = 1048576, SystemTime = 1, ServerStartTime = 2, SecurityBuffer = data,
 };
 Vector("negotiate-302", negotiate.Append);
 negotiate.DialectRevision = DialectSMB311;
@@ -61,7 +61,7 @@ VerifyDialectViewGrowth();
 Vector("session", new SessionSetupResponse { SessionFlags = SessionFlagEncryptData, SecurityBuffer = data }.Append);
 var treeResponse = new TreeConnectResponse
 {
-    ShareType = ShareTypeDisk, ShareFlags = 0x8000, Capabilities = 8, MaximalAccess = 0x1F01FF
+    ShareType = ShareTypeDisk, ShareFlags = 0x8000, Capabilities = 8, MaximalAccess = 0x1F01FF,
 };
 Vector("tree", treeResponse.Append);
 VerifyFixedResponse("tree-disconnect", new TreeDisconnectResponse().Append);
@@ -81,18 +81,18 @@ U16(treePacket, HeaderSize + 4, HeaderSize + 8);
 U16(treePacket, HeaderSize + 6, (ushort)data.Length);
 var treeRequest = new TreeConnectRequest();
 treeRequest.Parse(treePacket);
-Equal((1u, true), ((uint)treeRequest.Flags, treeRequest.Path.Span.SequenceEqual(data)));
+Equal((1u, true), (treeRequest.Flags, treeRequest.Path.Span.SequenceEqual(data)));
 
 Vector("create", new CreateResponse
 {
     FileId = id, OplockLevel = 1, Flags = 2, CreateAction = 3, CreationTime = 4,
     LastAccessTime = 5, LastWriteTime = 6, ChangeTime = 7, AllocationSize = 8,
-    EndOfFile = 9, FileAttributes = 10
+    EndOfFile = 9, FileAttributes = 10,
 }.Append);
 Vector("close", new CloseResponse
 {
     Flags = 2, CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6,
-    ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10
+    ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10,
 }.Append);
 Vector("read", writer => ReadResponseAppend(writer, data));
 Vector("read-allocated", writer =>
@@ -225,7 +225,7 @@ Vector("directory", writer =>
 UnicodeDirectoryVector("id-both-directory", FileIdBothDirInfoMinSize, "E5652C673DD842DE", writer => AppendFileIdBothDirInfo(writer, new FileInfo
 {
     Name = "日本🙂", CreationTime = 4, LastAccessTime = 5, LastWriteTime = 6,
-    ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10
+    ChangeTime = 7, AllocationSize = 8, EndOfFile = 9, FileAttributes = 10,
 }));
 VerifyDirectoryGrowth("dir", FileDirInfoMinSize, AppendFileDirInfo);
 VerifyDirectoryGrowth("id-both-dir", FileIdBothDirInfoMinSize, AppendFileIdBothDirInfo);
@@ -256,7 +256,7 @@ foreach (var timestamp in new[]
     DateTimeOffset.UnixEpoch.AddTicks(1),
     new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero),
     new DateTimeOffset(2035, 6, 7, 8, 9, 10, TimeSpan.Zero).AddTicks(5),
-    DateTimeOffset.MaxValue
+    DateTimeOffset.MaxValue,
 })
 {
     var expected = (ulong)timestamp.ToFileTime();
@@ -307,7 +307,7 @@ foreach (var (time, expected) in new[]
 {
     (new FiletimeTimestamp(1, -1), DateTimeOffset.UnixEpoch.AddSeconds(1).AddTicks(-1)),
     (new FiletimeTimestamp(253402300800, -1), DateTimeOffset.MaxValue),
-    (new FiletimeTimestamp(-62135596801, 1000000100), DateTimeOffset.MinValue.AddTicks(1))
+    (new FiletimeTimestamp(-62135596801, 1000000100), DateTimeOffset.MinValue.AddTicks(1)),
 })
 {
     Equal(true, time.TryToDateTimeOffset(out var actual));
@@ -425,7 +425,7 @@ void VerifyFileRequests()
         return storage.AsMemory(prefix);
     }
 
-    static string Hex(WireId value) => Convert.ToHexString((ReadOnlySpan<byte>)value);
+    static string Hex(WireId value) => Convert.ToHexString(value);
 }
 
 void VerifyTreeGrowth(TreeConnectResponse response)
@@ -450,14 +450,14 @@ void VerifyFixedFileResponses()
         Flags = CloseFlagPostQueryAttrib, FileAttributes = 0x2022,
         CreationTime = 132537600000000000, LastAccessTime = 132537600010000017,
         LastWriteTime = 132537600020000123, ChangeTime = 132537600031234567,
-        AllocationSize = 0x387655000, EndOfFile = 0x387654321
+        AllocationSize = 0x387655000, EndOfFile = 0x387654321,
     };
     var create = new CreateResponse
     {
         FileId = id, OplockLevel = 1, CreateAction = FileOpened, FileAttributes = close.FileAttributes,
         CreationTime = close.CreationTime, LastAccessTime = close.LastAccessTime,
         LastWriteTime = close.LastWriteTime, ChangeTime = close.ChangeTime,
-        AllocationSize = close.AllocationSize, EndOfFile = close.EndOfFile
+        AllocationSize = close.AllocationSize, EndOfFile = close.EndOfFile,
     };
     VerifyFixedResponse("create-reused", create.Append);
     VerifyFixedResponse("close-reused", close.Append);
@@ -546,12 +546,12 @@ void VerifyNegotiateRequest()
     var contexts = new List<NegotiateContext>
     {
         new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)),
-        new NegotiateContext(CtxSigning, new byte[] { 1, 0, 1, 0 })
+        new NegotiateContext(CtxSigning, new byte[] { 1, 0, 1, 0 }),
     };
     var request = new NegotiateRequest
     {
         SecurityMode = SigningEnabled, Capabilities = CapLargeMTU, ClientGuid = id,
-        Dialects = dialects, Contexts = contexts
+        Dialects = dialects, Contexts = contexts,
     };
     Equal(true, ReferenceEquals(dialects, request.Dialects), "constructed dialects");
     Equal(true, ReferenceEquals(contexts, request.Contexts), "constructed contexts");
@@ -561,7 +561,7 @@ void VerifyNegotiateRequest()
     var packetBody = input.AsMemory(3);
     request.Parse(packetBody);
     var guid = request.ClientGuid;
-    var parsedId = Convert.ToHexString((ReadOnlySpan<byte>)guid);
+    var parsedId = Convert.ToHexString(guid);
     var parsedDialects = string.Join(",", request.Dialects.Select(dialect => $"{dialect:X4}"));
     var parsedContexts = string.Join(",", request.Contexts.Select(context => $"{context.Type:X4}-{Convert.ToHexString(context.Data.Span)}"));
     Equal(vectors["negotiate-request-fields"], $"{request.SecurityMode:X4}:{request.Capabilities:X8}:{parsedId}:{parsedDialects}:{parsedContexts}");
@@ -619,7 +619,7 @@ static void VerifyNegotiateReuse(byte[] body)
     var dialects = new ushort[] { DialectSMB202, DialectSMB311 };
     var contexts = new NegotiateContext[]
     {
-        new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)), new NegotiateContext(CtxSigning, body.AsMemory(96, 4))
+        new NegotiateContext(CtxPreauthIntegrity, body.AsMemory(48, 38)), new NegotiateContext(CtxSigning, body.AsMemory(96, 4)),
     };
     var request = new NegotiateRequest { Dialects = dialects, Contexts = contexts };
     var sameLength = body.ToArray();
@@ -737,14 +737,14 @@ static void VerifyDialectViewGrowth()
     [
         (0, 1, 4), (0, 5, 8), (0, 9, 16), (0, 513, 896), (0, ushort.MaxValue, 73728),
         (3, 4, 8), (5, 6, 12), (9, 10, 24), (257, 258, 576), (1000, 1001, 1536),
-        (12345, 12346, 16384), (65534, ushort.MaxValue, 86016)
+        (12345, 12346, 16384), (65534, ushort.MaxValue, 86016),
     ];
     foreach (var (initial, count, capacity) in cases)
     {
         var receiver = new NegotiateRequest { Dialects = new ushort[initial] };
         var view = receiver.ParseWithDialectView(Offer(count));
         Equal(true, MemoryMarshal.TryGetArray<ushort>(view, out var backing));
-        Equal(((int)count, capacity), (view.Length, backing.Array!.Length), $"growth from {initial} for {count} dialects");
+        Equal((count, capacity), (view.Length, backing.Array!.Length), $"growth from {initial} for {count} dialects");
     }
 
     var request = new NegotiateRequest();

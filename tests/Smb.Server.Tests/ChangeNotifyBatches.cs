@@ -20,7 +20,7 @@ internal static class ChangeNotifyBatches
         {
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
-            Authentication = GuestAuthentication.CreateFactory()
+            Authentication = GuestAuthentication.CreateFactory(),
         });
         _ = server.ListenAndServeAsync();
         await using var client = await Peer.ConnectGuestAsync(server, TimeSpan.FromSeconds(30));

@@ -69,7 +69,7 @@ public sealed partial class SmbShare
         {
             0 => ".",
             1 => directory,
-            _ => directory[..^1]
+            _ => directory[..^1],
         };
 
         IReadOnlyList<string>? directories;

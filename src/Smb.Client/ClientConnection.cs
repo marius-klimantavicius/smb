@@ -372,7 +372,7 @@ internal sealed class ClientConnection : IAsyncDisposable
                 CmdQueryDirectory => true,
                 CmdQueryInfo => body[2] == InfoFile && body[3] == FileAllInformation,
                 CmdIoctl => U32(body[4..]) == GetReparsePoint,
-                _ => false
+                _ => false,
             })
             return;
 
@@ -381,7 +381,7 @@ internal sealed class ClientConnection : IAsyncDisposable
             CmdRead or CmdWrite or CmdQueryInfo => 4,
             CmdQueryDirectory => 28,
             CmdIoctl => 44,
-            _ => throw new InvalidOperationException("Only multi-credit operations can resize their payload.")
+            _ => throw new InvalidOperationException("Only multi-credit operations can resize their payload."),
         };
         var length = body[lengthOffset..];
         Put32(length, Math.Min(U32(length), limit));

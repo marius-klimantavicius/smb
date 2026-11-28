@@ -329,7 +329,7 @@ public sealed partial class SmbFile : Stream
                 SeekOrigin.Current => FilePosition + offset,
                 SeekOrigin.End => await GetLengthAsync(cancellation, allowClosed: !requireOpen).ConfigureAwait(false) + offset,
                 _ when requireOpen => throw new ArgumentOutOfRangeException(nameof(origin)),
-                _ => throw new SmbFileErrors.InvalidRange(nameof(origin))
+                _ => throw new SmbFileErrors.InvalidRange(nameof(origin)),
             };
             FilePosition = newPosition;
             return newPosition;
@@ -475,7 +475,7 @@ public sealed partial class SmbFile : Stream
             CmdIoctl => ClientRequestWire.IoctlFileIdOffset,
             CmdQueryInfo => ClientRequestWire.QueryInfoFileIdOffset,
             CmdSetInfo => ClientRequestWire.SetInfoFileIdOffset,
-            _ => throw new InvalidOperationException("Unexpected command for a deferred file ID.")
+            _ => throw new InvalidOperationException("Unexpected command for a deferred file ID."),
         };
         body.Slice(offset, 16).Clear();
     }

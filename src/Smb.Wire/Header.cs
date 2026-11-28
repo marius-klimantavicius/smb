@@ -29,7 +29,7 @@ public sealed class Header
     {
         ProtocolId = Smb2ProtocolValue,
         StructureSize = HeaderSize,
-        Command = command
+        Command = command,
     };
 
     public void Append(ArrayBufferWriter<byte> destination)

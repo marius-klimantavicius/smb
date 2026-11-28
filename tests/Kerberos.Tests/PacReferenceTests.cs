@@ -180,7 +180,7 @@ internal static class PacReferenceTests
     {
         (uint Type, ulong Offset, int Length)[] expected =
         [
-            (1, 88, 552), (10, 640, 28), (12, 672, 88), (6, 760, 16), (7, 776, 20)
+            (1, 88, 552), (10, 640, 28), (12, 672, 88), (6, 760, 16), (7, 776, 20),
         ];
         Equal(0u, pac.Version);
         Equal(expected.Length, pac.Buffers.Count);
@@ -201,7 +201,7 @@ internal static class PacReferenceTests
         var client = pac.Buffers.Single(buffer => buffer.Type == 10).Data.Span;
         var expectedClient = new PacClientInfo(new DateTimeOffset(2017, 5, 6, 15, 53, 11, TimeSpan.Zero).ToFileTime(), "testuser1")
         {
-            NameLength = 18
+            NameLength = 18,
         };
         Equal(expectedClient, KerberosPac.DecodeClientInfo(client));
         Equal(expectedClient, verified.Client);
@@ -212,7 +212,7 @@ internal static class PacReferenceTests
         var upn = pac.Buffers.Single(buffer => buffer.Type == 12).Data.Span;
         var expectedUpn = new PacUpnDnsInfo("testuser1@test.gokrb5", "TEST.GOKRB5", 0)
         {
-            UpnLength = 42, UpnOffset = 16, DnsDomainNameLength = 22, DnsDomainNameOffset = 64
+            UpnLength = 42, UpnOffset = 16, DnsDomainNameLength = 22, DnsDomainNameOffset = 64,
         };
         Equal(expectedUpn, KerberosPac.DecodeUpnDnsInfo(upn));
         Equal(expectedUpn, verified.UpnDns);

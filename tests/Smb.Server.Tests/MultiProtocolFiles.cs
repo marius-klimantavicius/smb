@@ -24,7 +24,7 @@ internal static class MultiProtocolFiles
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = shares,
             Authentication = authentication,
-            RequireSigning = true
+            RequireSigning = true,
         });
         var serving = server.ListenAndServeAsync();
         try
@@ -50,7 +50,7 @@ internal static class MultiProtocolFiles
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = shares,
             Authentication = authentication,
-            RequireEncryption = true
+            RequireEncryption = true,
         });
         var servingEncrypted = encrypted.ListenAndServeAsync();
         try

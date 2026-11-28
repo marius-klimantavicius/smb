@@ -187,7 +187,7 @@ internal static partial class ResponseBufferTests
     {
         (byte[] Prefix, bool CleanEof)[] endings =
         [
-            ([], true), ([0, 0], false), ([0, 0, 0, 80], true), ([0, 0, 0, 80, 0xfe, 0x53], false)
+            ([], true), ([0, 0], false), ([0, 0, 0, 80], true), ([0, 0, 0, 80, 0xfe, 0x53], false),
         ];
         foreach (var (prefix, cleanEof) in endings)
         {

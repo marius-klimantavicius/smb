@@ -35,7 +35,7 @@ public sealed record KerberosIdentity
         new KerberosIdentity(credentials.Username, credentials.Realm, credentials.ValidUntil, credentials.AuthorizationAttributes.Where(credentials.IsAuthorized).ToArray())
         {
             SessionId = credentials.SessionId,
-            Credentials = credentials
+            Credentials = credentials,
         };
 }
 
@@ -298,7 +298,7 @@ public sealed class KerberosHttpClient : IDisposable
         _ownsClient = http is null;
         _http = http ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
         {
-            Timeout = Timeout.InfiniteTimeSpan
+            Timeout = Timeout.InfiniteTimeSpan,
         };
     }
 
@@ -504,7 +504,7 @@ public sealed class KerberosHttpClient : IDisposable
             Version = original.Version,
             VersionPolicy = original.VersionPolicy,
             Content = payload is null ? null : rewrittenBody && payload.Length != 0
-                ? new UnknownLengthContent(payload) : new ByteArrayContent(payload)
+                ? new UnknownLengthContent(payload) : new ByteArrayContent(payload),
         };
         foreach (var option in original.Options)
             copy.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);

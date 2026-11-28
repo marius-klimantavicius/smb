@@ -17,7 +17,7 @@ public sealed record KerberosLibraryDefaults
     private static readonly IReadOnlyList<string> DefaultTypes = Array.AsReadOnly(new[]
     {
         "aes256-cts-hmac-sha1-96", "aes128-cts-hmac-sha1-96", "des3-cbc-sha1", "arcfour-hmac-md5",
-        "camellia256-cts-cmac", "camellia128-cts-cmac", "des-cbc-crc", "des-cbc-md5", "des-cbc-md4"
+        "camellia256-cts-cmac", "camellia128-cts-cmac", "des-cbc-crc", "des-cbc-md5", "des-cbc-md4",
     });
     private static readonly (string Id, string Home) CurrentUser = GetCurrentUser();
 
@@ -690,7 +690,7 @@ public sealed partial record KerberosConfiguration
                     <= '\u007F' => 1,
                     <= '\u07FF' => 2,
                     _ when previousHighSurrogate && char.IsLowSurrogate(character) => 1,
-                    _ => 3
+                    _ => 3,
                 };
                 if (byteCount >= MaxScanLineBytes)
                     yield break;
@@ -813,7 +813,7 @@ public sealed partial record KerberosConfiguration
                         "clockskew" or "renew_lifetime" or "ticket_lifetime" =>
                             value.Contains('d') ? "invalid time duration" : "invalid time duration value",
                         "kdc_default_options" => DescribeInvalidHex(value),
-                        _ => exception.Message
+                        _ => exception.Message,
                     };
                     throw InvalidSectionLine(section, line, detail, exception);
                 }
@@ -836,7 +836,7 @@ public sealed partial record KerberosConfiguration
         {
             Defaults = defaults,
             Realms = realms.Count == 0 ? null : realms.AsReadOnly(),
-            DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms)
+            DomainRealms = new ReadOnlyDictionary<string, string>(domainRealms),
         };
     }
 
@@ -934,7 +934,7 @@ public sealed partial record KerberosConfiguration
         {
             Kdcs = Get("kdc"), AdminServers = admin,
             PasswordServers = passwords, ParsedPasswordServerHosts = parsedPasswordHosts,
-            MasterKdcs = Get("master_kdc"), DefaultDomain = domain
+            MasterKdcs = Get("master_kdc"), DefaultDomain = domain,
         };
 
         IReadOnlyList<string>? Get(string key) => servers.TryGetValue(key, out var values) ? values.AsReadOnly() : null;
@@ -970,7 +970,7 @@ public sealed partial record KerberosConfiguration
                 return defaults with
                 {
                     KdcDefaultOptions = new KerberosFlags(bytes, checked(bytes.Length * 8)),
-                    KdcDefaultOptionByteCount = bytes.Length < sizeof(uint) ? bytes.Length : null
+                    KdcDefaultOptionByteCount = bytes.Length < sizeof(uint) ? bytes.Length : null,
                 };
         }
 
@@ -1001,7 +1001,7 @@ public sealed partial record KerberosConfiguration
             "safe_checksum_type" => defaults with { SafeChecksumType = ParseInt(value, 0) },
             "udp_preference_limit" => defaults with { UdpPreferenceLimit = ParseUnsigned(value, 32700) },
             "verify_ap_req_nofail" => defaults with { VerifyApplicationRequestNoFail = ParseBool(value) },
-            _ => defaults
+            _ => defaults,
         };
     }
 
@@ -1066,7 +1066,7 @@ public sealed partial record KerberosConfiguration
                 ulong unit = match.Groups[2].Value switch
                 {
                     "h" => nanosecondsPerHour, "m" => nanosecondsPerMinute, "s" => nanosecondsPerSecond,
-                    "ms" => 1_000_000, "ns" => 1, _ => 1_000
+                    "ms" => 1_000_000, "ns" => 1, _ => 1_000,
                 };
                 var number = match.Groups[1].ValueSpan;
                 var dot = number.IndexOf('.');
@@ -1126,7 +1126,7 @@ public sealed partial record KerberosConfiguration
         "false" or "FALSE" or "False" or "0" or "f" or "F" => false,
         _ when input.Equals("yes", StringComparison.OrdinalIgnoreCase) || input.Equals("y", StringComparison.OrdinalIgnoreCase) => true,
         _ when input.Equals("no", StringComparison.OrdinalIgnoreCase) || input.Equals("n", StringComparison.OrdinalIgnoreCase) => false,
-        _ => throw new FormatException("invalid boolean value")
+        _ => throw new FormatException("invalid boolean value"),
     };
 
     private static int ParsePreauthenticationType(string input)

@@ -65,7 +65,7 @@ public static class KerberosAsn
     public static byte[] MarshalLengthBytes(long length)
     {
         if (IntPtr.Size == sizeof(int))
-            ArgumentOutOfRangeException.ThrowIfLessThan(length, (long)int.MinValue);
+            ArgumentOutOfRangeException.ThrowIfLessThan(length, int.MinValue);
         if (length < 128)
             return [unchecked((byte)length)];
 

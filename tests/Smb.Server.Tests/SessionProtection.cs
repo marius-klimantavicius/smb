@@ -19,7 +19,7 @@ internal static class SessionProtection
             Shares = [new DiskShare("share", new LocalBackend(fixture.Path))],
             MaximumDialect = DialectSMB311,
             RequireEncryption = true,
-            Authentication = () => new TwoStepAuthentication(key)
+            Authentication = () => new TwoStepAuthentication(key),
         });
         var serving = server.ListenAndServeAsync();
         try

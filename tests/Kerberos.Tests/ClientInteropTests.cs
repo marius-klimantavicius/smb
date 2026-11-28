@@ -150,7 +150,7 @@ internal static class ClientInteropTests
         var configuration = Configuration(null);
         configuration = configuration with
         {
-            Defaults = configuration.Defaults with { DnsLookupKdc = true, NoAddresses = false }
+            Defaults = configuration.Defaults with { DnsLookupKdc = true, NoAddresses = false },
         };
         await using var client = KerberosClient.WithKeytab(Username, Realm, Keytab.Load(keytabPath), configuration);
         await LoginAsync(client, deadline.Token);
@@ -165,9 +165,9 @@ internal static class ClientInteropTests
             DefaultRealm = Realm, DnsLookupKdc = false, Forwardable = true, NoAddresses = true,
             TicketLifetime = TimeSpan.FromDays(1),
             UdpPreferenceLimit = tcpOnly ? 1 : new KerberosLibraryDefaults().UdpPreferenceLimit,
-            DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256]
+            DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256],
         },
-        Realms = endpoint is null ? null : [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint] }]
+        Realms = endpoint is null ? null : [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint] }],
     };
 
     private static async Task LoginAsync(KerberosClient client, CancellationToken token)
@@ -226,7 +226,7 @@ internal static class ClientInteropTests
         const string changed = "temporary-fixture-password";
         var configuration = Configuration(endpoint, tcpOnly: true) with
         {
-            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [passwordEndpoint] }]
+            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [passwordEndpoint] }],
         };
         await using var client = keytabClient(configuration);
         if ((await client.ChangePasswordAsync(changed, token)).Status != PasswordChangeStatus.Success)
@@ -264,7 +264,7 @@ internal static class ClientInteropTests
 
         var configuredRetry = configuration with
         {
-            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [sink.ToString(), sink.ToString(), endpoint] }]
+            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [sink.ToString(), sink.ToString(), endpoint] }],
         };
         await using (var client = KerberosClient.WithKeytab(Username, Realm, keytab, configuredRetry,
             new KerberosClientOptions { Transport = new KdcTransport(configuredRetry) { Timeout = timeout } }))
@@ -289,7 +289,7 @@ internal static class ClientInteropTests
             {
                 Defaults = configuration.Defaults with { DnsLookupKdc = true },
                 Realms = [],
-                DnsResolvers = [resolver]
+                DnsResolvers = [resolver],
             };
             await using var client = KerberosClient.WithKeytab(Username, Realm, keytab, retry,
                 new KerberosClientOptions { Transport = new KdcTransport(retry) { Timeout = timeout } });

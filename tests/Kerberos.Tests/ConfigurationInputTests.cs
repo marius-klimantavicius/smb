@@ -183,7 +183,7 @@ internal static class ConfigurationInputTests
             ("\uA7CB.\U00010D50.example", "Unicode16.Realm"),
             ("\u0264.\U00010D70.example", ""),
             ("οσ.example", "Sigma.Realm"),
-            ("ος.example", "")
+            ("ος.example", ""),
         })
         {
             if (config.ResolveRealm(host) != expected)
@@ -241,7 +241,7 @@ internal static class ConfigurationInputTests
                 "libdefaults-line" or "adjacent-header-precedence" or "incomplete-realm-before-domain" or "domain-line" => null,
                 "duration-day-overflow" or "duration-nanoseconds-overflow" => typeof(OverflowException),
                 _ when name.StartsWith("realm-", StringComparison.Ordinal) && name != "realm-try-domains" => null,
-                _ => typeof(FormatException)
+                _ => typeof(FormatException),
             };
             using var reader = new StringReader(input);
             File.WriteAllText(path, input, encoding);

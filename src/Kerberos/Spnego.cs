@@ -9,7 +9,7 @@ public enum SpnegoState
     AcceptCompleted = 0,
     AcceptIncomplete = 1,
     Reject = 2,
-    RequestMic = 3
+    RequestMic = 3,
 }
 
 [Flags]
@@ -23,7 +23,7 @@ public enum GssContextFlags : uint
     Integrity = 32,
     Anonymous = 64,
     ProtectionReady = 128,
-    Transferable = 256
+    Transferable = 256,
 }
 
 public sealed record SpnegoInitialToken : IGssContextToken

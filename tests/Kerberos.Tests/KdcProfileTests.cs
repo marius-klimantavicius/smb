@@ -13,7 +13,7 @@ internal static class KdcProfileTests
         foreach (var id in new[]
         {
             EncryptionType.Des3CbcSha1, EncryptionType.Aes128CtsHmacSha1, EncryptionType.Aes256CtsHmacSha1,
-            EncryptionType.Aes128CtsHmacSha256, EncryptionType.Aes256CtsHmacSha384, EncryptionType.Rc4Hmac
+            EncryptionType.Aes128CtsHmacSha256, EncryptionType.Aes256CtsHmacSha384, EncryptionType.Rc4Hmac,
         })
         {
             var profile = KerberosCryptography.GetProfile(id);
@@ -22,9 +22,9 @@ internal static class KdcProfileTests
                 Defaults = new KerberosLibraryDefaults
                 {
                     DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
-                    DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name]
+                    DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name],
                 },
-                Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
+                Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
             };
 
             foreach (var usingKeytab in new[] { false, true })
@@ -100,9 +100,9 @@ internal static class KdcProfileTests
             Defaults = new KerberosLibraryDefaults
             {
                 DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
-                TicketLifetime = TimeSpan.FromHours(1), RenewLifetime = TimeSpan.FromMinutes(1)
+                TicketLifetime = TimeSpan.FromHours(1), RenewLifetime = TimeSpan.FromMinutes(1),
             },
-            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
+            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
         };
         var clock = new VerificationClock(DateTimeOffset.UtcNow);
         var transport = new ServiceRenewalTransport(new KdcTransport(configuration));

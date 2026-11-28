@@ -43,7 +43,7 @@ internal static class SetInfoTimestampBoundaries
                         "negative-sub-tick" or "positive-sub-tick" when windows => new FiletimeTimestamp(0, 0),
                         "just-below-min" when windows => new FiletimeTimestamp(-9_223_372_037, 145_224_200),
                         "just-above-max" when windows => new FiletimeTimestamp(9_223_372_036, 854_775_800),
-                        _ => input
+                        _ => input,
                     };
                     if (expected is { } timestamp)
                         expected = OnDisk(timestamp);
@@ -62,7 +62,7 @@ internal static class SetInfoTimestampBoundaries
                 {
                     LastAccessTime = DateTimeOffset.MinValue.ToOffset(TimeSpan.FromHours(2)),
                     LastWriteTime = DateTimeOffset.UnixEpoch,
-                    LastWriteTimestamp = Filetime.FiletimeToTime(0)
+                    LastWriteTimestamp = Filetime.FiletimeToTime(0),
                 }, SeedAccess, SeedWrite);
                 CheckUpdate("both omitted", new SetInfoRequest(), SeedAccess, SeedWrite);
             }

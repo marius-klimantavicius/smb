@@ -23,7 +23,7 @@ internal static class HelperTests
             ("a?b", "a☺b", true), ("a?b", "a📄b", true), ("a[^a]b", "a☺b", true),
             ("a???b", "a☺b", false), ("a[^a][^a][^a]b", "a☺b", false),
             ("[a-ζ]*", "α", true), ("*[a-ζ]", "A", false), ("a?b", @"a\b", false),
-            ("a*b", @"a\b", false), ("*x", "xxx", true)
+            ("a*b", @"a\b", false), ("*x", "xxx", true),
         ];
         foreach (var (pattern, name, matches) in cases)
             Equal(matches, SmbPath.Match(pattern, name), $"match {pattern} against {name}");
@@ -32,7 +32,7 @@ internal static class HelperTests
         [
             ("[]a]", "]"), ("[-]", "-"), ("[x-]", "x"), ("[x-]", "-"), ("[x-]", "z"),
             ("[-x]", "x"), ("[-x]", "-"), ("[-x]", "a"), ("[a-b-c]", "a"), ("[", "a"),
-            ("[^", "a"), ("[^bc", "a"), ("a[", "a"), ("a[", "ab"), ("a[", "x"), ("a/b[", "x")
+            ("[^", "a"), ("[^bc", "a"), ("a[", "a"), ("a[", "ab"), ("a[", "x"), ("a/b[", "x"),
         ];
         foreach (var (pattern, name) in invalid)
             Throws<SmbBadPatternException>(() => SmbPath.Match(pattern, name), $"invalid pattern {pattern}");

@@ -20,7 +20,7 @@ public enum ChangeNotifyFilter : uint
     LastAccess = 0x00000020,
     Creation = 0x00000040,
     ExtendedAttributes = 0x00000080,
-    Security = 0x00000100
+    Security = 0x00000100,
 }
 
 internal sealed partial class ServerConnection
@@ -75,7 +75,7 @@ internal sealed partial class ServerConnection
             Math.Min(ReadUInt32LittleEndian(body[4..]), MaximumTransactSize), encrypted, signedRequest)
         {
             Snapshot = snapshot,
-            NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks
+            NextPoll = Stopwatch.GetTimestamp() + PollIntervalTicks,
         });
 #if SMB_LIFECYCLE_PROBES
         _options.LifecycleProbe?.PendingNotification(_socket, id, _pending[id]);

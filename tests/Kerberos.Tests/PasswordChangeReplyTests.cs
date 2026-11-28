@@ -76,7 +76,7 @@ internal static class PasswordChangeReplyTests
                 "private-empty" => "",
                 "private-binary" or "policy-error-binary" => "a\0\uFFFDé",
                 "policy-error" => "policy",
-                _ => throw new InvalidOperationException($"Unexpected kpasswd fixture {row[0]}.")
+                _ => throw new InvalidOperationException($"Unexpected kpasswd fixture {row[0]}."),
             };
             var (actualStatus, actualMessage) = result;
             Equal((statuses[status], message), (actualStatus, actualMessage));

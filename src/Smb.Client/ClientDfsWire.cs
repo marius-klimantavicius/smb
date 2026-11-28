@@ -76,7 +76,7 @@ internal static class ClientDfsWire
             {
                 1 => ReadString(entry[8..size]),
                 2 => ReadAddress(bytes, position, U16(entry[20..]), entrySize, size, entriesEnd),
-                _ => ReadAddress(bytes, position, U16(entry[16..]), entrySize, size, entriesEnd)
+                _ => ReadAddress(bytes, position, U16(entry[16..]), entrySize, size, entriesEnd),
             };
             targets[i] = DfsPath.Parse(address);
             if (version > 1)

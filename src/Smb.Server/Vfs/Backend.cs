@@ -29,7 +29,7 @@ public enum CreateDisposition : uint
     Create,
     OpenIf,
     Overwrite,
-    OverwriteIf
+    OverwriteIf,
 }
 
 public sealed record OpenOptions

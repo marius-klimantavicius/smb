@@ -25,7 +25,7 @@ internal static class BackendContract
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = GuestAuthentication.CreateFactory(),
-            Log = _ => { }
+            Log = _ => { },
         });
         _ = server.ListenAndServeAsync();
         await using var client = await Peer.ConnectGuestAsync(server);
@@ -62,7 +62,7 @@ internal static class BackendContract
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = GuestAuthentication.CreateFactory(),
-            Log = _ => { }
+            Log = _ => { },
         });
         _ = server.ListenAndServeAsync();
         await using var client = await Peer.ConnectGuestAsync(server);
@@ -227,7 +227,7 @@ internal static class BackendContract
             {
                 var info = _inner.Stat(cancellationToken) with
                 {
-                    ChangeTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(Modified))
+                    ChangeTimestamp = Filetime.FiletimeToTime(Filetime.TimeToFiletime(Modified)),
                 };
                 return info with
                 {
@@ -235,7 +235,7 @@ internal static class BackendContract
                     Size = info.IsDir ? 0x100000002 : info.Size,
                     CreationTime = CreatedAt, LastAccess = AccessedAt, ChangeTime = ChangedAt,
                     // The extra nanosecond falls within the same 100 ns FILETIME tick.
-                    LastWriteTimestamp = new FiletimeTimestamp(WrittenAt.ToUnixTimeSeconds() + 1, -999_999_999)
+                    LastWriteTimestamp = new FiletimeTimestamp(WrittenAt.ToUnixTimeSeconds() + 1, -999_999_999),
                 };
             }
         }

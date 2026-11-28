@@ -1,14 +1,16 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 
 namespace Smb.Transport;
 
 public enum DirectTcpRole
 {
     Server,
-    Client
+    Client,
 }
 
 /// <summary>Reads and writes SMB Direct-TCP messages over a duplex byte stream.</summary>
@@ -31,7 +33,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private readonly SemaphoreSlim _readGate = new SemaphoreSlim(1);
     private readonly SemaphoreSlim _writeGate = new SemaphoreSlim(1);
     private readonly CancellationTokenSource _closing = new CancellationTokenSource();
-    private readonly object _disposeLock = new object();
+    private readonly Lock _disposeLock = new Lock();
     private readonly object _frameLock = new object();
     private readonly byte[] _header = new byte[HeaderLength];
     private int _headerBytes;
@@ -149,6 +151,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
             throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, "max transport size exceeds");
         }
+
         if (payload.IsEmpty && _role == DirectTcpRole.Server)
             throw new ArgumentException("transport: cannot write empty frame", nameof(payload));
 
@@ -172,9 +175,11 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     BufferHeader(payload.Length, default);
                     CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
                     part = "body";
+
                     // StreamPipeWriter sends each memory directly without an intermediate copy.
                     if (payload.IsEmpty)
                         await UnderlyingStream!.WriteAsync(ReadOnlyMemory<byte>.Empty, cancellationToken).ConfigureAwait(false);
+
                     foreach (var segment in payload)
                     {
                         if (!segment.IsEmpty)
@@ -187,6 +192,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     BufferHeader(payload.Length, payload.Slice(0, firstCount));
                     CheckFlush(await _output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
                     part = "body";
+                    
                     var remaining = payload.Slice(firstCount);
                     while (!remaining.IsEmpty)
                     {
@@ -203,6 +209,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 _writeError = error;
                 if (_role == DirectTcpRole.Server && error is IOException)
                     throw new IOException($"transport: write frame {part}: {error.Message}", error);
+
                 throw;
             }
 
@@ -222,10 +229,8 @@ public sealed class DirectTcpConnection : IAsyncDisposable
 
     // The SMB client wraps the Go EOF sentinels in its own transport error. A frame ending
     // here must remain distinguishable from an exception thrown by a caller-supplied stream.
-    internal ValueTask<DirectTcpFrame> ReadRequiredMessageAsync(CancellationToken cancellationToken,
-        Func<bool, Exception> createEndOfStreamError) =>
-        ReadMessageCoreAsync(required: true, destination: null, static (frame, _) => frame!,
-            cancellationToken, createEndOfStreamError);
+    internal ValueTask<DirectTcpFrame> ReadRequiredMessageAsync(CancellationToken cancellationToken, Func<bool, Exception> createEndOfStreamError) =>
+        ReadMessageCoreAsync(required: true, destination: null, static (frame, _) => frame!, cancellationToken, createEndOfStreamError);
 
     // Called with the frame lock held by DirectTcpFrame or DisposeCoreAsync.
     internal void ReleaseFrame()
@@ -241,13 +246,16 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     private ValueTask<DirectTcpFrame?> ReadMessageCoreAsync(bool required, CancellationToken cancellationToken)
         => ReadMessageCoreAsync(required, destination: null, static (frame, _) => frame, cancellationToken);
 
-    private async ValueTask<TResult> ReadMessageCoreAsync<TResult>(bool required, Memory<byte>? destination,
-        Func<DirectTcpFrame?, int, TResult> complete, CancellationToken cancellationToken,
+    private async ValueTask<TResult> ReadMessageCoreAsync<TResult>(bool required,
+        Memory<byte>? destination,
+        Func<DirectTcpFrame?, int, TResult> complete,
+        CancellationToken cancellationToken,
         Func<bool, Exception>? createEndOfStreamError = null)
     {
         using var operation = LinkCancellation(ref cancellationToken);
-        if (!_readGate.Wait(0))
+        if (!await _readGate.WaitAsync(0, CancellationToken.None))
             throw new InvalidOperationException("A frame read is already in progress.");
+
         try
         {
             lock (_frameLock)
@@ -260,7 +268,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_headerBytes == HeaderLength && retryDestination.Length < _bodyLength)
-                    throw DestinationTooSmall();
+                    ThrowDestinationTooSmall();
 
                 if (_body is { } partial)
                 {
@@ -277,16 +285,20 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                 {
                     if (_boundedInput is { } bounded)
                         bounded.ReadLimit = _headerBytes < HeaderLength ? HeaderLength - _headerBytes : _bodyLength - _bodyBytes;
+
                     result = await _input.ReadAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (IOException error)
                 {
                     var part = _headerBytes < HeaderLength ? "header" : "body";
                     ReleasePartialFrame();
+
                     if (_role == DirectTcpRole.Server)
                         throw new IOException($"transport: read frame {part}: {error.Message}", error);
+
                     throw;
                 }
+
                 var buffer = result.Buffer;
                 if (result.IsCanceled)
                 {
@@ -300,21 +312,21 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     buffer.Slice(0, count).CopyTo(_header.AsSpan(_headerBytes));
                     _headerBytes += count;
                     buffer = buffer.Slice(count);
+
                     if (_headerBytes == HeaderLength)
                     {
                         if (_header[0] != 0)
                         {
                             _headerBytes = 0;
                             _input.AdvanceTo(buffer.Start, buffer.Start);
-                            throw new InvalidDataException(_role == DirectTcpRole.Server
-                                ? $"transport: unexpected frame type byte 0x{_header[0]:x2}"
-                                : "invalid transport format");
+                            throw new InvalidDataException(_role == DirectTcpRole.Server ? $"transport: unexpected frame type byte 0x{_header[0]:x2}" : "invalid transport format");
                         }
+
                         _bodyLength = (int)BinaryPrimitives.ReadUInt32BigEndian(_header);
                         if (destination is { } target && target.Length < _bodyLength)
                         {
                             _input.AdvanceTo(buffer.Start, buffer.Start);
-                            throw DestinationTooSmall();
+                            ThrowDestinationTooSmall();
                         }
                     }
                 }
@@ -341,6 +353,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                             EnsurePartialBuffer(_bodyBytes + count);
                             target = _body.AsSpan(_bodyBytes);
                         }
+
                         buffer.Slice(0, count).CopyTo(target);
                         _bodyBytes += count;
                         buffer = buffer.Slice(count);
@@ -366,16 +379,14 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                     ReleasePartialFrame();
                     if (createEndOfStreamError is not null)
                         throw createEndOfStreamError(noBytesInPart);
+
                     if (required && noBytesInPart)
-                        throw new DirectTcpEndOfStreamException(_role == DirectTcpRole.Server
-                            ? $"transport: read frame {part}: EOF"
-                            : "EOF");
+                        throw new DirectTcpEndOfStreamException(_role == DirectTcpRole.Server ? $"transport: read frame {part}: EOF" : "EOF");
+
                     if (betweenFrames)
                         return complete(null, 0);
 
-                    throw new EndOfStreamException(_role == DirectTcpRole.Server
-                        ? $"transport: read frame {part}: unexpected EOF"
-                        : "unexpected EOF");
+                    throw new EndOfStreamException(_role == DirectTcpRole.Server ? $"transport: read frame {part}: unexpected EOF" : "unexpected EOF");
                 }
             }
         }
@@ -392,7 +403,10 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         }
     }
 
-    private ArgumentException DestinationTooSmall() => new ArgumentException($"The destination must have room for the {_bodyLength}-byte payload.", "destination");
+    // ReSharper disable once NotResolvedInText
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ThrowDestinationTooSmall() => throw new ArgumentException($"The destination must have room for the {_bodyLength}-byte payload.", "destination");
 
     private async Task DisposeCoreAsync()
     {
@@ -403,6 +417,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         {
             lock (_frameLock)
                 _frame?.Dispose();
+
             ReleasePartialFrame();
 
             if (!_leavePipesOpen)

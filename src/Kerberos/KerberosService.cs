@@ -239,7 +239,7 @@ public sealed class KerberosService
             var authenticator = request.DecryptAuthenticator(ticket.Key);
             subkey = authenticator.Subkey;
             ValidateClientPrincipal(ticket.Client, authenticator.Client);
-            var presented = authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
+            var presented = authenticator.Time.AddTicks(authenticator.Microseconds * TimeSpan.TicksPerMicrosecond);
             if ((presented - now).Duration() > _skew)
                 throw new KerberosException(KerberosErrorCode.ClockSkew, "Clock skew between the service and the client is too large.");
 
@@ -275,7 +275,7 @@ public sealed class KerberosService
             var response = new SpnegoResponseToken(SpnegoState.AcceptCompleted, Spnego.KerberosOid, mechanismReply).Encode();
             var credentials = new KerberosCredentials(authenticator.Client, authenticator.Realm)
             {
-                Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime
+                Authenticated = true, AuthTime = now, ValidUntil = ticket.EndTime,
             };
             if (pac is not null)
                 credentials.ApplyActiveDirectory(pac.Logon);
@@ -291,7 +291,7 @@ public sealed class KerberosService
                 Authenticator = new KerberosAuthenticatorMetadata(authenticator.Version, authenticator.Realm, authenticator.Client, authenticator.Time,
                     authenticator.Microseconds, authenticator.SequenceNumber, authenticator.Checksum?.Type, subkey?.Type,
                     authenticator.HasAuthorizationData,
-                    Array.AsReadOnly(authenticator.AuthorizationData.Select(static entry => entry.Type).ToArray()))
+                    Array.AsReadOnly(authenticator.AuthorizationData.Select(static entry => entry.Type).ToArray())),
             };
         }
         catch (Exception exception) when (exception is AsnContentException or CryptographicException or FormatException or ArgumentOutOfRangeException or OverflowException)
@@ -316,7 +316,7 @@ public sealed class KerberosService
         var plain = new ApplicationReplyPart(authenticator.Time, authenticator.Microseconds)
         {
             Subkey = acceptorSubkey,
-            SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30)
+            SequenceNumber = RandomNumberGenerator.GetInt32(1 << 30),
         }.Encode();
         try
         {

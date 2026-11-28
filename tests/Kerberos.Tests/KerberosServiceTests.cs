@@ -77,7 +77,7 @@ internal static class KerberosServiceTests
         var service = new KerberosService(keytab, new KerberosServiceOptions
         {
             ClientAddress = IPAddress.Loopback,
-            TimeProvider = new FixedClock(capturedAt)
+            TimeProvider = new FixedClock(capturedAt),
         });
         var request = ApplicationRequest.Decode(fixture);
         ExpectError(KerberosErrorCode.BadMatch, () => service.Verify(request));
@@ -95,7 +95,7 @@ internal static class KerberosServiceTests
         var address = clientAddress is null ? IPAddress.Loopback : IPAddress.Parse(clientAddress);
         var verifier = new KerberosService(keytab, new KerberosServiceOptions
         {
-            RequireValidPac = expectPac, ClientAddress = address, RequireHostAddress = clientAddress is not null
+            RequireValidPac = expectPac, ClientAddress = address, RequireHostAddress = clientAddress is not null,
         });
         var accepted = verifier.Verify(ApplicationRequest.Decode(wire));
         try
@@ -126,7 +126,7 @@ internal static class KerberosServiceTests
                 ClientAddress = IPAddress.Loopback,
                 RequireValidPac = false,
                 TimeProvider = new FixedClock(ordinary.Authenticator.Time),
-                MaxClockSkew = Skew
+                MaxClockSkew = Skew,
             };
 
             var defaultService = new KerberosService(keytab, options);
@@ -135,7 +135,7 @@ internal static class KerberosServiceTests
             var explicitService = new KerberosService(keytab, options with
             {
                 KeytabPrincipal = servicePrincipal,
-                TimeProvider = new FixedClock(withSubkey.Authenticator.Time)
+                TimeProvider = new FixedClock(withSubkey.Authenticator.Time),
             });
             CheckAccepted(explicitService.Verify(subkeyRequest), subkeyRequest, withSubkey.Authenticator,
                 ticket, username, realm);
@@ -235,7 +235,7 @@ internal static class KerberosServiceTests
     {
         var startInfo = new ProcessStartInfo(oracle)
         {
-            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true
+            UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
         };
         startInfo.ArgumentList.Add(keytabPath);
         startInfo.ArgumentList.Add(endpoint.ToString());
@@ -258,19 +258,19 @@ internal static class KerberosServiceTests
                 ticket.Transited, AuthTime = ticket.AuthTime.ToUnixTimeSeconds(),
                 EncodedStartTime = ticket.EncodedStartTime?.ToUnixTimeSeconds(), StartTime = ticket.StartTime.ToUnixTimeSeconds(),
                 EndTime = ticket.EndTime.ToUnixTimeSeconds(), RenewUntil = ticket.RenewUntil?.ToUnixTimeSeconds(),
-                ticket.Addresses, ticket.AuthorizationDataTypes
+                ticket.Addresses, ticket.AuthorizationDataTypes,
             },
             Authenticator = new
             {
                 authenticator.Version, authenticator.Realm, Client = Principal(authenticator.Client),
                 Time = authenticator.Time.ToUnixTimeSeconds(), authenticator.Microseconds, authenticator.SequenceNumber,
                 authenticator.ChecksumType, authenticator.SubkeyType, authenticator.HasAuthorizationData,
-                authenticator.AuthorizationDataTypes
+                authenticator.AuthorizationDataTypes,
             },
             Pac = pac is null ? null : new
             {
-                pac.Logon.EffectiveName, pac.Logon.UserId, pac.Logon.PrimaryGroupId, pac.GroupSids
-            }
+                pac.Logon.EffectiveName, pac.Logon.UserId, pac.Logon.PrimaryGroupId, pac.GroupSids,
+            },
         })!.AsObject();
         var expected = JsonNode.Parse(json)!.AsObject();
         foreach (var (field, value) in actual)

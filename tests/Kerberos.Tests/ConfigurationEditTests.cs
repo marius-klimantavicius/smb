@@ -204,7 +204,7 @@ internal static class ConfigurationEditTests
         var config = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { DefaultRealm = EditedRealm },
-            Realms = [first]
+            Realms = [first],
         };
         config.SetDomainRealms(null);
         var firstEndpoints = first.Kdcs.Order(StringComparer.Ordinal).ToArray();

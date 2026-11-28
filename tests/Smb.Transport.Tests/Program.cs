@@ -46,7 +46,7 @@ if (args is ["--measure-copies"])
     ("Leave-open nonseekable streams preserve the following frame", LeaveOpenStreamHandoff),
     ("Leave-open TCP sockets preserve the following frame", () => LeaveOpenSocketHandoff(useStream: false)),
     ("Leave-open TCP streams preserve the following frame", () => LeaveOpenSocketHandoff(useStream: true)),
-    ("Disposal with pending read and outstanding frame", Disposal)
+    ("Disposal with pending read and outstanding frame", Disposal),
 ];
 
 foreach (var test in cases)
@@ -183,7 +183,7 @@ static async Task TimedOutCallerBufferRead()
                 return ValueTask.CompletedTask;
             interrupted = true;
             return ValueTask.FromException(timeout);
-        }
+        },
     };
     await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
     byte[] original = [0xff, 0xff, 0xff];
@@ -208,7 +208,7 @@ static async Task CanceledCallerBufferReads()
                     return ValueTask.CompletedTask;
                 paused.SetResult();
                 return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, token));
-            }
+            },
         };
         await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
         using var cancellation = new CancellationTokenSource();
@@ -491,7 +491,7 @@ static async Task CanceledLeaveOpenReads()
                 return ValueTask.CompletedTask;
             paused.SetResult();
             return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, token));
-        }
+        },
     };
     await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
 
@@ -615,7 +615,7 @@ static async Task CanceledQueuedStreamWrite()
                 return ValueTask.CompletedTask;
             bodyStarted.SetResult();
             return new ValueTask(resume.Task.WaitAsync(token));
-        }
+        },
     };
     await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen: true);
     var first = connection.WriteMessageAsync(new byte[] { 1 }).AsTask();
@@ -692,7 +692,7 @@ static async Task StreamReadErrors()
                     return ValueTask.CompletedTask;
                 failed = true;
                 return ValueTask.FromException(failure);
-            }
+            },
         };
         await using var connection = new DirectTcpConnection(input, role, leaveOpen);
         var error = await Throws<IOException>(() => connection.ReadRequiredMessageAsync().AsTask());

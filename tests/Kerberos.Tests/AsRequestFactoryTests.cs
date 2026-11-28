@@ -31,8 +31,8 @@ internal static class AsRequestFactoryTests
                 Proxiable = true,
                 TicketLifetime = TimeSpan.FromHours(8),
                 DefaultInitialTicketEncryptionTypes = ["aes128-cts-hmac-sha256-128", "unsupported", "aes128-cts-hmac-sha1-96"],
-                DefaultServiceTicketEncryptionTypes = ["des3-cbc-sha1"]
-            }
+                DefaultServiceTicketEncryptionTypes = ["des3-cbc-sha1"],
+            },
         };
         using var configuredClient = KerberosClient.WithPassword(Client.ToString(), Realm, "unused", configured, options);
         Verify("explicit-service", KdcRequest.CreateAsRequest(Realm, configured, Client, Service, Clock));
@@ -54,7 +54,7 @@ internal static class AsRequestFactoryTests
         IPAddress[] addresses = [IPAddress.Parse("::ffff:198.51.100.7"), IPAddress.Parse("2001:db8::1")];
         var renewable = configured with
         {
-            Defaults = configured.Defaults with { RenewLifetime = TimeSpan.FromHours(3), ExtraAddresses = addresses }
+            Defaults = configured.Defaults with { RenewLifetime = TimeSpan.FromHours(3), ExtraAddresses = addresses },
         };
         Verify("password-change", KdcRequest.CreateAsRequestForPasswordChange(Realm, renewable, Client, Clock));
 
@@ -62,8 +62,8 @@ internal static class AsRequestFactoryTests
         {
             Defaults = renewable.Defaults with
             {
-                NoAddresses = false, TicketLifetime = TimeSpan.Zero, RenewLifetime = TimeSpan.FromHours(-1)
-            }
+                NoAddresses = false, TicketLifetime = TimeSpan.Zero, RenewLifetime = TimeSpan.FromHours(-1),
+            },
         };
         var request = KdcRequest.CreateAsRequest(Realm, addressed, Client, Service, Clock);
         var local = HostAddress.GetLocalAddresses();

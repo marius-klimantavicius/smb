@@ -266,7 +266,7 @@ public sealed record SmbFileStat
             {
                 LinuxLocalTime.OffsetSource.Utc => 0,
                 LinuxLocalTime.OffsetSource.Libc => LinuxLocalTime.GetUtcOffsetSeconds(value),
-                _ => null
+                _ => null,
             });
     }
 }

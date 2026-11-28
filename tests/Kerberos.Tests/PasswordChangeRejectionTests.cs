@@ -19,7 +19,7 @@ internal static class PasswordChangeRejectionTests
         var configuration = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { DefaultRealm = Realm, UdpPreferenceLimit = 32700 },
-            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [endpoint] }]
+            Realms = [new KerberosRealmConfiguration(Realm) { Kdcs = [endpoint], PasswordServers = [endpoint] }],
         };
         using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration,
             new KerberosClientOptions { AutoRenewTickets = false });

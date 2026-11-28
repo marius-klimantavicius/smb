@@ -96,7 +96,7 @@ internal static class LegacyKerberosCrypto
                     < 32 => BitOperations.RotateLeft(a + ((b & c) | (b & d) | (c & d))
                         + words[(word % 4) * 4 + word / 4] + 0x5A827999, roundTwo[step % 4]),
                     _ => BitOperations.RotateLeft(a + (b ^ c ^ d) + words[roundThreeOrder[word]] + 0x6ED9EBA1,
-                        roundThree[step % 4])
+                        roundThree[step % 4]),
                 };
             }
             for (var index = 0; index < state.Length; index++)

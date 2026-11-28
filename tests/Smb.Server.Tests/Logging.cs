@@ -84,7 +84,7 @@ internal static class Logging
             Authentication = GuestAuthentication.CreateFactory(),
             Shares = [new DiskShare("share", new PipeBackend())],
             Log = log,
-            Logger = logger
+            Logger = logger,
         });
 
     private static async Task CheckStructuredDiagnosticsAsync()

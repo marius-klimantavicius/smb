@@ -162,7 +162,7 @@ internal static class TcpListenAddress
             "ftps" => 990,
             "imaps" => 993,
             "pop3s" => 995,
-            _ => throw new FormatException($"Unknown TCP service '{service}'.")
+            _ => throw new FormatException($"Unknown TCP service '{service}'."),
         };
     }
 

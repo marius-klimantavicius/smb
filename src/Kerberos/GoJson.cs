@@ -10,7 +10,7 @@ internal static class GoJson
 {
     private static readonly JsonSerializerOptions IndentedOptions = new JsonSerializerOptions
     {
-        WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        WriteIndented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
     private static readonly Regex JsonEscapes = new Regex(@"\\\\|\\u([0-9a-fA-F]{4})|[<>&]", RegexOptions.CultureInvariant);
     private static readonly Comparer<byte[]> Utf8ByteOrder = Comparer<byte[]>.Create(
@@ -66,7 +66,7 @@ internal static class GoJson
         }
         return match.Value switch
         {
-            "<" => @"\u003c", ">" => @"\u003e", "&" => @"\u0026", _ => match.Value
+            "<" => @"\u003c", ">" => @"\u003e", "&" => @"\u0026", _ => match.Value,
         };
     }
 }

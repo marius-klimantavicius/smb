@@ -4,7 +4,7 @@ namespace Smb.Kerberos;
 public enum GoCredentialAttributeKind
 {
     Boolean, SignedInteger, UnsignedInteger, FloatingPoint, Bytes, String, Complex, Interface,
-    Array, Slice, Structure, Map, Time, Opaque
+    Array, Slice, Structure, Map, Time, Opaque,
 }
 
 public sealed record GoCredentialAttributeField
@@ -59,7 +59,7 @@ public sealed class GoCredentialAttributeType
         new GoCredentialAttributeType(GoCredentialAttributeKind.Map, wireName)
         {
             KeyType = keyType ?? throw new ArgumentNullException(nameof(keyType)),
-            ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType))
+            ElementType = elementType ?? throw new ArgumentNullException(nameof(elementType)),
         };
 
     public static GoCredentialAttributeType Structure(string wireName, params GoCredentialAttributeField[] fields)

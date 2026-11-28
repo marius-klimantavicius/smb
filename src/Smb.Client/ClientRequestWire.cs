@@ -29,7 +29,7 @@ internal static class ClientRequestWire
             CmdLogoff => "logoff request",
             CmdTreeDisconnect => "tree disconnect request",
             CmdCancel => "cancel request",
-            _ => throw new ArgumentOutOfRangeException(nameof(command))
+            _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
         Check(body, 4, 4, format);
     }

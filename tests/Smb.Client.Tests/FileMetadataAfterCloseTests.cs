@@ -43,7 +43,7 @@ internal static partial class ResponseBufferTests
             "stat" => (CmdQueryInfo, file.StatAsync(token)),
             "truncate" => (CmdSetInfo, file.TruncateAsync(9, token)),
             "sync" => (CmdFlush, file.SyncAsync(token)),
-            _ => (CmdIoctl, file.WriteToWithResultAsync(destination!, token))
+            _ => (CmdIoctl, file.WriteToWithResultAsync(destination!, token)),
         };
 
         var close = file.CloseAsync(token);
@@ -237,7 +237,7 @@ internal static partial class ResponseBufferTests
         await CheckDisposedAsync(file);
 
         var directlyDisposed = await OpenAsync(share);
-        var dispose = Task.Run(((Stream)directlyDisposed).Dispose, token);
+        var dispose = Task.Run(directlyDisposed.Dispose, token);
         await peer.RespondCloseAsync(token);
         await dispose;
         await CheckDisposedAsync(directlyDisposed);
@@ -326,7 +326,7 @@ internal static partial class ResponseBufferTests
             ("stat", target.StatAsync(cancellationToken)),
             ("statfs", target.StatFileSystemAsync(cancellationToken)),
             ("truncate", target.TruncateAsync(newSize, cancellationToken)),
-            ("chmod", target.ChmodAsync(readOnly, cancellationToken))
+            ("chmod", target.ChmodAsync(readOnly, cancellationToken)),
         ];
 
         static async Task ExpectStatusAsync(Task pending, string operation, uint status)

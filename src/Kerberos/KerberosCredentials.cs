@@ -170,7 +170,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
             PrimaryGroupID = logon.PrimaryGroupId, LogOnTime = FileTime(logon.LogOnTime),
             LogOffTime = FileTime(logon.LogOffTime), PasswordLastSet = FileTime(logon.PasswordLastSet),
             GroupMembershipSIDs = logon.GetGroupSids(), LogonDomainName = logon.LogonDomainName,
-            LogonDomainID = logon.LogonDomainSid, LogonServer = logon.LogonServer
+            LogonDomainID = logon.LogonDomainSid, LogonServer = logon.LogonServer,
         });
 
     public void ApplyActiveDirectory(ActiveDirectoryCredentials logon)
@@ -234,7 +234,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
             Authenticated = snapshot.Authenticated,
             Human = snapshot.Human,
             AuthTime = snapshot.AuthTime,
-            ValidUntil = snapshot.ValidUntil
+            ValidUntil = snapshot.ValidUntil,
         };
         credentials.SetGoTimes(RestoreGoTime(snapshot.GoAuthTime, snapshot.AuthTime),
             RestoreGoTime(snapshot.GoValidUntil, snapshot.ValidUntil));
@@ -258,7 +258,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
     {
         Username, DisplayName, Realm, Keytab = hasKeytab, Password = hasPassword,
         ValidUntil = GoJson.FormatTime(ValidUntil, GoValidUntil), Authenticated, Human,
-        AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime), SessionID = SessionIdText
+        AuthTime = GoJson.FormatTime(AuthTime, GoAuthTime), SessionID = SessionIdText,
     });
 
     private static string FormatSessionId(Guid sessionId) => sessionId == Guid.Empty ? string.Empty : sessionId.ToString("D");

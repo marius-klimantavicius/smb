@@ -10,7 +10,7 @@ internal static class GssHelperTests
         [
             new GssOidName(GssOidName.OIDKRB5), new GssOidName(GssOidName.OIDMSLegacyKRB5), new GssOidName(GssOidName.OIDSPNEGO), new GssOidName(GssOidName.OIDGSSIAKerb),
             default, new GssOidName("krb5"), new GssOidName("MSLEGACYKRB5"), new GssOidName("GSSIAKERB"), new GssOidName(" KRB5"), new GssOidName("SPNEGO "),
-            new GssOidName("1.2.840.113554.1.2.2"), new GssOidName("unknown")
+            new GssOidName("1.2.840.113554.1.2.2"), new GssOidName("unknown"),
         ];
         if (default(GssOidName) != new GssOidName(string.Empty) || new GssOidName(null).ToOid() != string.Empty)
             throw new InvalidOperationException("Empty GSS mechanism names must have the default value.");
@@ -27,7 +27,7 @@ internal static class GssHelperTests
         GssContextFlags[] masks =
         [
             GssContextFlags.Delegation, GssContextFlags.Mutual, GssContextFlags.Replay,
-            GssContextFlags.Sequence, GssContextFlags.Confidentiality, GssContextFlags.Integrity, GssContextFlags.Anonymous
+            GssContextFlags.Sequence, GssContextFlags.Confidentiality, GssContextFlags.Integrity, GssContextFlags.Anonymous,
         ];
         actual.Add("masks\t" + string.Join(',', masks.Select(mask => ((uint)mask).ToString(CultureInfo.InvariantCulture))));
 

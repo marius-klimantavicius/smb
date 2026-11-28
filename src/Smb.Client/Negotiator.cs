@@ -12,7 +12,7 @@ public enum SmbDialect : ushort
     Smb210 = DialectSMB21,
     Smb300 = DialectSMB30,
     Smb302 = DialectSMB302,
-    Smb311 = DialectSMB311
+    Smb311 = DialectSMB311,
 }
 
 /// <summary>Controls the SMB negotiate request.</summary>

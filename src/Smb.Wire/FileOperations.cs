@@ -178,7 +178,7 @@ public sealed class WriteRequest
         Length = U32(b[4..8]);
         Offset = U64(b[8..16]);
         FileId = new WireId(b[16..32]);
-        if (dataOffset + (long)Length > bytes.Length)
+        if (dataOffset + Length > bytes.Length)
             throw new WireFormatException("wire: write data out of range");
         return dataOffset..(dataOffset + (int)Length);
     }
@@ -395,7 +395,7 @@ public sealed class LockRequest
             {
                 Offset = U64(element[..8]),
                 Length = U64(element[8..16]),
-                Flags = U32(element[16..20])
+                Flags = U32(element[16..20]),
             };
         }
     }

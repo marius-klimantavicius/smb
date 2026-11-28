@@ -27,7 +27,7 @@ internal static class SetInfoTimestamps
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = true
+            RequireSigning = true,
         });
         _ = server.ListenAndServeAsync();
         await using var client = await Peer.ConnectAsync(server);
@@ -44,7 +44,7 @@ internal static class SetInfoTimestamps
             DateTime.UnixEpoch.AddTicks(-1),
             DateTime.UnixEpoch,
             new DateTime(1900, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            new DateTime(2500, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks(1_234_567)
+            new DateTime(2500, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddTicks(1_234_567),
         })
         {
             var label = $"{timestamp:O}";
@@ -53,7 +53,7 @@ internal static class SetInfoTimestamps
                 (int)(timestamp.Ticks % TimeSpan.TicksPerSecond) * 100);
             var request = await SetBasicInfoAsync(new FileBasicInformation
             {
-                CreationTime = filetime, LastAccessTime = filetime, LastWriteTime = filetime, ChangeTime = filetime
+                CreationTime = filetime, LastAccessTime = filetime, LastWriteTime = filetime, ChangeTime = filetime,
             }, label);
             Verify(request.CreationTimestamp == callbackTime && request.LastAccessTimestamp == callbackTime &&
                 request.LastWriteTimestamp == callbackTime && request.ChangeTimestamp == callbackTime, label, "exact callback values");

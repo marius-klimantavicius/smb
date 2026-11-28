@@ -39,7 +39,7 @@ internal static class ServiceCacheMetadataTests
                     renewed.TrySetResult();
                 if (message.StartsWith("error refreshing session", StringComparison.Ordinal))
                     failed.TrySetResult();
-            }
+            },
         });
         await client.LoginAsync(deadline.Token);
         clock.FireScheduledTimer();
@@ -56,7 +56,7 @@ internal static class ServiceCacheMetadataTests
                 $"TGT session renewed for {Realm} (EndTime: 2026-11-25 10:58:07 +0000 UTC)\n",
                 $"refreshing TGT session for {Realm}\n",
                 var error,
-                "client destroyed\n"
+                "client destroyed\n",
             ] || !error.StartsWith("error refreshing session: ", StringComparison.Ordinal) || !error.EndsWith('\n'))
             throw new InvalidOperationException($"Unexpected TGT refresh log lines.\n{string.Concat(messages)}");
     }
@@ -73,7 +73,7 @@ internal static class ServiceCacheMetadataTests
             var clock = new ManualClock(expected.AuthTime);
             var transport = new FixtureKdc(clock)
             {
-                ReplyPreauthentication = expected.HasPreauthentication ? expected.Preauthentication : null
+                ReplyPreauthentication = expected.HasPreauthentication ? expected.Preauthentication : null,
             };
             await using var client = KerberosClient.WithPassword(Username, Realm, Password, new KerberosConfiguration(),
                 new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, TimeProvider = clock, Transport = transport });
@@ -113,7 +113,7 @@ internal static class ServiceCacheMetadataTests
             ["key/\ue000"] = new KerberosServiceCacheEntry("service/É<&>😀\u2028\u2029", west.AddMilliseconds(120), default,
                 new DateTimeOffset(2026, 11, 27, 1, 0, 0, west.Offset)),
             ["key/early"] = new KerberosServiceCacheEntry("service/z\"\\u003c\n", new DateTimeOffset(east.DateTime, TimeSpan.Zero),
-                default, default)
+                default, default),
         };
         var metadata = new KerberosServiceCacheMetadata(entries);
         entries.Clear();
@@ -176,7 +176,7 @@ internal static class ServiceCacheMetadataTests
                 }
                 if (message.StartsWith("ticket received from cache", StringComparison.Ordinal))
                     throw new InvalidOperationException("Fixture logger failed.");
-            }
+            },
         });
         await using var ownedClient = client;
         AssertFixture("empty", client.GetServiceCacheMetadata().ToJson());
@@ -248,7 +248,7 @@ internal static class ServiceCacheMetadataTests
             $"ticket renewed for {Service} (EndTime: 2026-11-25 09:12:07 +0000 UTC)\n",
             $"ticket added to cache for {Service} (EndTime: 2026-11-25 09:12:07 +0000 UTC)\n",
             $"ticket received from cache for {Service}\n",
-            "client destroyed\n"
+            "client destroyed\n",
         ];
         if (!messages.SequenceEqual(expected) || metadataReads != expected.Length - 1 || !destroyed)
             throw new InvalidOperationException($"Unexpected client lifecycle log lines.\n{string.Concat(messages)}");
@@ -417,7 +417,7 @@ internal static class ServiceCacheMetadataTests
                 StartTime = renewal ? now.AddSeconds(-1) : null,
                 RenewUntil = tgt && RenewableTgt ? now.AddHours(2) : tgt || renewal ? null : now.AddMinutes(15),
                 ApplicationTag = initial ? 25 : 26,
-                Preauthentication = ReplyPreauthentication
+                Preauthentication = ReplyPreauthentication,
             };
             if (_usePinnedEntries && !initial)
             {
@@ -426,7 +426,7 @@ internal static class ServiceCacheMetadataTests
                 part = part with
                 {
                     Key = new EncryptionKey((EncryptionType)1, [index]), AuthTime = auth, StartTime = auth.AddSeconds(10),
-                    EndTime = auth.AddSeconds(20), RenewUntil = auth.AddSeconds(30)
+                    EndTime = auth.AddSeconds(20), RenewUntil = auth.AddSeconds(30),
                 };
             }
             var ticket = new Ticket(5, realm, service, new EncryptedData(TicketGrantingKey.Type, 1, [1, 2, 3]));

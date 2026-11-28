@@ -36,7 +36,7 @@ internal static class ListenAddresses
         var defaults = new SmbServerOptions
         {
             Authentication = GuestAuthentication.CreateFactory(),
-            Shares = [new DiskShare("share", new PipeBackend())]
+            Shares = [new DiskShare("share", new PipeBackend())],
         };
         Check(defaults.Address is null && defaults.EndPoint.Equals(new IPEndPoint(wildcard, 445)));
         Check(defaults.Log is null && defaults.Logger is null);
@@ -77,7 +77,7 @@ internal static class ListenAddresses
             "localhost", "127.0.0.1", "[::1]", "::1:0", "[::1:0", "[[::1]]:0", "[::1]extra:0", "localhost:0]",
             "127.0.0.1%lo:0", "[::1%]:0", "localhost:-1", "localhost:65536", "localhost:99999999999999",
             "localhost:0 ", "localhost: 65536", "localhost: +", "localhost:smb-unknown-tcp-service",
-            "0:0", "0x0:0", "localhost:0\0"
+            "0:0", "0x0:0", "localhost:0\0",
         })
             await ThrowsAsync<FormatException>(() => TcpListenAddress.ResolveAsync(address).AsTask());
 
@@ -183,7 +183,7 @@ internal static class ListenAddresses
         EndPoint = endPoint ?? new IPEndPoint(address is null ? IPAddress.Loopback : IPAddress.Parse("127.0.0.2"), 0),
         Authentication = GuestAuthentication.CreateFactory(),
         Shares = [new DiskShare("share", new PipeBackend())],
-        Log = log
+        Log = log,
     };
 
     private static async Task ThrowsAsync<TException>(Func<Task> action) where TException : Exception

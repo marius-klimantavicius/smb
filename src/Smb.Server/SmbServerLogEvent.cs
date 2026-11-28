@@ -18,6 +18,6 @@ public sealed record SmbServerLogEvent
     {
         ({ } address, _) => $"{Message} addr={address}",
         (_, { } error) => $"{Message} err={error.Message}",
-        _ => Message
+        _ => Message,
     };
 }

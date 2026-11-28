@@ -47,7 +47,7 @@ internal static class ClientConfigurationTests
                     emptyFirst with { Defaults = configured.Defaults with { DnsLookupKdc = true } }),
                 "first-realm-populated" => WithPassword(Username, Realm, Password, configured with { Realms = [populatedRealm, emptyRealm] }),
                 "cached-session" => KerberosClient.FromCredentialCache(cache, configured, options),
-                _ => throw new InvalidOperationException($"Unknown client configuration fixture {name}.")
+                _ => throw new InvalidOperationException($"Unknown client configuration fixture {name}."),
             };
 
             CheckConfiguration(client, name, expectedError);
@@ -87,7 +87,7 @@ internal static class ClientConfigurationTests
             AutoRenewTickets = false,
             TimeProvider = new FixedClock(DateTimeOffset.UnixEpoch),
             Transport = new StubTransport(),
-            Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger.")
+            Logger = _ => throw new InvalidOperationException("Settings JSON invoked the logger."),
         };
         foreach (var fast in new[] { "false", "true" })
         foreach (var preauthentication in new[] { "false", "true" })
@@ -96,7 +96,7 @@ internal static class ClientConfigurationTests
             var actual = (options with
             {
                 DisablePaFxFast = bool.Parse(fast),
-                AssumePreauthentication = bool.Parse(preauthentication)
+                AssumePreauthentication = bool.Parse(preauthentication),
             }).ToJson();
             if (!string.Equals(expected, actual, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Expected settings JSON {expected}, received {actual}.");

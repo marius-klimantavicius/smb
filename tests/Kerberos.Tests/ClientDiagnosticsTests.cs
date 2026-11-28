@@ -230,7 +230,7 @@ internal static class ClientDiagnosticsTests
         => configuration with
         {
             Defaults = configuration.Defaults with { DnsLookupKdc = true },
-            DnsResolvers = [new KerberosEndpoint("127.0.0.1", ((IPEndPoint)resolver.Client.LocalEndPoint!).Port)]
+            DnsResolvers = [new KerberosEndpoint("127.0.0.1", ((IPEndPoint)resolver.Client.LocalEndPoint!).Port)],
         };
 
     private static Keytab CreateKeytab()
@@ -358,7 +358,7 @@ internal static class ClientDiagnosticsTests
             {
                 KeyExpiration = IncludeKeyExpiration ? now.AddMinutes(5) : null,
                 RenewUntil = now.AddHours(3),
-                ApplicationTag = initial ? 25 : 26
+                ApplicationTag = initial ? 25 : 26,
             };
             var ticket = new Ticket(5, realm, service, new EncryptedData(SessionKey.Type, 1, [1, 2, 3]));
             var reply = new KdcReply(request.Type, realm, principal, ticket,
@@ -384,7 +384,7 @@ internal static class ClientDiagnosticsTests
             {
                 RenewUntil = auth.AddSeconds(20),
                 KeyExpiration = auth.AddSeconds(30),
-                ApplicationTag = initial ? 25 : 26
+                ApplicationTag = initial ? 25 : 26,
             };
             var ticket = new Ticket(5, realm, service, new EncryptedData(SessionKey.Type, 1, [1, 2, 3]));
             var reply = new KdcReply(request.Type, "test0", principal, ticket,

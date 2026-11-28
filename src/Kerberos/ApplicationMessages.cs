@@ -258,7 +258,7 @@ public sealed record KerberosAuthenticator
         var microseconds = (int)(now.UtcTicks % TimeSpan.TicksPerSecond / TimeSpan.TicksPerMicrosecond);
         return new KerberosAuthenticator(realm, principal, now, microseconds)
         {
-            SequenceNumber = GenerateSequenceNumber()
+            SequenceNumber = GenerateSequenceNumber(),
         };
     }
 
@@ -271,7 +271,7 @@ public sealed record KerberosAuthenticator
         return this with
         {
             SequenceNumber = GenerateSequenceNumber(),
-            Subkey = new EncryptionKey((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize))
+            Subkey = new EncryptionKey((EncryptionType)keyType, RandomNumberGenerator.GetBytes(keySize)),
         };
     }
 
@@ -291,7 +291,7 @@ public sealed record KerberosAuthenticator
         sequence.ThrowIfNotEmpty();
         return new KerberosAuthenticator(realm, client, time, usec)
         {
-            Version = version, Checksum = checksum, Subkey = subKey, SequenceNumber = seq, AuthorizationData = data
+            Version = version, Checksum = checksum, Subkey = subKey, SequenceNumber = seq, AuthorizationData = data,
         };
     }
 

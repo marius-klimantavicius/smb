@@ -139,7 +139,7 @@ internal sealed class MemoryBackend : IBackend, IRemover
             CreationTimestamp = Timestamp,
             LastAccessTimestamp = Timestamp,
             LastWriteTimestamp = Timestamp,
-            ChangeTimestamp = Timestamp
+            ChangeTimestamp = Timestamp,
         };
     }
 

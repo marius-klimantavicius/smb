@@ -19,7 +19,7 @@ internal static class MemoryTimestamps
         {
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", backend)],
-            Authentication = GuestAuthentication.CreateFactory()
+            Authentication = GuestAuthentication.CreateFactory(),
         });
         _ = server.ListenAndServeAsync();
         await using var client = await Peer.ConnectGuestAsync(server);
@@ -39,7 +39,7 @@ internal static class MemoryTimestamps
             (94_354_848_000_000_000, new FiletimeTimestamp(-2_208_988_800, 0)),
             (116_444_735_999_999_999, new FiletimeTimestamp(-1, 999_999_900)),
             (1, new FiletimeTimestamp(-11_644_473_600, 100)),
-            (2_650_467_744_000_000_000, new FiletimeTimestamp(253_402_300_800, 0))
+            (2_650_467_744_000_000_000, new FiletimeTimestamp(253_402_300_800, 0)),
         })
         {
             if (timestamp is { } exact)

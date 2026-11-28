@@ -14,7 +14,7 @@ internal static class UpstreamConfigurationTests
         foreach (var (input, seconds) in new (string, int)[]
         {
             ("100", 100), ("12:30", 45_000), ("12:30:15", 45_015),
-            ("1d12h30m15s", 131_415), ("1d12h30m", 131_400), ("1d12h", 129_600), ("1d", 86_400)
+            ("1d12h30m15s", 131_415), ("1d12h30m", 131_400), ("1d12h", 129_600), ("1d", 86_400),
         })
         {
             Equal(TimeSpan.FromSeconds(seconds), KerberosConfiguration.ParseDuration(input), input);
@@ -27,7 +27,7 @@ internal static class UpstreamConfigurationTests
         {
             ("unknown.com", ""), ("hostname1.example.com", "EXAMPLE.COM"),
             ("hostname2.example.com", "TEST.GOKRB5"), ("one.two.three.example.com", "EXAMPLE.COM"),
-            (".test.gokrb5", "TEST.GOKRB5"), ("foo.testlowercase.org", "lowercase.org")
+            (".test.gokrb5", "TEST.GOKRB5"), ("foo.testlowercase.org", "lowercase.org"),
         })
         {
             Equal(expected, config.ResolveRealm(host), $"ResolveRealm({host})");

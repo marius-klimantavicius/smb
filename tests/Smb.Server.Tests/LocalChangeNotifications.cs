@@ -20,7 +20,7 @@ internal static class LocalChangeNotifications
         {
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = NtlmServer.CreateFactory(accounts, "SRV")
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
         });
         var listening = server.ListenAndServeAsync();
         try
@@ -158,7 +158,7 @@ internal static class LocalChangeNotifications
         File.WriteAllText(oldPath, "one");
 
         await using var peer = await Peer.ConnectAsync(endpoint);
-        await peer.NegotiateAsync([DialectSMB302], (ushort)(SigningEnabled | SigningRequired), default, CapLargeMTU);
+        await peer.NegotiateAsync([DialectSMB302], SigningEnabled | SigningRequired, default, CapLargeMTU);
         await peer.AuthenticateNtlmAsync("alice", "secret", "TEST");
         await peer.TreeConnectAsync("share");
         var opened = await peer.CreateAsync("", FileOpen, FileDirectoryFile);
@@ -176,7 +176,7 @@ internal static class LocalChangeNotifications
         {
             [exact.AsyncId] = (exact, StatusSuccess),
             [shortBuffer.AsyncId] = (shortBuffer, StatusNotifyEnumDirectory),
-            [noBuffer.AsyncId] = (noBuffer, StatusNotifyEnumDirectory)
+            [noBuffer.AsyncId] = (noBuffer, StatusNotifyEnumDirectory),
         };
         while (waiting.Count != 0)
         {

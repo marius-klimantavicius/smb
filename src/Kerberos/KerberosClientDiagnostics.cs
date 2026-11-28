@@ -68,7 +68,7 @@ public sealed partial class KerberosClient
             AuthTime = GoJson.FormatTime(pair.Value.Ticket.AuthTime),
             EndTime = GoJson.FormatTime(pair.Value.Ticket.EndTime),
             RenewTill = GoJson.FormatTime(pair.Value.Ticket.RenewUntil.GetValueOrDefault()),
-            SessionKeyExpiration = GoJson.FormatTime(pair.Value.KeyExpiration.GetValueOrDefault())
+            SessionKeyExpiration = GoJson.FormatTime(pair.Value.KeyExpiration.GetValueOrDefault()),
         }));
         var keytabJson = _keytab?.ToJson() ?? (_fromCredentialCache ? "null" : EmptyKeytabJson);
 
@@ -79,7 +79,7 @@ public sealed partial class KerberosClient
             $"Service ticket cache:\n{CopyServiceCacheMetadata().ToJson()}\n",
             $"Settings:\n{_options.ToJson()}\n",
             $"Krb5 config:\n{configuration.ToJson()}\n",
-            $"Keytab:\n{keytabJson}\n"
+            $"Keytab:\n{keytabJson}\n",
         ];
     }
 
@@ -137,7 +137,7 @@ public sealed partial class KerberosClient
             Authenticated = identity.Authenticated,
             Human = identity.Human,
             AuthTime = identity.AuthTime,
-            ValidUntil = identity.ValidUntil
+            ValidUntil = identity.ValidUntil,
         };
         copy.SetGoTimes(identity.GoAuthTime, identity.GoValidUntil);
         return copy;

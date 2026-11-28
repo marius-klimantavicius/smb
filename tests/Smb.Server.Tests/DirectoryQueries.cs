@@ -18,7 +18,7 @@ internal static class DirectoryQueries
         {
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
-            Authentication = NtlmServer.CreateFactory(accounts, "SRV")
+            Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
         });
         var listening = server.ListenAndServeAsync();
         try
@@ -198,7 +198,7 @@ internal static class DirectoryQueries
             FileNamesInformation => 12,
             FileFullDirectoryInformation => 68,
             FileIdBothDirectoryInformation => FileIdBothDirInfoMinSize,
-            _ => FileDirInfoMinSize
+            _ => FileDirInfoMinSize,
         };
         for (var i = 0; i < names.Length; i++)
         {

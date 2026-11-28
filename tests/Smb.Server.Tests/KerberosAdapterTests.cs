@@ -29,7 +29,7 @@ internal static class KerberosAdapterTests
                 EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
                 Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
                 Authentication = KerberosAuthentication.CreateFactory(keytab, options),
-                RequireSigning = true
+                RequireSigning = true,
             });
             var listener = server.ListenAndServeAsync();
             try
@@ -73,7 +73,7 @@ internal static class KerberosAdapterTests
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = KerberosAuthentication.CreateFactory(keytab),
-            RequireSigning = true
+            RequireSigning = true,
         });
         var listener = server.ListenAndServeAsync();
         try
@@ -259,7 +259,7 @@ internal static class KerberosAdapterTests
         KerberosConfiguration configuration = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 },
-            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }]
+            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }],
         };
         var client = KerberosClient.WithPassword(username, realm, Setting("KERBEROS_TEST_PASSWORD"), configuration);
         return (client, keytab, service, username);

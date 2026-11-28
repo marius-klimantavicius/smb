@@ -15,7 +15,7 @@ internal static class KdcTransportTests
         var configuration = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { UdpPreferenceLimit = 1 },
-            Realms = [new KerberosRealmConfiguration("FIXTURE") { Kdcs = [$"127.0.0.1:{port}"] }]
+            Realms = [new KerberosRealmConfiguration("FIXTURE") { Kdcs = [$"127.0.0.1:{port}"] }],
         };
         var transport = new KdcTransport(configuration);
         var request = "fixture request"u8.ToArray();

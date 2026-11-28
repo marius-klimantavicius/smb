@@ -91,7 +91,7 @@ async Task CheckGrantsAsync(ushort balance, CreditTrace credits, CancellationTok
     {
         MaxCreditBalance = balance,
         Negotiator = new Negotiator { SpecifiedDialect = offered, RequireMessageSigning = true },
-        Initiator = firstUser
+        Initiator = firstUser,
     };
     await CheckDialAsync(first with { Credits = credits }, listener =>
         creditDialer.ConnectAsync("127.0.0.1", Port(listener), cancelFinalSetup?.Token ?? token),
@@ -137,7 +137,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         Require(request.Dialects is [var dialect] && dialect == (ushort)offered, "offered dialect");
         Require(request.SecurityMode == securityMode, "NEGOTIATE signing mode");
         var clientGuid = request.ClientGuid;
-        wireGuid = new Guid((ReadOnlySpan<byte>)clientGuid);
+        wireGuid = new Guid(clientGuid);
         Require(wireGuid != Guid.Empty && (expected.ClientGuid == Guid.Empty || wireGuid == expected.ClientGuid), "wire GUID");
         if (round == 0)
             duringNegotiation?.Invoke();
@@ -149,7 +149,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
             Capabilities = credits.IoCredits == 0 ? 0U : CapLargeMTU,
             MaxReadSize = maxIo,
             MaxWriteSize = maxIo,
-            MaxTransactSize = maxIo
+            MaxTransactSize = maxIo,
         };
         var grant = credits.NegotiateGrants[round];
         await RespondAsync(negotiate, response.Append, grant: grant);

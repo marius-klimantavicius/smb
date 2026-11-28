@@ -59,7 +59,7 @@ public sealed partial record KerberosConfiguration
                 defaults.SafeChecksumType,
                 TicketLifetime = defaults.GetTicketLifetimeNanoseconds(),
                 UDPPreferenceLimit = defaults.UdpPreferenceLimit,
-                VerifyAPReqNofail = defaults.VerifyApplicationRequestNoFail
+                VerifyAPReqNofail = defaults.VerifyApplicationRequestNoFail,
             },
             Realms = configuredRealms?.Select(realm => new
             {
@@ -68,10 +68,10 @@ public sealed partial record KerberosConfiguration
                 realm.DefaultDomain,
                 KDC = realm.KdcsForJson,
                 KPasswdServer = realm.PasswordServersForJson,
-                MasterKDC = realm.MasterKdcsForJson
+                MasterKDC = realm.MasterKdcsForJson,
             }),
             DomainRealm = configuredDomainRealms is null ? null :
-                GoJson.OrderByKey(configuredDomainRealms).ToDictionary(entry => entry.Key, entry => entry.Value)
+                GoJson.OrderByKey(configuredDomainRealms).ToDictionary(entry => entry.Key, entry => entry.Value),
         };
 
         return GoJson.SerializeIndented(configuration);

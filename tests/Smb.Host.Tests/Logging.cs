@@ -23,7 +23,7 @@ internal static class Logging
                     "multi-share" => ["--docs", directory.FullName, "--media", directory.FullName, "--scratch", directory.FullName],
                     "custom-auth" => ["--users", users],
                     "kerberos-auth" or "samba-kerberos-auth" => ["--keytab", keytab],
-                    _ => []
+                    _ => [],
                 };
                 await CheckHostAsync(mode, directory.FullName, options);
             }
@@ -51,7 +51,7 @@ internal static class Logging
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
-            RedirectStandardError = true
+            RedirectStandardError = true,
         };
         if (!useAppHost)
             start.ArgumentList.Add(hostAssembly);

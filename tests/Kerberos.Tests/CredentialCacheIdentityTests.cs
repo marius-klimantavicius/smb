@@ -36,7 +36,7 @@ internal static class CredentialCacheIdentityTests
         var gob = second.EncodeGoGob();
         foreach (var identity in new[]
         {
-            go, first, second, KerberosCredentials.Decode(second.Encode()), KerberosCredentials.DecodeGoGob(gob)
+            go, first, second, KerberosCredentials.Decode(second.Encode()), KerberosCredentials.DecodeGoGob(gob),
         })
         {
             using var json = JsonDocument.Parse(identity.ToJson());
@@ -62,7 +62,7 @@ internal static class CredentialCacheIdentityTests
 
         foreach (var identity in new KerberosCredentials[]
         {
-            new KerberosCredentials(go.Username, go.Realm), new KerberosCredentials(go.Principal, go.Realm)
+            new KerberosCredentials(go.Username, go.Realm), new KerberosCredentials(go.Principal, go.Realm),
         })
         {
             Check(identity.DisplayName == go.Username && identity.Human && identity.SessionId != Guid.Empty);

@@ -17,7 +17,7 @@ internal static partial class PinnedCryptoTests
             (32, "39312523a78662d5be7fcbcc98ebf5a897687268d6ecccc0c07b25e25ecfe584", "39312523a78662d5be7fcbcc98ebf5a8"),
             (47, "97687268d6ecccc0c07b25e25ecfe584b3fffd940c16a18c1b5549d2f838029e39312523a78662d5be7fcbcc98ebf5", "b3fffd940c16a18c1b5549d2f838029e"),
             (48, "97687268d6ecccc0c07b25e25ecfe5849dad8bbb96c4cdc03bc103e1a194bbd839312523a78662d5be7fcbcc98ebf5a8", "9dad8bbb96c4cdc03bc103e1a194bbd8"),
-            (64, "97687268d6ecccc0c07b25e25ecfe58439312523a78662d5be7fcbcc98ebf5a84807efe836ee89a526730dbc2f7bc8409dad8bbb96c4cdc03bc103e1a194bbd8", "4807efe836ee89a526730dbc2f7bc840")
+            (64, "97687268d6ecccc0c07b25e25ecfe58439312523a78662d5be7fcbcc98ebf5a84807efe836ee89a526730dbc2f7bc8409dad8bbb96c4cdc03bc103e1a194bbd8", "4807efe836ee89a526730dbc2f7bc840"),
         ];
         foreach (var vector in vectors)
         {
@@ -105,7 +105,7 @@ internal static partial class PinnedCryptoTests
                 "rc4" => (KerberosCryptography.GetProfile(EncryptionType.Rc4Hmac), "synthetic key 01"u8.ToArray(), [0, 0x80, 0xff, 1], 3u),
                 "custom" => (custom, "fixture"u8.ToArray(), [0, 0x80, 0xff, 1], 0x81234567u),
                 "custom-long-key" => (custom, Enumerable.Repeat((byte)0x5a, 140).ToArray(), [], 0u),
-                _ => throw new InvalidOperationException($"Unexpected checksum fixture {name}.")
+                _ => throw new InvalidOperationException($"Unexpected checksum fixture {name}."),
             };
             var (profile, key, data, usage) = vector;
             var common = Convert.FromHexString(fields[1]);

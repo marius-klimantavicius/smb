@@ -47,7 +47,7 @@ public static class Srvsvc
             0x0B => BuildBindAck(callId),
             0x00 when request.Length >= 24 && BinaryPrimitives.ReadUInt16LittleEndian(request[22..]) == 15
                 => BuildResponse(callId, BuildShareEnumeration(shares, Math.Min(initialCount, shares.Count), registrations)),
-            _ => BuildFault(callId)
+            _ => BuildFault(callId),
         };
     }
 

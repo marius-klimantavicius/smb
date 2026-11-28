@@ -14,8 +14,8 @@ internal static class ConfigurationJsonTests
             Defaults = defaults.Defaults with
             {
                 DefaultClientKeytabName = "/usr/local/var/krb5/user/{uid}/client.keytab",
-                K5LoginDirectory = "{home}"
-            }
+                K5LoginDirectory = "{home}",
+            },
         };
         AssertJson("default", ReadJsonFixture("configuration-default.json"), portableDefaults.ToJson());
         CheckExactDurations(defaults);
@@ -31,7 +31,7 @@ internal static class ConfigurationJsonTests
 
         var managed = populated with
         {
-            Defaults = populated.Defaults with { DnsLookupKdc = false }
+            Defaults = populated.Defaults with { DnsLookupKdc = false },
         };
         for (var i = 0; i < 32; i++)
         {
@@ -53,9 +53,9 @@ internal static class ConfigurationJsonTests
                 ClockSkew = TimeSpan.FromTicks(2),
                 KdcDefaultOptions = new KerberosFlags(0x10),
                 RenewLifetime = TimeSpan.Zero,
-                TicketLifetime = TimeSpan.FromSeconds(10)
+                TicketLifetime = TimeSpan.FromSeconds(10),
             },
-            Realms = [populated.Realms[0] with { PasswordServers = ["replacement.example.test:464"] }]
+            Realms = [populated.Realms[0] with { PasswordServers = ["replacement.example.test:464"] }],
         };
         using var updatedJson = JsonDocument.Parse(updated.ToJson());
         var library = updatedJson.RootElement.GetProperty("LibDefaults");
@@ -212,7 +212,7 @@ internal static class ConfigurationJsonTests
             ("empty realms at EOF", "[realms]", false),
             ("blank line before unknown header", "[realms]\n\n[plugins]", false),
             ("whitespace-only line before known header", "[realms]\n \t\n[libdefaults]", false),
-            ("realms as the last adjacent header", "[plugins]\n[domain_realm]\n[realms]", false)
+            ("realms as the last adjacent header", "[plugins]\n[domain_realm]\n[realms]", false),
         ];
 
         foreach (var (name, suffix, hasRealms) in cases)

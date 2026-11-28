@@ -47,7 +47,7 @@ internal static partial class ResponseBufferTests
             SmbFileStat limits = new SmbFileStat
             {
                 CreationTimeUnixNanoseconds = long.MinValue,
-                LastWriteTimeUnixNanoseconds = long.MaxValue
+                LastWriteTimeUnixNanoseconds = long.MaxValue,
             };
             if (limits.CreationTimeUnixNanoseconds != long.MinValue || limits.LastWriteTimeUnixNanoseconds != long.MaxValue ||
                 limits.CreationTimeExactLocalOffset != TimeSpan.FromSeconds(-57_368) ||
@@ -182,7 +182,7 @@ internal static partial class ResponseBufferTests
                     {
                         "zero-time" or "zero-modification" => default,
                         "date-time-offset" => new DateTimeOffset(2500, 1, 2, 3, 4, 5, TimeSpan.FromHours(-7)).AddTicks(1_234_567),
-                        _ => DateTimeOffset.UnixEpoch.AddTicks(modification / 100)
+                        _ => DateTimeOffset.UnixEpoch.AddTicks(modification / 100),
                     };
                     await CheckSetTimesAsync(peer, label, share.SetTimesAsync(TimestampFile, accessTime,
                         modificationTime, token), expected, token);
@@ -266,7 +266,7 @@ internal static partial class ResponseBufferTests
             CreationTimeUnixNanoseconds = expected[0],
             LastAccessTimeUnixNanoseconds = expected[1],
             LastWriteTimeUnixNanoseconds = expected[2],
-            ChangeTimeUnixNanoseconds = expected[3]
+            ChangeTimeUnixNanoseconds = expected[3],
         };
         CheckTimestamps(assigned, expected, $"exact initializer {label}", originalOffsets, exact);
         var updated = new SmbFileStat();

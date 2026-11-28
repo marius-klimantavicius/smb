@@ -87,7 +87,7 @@ static void TestNegotiation()
     var n = new Negotiator
     {
         RequireMessageSigning = true,
-        ClientGuid = Guid.Parse("33221100-5544-7766-8899-aabbccddeeff")
+        ClientGuid = Guid.Parse("33221100-5544-7766-8899-aabbccddeeff"),
     };
     var packet = n.CreateRequest(SmbDialect.Smb302);
     Equal("24000100020000004500000000112233445566778899AABBCCDDEEFF00000000000000000203",
@@ -155,8 +155,8 @@ static async Task TestInteropAsync()
             Negotiator = new Negotiator
             {
                 SpecifiedDialect = dialect,
-                RequireMessageSigning = sambaSigning || Environment.GetEnvironmentVariable("SMB_CLIENT_SIGNING") == "1"
-            }
+                RequireMessageSigning = sambaSigning || Environment.GetEnvironmentVariable("SMB_CLIENT_SIGNING") == "1",
+            },
         };
         await using var session = await dialer.ConnectAsync(host, port, token);
         if (dialect != SmbDialect.Default)
@@ -183,7 +183,7 @@ static async Task TestInteropAsync()
             await using (var file = await share.CreateAsync(fileName, token))
             {
                 await file.WriteAsync(data, token);
-                Equal((long)data.Length, file.Position, "write position");
+                Equal(data.Length, file.Position, "write position");
                 var slices = Enumerable.Range(0, 8).Select(async i =>
                 {
                     var offset = i * 66000;
@@ -193,7 +193,7 @@ static async Task TestInteropAsync()
                     Require(data.AsSpan(offset, count).SequenceEqual(segment), "parallel random access data");
                 });
                 await Task.WhenAll(slices);
-                Equal((long)data.Length, file.Position, "random access preserves write position");
+                Equal(data.Length, file.Position, "random access preserves write position");
                 Equal(0L, await file.SeekAsync(0, SeekOrigin.Begin, token), "seek to beginning");
                 if (pinnedServer)
                 {
@@ -204,11 +204,11 @@ static async Task TestInteropAsync()
                 }
                 else
                 {
-                    Equal((long)data.Length, (await file.StatAsync(token)).Size, "open file size");
+                    Equal(data.Length, (await file.StatAsync(token)).Size, "open file size");
                 }
                 await file.FlushAsync(token);
             }
-            Equal((long)data.Length, (await share.StatAsync(fileName, token)).Size, "file size");
+            Equal(data.Length, (await share.StatAsync(fileName, token)).Size, "file size");
             var uploaded = await share.ReadFileAsync(fileName, token);
             Require(data.AsSpan().SequenceEqual(uploaded), "large file contents");
             await share.TruncateAsync(fileName, 257, token);
@@ -341,7 +341,7 @@ static async Task TestSambaShareAsync(SmbShare share, string original, byte[] da
         await using (var source = await share.OpenAsync(original, token))
         await using (var destination = await share.CreateAsync(copied, token))
         {
-            Equal((long)data.Length, await source.WriteToAsync(destination, token), "server-side copy length");
+            Equal(data.Length, await source.WriteToAsync(destination, token), "server-side copy length");
         }
 
         var entries = await share.ReadDirectoryAsync(path, token);

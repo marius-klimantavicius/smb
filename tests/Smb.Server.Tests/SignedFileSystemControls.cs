@@ -23,7 +23,7 @@ internal static class SignedFileSystemControls
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path)), new DiskShare("pipes", pipes)],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = true
+            RequireSigning = true,
         });
         var listening = server.ListenAndServeAsync();
         try

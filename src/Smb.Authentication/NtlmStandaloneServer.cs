@@ -18,7 +18,7 @@ public sealed class NtlmStandaloneServer : IDisposable
     {
         _server = new NtlmServer(_accounts, targetName, fillRandom, standaloneProfile: true)
         {
-            CaptureSession = true
+            CaptureSession = true,
         };
     }
 

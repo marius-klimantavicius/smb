@@ -76,7 +76,7 @@ if (args is ["--check-windows-directory-io"])
     ("Nullable named pipe replies and handler replacement", NullablePipeRepliesAndReplacement),
     ("Named pipe concurrent callbacks", ConcurrentPipeReads),
     ("SRVSVC bind, Unicode enumeration and fault", SrvsvcFixtures),
-    ("SRVSVC share capture", SrvsvcShareCapture)
+    ("SRVSVC share capture", SrvsvcShareCapture),
 ];
 
 foreach (var test in tests)
@@ -220,7 +220,7 @@ static void LinuxReadOnlyFileMutations()
     [
         ("create", CreateDisposition.Create, false, []),
         ("supersede", CreateDisposition.Supersede, false, []),
-        ("existing", CreateDisposition.Open, true, [1, 2, 3])
+        ("existing", CreateDisposition.Open, true, [1, 2, 3]),
     ];
     foreach (var (name, disposition, createDir, contents) in cases)
     {
@@ -256,7 +256,7 @@ static void LinuxReadOnlyFileMutations()
                 {
                     EndOfFile = length,
                     LastWriteTime = mtime.AddDays(-1),
-                    Attributes = 0x02
+                    Attributes = 0x02,
                 }));
                 CheckIoError("truncate", 22, error);
             }
@@ -310,7 +310,7 @@ static void LocalOperations()
     Check(file.ReadWithError(1, buffer) == (2, HandleReadExtensions.EndOfFile));
     Check(buffer.SequenceEqual(new byte[] { 2, 3, 0xff }));
     Check(file.ReadWithError(3, buffer) == (0, HandleReadExtensions.EndOfFile));
-    Check(file.ReadWithError(3, []) == (0, (Exception?)null));
+    Check(file.ReadWithError(3, []) == (0, null));
     Throws<ArgumentOutOfRangeException>(() => file.ReadWithResult(-1, []));
     if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
     {
@@ -418,7 +418,7 @@ static void Metadata()
         LastWriteTime = write,
         CreationTime = write.AddYears(-2),
         ChangeTime = write.AddYears(2),
-        Attributes = 0
+        Attributes = 0,
     });
     var info = file.Stat();
     Check(info.Name == "original" && info.Size == 2 && !info.IsDir && info.Attributes == 0);
@@ -592,7 +592,7 @@ static void ClosedLocalHandle()
     {
         LastAccessTime = access,
         LastWriteTimestamp = new FiletimeTimestamp(write.ToUnixTimeSeconds(), 123456700),
-        Attributes = 0x02
+        Attributes = 0x02,
     });
     Check(File.GetLastAccessTimeUtc(source) == access.UtcDateTime && File.GetLastWriteTimeUtc(source) == write.UtcDateTime);
     if (OperatingSystem.IsWindows())
@@ -1460,7 +1460,7 @@ static void WindowsJunction()
             WorkingDirectory = root.FullName,
             UseShellExecute = false,
             RedirectStandardOutput = true,
-            ArgumentList = { "/d", "/c", "mklink", "/J", "junction", target }
+            ArgumentList = { "/d", "/c", "mklink", "/J", "junction", target },
         }) ?? throw new InvalidOperationException("Cannot create a junction fixture.");
         Check(mklink.WaitForExit(5000) && mklink.ExitCode == 0);
 
@@ -1501,7 +1501,7 @@ static void Pipes()
         (@"\PIPE\Echo", "\"Echo\""),
         (@"\PIPE\folder\missing", "\"folder\\\\missing\""),
         ("say\"hi\t\n", "\"say\\\"hi\\t\\n\""),
-        ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\"")
+        ("é-📄-\u00a0-\u200b", "\"é-📄-\\u00a0-\\u200b\""),
     })
     {
         var error = Throws<IOException>(() => backend.Open(new OpenOptions(requested, CreateDisposition.Open)));
@@ -1517,7 +1517,7 @@ static void Pipes()
     Span<byte> output = stackalloc byte[2];
     Check(pipe.Read(900, output) == 0);
     Check(pipe.ReadWithResult(900, output) == default);
-    Check(pipe.ReadWithError(900, output) == (0, (Exception?)null));
+    Check(pipe.ReadWithError(900, output) == (0, null));
     Check(pipe.Write(700, [1]) == 1);
     Check(pipe.Write(600, [8, 9, 10]) == 3);
     Check(pipe.Read(123, output[..1]) == 1 && output[0] == 10);
@@ -1848,7 +1848,7 @@ static void SrvsvcShareCapture()
     var edit = ("EDIT", "Updated");
     var registrationOrder = Srvsvc.CreateHandler([
         ("IPC$", "Remote IPC"), ("DATA", ""), ("caf\u00e9", ""),
-        ("data", ""), ("DATA", ""), ("cafe\u0301", "")
+        ("data", ""), ("DATA", ""), ("cafe\u0301", ""),
     ]);
     CheckResponse(registrationOrder, Convert.FromHexString(
         "050002031000000088010000786543217001000000000000" +

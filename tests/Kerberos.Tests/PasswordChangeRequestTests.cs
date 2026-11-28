@@ -21,7 +21,7 @@ internal static class PasswordChangeRequestTests
         {
             (EncryptionType.Des3CbcSha1, 24), (EncryptionType.Aes128CtsHmacSha1, 16),
             (EncryptionType.Aes256CtsHmacSha1, 32), (EncryptionType.Aes128CtsHmacSha256, 16),
-            (EncryptionType.Rc4Hmac, 16)
+            (EncryptionType.Rc4Hmac, 16),
         })
         {
             var keyBytes = Enumerable.Range(1, size).Select(value => (byte)value).ToArray();
@@ -93,12 +93,12 @@ internal static class PasswordChangeRequestTests
 
         KerberosPrivateMessage PrivateAt(int size) => fixture.PrivateMessage with
         {
-            EncryptedPart = fixture.PrivateMessage.EncryptedPart with { Cipher = new byte[size] }
+            EncryptedPart = fixture.PrivateMessage.EncryptedPart with { Cipher = new byte[size] },
         };
 
         ApplicationRequest ApplicationAt(int size) => fixture.Application with
         {
-            Authenticator = fixture.Application.Authenticator with { Cipher = new byte[size] }
+            Authenticator = fixture.Application.Authenticator with { Cipher = new byte[size] },
         };
     }
 

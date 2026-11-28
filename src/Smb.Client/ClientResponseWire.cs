@@ -22,7 +22,7 @@ internal static class ClientResponseWire
             CmdTreeDisconnect => 4,
             CmdSetInfo => HeaderSize + 2,
             CmdLogoff or CmdFlush => HeaderSize + 4,
-            _ => throw new ArgumentOutOfRangeException(nameof(command))
+            _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
     }
 
@@ -34,7 +34,7 @@ internal static class ClientResponseWire
             CmdTreeDisconnect => "tree disconnect response",
             CmdFlush => "flush response",
             CmdSetInfo => "set info response",
-            _ => throw new ArgumentOutOfRangeException(nameof(command))
+            _ => throw new ArgumentOutOfRangeException(nameof(command)),
         };
         var size = command == CmdSetInfo ? (ushort)2 : (ushort)4;
         Check(body, size, size, format);

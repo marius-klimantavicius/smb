@@ -104,9 +104,9 @@ internal static class ClientLifecycleTests
             Defaults = new KerberosLibraryDefaults
             {
                 DefaultRealm = realm, UdpPreferenceLimit = 1, NoAddresses = true,
-                TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1)
+                TicketLifetime = TimeSpan.FromSeconds(6), RenewLifetime = TimeSpan.FromMinutes(1),
             },
-            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
+            Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
         };
         var observer = new RenewalTransport(new KdcTransport(configuration));
         await using var client = KerberosClient.WithKeytab("testuser1", realm, keytab, configuration,
@@ -200,7 +200,7 @@ internal static class ClientLifecycleTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         configuration = configuration with
         {
-            Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromMinutes(2) }
+            Defaults = configuration.Defaults with { TicketLifetime = TimeSpan.FromMinutes(2) },
         };
         var clock = new ManualClock();
         var observer = new RecordingTransport(new KdcTransport(configuration));

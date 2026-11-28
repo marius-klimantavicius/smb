@@ -66,7 +66,7 @@ internal static class CompoundFiles
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = signingRequired
+            RequireSigning = signingRequired,
         });
         var listening = server.ListenAndServeAsync();
         try
@@ -151,7 +151,7 @@ internal static class CompoundFiles
             peer.Build(CmdCreate, Peer.CreateBody(FileName, FileOverwriteIf)),
             Related(peer, CmdWrite, Peer.WriteBody(InheritedFileId, Payload, offset: 2), inheritHeaderIds),
             Related(peer, CmdQueryInfo, query, inheritHeaderIds),
-            PostQueryClose(peer, inheritHeaderIds)
+            PostQueryClose(peer, inheritHeaderIds),
         ];
     }
 
@@ -167,7 +167,7 @@ internal static class CompoundFiles
         [
             peer.Build(CmdCreate, Peer.CreateBody(FileName, FileOpen, deleteOnClose ? FileDeleteOnClose : 0)),
             Related(peer, CmdRead, read, inheritHeaderIds),
-            PostQueryClose(peer, inheritHeaderIds)
+            PostQueryClose(peer, inheritHeaderIds),
         ];
     }
 

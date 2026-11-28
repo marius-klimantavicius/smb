@@ -24,7 +24,7 @@ internal static class AuthorizationDataTests
         Issued("issued-both", issued with
         {
             IssuerRealm = "EXAMPLE.TEST",
-            Issuer = new PrincipalName(PrincipalNameType.Principal, "synthetic/issuer")
+            Issuer = new PrincipalName(PrincipalNameType.Principal, "synthetic/issuer"),
         });
         Issued("issued-realm-only", issued with { IssuerRealm = "EXAMPLE.TEST" });
         Issued("issued-name-only", issued with { Issuer = new PrincipalName(PrincipalNameType.Unknown, Array.Empty<string>()) });

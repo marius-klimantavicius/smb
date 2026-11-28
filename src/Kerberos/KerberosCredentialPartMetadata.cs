@@ -27,7 +27,7 @@ public sealed class KerberosCredentialPartMetadata
             Timestamp = KerberosAsn.ReadOptionalTime(sequence, 2).GetValueOrDefault(),
             Microseconds = KerberosAsn.HasField(sequence, 3) ? KerberosAsn.ReadLong(sequence, 3) : 0,
             Sender = KerberosAsn.HasField(sequence, 4) ? KerberosAsn.Read(sequence, 4, KerberosCredentialAddress.Read) : null,
-            Recipient = KerberosAsn.HasField(sequence, 5) ? KerberosAsn.Read(sequence, 5, KerberosCredentialAddress.Read) : null
+            Recipient = KerberosAsn.HasField(sequence, 5) ? KerberosAsn.Read(sequence, 5, KerberosCredentialAddress.Read) : null,
         };
         sequence.ThrowIfNotEmpty();
         return result;
@@ -79,7 +79,7 @@ public sealed class KerberosCredentialInfoMetadata
             RenewUntil = KerberosAsn.ReadOptionalTime(sequence, 7).GetValueOrDefault(),
             ServiceRealm = ReadRealm(sequence, 8),
             Service = KerberosAsn.HasField(sequence, 9) ? KerberosAsn.Read(sequence, 9, PrincipalName.Read) : null,
-            Addresses = KerberosAsn.HasField(sequence, 10) ? KerberosAsn.Read(sequence, 10, ReadAddresses) : null
+            Addresses = KerberosAsn.HasField(sequence, 10) ? KerberosAsn.Read(sequence, 10, ReadAddresses) : null,
         };
         sequence.ThrowIfNotEmpty();
         return result;

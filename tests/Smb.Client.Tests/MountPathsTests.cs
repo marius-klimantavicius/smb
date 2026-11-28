@@ -17,7 +17,7 @@ internal static partial class ResponseBufferTests
         var dialer = new Dialer
         {
             Initiator = initiator,
-            Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 }
+            Negotiator = new Negotiator { SpecifiedDialect = SmbDialect.Smb210 },
         };
         var dialing = dialer.DialAsync(socket, token);
         await Peer.CompleteHandshakeAsync(server, token);
@@ -43,7 +43,7 @@ internal static partial class ResponseBufferTests
             ("//FiLeSrV/fixture", false, prefix + "//FiLeSrV/fixture", null),
             ("./fixture", false, prefix + "./fixture", null),
             ("missing", true, prefix + "missing", StatusBadNetworkName),
-            ("Cafe\u0301-漢😀", true, prefix + "Cafe\u0301-漢😀", StatusBadNetworkName)
+            ("Cafe\u0301-漢😀", true, prefix + "Cafe\u0301-漢😀", StatusBadNetworkName),
         ];
         const string invalidName = @"mount path must be a valid share name (\\<server>\<share>)";
         var previous = SmbPath.NormalizePaths;

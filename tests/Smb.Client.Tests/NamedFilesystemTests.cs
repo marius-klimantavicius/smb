@@ -214,7 +214,7 @@ internal static class NamedFilesystemTests
             await share.WriteFileAsync(src, Hello);
             await using var source = await share.OpenAsync(src);
             await using var destination = await share.CreateAsync(dst);
-            Check(notes, "copied count", await source.WriteToAsync(destination), (long)Hello.Length);
+            Check(notes, "copied count", await source.WriteToAsync(destination), Hello.Length);
             Check(notes, "copied data", Encoding.ASCII.GetString(await share.ReadFileAsync(dst)), "hello world!");
         });
 
@@ -244,7 +244,7 @@ internal static class NamedFilesystemTests
                 ("dir[0-2]/ab[0-9].ext", [@"dir1\ab1.ext", @"dir1\ab9.ext", @"dir2\ab1.ext", @"dir2\ab9.ext"]),
                 ("*/ab[0-9].ext", [@"dir1\ab1.ext", @"dir1\ab9.ext", @"dir2\ab1.ext", @"dir2\ab9.ext",
                     @"dir3\ab1.ext", @"dir3\ab9.ext"]),
-                ("*/abcd", [])
+                ("*/abcd", []),
             })
             {
                 Match(notes, pattern, await share.GlobOrNullAsync(root + "\\" + pattern),
@@ -350,7 +350,7 @@ internal static class NamedFilesystemTests
     {
         SmbPathException path => $"{path.Operation} {path.Path}: {Cause(path.InnerException!)}",
         SmbLinkException link => $"{link.Operation} {link.OldPath} {link.NewPath}: {Cause(link.InnerException!)}",
-        _ => Cause(error)
+        _ => Cause(error),
     };
 
     private static string Cause(Exception error) => error switch
@@ -360,7 +360,7 @@ internal static class NamedFilesystemTests
         SmbContextException { IsTimeout: true } => "deadline",
         SmbContextException => "canceled",
         FileNotFoundException => "missing",
-        _ => error.Message
+        _ => error.Message,
     };
 
     private static void Check<T>(List<string> notes, string operation, T actual, T expected)

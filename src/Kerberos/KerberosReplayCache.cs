@@ -62,7 +62,7 @@ public sealed class KerberosReplayCache
 
     private static (string Client, DateTimeOffset Timestamp) Identity(KerberosAuthenticator authenticator)
         => (authenticator.Client.ToString(),
-            authenticator.Time.AddTicks((long)authenticator.Microseconds * TimeSpan.TicksPerMicrosecond));
+            authenticator.Time.AddTicks(authenticator.Microseconds * TimeSpan.TicksPerMicrosecond));
 
     private sealed record ReplayEntry
     {

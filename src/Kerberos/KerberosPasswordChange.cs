@@ -13,7 +13,7 @@ public enum PasswordChangeStatus : ushort
     SoftError = 4,
     AccessDenied = 5,
     BadVersion = 6,
-    InitialTicketRequired = 7
+    InitialTicketRequired = 7,
 }
 
 public sealed record PasswordChangeData
@@ -46,7 +46,7 @@ public enum PasswordChangeRequestEncodeError
 {
     None,
     ApplicationRequestTooLarge,
-    MessageTooLarge
+    MessageTooLarge,
 }
 
 public sealed record PasswordChangeRequest
@@ -150,7 +150,7 @@ public sealed record PasswordChangeRequest
             var body = new ProtectedMessageBody(encoded, new HostAddress(0, []))
             {
                 Timestamp = authenticator.Time, Microseconds = authenticator.Microseconds,
-                SequenceNumber = authenticator.SequenceNumber
+                SequenceNumber = authenticator.SequenceNumber,
             };
             var request = new PasswordChangeRequest(app, KerberosPrivateMessage.Encrypt(body, subkey));
             return (request, subkey);
@@ -247,7 +247,7 @@ public sealed record PasswordChangeReply
         {
             MessageLength = size,
             Version = version,
-            APREPLength = appLength
+            APREPLength = appLength,
         };
     }
 

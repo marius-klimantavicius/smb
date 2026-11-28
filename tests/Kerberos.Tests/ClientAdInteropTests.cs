@@ -64,8 +64,8 @@ internal static class ClientAdInteropTests
         {
             Defaults = configuration.Defaults with
             {
-                Canonicalize = true, DefaultInitialTicketEncryptionTypes = rc4, DefaultServiceTicketEncryptionTypes = rc4
-            }
+                Canonicalize = true, DefaultInitialTicketEncryptionTypes = rc4, DefaultServiceTicketEncryptionTypes = rc4,
+            },
         };
         await using (var client = KerberosClient.WithKeytab(First, Realm, clientKeytab, userDomain, new KerberosClientOptions { DisablePaFxFast = true }))
         {
@@ -98,9 +98,9 @@ internal static class ClientAdInteropTests
         {
             DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, Forwardable = true,
             UdpPreferenceLimit = 1, TicketLifetime = TimeSpan.FromDays(1),
-            DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256]
+            DefaultInitialTicketEncryptionTypes = [Aes256], DefaultServiceTicketEncryptionTypes = [Aes256],
         },
-        Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
+        Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
     };
 
     private static Keytab KeytabFor(string username)

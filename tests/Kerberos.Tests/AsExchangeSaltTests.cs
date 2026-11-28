@@ -29,7 +29,7 @@ internal static class AsExchangeSaltTests
                 "text" => "test.Žąsis💡",
                 "absent" => Realm + Username,
                 "empty" => string.Empty,
-                _ => throw new InvalidOperationException($"Unknown salt fixture {saltCase}.")
+                _ => throw new InvalidOperationException($"Unknown salt fixture {saltCase}."),
             };
 
             byte[] binarySalt = [0, 0xff];
@@ -46,13 +46,13 @@ internal static class AsExchangeSaltTests
                     Defaults = new KerberosLibraryDefaults
                     {
                         DefaultRealm = Realm, NoAddresses = true,
-                        DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name]
-                    }
+                        DefaultInitialTicketEncryptionTypes = [profile.Name], DefaultServiceTicketEncryptionTypes = [profile.Name],
+                    },
                 };
                 var transport = new FixtureKdc(hint, key);
                 var options = new KerberosClientOptions
                 {
-                    AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport, TimeProvider = new FixedClock()
+                    AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport, TimeProvider = new FixedClock(),
                 };
                 using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
                 var exchange = await client.AsExchangeAsync(client.CreateAsRequest());
@@ -162,7 +162,7 @@ internal static class AsExchangeSaltTests
 
                 var error = new KerberosErrorMessage(KerberosErrorCode.PreauthenticationRequired, Now, 0, realm, service)
                 {
-                    Data = PreauthenticationData.EncodeSequence([_hint])
+                    Data = PreauthenticationData.EncodeSequence([_hint]),
                 };
                 return ValueTask.FromResult(error.Encode());
             }

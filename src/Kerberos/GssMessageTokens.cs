@@ -10,7 +10,7 @@ public enum GssTokenFlags : byte
     None = 0,
     SentByAcceptor = 1,
     Sealed = 2,
-    AcceptorSubkey = 4
+    AcceptorSubkey = 4,
 }
 
 [Flags]
@@ -40,7 +40,7 @@ public enum GssStatus
     DuplicateToken = 1 << 21,
     OldToken = 1 << 22,
     UnsequencedToken = 1 << 23,
-    GapToken = 1 << 24
+    GapToken = 1 << 24,
 }
 
 public sealed record GssMicToken

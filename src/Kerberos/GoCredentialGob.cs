@@ -53,7 +53,7 @@ internal static class GoCredentialGob
                     ["PrimaryGroupID"] = ad.PrimaryGroupID, ["LogOnTime"] = ad.LogOnTime, ["LogOffTime"] = ad.LogOffTime,
                     ["PasswordLastSet"] = ad.PasswordLastSet, ["GroupMembershipSIDs"] = ad.GroupMembershipSIDs,
                     ["LogonDomainName"] = ad.LogonDomainName, ["LogonDomainID"] = ad.LogonDomainID,
-                    ["LogonServer"] = ad.LogonServer
+                    ["LogonServer"] = ad.LogonServer,
                 });
             attributes.Add(new KeyValuePair<object?, object?>(name, attribute ?? InferAttribute(value, 0)));
         }
@@ -71,7 +71,7 @@ internal static class GoCredentialGob
             ["GroupMembership"] = credentials.HasGroupMembershipMap
                 ? credentials.AuthorizationState.Select(pair => new KeyValuePair<object?, object?>(pair.Key, pair.Value)).ToArray()
                 : null,
-            ["SessionID"] = credentials.SessionIdText
+            ["SessionID"] = credentials.SessionIdText,
         });
     }
 
@@ -95,7 +95,7 @@ internal static class GoCredentialGob
                 hasAttributeMap: attributes is not null, hasGroupMembershipMap: groups is not null)
             {
                 Username = GetText(data, "Username"), DisplayName = GetText(data, "DisplayName"),
-                Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human")
+                Authenticated = Get<bool>(data, "Authenticated"), Human = Get<bool>(data, "Human"),
             };
             credentials.SetGoTimes(GetExactTime(data, "AuthTime"), GetExactTime(data, "ValidUntil"));
 
@@ -185,7 +185,7 @@ internal static class GoCredentialGob
         PasswordLastSet = GetTime(data, "PasswordLastSet"), UserID = Get<long>(data, "UserID"),
         PrimaryGroupID = Get<long>(data, "PrimaryGroupID"), LogonDomainName = GetText(data, "LogonDomainName"),
         LogonDomainID = GetText(data, "LogonDomainID"), LogonServer = GetText(data, "LogonServer"),
-        GroupMembershipSIDs = Get<object?[]?>(data, "GroupMembershipSIDs")?.OfType<string>().ToArray() ?? []
+        GroupMembershipSIDs = Get<object?[]?>(data, "GroupMembershipSIDs")?.OfType<string>().ToArray() ?? [],
     };
 
     private static T Get<T>(Dictionary<string, object?> data, string key)
@@ -360,7 +360,7 @@ internal static class GoCredentialGob
             JsonValueKind.Number when value.TryGetInt64(out var integer) => new GoCredentialAttribute("int", AttributeType.SignedInteger, integer),
             JsonValueKind.Number when value.TryGetUInt64(out var integer) => new GoCredentialAttribute("uint", AttributeType.UnsignedInteger, integer),
             JsonValueKind.Number => new GoCredentialAttribute("float64", AttributeType.FloatingPoint, value.GetDouble()),
-            _ => throw new FormatException("Unsupported Go credential attribute type.")
+            _ => throw new FormatException("Unsupported Go credential attribute type."),
         };
     }
 
@@ -520,7 +520,7 @@ internal static class GoCredentialGob
                     GetTypeId(type.KeyType!, depth + 1), GetTypeId(type.ElementType!, depth + 1), []),
                 GoCredentialAttributeKind.Time => new TypeDefinition(GobType.GobValue, "Time", 0, 0, []),
                 GoCredentialAttributeKind.Opaque => new TypeDefinition((GobType)type.ExternalWireType, type.WireName, 0, 0, []),
-                _ => throw new FormatException("Unsupported Go credential attribute wire type.")
+                _ => throw new FormatException("Unsupported Go credential attribute wire type."),
             };
             WriteType(_output, id, definition);
             return id;
@@ -906,7 +906,7 @@ internal static class GoCredentialGob
                 GobType.Slice => GoCredentialAttributeKind.Slice,
                 GobType.Structure => GoCredentialAttributeKind.Structure,
                 GobType.Map => GoCredentialAttributeKind.Map,
-                _ => GoCredentialAttributeKind.Opaque
+                _ => GoCredentialAttributeKind.Opaque,
             };
             schema = new GoCredentialAttributeType(kind, definition.Name) { ExternalWireType = (int)definition.Kind };
             _schemas.Add(id, schema);
@@ -937,7 +937,7 @@ internal static class GoCredentialGob
                     new KeyValuePair<object?, object?>(ConvertValue(type.KeyType!, entry.Key, depth + 1),
                         ConvertValue(type.ElementType!, entry.Value, depth + 1))).ToArray(),
                 GoCredentialAttributeKind.Structure => ConvertStructure(type.Fields, Require<Dictionary<string, object?>>(value), depth),
-                _ => value
+                _ => value,
             };
         }
 

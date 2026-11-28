@@ -29,7 +29,7 @@ internal static class KerberosErrorMessageTests
             ClientTime = DateTimeOffset.MinValue,
             ClientMicroseconds = 0,
             ClientRealm = "",
-            Data = []
+            Data = [],
         });
         Equal(0, decodedEmpty.Data?.Length, "empty data length");
         Equal(null, decodedEmpty.ClientTime, "omitted zero client time");
@@ -45,7 +45,7 @@ internal static class KerberosErrorMessageTests
             ClientMicroseconds = 654321,
             ClientRealm = "例.TEST",
             Client = new PrincipalName(PrincipalNameType.Principal, "用户/α"),
-            Data = [0x30, 0x00]
+            Data = [0x30, 0x00],
         });
         Equal(clientSecond, decodedPopulated.ClientTime, "client time at second precision");
         Equal(654321, decodedPopulated.ClientMicroseconds, "decoded client microseconds");

@@ -11,7 +11,7 @@ internal static class CredentialTimeTests
             (new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_567),
                 new DateTimeOffset(2026, 1, 2, 9, 8, 7, TimeSpan.FromMinutes(-210)).AddTicks(9_876_543)),
             (new DateTimeOffset(2026, 1, 1, 22, 29, 30, TimeSpan.Zero),
-                new DateTimeOffset(2026, 1, 2, 12, 38, 24, TimeSpan.Zero).AddMilliseconds(120))
+                new DateTimeOffset(2026, 1, 2, 12, 38, 24, TimeSpan.Zero).AddMilliseconds(120)),
         ];
         var editedExpiry = new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.FromMinutes(345)).AddTicks(1_234_567);
         var rows = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Reference", "credential-times.txt"));

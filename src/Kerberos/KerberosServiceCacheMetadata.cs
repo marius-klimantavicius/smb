@@ -78,7 +78,7 @@ public sealed class KerberosServiceCacheMetadata
                 AuthTime = GoJson.FormatTime(pair.Value.AuthTime),
                 StartTime = GoJson.FormatTime(pair.Value.StartTime),
                 EndTime = GoJson.FormatTime(pair.Value.EndTime),
-                RenewTill = GoJson.FormatTime(pair.Value.RenewTill.GetValueOrDefault())
+                RenewTill = GoJson.FormatTime(pair.Value.RenewTill.GetValueOrDefault()),
             }));
         }
     }

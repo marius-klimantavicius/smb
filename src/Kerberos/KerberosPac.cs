@@ -362,7 +362,7 @@ public sealed partial class KerberosPac
             throw new KerberosException(KerberosErrorCode.BadIntegrity, "PAC service checksum verification failed.");
         return (new VerifiedKerberosPac(logon, client, upn, logon.GetGroupSids())
         {
-            Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims
+            Delegation = delegation, Device = device, ClientClaims = clientClaims, DeviceClaims = deviceClaims,
         }, zeroed);
     }
 
@@ -419,7 +419,7 @@ public sealed partial class KerberosPac
             userAccountControl, subAuthenticationStatus, lastSuccessful, lastFailed, failedLogonCount,
             groups, extra, resourceSid, resource)
         {
-            Reserved1 = reserved1, Reserved3 = reserved3
+            Reserved1 = reserved1, Reserved3 = reserved3,
         };
     }
 
@@ -444,7 +444,7 @@ public sealed partial class KerberosPac
         return new PacUpnDnsInfo(DecodeUnicode(data, upnOffset, upnLength), DecodeUnicode(data, dnsOffset, dnsLength), flags)
         {
             UpnLength = upnLength, UpnOffset = upnOffset,
-            DnsDomainNameLength = dnsLength, DnsDomainNameOffset = dnsOffset
+            DnsDomainNameLength = dnsLength, DnsDomainNameOffset = dnsOffset,
         };
     }
 
@@ -455,7 +455,7 @@ public sealed partial class KerberosPac
         {
             KerberosIana.ChecksumType.KERB_CHECKSUM_HMAC_MD5_UNSIGNED => 16,
             KerberosIana.ChecksumType.HMAC_SHA1_96_AES128 or KerberosIana.ChecksumType.HMAC_SHA1_96_AES256 => 12,
-            _ => 0
+            _ => 0,
         };
         var zeroed = data.ToArray();
         var signature = CopyAndZeroSignature(zeroed, size);

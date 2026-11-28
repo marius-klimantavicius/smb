@@ -28,7 +28,7 @@ internal static class StandaloneInformation
             EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
             Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
             Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-            RequireSigning = true
+            RequireSigning = true,
         });
         var listening = server.ListenAndServeAsync();
         try
@@ -143,7 +143,7 @@ internal static class StandaloneInformation
         foreach (var (infoClass, length) in new (byte, int)[]
         {
             (FileBasicInfoClass, 40), (FileStandardInfoClass, 24), (FileAllInformation, pinnedGo ? 84 : 101),
-            (FileNetworkOpenInformation, 56)
+            (FileNetworkOpenInformation, 56),
         })
         {
             var before = DateTime.UtcNow.AddMilliseconds(-1);
@@ -217,7 +217,7 @@ internal static class StandaloneInformation
         {
             (FileFsVolumeInformation, "0000000000000000040000001000000053004D00420053006800610072006500"),
             (FileFsSizeInformation, "000000000001000000000000800000000100010000000000"),
-            (FileFsAttributeInformation, pinnedGo ? "05000200060000000600000053004D004200" : "05000200FF0000000600000053004D004200")
+            (FileFsAttributeInformation, pinnedGo ? "05000200060000000600000053004D004200" : "05000200FF0000000600000053004D004200"),
         })
         {
             var expected = Convert.FromHexString(bytes);
@@ -226,7 +226,7 @@ internal static class StandaloneInformation
         }
         foreach (var infoClass in new byte[]
         {
-            FileFsDeviceInformation, FileFsControlInformation, FileFsFullSizeInformation, FileFsObjectIdInformation, FileFsSectorSizeInformation
+            FileFsDeviceInformation, FileFsControlInformation, FileFsFullSizeInformation, FileFsObjectIdInformation, FileFsSectorSizeInformation,
         })
             CheckError(peer, await peer.QueryInfoAsync(id, InfoFilesystem, infoClass, 256, StatusInvalidParameter));
 
@@ -280,7 +280,7 @@ internal static class StandaloneInformation
         new FileBasicInformation
         {
             LastAccessTime = (ulong)(access?.ToFileTimeUtc() ?? 0), LastWriteTime = (ulong)(write?.ToFileTimeUtc() ?? 0),
-            ChangeTime = (ulong)(change?.ToFileTimeUtc() ?? 0), FileAttributes = attributes
+            ChangeTime = (ulong)(change?.ToFileTimeUtc() ?? 0), FileAttributes = attributes,
         }.Append(buffer);
         return buffer.WrittenSpan.ToArray();
     }

@@ -44,7 +44,7 @@ internal static class WindowsDirectoryIo
                         _ => (operation == "read"
                             ? error is IOException { HResult: unchecked((int)0x80070001) } // ERROR_INVALID_FUNCTION
                             : error is UnauthorizedAccessException { HResult: unchecked((int)0x80070005) }) && // ERROR_ACCESS_DENIED
-                            error.Message.StartsWith($"{operation} {path}: ", StringComparison.Ordinal)
+                            error.Message.StartsWith($"{operation} {path}: ", StringComparison.Ordinal),
                     };
                     if (!matches || count != 0 || buffer.Any(value => value != 0xa5))
                         throw new InvalidOperationException(

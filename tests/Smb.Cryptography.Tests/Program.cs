@@ -22,7 +22,7 @@ static void TestCmac()
         (0, "bb1d6929e95937287fa37d129b756746"),
         (16, "070a16b46b4d4144f79bdd9dd04a287c"),
         (40, "dfa66747de9ae63030ca32611497c827"),
-        (64, "51f0bebf7e3b9d92fc49741779363cfe")
+        (64, "51f0bebf7e3b9d92fc49741779363cfe"),
     })
     {
         AesCmac.HashData(key, message.AsSpan(0, length), tag);
@@ -146,7 +146,7 @@ static void TestTransforms()
             "aeada5a837a72755277d25ce372477701bc94f772bb9e9aed1fb6cfef5"),
         (SmbCipherAlgorithm.Aes128Gcm,
             "fd534d42f566c04949bced111798f9ac2914ad09303132333435363738396162000000001d00000000000100efcdab8967452301" +
-            "072c6e89571059ec672324a9c6face96e5fb170f0f9b35621df31e1113")
+            "072c6e89571059ec672324a9c6face96e5fb170f0f9b35621df31e1113"),
     })
     {
         using var cipher = new SmbTransformCipher(key, algorithm);

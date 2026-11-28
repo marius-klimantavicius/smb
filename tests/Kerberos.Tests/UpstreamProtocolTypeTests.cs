@@ -114,7 +114,7 @@ internal static class UpstreamProtocolTypeTests
         {
             ("192.168.1.100:1234", AddressType.IPv4, "c0a80164"),
             ("127.0.0.1:1234", AddressType.IPv4, "7f000001"),
-            ("[fe80::1cf3:b43b:df29:d43e]:1234", AddressType.IPv6, "fe800000000000001cf3b43bdf29d43e")
+            ("[fe80::1cf3:b43b:df29:d43e]:1234", AddressType.IPv6, "fe800000000000001cf3b43bdf29d43e"),
         })
         {
             var address = HostAddress.Parse(endpoint);
@@ -147,7 +147,7 @@ internal static class UpstreamProtocolTypeTests
 
         foreach (var (name, microseconds) in new (string, int?)[]
         {
-            ("pa_enc_ts", 123456), ("pa_enc_tsNoUsec", null)
+            ("pa_enc_ts", 123456), ("pa_enc_tsNoUsec", null),
         })
         {
             var timestamp = PreauthenticationTimestamp.Decode(vectors[name]);
@@ -161,7 +161,7 @@ internal static class UpstreamProtocolTypeTests
     {
         foreach (var (name, count) in new (string, int)[]
         {
-            ("etype_info", 3), ("etype_infoOnly1", 1), ("etype_infoNoInfo", 0)
+            ("etype_info", 3), ("etype_infoOnly1", 1), ("etype_infoNoInfo", 0),
         })
         {
             var entries = EncryptionTypeInfoEntry.DecodeSequence(vectors[name]);
@@ -201,7 +201,7 @@ internal static class UpstreamProtocolTypeTests
         {
             ("HTTP/www.example.com@REALM.COM", "REALM.COM", ["HTTP", "www.example.com"]),
             ("HTTP/www.example.com", "", ["HTTP", "www.example.com"]),
-            ("www.example.com@REALM.COM", "REALM.COM", ["www.example.com"])
+            ("www.example.com@REALM.COM", "REALM.COM", ["www.example.com"]),
         })
         {
             var (name, parsedRealm) = PrincipalName.Parse(input);

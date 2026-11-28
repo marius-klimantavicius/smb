@@ -15,7 +15,7 @@ internal static class AuthenticatorGenerationTests
             Checksum = new KerberosChecksum(7, [0x11]),
             Subkey = new EncryptionKey(EncryptionType.Aes128CtsHmacSha256, [0x42]),
             SequenceNumber = MaxSequence + 1,
-            AuthorizationData = [new AuthorizationData(1, [0x22])]
+            AuthorizationData = [new AuthorizationData(1, [0x22])],
         };
         var oldSubkey = original.Subkey!;
         var generate = original.GenerateSeqNumberAndSubKey;

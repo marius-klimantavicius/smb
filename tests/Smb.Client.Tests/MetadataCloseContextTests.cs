@@ -19,7 +19,7 @@ internal static partial class ResponseBufferTests
                 "lstat" => view.LstatAsync(path),
                 "truncate" or "truncate-error" => view.TruncateAsync(path, 4),
                 "symlink" or "symlink-error" => view.CreateSymbolicLinkAsync("target", path),
-                _ => view.SetTimesAsync(path, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch)
+                _ => view.SetTimesAsync(path, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch),
             };
             await peer.RespondCreateAsync(guard, expectedPath: path);
             if (operation.StartsWith("symlink", StringComparison.Ordinal))

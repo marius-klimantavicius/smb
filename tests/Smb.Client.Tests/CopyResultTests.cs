@@ -148,7 +148,7 @@ internal static partial class ResponseBufferTests
         [
             destination => file.WriteToWithResultAsync(destination, token),
             destination => file.WriteToAsync(destination, token),
-            destination => file.CopyToAsync(destination, CreditAccount.PayloadPerCredit, token)
+            destination => file.CopyToAsync(destination, CreditAccount.PayloadPerCredit, token),
         ];
         foreach (var copyTo in copyOperations)
         {
@@ -212,7 +212,7 @@ internal static partial class ResponseBufferTests
         Func<Task<SmbCopyResult>>[] copyOperations =
         [
             () => file.WriteToWithResultAsync(file, token),
-            () => file.ReadFromWithResultAsync(file, token)
+            () => file.ReadFromWithResultAsync(file, token),
         ];
         foreach (var copyFile in copyOperations)
         {
@@ -502,7 +502,7 @@ internal static partial class ResponseBufferTests
         var readerErrors = new Exception[]
         {
             readError, SmbErrors.EndOfFile, new EndOfStreamException("EOF"),
-            new IOException("reader stopped", SmbErrors.EndOfFile), callbackCanceled
+            new IOException("reader stopped", SmbErrors.EndOfFile), callbackCanceled,
         };
         foreach (var failure in readerErrors)
         {
@@ -648,7 +648,7 @@ internal static partial class ResponseBufferTests
             {
                 Operation: "copy",
                 InnerException: UnauthorizedAccessException
-                    { InnerException: SmbResponseException { Status: StatusAccessDenied } }
+                    { InnerException: SmbResponseException { Status: StatusAccessDenied } },
             } error ||
             error.OldPath != source.Name || error.NewPath != destination.Name)
             throw new InvalidOperationException("Expected a server-copy link error with count -1.", result.Error);
@@ -695,7 +695,7 @@ internal static partial class ResponseBufferTests
             {
                 "adapter-copy-to" => source.CopyToAsync(destination, 2, token),
                 "adapter-write-to" or "adapter-target" => source.WriteToWithResultAsync(destination, token),
-                _ => destination.ReadFromWithResultAsync(source, token)
+                _ => destination.ReadFromWithResultAsync(source, token),
             };
 
             var buffered = mode == "adapter-read-from" || adapterTarget;
@@ -730,7 +730,7 @@ internal static partial class ResponseBufferTests
                         {
                             Operation: "write",
                             Path: @"root\destination",
-                            InnerException: UnauthorizedAccessException
+                            InnerException: UnauthorizedAccessException,
                         })
                         throw new InvalidOperationException("The adapter target should receive a buffered write.", result.Error);
                 }

@@ -38,7 +38,7 @@ internal static partial class PinnedCryptoTests
             (50, "\U0001D11E", "EXAMPLE.COMpianist",
                 "6b9cf26d45455a43a5b8bb276a403b39", "f149c1f2e154a73452d43e7fe62a56e5",
                 "6b9cf26d45455a43a5b8bb276a403b39e7fe37a0c41e02c281ff3069e1e94f52",
-                "4b6d9839f84406df1f09cc166db4b83c571848b784a3d6bdc346589a3e393f9e")
+                "4b6d9839f84406df1f09cc166db4b83c571848b784a3d6bdc346589a3e393f9e"),
         ];
         for (var i = 0; i < tests.Length; i++)
         {
@@ -70,7 +70,7 @@ internal static partial class PinnedCryptoTests
             (EncryptionType.Aes128CtsHmacSha256, "6165733132382d6374732d686d61632d7368613235362d31323800",
                 "089bca48b105ea6ea77ca5d2f39dc5e7"),
             (EncryptionType.Aes256CtsHmacSha384, "6165733235362d6374732d686d61632d7368613338342d31393200",
-                "45bd806dbf6a833a9cffc1c94589a222367a79bc21c413718906e9f578a78467")
+                "45bd806dbf6a833a9cffc1c94589a222367a79bc21c413718906e9f578a78467"),
         ];
         foreach (var test in tests)
         {
@@ -96,7 +96,7 @@ internal static partial class PinnedCryptoTests
             ("WHITEHOUSE.GOVdanny", "potatoe", "dfcd233dd0a43204ea6dc437fb15e061b02979c1f74f377a"),
             ("EXAMPLE.COMbuckaroo", "penny", "6d2fcdf2d6fbbc3ddcadb5da5710a23489b0d3b69d5d9d4a"),
             ("ATHENA.MIT.EDUJuri\u0161i\u0107", "\u00DF", "16d5a40e1ce3bacb61b9dce00470324c831973a7b952feb0"),
-            ("EXAMPLE.COMpianist", "\U0001D11E", "85763726585dbc1cce6ec43e1f751f07f1c4cbb098f40b19")
+            ("EXAMPLE.COMpianist", "\U0001D11E", "85763726585dbc1cce6ec43e1f751f07f1c4cbb098f40b19"),
         ];
         for (var i = 0; i < tests.Length; i++)
         {

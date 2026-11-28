@@ -89,7 +89,7 @@ IShare[]? fixtureShares = args switch
     ["--serve-go-memory-fixture"] => [new DiskShare("share", new MemoryBackend())],
     ["--serve-go-share-roots", .. var pairs] when pairs.Length > 0 && pairs.Length % 2 == 0 =>
         pairs.Chunk(2).Select(pair => new DiskShare(pair[0], new LocalBackend(pair[1]))).ToArray(),
-    _ => null
+    _ => null,
 };
 if (fixtureShares is not null)
 {
@@ -98,7 +98,7 @@ if (fixtureShares is not null)
         EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = fixtureShares,
         Authentication = GuestAuthentication.CreateFactory(),
-        Log = Console.WriteLine
+        Log = Console.WriteLine,
     });
     await fixtureServer.ListenAndServeAsync();
     return;
@@ -161,7 +161,7 @@ static async Task NegotiationLimits()
         (0x0303, 65536, 65535, DialectSMB302, 65535),
         (DialectSMB311, 65537, 65535, DialectSMB311, 65535),
         (ushort.MaxValue, uint.MaxValue, 65535, DialectSMB311, 65535),
-        (0x0201, 1, 0, null, 1)
+        (0x0201, 1, 0, null, 1),
     ];
     foreach (var test in cases)
     {
@@ -171,7 +171,7 @@ static async Task NegotiationLimits()
             Shares = [new DiskShare("share", new PipeBackend())],
             Authentication = GuestAuthentication.CreateFactory(),
             MaximumDialect = test.Ceiling,
-            MaximumCredits = test.Credits
+            MaximumCredits = test.Credits,
         });
         using var stop = new CancellationTokenSource();
         var serving = server.ListenAndServeAsync(stop.Token);
@@ -207,7 +207,7 @@ static async Task Authentication()
         Shares = [new DiskShare("share", new LocalBackend(scratch.Path))],
         Authentication = () => { Interlocked.Increment(ref exchanges); return new TwoStepAuthentication(key); },
         RequireSigning = true,
-        MaximumCredits = 24
+        MaximumCredits = 24,
     });
     _ = server.ListenAndServeAsync();
     try
@@ -364,7 +364,7 @@ static async Task Locks(bool serverRequiresSigning)
         EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", new LocalBackend(fixture.Path))],
         Authentication = NtlmServer.CreateFactory(accounts, "SRV"),
-        RequireSigning = serverRequiresSigning
+        RequireSigning = serverRequiresSigning,
     });
     _ = server.ListenAndServeAsync();
     await using var client = await Peer.ConnectAsync(server);
@@ -548,7 +548,7 @@ static async Task BackendFailures()
     Check(partial.BytesWritten == 1 && ReferenceEquals(partial.Error, direct.PartialError));
     Check(direct.WriteWithResult(6, "z"u8) is { BytesWritten: 0, Error: EndOfStreamException });
     byte[] readBuffer = [0xff, 0xff, 0xff];
-    Check(direct.ReadWithError(8, readBuffer) == (1, (Exception?)null));
+    Check(direct.ReadWithError(8, readBuffer) == (1, null));
     var custom = new CustomErrorBackend().Open(new OpenOptions("read-status", CreateDisposition.Open));
     var wrapped = custom.ReadWithError(0, readBuffer);
     Check(wrapped.BytesRead == 2 && readBuffer.AsSpan().SequenceEqual(new byte[] { (byte)'a', (byte)'b', 0xff }));
@@ -576,7 +576,7 @@ static async Task BackendFailures()
         ("native-permission-closed", StatusAccessDenied),
         ("native-missing-collision", StatusObjectNameNotFound),
         ("native-network-path", OperatingSystem.IsWindows() ? StatusObjectNameNotFound : StatusAccessDenied),
-        ("unrelated-hresult", StatusAccessDenied)
+        ("unrelated-hresult", StatusAccessDenied),
     })
         await client.SendAsync(CmdCreate, Peer.CreateBody(path, FileOpen), expectedStatus: status);
 
@@ -678,10 +678,10 @@ static async Task ShareNameGetters()
             [
                 Register("lookup-a", "listed-a", "0"),
                 Register(ipcName, "ipc$", "1"),
-                Register("lookup-b", "listed-b", "2")
+                Register("lookup-b", "listed-b", "2"),
             ],
             Authentication = GuestAuthentication.CreateFactory(),
-            Log = _ => { }
+            Log = _ => { },
         });
         string[] lookupOrder = ["lookup-a", ipcName, "lookup-b"];
         var expectedReads = useDefault ? [.. lookupOrder, .. lookupOrder] : lookupOrder;
@@ -744,13 +744,13 @@ static async Task Pipes()
             registrations[1] = other;
             return "first";
         }),
-        new DiskShare("share", backend)
+        new DiskShare("share", backend),
     ];
     await using var server = new SmbServer(new SmbServerOptions
     {
         EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = registrations,
-        Authentication = GuestAuthentication.CreateFactory()
+        Authentication = GuestAuthentication.CreateFactory(),
     });
     _ = server.ListenAndServeAsync();
     await using var client = await Peer.ConnectGuestAsync(server);
@@ -820,7 +820,7 @@ static async Task ListenerShutdown()
         EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", backend)],
         Authentication = GuestAuthentication.CreateFactory(),
-        Log = log.Enqueue
+        Log = log.Enqueue,
     });
     var accepting = server.ListenAndServeAsync();
     Check(log.TryPeek(out var listening) && listening == $"SMB server listening on {server.LocalEndPoint}");
@@ -851,7 +851,7 @@ static SmbServer Start(IBackend backend)
     {
         EndPoint = new IPEndPoint(IPAddress.Loopback, 0),
         Shares = [new DiskShare("share", backend)],
-        Authentication = GuestAuthentication.CreateFactory()
+        Authentication = GuestAuthentication.CreateFactory(),
     });
     _ = server.ListenAndServeAsync();
     return server;
@@ -903,7 +903,7 @@ internal sealed class TwoStepAuthentication : IAuthenticator
         {
             [1] when step == 1 => ValueTask.FromResult(new AcceptResult(outputToken: [2])),
             [3] when step == 2 => ValueTask.FromResult(new AcceptResult([4], new Identity("fixture"), _key)),
-            _ => throw new LogonFailedException()
+            _ => throw new LogonFailedException(),
         };
     }
 }
@@ -988,7 +988,7 @@ internal sealed class CustomErrorBackend : IBackend
             "multiple-closed" => throw Context(new AggregateException(new EndOfStreamException(),
                 new ObjectDisposedException(options.Path))),
             "unknown" => throw Context(new CustomBackendException()),
-            _ => new Handle(options.Path)
+            _ => new Handle(options.Path),
         };
 
     private static IOException Context(Exception cause) => new IOException("Opening backend file failed.", new IOException("Storage error.", cause));

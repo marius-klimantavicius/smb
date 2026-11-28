@@ -168,7 +168,7 @@ internal readonly record struct ClientResponse
                 (command == CmdIoctl && Body.Length >= 48 && ClientWire.U16(Body.Span) == 49) =>
                 throw new SmbResponseException(Header.Status),
             ClientWire.NotifyEnumDirectory when command == CmdChangeNotify => throw new SmbResponseException(Header.Status),
-            _ => throw ClientWire.DecodeError(Header.Status, Body)
+            _ => throw ClientWire.DecodeError(Header.Status, Body),
         };
     }
 }

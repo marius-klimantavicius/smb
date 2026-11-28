@@ -22,7 +22,7 @@ public sealed record KerberosClientOptions
     public string ToJson() => GoJson.SerializeIndented(new
     {
         DisablePAFXFast = DisablePaFxFast,
-        AssumePreAuthentication = AssumePreauthentication
+        AssumePreAuthentication = AssumePreauthentication,
     });
 }
 
@@ -503,8 +503,8 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
                 Configuration = Config,
                 KeytabEntries = _keytab?.Entries.Select(entry => new
                 {
-                    Principal = entry.Principal.ToString(), entry.Realm, entry.Timestamp, entry.KeyVersion, entry.Key.Type
-                })
+                    Principal = entry.Principal.ToString(), entry.Realm, entry.Timestamp, entry.KeyVersion, entry.Key.Type,
+                }),
             }, KerberosConfiguration.JsonOptions));
         }
         finally { _gate.Release(); }
@@ -612,7 +612,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         var authenticator = KerberosAuthenticator.Create(service.ClientRealm, service.Client, _options.TimeProvider) with
         {
             Checksum = Spnego.AuthenticatorChecksum(flags),
-            Subkey = useSubkey ? KerberosCryptography.GenerateKey(service.SessionKey.Type) : null
+            Subkey = useSubkey ? KerberosCryptography.GenerateKey(service.SessionKey.Type) : null,
         };
         var appOptions = default(KerberosFlags).With(2, flags.HasFlag(GssContextFlags.Mutual));
         var request = ApplicationRequest.Create(service.Ticket, service.SessionKey, authenticator, appOptions);
@@ -1145,7 +1145,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         => ticket with
         {
             Ticket = CopyTicket(ticket.Ticket),
-            SessionKey = ticket.SessionKey with { Value = ticket.SessionKey.Value.ToArray() }
+            SessionKey = ticket.SessionKey with { Value = ticket.SessionKey.Value.ToArray() },
         };
 
     private static Ticket CopyTicket(Ticket ticket)

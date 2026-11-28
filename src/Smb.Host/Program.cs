@@ -87,9 +87,9 @@ try
         {
             new DiskShare("documents", new LocalBackend(Get("docs", "/tmp/smb-docs"))),
             new DiskShare("media", new LocalBackend(Get("media", "/tmp/smb-media"))),
-            new DiskShare("scratch", new LocalBackend(Get("scratch", "/tmp/smb-scratch")))
+            new DiskShare("scratch", new LocalBackend(Get("scratch", "/tmp/smb-scratch"))),
         },
-        _ => new[] { new DiskShare(shareName, new LocalBackend(root)) }
+        _ => new[] { new DiskShare(shareName, new LocalBackend(root)) },
     };
 
     var serverName = Get("server-name", "FILESRV");
@@ -103,7 +103,7 @@ try
             {
                 KeytabPrincipal = spn is "" ? null : spn,
                 DecodePac = !settings.IsEnabled("no-pac"),
-                RequireValidPac = false
+                RequireValidPac = false,
             });
     }
     else if (mode == "custom-auth" || settings.GetValue("users") is not null)
@@ -160,7 +160,7 @@ try
                 : WireConstants.DialectSMB302,
             RequireEncryption = mode == "encrypted" || settings.IsEnabled("require-encryption"),
             RequireSigning = settings.IsEnabled("require-signing"),
-            Log = Console.Error.WriteLine
+            Log = Console.Error.WriteLine,
         });
         try
         {

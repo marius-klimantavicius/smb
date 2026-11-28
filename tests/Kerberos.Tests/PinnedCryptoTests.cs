@@ -34,7 +34,7 @@ internal static partial class PinnedCryptoTests
             (EncryptionType.Aes256CtsHmacSha1, 18, 16, 32, 32, 256, 16, 96, 128, 1, HashAlgorithmName.SHA1, "00001000"),
             (EncryptionType.Aes128CtsHmacSha256, 19, 19, 16, 16, 128, 16, 128, 128, 1, HashAlgorithmName.SHA256, "00008000"),
             (EncryptionType.Aes256CtsHmacSha384, 20, 20, 32, 24, 192, 16, 192, 128, 1, HashAlgorithmName.SHA384, "00008000"),
-            (EncryptionType.Rc4Hmac, 23, -138, 16, 16, 128, 8, 128, 8, 1, HashAlgorithmName.MD5, "")
+            (EncryptionType.Rc4Hmac, 23, -138, 16, 16, 128, 8, 128, 8, 1, HashAlgorithmName.MD5, ""),
         ];
         foreach (var test in tests)
         {

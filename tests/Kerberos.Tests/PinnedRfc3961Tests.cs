@@ -25,7 +25,7 @@ internal static partial class PinnedCryptoTests
             ("798562e049852f57dc8c343ba17f2ca1d97394efc8adc443", "0000000155",
                 "c813f88b3be2b2f75424ce9175fbc8483b88c8713a", "c813f88a3be3b334f75425ce9175fbe3c8493b89c8703b49"),
             ("26dce334b545292f2feab9a8701a89a4b99eb9942cecd016", "00000001aa",
-                "f58efc6f83f93e55e695fd252cf8fe59f7d5ba37ec", "f48ffd6e83f83e7354e694fd252cf83bfe58f7d5ba37ec5d")
+                "f58efc6f83f93e55e695fd252cf8fe59f7d5ba37ec", "f48ffd6e83f83e7354e694fd252cf83bfe58f7d5ba37ec5d"),
         ];
         for (var i = 0; i < tests.Length; i++)
         {
@@ -108,7 +108,7 @@ internal static partial class PinnedCryptoTests
             (168, "password"u8.ToArray(), "59e4a8ca7c0385c3c37b3f6d2000247cb6e6bd5b3e"),
             (192, "MASSACHVSETTS INSTITVTE OF TECHNOLOGY"u8.ToArray(), "db3b0d8f0b061e603282b308a50841229ad798fab9540c1b"),
             (168, "Q"u8.ToArray(), "518a54a215a8452a518a54a215a8452a518a54a215"),
-            (168, "ba"u8.ToArray(), "fb25d531ae8974499f52fd92ea9857c4ba24cf297e")
+            (168, "ba"u8.ToArray(), "fb25d531ae8974499f52fd92ea9857c4ba24cf297e"),
         ];
         for (var i = 0; i < tests.Length; i++)
         {
@@ -126,7 +126,7 @@ internal static partial class PinnedCryptoTests
         (int OutputBits, string Folded)[] bitTests =
         [
             (8, "80"), (9, "c3"), (15, "c3"), (16, "8202"), (17, "4ab5"),
-            (24, "00ff80"), (25, "ffffff"), (31, "ffffff")
+            (24, "00ff80"), (25, "ffffff"), (31, "ffffff"),
         ];
         foreach (var (bits, folded) in bitTests)
             Bytes($"gokrb5 n-fold, {bits} bits", "bit-count output", folded, KerberosCryptography.NFoldBits(input, bits));

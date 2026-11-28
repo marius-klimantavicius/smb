@@ -84,7 +84,7 @@ public sealed class NtlmInitiator : IAuthenticationInitiator, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         return new NtlmInitiator(_user, "", _domain, _workstation, _targetSpn, _ntHash, _clock, _fillRandom)
         {
-            RequestMessageSealing = RequestMessageSealing
+            RequestMessageSealing = RequestMessageSealing,
         };
     }
 

@@ -261,7 +261,7 @@ internal sealed partial class ServerConnection
                     {
                         (CmdRead, HeaderSize + 48) => true,
                         (CmdIoctl, HeaderSize + 56) => ReadUInt32LittleEndian(command.Span[(HeaderSize + 28)..]) == 0, // InputCount
-                        _ => false
+                        _ => false,
                     })
                     command = message.Slice(offset, command.Length + 1);
                 if (related && FileIdOffset(header.Command) is >= 0 and var fileIdOffset &&
@@ -440,7 +440,7 @@ internal sealed partial class ServerConnection
         CmdClose or CmdFlush or CmdLock or CmdIoctl or CmdQueryDirectory or CmdChangeNotify => HeaderSize + 8,
         CmdRead or CmdWrite or CmdSetInfo => HeaderSize + 16,
         CmdQueryInfo => HeaderSize + 24,
-        _ => -1
+        _ => -1,
     };
 
     private ushort GrantCredits(Header request)
@@ -495,7 +495,7 @@ internal sealed partial class ServerConnection
             Win32Exception native => native.NativeErrorCode,
             IOException io when !windows => io.HResult,
             IOException io when (uint)io.HResult >> 16 == 0x8007 => io.HResult & 0xffff,
-            _ => 0
+            _ => 0,
         };
 
         if (windows)
@@ -506,7 +506,7 @@ internal sealed partial class ServerConnection
                 5 => StatusAccessDenied,
                 39 or 112 => StatusDiskFull, // ERROR_HANDLE_DISK_FULL or ERROR_DISK_FULL
                 223 => StatusFileTooLarge, // ERROR_FILE_TOO_LARGE
-                _ => null
+                _ => null,
             };
 
         return code switch
@@ -518,7 +518,7 @@ internal sealed partial class ServerConnection
             1 or 13 => StatusAccessDenied, // EPERM or EACCES
             28 => StatusDiskFull, // ENOSPC
             27 => StatusFileTooLarge, // EFBIG
-            _ => null
+            _ => null,
         };
     }
 

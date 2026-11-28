@@ -72,7 +72,7 @@ internal static class HostAddressTests
         var reply = new KdcReplyPart(new EncryptionKey(EncryptionType.Aes128CtsHmacSha1, new byte[16]), 1,
             default, time, time, request.Realm, new PrincipalName(PrincipalNameType.ServiceInstance, ["krbtgt", request.Realm]))
         {
-            Addresses = mixed
+            Addresses = mixed,
         };
         Check("request addresses", DescribeSequence(mixed), DescribeSequence(KdcRequestBody.Decode(request.Encode()).Addresses));
         Check("reply addresses", DescribeSequence(mixed), DescribeSequence(KdcReplyPart.Decode(reply.Encode()).Addresses));

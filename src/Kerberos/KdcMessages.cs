@@ -58,11 +58,11 @@ public sealed record PreauthenticationData
             PA_ETYPE_INFO => EncryptionTypeInfoEntry.DecodeSequence(Value).Select(static entry =>
                 new EncryptionTypeInfo(entry.Type, entry.SaltText, null)
                 {
-                    SaltBytes = entry.Salt is { } salt ? new ReadOnlyMemory<byte>(salt) : (ReadOnlyMemory<byte>?)null
+                    SaltBytes = entry.Salt is { } salt ? new ReadOnlyMemory<byte>(salt) : (ReadOnlyMemory<byte>?)null,
                 }).ToList().AsReadOnly(),
             PA_ETYPE_INFO2 => EncryptionTypeInfo2Entry.DecodeSequence(Value).Select(static entry =>
                 new EncryptionTypeInfo(entry.Type, entry.Salt, entry.Parameters) { SaltBytes = entry.SaltBytes }).ToList().AsReadOnly(),
-            _ => throw new InvalidOperationException("This is not PA-ETYPE-INFO or PA-ETYPE-INFO2 data.")
+            _ => throw new InvalidOperationException("This is not PA-ETYPE-INFO or PA-ETYPE-INFO2 data."),
         };
 
     internal static IReadOnlyList<PreauthenticationData> ReadSequence(AsnReader parent)
@@ -222,7 +222,7 @@ public sealed record KdcRequestBody
             Client = client,
             Service = service,
             RenewUntil = hasRenewLifetime ? now.Add(initial ? TimeSpan.FromDays(2) : defaults.RenewLifetimeForRequest) : null,
-            Addresses = addresses.Count == 0 ? null : addresses
+            Addresses = addresses.Count == 0 ? null : addresses,
         };
     }
 
@@ -254,7 +254,7 @@ public sealed record KdcRequestBody
         return new KdcRequestBody(realm, till, nonce, types)
         {
             Options = options, Client = client, Service = service, From = from, RenewUntil = renew,
-            Addresses = addresses, EncryptedAuthorizationData = encrypted, AdditionalTickets = additional
+            Addresses = addresses, EncryptedAuthorizationData = encrypted, AdditionalTickets = additional,
         };
     }
 
@@ -404,7 +404,7 @@ public sealed record KdcRequest
     internal static KdcRequest CreateAsRequest(KdcRequestBody body) =>
         new KdcRequest(KdcRequestType.Authentication, body)
         {
-            Preauthentication = []
+            Preauthentication = [],
         };
 
     internal static PrincipalName CreatePasswordChangeService() => new PrincipalName(PrincipalNameType.Principal, ["kadmin", "changepw"]);
@@ -434,12 +434,12 @@ public sealed record KdcRequest
         var authenticator = KerberosAuthenticator.Create(ticket.Realm, client, clock) with
         {
             Checksum = KerberosCryptography.Checksum(Body.Encode(), sessionKey,
-                KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM)
+                KerberosIana.KeyUsage.TGS_REQ_PA_TGS_REQ_AP_REQ_AUTHENTICATOR_CHKSUM),
         };
         var ap = ApplicationRequest.Create(ticket, sessionKey, authenticator);
         return this with
         {
-            Preauthentication = [new PreauthenticationData(KerberosIana.PreauthenticationType.PA_TGS_REQ, ap.Encode()), .. Preauthentication]
+            Preauthentication = [new PreauthenticationData(KerberosIana.PreauthenticationType.PA_TGS_REQ, ap.Encode()), .. Preauthentication],
         };
     }
 }
@@ -500,7 +500,7 @@ public sealed record KdcReply
         sequence.ThrowIfNotEmpty();
         return new KdcReply((KdcRequestType)(tag - 1), realm, client, ticket, encrypted)
         {
-            Version = version, Preauthentication = data
+            Version = version, Preauthentication = data,
         };
     }
 
@@ -782,7 +782,7 @@ public sealed record KdcReplyPart
         return new KdcReplyPart(key, nonce, flags, auth, end, realm, service)
         {
             LastRequests = last, KeyExpiration = keyExpiration, StartTime = start, RenewUntil = renew,
-            Addresses = addresses, Preauthentication = data, _applicationTag = tag
+            Addresses = addresses, Preauthentication = data, _applicationTag = tag,
         };
     }
 }
@@ -843,7 +843,7 @@ public sealed record KerberosErrorMessage
         return new KerberosErrorMessage(code, serverTime, serverMicroseconds, serviceRealm, service)
         {
             Version = version, ClientTime = clientTime, ClientMicroseconds = clientMicroseconds,
-            ClientRealm = clientRealm, Client = client, Text = text, Data = data
+            ClientRealm = clientRealm, Client = client, Text = text, Data = data,
         };
     }
 

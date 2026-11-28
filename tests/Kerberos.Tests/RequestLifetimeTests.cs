@@ -19,7 +19,7 @@ internal static class RequestLifetimeTests
             var clock = new FixedClock(Midnight.AddTicks(offset / TimeSpan.NanosecondsPerTick));
             var configuration = new KerberosConfiguration
             {
-                Defaults = new KerberosLibraryDefaults().WithTicketLifetimeNanoseconds(lifetime).WithRenewLifetimeNanoseconds(lifetime)
+                Defaults = new KerberosLibraryDefaults().WithTicketLifetimeNanoseconds(lifetime).WithRenewLifetimeNanoseconds(lifetime),
             };
             var name = $"lifetime {lifetime} ns with clock offset {offset} ns";
             VerifyEncoding(name, KdcRequest.CreateAsRequestForTgt(Realm, configuration, Client, clock),
@@ -40,7 +40,7 @@ internal static class RequestLifetimeTests
         {
             var configuration = new KerberosConfiguration
             {
-                Defaults = exactDefaults with { TicketLifetime = lifetime, RenewLifetime = lifetime }
+                Defaults = exactDefaults with { TicketLifetime = lifetime, RenewLifetime = lifetime },
             };
             var expectedTill = Midnight.Add(lifetime);
             var expectedAsRenewUntil = Midnight.AddDays(2);

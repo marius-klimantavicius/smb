@@ -47,8 +47,8 @@ internal static class CredentialGobMetadataTests
                 new GoCredentialAttribute("map[string]interface {}",
                     AttributeType.Map("map[string]interface {}", AttributeType.String, AttributeType.Interface),
                     new KeyValuePair<object?, object?>[] { new KeyValuePair<object?, object?>("week", new GoCredentialAttribute("int8", AttributeType.SignedInteger, (sbyte)3)) }),
-                importedNotes[7]
-            }
+                importedNotes[7],
+            },
         }));
         slots[1] = 82L;
         flags[0] = 0;
@@ -67,7 +67,7 @@ internal static class CredentialGobMetadataTests
         {
             null, new GoCredentialAttribute("string", AttributeType.String, "name"),
             new GoCredentialAttribute("uint64", AttributeType.UnsignedInteger, 42UL),
-            new GoCredentialAttribute("[]bool", AttributeType.Slice("[]bool", AttributeType.Boolean), new object?[] { true, false })
+            new GoCredentialAttribute("[]bool", AttributeType.Slice("[]bool", AttributeType.Boolean), new object?[] { true, false }),
         }));
         var managed = authored.EncodeGoGob();
         Check(KerberosCredentials.DecodeGoGob(managed));

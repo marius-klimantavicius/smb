@@ -116,7 +116,7 @@ internal static partial class ResponseBufferTests
             ("write", () => file.WriteAsync(data).AsTask()),
             ("write", () => file.WriteAtAsync(data, 0).AsTask()),
             ("write", () => file.WriteStringAsync("a")),
-            ("read", () => file.WriteToAsync(stream))
+            ("read", () => file.WriteToAsync(stream)),
         ];
         foreach (var (operation, invoke) in operations)
         {

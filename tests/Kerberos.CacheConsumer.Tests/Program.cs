@@ -38,7 +38,7 @@ static void CheckMetadata()
     {
         ["key/😀"] = entry with { Spn = "first" },
         ["key/\uE000"] = entry with { Spn = "second" },
-        ["Key"] = entry
+        ["Key"] = entry,
     });
     var entries = metadata.Entries;
     Check(entries.Keys.SequenceEqual(["Key", "key/\uE000", "key/😀"]));
@@ -59,7 +59,7 @@ static async Task CheckClientCacheAsync(string endpoint)
     var configuration = new KerberosConfiguration
     {
         Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 },
-        Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }]
+        Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [endpoint] }],
     };
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     var clock = new TestClock();

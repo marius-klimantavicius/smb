@@ -40,7 +40,7 @@ internal static partial class ResponseBufferTests
                 await peer.RespondErrorAsync(closeRequest, closeStatus, token, creditGrant: 0);
                 await ExpectPathErrorAsync(close, "close", "entries", error => error is UnauthorizedAccessException
                 {
-                    InnerException: SmbResponseException { Status: StatusAccessDenied }
+                    InnerException: SmbResponseException { Status: StatusAccessDenied },
                 });
             }
             await peer.CompleteMountAsync(session.MountAsync("credit", token), token);
@@ -111,8 +111,8 @@ internal static partial class ResponseBufferTests
                     Error: SmbPathException
                     {
                         Operation: "readdir", Path: "entries",
-                        InnerException: SmbResponseException { Status: StatusInvalidHandle }
-                    }
+                        InnerException: SmbResponseException { Status: StatusInvalidHandle },
+                    },
                 })
                 throw new InvalidOperationException("The listing must return null entries and readdir STATUS_INVALID_HANDLE.");
         }
@@ -187,7 +187,7 @@ internal static partial class ResponseBufferTests
                 var result = await directory.ReadDirectoryNamesWithResultAsync(-1);
                 if (result.Entries is not null || result.Error is not SmbPathException
                     {
-                        Operation: "readdir", Path: "entries", InnerException: SmbContextException cause
+                        Operation: "readdir", Path: "entries", InnerException: SmbContextException cause,
                     } || cause.CancellationToken != context.Token)
                     throw new InvalidOperationException("A page failure must report the opening share's canceled context.");
             }
@@ -389,9 +389,9 @@ internal static partial class ResponseBufferTests
                         Operation: "readdir", Path: "entries",
                         InnerException: UnauthorizedAccessException
                         {
-                            InnerException: SmbResponseException { Status: StatusAccessDenied }
-                        }
-                    }
+                            InnerException: SmbResponseException { Status: StatusAccessDenied },
+                        },
+                    },
                 })
                 throw new InvalidOperationException("The directory read result must return null entries and the query error.");
         }

@@ -59,7 +59,7 @@ internal static class KdcRenewalTests
                 ("0", false, null),
                 ("+1ns", true, TimeSpan.Zero),
                 ("30m", true, TimeSpan.FromMinutes(30)),
-                ("3h", true, TimeSpan.FromHours(3))
+                ("3h", true, TimeSpan.FromHours(3)),
             ];
             var clock = new FixedClock(now);
             foreach (var (input, asRenewable, tgsLifetime) in cases)
@@ -104,7 +104,7 @@ internal static class KdcRenewalTests
             var normalized = request with
             {
                 Body = request.Body with { Till = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero), Nonce = 42 },
-                Preauthentication = null
+                Preauthentication = null,
             };
             var name = $"{step}-{(wireRenewal ? "true" : "false")}";
             if (!reference[name].AsSpan().SequenceEqual(normalized.Encode()))

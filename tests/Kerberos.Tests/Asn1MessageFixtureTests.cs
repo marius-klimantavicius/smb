@@ -104,7 +104,7 @@ internal static class Asn1MessageFixtureTests
             {
                 ("", RequestBodyFields.Populated),
                 ("-additional-tickets", RequestBodyFields.AdditionalTickets),
-                ("-service", RequestBodyFields.Service)
+                ("-service", RequestBodyFields.Service),
             })
             {
                 var body = Read("kdc-request-body" + suffix);
@@ -115,7 +115,7 @@ internal static class Asn1MessageFixtureTests
                 foreach (var (name, type) in new[]
                 {
                     ("as-request", KdcRequestType.Authentication),
-                    ("tgs-request", KdcRequestType.TicketGranting)
+                    ("tgs-request", KdcRequestType.TicketGranting),
                 })
                 {
                     var fixture = Read(name + suffix);
@@ -139,7 +139,7 @@ internal static class Asn1MessageFixtureTests
                 foreach (var (name, type) in new[]
                 {
                     ("as-reply", KdcRequestType.Authentication),
-                    ("tgs-reply", KdcRequestType.TicketGranting)
+                    ("tgs-reply", KdcRequestType.TicketGranting),
                 })
                 {
                     var fixture = Read(populated ? name : name + "-omitted");
@@ -204,7 +204,7 @@ internal static class Asn1MessageFixtureTests
             var keytab = Keytab.Decode(existingFixture("as-reply-testuser1-keytab"));
             var configuration = new KerberosConfiguration
             {
-                Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero }
+                Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false, NoAddresses = true, ClockSkew = TimeSpan.Zero },
             };
             var options = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = new FixedClock(authTime) };
             using var withKeytab = KerberosClient.WithKeytab(username, realm, keytab, configuration, options);
@@ -291,7 +291,7 @@ internal static class Asn1MessageFixtureTests
                     ("AS/TGS-REP", () => KdcReply.Decode(fixture.Input)),
                     ("AP-REP", () => ApplicationReply.Decode(fixture.Input)),
                     ("KRB-PRIV", () => KerberosPrivateMessage.Decode(fixture.Input)),
-                    ("KRB-SAFE", () => KerberosSafeMessage.Decode(fixture.Input))
+                    ("KRB-SAFE", () => KerberosSafeMessage.Decode(fixture.Input)),
                 })
                 {
                     try { decode(); }
@@ -413,7 +413,7 @@ internal static class Asn1MessageFixtureTests
 
     private static void CheckEncryptedData(Fixture fixture, EncryptedData? data, string field)
     {
-        fixture.Equal<EncryptionType?>((EncryptionType)0, data?.Type, $"{field} type");
+        fixture.Equal<EncryptionType?>(0, data?.Type, $"{field} type");
         fixture.Equal<uint?>(5, data?.KeyVersion, $"{field} key version");
         fixture.Bytes("krbASN.1 test message"u8, data?.Cipher ?? [], $"{field} ciphertext");
     }

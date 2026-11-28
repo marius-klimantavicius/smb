@@ -16,7 +16,7 @@ internal static class CodecBufferTests
         FileInfo[] entries =
         [
             new FileInfo("水書a", 123, false, 0, stamp, stamp, stamp, stamp),
-            new FileInfo("é", 0, true, 0, stamp, stamp, stamp, stamp)
+            new FileInfo("é", 0, true, 0, stamp, stamp, stamp, stamp),
         ];
         VerifyDirectory("directory-grow", false, 3, 8 + 64 + 7);
         VerifyDirectory("directory-id-both-grow", true, 3, 8 + 104 + 7);

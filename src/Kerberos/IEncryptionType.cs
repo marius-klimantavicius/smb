@@ -76,6 +76,6 @@ public interface IEncryptionType
         "SHA3-256" => SHA3_256.Create,
         "SHA3-384" => SHA3_384.Create,
         "SHA3-512" => SHA3_512.Create,
-        _ => throw new NotSupportedException($"No streaming hash factory is available for '{hash.Name}'.")
+        _ => throw new NotSupportedException($"No streaming hash factory is available for '{hash.Name}'."),
     };
 }

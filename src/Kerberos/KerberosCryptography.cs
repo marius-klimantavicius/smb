@@ -23,7 +23,7 @@ public sealed record EncryptionProfile : IEncryptionType
     {
         EncryptionType.Des3CbcSha1 => 64,
         EncryptionType.Rc4Hmac => 8,
-        _ => 128
+        _ => 128,
     };
 
     public int MessageBlockSize => Type == EncryptionType.Des3CbcSha1 ? 8 : 1;
@@ -119,7 +119,7 @@ public static class KerberosCryptography
         19 => Aes128Sha2,
         20 => Aes256Sha2,
         -138 => Rc4,
-        _ => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported checksum type {type}.")
+        _ => throw new KerberosException(KerberosErrorCode.EncryptionTypeUnsupported, $"Unknown or unsupported checksum type {type}."),
     };
 
     /// <inheritdoc cref="GenerateKey(IEncryptionType)"/>
@@ -897,7 +897,7 @@ public static class KerberosCryptography
         EncryptionType.Aes128CtsHmacSha256 => Aes128Sha2,
         EncryptionType.Aes256CtsHmacSha384 => Aes256Sha2,
         EncryptionType.Rc4Hmac => Rc4,
-        _ => null
+        _ => null,
     };
 
     private static EncryptionKey StringToKey(EncryptionProfile profile, string password, ReadOnlySpan<byte> salt, uint? iterations)
@@ -1221,7 +1221,7 @@ public static class KerberosCryptography
                 SHA3_256 => 136,
                 SHA3_384 => 104,
                 SHA3_512 => 72,
-                _ => throw new NotSupportedException("The profile must specify the HMAC block size for its hash.")
+                _ => throw new NotSupportedException("The profile must specify the HMAC block size for its hash."),
             };
             DigestSize = BytesFromBits(inner.HashSize);
             if (_blockSize < DigestSize)

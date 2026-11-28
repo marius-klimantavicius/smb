@@ -52,7 +52,7 @@ internal static partial class ResponseBufferTests
         var dialer = new Dialer
         {
             Initiator = outcome == DialOutcome.MissingInitiator ? null : initiator,
-            Negotiator = new Negotiator { SpecifiedDialect = outcome == DialOutcome.UnsupportedDialect ? (SmbDialect)1 : SmbDialect.Smb210 }
+            Negotiator = new Negotiator { SpecifiedDialect = outcome == DialOutcome.UnsupportedDialect ? (SmbDialect)1 : SmbDialect.Smb210 },
         };
         using var cancel = new CancellationTokenSource();
         if (outcome == DialOutcome.CancelBeforeDial)
@@ -68,7 +68,7 @@ internal static partial class ResponseBufferTests
         {
             (null, _) => await dialer.DialAsync(socket, cancel.Token),
             (_, true) => await dialer.DialAsync(stream, "loopback", leaveOpen: true, cancellationToken: cancel.Token),
-            _ => await dialer.DialAsync(stream, "loopback", cancellationToken: cancel.Token)
+            _ => await dialer.DialAsync(stream, "loopback", cancellationToken: cancel.Token),
         };
 
         var dial = DialAsync();

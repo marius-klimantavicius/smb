@@ -61,7 +61,7 @@ public sealed class NegotiateRequest
             {
                 NegotiateContext[] array => new ArraySegment<NegotiateContext>(array),
                 ArraySegment<NegotiateContext> { Array: not null } segment => segment,
-                _ => (ArraySegment<NegotiateContext>?)null
+                _ => (ArraySegment<NegotiateContext>?)null,
             };
         }
     }

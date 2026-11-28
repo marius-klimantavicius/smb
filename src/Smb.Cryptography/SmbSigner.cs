@@ -6,7 +6,7 @@ namespace Smb.Cryptography;
 public enum SmbSigningAlgorithm
 {
     HmacSha256,
-    AesCmac
+    AesCmac,
 }
 
 public sealed class SmbSigner : IDisposable

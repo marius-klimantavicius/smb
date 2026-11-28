@@ -18,7 +18,7 @@ internal static class MetadataMeasurements
         {
             "pre-offset" => false,
             "exact-offset" => true,
-            _ => throw new ArgumentException("Expected 'pre-offset' or 'exact-offset'.", nameof(offsets))
+            _ => throw new ArgumentException("Expected 'pre-offset' or 'exact-offset'.", nameof(offsets)),
         };
         var tz = Environment.GetEnvironmentVariable("TZ");
         if (!OperatingSystem.IsLinux() || tz is not (null or "" or "Asia/Kolkata") ||
@@ -69,7 +69,7 @@ internal static class MetadataMeasurements
             null => null,
             "UTC" => new int[4],
             "Asia/Kolkata" => [19800, 19800, 19800, 19800],
-            _ => throw new ArgumentException("Expected 'UTC' or 'Asia/Kolkata'.", nameof(verifiedZone))
+            _ => throw new ArgumentException("Expected 'UTC' or 'Asia/Kolkata'.", nameof(verifiedZone)),
         };
         var tzLabel = tz switch { null => "<unset>", "" => "<empty>", _ => tz };
         Console.WriteLine($"TZ={tzLabel} local={TimeZoneInfo.Local.Id} exact-api={exactApi} verified={verifiedZone ?? "<none>"}");

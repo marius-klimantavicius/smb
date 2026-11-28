@@ -48,9 +48,9 @@ internal static class TgsReferralTests
                 RenewUntil = now.AddHours(12),
                 Nonce = int.MaxValue,
                 EncryptionTypes = [EncryptionType.Aes128CtsHmacSha1],
-                Addresses = [HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.10"))]
+                Addresses = [HostAddress.FromIpAddress(IPAddress.Parse("192.0.2.10"))],
             },
-            Preauthentication = [pacRequest]
+            Preauthentication = [pacRequest],
         };
 
         var exchange = await client.TgsExchangeAsync(source);
@@ -85,7 +85,7 @@ internal static class TgsReferralTests
             var normalized = (body with
             {
                 From = body.From?.Add(offset), Till = body.Till.Add(offset),
-                RenewUntil = body.RenewUntil?.Add(offset), Nonce = normalizedNonce
+                RenewUntil = body.RenewUntil?.Add(offset), Nonce = normalizedNonce,
             }).Encode();
             if (!normalized.AsSpan().SequenceEqual(reference[name]))
                 throw new InvalidOperationException($"The {name} TGS request body differs from the pinned Go exchange. Got {Convert.ToHexString(normalized)}.");
@@ -166,7 +166,7 @@ internal static class TgsReferralTests
                 authTime.AddHours(1), realm, issued.Service)
             {
                 ApplicationTag = 26,
-                Preauthentication = [new PreauthenticationData(16500, [first ? (byte)1 : (byte)2])]
+                Preauthentication = [new PreauthenticationData(16500, [first ? (byte)1 : (byte)2])],
             };
             var reply = new KdcReply(request.Type, home, _tgt.Client.Principal, issued,
                 KerberosCryptography.Encrypt(part.Encode(), requestKey, 8));

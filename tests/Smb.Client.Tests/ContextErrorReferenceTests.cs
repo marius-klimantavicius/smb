@@ -100,8 +100,8 @@ internal static class ContextErrorReferenceTests
                 SmbPathException e => ("path", e.Operation, e.Path, null, e.InnerException),
                 SmbLinkException e => ("link", e.Operation, e.OldPath, e.NewPath, e.InnerException),
                 SmbContextException e => ("context", null, null, null, e),
-                null => ((string?)null, null, null, null, (Exception?)null),
-                _ => (error.GetType().Name, null, null, null, error)
+                null => (null, null, null, null, null),
+                _ => (error.GetType().Name, null, null, null, error),
             };
             var context = cause as SmbContextException;
             observations.Add(call, new Observation(value, wrapper, operation, path, newPath,

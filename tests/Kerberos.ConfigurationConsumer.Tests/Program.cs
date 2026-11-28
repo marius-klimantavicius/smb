@@ -16,7 +16,7 @@ static async Task CheckConfiguredHostsAsync()
     var configuration = new KerberosConfiguration
     {
         Defaults = new KerberosLibraryDefaults { DefaultRealm = "DUP.TEST" },
-        Realms = [first, last, new KerberosRealmConfiguration("dup.test") { Kdcs = ["case-sensitive.test"] }]
+        Realms = [first, last, new KerberosRealmConfiguration("dup.test") { Kdcs = ["case-sensitive.test"] }],
     };
 
     var kdcHosts = await configuration.GetKdcHostsAsync(null, tcp: true);
@@ -31,7 +31,7 @@ static async Task CheckConfiguredHostsAsync()
 
     var single = new KerberosConfiguration
     {
-        Realms = [new KerberosRealmConfiguration("DIRECT.TEST") { Kdcs = ["Direct.Kdc"], PasswordServers = ["Direct.Password"] }]
+        Realms = [new KerberosRealmConfiguration("DIRECT.TEST") { Kdcs = ["Direct.Kdc"], PasswordServers = ["Direct.Password"] }],
     };
     CheckSequence(["Direct.Kdc"], await single.GetKdcHostsAsync("DIRECT.TEST", tcp: true), "direct portless KDC");
     CheckSequence(["Direct.Password"], await single.GetPasswordHostsAsync("DIRECT.TEST", tcp: true), "direct portless password server");
@@ -78,8 +78,8 @@ static async Task CheckDirectAdminFallbackAsync()
         Realms = [new KerberosRealmConfiguration("ADMIN.TEST")
         {
             AdminServers = ["MiXeD.Admin.:kadmin", "padded.test:00749", "empty.test:", "zero.test:0", ":arbitrary",
-                "[2001:db8::1%eth0]:kadmin", "[Bracketed.Host]:p", "portless", "2001:db8::2", "[::1]", "[broken:749", "bad.test:749]"]
-        }]
+                "[2001:db8::1%eth0]:kadmin", "[Bracketed.Host]:p", "portless", "2001:db8::2", "[::1]", "[broken:749", "bad.test:749]"],
+        }],
     };
     var before = configuration.ToJson();
     var hosts = await configuration.GetPasswordHostsAsync("ADMIN.TEST", tcp: false);
@@ -102,8 +102,8 @@ static async Task CheckMissingHostsAsync()
         [
             new KerberosRealmConfiguration("DUP.TEST") { Kdcs = ["ignored-kdc.test"], AdminServers = ["portless", "[::1]", "invalid[.test:749"] },
             new KerberosRealmConfiguration("DUP.TEST") { PasswordServers = ["ignored-password.test"] },
-            new KerberosRealmConfiguration("") { PasswordServers = ["empty-realm.test"] }
-        ]
+            new KerberosRealmConfiguration("") { PasswordServers = ["empty-realm.test"] },
+        ],
     };
     await CheckMissingAsync(configuration.GetKdcHostsAsync("", tcp: false), "no KDCs defined in configuration for realm DUP.TEST");
     await CheckMissingAsync(configuration.GetKdcHostsAsync("MISSING.TEST", tcp: true), "no KDCs defined in configuration for realm MISSING.TEST");
