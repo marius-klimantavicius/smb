@@ -1,0 +1,57 @@
+<wpf:ResourceDictionary xmlns:wpf="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                        xmlns:s="clr-namespace:System;assembly=mscorlib">
+  <s:String x:Key="/Default/CodeStyle/CSharpFileLayoutPatterns/Pattern/@EntryValue"><![CDATA[<Patterns xmlns="urn:schemas-jetbrains-com:member-reordering-patterns">
+  <TypePattern DisplayName="Types with fixed declaration order" Priority="99999999">
+    <TypePattern.Match>
+      <Or>
+        <HasAttribute Name="System.Runtime.InteropServices.StructLayoutAttribute" />
+        <HasAttribute Name="System.Runtime.InteropServices.ExtendedLayoutAttribute" />
+        <HasAttribute Name="System.Runtime.InteropServices.ComImportAttribute" />
+        <HasAttribute Name="JetBrains.Annotations.NoReorderAttribute" />
+      </Or>
+    </TypePattern.Match>
+  </TypePattern>
+
+  <TypePattern DisplayName="Class members">
+    <TypePattern.Match><Kind Is="Class" /></TypePattern.Match>
+    <Entry DisplayName="Delegates" Priority="100">
+      <Entry.Match><Kind Is="Delegate" /></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Constants">
+      <Entry.Match><Kind Is="Constant" /></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Static readonly fields" Priority="100">
+      <Entry.Match><And><Kind Is="Field" /><Static /><Readonly /></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Private fields">
+      <Entry.Match><And><Kind Is="Field" /><Access Is="Private" /></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Internal and public fields">
+      <Entry.Match><And><Kind Is="Field" /><Or><Access Is="Internal" /><Access Is="Public" /></Or></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Private properties">
+      <Entry.Match><And><Kind Is="Property" /><Access Is="Private" /></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Internal and public properties">
+      <Entry.Match><And><Kind Is="Property" /><Or><Access Is="Internal" /><Access Is="Public" /></Or></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Constructors">
+      <Entry.Match><Kind Is="Constructor" /></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Public methods">
+      <Entry.Match><And><Kind Is="Method" /><Access Is="Public" /></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Internal methods">
+      <Entry.Match><And><Kind Is="Method" /><Access Is="Internal" /></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Private methods">
+      <Entry.Match><And><Kind Is="Method" /><Access Is="Private" /></And></Entry.Match>
+    </Entry>
+    <Entry DisplayName="Other members" />
+    <Entry DisplayName="Nested types">
+      <Entry.Match><Kind Is="Type" /></Entry.Match>
+    </Entry>
+  </TypePattern>
+</Patterns>]]></s:String>
+</wpf:ResourceDictionary>

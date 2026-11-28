@@ -29,5 +29,9 @@ dotnet_naming_rule.private_static_fields.symbols = private_static_fields
 dotnet_naming_rule.private_static_fields.style = underscore_camel_case
 dotnet_naming_rule.private_static_fields.severity = none
 
-# See AGENTS.md for member order, initialization and native layout,
-# Deconstruct usage, and local throw helpers in hot methods.
+# C# class member order (Rider's Apply file layout uses Smb.sln.DotSettings):
+# delegates, constants, static readonly fields, private fields, internal/public fields,
+# private properties, internal/public properties, constructors, public methods,
+# internal methods, private methods, nested types.
+# Preserve initialization dependencies and native layout when reordering.
+# See AGENTS.md for Deconstruct usage and local throw helpers in hot methods.
