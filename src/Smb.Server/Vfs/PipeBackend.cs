@@ -7,7 +7,7 @@ public delegate byte[]? NullablePipeHandler(byte[]? rpcData);
 
 public sealed class PipeBackend : IBackend
 {
-    private readonly object _sync = new object();
+    private readonly Lock _sync = new Lock();
     private readonly Dictionary<string, NullablePipeHandler> _handlers = new Dictionary<string, NullablePipeHandler>(StringComparer.Ordinal);
 
     /// <summary>Registers a pipe handler that always receives a non-null request array.</summary>
@@ -66,7 +66,7 @@ public sealed class PipeBackend : IBackend
         private readonly NullablePipeHandler _handler;
         private readonly FileInfo _info;
 
-        private readonly object _sync = new object();
+        private readonly Lock _sync = new Lock();
         private byte[]? _request;
         private int _requestLength;
         private byte[] _response = [];

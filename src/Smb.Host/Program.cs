@@ -2,13 +2,18 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Smb.Authentication;
-using Smb.Host;
 using Smb.Kerberos;
 using Smb.Server;
 using Smb.Server.Vfs;
 using Smb.Wire;
 
-const string help = """
+namespace Smb.Host;
+
+internal static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        const string help = """
 Usage
   dotnet run --project src/Smb.Host -- MODE [OPTIONS]
 
@@ -43,143 +48,145 @@ Options
   --scratch DIRECTORY     Scratch root for multi-share
 """;
 
-if (args.Length == 0 || args[0].Split('=', 2)[0] is "-h" or "--h" or "-help" or "--help")
-{
-    Console.WriteLine(help);
-    return 0;
-}
-
-var mode = args[0];
-if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or "custom-auth" or "kerberos-auth" or "samba-kerberos-auth"))
-{
-    Console.Error.WriteLine($"Unknown mode '{mode}'.");
-    return 1;
-}
-
-HostOptions? settings;
-try
-{
-    settings = HostOptions.Parse(args.AsSpan(1));
-}
-catch (ArgumentException error)
-{
-    Console.Error.WriteLine(error.Message);
-    Console.Error.WriteLine(help);
-    return 2;
-}
-
-if (settings is null)
-{
-    Console.Error.WriteLine(help);
-    return 0;
-}
-
-try
-{
-    string Get(string key, string fallback) => settings.GetValue(key) ?? fallback;
-
-    var root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
-    var shareName = Get("share", "share");
-    if (settings.GetValue("database") is not null && (settings.GetValue("dir") is not null || mode is "multi-share" or "mem-backend"))
-        throw new ArgumentException("--database requires a single disk share and cannot be combined with --dir.");
-    using var database = settings.GetValue("database") is { } databasePath ? new SqliteBackend(databasePath) : null;
-    var shares = mode switch
-    {
-        "mem-backend" => new[] { new DiskShare(shareName, new MemoryBackend()) },
-        _ when database is not null => new[] { new DiskShare(shareName, database) },
-        "multi-share" => new[]
+        if (args.Length == 0 || args[0].Split('=', 2)[0] is "-h" or "--h" or "-help" or "--help")
         {
-            new DiskShare("documents", new LocalBackend(Get("docs", "/tmp/smb-docs"))),
-            new DiskShare("media", new LocalBackend(Get("media", "/tmp/smb-media"))),
-            new DiskShare("scratch", new LocalBackend(Get("scratch", "/tmp/smb-scratch"))),
-        },
-        _ => new[] { new DiskShare(shareName, new LocalBackend(root)) },
-    };
-
-    var serverName = Get("server-name", "FILESRV");
-    AuthenticatorFactory authentication;
-    if (mode is "kerberos-auth" or "samba-kerberos-auth")
-    {
-        var defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
-        var spn = settings.GetValue("spn");
-        authentication = KerberosAuthentication.CreateFactory(Keytab.Load(Get("keytab", defaultKeytab)),
-            new KerberosServiceOptions { KeytabPrincipal = spn is "" ? null : spn, DecodePac = !settings.IsEnabled("no-pac"), RequireValidPac = false, });
-    }
-    else if (mode == "custom-auth" || settings.GetValue("users") is not null)
-    {
-        var json = await File.ReadAllTextAsync(Get("users", "users.json")).ConfigureAwait(false);
-        authentication = NtlmServer.CreateFactory(FileCredentials.Parse(json), serverName);
-    }
-    else
-    {
-        var credentials = new MemoryCredentials();
-        if (settings.GetValue("user") is { } user)
-        {
-            var password = Environment.GetEnvironmentVariable("SMB_PASSWORD") ?? throw new ArgumentException("Set SMB_PASSWORD when using --user.");
-            credentials.Add(Get("domain", "WORKGROUP"), user, password);
-        }
-        else if (mode is "localdisk" or "mem-backend")
-        {
-            credentials.Add("", "guest", "");
-            credentials.Add("WORKGROUP", "guest", "");
-        }
-        else
-        {
-            credentials.Add("WORKGROUP", "alice", "secret");
-            if (mode == "ntlm-auth")
-                credentials.Add("WORKGROUP", "bob", "password123");
+            Console.WriteLine(help);
+            return 0;
         }
 
-        authentication = NtlmServer.CreateFactory(credentials, serverName);
-    }
-
-    using var stopping = new CancellationTokenSource();
-    ConsoleCancelEventHandler onCancel = (_, e) =>
-    {
-        e.Cancel = true;
-        stopping.Cancel();
-    };
-    Console.CancelKeyPress += onCancel;
-
-    using var termination = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
-    {
-        signal.Cancel = true;
-        stopping.Cancel();
-    });
-
-    try
-    {
-        await using var server = new SmbServer(new SmbServerOptions
+        var mode = args[0];
+        if (mode is not ("localdisk" or "ntlm-auth" or "encrypted" or "multi-share" or "mem-backend" or "custom-auth" or "kerberos-auth" or "samba-kerberos-auth"))
         {
-            Address = settings.GetValue("addr"),
-            Shares = shares,
-            Authentication = authentication,
-            MaximumDialect = settings.GetValue("dialect") is { } dialect ? Convert.ToUInt16(dialect, 16) : WireConstants.DialectSMB302,
-            RequireEncryption = mode == "encrypted" || settings.IsEnabled("require-encryption"),
-            RequireSigning = settings.IsEnabled("require-signing"),
-            Log = Console.Error.WriteLine,
-        });
+            await Console.Error.WriteLineAsync($"Unknown mode '{mode}'.");
+            return 1;
+        }
+
+        HostOptions? settings;
         try
         {
-            await server.ListenAndServeAsync(stopping.Token).ConfigureAwait(false);
+            settings = HostOptions.Parse(args.AsSpan(1));
         }
-        catch (Exception error) when (mode == "mem-backend" && error is FormatException or System.Net.Sockets.SocketException or IOException)
+        catch (ArgumentException error)
         {
-            // The Go memory example logs listener errors and returns normally.
-            Console.Error.WriteLine(error.Message);
+            await Console.Error.WriteLineAsync(error.Message);
+            await Console.Error.WriteLineAsync(help);
+            return 2;
+        }
+
+        if (settings is null)
+        {
+            await Console.Error.WriteLineAsync(help);
+            return 0;
+        }
+
+        try
+        {
+            string Get(string key, string fallback) => settings.GetValue(key) ?? fallback;
+
+            var root = Get("dir", mode == "samba-kerberos-auth" ? "/srv/share" : "/tmp/smbshare");
+            var shareName = Get("share", "share");
+            if (settings.GetValue("database") is not null && (settings.GetValue("dir") is not null || mode is "multi-share" or "mem-backend"))
+                throw new ArgumentException("--database requires a single disk share and cannot be combined with --dir.");
+            using var database = settings.GetValue("database") is { } databasePath ? new SqliteBackend(databasePath) : null;
+            var shares = mode switch
+            {
+                "mem-backend" => new[] { new DiskShare(shareName, new MemoryBackend()) },
+                _ when database is not null => new[] { new DiskShare(shareName, database) },
+                "multi-share" => new[]
+                {
+                    new DiskShare("documents", new LocalBackend(Get("docs", "/tmp/smb-docs"))),
+                    new DiskShare("media", new LocalBackend(Get("media", "/tmp/smb-media"))),
+                    new DiskShare("scratch", new LocalBackend(Get("scratch", "/tmp/smb-scratch"))),
+                },
+                _ => new[] { new DiskShare(shareName, new LocalBackend(root)) },
+            };
+
+            var serverName = Get("server-name", "FILESRV");
+            AuthenticatorFactory authentication;
+            if (mode is "kerberos-auth" or "samba-kerberos-auth")
+            {
+                var defaultKeytab = mode == "kerberos-auth" ? "/etc/krb5.keytab" : "/etc/krb5.smb.keytab";
+                var spn = settings.GetValue("spn");
+                authentication = KerberosAuthentication.CreateFactory(Keytab.Load(Get("keytab", defaultKeytab)),
+                    new KerberosServiceOptions { KeytabPrincipal = spn is "" ? null : spn, DecodePac = !settings.IsEnabled("no-pac"), RequireValidPac = false, });
+            }
+            else if (mode == "custom-auth" || settings.GetValue("users") is not null)
+            {
+                var json = await File.ReadAllTextAsync(Get("users", "users.json")).ConfigureAwait(false);
+                authentication = NtlmServer.CreateFactory(FileCredentials.Parse(json), serverName);
+            }
+            else
+            {
+                var credentials = new MemoryCredentials();
+                if (settings.GetValue("user") is { } user)
+                {
+                    var password = Environment.GetEnvironmentVariable("SMB_PASSWORD") ?? throw new ArgumentException("Set SMB_PASSWORD when using --user.");
+                    credentials.Add(Get("domain", "WORKGROUP"), user, password);
+                }
+                else if (mode is "localdisk" or "mem-backend")
+                {
+                    credentials.Add("", "guest", "");
+                    credentials.Add("WORKGROUP", "guest", "");
+                }
+                else
+                {
+                    credentials.Add("WORKGROUP", "alice", "secret");
+                    if (mode == "ntlm-auth")
+                        credentials.Add("WORKGROUP", "bob", "password123");
+                }
+
+                authentication = NtlmServer.CreateFactory(credentials, serverName);
+            }
+
+            using var stopping = new CancellationTokenSource();
+            ConsoleCancelEventHandler onCancel = (_, e) =>
+            {
+                e.Cancel = true;
+                stopping.Cancel();
+            };
+            Console.CancelKeyPress += onCancel;
+
+            using var termination = OperatingSystem.IsWindows() ? null : PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal =>
+            {
+                signal.Cancel = true;
+                stopping.Cancel();
+            });
+
+            try
+            {
+                await using var server = new SmbServer(new SmbServerOptions
+                {
+                    Address = settings.GetValue("addr"),
+                    Shares = shares,
+                    Authentication = authentication,
+                    MaximumDialect = settings.GetValue("dialect") is { } dialect ? Convert.ToUInt16(dialect, 16) : WireConstants.DialectSMB302,
+                    RequireEncryption = mode == "encrypted" || settings.IsEnabled("require-encryption"),
+                    RequireSigning = settings.IsEnabled("require-signing"),
+                    Log = Console.Error.WriteLine,
+                });
+                try
+                {
+                    await server.ListenAndServeAsync(stopping.Token).ConfigureAwait(false);
+                }
+                catch (Exception error) when (mode == "mem-backend" && error is FormatException or System.Net.Sockets.SocketException or IOException)
+                {
+                    // The Go memory example logs listener errors and returns normally.
+                    await Console.Error.WriteLineAsync(error.Message);
+                }
+            }
+            finally
+            {
+                Console.CancelKeyPress -= onCancel;
+            }
+
+            return 0;
+        }
+        catch (Exception error)
+        {
+            await Console.Error.WriteLineAsync(error.Message);
+            return 1;
         }
     }
-    finally
-    {
-        Console.CancelKeyPress -= onCancel;
-    }
-
-    return 0;
-}
-catch (Exception error)
-{
-    Console.Error.WriteLine(error.Message);
-    return 1;
 }
 
 internal sealed record UserEntry

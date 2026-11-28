@@ -344,6 +344,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
             // Missing components report -1, which also has the reparse bit set.
             if (attributes == (FileAttributes)(-1) || (attributes & FileAttributes.ReparsePoint) == 0)
                 continue;
+
             if (component.FullName.Length <= root.Length)
                 throw DeniedReparsePoint();
 
@@ -374,6 +375,7 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
         {
             if (GetAttributes(target) is not FileAttributes parent || !parent.HasFlag(FileAttributes.Directory))
                 return null;
+
             if (part == ".")
                 continue;
 
@@ -719,11 +721,10 @@ public sealed class LocalBackend : IBackend, IRemover, IMkdirer, ICopier
     {
         var localWrite = lastWrite.ToLocalTime();
         return new FileInfo(name, length, directory, 0, localWrite, localWrite, localWrite, DateTimeOffset.Now)
-        { CreationTimestamp = exactLastWrite, LastAccessTimestamp = exactLastWrite, LastWriteTimestamp = exactLastWrite, };
+            { CreationTimestamp = exactLastWrite, LastAccessTimestamp = exactLastWrite, LastWriteTimestamp = exactLastWrite, };
     }
 
-    private sealed class LocalHandle
-        : IReadResultHandle, ISetInfoer, IRenamer, IFileIdentity
+    private sealed class LocalHandle : IReadResultHandle, ISetInfoer, IRenamer, IFileIdentity
     {
         private readonly object _paths;
         private readonly string _root;

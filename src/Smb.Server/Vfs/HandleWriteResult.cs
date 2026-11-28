@@ -12,22 +12,3 @@ public readonly record struct HandleWriteResult
         Error = error;
     }
 }
-
-public static class HandleWriteExtensions
-{
-    /// <summary>Writes once and returns the backend's byte count alongside any file error.</summary>
-    /// <remarks>Ordinary file errors carry a zero count. A backend can supply a count and cause
-    /// together through <see cref="HandleIoException"/>. Direct cancellation exceptions propagate.</remarks>
-    public static HandleWriteResult WriteWithResult(this IHandle handle, long offset, ReadOnlySpan<byte> buffer, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(handle);
-        try
-        {
-            return new HandleWriteResult(handle.Write(offset, buffer, cancellationToken), null);
-        }
-        catch (Exception error) when (BackendErrors.TryGetIoResult(error, out var count, out var cause))
-        {
-            return new HandleWriteResult(count, cause);
-        }
-    }
-}
