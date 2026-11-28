@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using static Smb.Wire.WireConstants;
 using static Smb.Wire.WireEncoding;
 
@@ -65,10 +67,10 @@ public sealed class Header
     public void Parse(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < HeaderSize)
-            throw new WireFormatException($"wire: header needs {HeaderSize} bytes, got {bytes.Length}");
+            ThrowShortHeader(bytes.Length);
 
         if (U32(bytes[..4]) != Smb2ProtocolValue)
-            throw new WireFormatException("wire: bad protocol id (not an SMB2 packet)");
+            ThrowBadProtocolId();
 
         ProtocolId = Smb2ProtocolValue;
         StructureSize = U16(bytes[4..6]);
@@ -86,5 +88,13 @@ public sealed class Header
 
         SessionId = U64(bytes[40..48]);
         Signature = new WireId(bytes[48..64]);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortHeader(int length) => throw new WireFormatException($"wire: header needs {HeaderSize} bytes, got {length}");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadProtocolId() => throw new WireFormatException("wire: bad protocol id (not an SMB2 packet)");
     }
 }

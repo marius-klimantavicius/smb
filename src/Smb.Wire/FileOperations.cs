@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using static Smb.Wire.WireConstants;
 using static Smb.Wire.WireEncoding;
 
@@ -138,14 +140,22 @@ public sealed class ReadRequest
     {
         var bytes = message.Span;
         if (bytes.Length < HeaderSize + 49)
-            throw new WireFormatException($"wire: read needs {HeaderSize + 49} bytes");
+            ThrowShortRequest();
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 49)
-            throw new WireFormatException($"wire: read StructureSize = {structureSize}, want 49");
+            ThrowBadStructureSize(structureSize);
         Length = U32(b[4..8]);
         Offset = U64(b[8..16]);
         FileId = new WireId(b[16..32]);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortRequest() => throw new WireFormatException($"wire: read needs {HeaderSize + 49} bytes");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadStructureSize(ushort size) => throw new WireFormatException($"wire: read StructureSize = {size}, want 49");
     }
 }
 
@@ -169,18 +179,30 @@ public sealed class WriteRequest
     private Range ParseFields(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < HeaderSize + 49)
-            throw new WireFormatException($"wire: write needs {HeaderSize + 49} bytes");
+            ThrowShortRequest();
         var b = bytes[HeaderSize..];
         var structureSize = U16(b[0..2]);
         if (structureSize != 49)
-            throw new WireFormatException($"wire: write StructureSize = {structureSize}, want 49");
+            ThrowBadStructureSize(structureSize);
         var dataOffset = (int)U16(b[2..4]);
         Length = U32(b[4..8]);
         Offset = U64(b[8..16]);
         FileId = new WireId(b[16..32]);
         if (dataOffset + Length > bytes.Length)
-            throw new WireFormatException("wire: write data out of range");
+            ThrowDataOutOfRange();
         return dataOffset..(dataOffset + (int)Length);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowShortRequest() => throw new WireFormatException($"wire: write needs {HeaderSize + 49} bytes");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowBadStructureSize(ushort size) => throw new WireFormatException($"wire: write StructureSize = {size}, want 49");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowDataOutOfRange() => throw new WireFormatException("wire: write data out of range");
     }
 }
 

@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Smb.Wire;
 
@@ -41,7 +43,7 @@ internal static class WireEncoding
     internal static int Align8(int size) => checked((size + 7) & ~7);
 }
 
-[System.Runtime.CompilerServices.InlineArray(16)]
+[InlineArray(16)]
 public struct WireId : IEquatable<WireId>
 {
     private byte _first;
@@ -49,9 +51,13 @@ public struct WireId : IEquatable<WireId>
     public WireId(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length != 16)
-            throw new ArgumentException("A wire ID needs exactly 16 bytes.", nameof(bytes));
+            ThrowInvalidLength();
 
         bytes.CopyTo(this);
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidLength() => throw new ArgumentException("A wire ID needs exactly 16 bytes.", nameof(bytes));
     }
 
     public readonly bool Equals(WireId other) => ((ReadOnlySpan<byte>)this).SequenceEqual(other);

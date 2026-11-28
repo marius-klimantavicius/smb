@@ -143,17 +143,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
     public async ValueTask<int> WriteMessageAsync(ReadOnlySequence<byte> payload, CancellationToken cancellationToken = default)
     {
         using var operation = LinkCancellation(ref cancellationToken);
-        var maximumLength = _role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
-        if (payload.Length > maximumLength)
-        {
-            if (_role == DirectTcpRole.Server)
-                throw new FrameTooLargeException(nameof(payload), payload.Length);
-
-            throw new ArgumentOutOfRangeException(nameof(payload), payload.Length, "max transport size exceeds");
-        }
-
-        if (payload.IsEmpty && _role == DirectTcpRole.Server)
-            throw new ArgumentException("transport: cannot write empty frame", nameof(payload));
+        ThrowIfInvalidPayloadLength(payload.Length, _role);
 
         await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -208,7 +198,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             {
                 _writeError = error;
                 if (_role == DirectTcpRole.Server && error is IOException)
-                    throw new IOException($"transport: write frame {part}: {error.Message}", error);
+                    ThrowWriteError(part, error);
 
                 throw;
             }
@@ -219,6 +209,35 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         {
             _writeGate.Release();
         }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static void ThrowIfInvalidPayloadLength(long length, DirectTcpRole role)
+        {
+            var maximumLength = role == DirectTcpRole.Server ? ServerMaximumMessageLength : MaximumWirePayloadLength;
+            if (length > maximumLength)
+                ThrowFrameTooLarge(length, role);
+            if (length == 0 && role == DirectTcpRole.Server)
+                ThrowEmptyFrame();
+        }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowFrameTooLarge(long length, DirectTcpRole role)
+        {
+            if (role == DirectTcpRole.Server)
+                throw new FrameTooLargeException(nameof(payload), length);
+
+            throw new ArgumentOutOfRangeException(nameof(payload), length, "max transport size exceeds");
+        }
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowEmptyFrame() => throw new ArgumentException("transport: cannot write empty frame", nameof(payload));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowWriteError(string part, Exception error) =>
+            throw new IOException($"transport: write frame {part}: {error.Message}", error);
     }
 
     public ValueTask DisposeAsync()
@@ -268,7 +287,7 @@ public sealed class DirectTcpConnection : IAsyncDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (_headerBytes == HeaderLength && retryDestination.Length < _bodyLength)
-                    ThrowDestinationTooSmall();
+                    ThrowDestinationTooSmall(_bodyLength);
 
                 if (_body is { } partial)
                 {
@@ -319,14 +338,14 @@ public sealed class DirectTcpConnection : IAsyncDisposable
                         {
                             _headerBytes = 0;
                             _input.AdvanceTo(buffer.Start, buffer.Start);
-                            throw new InvalidDataException(_role == DirectTcpRole.Server ? $"transport: unexpected frame type byte 0x{_header[0]:x2}" : "invalid transport format");
+                            ThrowInvalidFrameType(_role, _header[0]);
                         }
 
                         _bodyLength = (int)BinaryPrimitives.ReadUInt32BigEndian(_header);
                         if (destination is { } target && target.Length < _bodyLength)
                         {
                             _input.AdvanceTo(buffer.Start, buffer.Start);
-                            ThrowDestinationTooSmall();
+                            ThrowDestinationTooSmall(_bodyLength);
                         }
                     }
                 }
@@ -401,12 +420,17 @@ public sealed class DirectTcpConnection : IAsyncDisposable
         {
             _readGate.Release();
         }
-    }
 
-    // ReSharper disable once NotResolvedInText
-    [DoesNotReturn]
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void ThrowDestinationTooSmall() => throw new ArgumentException($"The destination must have room for the {_bodyLength}-byte payload.", "destination");
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowDestinationTooSmall(int length) =>
+            throw new ArgumentException($"The destination must have room for the {length}-byte payload.", nameof(destination));
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowInvalidFrameType(DirectTcpRole role, byte type) =>
+            throw new InvalidDataException(role == DirectTcpRole.Server ? $"transport: unexpected frame type byte 0x{type:x2}" : "invalid transport format");
+    }
 
     private async Task DisposeCoreAsync()
     {

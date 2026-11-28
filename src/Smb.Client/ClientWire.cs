@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Smb.Wire;
 using static Smb.Wire.WireConstants;
@@ -152,23 +154,35 @@ internal readonly record struct ClientResponse
     internal ReadOnlyMemory<byte> Accept(ushort command, bool admitOverflow = false)
     {
         if (Header.Command != command)
-            throw new SmbInvalidResponseException($"expected command: {command}, got {Header.Command}");
+            ThrowUnexpectedCommand(command, Header.Command);
 
-        return Header.Status switch
+        var status = Header.Status;
+        if (status != StatusSuccess &&
+            !(status == StatusMoreProcessingRequired && command == CmdSessionSetup) &&
+            !(status == ClientWire.BufferOverflow && command == CmdIoctl && admitOverflow))
+            ThrowResponseError(in this, command, status);
+
+        return Body;
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowUnexpectedCommand(ushort expected, ushort actual) =>
+            throw new SmbInvalidResponseException($"expected command: {expected}, got {actual}");
+
+        [DoesNotReturn]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void ThrowResponseError(in ClientResponse response, ushort command, uint status) => throw status switch
         {
-            StatusSuccess => Body,
-            StatusMoreProcessingRequired when command == CmdSessionSetup => Body,
-            ClientWire.BufferOverflow when command == CmdIoctl && admitOverflow => Body,
-            StatusObjectNameCollision => throw new SmbAlreadyExistsException(Header.Status),
-            StatusObjectNameNotFound or StatusObjectPathNotFound => throw new FileNotFoundException(
-                "file does not exist", new SmbResponseException(Header.Status)),
-            StatusAccessDenied or ClientWire.CannotDelete => throw new UnauthorizedAccessException(
-                "permission denied", new SmbResponseException(Header.Status)),
+            StatusObjectNameCollision => new SmbAlreadyExistsException(status),
+            StatusObjectNameNotFound or StatusObjectPathNotFound => new FileNotFoundException(
+                "file does not exist", new SmbResponseException(status)),
+            StatusAccessDenied or ClientWire.CannotDelete => new UnauthorizedAccessException(
+                "permission denied", new SmbResponseException(status)),
             ClientWire.BufferOverflow when command is CmdQueryInfo or CmdRead ||
-                (command == CmdIoctl && Body.Length >= 48 && ClientWire.U16(Body.Span) == 49) =>
-                throw new SmbResponseException(Header.Status),
-            ClientWire.NotifyEnumDirectory when command == CmdChangeNotify => throw new SmbResponseException(Header.Status),
-            _ => throw ClientWire.DecodeError(Header.Status, Body),
+                (command == CmdIoctl && response.Body.Length >= 48 && ClientWire.U16(response.Body.Span) == 49) =>
+                new SmbResponseException(status),
+            ClientWire.NotifyEnumDirectory when command == CmdChangeNotify => new SmbResponseException(status),
+            _ => ClientWire.DecodeError(status, response.Body),
         };
     }
 }
