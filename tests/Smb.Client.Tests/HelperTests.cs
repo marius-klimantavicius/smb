@@ -38,6 +38,8 @@ public sealed class HelperTests
 
         Equal("test.ext", SmbPath.SimplifyPattern("test.ext"), "plain pattern");
         Equal("ab?.ext", SmbPath.SimplifyPattern("ab[0-9].ext"), "range translated for SMB");
+        Equal("a??.txt", SmbPath.SimplifyPattern("a[^0-9][xy].txt"), "negated and adjacent classes each become one wildcard");
+        Equal("^[]", SmbPath.SimplifyPattern("^[]"), "literal caret and empty brackets are preserved");
         Equal("tes?", SmbPath.SimplifyPattern("tes?"), "single-character wildcard");
     }
 

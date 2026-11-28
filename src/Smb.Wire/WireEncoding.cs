@@ -5,25 +5,6 @@ using System.Runtime.CompilerServices;
 
 namespace Smb.Wire;
 
-public sealed class WireFormatException : FormatException
-{
-    public WireFormatException(string message) : base(message) { }
-}
-
-public sealed class NtStatusException : Exception
-{
-    public uint Status { get; set; }
-    public override string Message => $"ntstatus 0x{Status:X8}";
-
-    public NtStatusException(uint status)
-    {
-        Status = status;
-    }
-
-    /// <summary>Creates the zero-valued wire error with status STATUS_SUCCESS.</summary>
-    public NtStatusException() : this(0) { }
-}
-
 internal static class WireEncoding
 {
     internal static ushort U16(ReadOnlySpan<byte> source) => BinaryPrimitives.ReadUInt16LittleEndian(source);

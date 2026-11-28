@@ -725,7 +725,7 @@ public sealed partial class SmbFile : Stream
                 if (amount == 0)
                     throw new SmbInternalException("the server does not support reading file data");
 
-                var destination = output is null ? buffer.Slice(count, amount) : output.GetMemory(amount)[..amount];
+                var destination = output?.GetMemory(amount)[..amount] ?? buffer.Slice(count, amount);
                 var packet = ClientRequestWire.EncodeRead(new ClientReadRequest(0, 0, (uint)amount, unchecked((ulong)(offset + count)), fileId, 1, 0, 0, 0, 0), default);
 
                 int readLength;

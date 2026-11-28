@@ -358,7 +358,7 @@ internal readonly record struct ClientRequestHeader
 
     internal void EncodeAt(Span<byte> packet)
     {
-        SMB2ProtocolId.CopyTo(packet[..4]);
+        Smb2ProtocolId.CopyTo(packet[..4]);
         Put16(packet[4..6], HeaderSize);
         Put16(packet[6..8], CreditCharge);
 

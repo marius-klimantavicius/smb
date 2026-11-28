@@ -768,7 +768,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
         request = KdcRequest.Decode(request.Encode()) with { Renewal = request.Renewal };
 
         var body = request.Body;
-        if (string.IsNullOrWhiteSpace(body.Realm) || body.Service is null || (body.Client is not null ? !body.Client.Matches(Principal) : type == KdcRequestType.Authentication))
+        if (string.IsNullOrWhiteSpace(body.Realm) || body.Service is null || (!body.Client?.Matches(Principal) ?? type == KdcRequestType.Authentication))
             throw new ArgumentException("The request must specify a realm and service for this client principal.", nameof(request));
         if (type == KdcRequestType.Authentication && body.Realm != Realm)
             throw new ArgumentException("The authentication request realm must match the client's realm.", nameof(request));

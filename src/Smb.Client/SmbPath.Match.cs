@@ -240,6 +240,6 @@ public static partial class SmbPath
         return status == OperationStatus.Done ? rune : Rune.ReplacementChar;
     }
 
-    [GeneratedRegex(@"\[^?[^\[\]]+\]", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\[[^\[\]]+\]", RegexOptions.CultureInvariant)]
     private static partial Regex CharacterRangePattern();
 }

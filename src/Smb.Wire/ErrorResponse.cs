@@ -19,6 +19,7 @@ public sealed class ErrorResponse
         destination.Advance(2);
         Put32(destination.GetSpan(4), (uint)ErrorData.Length);
         destination.Advance(4);
+
         if (!ErrorData.IsEmpty)
         {
             ErrorData.Span.CopyTo(destination.GetSpan(ErrorData.Length));

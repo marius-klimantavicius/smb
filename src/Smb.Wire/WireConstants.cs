@@ -182,5 +182,5 @@ public static class WireConstants
     public const int FileFullDirInfoMinSize = 68;
     public const int FileIdBothDirInfoMinSize = 104;
 
-    public static ReadOnlySpan<byte> SMB2ProtocolId => [0xFE, (byte)'S', (byte)'M', (byte)'B'];
+    public static ReadOnlySpan<byte> Smb2ProtocolId => [0xFE, (byte)'S', (byte)'M', (byte)'B'];
 }
