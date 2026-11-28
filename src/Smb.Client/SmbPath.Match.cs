@@ -87,13 +87,13 @@ public static partial class SmbPath
         // The reference scans bytes after a star and reads Unicode scalars for ? and classes.
         while (!remaining.IsEmpty)
         {
-            (var star, var start, var end) = ScanChunk(remaining);
+            var (star, start, end) = ScanChunk(remaining);
             var chunk = remaining[start..end];
             remaining = remaining[end..];
             if (star && chunk.IsEmpty)
                 return new SmbMatchResult(!input.Contains((byte)PathSeparator), null);
 
-            (var consumed, var error) = MatchChunk(chunk, input);
+            var (consumed, error) = MatchChunk(chunk, input);
             if (error is not null)
                 return new SmbMatchResult(false, error);
             if (consumed >= 0 && (!remaining.IsEmpty || consumed == input.Length))

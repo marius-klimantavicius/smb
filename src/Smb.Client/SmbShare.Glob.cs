@@ -64,7 +64,7 @@ public sealed partial class SmbShare
             }
         }
 
-        (var directory, var filePattern) = SmbPath.Split(pattern);
+        var (directory, filePattern) = SmbPath.Split(pattern);
         directory = directory.Length switch
         {
             0 => ".",
@@ -99,7 +99,7 @@ public sealed partial class SmbShare
         // Validate each prefix as Go's recursion does, then admit only the configured component.
         entryError = null;
         _ = SmbPath.Match(root, "");
-        (var directory, var component) = SmbPath.Split(root);
+        var (directory, component) = SmbPath.Split(root);
         if (directory.Length > 1)
             directory = directory[..^1];
         if (SmbPath.HasMeta(directory) && !MatchesGlobRoot(directory, out entryError))

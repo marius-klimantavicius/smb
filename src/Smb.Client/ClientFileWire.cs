@@ -113,7 +113,7 @@ internal static class ClientFileWire
     internal static string ResolveSymlinkError(string path, ReadOnlySpan<byte> buffer)
     {
         var error = ClientErrorWire.DecodeSymbolicLinkError(buffer);
-        (var parsed, var unparsed) = error.SplitPath(path);
+        var (parsed, unparsed) = error.SplitPath(path);
         if (parsed.Length == 0 && unparsed.Length == 0)
             throw Broken("symbolic link error response");
 

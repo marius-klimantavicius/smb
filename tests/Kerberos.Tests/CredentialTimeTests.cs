@@ -23,7 +23,7 @@ internal static class CredentialTimeTests
             var fields = rows[i].Split('\t');
             var imported = KerberosCredentials.DecodeGoGob(Convert.FromHexString(fields[0]));
             var managed = KerberosCredentials.Decode(imported.Encode());
-            (var auth, var expiry) = projections[i];
+            var (auth, expiry) = projections[i];
             CheckIdentity(imported, fields[1], auth, expiry);
             CheckIdentity(managed, fields[1], auth, expiry);
             RecordGob(managed, fields[1], auth, expiry);

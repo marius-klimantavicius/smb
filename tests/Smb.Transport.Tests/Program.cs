@@ -393,7 +393,8 @@ static async Task PipeReadPositions(bool fragmented)
     {
         Check(first.Payload.IsSingleSegment == fragmented);
         Check(first.GetPayloadMemory().Span.SequenceEqual(new byte[] { 1, 2, 3 }));
-        Check(reader.Positions[^1] == (fragmented ? (7L, 7L) : (0L, 0L)));
+        var expected = (fragmented ? (7L, 7L) : (0L, 0L));
+        Check(reader.Positions[^1] == expected);
         await Throws<InvalidOperationException>(() => connection.ReadRequiredMessageAsync().AsTask());
     }
     Check(reader.Positions[^1] == (7, 7));

@@ -58,7 +58,7 @@ internal static class NtlmCrypto
         ReadOnlySpan<int> shiftsTwo = [3, 5, 9, 13];
         ReadOnlySpan<int> shiftsThree = [3, 9, 11, 15];
 
-        (var a, var b, var c, var d) = (state[0], state[1], state[2], state[3]);
+        var (a, b, c, d) = (state[0], state[1], state[2], state[3]);
         unchecked
         {
             for (var index = 0; index < words.Length; index++)

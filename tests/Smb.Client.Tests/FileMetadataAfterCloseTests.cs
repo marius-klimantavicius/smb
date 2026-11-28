@@ -38,7 +38,7 @@ internal static partial class ResponseBufferTests
                 cause is SmbContextException context && context.CancellationToken == perCall.Token);
         }
 
-        (var command, var pending) = operation switch
+        var (command, pending) = operation switch
         {
             "stat" => (CmdQueryInfo, file.StatAsync(token)),
             "truncate" => (CmdSetInfo, file.TruncateAsync(9, token)),
@@ -298,7 +298,7 @@ internal static partial class ResponseBufferTests
 
         async Task CheckCancellationAsync(CancellationToken callToken)
         {
-            foreach ((var operation, var pending) in MetadataOperations(file, callToken))
+            foreach (var (operation, pending) in MetadataOperations(file, callToken))
             {
                 var error = await ExpectExceptionAsync<SmbPathException>(pending);
                 if (error.Operation != operation || error.Path != name ||
@@ -310,7 +310,7 @@ internal static partial class ResponseBufferTests
 
         async Task CheckDisposedAsync(SmbFile disposed)
         {
-            foreach ((_, var pending) in MetadataOperations(disposed, token))
+            foreach (var (_, pending) in MetadataOperations(disposed, token))
                 await ExpectExceptionAsync<ObjectDisposedException>(pending);
             await CheckStreamClosedAsync(disposed);
         }

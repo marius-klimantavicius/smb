@@ -216,7 +216,7 @@ public sealed class NtlmServer : IAuthenticator
     private async ValueTask<AcceptResult> AcceptAuthenticateAsync(byte[] token, byte[]? mechListMic,
         CancellationToken cancellationToken)
     {
-        (var domain, var user, var hasMic, var flags) = ReadAuthenticate(token);
+        var (domain, user, hasMic, flags) = ReadAuthenticate(token);
         if (_standaloneProfile)
         {
             var offered = (NtlmFlags)BinaryPrimitives.ReadUInt32LittleEndian(_challengeToken.AsSpan(20));

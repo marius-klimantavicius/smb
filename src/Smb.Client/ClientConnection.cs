@@ -37,6 +37,7 @@ internal sealed class ClientConnection : IAsyncDisposable
     internal ulong SessionId { get; private set; }
     internal bool IsGuest => (_sessionFlags & SessionFlagIsGuest) != 0;
     internal bool EncryptData => (_sessionFlags & SessionFlagEncryptData) != 0;
+    internal bool IsClosed => _ended.IsCancellationRequested;
 
     internal ClientConnection(DirectTcpConnection transport, ushort maxCredits, bool leaveOpen = false,
         bool useNegotiatedFileOutputSizes = true)
@@ -152,7 +153,8 @@ internal sealed class ClientConnection : IAsyncDisposable
 
     internal async ValueTask<ClientResponse> ExchangeAsync(ushort command, byte[] packet, OperationCancellation cancellation,
         uint treeId = 0, uint shareFlags = 0, ushort requestCredits = 0, int payloadSize = 0,
-        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null)
+        Memory<byte> readBuffer = default, ReadOnlyMemory<byte> writeBuffer = default, SmbFile? requestHandle = null,
+        uint headerFlags = 0)
     {
         var token = cancellation.Token;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token, _ended.Token);
@@ -179,7 +181,7 @@ internal sealed class ClientConnection : IAsyncDisposable
 
                 var header = new ClientRequestHeader(command, creditCharge: charge,
                     credit: _credits.Request(requestCredits == 0 ? charge : requestCredits),
-                    messageId: _nextMessageId, treeId: treeId, sessionId: SessionId);
+                    flags: headerFlags, messageId: _nextMessageId, treeId: treeId, sessionId: SessionId);
                 header.EncodeAt(packet);
                 toSend = writeBuffer.IsEmpty ? packet : AddWriteData(packet, writeBuffer.Span);
 

@@ -42,7 +42,7 @@ internal static class GoCredentialGob
     {
         var typed = credentials.GoAttributes;
         var attributes = new List<KeyValuePair<object?, object?>>();
-        foreach ((var name, var value) in credentials.Attributes)
+        foreach (var (name, value) in credentials.Attributes)
         {
             object? attribute = typed.GetValueOrDefault(name);
             if (attribute is null && name == KerberosCredentials.ActiveDirectoryAttribute &&
@@ -101,7 +101,7 @@ internal static class GoCredentialGob
 
             if (attributes is not null)
             {
-                foreach ((var key, var value) in attributes)
+                foreach (var (key, value) in attributes)
                 {
                     if (key is not string name)
                         throw new FormatException("Credential attribute names must be strings.");
@@ -120,7 +120,7 @@ internal static class GoCredentialGob
             }
             if (groups is not null)
             {
-                foreach ((var key, var value) in groups)
+                foreach (var (key, value) in groups)
                 {
                     if (key is not string name)
                         throw new FormatException("Credential authorization attribute names must be strings.");
@@ -145,7 +145,7 @@ internal static class GoCredentialGob
         value.WriteInteger(map);
         value.WriteUnsigned(0);
         value.WriteUnsigned((ulong)values.Count);
-        foreach ((var name, var payload) in values)
+        foreach (var (name, payload) in values)
         {
             var key = new GobWriter();
             key.WriteUnsigned(0);
@@ -588,7 +588,7 @@ internal static class GoCredentialGob
                     var entries = Require<IReadOnlyList<KeyValuePair<object?, object?>>>(value);
                     CheckCount(entries.Count);
                     writer.WriteUnsigned((uint)entries.Count);
-                    foreach ((var key, var item) in entries)
+                    foreach (var (key, item) in entries)
                     {
                         WriteValue(writer, type.KeyType!, key, depth + 1);
                         WriteValue(writer, type.ElementType!, item, depth + 1);

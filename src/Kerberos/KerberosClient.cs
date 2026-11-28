@@ -230,7 +230,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
     public static KerberosClient WithCredentials(KerberosCredentials credentials, KerberosConfiguration configuration,
         KerberosClientOptions? options = null)
     {
-        (var password, var keytab) = credentials.Secret;
+        var (password, keytab) = credentials.Secret;
         return new KerberosClient(CopyDiagnosticIdentity(credentials), configuration, options, password, keytab);
     }
 
@@ -1104,7 +1104,7 @@ public sealed partial class KerberosClient : IDisposable, IAsyncDisposable
 
     private PreauthenticationData CreateTimestamp(string realm, EncryptionTypeInfo hint)
     {
-        (var key, var version) = GetLongTermKey(Principal, realm, 0, hint);
+        var (key, version) = GetLongTermKey(Principal, realm, 0, hint);
         try { return PreauthenticationData.EncryptedTimestamp(PreauthenticationTimestamp.Create(_options.TimeProvider), key, version); }
         finally { CryptographicOperations.ZeroMemory(key.Value); }
     }

@@ -1018,7 +1018,7 @@ public static class KerberosCryptography
             for (var index = outputLength - 1; index >= 0; index--)
             {
                 // Read a byte directly from the concatenated right rotations.
-                (var rotation, var byteInRotation) = Math.DivRem(--position, input.Length);
+                var (rotation, byteInRotation) = Math.DivRem(--position, input.Length);
                 var sourceBit = (byteInRotation * 8 - 13 * rotation) % inputBits;
                 if (sourceBit < 0)
                     sourceBit += inputBits;

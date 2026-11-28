@@ -103,7 +103,7 @@ internal static class CredentialFileReuseTests
         Check(stream.CanWrite);
 
         var failure = new IOException("Synthetic writer error");
-        foreach ((var count, var error) in new (int, Exception?)[]
+        foreach (var (count, error) in new (int, Exception?)[]
             { (expected.Length, null), (0, failure), (7, failure), (11, null) })
         {
             using var output = new MemoryStream();

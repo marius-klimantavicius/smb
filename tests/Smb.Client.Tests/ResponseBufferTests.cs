@@ -31,6 +31,9 @@ internal static partial class ResponseBufferTests
         await RunScenarioAsync(TestCancelDuringFlushAsync);
         await RunScenarioAsync(TestShareEnumerationAsync);
         await RunScenarioAsync(TestMountPathsAsync);
+        TestDfsReferralWire();
+        await RunScenarioAsync(TestDfsNamespaceAsync);
+        await RunScenarioAsync(TestUncDiscoveryAsync);
         await RunScenarioAsync(TestExplicitUnmountAsync);
         await RunScenarioAsync(TestShareOperationsAfterUnmountAsync);
         await RunScenarioAsync(TestUnmountCancellationAndDisposalAsync);
@@ -1114,7 +1117,7 @@ internal static partial class ResponseBufferTests
         var share = await peer.MountAsync(token, ioLimit: 2);
         var data = "abcd"u8.ToArray();
 
-        foreach ((var writeStatus, var closeStatus) in new[]
+        foreach (var (writeStatus, closeStatus) in new[]
         {
             (StatusSuccess, StatusSuccess), (StatusSuccess, StatusAccessDenied), (DiskFull, StatusAccessDenied),
         })
@@ -1346,14 +1349,14 @@ internal static partial class ResponseBufferTests
         }
 
         internal static async Task<AcceptResult> CompleteHandshakeAsync(DirectTcpConnection server, CancellationToken token,
-            uint ioLimit = MaxPayload, uint? writeLimit = null)
+            uint ioLimit = MaxPayload, uint? writeLimit = null, uint capabilities = CapLargeMTU)
         {
             var credentials = new MemoryCredentials();
             credentials.Add("FIXTURE", "local", "synthetic");
             var acceptor = new NtlmServer(credentials, "FIXTURE");
             var negotiate = await ReceiveAsync(server, CmdNegotiate, token);
             var parameters = ClientResponseWire.EncodeNegotiate(
-                new ClientNegotiateResponse(SigningEnabled, DialectSMB21, 0, default, CapLargeMTU,
+                new ClientNegotiateResponse(SigningEnabled, DialectSMB21, 0, default, capabilities,
                     MaxPayload, ioLimit, writeLimit ?? ioLimit, default, default, 0, 0, 0, default, default), null);
             await RespondAsync(server, negotiate, parameters, token);
 

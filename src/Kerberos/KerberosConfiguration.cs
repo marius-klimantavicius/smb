@@ -803,7 +803,7 @@ public sealed partial record KerberosConfiguration
                 var equals = line.IndexOf('=');
                 if (equals < 0)
                     throw InvalidSectionLine(section, line);
-                (var key, var value) = ParseSetting(line, equals);
+                var (key, value) = ParseSetting(line, equals);
                 try { defaults = SetDefault(defaults, key, value); }
                 catch (Exception exception) when (exception is FormatException or OverflowException)
                 {
@@ -823,7 +823,7 @@ public sealed partial record KerberosConfiguration
                 var equals = line.IndexOf('=');
                 if (equals < 0)
                     throw InvalidSectionLine(section, uncommented);
-                (var host, var realm) = ParseSetting(line, equals);
+                var (host, realm) = ParseSetting(line, equals);
                 domainRealms[host] = realm;
             }
         }
@@ -903,7 +903,7 @@ public sealed partial record KerberosConfiguration
 
             if (depth > 0)
                 continue;
-            (var key, var value) = ParseSetting(line, equals);
+            var (key, value) = ParseSetting(line, equals);
             if (key == "default_domain")
             {
                 domain = value;

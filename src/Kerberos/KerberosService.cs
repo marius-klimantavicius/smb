@@ -217,7 +217,7 @@ public sealed class KerberosService
     private KerberosAcceptance Verify(ApplicationRequest request, bool completeMutualAuthentication, IPAddress? clientAddress)
     {
         var envelope = request.Ticket;
-        (var serviceKey, _) = _keytab.GetEncryptionKey(_keytabPrincipal ?? envelope.Service,
+        var (serviceKey, _) = _keytab.GetEncryptionKey(_keytabPrincipal ?? envelope.Service,
             envelope.Realm, envelope.EncryptedPart.KeyVersion, envelope.EncryptedPart.Type);
 
         EncryptionKey? sessionKey = null;

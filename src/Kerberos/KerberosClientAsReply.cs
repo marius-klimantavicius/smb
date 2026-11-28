@@ -78,7 +78,7 @@ public sealed partial class KerberosClient
 
         var parameters = SelectEncryptionInfo(reply.Preauthentication, reply.EncryptedPart.Type)
             ?? (hint?.Type == reply.EncryptedPart.Type ? hint : new EncryptionTypeInfo(reply.EncryptedPart.Type, null, null));
-        (var key, _) = GetLongTermKey(reply.Client, reply.ClientRealm, reply.EncryptedPart.KeyVersion, parameters);
+        var (key, _) = GetLongTermKey(reply.Client, reply.ClientRealm, reply.EncryptedPart.KeyVersion, parameters);
         try
         {
             var part = reply.DecryptAsReplyPart(key);

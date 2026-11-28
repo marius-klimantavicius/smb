@@ -46,11 +46,15 @@ public sealed partial class SmbFile : Stream
         set => Seek(value, SeekOrigin.Begin);
     }
 
+    internal SmbSession? OwnedSession { get; set; }
     internal SmbFileStat InitialStat { get; }
+    internal SmbTree Tree => _share.Tree;
+    internal string TreeRelativePath { get; }
     internal bool OpenedThroughDirectoryAdapter { get; set; }
     internal int MaxTransactSize => _share.MaximumPayload(_share.Parameters.MaxTransactSize);
 
-    internal SmbFile(SmbShare share, WireId id, string name, SmbFileStat stat, bool readable, bool writable)
+    internal SmbFile(SmbShare share, WireId id, string name, SmbFileStat stat, bool readable, bool writable,
+        string treeRelativePath)
     {
         _share = share;
         _id = id;
@@ -58,12 +62,15 @@ public sealed partial class SmbFile : Stream
         _writable = writable;
         Name = name;
         InitialStat = stat;
+        TreeRelativePath = treeRelativePath;
     }
 
     ~SmbFile()
     {
         // Network I/O and send-lock contention must stay off the CLR finalizer thread.
-        if (_state == HandleState.Open && _share is not null)
+        if (OwnedSession is { } session)
+            ThreadPool.UnsafeQueueUserWorkItem(static owned => _ = owned.DisposeAsync().AsTask(), session, preferLocal: false);
+        else if (_state == HandleState.Open && _share is not null)
             ThreadPool.UnsafeQueueUserWorkItem(static file => _ = file.TryCloseAsync(file._share.Context),
                 this, preferLocal: false);
     }
@@ -77,7 +84,7 @@ public sealed partial class SmbFile : Stream
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         using var scope = new CancellationScope(_share.Context, cancellationToken);
-        (var count, _) = await ReadCoreAsync(buffer, scope.Context, cancellationToken).ConfigureAwait(false);
+        var (count, _) = await ReadCoreAsync(buffer, scope.Context, cancellationToken).ConfigureAwait(false);
         return count;
     }
 
@@ -277,7 +284,7 @@ public sealed partial class SmbFile : Stream
     internal async ValueTask<int> ReadAtWithContextAsync(Memory<byte> buffer, long offset, OperationCancellation cancellation,
         bool rawErrors = false)
     {
-        (var count, _) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, cancellation, rawErrors: rawErrors)
+        var (count, _) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, cancellation, rawErrors: rawErrors)
             .ConfigureAwait(false);
         return count;
     }
@@ -451,7 +458,7 @@ public sealed partial class SmbFile : Stream
     internal async ValueTask<bool> ReadFileWindowAsync(ArrayBufferWriter<byte> output, long length,
         OperationCancellation cancellation)
     {
-        (_, var endOfFile) = await ReadAtCoreAsync(output.WrittenCount, length, default, output, cancellation)
+        var (_, endOfFile) = await ReadAtCoreAsync(output.WrittenCount, length, default, output, cancellation)
             .ConfigureAwait(false);
         return endOfFile;
     }
@@ -641,8 +648,13 @@ public sealed partial class SmbFile : Stream
         }
         catch (Exception exception) when (SmbShare.IsOperationError(exception))
         {
+            if (!explicitClose && OwnedSession is { } owned)
+                await owned.DisposeAsync().ConfigureAwait(false);
             throw new SmbPathException("close", Name, exception);
         }
+
+        if (OwnedSession is { } session)
+            await session.DisposeAsync().ConfigureAwait(false);
 
         if (!didClose && explicitClose)
             throw new SmbPathException("close", Name, new SmbFileErrors.ClosedFile());

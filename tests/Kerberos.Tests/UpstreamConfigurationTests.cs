@@ -11,7 +11,7 @@ internal static class UpstreamConfigurationTests
         CheckLoad("configuration-upstream-no-blank.conf", fromFile: false, realmCount: 2);
         CheckLoad("configuration-upstream-tabs.conf", fromFile: true, realmCount: 2);
 
-        foreach ((var input, var seconds) in new (string, int)[]
+        foreach (var (input, seconds) in new (string, int)[]
         {
             ("100", 100), ("12:30", 45_000), ("12:30:15", 45_015),
             ("1d12h30m15s", 131_415), ("1d12h30m", 131_400), ("1d12h", 129_600), ("1d", 86_400)
@@ -23,7 +23,7 @@ internal static class UpstreamConfigurationTests
         const string primary = "configuration-upstream.conf";
         var config = KerberosConfiguration.Parse(File.ReadAllText(Reference(primary)), out var warning);
         Equal<KerberosConfigurationError?>(null, warning?.Kind, primary);
-        foreach ((var host, var expected) in new (string, string)[]
+        foreach (var (host, expected) in new (string, string)[]
         {
             ("unknown.com", ""), ("hostname1.example.com", "EXAMPLE.COM"),
             ("hostname2.example.com", "TEST.GOKRB5"), ("one.two.three.example.com", "EXAMPLE.COM"),

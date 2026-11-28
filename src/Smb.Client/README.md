@@ -1,6 +1,6 @@
 # Smb.Client
 
-Smb.Client is a .NET 10 library for SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 over Direct TCP. It depends on the repository's SMB transport, wire, authentication, and cryptography libraries. A connection carries one authenticated session and any number of mounted shares.
+Smb.Client is a .NET 10 library for SMB 2.0.2, 2.1, 3.0, 3.0.2, and 3.1.1 over Direct TCP. It depends on the repository's SMB transport, wire, authentication, and cryptography libraries. Each connection carries one authenticated session and any number of mounted shares. A DFS namespace can open additional connections for referred shares.
 
 ```csharp
 using Smb.Authentication;
@@ -29,6 +29,29 @@ After a successful `UnmountAsync`, file and directory requests through the share
 `SmbShare.DisposeAsync` uses a separate cleanup context. Once an explicit unmount or disposal receives a valid success reply, subsequent disposal calls on the share or its views complete without sending another TREE_DISCONNECT. After disposal completes, ordinary SMB requests through those views and existing handles fail locally.
 
 If an open `SmbFile` becomes unreachable, collection schedules a best-effort CLOSE using the file's opening share context. A successful CLOSE suppresses that cleanup. Use `await using` or await `CloseAsync` when the next operation depends on the handle being released.
+
+## DFS namespaces
+
+With a configured dialer, pass a full UNC path to open a file or directory. The handle owns the connections opened for that call.
+
+```csharp
+await using var directory = await dialer.OpenUncAsync(@"\\domain.net\apps\share", cancellationToken: cancellationToken);
+var entries = await directory.ReadDirectoryAsync(cancellationToken: cancellationToken);
+```
+
+The library uses the machine's DNS resolvers to query `_ldap._tcp.dc._msdcs.domain.net`. It connects to a discovered controller over SMB, requests the root targets for `\\domain.net\apps`, and asks the selected namespace server for any link referrals. DNS must be able to resolve the advertised controller and target names. Ordinary server shares and standalone namespaces can be opened directly using the same API. Pass `port` to override the default SMB port of 445.
+
+To inspect which namespace servers the root referral offers this client, pass the same UNC path.
+
+```csharp
+var rootTargets = await dialer.GetDfsRootTargetsAsync(@"\\domain.net\apps\share", cancellationToken: cancellationToken);
+```
+
+For several operations through a known server, use `ConnectAsync` and `MountAsync` to reuse a session and share.
+
+File and directory operations use paths relative to the namespace root. The client follows root and link referrals, including links to other namespaces. It caches link referrals for the server's TTL and tries alternate targets when a target is unavailable. Rename requires both paths to resolve to the same share. Unmount disconnects the namespace root and its referred data trees. Disposing or logging off the session closes its referral connections. [DFS wire protocol](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-dfsc/7186a5d0-5482-4b1d-b23d-211363b8cde2)
+
+For servers that advertise DFS, share paths use the supplied hostname or the address of a preconnected socket without its port. Referral connections use the original TCP port, or port 445 for sessions dialed over a supplied stream. With NTLM, the session retains credentials for authenticating to referral targets. For other mechanisms, or to select credentials per server, set `Dialer.DfsTargetInitiatorFactory` to return a fresh initiator for the supplied target hostname.
 
 ## Cancellation and deadlines
 

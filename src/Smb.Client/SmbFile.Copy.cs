@@ -187,7 +187,7 @@ public sealed partial class SmbFile
             }
 
             var input = ClientCopyWire.EncodeCopy(sourceKey.Key.Span, chunks);
-            (var result, _) = await destination.IoctlAsync(FSCTLSrvCopychunk, input, 24, token, allowClosed: allowClosed)
+            var (result, _) = await destination.IoctlAsync(FSCTLSrvCopychunk, input, 24, token, allowClosed: allowClosed)
                 .ConfigureAwait(false);
             total += ClientCopyWire.DecodeCopy(result.Span).TotalBytesWritten;
             remaining -= length;

@@ -172,7 +172,7 @@ internal static class KerberosServiceTests
 
     private static (DateTimeOffset? Start, DateTimeOffset Auth) ReadTicketStart(Ticket ticket, Keytab keytab)
     {
-        (var serviceKey, _) = keytab.GetEncryptionKey(ticket.Service, ticket.Realm,
+        var (serviceKey, _) = keytab.GetEncryptionKey(ticket.Service, ticket.Realm,
             ticket.EncryptedPart.KeyVersion, ticket.EncryptedPart.Type);
         try
         {

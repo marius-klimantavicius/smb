@@ -24,7 +24,7 @@ internal static class ClientInteropTests
         var serviceUri = new Uri(new Uri(Setting("HTTP")), "/modgssapi/index.html");
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false });
 
-        foreach ((var label, var endpoint) in new[] { ("default", normalUdp), ("older", older), ("latest", latest) })
+        foreach (var (label, endpoint) in new[] { ("default", normalUdp), ("older", older), ("latest", latest) })
         {
             var configuration = Configuration(endpoint);
             await using var keytabClient = KeytabClient(configuration);

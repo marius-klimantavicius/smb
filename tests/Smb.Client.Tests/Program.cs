@@ -90,7 +90,7 @@ static void TestNegotiation()
         ClientGuid = Guid.Parse("33221100-5544-7766-8899-aabbccddeeff")
     };
     var packet = n.CreateRequest(SmbDialect.Smb302);
-    Equal("24000100020000004400000000112233445566778899AABBCCDDEEFF00000000000000000203",
+    Equal("24000100020000004500000000112233445566778899AABBCCDDEEFF00000000000000000203",
         Convert.ToHexString(packet.Body()), "SMB 3.0.2 negotiate body");
     packet = n.CreateRequest(SmbDialect.Default);
     ReadOnlySpan<byte> body = packet.Body();

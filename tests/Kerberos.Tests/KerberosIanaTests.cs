@@ -74,7 +74,7 @@ internal static class KerberosIanaTests
         if (names is IDictionary<string, int> dictionary)
             Throws<NotSupportedException>(() => dictionary.Add("unknown-etype", 17));
 
-        foreach ((var code, var description) in errorLookups)
+        foreach (var (code, description) in errorLookups)
             Equal($"error lookup {code}", description, KerberosIana.ErrorCode.Lookup(code));
 
         var originalCulture = CultureInfo.CurrentCulture;
@@ -83,7 +83,7 @@ internal static class KerberosIanaTests
         try
         {
             CultureInfo.CurrentCulture = culture;
-            foreach ((var code, var description) in errorLookups)
+            foreach (var (code, description) in errorLookups)
                 Equal($"error lookup for {code} under custom culture", description, KerberosIana.ErrorCode.Lookup(code));
         }
         finally

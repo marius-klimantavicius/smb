@@ -118,7 +118,7 @@ internal static partial class ResponseBufferTests
             ("write", () => file.WriteStringAsync("a")),
             ("read", () => file.WriteToAsync(stream))
         ];
-        foreach ((var operation, var invoke) in operations)
+        foreach (var (operation, invoke) in operations)
         {
             await file.SeekAsync(0, SeekOrigin.Begin, guard);
             await ExpectContextAsync(invoke(), timeout: false, operation);

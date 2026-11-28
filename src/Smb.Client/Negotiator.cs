@@ -18,7 +18,7 @@ public enum SmbDialect : ushort
 /// <summary>Controls the SMB negotiate request.</summary>
 public sealed class Negotiator
 {
-    internal const uint ClientCapabilities = CapLargeMTU | CapEncryption;
+    internal const uint ClientCapabilities = CapDFS | CapLargeMTU | CapEncryption;
     private static readonly SmbDialect[] DefaultDialects =
         [SmbDialect.Smb311, SmbDialect.Smb302, SmbDialect.Smb300, SmbDialect.Smb210, SmbDialect.Smb202];
 

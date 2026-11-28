@@ -2,12 +2,13 @@ using System.Net;
 using System.Net.Sockets;
 using Smb.Authentication;
 using Smb.Transport;
+using static Smb.Wire.WireConstants;
 
 namespace Smb.Client;
 
 /// <summary>Negotiates and authenticates one SMB session per Direct-TCP connection.</summary>
 /// <remarks>Each dial or connect call captures the current options before awaiting the connection or peer.</remarks>
-public sealed class Dialer
+public sealed partial class Dialer
 {
     private Negotiator _negotiator = new Negotiator();
 
@@ -34,6 +35,13 @@ public sealed class Dialer
     }
 
     public IAuthenticationInitiator? Initiator { get; set; }
+
+    /// <summary>Creates a fresh authentication initiator for a server named in a DFS referral.</summary>
+    /// <remarks>The client disposes the returned initiator if it implements <see cref="IDisposable"/>.
+    /// When omitted, an NTLM initiator is cloned from this dialer's credentials.</remarks>
+    public Func<string, IAuthenticationInitiator>? DfsTargetInitiatorFactory { get; set; }
+
+    public Dialer() { }
 
     public Task<SmbSession> ConnectAsync(string host, int port = 445, CancellationToken cancellationToken = default) =>
         ConnectCoreAsync(host, port, cancellationToken);
@@ -69,7 +77,27 @@ public sealed class Dialer
     private async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation)
     {
         ArgumentException.ThrowIfNullOrEmpty(host);
-        var settings = CaptureSettings();
+        return await ConnectCoreAsync(host, port, cancellation, CaptureSettings()).ConfigureAwait(false);
+    }
+
+    private static async Task<SmbSession> ConnectCoreAsync(string host, int port, OperationCancellation cancellation,
+        DialSettings settings)
+    {
+        var socket = await ConnectSocketAsync(host, port, cancellation).ConfigureAwait(false);
+        try
+        {
+            return await DialConnectedSocketAsync(socket, settings, cancellation, host).ConfigureAwait(false);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task<Socket> ConnectSocketAsync(string host, int port,
+        OperationCancellation cancellation)
+    {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
@@ -86,7 +114,7 @@ public sealed class Dialer
                 throw new SmbTransportException(exception);
             }
 
-            return await DialConnectedSocketAsync(socket, settings, cancellation).ConfigureAwait(false);
+            return socket;
         }
         catch
         {
@@ -102,14 +130,16 @@ public sealed class Dialer
     }
 
     private static Task<SmbSession> DialConnectedSocketAsync(Socket socket, DialSettings settings,
-        OperationCancellation cancellation)
+        OperationCancellation cancellation, string? host = null)
     {
         var endpoint = socket.RemoteEndPoint;
         if (endpoint is IPEndPoint { Address.IsIPv4MappedToIPv6: true } mapped)
             endpoint = new IPEndPoint(mapped.Address.MapToIPv4(), mapped.Port);
         var server = endpoint?.ToString()
             ?? throw new ArgumentException("The socket must already be connected.", nameof(socket));
-        return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server, settings, cancellation);
+        var address = endpoint as IPEndPoint;
+        return DialCoreAsync(new DirectTcpConnection(socket, DirectTcpRole.Client), server,
+            host ?? address?.Address.ToString() ?? server, address?.Port ?? 445, settings, cancellation);
     }
 
     private Task<SmbSession> DialStreamAsync(Stream stream, string serverName, bool leaveOpen,
@@ -118,7 +148,7 @@ public sealed class Dialer
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentException.ThrowIfNullOrEmpty(serverName);
         var settings = CaptureSettings();
-        return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, settings,
+        return DialCoreAsync(new DirectTcpConnection(stream, DirectTcpRole.Client, leaveOpen), serverName, serverName, 445, settings,
             cancellation, leaveOpen);
     }
 
@@ -136,21 +166,51 @@ public sealed class Dialer
         var options = configured.Copy();
         Negotiator.ValidateDialect(options.SpecifiedDialect);
         return new DialSettings(maxCredits == 0 ? (ushort)128 : maxCredits, UseNegotiatedFileOutputSizes,
-            options, configured, initiator);
+            options, configured, initiator, DfsTargetInitiatorFactory);
     }
 
     private static async Task<SmbSession> DialCoreAsync(DirectTcpConnection transport, string serverName,
-        DialSettings settings, OperationCancellation cancellation, bool leaveOpen = false)
+        string dfsHost, int port, DialSettings settings, OperationCancellation cancellation, bool leaveOpen = false)
     {
         var connection = new ClientConnection(transport, settings.MaxCredits, leaveOpen: leaveOpen,
             useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
+        NtlmInitiator? credentials = null;
         try
         {
             using var ntlm = (settings.Initiator as NtlmInitiator)?.Clone();
+            if (settings.DfsTargetInitiatorFactory is null)
+                credentials = ntlm?.Clone();
             await connection.EstablishAsync(settings.Negotiator, ntlm ?? settings.Initiator, cancellation,
                     settings.ConfiguredNegotiator)
                 .ConfigureAwait(false);
-            return new SmbSession(connection, serverName, default);
+
+            var dfs = new SmbDfsSession(connection, dfsHost, credentials,
+                (host, token) => ConnectDfsTargetAsync(host, port, settings, credentials, token));
+            var treeServerName = (connection.Parameters.Capabilities & CapDFS) != 0 ? dfsHost : serverName;
+            return new SmbSession(connection, treeServerName, default, dfs);
+        }
+        catch
+        {
+            credentials?.Dispose();
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static async Task<ClientConnection> ConnectDfsTargetAsync(string host, int port, DialSettings settings,
+        NtlmInitiator? credentials, OperationCancellation cancellation)
+    {
+        var initiator = settings.DfsTargetInitiatorFactory?.Invoke(host) ?? credentials?.Clone()
+            ?? throw new SmbInternalException("A DFS target requires a fresh authentication initiator.");
+        using var disposable = initiator as IDisposable;
+        var socket = await ConnectSocketAsync(host, port, cancellation).ConfigureAwait(false);
+        var transport = new DirectTcpConnection(socket, DirectTcpRole.Client);
+        var connection = new ClientConnection(transport, settings.MaxCredits,
+            useNegotiatedFileOutputSizes: settings.UseNegotiatedFileOutputSizes);
+        try
+        {
+            await connection.EstablishAsync(settings.Negotiator, initiator, cancellation).ConfigureAwait(false);
+            return connection;
         }
         catch
         {
@@ -166,19 +226,22 @@ public sealed class Dialer
         public Negotiator Negotiator { get; init; }
         public Negotiator ConfiguredNegotiator { get; init; }
         public IAuthenticationInitiator Initiator { get; init; }
+        public Func<string, IAuthenticationInitiator>? DfsTargetInitiatorFactory { get; init; }
 
         public DialSettings(
             ushort maxCredits,
             bool useNegotiatedFileOutputSizes,
             Negotiator negotiator,
             Negotiator configuredNegotiator,
-            IAuthenticationInitiator initiator)
+            IAuthenticationInitiator initiator,
+            Func<string, IAuthenticationInitiator>? dfsTargetInitiatorFactory)
         {
             MaxCredits = maxCredits;
             UseNegotiatedFileOutputSizes = useNegotiatedFileOutputSizes;
             Negotiator = negotiator;
             ConfiguredNegotiator = configuredNegotiator;
             Initiator = initiator;
+            DfsTargetInitiatorFactory = dfsTargetInitiatorFactory;
         }
     }
 }

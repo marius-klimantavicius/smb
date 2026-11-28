@@ -60,7 +60,7 @@ internal static class LinuxLocalTime
 
     internal static int? GetUtcOffsetSeconds(long unixNanoseconds)
     {
-        (var seconds, var remainder) = Math.DivRem(unixNanoseconds, 1_000_000_000L);
+        var (seconds, remainder) = Math.DivRem(unixNanoseconds, 1_000_000_000L);
         if (remainder < 0)
             seconds--;
 

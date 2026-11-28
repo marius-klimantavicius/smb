@@ -11,7 +11,7 @@ internal static partial class ResponseBufferTests
         await peer.RespondCreateAsync(token);
         var file = await open;
 
-        foreach ((var offset, var next) in new[] { (-2L, -3L), (long.MinValue, long.MaxValue) })
+        foreach (var (offset, next) in new[] { (-2L, -3L), (long.MinValue, long.MaxValue) })
         {
             foreach (var buffer in new byte[][] { [], [1] })
             {

@@ -8,6 +8,7 @@
     <Description>Standalone SMB 2 and SMB 3 client over Direct TCP.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/DnsSrvLookup.cs" Link="DnsSrvLookup.cs" />
     <Compile Include="../Shared/GoSliceGrowth.cs" Link="GoSliceGrowth.cs" />
     <ProjectReference Include="../Smb.Authentication/Smb.Authentication.csproj" />
     <ProjectReference Include="../Smb.Cryptography/Smb.Cryptography.csproj" />

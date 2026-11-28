@@ -53,9 +53,7 @@ internal static class GoText
             '\t' => "\\t",
             '\v' => "\\v",
             < ' ' or 0x7f => FormattableString.Invariant($"\\x{rune.Value:x2}"),
-            _ when !IsPrintable(rune)
-                => rune.IsBmp ? FormattableString.Invariant($"\\u{rune.Value:x4}")
-                    : FormattableString.Invariant($"\\U{rune.Value:x8}"),
+            _ when !IsPrintable(rune) => rune.IsBmp ? FormattableString.Invariant($"\\u{rune.Value:x4}") : FormattableString.Invariant($"\\U{rune.Value:x8}"),
             _ => rune.ToString()
         });
     }

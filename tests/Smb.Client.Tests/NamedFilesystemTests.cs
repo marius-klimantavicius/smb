@@ -237,7 +237,7 @@ internal static class NamedFilesystemTests
                     await share.WriteFileAsync(root + "\\" + directory + "\\" + file, Hello);
             }
 
-            foreach ((var pattern, var expected) in new (string, string[])[]
+            foreach (var (pattern, expected) in new (string, string[])[]
             {
                 ("ab[0-9].ext", ["ab1.ext", "ab9.ext"]),
                 ("tes?", ["test"]),

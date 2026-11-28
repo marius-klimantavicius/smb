@@ -13,7 +13,7 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(_share.Context, cancellationToken);
         try
         {
-            (var count, var endOfFile) = await ReadCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true)
+            var (count, endOfFile) = await ReadCoreAsync(buffer, scope.Context, cancellationToken, allowClosed: true)
                 .ConfigureAwait(false);
             return ReadResult(count, endOfFile);
         }
@@ -33,7 +33,7 @@ public sealed partial class SmbFile
         using var scope = new CancellationScope(_share.Context, cancellationToken);
         try
         {
-            (var count, var endOfFile) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, scope.Context,
+            var (count, endOfFile) = await ReadAtCoreAsync(offset, buffer.Length, buffer, null, scope.Context,
                 allowClosed: true).ConfigureAwait(false);
             return ReadResult(count, endOfFile);
         }

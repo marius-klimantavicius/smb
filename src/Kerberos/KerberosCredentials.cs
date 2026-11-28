@@ -123,7 +123,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
         ArgumentNullException.ThrowIfNull(value);
         if (name == ActiveDirectoryAttribute)
             throw new ArgumentException("Use ApplyActiveDirectory for the AD identity attribute.", nameof(name));
-        (var snapshot, var projection) = GoCredentialGob.SnapshotAttribute(value);
+        var (snapshot, projection) = GoCredentialGob.SnapshotAttribute(value);
         _attributes[name] = projection;
         _goAttributes[name] = snapshot;
         HasAttributeMap = true;
@@ -137,7 +137,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
         _attributes.Clear();
         _goAttributes.Clear();
         HasAttributeMap = values is not null;
-        foreach ((var name, var value) in snapshot)
+        foreach (var (name, value) in snapshot)
             _attributes[name] = value;
     }
 
@@ -240,7 +240,7 @@ public sealed class KerberosCredentials : IKerberosIdentity
             RestoreGoTime(snapshot.GoValidUntil, snapshot.ValidUntil));
         credentials.SetAttributes(snapshot.Attributes);
         if (snapshot.Authorization is { } groups)
-            foreach ((var key, var value) in groups)
+            foreach (var (key, value) in groups)
                 credentials._authorization[key] = value;
         return credentials;
     }
