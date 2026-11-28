@@ -40,7 +40,7 @@ internal static class KdcTransportTests
         }
         await fixture;
 
-        using UdpClient udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
         var udpTransport = new KdcTransport(configuration with { Defaults = new KerberosLibraryDefaults { UdpPreferenceLimit = 1465 } });
         var datagram = response[..4096];
         fixture = ReplyUdpAsync(udp, request, datagram, deadline.Token);

@@ -202,7 +202,7 @@ public static class KerberosHttp
         var (name, realm) = PrincipalName.Parse(principal);
         if (realm.Length == 0)
             realm = configuration.Defaults.DefaultRealm;
-        using var client = KerberosClient.WithPassword(name.ToString(), realm, password, configuration, options);
+        await using var client = KerberosClient.WithPassword(name.ToString(), realm, password, configuration, options);
         var context = await client.CreateSpnegoTokenAsync(servicePrincipal,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         try

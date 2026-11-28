@@ -56,7 +56,7 @@ internal static class KdcPreauthenticationTests
             """);
         var transport = new CapturingTransport();
         var options = new KerberosClientOptions { AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport };
-        using var client = KerberosClient.WithPassword("alice", Realm, "unused", configuration, options);
+        await using var client = KerberosClient.WithPassword("alice", Realm, "unused", configuration, options);
         var passwordService = new PrincipalName(PrincipalNameType.Principal, "kadmin/changepw");
         var asRequest = client.CreateAsRequest(passwordService);
         var tgsRequest = client.CreateTgsRequest(passwordService, Realm);
@@ -71,7 +71,7 @@ internal static class KdcPreauthenticationTests
         var omitted = transport.Requests[1];
         VerifyPresence("absent", omitted.HasPreauthentication, omitted.Preauthentication);
 
-        using var fastClient = KerberosClient.WithPassword("alice", Realm, "unused", configuration, options with { DisablePaFxFast = false });
+        await using var fastClient = KerberosClient.WithPassword("alice", Realm, "unused", configuration, options with { DisablePaFxFast = false });
         await CaptureAsync(fastClient.LoginAsync());
         var fast = transport.Requests[2];
         if (!fast.HasPreauthentication || fast.Preauthentication.Single().Type != PA_REQ_ENC_PA_REP)
@@ -81,7 +81,7 @@ internal static class KdcPreauthenticationTests
         var cacheRealm = cache.DefaultPrincipal.Realm;
         var tgt = new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{cacheRealm}");
         var clock = new FixedClock(cache.GetEntry(tgt)!.StartTime);
-        using var cachedClient = KerberosClient.FromCredentialCache(cache, configuration, options with { TimeProvider = clock });
+        await using var cachedClient = KerberosClient.FromCredentialCache(cache, configuration, options with { TimeProvider = clock });
         await CaptureAsync(cachedClient.TgsExchangeAsync(cachedClient.CreateTgsRequest(passwordService, cacheRealm)));
         var ticketGranting = transport.Requests[3];
         if (!ticketGranting.HasPreauthentication || ticketGranting.Preauthentication is not [var pa] ||

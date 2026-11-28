@@ -134,7 +134,7 @@ internal static class MultiProtocolFiles
         var read = await peer.ReadAsync(file, (uint)payload.Length);
         Check(read.Body[16..].SequenceEqual(payload), "reopened file bytes");
         CheckSigned(peer, read, "read");
-        using (var backing = new FileStream(backingFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        await using (var backing = new FileStream(backingFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
             var actual = new byte[payload.Length];
             backing.ReadExactly(actual);

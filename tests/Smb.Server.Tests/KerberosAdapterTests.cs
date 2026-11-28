@@ -256,7 +256,7 @@ internal static class KerberosAdapterTests
         var username = Setting("KERBEROS_TEST_USERNAME");
         var service = Setting("KERBEROS_TEST_SERVICE");
         var keytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
-        KerberosConfiguration configuration = new KerberosConfiguration
+        var configuration = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, UdpPreferenceLimit = 1 },
             Realms = [new KerberosRealmConfiguration(realm) { Kdcs = [Setting("KERBEROS_TEST_KDC")] }],

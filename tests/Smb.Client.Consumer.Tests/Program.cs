@@ -243,7 +243,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
 
     async Task CheckLifecycleAsync()
     {
-        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
         await CheckTreeAsync("./share", $@"\\127.0.0.1:{Port(listener)}\share",
             treeId: 17, connectRequest: 1, connectGrant: 0, createRequest: 2);
         await CheckTreeAsync("//fixture/Share", @"\\fixture\Share",
@@ -287,7 +287,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         const ulong fileOffset = 7;
         const string sharePath = @"\\fixture\share";
         const string fileName = "credits.bin";
-        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
         var mounting = session.MountAsync(sharePath, token);
         var (tree, treePacket) = await ReceiveSignedAsync(CmdTreeConnect, credits.FirstOperationRequest);
         var mount = new TreeConnectRequest();
@@ -362,7 +362,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
     {
         const uint treeId = 17;
         const ulong advertisedSize = 2 * bytesPerCredit + 4;
-        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
         var mounting = session.MountAsync(@"\\fixture\share", token);
         var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect);
         await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,
@@ -477,7 +477,7 @@ async Task<Guid> CheckDialAsync(ExpectedDial expected, Func<TcpListener, Task<Sm
         const uint treeId = 17;
         const ulong asyncId = 23;
         const int largeRead = 3 * bytesPerCredit;
-        WireId fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        var fileId = new WireId([1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
         var mounting = session.MountAsync(@"\\fixture\share", token);
         var (tree, _) = await ReceiveSignedAsync(CmdTreeConnect);
         await RespondAsync(tree, new TreeConnectResponse { ShareType = ShareTypeDisk }.Append,

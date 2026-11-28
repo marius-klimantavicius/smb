@@ -517,7 +517,7 @@ public sealed partial record KerberosConfiguration
 
     public static KerberosConfiguration Parse(string input, out KerberosConfigurationException? warning)
     {
-        using StringReader reader = new StringReader(input);
+        using var reader = new StringReader(input);
         return Parse(reader, out warning);
     }
 
@@ -875,8 +875,8 @@ public sealed partial record KerberosConfiguration
     private static KerberosRealmConfiguration ParseRealm(string name, List<(string Raw, string Trimmed)> lines, out bool hasLegacyDirective)
     {
         hasLegacyDirective = false;
-        Dictionary<string, List<string>> servers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        HashSet<string> final = new HashSet<string>(StringComparer.Ordinal);
+        var servers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var final = new HashSet<string>(StringComparer.Ordinal);
         var domain = string.Empty;
         var ignoreLegacyBlock = false;
         var depth = 0;

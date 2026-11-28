@@ -189,7 +189,7 @@ internal static class HelperTests
                 Equal(true, match("a?b", "a📄b"), "inferred text matcher method group");
                 foreach (var length in new[] { 127, 128, 129 })
                 {
-                    string longName = new string('日', length);
+                    var longName = new string('日', length);
                     Equal(true, match(longName, longName), "three-byte UTF-8 names across the stack buffer boundary");
                     Equal(false, match(longName, longName + "x"), "long literal match must consume the whole name");
                 }

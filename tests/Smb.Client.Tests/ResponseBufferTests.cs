@@ -942,7 +942,7 @@ internal static partial class ResponseBufferTests
                 throw new InvalidOperationException($"Expected an RPC PDU of type {type}.");
             var callId = U32(request.Input.Span[12..]);
             Put32(reply.AsSpan(12), callId);
-            Queue<byte[]> continuations = new Queue<byte[]>();
+            var continuations = new Queue<byte[]>();
             if (fragmentBoundary != 0)
             {
                 var position = fragmentBoundary;
@@ -1060,7 +1060,7 @@ internal static partial class ResponseBufferTests
         await peer.RespondCloseAsync(token);
         await close;
 
-        string destination = new string('x', (int)bytesPerCredit / 2 - 1);
+        var destination = new string('x', (int)bytesPerCredit / 2 - 1);
         var rename = share.RenameAsync("old", destination, token);
         await peer.RespondCreateAsync(token, creditGrant: 0, expectedPath: "old");
         // The next request must be cleanup. An indivisible SET_INFO cannot spend a credit the peer never granted.

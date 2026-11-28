@@ -32,7 +32,7 @@ internal static class ClientConfigurationTests
             var fields = line.Split('\t', 2);
             var name = fields[0];
             var expectedError = fields.Length == 2 ? fields[1] : null;
-            using var client = name switch
+            await using var client = name switch
             {
                 "password" => WithPassword(Username, Realm, Password, configured),
                 "empty-username" => WithPassword(string.Empty, string.Empty, string.Empty, configured),
@@ -57,23 +57,24 @@ internal static class ClientConfigurationTests
                 await ExpectKerberosErrorAsync(() => client.LoginAsync(), KerberosErrorCode.Generic, expectedError);
         }
 
-        using (var client = WithPassword(Username, Realm, Password, emptyFirst))
+        await using (var client = WithPassword(Username, Realm, Password, emptyFirst))
             await ExpectKerberosErrorAsync(() => client.AffirmLoginAsync(), KerberosErrorCode.Generic, MissingKdcs);
 
         var transportOptions = options with { Transport = new StubTransport() };
-        using (var client = KerberosClient.WithPassword(Username, Realm, Password, emptyFirst, transportOptions))
+        await using (var client = KerberosClient.WithPassword(Username, Realm, Password, emptyFirst, transportOptions))
         {
             CheckConfiguration(client, "injected transport", MissingKdcs);
             await ExpectKerberosErrorAsync(() => client.LoginAsync(), KerberosErrorCode.ClientPrincipalUnknown);
             await ExpectKerberosErrorAsync(() => client.AsExchangeAsync(client.CreateAsRequest()), KerberosErrorCode.ClientPrincipalUnknown);
         }
-        using (var client = KerberosClient.WithPassword(Username, Realm, string.Empty, emptyFirst, transportOptions))
+
+        await using (var client = KerberosClient.WithPassword(Username, Realm, string.Empty, emptyFirst, transportOptions))
             await ExpectKerberosErrorAsync(() => client.AffirmLoginAsync(), KerberosErrorCode.Generic, MissingCredentials);
 
         var endTime = cache.GetEntry(new PrincipalName(PrincipalNameType.ServiceInstance, $"krbtgt/{Realm}"))!.EndTime;
-        using (var client = KerberosClient.FromCredentialCache(cache, configured, transportOptions with { TimeProvider = new FixedClock(endTime) }))
+        await using (var client = KerberosClient.FromCredentialCache(cache, configured, transportOptions with { TimeProvider = new FixedClock(endTime) }))
             await client.LoginAsync();
-        using (var client = KerberosClient.FromCredentialCache(cache, configured, transportOptions with { TimeProvider = new FixedClock(endTime.AddTicks(1)) }))
+        await using (var client = KerberosClient.FromCredentialCache(cache, configured, transportOptions with { TimeProvider = new FixedClock(endTime.AddTicks(1)) }))
         {
             CheckConfiguration(client, "expired cached session", null);
             await ExpectKerberosErrorAsync(() => client.LoginAsync(), KerberosErrorCode.NoKey);

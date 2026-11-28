@@ -163,12 +163,12 @@ public sealed class Keytab
 
     public byte[] Encode()
     {
-        using MemoryStream stream = new MemoryStream();
+        using var stream = new MemoryStream();
         stream.WriteByte(5);
         stream.WriteByte(Version);
         foreach (var entry in _entries)
         {
-            using MemoryStream record = new MemoryStream();
+            using var record = new MemoryStream();
             WriteInt16(record, entry.PrincipalComponentCount);
             WriteString(record, entry.Realm);
             foreach (var component in entry.Principal.Components)

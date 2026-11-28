@@ -15,8 +15,8 @@ internal static class Logging
     {
         var previousOut = Console.Out;
         var previousError = Console.Error;
-        using var stdout = new StringWriter();
-        using var stderr = new StringWriter();
+        await using var stdout = new StringWriter();
+        await using var stderr = new StringWriter();
         Console.SetOut(stdout);
         Console.SetError(stderr);
         try

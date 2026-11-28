@@ -66,7 +66,7 @@ static async Task ServeAsync(string prefix, string keytab, string[] arguments, C
     var showAd = options.ContainsKey("--show-ad");
     var insecure = options.ContainsKey("--insecure-cookie");
     var useSessions = !options.ContainsKey("--no-sessions");
-    Uri listenUri = new Uri(prefix);
+    var listenUri = new Uri(prefix);
     if (listenUri.Scheme != "https" && (listenUri.Scheme != "http" || !listenUri.IsLoopback ||
         !insecure && useSessions) || insecure && !listenUri.IsLoopback)
         throw new ArgumentException("Use an HTTPS listener or enable --insecure-cookie for loopback HTTP.");
@@ -134,7 +134,7 @@ static KerberosCookieSessions CreateSessions(string name, bool insecure)
 
 static async Task WriteIdentityAsync(HttpListenerResponse response, KerberosIdentity identity, bool showAd, CancellationToken token)
 {
-    StringBuilder html = new StringBuilder("<html><h1>GOKRB5 Handler</h1><ul>");
+    var html = new StringBuilder("<html><h1>GOKRB5 Handler</h1><ul>");
     ListItem("Authenticated user", identity.Username);
     ListItem("User's realm", identity.Realm);
     ListItem("Authentication time", identity.AuthTime.ToString("O"));
@@ -168,7 +168,7 @@ static async Task RequestAsync(string url, string config, string username, strin
 {
     var options = ParseOptions(arguments, ["--spn", "--kdc"], ["--twice", "--fast", "--preemptive", "--body-only"]);
     var configuration = ConfigureClient(config, realm, options.GetValueOrDefault("--kdc"));
-    using var kerberos = LoadClient(username, realm, keytab, configuration, disableFast: !options.ContainsKey("--fast"));
+    await using var kerberos = LoadClient(username, realm, keytab, configuration, disableFast: !options.ContainsKey("--fast"));
     await kerberos.LoginAsync(token);
 
     await SendRequestsAsync(url, kerberos, options.GetValueOrDefault("--spn"),
@@ -180,7 +180,7 @@ static async Task DemoAsync(string prefix, string config, string realm, string k
     (string Username, string Keytab)[] identities, string[] arguments, CancellationToken token)
 {
     var options = ParseOptions(arguments, ["--keytab-principal", "--kdc"], ["--show-ad", "--no-fast"]);
-    Uri listenUri = new Uri(prefix);
+    var listenUri = new Uri(prefix);
     if (!listenUri.IsLoopback || listenUri.Scheme is not ("http" or "https"))
         throw new ArgumentException("Use a loopback HTTP or HTTPS URI for the embedded HTTP demo.");
 
@@ -200,17 +200,17 @@ static async Task DemoAsync(string prefix, string config, string realm, string k
 
     using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
     var server = ServeRequestsAsync(listener, service, sessions, showAd, stop.Token);
-    var requests = RequestIdentitiesAsync();
+    var requests = RequestIdentitiesAsync(stop);
     await Task.WhenAny(server, requests);
     stop.Cancel();
     try { await Task.WhenAll(server, requests); }
     catch (OperationCanceledException) when (requests.IsCompletedSuccessfully) { }
 
-    async Task RequestIdentitiesAsync()
+    async Task RequestIdentitiesAsync(CancellationTokenSource stop)
     {
         foreach (var (username, clientKeytab) in identities)
         {
-            using var client = LoadClient(username, realm, clientKeytab, configuration, disableFast);
+            await using var client = LoadClient(username, realm, clientKeytab, configuration, disableFast);
             await client.LoginAsync(stop.Token);
             await SendRequestsAsync(url, client, spn, count: showAd ? 2 : 1,
                 preemptive: !showAd, ResponseOutput.Labelled, stop.Token);

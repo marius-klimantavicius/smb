@@ -509,7 +509,7 @@ internal static class GoCredentialGob
             _typeIds.Add(type, id);
             if (scalarSlice)
                 _scalarSlices.Add(scalarSliceKey, id);
-            TypeDefinition definition = type.Kind switch
+            var definition = type.Kind switch
             {
                 GoCredentialAttributeKind.Structure => new TypeDefinition(GobType.Structure, type.WireName, 0, 0,
                     type.Fields.Select(field => new Field(field.Name, GetTypeId(field.Type, depth + 1))).ToArray()),

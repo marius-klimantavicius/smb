@@ -68,7 +68,7 @@ public sealed record SpnegoInitialToken : IGssContextToken
 
     public byte[] Encode(bool includeGssHeader = true)
     {
-        AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+        var writer = new AsnWriter(AsnEncodingRules.DER);
         using (writer.PushSequence(KerberosAsn.Context(0)))
         using (writer.PushSequence())
         {
@@ -141,7 +141,7 @@ public sealed record SpnegoResponseToken : IGssContextToken
 
     public byte[] Encode()
     {
-        AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+        var writer = new AsnWriter(AsnEncodingRules.DER);
         using (writer.PushSequence(KerberosAsn.Context(1)))
         using (writer.PushSequence())
         {
@@ -186,7 +186,7 @@ public static class Spnego
 
     public static (SpnegoInitialToken? Initial, SpnegoResponseToken? Response) Decode(ReadOnlyMemory<byte> encoding)
     {
-        AsnReader reader = new AsnReader(encoding, AsnEncodingRules.DER);
+        var reader = new AsnReader(encoding, AsnEncodingRules.DER);
         if (reader.PeekTag().HasSameClassAndValue(KerberosAsn.Application(0)))
         {
             var outer = reader.ReadSequence(KerberosAsn.Application(0));
@@ -301,7 +301,7 @@ public sealed class KerberosMechanismToken : IGssContextToken
 
     public static KerberosMechanismToken Decode(ReadOnlyMemory<byte> encoding)
     {
-        AsnReader reader = new AsnReader(encoding, AsnEncodingRules.DER);
+        var reader = new AsnReader(encoding, AsnEncodingRules.DER);
         var outer = reader.ReadSequence(KerberosAsn.Application(0));
         reader.ThrowIfNotEmpty();
         if (outer.ReadObjectIdentifier() != Spnego.KerberosOid)

@@ -199,7 +199,7 @@ internal static class PacketCodecTests
 
     private static void TestResponses()
     {
-        ClientFileMetadata metadata = new ClientFileMetadata(Time, Time, Time, Time, 64, 17, 0x80);
+        var metadata = new ClientFileMetadata(Time, Time, Time, Time, 64, 17, 0x80);
         MatchPacket("session-response", CmdSessionSetup, ClientResponseWire.EncodeSessionSetup(5, Token));
         MatchPacket("session-empty-response", CmdSessionSetup, ClientResponseWire.EncodeSessionSetup(0, default));
         var setup = ClientResponseWire.DecodeSessionSetup(Body("session-response"));

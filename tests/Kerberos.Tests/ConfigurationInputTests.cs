@@ -107,7 +107,7 @@ internal static class ConfigurationInputTests
         Throws<KerberosConfigurationException>(() => KerberosConfiguration.Parse(invalidTail), IsInvalid);
 
         const string keytabSetting = "default_keytab_name = ";
-        string finalKeytab = new string('x', 65535 - keytabSetting.Length);
+        var finalKeytab = new string('x', 65535 - keytabSetting.Length);
         var finalInput = "[libdefaults]\n" + keytabSetting + finalKeytab;
         Check(KerberosConfiguration.Parse(finalInput, out var finalWarning), finalWarning, "final line at byte limit", "", 0, finalKeytab);
         CheckFailedRead(finalInput, "", 0, keytab: finalKeytab);

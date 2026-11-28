@@ -308,7 +308,7 @@ internal static partial class ResponseBufferTests
             cancellationToken: guard);
         await peer.RespondCreateAsync(guard);
         var file = await open;
-        using var source = new WaitingCopySource();
+        await using var source = new WaitingCopySource();
         var copy = file.ReadFromAsync(source, guard);
         await source.Started.Task.WaitAsync(guard);
 
@@ -322,7 +322,7 @@ internal static partial class ResponseBufferTests
         await ExpectContextAsync(copy.WaitAsync(guard), timeout: true, "write");
 
         using var perCall = new CancellationTokenSource();
-        using var canceledSource = new WaitingCopySource();
+        await using var canceledSource = new WaitingCopySource();
         var canceledCopy = file.ReadFromWithResultAsync(canceledSource, perCall.Token);
         await canceledSource.Started.Task.WaitAsync(guard);
         perCall.Cancel();

@@ -245,7 +245,7 @@ internal static class KerberosHttpTests
     private static async Task CheckKeyedAuthenticationAsync(CredentialCache cache)
     {
         var clock = new TestClock(CachedTicketTime);
-        using var kerberos = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration(), new KerberosClientOptions { TimeProvider = clock, AutoRenewTickets = false });
+        await using var kerberos = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration(), new KerberosClientOptions { TimeProvider = clock, AutoRenewTickets = false });
         var service = new KerberosService(ServiceKeytab(), new KerberosServiceOptions { TimeProvider = clock, RequireValidPac = false });
         var sessions = new KeyedSessionStore { FailRead = true };
         using var host = new LoopbackServer(service, sessions);
@@ -285,7 +285,7 @@ internal static class KerberosHttpTests
     {
         var clock = new TestClock(CachedTicketTime);
         var log = new List<string>();
-        using var kerberos = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration(),
+        await using var kerberos = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration(),
             new KerberosClientOptions { TimeProvider = clock, AutoRenewTickets = false, Logger = log.Add });
         using var transport = new RepeatedChallengeTransport();
         using var http = new HttpClient(transport);
@@ -319,11 +319,11 @@ internal static class KerberosHttpTests
 
     private static async Task CheckRedirectsAsync()
     {
-        using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
+        await using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
         using var transport = new RedirectTransport();
         using var http = new HttpClient(transport);
         using var client = new KerberosHttpClient(kerberos, http: http);
-        Uri uri = new Uri("http://one.example/upload");
+        var uri = new Uri("http://one.example/upload");
         using var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new StringContent("sample upload") };
         request.Headers.Authorization = new AuthenticationHeaderValue("Negotiate", "ignored");
         request.Headers.Add("Cookie", "example=first-origin");
@@ -375,7 +375,7 @@ internal static class KerberosHttpTests
     {
         var address = new Uri("http://one.example/");
         var redirect = new Uri(address, "redirect");
-        using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
+        await using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var token = deadline.Token;
 
@@ -426,7 +426,7 @@ internal static class KerberosHttpTests
 
     private static async Task CheckRedirectReplayAsync()
     {
-        using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
+        await using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         var token = deadline.Token;
@@ -436,7 +436,7 @@ internal static class KerberosHttpTests
             var fields = fixture.Split('\t');
             var statuses = fields[2].Split(',').Select(int.Parse).ToArray();
             using var listener = new HttpListener();
-            Uri address = new Uri(StartLoopbackListener(listener), "0");
+            var address = new Uri(StartLoopbackListener(listener), "0");
             using var client = new KerberosHttpClient(kerberos, http: http);
             using var taggedRequest = new HttpRequestMessage(HttpMethod.Post, address);
             var send = (fields[0], fields[1]) switch
@@ -505,7 +505,7 @@ internal static class KerberosHttpTests
 
     private static async Task CheckPostFormAsync()
     {
-        using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
+        await using var kerberos = KerberosClient.WithPassword("unused", "SMB.TEST", string.Empty, new KerberosConfiguration());
         using var client = new KerberosHttpClient(kerberos);
         using var listener = new HttpListener();
         var address = StartLoopbackListener(listener);
@@ -657,7 +657,7 @@ internal static class KerberosHttpTests
     {
         using var reservation = new TcpListener(IPAddress.Loopback, 0);
         reservation.Start();
-        Uri address = new Uri($"http://127.0.0.1:{((IPEndPoint)reservation.LocalEndpoint).Port}/");
+        var address = new Uri($"http://127.0.0.1:{((IPEndPoint)reservation.LocalEndpoint).Port}/");
         reservation.Stop();
         listener.Prefixes.Add(address.AbsoluteUri);
         listener.Start();

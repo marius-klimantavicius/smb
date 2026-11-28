@@ -9,8 +9,8 @@ internal static class AuthorizationDataTests
             .Select(line => line.Split('\t'))
             .ToDictionary(fields => fields[0], fields => Convert.FromHexString(fields[1]));
 
-        AuthorizationData payload = new AuthorizationData(16500, [0x00, 0x80, 0xff]);
-        AuthorizationData empty = new AuthorizationData(16501, []);
+        var payload = new AuthorizationData(16500, [0x00, 0x80, 0xff]);
+        var empty = new AuthorizationData(16501, []);
         AuthorizationData[] ordered = [payload, empty, new AuthorizationData(16500, [0xaa])];
 
         Entry("entry-payload", payload);
@@ -20,7 +20,7 @@ internal static class AuthorizationDataTests
         Conditional("conditional-ordered", new ConditionalAuthorizationData(2, ordered));
         Conditional("conditional-empty", new ConditionalAuthorizationData(0, []));
 
-        KdcIssuedAuthorizationData issued = new KdcIssuedAuthorizationData(new KerberosChecksum(-16500, [0xaa, 0x55]), ordered);
+        var issued = new KdcIssuedAuthorizationData(new KerberosChecksum(-16500, [0xaa, 0x55]), ordered);
         Issued("issued-both", issued with
         {
             IssuerRealm = "EXAMPLE.TEST",
@@ -29,7 +29,7 @@ internal static class AuthorizationDataTests
         Issued("issued-realm-only", issued with { IssuerRealm = "EXAMPLE.TEST" });
         Issued("issued-name-only", issued with { Issuer = new PrincipalName(PrincipalNameType.Unknown, Array.Empty<string>()) });
 
-        KdcIssuedAuthorizationData emptyIssued = new KdcIssuedAuthorizationData(new KerberosChecksum(0, []), []);
+        var emptyIssued = new KdcIssuedAuthorizationData(new KerberosChecksum(0, []), []);
         Issued("issued-absent", emptyIssued);
         Issued("issued-empty-realm", emptyIssued with { IssuerRealm = "" });
 

@@ -273,7 +273,7 @@ internal static partial class ResponseBufferTests
     private static async Task TestFileCloseAsync(CancellationToken token)
     {
         const string name = @"folder\remote.bin";
-        CancellationToken canceledToken = new CancellationToken(canceled: true);
+        var canceledToken = new CancellationToken(canceled: true);
         await using var peer = await Peer.CreateAsync(token);
         var share = await peer.MountAsync(token);
 

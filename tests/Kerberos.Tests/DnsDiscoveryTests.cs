@@ -46,7 +46,7 @@ internal static class DnsDiscoveryTests
         var endpoint = (IPEndPoint)udp.Client.LocalEndPoint!;
         using var listener = new TcpListener(endpoint);
         listener.Start();
-        KerberosConfiguration config = new KerberosConfiguration
+        var config = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { DefaultRealm = "SMB.TEST", DnsLookupKdc = true },
             DnsResolvers = [new KerberosEndpoint(endpoint.Address.ToString(), endpoint.Port)],
@@ -126,7 +126,7 @@ internal static class DnsDiscoveryTests
 
     internal static byte[] WireName(string hostname)
     {
-        using MemoryStream result = new MemoryStream();
+        using var result = new MemoryStream();
         foreach (var label in hostname.Split('.'))
         {
             result.WriteByte((byte)label.Length);
@@ -141,7 +141,7 @@ internal static class DnsDiscoveryTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         var resolver = (IPEndPoint)udp.Client.LocalEndPoint!;
-        KerberosConfiguration configuration = new KerberosConfiguration
+        var configuration = new KerberosConfiguration
         {
             Defaults = new KerberosLibraryDefaults { DefaultRealm = "DNS.TEST.", DnsLookupKdc = true },
             DnsResolvers = [new KerberosEndpoint(resolver.Address.ToString(), resolver.Port)],

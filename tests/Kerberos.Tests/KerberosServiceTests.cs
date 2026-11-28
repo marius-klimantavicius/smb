@@ -17,7 +17,7 @@ internal static class KerberosServiceTests
         const string realm = "TEST.GOKRB5";
         var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { DefaultRealm = realm, DnsLookupKdc = false } };
         var clock = new FixedClock(DateTimeOffset.FromUnixTimeSeconds(1499880399));
-        using var client = KerberosClient.FromCredentialCache(cache, configuration,
+        await using var client = KerberosClient.FromCredentialCache(cache, configuration,
             new KerberosClientOptions { TimeProvider = clock, AutoRenewTickets = false });
         if (!client.TryGetCachedTicket(service, out var ticket) || ticket is null)
             throw new InvalidOperationException("Expected the upstream FILE cache service ticket at the fixture time.");
@@ -85,7 +85,7 @@ internal static class KerberosServiceTests
 
     internal static async Task RunNativeAsync(string oracle, Keytab keytab, string keytabPath, bool expectPac)
     {
-        using var input = Console.OpenStandardInput();
+        await using var input = Console.OpenStandardInput();
         using var buffer = new MemoryStream();
         await input.CopyToAsync(buffer);
         if (buffer.Length == 0)

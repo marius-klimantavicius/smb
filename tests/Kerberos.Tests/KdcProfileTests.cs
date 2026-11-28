@@ -46,7 +46,7 @@ internal static class KdcProfileTests
                 var offlineConfiguration = new KerberosConfiguration { Defaults = configuration.Defaults with { DnsLookupKdc = false } };
                 var clock = new VerificationClock(DateTimeOffset.UtcNow);
                 var offlineOptions = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock };
-                using var verifier = usingKeytab
+                await using var verifier = usingKeytab
                     ? KerberosClient.WithKeytab(username, realm, clientKeytab, offlineConfiguration, offlineOptions)
                     : KerberosClient.WithPassword(username, realm, password, offlineConfiguration, offlineOptions);
                 CheckOfflineAsReply(verifier, clock, asExchange, profile, checkMismatches: id == EncryptionType.Aes128CtsHmacSha1);

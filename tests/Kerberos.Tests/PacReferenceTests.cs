@@ -245,7 +245,7 @@ internal static class PacReferenceTests
                     3338537, 3038991, 3037999, 3248111, 3038983)], "S-1-0", []));
 
         CheckFixtureSessionKey(testLogon, "TEST");
-        PacLogonInfo expectedTestLogon = new PacLogonInfo(131385595918257669, long.MaxValue, long.MaxValue, 131385289889687500, 131386153889687500, long.MaxValue, "testuser1", "Test1 User1", "", "", "", "", 216, 0, 1105, 513, 32, "ADDC", "TEST", TestDomain, 528, 0, 0, 0, 0, Groups(513, 1108, 1109, 1115, 1116), ResourceSids(TestDomain, 1114, 1111), "S-1-0", []);
+        var expectedTestLogon = new PacLogonInfo(131385595918257669, long.MaxValue, long.MaxValue, 131385289889687500, 131386153889687500, long.MaxValue, "testuser1", "Test1 User1", "", "", "", "", 216, 0, 1105, 513, 32, "ADDC", "TEST", TestDomain, 528, 0, 0, 0, 0, Groups(513, 1108, 1109, 1115, 1116), ResourceSids(TestDomain, 1114, 1111), "S-1-0", []);
         AssertLogon(KerberosPac.DecodeLogonInfo(testLogon), expectedTestLogon);
         AssertLogon(verified.Logon, expectedTestLogon);
         if (!verified.GroupSids.SequenceEqual(new[] { 513, 1108, 1109, 1115, 1116, 1114, 1111 }
@@ -393,8 +393,8 @@ internal static class PacReferenceTests
 
     private static void CheckClaims(Func<string, byte[]> fixture)
     {
-        PacClaim str = new PacClaim("ad://ext/sAMAccountName:88d5d9085ea5c0c0", PacClaimType.String, ["testuser1"]);
-        PacClaim integer = new PacClaim("ad://ext/msDS-SupportedE:88d5dea8f1af5f19", PacClaimType.Int64, [28L]);
+        var str = new PacClaim("ad://ext/sAMAccountName:88d5d9085ea5c0c0", PacClaimType.String, ["testuser1"]);
+        var integer = new PacClaim("ad://ext/msDS-SupportedE:88d5dea8f1af5f19", PacClaimType.Int64, [28L]);
         Check("pac-claims-string", str);
         Check("pac-claims-int64", integer);
         Check("pac-claims-multi-string", new PacClaim("ad://ext/otherIpPhone:88d5de9f6b4af985",

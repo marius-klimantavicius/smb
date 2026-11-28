@@ -96,7 +96,7 @@ CredentialCacheIdentityTests.Run();
 CredentialFileCacheTests.Run(cache, Fixture("credential-zero-gob"));
 KeytabFormatTests.Run(Fixture("keytab-upstream-user"), Fixture("keytab-ktutil-user"), Fixture("keytab-ktutil-service"));
 CredentialFileReuseTests.Run(Fixture("keytab-upstream-user"), Fixture("ccache"));
-using (var cachedClient = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration()))
+await using (var cachedClient = KerberosClient.FromCredentialCache(cache, new KerberosConfiguration()))
     Equal("testuser1", cachedClient.Principal.ToString());
 byte[]? reencodedVersionOne = null;
 foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Reference", "legacy-formats.txt")))
@@ -227,7 +227,7 @@ UpstreamProtocolTypeTests.Run(Fixture);
 GssMessageTokenTests.Run();
 
 bytes = Fixture("gss-ap-req");
-SpnegoInitialToken negotiate = new SpnegoInitialToken([Spnego.KerberosOid], bytes);
+var negotiate = new SpnegoInitialToken([Spnego.KerberosOid], bytes);
 var (decoded, response) = Spnego.Decode(negotiate.Encode());
 if (decoded?.MechanismToken is null || response is not null)
     throw new InvalidOperationException("Failed to decode the SPNEGO initial token.");
@@ -417,7 +417,7 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
             kpasswd_server = {{passwordEndpoint ?? endpoint}}
         }
         """);
-    using var client = KerberosClient.WithPassword(username, realm, password, configuration);
+    await using var client = KerberosClient.WithPassword(username, realm, password, configuration);
     var expectPac = Environment.GetEnvironmentVariable("KERBEROS_TEST_EXPECT_PAC") == "1";
     var acceptorKeytab = Keytab.Load(Setting("KERBEROS_TEST_SERVICE_KEYTAB"));
     var acceptor = new KerberosService(acceptorKeytab, new KerberosServiceOptions { RequireValidPac = expectPac });
@@ -450,14 +450,14 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     Bytes(second.SessionKey.Value, acceptor.Accept(second.Token).SessionKey);
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CLIENT_KEYTAB") is { } clientKeytab)
     {
-        using var keytabClient = KerberosClient.WithKeytab(username, realm, Keytab.Load(clientKeytab), configuration);
+        await using var keytabClient = KerberosClient.WithKeytab(username, realm, Keytab.Load(clientKeytab), configuration);
         await keytabClient.LoginAsync();
         var context = await keytabClient.CreateSpnegoTokenAsync(spn);
         Bytes(context.SessionKey.Value, acceptor.Accept(context.Token).SessionKey);
     }
     if (Environment.GetEnvironmentVariable("KERBEROS_TEST_CCACHE") is { } cachePath)
     {
-        using var cached = KerberosClient.FromCredentialCache(CredentialCache.Load(cachePath), configuration);
+        await using var cached = KerberosClient.FromCredentialCache(CredentialCache.Load(cachePath), configuration);
         await cached.LoginAsync();
         var context = await cached.CreateSpnegoTokenAsync(spn);
         Bytes(context.SessionKey.Value, acceptor.Accept(context.Token).SessionKey);
@@ -469,8 +469,8 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
     reservePort.Start();
     var port = ((IPEndPoint)reservePort.LocalEndpoint).Port;
     reservePort.Stop();
-    Uri address = new Uri($"http://127.0.0.1:{port}/");
-    using HttpListener listener = new HttpListener();
+    var address = new Uri($"http://127.0.0.1:{port}/");
+    using var listener = new HttpListener();
     listener.Prefixes.Add(address.AbsoluteUri);
     listener.Start();
     var httpServer = Task.Run(async () =>
@@ -507,18 +507,19 @@ if (Environment.GetEnvironmentVariable("KERBEROS_TEST_KDC") is { } endpoint)
         var account = Setting("KERBEROS_TEST_KPASSWD_USERNAME");
         var original = Setting("KERBEROS_TEST_KPASSWD_PASSWORD");
         var replacement = Setting("KERBEROS_TEST_KPASSWD_REPLACEMENT");
-        using var changing = KerberosClient.WithPassword(account, realm, original, configuration);
+        await using var changing = KerberosClient.WithPassword(account, realm, original, configuration);
         Equal(PasswordChangeStatus.Success, (await changing.ChangePasswordAsync(replacement)).Status);
         try
         {
-            using var verification = KerberosClient.WithPassword(account, realm, replacement, configuration);
+            await using var verification = KerberosClient.WithPassword(account, realm, replacement, configuration);
             await verification.LoginAsync();
         }
         finally
         {
             Equal(PasswordChangeStatus.Success, (await changing.ChangePasswordAsync(original)).Status);
         }
-        using var restored = KerberosClient.WithPassword(account, realm, original, configuration);
+
+        await using var restored = KerberosClient.WithPassword(account, realm, original, configuration);
         await restored.LoginAsync();
         Console.WriteLine("Kerberos password change and restoration passed.");
     }

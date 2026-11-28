@@ -13,7 +13,7 @@ internal static class PasswordChangeRequestTests
         var client = new PrincipalName(PrincipalNameType.Principal, "testuser1");
         const string realm = "TEST.GOKRB5";
         const string password = "Disposable-ñ-密!";
-        DateTimeOffset second = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var second = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var clock = new FixedClock(second.AddTicks(1234567));
         var ticket = fixture.Application.Ticket;
         var originalTicket = ticket.Encode();

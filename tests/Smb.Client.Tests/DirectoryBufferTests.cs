@@ -147,7 +147,7 @@ internal static partial class ResponseBufferTests
                 await close;
             }
 
-            CancellationToken canceled = new CancellationToken(canceled: true);
+            var canceled = new CancellationToken(canceled: true);
             foreach (var count in new[] { 1, 4 })
             {
                 var perCall = await ExpectDirectoryErrorAsync<SmbContextException>(

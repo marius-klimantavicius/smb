@@ -15,15 +15,15 @@ internal static class ClientDiagnosticsTests
     internal static async Task RunAsync()
     {
         var configuration = KerberosConfiguration.Load(Reference("client-diagnostics.conf"));
-        using var passwordClient = KerberosClient.WithPassword(Username, Realm, Password, configuration,
+        await using var passwordClient = KerberosClient.WithPassword(Username, Realm, Password, configuration,
             new KerberosClientOptions { DisablePaFxFast = true, AutoRenewTickets = false });
         var passwordDetails = Print(passwordClient);
         AssertFixture("print-password", NormalizeSessionId(passwordDetails));
-        using var noEndpoints = new RecordingWriter(failedWrite: 3);
+        await using var noEndpoints = new RecordingWriter(failedWrite: 3);
         await ExpectDiagnosticsErrorAsync(passwordClient, noEndpoints, "diagnostics-no-endpoints-error");
         AssertWrites(noEndpoints, ReportSections(passwordDetails));
 
-        using var legacyOutput = new StringWriter();
+        await using var legacyOutput = new StringWriter();
         passwordClient.WriteDiagnostics(legacyOutput);
         using var legacy = JsonDocument.Parse(legacyOutput.ToString());
         if (!legacy.RootElement.GetProperty("Identity").GetProperty("HasPassword").GetBoolean() ||
@@ -31,13 +31,13 @@ internal static class ClientDiagnosticsTests
             throw new InvalidOperationException("The managed diagnostics snapshot changed.");
 
         var keytab = CreateKeytab();
-        using var keytabClient = KerberosClient.WithKeytab(Username, Realm, keytab, configuration,
+        await using var keytabClient = KerberosClient.WithKeytab(Username, Realm, keytab, configuration,
             new KerberosClientOptions { AssumePreauthentication = true, AutoRenewTickets = false });
         AssertFixture("print-keytab", NormalizeSessionId(Print(keytabClient)));
 
         var cache = CredentialCache.Decode(Convert.FromHexString(File.ReadAllText(Reference("ccache.hex")).Trim()));
-        using var fileClient = KerberosClient.FromCredentialCache(cache, configuration, new KerberosClientOptions { AutoRenewTickets = false });
-        using var output = new StringWriter { NewLine = "\r\n" };
+        await using var fileClient = KerberosClient.FromCredentialCache(cache, configuration, new KerberosClientOptions { AutoRenewTickets = false });
+        await using var output = new StringWriter { NewLine = "\r\n" };
         await fileClient.DiagnosticsAsync(output);
         AssertFixture("diagnostics-file", output.ToString());
         await CheckReportWritesAsync(fileClient, output.ToString());
@@ -55,20 +55,20 @@ internal static class ClientDiagnosticsTests
         // Reenter a gate-protected client method from the writer with a bounded wait.
         void ReadCache() => Task.Run(client.GetServiceCacheMetadata).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
 
-        using var print = new RecordingWriter(failedWrite: 3, ReadCache);
+        await using var print = new RecordingWriter(failedWrite: 3, ReadCache);
         client.Print(print);
         AssertWrites(print, sections[..6]);
 
-        using var diagnostics = new RecordingWriter(failedWrite: 7, ReadCache);
+        await using var diagnostics = new RecordingWriter(failedWrite: 7, ReadCache);
         await client.DiagnosticsAsync(diagnostics);
         AssertWrites(diagnostics, sections);
 
         using var cancellation = new CancellationTokenSource();
-        using var cancelledWrite = new RecordingWriter(failedWrite: 1, cancellation.Cancel);
+        await using var cancelledWrite = new RecordingWriter(failedWrite: 1, cancellation.Cancel);
         await ExpectCancellationAsync(client.DiagnosticsAsync(cancelledWrite, cancellation.Token));
         AssertWrites(cancelledWrite, sections[..1]);
 
-        using var closed = new StreamWriter(Stream.Null);
+        await using var closed = new StreamWriter(Stream.Null);
         closed.Close();
         client.Print(closed);
         await client.DiagnosticsAsync(closed);
@@ -111,11 +111,11 @@ internal static class ClientDiagnosticsTests
         identity.DisplayName = "Seeded identity <&> 😀";
         identity.SetAttribute("ignored", "synthetic-private-attribute");
         identity.AddAuthorizationAttribute("synthetic-private-authorization");
-        using var client = KerberosClient.WithCredentials(identity.WithKeytab(keytab), WithResolver(configuration, resolver),
+        await using var client = KerberosClient.WithCredentials(identity.WithKeytab(keytab), WithResolver(configuration, resolver),
             new KerberosClientOptions { AssumePreauthentication = true, DisablePaFxFast = true, AutoRenewTickets = false });
         identity.DisplayName = "Edited after construction";
         identity.WithPassword(Password);
-        using var output = new StringWriter();
+        await using var output = new StringWriter();
         var responder = ReplyToDnsAsync(resolver, deadline.Token);
         var details = Print(client);
         await ExpectDiagnosticsErrorAsync(client, output, "diagnostics-keytab-error", deadline.Token);
@@ -130,7 +130,7 @@ internal static class ClientDiagnosticsTests
     {
         var clock = new ManualClock(new DateTimeOffset(2026, 11, 25, 9, 8, 7, TimeSpan.Zero));
         var kdc = new FixtureKdc(clock);
-        using var client = KerberosClient.WithPassword("fixture", Realm, Password, configuration,
+        await using var client = KerberosClient.WithPassword("fixture", Realm, Password, configuration,
             new KerberosClientOptions { TimeProvider = clock, Transport = kdc, AutoRenewTickets = false });
 
         await client.LoginAsync();
@@ -158,7 +158,7 @@ internal static class ClientDiagnosticsTests
     private static async Task CheckPinnedSessionJsonAsync()
     {
         var clock = new ManualClock(DateTimeOffset.UnixEpoch.AddSeconds(5));
-        using var client = KerberosClient.WithPassword("fixture", "test0", Password, new KerberosConfiguration(),
+        await using var client = KerberosClient.WithPassword("fixture", "test0", Password, new KerberosConfiguration(),
             new KerberosClientOptions { TimeProvider = clock, Transport = new MultiSessionKdc(), AutoRenewTickets = false });
         await client.LoginAsync();
         await client.GetServiceTicketForRealmAsync("HTTP/test2.fixture", "test2");
@@ -185,7 +185,7 @@ internal static class ClientDiagnosticsTests
         alreadyCancelled.Cancel();
         using var resolver = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         await using var client = KerberosClient.WithPassword("fixture", Realm, Password, WithResolver(configuration, resolver));
-        using var output = new StringWriter();
+        await using var output = new StringWriter();
         await ExpectCancellationAsync(client.DiagnosticsAsync(output, alreadyCancelled.Token));
         if (output.GetStringBuilder().Length != 0 || resolver.Available != 0)
             throw new InvalidOperationException("A cancelled diagnostic wrote output or queried DNS.");

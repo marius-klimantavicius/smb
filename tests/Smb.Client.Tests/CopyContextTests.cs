@@ -147,7 +147,7 @@ internal static partial class ResponseBufferTests
         var share = await peer.MountAsync(token, ioLimit: 2);
         using var cancellation = new CancellationTokenSource();
         var source = await OpenCopyFileAsync(peer, share.WithContext(cancellation.Token), "source.bin", Peer.FileId, token);
-        using var output = new CancelingCopyWriter(cancellation);
+        await using var output = new CancelingCopyWriter(cancellation);
         var copy = source.WriteToWithResultAsync(output, token);
         await peer.RespondReadAsync(await peer.ReceiveReadAsync(0, 2, token), [1, 2], token);
         CheckCopyContext(await copy, 2, "read", source);

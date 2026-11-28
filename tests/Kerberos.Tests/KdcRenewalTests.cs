@@ -25,7 +25,7 @@ internal static class KdcRenewalTests
         foreach (var wireRenewal in new[] { false, true })
         {
             var transport = new ReferralTransport(now, wireRenewal ? serviceEntry : tgtEntry);
-            using var client = KerberosClient.FromCredentialCache(cache, config,
+            await using var client = KerberosClient.FromCredentialCache(cache, config,
                 new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = new FixedClock(now), Transport = transport });
             var original = client.CreateTgsRequest(service, realm, renewal: wireRenewal);
             CheckState(original, wireRenewal, wireRenewal);
@@ -76,7 +76,7 @@ internal static class KdcRenewalTests
                 foreach (var renewal in new[] { false, true })
                 {
                     var transport = new ReferralTransport(now, renewal ? serviceEntry : tgtEntry);
-                    using var client = KerberosClient.FromCredentialCache(cache, configured,
+                    await using var client = KerberosClient.FromCredentialCache(cache, configured,
                         new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = clock, Transport = transport });
                     var request = client.CreateTgsRequest(service, realm, renewal);
                     var flags = default(KerberosFlags).With(Renew, renewal).With(Renewable, renewal || tgsLifetime.HasValue);

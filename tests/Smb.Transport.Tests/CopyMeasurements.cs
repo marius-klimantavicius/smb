@@ -17,7 +17,7 @@ internal static class CopyMeasurements
     private static async Task MeasureStreamWriteAsync(int size, CancellationToken cancellationToken)
     {
         var bytes = Payload(size);
-        using var stream = new WriteObserver(bytes);
+        await using var stream = new WriteObserver(bytes);
         await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
         var written = await connection.WriteMessageAsync(bytes, cancellationToken);
         Check(written == DirectTcpConnection.HeaderLength + size && stream.ObservedPayload == size);

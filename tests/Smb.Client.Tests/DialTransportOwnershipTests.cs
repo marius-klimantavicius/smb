@@ -29,7 +29,7 @@ internal static partial class ResponseBufferTests
         dialer.Negotiator.SpecifiedDialect = SmbDialect.Smb210;
         var (socket, server) = await Peer.OpenPairAsync(guard);
         await using var peer = server;
-        using var stream = new NetworkStream(socket, ownsSocket: true);
+        await using var stream = new NetworkStream(socket, ownsSocket: true);
         var dial = dialer.DialAsync(stream, "loopback", leaveOpen: true, cancellationToken: guard);
         await Peer.CompleteHandshakeAsync(peer, guard);
         await using var session = await dial;
@@ -45,7 +45,7 @@ internal static partial class ResponseBufferTests
         var (socket, server) = await Peer.OpenPairAsync(guard);
         using var clientSocket = socket;
         await using var peer = server;
-        using var stream = useSocket ? null : new NetworkStream(socket, ownsSocket: true);
+        await using var stream = useSocket ? null : new NetworkStream(socket, ownsSocket: true);
         var peerStream = server.UnderlyingStream!;
 
         using var initiator = new NtlmInitiator("local", "synthetic", "FIXTURE");
@@ -111,7 +111,7 @@ internal static partial class ResponseBufferTests
         await ExpectDialErrorAsync(dial, outcome, cancel.Token, guard);
         if (invalid || leaveOpen)
         {
-            using var socketStream = useSocket ? new NetworkStream(socket, ownsSocket: false) : null;
+            await using var socketStream = useSocket ? new NetworkStream(socket, ownsSocket: false) : null;
             Stream caller = stream ?? socketStream!;
             var afterReturn = "after return"u8.ToArray();
             await peerStream.WriteAsync(afterReturn, guard);

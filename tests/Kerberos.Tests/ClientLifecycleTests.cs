@@ -60,7 +60,7 @@ internal static class ClientLifecycleTests
             new KerberosClientOptions { TimeProvider = timerClock });
         await client.LoginAsync(deadline.Token);
         var end = client.GetSessionTimes(realm)!.EndTime;
-        KerberosService serviceAcceptor = new KerberosService(Keytab.Load(serviceKeytab));
+        var serviceAcceptor = new KerberosService(Keytab.Load(serviceKeytab));
         var clock = Stopwatch.StartNew();
         var refreshes = 0;
 

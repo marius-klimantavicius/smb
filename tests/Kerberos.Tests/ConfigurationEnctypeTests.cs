@@ -108,8 +108,8 @@ internal static class ConfigurationEnctypeTests
             throw new InvalidOperationException("Name-only edits did not update the derived encryption types.");
 
         var options = new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = Clock };
-        using var managedInitial = KerberosClient.WithPassword("alice", Realm, "unused", editedParsedIds, options);
-        using var managedService = KerberosClient.WithPassword("alice", Realm, "unused", emptyInitial, options);
+        await using var managedInitial = KerberosClient.WithPassword("alice", Realm, "unused", editedParsedIds, options);
+        await using var managedService = KerberosClient.WithPassword("alice", Realm, "unused", emptyInitial, options);
         if (!managedInitial.CreateAsRequest(Service).Body.EncryptionTypes.SequenceEqual([aes128, aes128]) ||
             !managedService.CreateTgsRequest(Service, Realm).Body.EncryptionTypes.SequenceEqual([aes256, aes128, aes256]))
             throw new InvalidOperationException("Managed request construction did not retain supported types in configuration order.");

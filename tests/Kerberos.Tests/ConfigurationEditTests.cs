@@ -27,7 +27,7 @@ internal static class ConfigurationEditTests
         var kdcs = realms[0].Kdcs;
         var originalJson = config.ToJson();
 
-        using var client = KerberosClient.WithPassword("fixture-user", string.Empty, "fixture-password", config,
+        await using var client = KerberosClient.WithPassword("fixture-user", string.Empty, "fixture-password", config,
             new KerberosClientOptions { AutoRenewTickets = false });
         await CheckClientAsync(client, originalJson, "kdc.current.test:88");
 
@@ -68,7 +68,7 @@ internal static class ConfigurationEditTests
         const string backup = "BACKUP.TEST";
         var reference = Path.Combine(AppContext.BaseDirectory, "Reference");
         var config = KerberosConfiguration.Load(Path.Combine(reference, "configuration-sections.conf"));
-        using var client = KerberosClient.WithPassword("fixture-user", string.Empty, "fixture-password", config,
+        await using var client = KerberosClient.WithPassword("fixture-user", string.Empty, "fixture-password", config,
             new KerberosClientOptions { AutoRenewTickets = false });
         var initial = config with { };
         var original = config.Realms.Single();
@@ -169,7 +169,7 @@ internal static class ConfigurationEditTests
 
     private static async Task CheckClientAsync(KerberosClient client, string configurationJson, string kdc)
     {
-        using var output = new StringWriter();
+        await using var output = new StringWriter();
         string? diagnosticError = null;
         try { await client.DiagnosticsAsync(output); }
         catch (KerberosException exception) when (kdc.Length == 0 && exception.Code == KerberosErrorCode.Generic)

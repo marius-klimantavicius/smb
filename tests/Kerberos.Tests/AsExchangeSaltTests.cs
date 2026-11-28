@@ -54,7 +54,7 @@ internal static class AsExchangeSaltTests
                 {
                     AutoRenewTickets = false, DisablePaFxFast = true, Transport = transport, TimeProvider = new FixedClock(),
                 };
-                using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
+                await using var client = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
                 var exchange = await client.AsExchangeAsync(client.CreateAsRequest());
                 if (transport.RequestCount != 2)
                     throw new InvalidOperationException("Expected an AS request and an encrypted timestamp retry.");
@@ -66,7 +66,7 @@ internal static class AsExchangeSaltTests
                 if (envelope.ReplyMetadata is not null || envelope != exchange || envelope.GetHashCode() != exchange.GetHashCode())
                     throw new InvalidOperationException("The exchange envelope did not preserve constructor and equality behavior.");
 
-                using var verifier = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
+                await using var verifier = KerberosClient.WithPassword(Username, Realm, Password, configuration, options);
                 verifier.VerifyAsReply(exchange.Request, exchange.Reply with { Preauthentication = [hint] });
                 if (hint.Type == PA_ETYPE_INFO && saltCase != "absent")
                 {
@@ -79,7 +79,7 @@ internal static class AsExchangeSaltTests
                 if (type == EncryptionType.Aes256CtsHmacSha384 && saltCase == "absent")
                 {
                     var passwordKdc = new FixtureKdc(hint, key);
-                    using var changing = KerberosClient.WithPassword(Username, Realm, Password,
+                    await using var changing = KerberosClient.WithPassword(Username, Realm, Password,
                         configuration, options with { Transport = passwordKdc });
                     try
                     {

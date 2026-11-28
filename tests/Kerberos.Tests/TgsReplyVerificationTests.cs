@@ -10,7 +10,7 @@ internal static class TgsReplyVerificationTests
         const string realm = "FIXTURE.TEST";
         const string otherRealm = "OTHER.TEST";
         const EncryptionType encryptionType = EncryptionType.Aes128CtsHmacSha1;
-        DateTimeOffset now = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var now = new DateTimeOffset(2025, 1, 2, 3, 4, 5, TimeSpan.Zero);
         var clock = new FixedClock(now);
         var configuration = new KerberosConfiguration { Defaults = new KerberosLibraryDefaults { ClockSkew = TimeSpan.FromMinutes(5) } };
         var client = new PrincipalName(PrincipalNameType.Principal, "fixture");

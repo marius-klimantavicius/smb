@@ -181,13 +181,13 @@ public sealed class CredentialCache
             var type = (EncryptionType)ReadUInt16();
             if (version == 3)
                 type = (EncryptionType)ReadUInt16();
-            EncryptionKey key = new EncryptionKey(type, ReadData());
+            var key = new EncryptionKey(type, ReadData());
             var auth = ReadTime();
             var start = ReadTime();
             var end = ReadTime();
             var renew = ReadTime();
             var session = Take(1)[0] != 0;
-            KerberosFlags flags = new KerberosFlags(BinaryPrimitives.ReadUInt32BigEndian(Take(4)));
+            var flags = new KerberosFlags(BinaryPrimitives.ReadUInt32BigEndian(Take(4)));
             var addresses = new HostAddress[ReadCount(6)];
             for (var index = 0; index < addresses.Length; index++)
                 addresses[index] = new HostAddress((short)ReadUInt16(), ReadData());

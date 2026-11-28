@@ -99,7 +99,7 @@ static async Task StreamReads()
     byte[] bytes = [0, 0, 0, 0, 0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4];
     foreach (var role in Enum.GetValues<DirectTcpRole>())
     {
-        using var stream = new ShortReadStream(bytes);
+        await using var stream = new ShortReadStream(bytes);
         await using var connection = new DirectTcpConnection(stream, role, leaveOpen: true);
         using (var empty = await connection.ReadRequiredMessageAsync())
             Check(empty.Payload.IsEmpty);
@@ -119,7 +119,7 @@ static async Task CallerBufferReads()
     foreach (var role in Enum.GetValues<DirectTcpRole>())
     foreach (var leaveOpen in new[] { false, true })
     {
-        using Stream stream = leaveOpen ? new ShortReadStream(bytes) : new MemoryStream(bytes);
+        await using Stream stream = leaveOpen ? new ShortReadStream(bytes) : new MemoryStream(bytes);
         await using var connection = new DirectTcpConnection(stream, role, leaveOpen);
         byte[] storage = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
         var destination = storage.AsMemory(1, 4);
@@ -158,7 +158,7 @@ static async Task CallerBufferEndOfStream()
     foreach (var role in Enum.GetValues<DirectTcpRole>())
     foreach (var (input, part, noBytesInPart, prefix) in cases)
     {
-        using var stream = new ShortReadStream(input);
+        await using var stream = new ShortReadStream(input);
         await using var connection = new DirectTcpConnection(stream, role, leaveOpen: true);
         byte[] storage = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
         var error = await Throws<EndOfStreamException>(() => connection.ReadMessageIntoAsync(storage.AsMemory(1, 4)).AsTask());
@@ -175,7 +175,7 @@ static async Task TimedOutCallerBufferRead()
 {
     var timeout = new TimeoutException("temporary read timeout");
     var interrupted = false;
-    using var stream = new ShortReadStream([0, 0, 0, 3, 1, 2, 3])
+    await using var stream = new ShortReadStream([0, 0, 0, 3, 1, 2, 3])
     {
         BeforeRead = (position, _) =>
         {
@@ -200,7 +200,7 @@ static async Task CanceledCallerBufferReads()
     foreach (var (startWithLease, retryWithLease) in new[] { (false, false), (false, true), (true, false) })
     {
         var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var stream = new ShortReadStream([0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4])
+        await using var stream = new ShortReadStream([0, 0, 0, 3, 1, 2, 3, 0, 0, 0, 1, 4])
         {
             BeforeRead = (position, token) =>
             {
@@ -483,7 +483,7 @@ static async Task CanceledLeaveOpenReads()
     byte[] input = [0, 0, 0, 3, 1, 2, 3, .. following];
     var pauseAt = 2;
     var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-    using var stream = new ShortReadStream(input)
+    await using var stream = new ShortReadStream(input)
     {
         BeforeRead = (position, token) =>
         {
@@ -538,7 +538,7 @@ static async Task StreamWrites()
 {
     foreach (var role in Enum.GetValues<DirectTcpRole>())
     {
-        using var stream = new RecordingWriteStream();
+        await using var stream = new RecordingWriteStream();
         await using var connection = new DirectTcpConnection(stream, role, leaveOpen: true);
         if (role == DirectTcpRole.Server)
         {
@@ -579,7 +579,7 @@ static async Task StreamWriteErrors(bool leaveOpen)
         foreach (var (write, part) in new[] { (1, "header"), (2, "body") })
         {
             var failure = new IOException("The stream write failed.");
-            using var stream = new RecordingWriteStream();
+            await using var stream = new RecordingWriteStream();
             stream.BeforeWrite = (attempt, _) =>
             {
                 if (attempt != write)
@@ -607,7 +607,7 @@ static async Task CanceledQueuedStreamWrite()
 {
     var bodyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-    using var stream = new RecordingWriteStream
+    await using var stream = new RecordingWriteStream
     {
         BeforeWrite = (attempt, token) =>
         {
@@ -684,7 +684,7 @@ static async Task StreamReadErrors()
         byte[] prefix = body ? [0, 0, 0, 4, 1, 2] : [0, 0];
         var failure = new IOException("Read interrupted by the stream.");
         var failed = false;
-        using var input = new ShortReadStream([.. prefix, 0, 0, 0, 1, 9])
+        await using var input = new ShortReadStream([.. prefix, 0, 0, 0, 1, 9])
         {
             BeforeRead = (position, _) =>
             {
@@ -763,7 +763,7 @@ static async Task SocketHalfClose(bool useStream, bool observeWrites = false)
     using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
     await socket.ConnectAsync(listener.LocalEndpoint);
     using var accepted = await listener.AcceptSocketAsync();
-    using var stream = useStream
+    await using var stream = useStream
         ? observeWrites ? new RecordingNetworkStream(socket) : new NetworkStream(socket, ownsSocket: false)
         : null;
     await using var client = stream is null
@@ -799,7 +799,7 @@ static async Task LeaveOpenStreamHandoff()
         BinaryPrimitives.WriteUInt32BigEndian(input, (uint)payload.Length);
         payload.CopyTo(input, DirectTcpConnection.HeaderLength);
         following.CopyTo(input, input.Length - following.Length);
-        using var stream = new ShortReadStream(input, maximumRead: size <= 3 ? 3 : 4096);
+        await using var stream = new ShortReadStream(input, maximumRead: size <= 3 ? 3 : 4096);
         Check(!stream.CanSeek);
         await using var connection = new DirectTcpConnection(stream, DirectTcpRole.Server, leaveOpen: true);
 
@@ -822,8 +822,8 @@ static async Task LeaveOpenSocketHandoff(bool useStream)
     using var sender = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
     await sender.ConnectAsync(listener.LocalEndpoint);
     using var socket = await listener.AcceptSocketAsync();
-    using var source = new NetworkStream(sender, ownsSocket: false);
-    using var raw = new NetworkStream(socket, ownsSocket: false);
+    await using var source = new NetworkStream(sender, ownsSocket: false);
+    await using var raw = new NetworkStream(socket, ownsSocket: false);
     byte[] following = [0, 0, 0, 1, 9];
     byte[] input = [0, 0, 0, 3, 1, 2, 3, .. following];
     await source.WriteAsync(input);

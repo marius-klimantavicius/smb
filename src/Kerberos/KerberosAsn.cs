@@ -159,7 +159,7 @@ public static class KerberosAsn
 
     internal static AsnReader ReadApplication(ReadOnlyMemory<byte> encoding, int tag, bool allowPadding = false)
     {
-        AsnReader reader = new AsnReader(encoding, AsnEncodingRules.DER);
+        var reader = new AsnReader(encoding, AsnEncodingRules.DER);
         var outer = reader.ReadSequence(Application(tag));
         var body = outer.ReadSequence();
         outer.ThrowIfNotEmpty();
@@ -189,7 +189,7 @@ public static class KerberosAsn
 
     internal static byte[] EncodeApplication(int tag, Action<AsnWriter> encode)
     {
-        AsnWriter writer = new AsnWriter(AsnEncodingRules.DER);
+        var writer = new AsnWriter(AsnEncodingRules.DER);
         try
         {
             using (writer.PushSequence(Application(tag)))

@@ -44,7 +44,7 @@ internal static partial class ResponseBufferTests
 
         if (vectorZone == "Asia/Manila")
         {
-            SmbFileStat limits = new SmbFileStat
+            var limits = new SmbFileStat
             {
                 CreationTimeUnixNanoseconds = long.MinValue,
                 LastWriteTimeUnixNanoseconds = long.MaxValue,

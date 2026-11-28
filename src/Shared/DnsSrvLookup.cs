@@ -81,7 +81,7 @@ internal static class DnsSrvLookup
 
     private static byte[] BuildQuery(string name)
     {
-        using MemoryStream buffer = new MemoryStream();
+        using var buffer = new MemoryStream();
         Span<byte> header = stackalloc byte[12];
         header.Clear();
         RandomNumberGenerator.Fill(header[..2]);
@@ -166,7 +166,7 @@ internal static class DnsSrvLookup
 
     private static string ReadName(ReadOnlySpan<byte> message, ref int position)
     {
-        StringBuilder result = new StringBuilder();
+        var result = new StringBuilder();
         var cursor = position;
         var jumped = false;
         var steps = 0;

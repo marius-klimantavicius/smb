@@ -8,7 +8,7 @@ internal static class KeytabSelectionTests
         const string realm = "TEST.GOKRB5";
         const string password = "synthetic-keytab-password";
         const EncryptionType type = EncryptionType.Aes128CtsHmacSha1;
-        PrincipalName principal = new PrincipalName(PrincipalNameType.ServiceInstance, service);
+        var principal = new PrincipalName(PrincipalNameType.ServiceInstance, service);
         var keytab = new Keytab();
         var zero = DateTimeOffset.MinValue;
         var offset = TimeSpan.FromHours(2);
@@ -39,7 +39,7 @@ internal static class KeytabSelectionTests
         AssertVersion(1, keytab.GetEncryptionKey(principal, realm, 0, type).KeyVersion);
         AssertVersion(2, keytab.GetEncryptionKey(principal, realm, 2, type).KeyVersion);
 
-        PrincipalName missing = new PrincipalName(PrincipalNameType.Principal, "HTTP/É😀\"\\\n\u001f\u00a0");
+        var missing = new PrincipalName(PrincipalNameType.Principal, "HTTP/É😀\"\\\n\u001f\u00a0");
         AssertNoKey(() => keytab.GetEncryptionKey(missing, realm, 0, type),
             """matching key not found in keytab. Looking for "HTTP/É😀\"\\\n\x1f\u00a0" realm: TEST.GOKRB5 kvno: 0 etype: 17""");
     }

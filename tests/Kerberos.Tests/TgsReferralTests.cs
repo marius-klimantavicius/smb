@@ -33,7 +33,7 @@ internal static class TgsReferralTests
     {
         var now = tgt.StartTime.AddMinutes(1);
         var transport = new ReferralTransport(tgt, now);
-        using var client = KerberosClient.FromCredentialCache(cache, config,
+        await using var client = KerberosClient.FromCredentialCache(cache, config,
             new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = transport.Clock, Transport = transport });
         var template = client.CreateTgsRequest(Service, client.Realm, renewal: true);
         var pacRequest = new PreauthenticationData(PA_PAC_REQUEST, [0x30, 5, 0xa0, 3, 1, 1, 0xff]);
@@ -95,7 +95,7 @@ internal static class TgsReferralTests
     private static async Task CheckUserToUserReferralAsync(CredentialCache cache, KerberosConfiguration config, CredentialCacheEntry tgt)
     {
         var transport = new ReferralTransport(tgt, tgt.StartTime.AddMinutes(1));
-        using var client = KerberosClient.FromCredentialCache(cache, config,
+        await using var client = KerberosClient.FromCredentialCache(cache, config,
             new KerberosClientOptions { AutoRenewTickets = false, TimeProvider = transport.Clock, Transport = transport });
         var verifyingTicket = new Ticket(5, "VERIFYING.TEST",
             new PrincipalName(PrincipalNameType.ServiceInstance, "krbtgt/VERIFYING.TEST"), new EncryptedData(ReferralKey.Type, 1, [4, 5, 6]));

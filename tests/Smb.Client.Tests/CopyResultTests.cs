@@ -111,7 +111,7 @@ internal static partial class ResponseBufferTests
         await TestCountedCopiesAsync(file, peer, token);
 
         file.Position = 0;
-        using (var source = new ShortCopyReader(CopyData))
+        await using (var source = new ShortCopyReader(CopyData))
         {
             var copy = file.ReadFromWithResultAsync(source, token);
             await RespondToCopyWritesAsync(peer, CopyData, token);
@@ -122,7 +122,7 @@ internal static partial class ResponseBufferTests
         foreach (var useResult in new[] { true, false })
         {
             file.Position = 0;
-            using var source = new ShortCopyReader(prefix, readError);
+            await using var source = new ShortCopyReader(prefix, readError);
             Task copy = useResult ? file.ReadFromWithResultAsync(source, token) : file.ReadFromAsync(source, token);
             await RespondToCopyWritesAsync(peer, prefix, token);
             if (copy is Task<SmbCopyResult> result)
@@ -153,7 +153,7 @@ internal static partial class ResponseBufferTests
         foreach (var copyTo in copyOperations)
         {
             file.Position = 0;
-            using var destination = new FailingCopyWriter(writeError);
+            await using var destination = new FailingCopyWriter(writeError);
             var copy = copyTo(destination);
             await RespondToCopyReadsAsync(peer, prefix.Length, token);
             if (copy is Task<SmbCopyResult> result)
@@ -164,7 +164,7 @@ internal static partial class ResponseBufferTests
             CheckCopyBytes(destination.ToArray(), prefix.AsSpan(0, CopyReadSize));
         }
 
-        using var canceledSource = new ShortCopyReader(CopyData);
+        await using var canceledSource = new ShortCopyReader(CopyData);
         Task canceled = file.ReadFromWithResultAsync(canceledSource, new CancellationToken(true));
         try { await canceled; }
         catch (OperationCanceledException) when (canceled.IsCanceled) { }
@@ -391,7 +391,7 @@ internal static partial class ResponseBufferTests
         if (result.Error is not SmbPathException { Operation: "read", InnerException: UnauthorizedAccessException })
             throw new InvalidOperationException("Expected a copy read permission error.", result.Error);
 
-        using var input = new ShortCopyReader(CopyData[..(CopyReadSize * 2)]);
+        await using var input = new ShortCopyReader(CopyData[..(CopyReadSize * 2)]);
         copy = file.ReadFromWithResultAsync(input, token);
         request = await peer.ReceiveAsync(CmdWrite, token);
         await peer.RespondAsync(request, ClientResponseWire.EncodeWrite(0, 0), token);
@@ -444,7 +444,7 @@ internal static partial class ResponseBufferTests
     {
         var streamError = new OperationCanceledException(new CancellationToken(canceled: true));
         file.Position = 0;
-        using var source = new ShortCopyReader(CopyData[..CopyReadSize], streamError);
+        await using var source = new ShortCopyReader(CopyData[..CopyReadSize], streamError);
         var upload = file.ReadFromWithResultAsync(source, token);
         await RespondToCopyWritesAsync(peer, CopyData[..CopyReadSize], token);
         CheckCopyResult(await upload, CopyReadSize, streamError);
@@ -453,7 +453,7 @@ internal static partial class ResponseBufferTests
         foreach (var partial in new[] { 0, 1 })
         {
             file.Position = 0;
-            using var destination = new FailingCopyWriter(streamError, partial);
+            await using var destination = new FailingCopyWriter(streamError, partial);
             var download = file.WriteToWithResultAsync(destination, token);
             await RespondToCopyReadsAsync(peer, 2 * CopyReadSize, token);
             CheckCopyResult(await download, CopyReadSize, streamError);
